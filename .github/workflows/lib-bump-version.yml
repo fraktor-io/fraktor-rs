@@ -155,23 +155,30 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
-          tag="$(bash .github/check-release-candidate.sh tag)"
+          SHA="$(python3 .github/release-gate.py select-push --before "$BEFORE" --after "$AFTER")"
+          if [[ -z "$SHA" ]]; then
+            echo "No version change in the push." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tag="$(bash .github/check-release-candidate.sh tag "$SHA")"
           if [ -z "$tag" ]; then
             echo "Release gate reported no release tag for ${SHA}." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Push approved tag with a token that triggers Lib Release
-        if: ${{ env.PUSH_RELEASE_TAG == 'true' && steps.gate.outputs.tag != '' }}
+        if: ${{ env.PUSH_RELEASE_TAG == 'true' && steps.gate.outputs.tag != '' && steps.gate.outputs.sha != '' }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.gate.outputs.sha }}
           tag: ${{ steps.gate.outputs.tag }}
         run: |
           set -euo pipefail

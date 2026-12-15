@@ -195,7 +195,14 @@ jobs:
     if: ${{ needs.policy.outputs.enabled == 'true' }}
     needs: [policy, package, semver-checks]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
+    env:
+      INITIAL_UPLOAD: >-
+        ${{ github.event_name == 'push' && github.run_attempt == '1'
+            && github.event.created == true && github.event.before != ''
+            && github.event.before == '0000000000000000000000000000000000000000'
+            && github.ref == format('refs/tags/{0}', needs.package.outputs.tag)
+            && github.sha == needs.package.outputs.sha }}
     permissions:
       contents: read
       id-token: write
@@ -225,22 +232,60 @@ jobs:
             --manifest "${staging}/release-manifest.json" \
             --crates-dir "${staging}/crates"
 
+      - name: Identify the sealed manifest
+        id: identity
+        shell: bash
+        run: |
+          python3 -c 'import hashlib, sys; print("digest=" + hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' \
+            "$RUNNER_TEMP/release-staging/release-manifest.json" >> "$GITHUB_OUTPUT"
+
+      - name: Persist the upload intent before authentication
+        if: ${{ env.INITIAL_UPLOAD == 'true' }}
+        id: receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-intent-${{ needs.package.outputs.tag }}-${{ needs.package.outputs.sha }}-${{ steps.identity.outputs.digest }}
+          path: ${{ runner.temp }}/release-staging/release-manifest.json
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Precheck all crates before starting the 15-minute upload window
+        if: ${{ env.INITIAL_UPLOAD == 'true' }}
+        id: precheck
+        shell: bash
+        env:
+          SHA: ${{ needs.package.outputs.sha }}
+        run: |
+          set -euo pipefail
+          python3 .github/crates-io.py precheck \
+            --manifest "${RUNNER_TEMP}/release-staging/release-manifest.json" \
+            --sha "$SHA"
+          python3 -c 'import time; print("token_deadline=", int(time.monotonic()) + 900, sep="")' >> "$GITHUB_OUTPUT"
+
       - name: Mint short-lived crates.io OIDC token
+        if: ${{ env.INITIAL_UPLOAD == 'true' && steps.receipt.outputs.artifact-id != '' }}
+        timeout-minutes: 2
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
-      - name: Run idempotent precheck, cargo publish --no-verify, and confirm loop
+      - name: Upload on first creation or reconcile without sending
         shell: bash
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           SHA: ${{ needs.package.outputs.sha }}
+          TAG: ${{ needs.package.outputs.tag }}
+          ARTIFACT_ID: ${{ steps.receipt.outputs.artifact-id }}
+          TOKEN_DEADLINE: ${{ steps.precheck.outputs.token_deadline }}
         run: |
           set -euo pipefail
           staging="${RUNNER_TEMP}/release-staging"
-          python3 .github/crates-io.py precheck \
-            --manifest "${staging}/release-manifest.json" \
-            --sha "$SHA"
+          args=(--deadline 900)
+          if [[ "${INITIAL_UPLOAD:-}" == true ]]; then
+            : "${CARGO_REGISTRY_TOKEN:?missing authorization}" "${ARTIFACT_ID:?missing upload intent}"
+            args+=(--artifact-id "$ARTIFACT_ID" --token-deadline "$TOKEN_DEADLINE")
+          fi
           python3 .github/crates-io.py publish-loop \
+            --tag "$TAG" "${args[@]}" \
             --manifest "${staging}/release-manifest.json" \
             --sha "$SHA" \
             --crates-dir "${staging}/crates" \

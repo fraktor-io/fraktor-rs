@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -290,6 +291,36 @@ def load_verified_checkout_metadata(expected_sha: str, manifest_path: str = VERS
         return load_cargo_metadata(None, str(checkout / rel_manifest))
 
 
+def _cmd_select_push(args: argparse.Namespace) -> None:
+    """Find the single version transition on the pushed first-parent chain."""
+    def git(*argv: str) -> str:
+        result = subprocess.run(["git", *argv], capture_output=True, text=True)
+        if result.returncode:
+            raise GateError(f"cannot inspect push history: {result.stderr.strip()}")
+        return result.stdout
+
+    before, after = args.before, args.after
+    if not all(re.fullmatch(r"[0-9a-f]{40}", oid) and oid != "0" * 40 for oid in (before, after)):
+        raise GateError("push requires two existing commit IDs")
+    if git("rev-parse", "HEAD").strip() != after:
+        raise GateError("checkout does not match the push tip")
+    commits = git("rev-list", "--first-parent", "--reverse", f"{before}..{after}").splitlines()
+    if not commits or git("rev-parse", f"{commits[0]}^").strip() != before:
+        raise GateError("push is not a first-parent advance")
+
+    previous = locate_version(git("show", f"{before}:{VERSION_FILE}")).version
+    selected = None
+    for sha in commits:
+        version = locate_version(git("show", f"{sha}:{VERSION_FILE}")).version
+        if version == previous:
+            continue
+        if selected is not None:
+            raise GateError("multiple version changes in one push")
+        selected, previous = sha, version
+    if selected:
+        print(selected)
+
+
 def _cmd_check(args: argparse.Namespace) -> None:
     def opt(path: str | None) -> str | None:
         return read_file(path) if path and os.path.exists(path) else None
@@ -315,6 +346,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
 
 
 COMMANDS = {
+    "select-push": _cmd_select_push,
     "latest-tag": lambda _a: print(t) if (t := latest_tag([x.strip() for x in sys.stdin])) else None,
     "read-version": lambda a: print(locate_version(read_file(a.file)).version),
     "set-version": _cmd_set_version,
@@ -330,6 +362,9 @@ COMMANDS = {
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="release-gate.py")
     sub = parser.add_subparsers(dest="command", required=True)
+    push = sub.add_parser("select-push")
+    push.add_argument("--before", required=True)
+    push.add_argument("--after", required=True)
     sub.add_parser("latest-tag")
     for name in ("read-version", "set-version", "check-next"):
         p = sub.add_parser(name)

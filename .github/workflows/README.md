@@ -92,6 +92,24 @@ The table below lists every workflow under `.github/workflows/`, verified direct
 
 Both workflows set `PUSH_RELEASE_TAG` to `'false'`. Dispatch Lib Release without a tag to check packaging, publication order, and offline tests. This skips tagging, OIDC, and publication. Cutover requires enabling both switches and configuring `RELEASE_TAG_TOKEN` with permission to push tags and trigger the release workflow.
 
+### First release prerequisites
+
+Keep both `PUSH_RELEASE_TAG` switches set to `'false'` until these prerequisites are complete and maintainers approve the first release.
+
+1. Set a common `version` in the root `Cargo.toml` under `[workspace.package]`. Each library selected by Cargo metadata must inherit it with `version.workspace = true`. Align internal dependency versions in `[workspace.dependencies]` and update `Cargo.lock`. Merge this setup before the first version bump PR.
+2. In a separate PR, remove `publish = false` only from the libraries intended for publication. Keep examples and other private packages unpublished.
+3. For each release crate, configure a crates.io Trusted Publisher for GitHub repository `fraktor-io/fraktor-rs` and workflow `lib-release.yml`. For an unregistered crate, agree on a first-publication procedure with the maintainers. This workflow requires OIDC and has no fallback credential.
+
+### Interrupted publication
+
+Only the first attempt of the tag creation push can upload. Before authentication, the workflow saves an immutable Actions artifact containing the manifest of crate names, versions, and SHA-256 checksums. Its name binds the tag, commit SHA, and manifest digest. This records intended sends. It does not prove registry acceptance.
+
+Reruns and manual dispatches only reconcile. The workflow recomputes the manifest digest and uses the public GitHub API to identify one original push run and one unexpired artifact from that run. The artifact name must match the tag, commit SHA, and recomputed digest. The run ID, artifact ID, and artifact's source run ID must all be positive JSON integers.
+
+Only the initial upload compares the artifact ID with the upload acknowledgment. A restart neither compares against the original artifact ID nor reads the stored artifact contents. Preserve the tag and the Actions history. Never delete and recreate a release tag.
+
+The publish job has a 15-minute limit and authentication has a two-minute limit. A 900-second budget starts before authentication and covers Cargo metadata, packaging, uploads, and confirmation. A 404 or an older version list cannot prove nonacceptance. Confirmation requires matching provenance and checksums. On mismatch or timeout, stop and have maintainers verify acceptance before any further action. Even unsent crates require manual investigation.
+
 ## Design deep-dives
 
 ### 1. Change-selected checks in `merge_group`

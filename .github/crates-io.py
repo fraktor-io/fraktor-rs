@@ -9,6 +9,7 @@ import hashlib
 import http.client as http_client
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -43,6 +44,7 @@ from crates_io_files import (
     load_cargo_metadata,
     load_manifest,
     ls_remote_tags,
+    manifest_and_digest,
     read_regular,
     record_manifest,
     resolve_lockfile,
@@ -241,12 +243,56 @@ def confirm_crate(
                 print(f"confirmed {crate} {version} with verified checksum (attempt {attempt})")
                 return
         if deadline.remaining() <= 0:
-            raise Stop(f"timeout confirming {crate} {version}; re-run safely")
+            raise Stop(f"timeout confirming {crate} {version}; reconcile only, do not resend")
         sleep(min(wait, deadline.remaining()))
 
 
+def _unique_action(path: str, key: str, deadline: Deadline) -> dict:
+    repo = os.environ["GITHUB_REPOSITORY"]
+    response = http(f"https://api.github.com/repos/{repo}/actions/{path}", deadline, timeout=10)
+    if response.code != 200:
+        raise Stop(f"cannot verify release intent ({key}, status {response.code})")
+    try:
+        data = json.loads(response.body)
+    except (ValueError, UnicodeError) as err:
+        raise Stop(f"invalid release intent response for {key}") from err
+    rows = data.get(key) if isinstance(data, dict) else None
+    if not isinstance(rows, list) or len(rows) != 1 or data.get("total_count") != 1 or not isinstance(rows[0], dict):
+        raise Stop(f"missing or ambiguous release intent ({key})")
+    return rows[0]
+
+
+def _initial_upload(args: argparse.Namespace, manifest: Manifest, digest: str, deadline: Deadline) -> bool:
+    if args.tag != f"v{manifest.version}" or not re.fullmatch(r"[0-9a-f]{40}", args.sha):
+        raise Stop("invalid release intent tag or commit")
+    name = f"release-intent-{args.tag}-{args.sha}-{digest}"
+    run = _unique_action(
+        f"workflows/lib-release.yml/runs?event=push&head_sha={args.sha}", "workflow_runs", deadline
+    )
+    artifact = _unique_action(f"artifacts?name={name}", "artifacts", deadline)
+    source = artifact.get("workflow_run")
+    if (
+        not isinstance(source, dict)
+        or any(type(row.get("id")) is not int or row["id"] <= 0 for row in (run, artifact, source))
+        or run.get("event") != "push" or run.get("head_sha") != args.sha
+        or source.get("id") != run["id"] or source.get("head_sha") != args.sha
+        or artifact.get("name") != name or artifact.get("expired") is not False
+    ):
+        raise Stop("release intent does not match the original push and sealed manifest")
+    if not args.artifact_id:
+        return False
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") != "push" or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+        or os.environ.get("GITHUB_RUN_ID") != str(run["id"]) or args.token_deadline is None
+        or str(artifact["id"]) != args.artifact_id
+    ):
+        raise Stop("release intent: only the original tag push may upload")
+    return True
+
+
 def publish_loop(
-    manifest: Manifest, sha: str, remote: str, interval: float, deadline: Deadline, runtime: Runtime | None = None
+    manifest: Manifest, sha: str, remote: str, interval: float, deadline: Deadline, runtime: Runtime | None = None,
+    *, allow_upload: bool = False,
 ) -> dict[str, list[str]]:
     if not interval > 0:
         raise Stop(f"--interval must be > 0, got {interval}")
@@ -267,8 +313,11 @@ def publish_loop(
         )
     )
     for crate in manifest.ordered:
-        if precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published":
-            print(f"skipping upload for {crate} {manifest.version}: already published; confirming checksum")
+        if deadline.remaining() <= 0:
+            raise Stop(f"publish window expired before checking {crate}; reconcile only, do not resend")
+        state = precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep)
+        if not allow_upload or state == "published":
+            print(f"skipping upload for {crate} {manifest.version}; confirming origin and checksum")
             confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, rt.sleep, sha=sha)
             skipped.append(crate)
             continue
@@ -277,6 +326,8 @@ def publish_loop(
             != manifest.crates[crate]
         ):
             raise Stop(f"{crate} staged archive changed before upload; aborting")
+        if deadline.remaining() <= 0:
+            raise Stop(f"publish window expired before uploading {crate}; reconcile only, do not resend")
         print(f"publishing {crate} {manifest.version}")
         pub_fn(crate)
         confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, rt.sleep, sha=sha)
@@ -316,18 +367,22 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
         print(f"{a.crate} matches verified crate ({dg})")
 
     def _pub_loop(a: argparse.Namespace) -> None:
+        deadline = Deadline(min(a.deadline, 900), rt.clock)
+        if a.token_deadline is not None:
+            deadline.end = min(deadline.end, a.token_deadline)
+            if deadline.remaining() <= 0:
+                raise Stop("publish window expired during authentication; reconcile only, do not resend")
         mpath = rt.manifest_path or Path(a.manifest_path).resolve()
-        meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(a.metadata, str(mpath))
+        meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(
+            a.metadata, str(mpath), timeout=deadline.remaining()
+        )
         lock = rt.lockfile or resolve_lockfile(mpath, a.lockfile)
         cdir = rt.crates_dir or (Path(a.crates_dir) if a.crates_dir else None)
         eff = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir, mpath)
-        print(
-            json.dumps(
-                publish_loop(
-                    load_manifest(Path(a.manifest)), a.sha, a.remote, a.interval, Deadline(a.deadline, rt.clock), eff
-                )
-            )
-        )
+        manifest, digest = manifest_and_digest(Path(a.manifest))
+        initial = _initial_upload(a, manifest, digest, deadline)
+        result = publish_loop(manifest, a.sha, a.remote, a.interval, deadline, eff, allow_upload=initial)
+        print(json.dumps(result))
 
     handlers = {
         "plan": lambda a: (
@@ -403,10 +458,13 @@ def build_parser() -> argparse.ArgumentParser:
         ],
         "publish-loop": [
             ("--manifest", req),
+            ("--tag", req),
+            ("--artifact-id", {"help": "Receipt from this attempt. Omit to reconcile without sending."}),
             ("--sha", req),
             ("--remote", {"default": "origin"}),
             ("--interval", flt(20)),
-            ("--deadline", flt(3600)),
+            ("--deadline", flt(900)),
+            ("--token-deadline", {"type": int, "help": "Absolute monotonic cutoff on this runner, in seconds"}),
             ("--metadata", {}),
             ("--manifest-path", {"default": "Cargo.toml"}),
             ("--lockfile", {}),

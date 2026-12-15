@@ -64,11 +64,16 @@ def validate_manifest_against_workspace(manifest: Manifest, metadata: dict, lock
 
 
 def load_manifest(path: Path) -> Manifest:
+    return manifest_and_digest(path)[0]
+
+
+def manifest_and_digest(path: Path) -> tuple[Manifest, str]:
+    data = read_regular(path, "manifest")
     try:
-        raw = json.loads(read_regular(path, "manifest").decode("utf-8"))
+        raw = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as err:
         raise Stop(f"invalid manifest JSON at {path}: {err}") from err
-    return parse_manifest(raw)
+    return parse_manifest(raw), hashlib.sha256(data).hexdigest()
 
 
 def record_manifest(version: str, lockfile: Path, crates_dir: Path, output_path: Path, metadata: dict) -> Manifest:
@@ -120,16 +125,24 @@ def verify_crates(manifest: Manifest, crates_dir: Path, metadata: dict | None = 
     print(f"verified {len(manifest.ordered)} .crate archives against manifest")
 
 
-def load_cargo_metadata(metadata_path: str | None, manifest_path: str = "Cargo.toml") -> dict:
+def load_cargo_metadata(
+    metadata_path: str | None, manifest_path: str = "Cargo.toml", *, timeout: float | None = None
+) -> dict:
     if metadata_path is not None:
         raw = read_regular(Path(metadata_path), "metadata").decode("utf-8")
     else:
-        proc = subprocess.run(
-            ["cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path", manifest_path],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        if timeout is not None and timeout <= 0:
+            raise Stop("deadline passed before cargo metadata")
+        try:
+            proc = subprocess.run(
+                ["cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path", manifest_path],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as err:
+            raise Stop("cargo metadata timed out before publication") from err
         if proc.returncode != 0:
             raise Stop(f"cargo metadata failed: {proc.stderr.strip()}")
         raw = proc.stdout
@@ -214,6 +227,6 @@ def cargo_publish(
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=left, check=False, env=env)
     except subprocess.TimeoutExpired as err:
-        raise Stop(f"cargo publish timed out for {crate}; upload may have succeeded, re-run to confirm") from err
+        raise Stop(f"cargo publish timed out for {crate}; upload may have succeeded, reconcile only and do not resend") from err
     if proc.returncode != 0:
-        raise Stop(f"cargo publish failed for {crate}: {proc.stderr.strip() or proc.stdout.strip()}")
+        raise Stop(f"cargo publish failed for {crate}, reconcile before any further action: {proc.stderr.strip() or proc.stdout.strip()}")

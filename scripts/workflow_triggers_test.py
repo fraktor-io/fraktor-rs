@@ -45,6 +45,7 @@ cancelling.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -83,6 +84,440 @@ def load(name: str) -> dict:
     return parse((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
+class ReleasePushTests(unittest.TestCase):
+    """Exercise the gate step on a local first-parent history without executing the push step."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.env = {
+            "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "CARGO_NET_OFFLINE": "true",
+            "GITHUB_REPOSITORY": REPOSITORY,
+            "GITHUB_OUTPUT": str(self.root / "output"),
+            "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
+            "PYTHONPATH": str(self.root),
+        }
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.com")
+        lib = self.root / "crates/sample"
+        (lib / "src").mkdir(parents=True)
+        (lib / "src/lib.rs").touch()
+        (lib / "Cargo.toml").write_text('[package]\nname = "sample"\nversion.workspace = true\npublish = false\n')
+        self.git("add", "crates")
+        self.before = self.version("0.1.0")
+        self.candidate = self.version("0.1.1")
+        (self.root / ".github").mkdir()
+        for name in ("check-release-candidate.sh", "release-gate.py", "release_gate_manifest.py", "release_workspace.py"):
+            shutil.copy(ROOT / ".github" / name, self.root / ".github")
+        self.stub("git", f'#!/bin/sh\nif [ "$1" = ls-remote ]; then exit 0; fi\nexec "{shutil.which("git")}" "$@"\n')
+        self.stub("gh", FAKE_RELEASE_API)
+        self.stub("cargo", """#!/usr/bin/env python3
+import json, pathlib, sys, tomllib
+assert sys.argv[1] == "metadata"
+root = pathlib.Path(sys.argv[-1]).parent
+version = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+pkg = dict(id="sample", name="sample", version=version, targets=[{"kind":["lib"]}],
+           manifest_path=str(root / "crates/sample/Cargo.toml"))
+print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], packages=[pkg])))
+""")
+        (self.root / "sitecustomize.py").write_text(
+            "import time\ndef sleep(seconds):\n    with open('waits', 'a') as f: print(seconds, file=f)\ntime.sleep = sleep\n"
+        )
+
+    def stub(self, name, content):
+        path = self.root / name
+        path.write_text(content)
+        path.chmod(0o700)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, env=self.env, text=True).strip()
+
+    def commit(self, path, text):
+        (self.root / path).write_text(text)
+        self.git("add", path)
+        self.git("commit", "-qm", "fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def version(self, version):
+        manifest = f'[workspace]\nmembers = ["crates/sample"]\n[workspace.package]\nversion = "{version}"\n'
+        return self.commit("Cargo.toml", manifest)
+
+    def gate(self, replies, before=None, after=None):
+        tip = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", tip)
+        for name in ("waits", "output", "calls"):
+            (self.root / name).write_text("")
+        (self.root / "replies").write_text(json.dumps(replies))
+        steps = load("lib-bump-version.yml")["jobs"]["tag"]["steps"]
+        gate = next(step for step in steps if step.get("id") == "gate")
+        ctx = {"github": {"sha": after or tip, "event": {"before": before or self.before}}}
+        env = {k: evaluate(v, ctx) for k, v in gate["env"].items() if k != "GH_TOKEN"}
+        result = subprocess.run(
+            ["bash", "-ec", gate["run"]], env={**self.env, **env}, cwd=self.root,
+            capture_output=True, text=True, timeout=15 * float(os.getenv("FRAKTOR_TEST_TIME_FACTOR", "1")),
+        )
+        self.outputs = dict(row.split("=", 1) for row in (self.root / "output").read_text().splitlines())
+        self.calls = (self.root / "calls").read_text().splitlines()
+        self.waits = (self.root / "waits").read_text().splitlines()
+        return result
+
+    def test_single_valid_candidate(self):
+        result = self.gate([[self.candidate]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outputs["tag"], "v0.1.1")
+
+    def test_version_commit_before_push_tip(self):
+        self.commit("notes", "later")
+        self.commit("Cargo.toml", (self.root / "Cargo.toml").read_text() + "# unrelated\n")
+        result = self.gate([[self.candidate]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outputs, {"tag": "v0.1.1", "sha": self.candidate})
+        self.assertEqual(self.calls, [self.candidate])
+        steps = load("lib-bump-version.yml")["jobs"]["tag"]["steps"]
+        push = next(step for step in steps if "refs/tags/" in step.get("run", ""))
+        self.assertEqual(evaluate(push["env"]["SHA"], {"steps": {"gate": {"outputs": self.outputs}}}), self.candidate)
+
+    def test_no_bump_or_invalid_range_never_selects_tip(self):
+        tip = self.commit("notes", "later")
+        result = self.gate([[]], before=self.candidate)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.outputs)
+        self.assertFalse(self.calls)
+        for params in ({"before": "0" * 40}, {"after": self.candidate}, {"before": tip}):
+            with self.subTest(params=params):
+                self.assertNotEqual(self.gate([[self.candidate]], **params).returncode, 0)
+                self.assertFalse(self.outputs)
+
+    def test_push_tip_association_cannot_authorize_an_earlier_bump(self):
+        tip = self.commit("notes", "later")
+        result = self.gate([[tip]])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls, [self.candidate])
+        self.assertFalse(self.outputs)
+
+    def test_two_version_changes_are_ambiguous(self):
+        second = self.version("0.1.2")
+        result = self.gate([[second]])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.outputs)
+        self.assertFalse(self.calls)
+
+    def test_delayed_association(self):
+        result = self.gate([[], [], [self.candidate]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outputs["tag"], "v0.1.1")
+        self.assertEqual(self.calls, [self.candidate] * 3)
+        self.assertEqual(self.waits, ["2", "4"])
+
+    def test_permanent_absence_is_bounded(self):
+        result = self.gate([[]] * 6)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls, [self.candidate] * 5)
+        self.assertEqual(self.waits, ["2", "4", "8", "16"])
+        self.assertFalse(self.outputs)
+
+    def test_wrong_or_ambiguous_association_is_final(self):
+        for rows in ([self.before], [self.candidate, self.candidate], [self.candidate, self.before]):
+            with self.subTest(rows=rows):
+                result = self.gate([rows, [self.candidate]])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.outputs)
+                self.assertEqual(self.calls, [self.candidate])
+                self.assertFalse(self.waits)
+
+
+FAKE_RELEASE_API = """#!/usr/bin/env python3
+import base64, json, subprocess, sys
+from pathlib import Path
+
+url = sys.argv[-1]
+if url.endswith('/pulls'):
+    sha = url.split('/')[-2]
+    with open('calls', 'a') as f:
+        print(sha, file=f)
+    replies = json.loads(Path('replies').read_text())
+    rows = replies.pop(0)
+    Path('replies').write_text(json.dumps(replies))
+    print(json.dumps([[dict(number=i+1, merged_at='now', merge_commit_sha=oid, base={'ref':'main'},
+                            head={'sha':oid, 'ref':'release/v0.1.1', 'repo':{'full_name':'fraktor-io/fraktor-rs'}})
+                       for i,oid in enumerate(rows)]]))
+elif url.endswith('/files'):
+    print('[[{"filename":"Cargo.toml"}]]')
+elif '/compare/' in sys.argv[2]:
+    print(sys.argv[2].split('/')[-1].split('...')[0])
+elif '/contents/Cargo.toml' in url:
+    data = subprocess.check_output(['git', 'show', url.split('=')[-1] + ':Cargo.toml'])
+    print(json.dumps({'content': base64.b64encode(data).decode()}))
+else:
+    raise SystemExit(2)
+"""
+
+
+class ReleaseRestartTests(unittest.TestCase):
+    """Run the publication steps with a fresh filesystem and interpreter for every attempt."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.registry = Path(tmp.name)
+        self.job = load("lib-release.yml")["jobs"]["publish"]
+        self.push = dict(event_name="push", run_attempt="1", run_id="41", sha=PR_HEAD, ref="refs/tags/v0.1.1",
+                         event={"created": True, "before": "0" * 40})
+        self.dispatch = dict(event_name="workflow_dispatch", run_id="42", run_attempt="1", ref="refs/heads/main")
+
+    def runner(self, github, scenario, auth_seconds=1, ids=None, acknowledgment="78"):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            staging = root / "release-staging"
+            (staging / "crates").mkdir(parents=True)
+            (staging / "crates/sample-0.1.1.crate").write_bytes(b"sealed")
+            (root / "Cargo.lock").write_bytes(b"lock")
+            manifest = dict(version="0.1.1", layers=[["sample"]], cargo_lock_sha256=hashlib.sha256(b"lock").hexdigest(),
+                            crates={"sample": hashlib.sha256(b"sealed").hexdigest()})
+            (staging / "release-manifest.json").write_text(json.dumps(manifest))
+            shim = root / "python3"
+            shim.write_text(f"#!{sys.executable}\n" + MOCK_RELEASE_RUNNER)
+            shim.chmod(0o700)
+            ctx = {"github": github, "needs": {"package": {"outputs": {"tag": "v0.1.1", "sha": PR_HEAD}}},
+                   "steps": {}, "env": {}, "runner": {"temp": temp}}
+            env = dict(PATH=f"{temp}:/usr/bin:/bin", RUNNER_TEMP=temp, REGISTRY=str(self.registry),
+                       GITHUB_REPOSITORY=REPOSITORY, GITHUB_RUN_ID=github["run_id"], SCENARIO=scenario,
+                       GITHUB_EVENT_NAME=github["event_name"], GITHUB_RUN_ATTEMPT=github.get("run_attempt", ""),
+                       ACTION_IDS=json.dumps(ids or {}),
+                       RELEASE_MODULES=str(ROOT / ".github"), GITHUB_OUTPUT=str(root / "outputs"), CLOCK="100")
+            for key, expr in self.job.get("env", {}).items():
+                env[key] = ctx["env"][key] = str(evaluate(expr, ctx)).lower()
+            self.auth = False
+            for step in self.job["steps"]:
+                if step.get("if") and not evaluate(step["if"], ctx):
+                    continue
+                if step.get("id") == "auth":
+                    self.auth = True
+                    if auth_seconds >= 60 * step.get("timeout-minutes", 360):
+                        return "auth timeout"
+                    env["CLOCK"] = str(100 + auth_seconds)
+                    ctx["steps"]["auth"] = {"outputs": {"token": "dummy"}}
+                elif "actions/upload-artifact@" in step.get("uses", ""):
+                    name = re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(evaluate(m[1], ctx)), step["with"]["name"])
+                    self.assertEqual(step["with"]["path"], "${{ runner.temp }}/release-staging/release-manifest.json")
+                    self.assertFalse(step["with"]["overwrite"])
+                    self.assertEqual(step["with"]["if-no-files-found"], "error")
+                    (self.registry / "receipt").write_text(name)
+                    receipt_id = "" if scenario == "no-ack" else acknowledgment
+                    ctx["steps"][step["id"]] = {"outputs": {"artifact-id": receipt_id}}
+                elif "run" in step and "copy-lock" not in step["run"]:
+                    values = {key: str(evaluate(expr, ctx) or "") for key, expr in step.get("env", {}).items()}
+                    output = root / "outputs"
+                    output.write_text("")
+                    proc = subprocess.run(["bash", "-ec", step["run"]], cwd=root, env={**env, **values},
+                                          capture_output=True, text=True,
+                                          timeout=10 * float(os.getenv("FRAKTOR_TEST_TIME_FACTOR", "1")))
+                    if proc.returncode:
+                        return proc.stderr.strip()
+                    if "id" in step:
+                        ctx["steps"][step["id"]] = {"outputs": dict(
+                            line.split("=", 1) for line in output.read_text().splitlines()
+                        )}
+            return ""
+
+    def sends(self):
+        return (self.registry / "sends").read_text().splitlines()
+
+    def test_first_upload(self):
+        self.assertEqual(self.runner(self.push, "normal"), "")
+        self.assertTrue(self.auth)
+        self.assertEqual(self.sends(), ["sample"])
+
+    def restart(self, scenario, error, event=None):
+        self.assertIn("lost response", self.runner(self.push, "lost"))
+        self.assertEqual(self.sends(), ["sample"])
+        result = self.runner(event or self.dispatch, scenario)
+        self.assertEqual(self.sends(), ["sample"], result)
+        self.assertFalse(self.auth)
+        if error:
+            self.assertIn(error, result)
+        else:
+            self.assertEqual(result, "")
+        lookups = int((self.registry / "lookups").read_text())
+        self.assertGreaterEqual(lookups, 3)
+        self.assertLessEqual(lookups, 47)
+        self.assertEqual((self.registry / "stale-list").read_text(), "0.1.0")
+
+    def test_stale_then_confirmed_on_new_run(self):
+        self.restart("transient", "")
+
+    def test_both_endpoints_stay_stale(self):
+        self.restart("persistent", "timeout confirming")
+
+    def test_repeated_attempt_of_original_push(self):
+        self.restart("transient", "", dict(self.push, run_attempt="2"))
+
+    def test_mismatched_origin(self):
+        self.restart("wrong-origin", "trust/yank")
+
+    def test_mismatched_checksum(self):
+        self.restart("wrong-checksum", "checksum mismatch")
+
+    def test_missing_attempt_is_reconciliation_only(self):
+        event = self.push.copy()
+        del event["run_attempt"]
+        self.restart("transient", "", event)
+
+    def test_missing_or_wrong_intent_cannot_send(self):
+        self.assertIn("lost response", self.runner(self.push, "lost"))
+        receipt = self.registry / "receipt"
+        original = receipt.read_text()
+        for invalid in (None, original.replace("v0.1.1", "v0.1.2"), original.replace(PR_HEAD, "b" * 40),
+                        original[:-8] + "tampered"):
+            with self.subTest(receipt=invalid):
+                if invalid is None:
+                    receipt.unlink()
+                else:
+                    receipt.write_text(invalid)
+                self.assertIn("release intent", self.runner(self.dispatch, "persistent"))
+                self.assertFalse(self.auth)
+                self.assertEqual(self.sends(), ["sample"])
+
+    def test_invalid_ids_cannot_authorize_upload_even_with_matching_acknowledgment(self):
+        for value in (True, 0, -1):
+            with self.subTest(value=value):
+                result = self.runner(self.push, "normal", ids={"artifact": value}, acknowledgment=str(value))
+                self.assertIn("release intent", result)
+                self.assertFalse((self.registry / "sends").exists())
+
+    def test_invalid_action_ids_block_visible_restart(self):
+        self.assertIn("lost response", self.runner(self.push, "lost"))
+        for field in ("run", "artifact", "source"):
+            valid = 78 if field == "artifact" else 41
+            for value in (True, False, float(valid), str(valid), 0, -1, None, "missing"):
+                with self.subTest(field=field, value=value):
+                    ids = {field: value}
+                    if field != "artifact" and value != "missing":
+                        # Keep equality true even for bool/int and float/int pairs.
+                        other = "source" if field == "run" else "run"
+                        ids[other] = int(value) if isinstance(value, (bool, float)) else value
+                    result = self.runner(self.dispatch, "normal", ids=ids)
+                    self.assertIn("release intent", result)
+                    self.assertFalse(self.auth)
+                    self.assertEqual(self.sends(), ["sample"])
+        self.assertFalse((self.registry / "lookups").exists())
+
+    def test_restart_accepts_a_different_positive_artifact_id_for_the_same_run(self):
+        self.assertIn("lost response", self.runner(self.push, "lost"))
+        self.assertEqual(self.runner(self.dispatch, "normal", ids={"artifact": 79}), "")
+        self.assertFalse(self.auth)
+        self.assertEqual(self.sends(), ["sample"])
+        self.assertTrue((self.registry / "lookups").exists())
+
+    def test_unreadable_or_ambiguous_evidence_never_authorizes_initial_send(self):
+        for scenario in ("denied", "duplicate", "expired", "wrong-run", "wrong-id"):
+            with self.subTest(scenario=scenario):
+                self.assertIn("release intent", self.runner(self.push, scenario))
+                self.assertFalse((self.registry / "sends").exists())
+
+    def test_another_push_run_cannot_reuse_the_original_authorization(self):
+        self.assertIn("lost response", self.runner(self.push, "lost"))
+        self.assertIn("original tag push", self.runner(dict(self.push, run_id="42"), "persistent"))
+        self.assertEqual(self.sends(), ["sample"])
+
+    def test_unacknowledged_intent_never_authenticates(self):
+        self.assertIn("missing", self.runner(self.push, "no-ack"))
+        self.assertFalse(self.auth)
+        self.assertFalse((self.registry / "sends").exists())
+
+    def test_delayed_auth_is_cancelled(self):
+        self.assertEqual(self.runner(self.push, "normal", auth_seconds=121), "auth timeout")
+        self.assertLessEqual(self.job["timeout-minutes"], 15)
+        self.assertFalse((self.registry / "sends").exists())
+
+
+MOCK_RELEASE_RUNNER = r"""
+import hashlib, importlib.util, json, os, sys
+from pathlib import Path
+
+clock = int(os.environ["CLOCK"])
+if sys.argv[1] == "-c":
+    import time
+    time.monotonic = lambda: clock
+    code = sys.argv[2]
+    sys.argv = sys.argv[2:]
+    exec(code)
+    sys.exit(0)
+sys.path.insert(0, os.environ["RELEASE_MODULES"])
+spec = importlib.util.spec_from_file_location("release_test_cli", Path(sys.path[0]) / "crates-io.py")
+cli = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = cli
+spec.loader.exec_module(cli)
+registry = Path(os.environ["REGISTRY"])
+scenario = os.environ["SCENARIO"]
+sha = "a" * 40
+checksum = hashlib.sha256(b"sealed").hexdigest()
+root = Path.cwd()
+pkg = dict(id="sample", name="sample", version="0.1.1", targets=[{"kind":["lib"]}],
+           manifest_path=str(root / "crates/sample/Cargo.toml"))
+meta = dict(workspace_root=str(root), workspace_members=["sample"], packages=[pkg])
+
+def sleep(seconds):
+    global clock
+    clock += seconds
+
+def send(crate):
+    with (registry / "sends").open("a") as stream:
+        print(crate, file=stream)
+    if scenario == "lost":
+        raise cli.Stop("accepted upload, lost response")
+
+def ok(data):
+    return cli.Response(200, json.dumps(data).encode())
+
+def action_id(field, default):
+    value = json.loads(os.environ["ACTION_IDS"]).get(field, default)
+    return {} if value == "missing" else {"id": value}
+
+def http(url, *args, **kwargs):
+    if "/actions/workflows/" in url:
+        if scenario == "denied":
+            return cli.Response(403)
+        return ok(dict(total_count=2 if scenario == "duplicate" else 1,
+                       workflow_runs=[dict(head_sha=sha, event="push", **action_id("run", 41))]))
+    if "/actions/artifacts" in url:
+        receipt = registry / "receipt"
+        rows = []
+        if receipt.exists():
+            source = dict(head_sha=sha, **action_id("source", 40 if scenario == "wrong-run" else 41))
+            rows.append(dict(expired=scenario == "expired", name=receipt.read_text(), workflow_run=source,
+                             **action_id("artifact", 79 if scenario == "wrong-id" else 78)))
+        return ok(dict(total_count=len(rows), artifacts=rows))
+    if "/versions?" in url:
+        if (registry / "sends").exists():
+            (registry / "stale-list").write_text("0.1.0")
+        return ok({"versions":[{"num":"0.1.0"}]})
+    if not (registry / "sends").exists():
+        return cli.Response(404)
+    if "/api/" not in url:
+        return ok(dict(vers="0.1.1", cksum=checksum))
+    path = registry / "lookups"
+    count = int(path.read_text()) if path.exists() else 0
+    path.write_text(str(count + 1))
+    if scenario == "persistent" or (scenario != "normal" and count < 2):
+        return cli.Response(404)
+    record = dict(num="0.1.1", yanked=False, checksum="0"*64 if scenario=="wrong-checksum" else checksum,
+                  trustpub_data=dict(provider="github", repository=os.environ["GITHUB_REPOSITORY"],
+                                     sha="b"*40 if scenario=="wrong-origin" else sha))
+    return ok(dict(version=record))
+
+cli.http = http
+runtime = cli.Runtime(clock=lambda: clock, sleep=sleep, git=lambda *_: sha+"\trefs/tags/v0.1.1\n",
+                      metadata=meta, publisher=send)
+sys.exit(cli.main(sys.argv[1:], runtime))
+"""
+
+
 class ReleaseSwitchTests(unittest.TestCase):
     def test_only_explicit_cutover_enables_release_jobs(self):
         for file, live_jobs in (
@@ -117,9 +552,25 @@ class ReleaseSwitchTests(unittest.TestCase):
     def test_tag_push_requires_an_approved_candidate_and_cutover(self):
         steps = load("lib-bump-version.yml")["jobs"]["tag"]["steps"]
         push = next(step for step in steps if "refs/tags/" in step.get("run", ""))
-        for switch, tag, expected in (("false", "v1.2.3", False), ("true", "", False), ("true", "v1.2.3", True)):
-            ctx = {"env": {"PUSH_RELEASE_TAG": switch}, "steps": {"gate": {"outputs": {"tag": tag}}}}
+        for switch, tag, sha, expected in (
+            ("false", "v1.2.3", PR_HEAD, False),
+            ("true", "", PR_HEAD, False),
+            ("true", "v1.2.3", "", False),
+            ("true", "v1.2.3", PR_HEAD, True),
+        ):
+            ctx = {"env": {"PUSH_RELEASE_TAG": switch}, "steps": {"gate": {"outputs": {"tag": tag, "sha": sha}}}}
             self.assertEqual(evaluate(push["if"], ctx), expected)
+
+    def test_precheck_precedes_auth_and_caps_the_upload_window(self):
+        steps = load("lib-release.yml")["jobs"]["publish"]["steps"]
+        precheck = next(i for i, step in enumerate(steps) if "crates-io.py precheck" in step.get("run", ""))
+        auth = next(i for i, step in enumerate(steps) if step.get("id") == "auth")
+        loop = next(i for i, step in enumerate(steps) if "crates-io.py publish-loop" in step.get("run", ""))
+        self.assertLess(precheck, auth)
+        self.assertLess(auth, loop)
+        self.assertNotIn("CARGO_REGISTRY_TOKEN", steps[precheck].get("env", {}))
+        self.assertIn("--token-deadline", steps[loop]["run"])
+        self.assertEqual(steps[loop]["env"]["TOKEN_DEADLINE"], "${{ steps.precheck.outputs.token_deadline }}")
 
     def test_github_release_requires_confirm_and_generated_notes(self):
         jobs = load("lib-release.yml")["jobs"]

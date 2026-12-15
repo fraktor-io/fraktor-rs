@@ -28,6 +28,107 @@ crates = load_crates_io()
 SHA = "a" * 40
 
 
+class PublishWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 0
+        self.uploads = []
+        self.records = {}
+        self.manifest = crates.Manifest(
+            "0.1.1", "0" * 64, (("first",), ("second",)), {"first": "1" * 64, "second": "2" * 64}
+        )
+        self.runtime = crates.Runtime(
+            clock=lambda: self.now, sleep=self.advance, git=lambda *_: f"{SHA}\trefs/tags/v0.1.1\n", publisher=self.upload
+        )
+        self.enterContext(mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPOSITORY, "CARGO_REGISTRY_TOKEN": "dummy"}))
+        self.enterContext(mock.patch.object(crates, "http", side_effect=self.registry))
+
+    def registry(self, url, *args, **kwargs):
+        name = next(c for c in self.manifest.ordered if c in url)
+        if name not in self.records:
+            return crates.Response(404)
+        checksum = self.records[name]
+        if "/api/" in url:
+            record = dict(
+                num="0.1.1", checksum=checksum, yanked=False,
+                trustpub_data=dict(provider="github", repository=REPOSITORY, sha=SHA),
+            )
+            return crates.Response(200, json.dumps({"version": record}).encode())
+        return crates.Response(200, json.dumps({"vers": "0.1.1", "cksum": checksum}).encode())
+
+    def upload(self, name):
+        self.uploads.append(name)
+        self.records[name] = self.manifest.crates[name]
+        self.now += 10
+
+    def advance(self, seconds):
+        self.now += seconds
+
+    def publish(self, seconds, *, initial=False):
+        window = crates.Deadline(seconds, self.runtime.clock)
+        return crates.publish_loop(self.manifest, SHA, "origin", 1, window, self.runtime, allow_upload=initial)
+
+    def test_expiry_stops_pending_upload_and_resume_confirms_previous(self):
+        with self.assertRaisesRegex(crates.Stop, "expired"):
+            self.publish(10, initial=True)
+        self.assertEqual(self.uploads, ["first"])
+        self.records["first"] = "3" * 64
+        with self.assertRaisesRegex(crates.Stop, "checksum mismatch"):
+            self.publish(30)
+        self.records["first"] = self.manifest.crates["first"]
+        with self.assertRaisesRegex(crates.Stop, "timeout confirming second"):
+            self.publish(30)
+        self.assertEqual(self.uploads, ["first"])
+
+    def test_authentication_time_counts_against_the_window(self):
+        self.now = 901
+        args = crates.build_parser().parse_args([
+            "publish-loop", "--sha", SHA, "--tag", "v0.1.1", "--manifest", "unread.json", "--token-deadline", "900",
+        ])
+        with self.assertRaisesRegex(crates.Stop, "expired during authentication"):
+            crates._dispatch(args, self.runtime)
+        self.assertFalse(self.uploads)
+
+    def test_metadata_timeout_uses_remaining_auth_budget(self):
+        self.now = 137
+        args = crates.build_parser().parse_args([
+            "publish-loop", "--sha", SHA, "--tag", "v0.1.1", "--manifest", "unread.json", "--token-deadline", "900",
+        ])
+
+        def stall(cmd, **kwargs):
+            self.assertEqual(cmd[:2], ["cargo", "metadata"])
+            self.assertEqual(kwargs.get("timeout"), 763)
+            self.now += kwargs["timeout"]
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+        with mock.patch.object(subprocess, "run", side_effect=stall):
+            with self.assertRaisesRegex(crates.Stop, "metadata timed out"):
+                crates._dispatch(args, self.runtime)
+        self.assertEqual(self.now, 900)
+        self.assertFalse(self.uploads)
+
+    def test_window_ends_during_precheck(self):
+        def slow_precheck(*args, **kwargs):
+            self.now = 10
+            return "pending"
+
+        with mock.patch.object(crates, "precheck_crate", side_effect=slow_precheck):
+            with self.assertRaisesRegex(crates.Stop, "expired before uploading"):
+                self.publish(10, initial=True)
+        self.assertFalse(self.uploads)
+
+    def test_uncertain_upload_is_reconciled_before_resume(self):
+        def interrupted(name):
+            self.upload(name)
+            raise crates.Stop("authentication expired after acceptance")
+
+        with mock.patch.object(self, "runtime", crates.Runtime(clock=self.runtime.clock, git=self.runtime.git, publisher=interrupted)):
+            with self.assertRaisesRegex(crates.Stop, "expired"):
+                self.publish(30, initial=True)
+        with self.assertRaisesRegex(crates.Stop, "timeout confirming second"):
+            self.publish(30)
+        self.assertEqual(self.uploads, ["first"])
+
+
 class HardeningRegressionTest(unittest.TestCase):
     def setUp(self):
         self.stub = CratesStub()
@@ -108,6 +209,7 @@ class HardeningRegressionTest(unittest.TestCase):
                         0.1,
                         crates.Deadline(30),
                         crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: self.remote_tags, publisher=pub),
+                        allow_upload=True,
                     )
                 self.assertEqual(called, [first])
 
@@ -241,7 +343,7 @@ class HardeningRegressionTest(unittest.TestCase):
         self.assertIn("--registry", pub_cmd)
         self.assertIn("crates-io", pub_cmd)
         self.assertEqual(pub_timeout, 3.5)
-        self.assertIn("upload may have succeeded", str(ctx.exception))
+        self.assertIn("upload may have succeeded, reconcile only and do not resend", str(ctx.exception))
 
     def test_cargo_publish_passes_explicit_target_dir_and_manifest_path(self):
         target_dir = self.dir / "custom-target"
@@ -358,6 +460,7 @@ class HardeningRegressionTest(unittest.TestCase):
                 0.1,
                 crates.Deadline(30),
                 crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: annotated_tags, publisher=untrusted_pub),
+                allow_upload=True,
             )
         self.assertIn("trust/yank", str(ctx.exception))
 

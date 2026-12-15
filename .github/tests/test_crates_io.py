@@ -305,6 +305,7 @@ class StubHttpTest(unittest.TestCase):
                 "origin",
                 interval=0.1,
                 deadline=crates.Deadline(60),
+                allow_upload=True,
                 runtime=crates.Runtime(
                     sleep=lambda _: None, git=lambda _r, _d: self.remote_tags, publisher=fake_publisher
                 ),
@@ -340,6 +341,7 @@ class StubHttpTest(unittest.TestCase):
                 "origin",
                 interval=0.1,
                 deadline=crates.Deadline(60),
+                allow_upload=True,
                 runtime=crates.Runtime(
                     sleep=lambda _: None, git=lambda _r, _d: self.remote_tags, publisher=tampered_publisher
                 ),
