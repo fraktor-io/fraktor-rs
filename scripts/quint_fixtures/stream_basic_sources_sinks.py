@@ -15,10 +15,12 @@ FIXTURE = stream_fixture(
     mutants=(
         Mutant(
             name="premature_completion",
-            edits=((
-                "iteratorEndObserved' = false, phase' = 0,",
-                "iteratorEndObserved' = false, phase' = if (iterRemaining == 1) 1 else 0,",
-            ),),
+            edits=(
+                (
+                    "iteratorEndObserved' = false, phase' = 0,",
+                    "iteratorEndObserved' = false, phase' = if (iterRemaining == 1) 1 else 0,",
+                ),
+            ),
             skips=(("unknownIteratorBoundTest", ("observeIteratorEnd",)),),
             runs=("unknownIteratorBoundTest",),
             violates=("unknownBoundAwaitsDemand", "unknownIteratorPull"),
@@ -31,19 +33,23 @@ FIXTURE = stream_fixture(
         ),
         Mutant(
             name="double_emit",
-            edits=((
-                "iterRemaining' = 0, emittedCount' = 1, sinkBufLen' = sinkBufLen,",
-                "iterRemaining' = 0, emittedCount' = 2, sinkBufLen' = sinkBufLen,",
-            ),),
+            edits=(
+                (
+                    "iterRemaining' = 0, emittedCount' = 1, sinkBufLen' = sinkBufLen,",
+                    "iterRemaining' = 0, emittedCount' = 2, sinkBufLen' = sinkBufLen,",
+                ),
+            ),
             runs=("singleAndIteratorSourceTest",),
             violates=("singleEmitsAtMostOne", "singleSourcePull"),
         ),
         Mutant(
             name="false_success",
-            edits=((
-                "opMode == 7,\n    phase == 0,\n    iteratorEndObserved' = false,\n    opMode' = opMode, phase' = 2,",
-                "opMode == 7,\n    phase == 0,\n    iteratorEndObserved' = false,\n    opMode' = opMode, phase' = 1,",
-            ),),
+            edits=(
+                (
+                    "opMode == 7,\n    phase == 0,\n    iteratorEndObserved' = false,\n    opMode' = opMode, phase' = 2,",
+                    "opMode == 7,\n    phase == 0,\n    iteratorEndObserved' = false,\n    opMode' = opMode, phase' = 1,",
+                ),
+            ),
             runs=("failedSourceEmitsErrorImmediatelyTest",),
             violates=("failedSourceNeverEmits", "failedSourcePreStart"),
         ),
