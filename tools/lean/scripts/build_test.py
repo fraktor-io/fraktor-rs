@@ -23,6 +23,13 @@ echo "{name} $*" >> "{log}"
 """
 
 
+def kill_group(group):
+    try:
+        os.killpg(group, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def alive(pid):
     try:
         os.kill(pid, 0)
@@ -181,6 +188,33 @@ class BuildScriptTest(unittest.TestCase):
         run.send_signal(signal.SIGTERM)
         run.wait(timeout=30)
         self.assertEqual(self.calls(), ["stopped"], "the run released the lock before its worker stopped")
+
+    def test_a_leader_that_ignores_the_signal_is_killed_after_the_grace_period(self):
+        pid = self.root / "leader.pid"
+        run = self.spawn(
+            self.command("run", "sh", "-c", f'trap "" TERM; echo $$ > "{pid}"; while :; do sleep 0.1; done'),
+            env=self.environ({"FRAKTOR_LEAN_CANCEL_SECONDS": "1"}),
+        )
+        self.until(lambda: pid.exists() and pid.read_text().strip(), "the leader never started")
+        leader = int(pid.read_text())
+        self.addCleanup(kill_group, leader)
+        run.send_signal(signal.SIGTERM)
+        self.assertEqual(run.wait(timeout=30), 128 + signal.SIGKILL)
+        self.assertFalse(alive(leader), "the run released the lock while its leader still ran")
+
+    def test_a_zombie_left_in_the_group_does_not_keep_the_lock(self):
+        pid = self.root / "leader.pid"
+        run = self.spawn(
+            self.command("run", "sh", "-c", f'echo $$ > "{pid}"; while :; do sleep 0.1; done'), env=self.environ()
+        )
+        self.until(lambda: pid.exists() and pid.read_text().strip(), "the leader never started")
+        group = int(pid.read_text())
+        self.addCleanup(kill_group, group)
+        zombie = subprocess.Popen(["true"], process_group=group)
+        self.addCleanup(zombie.wait)
+        self.until(lambda: not alive(zombie.pid), "the zombie never exited")
+        run.send_signal(signal.SIGTERM)
+        self.assertEqual(run.wait(timeout=20), 128 + signal.SIGTERM)
 
     def test_a_nested_entry_does_not_wait_for_itself(self):
         script = f"bash {self.lean / 'scripts' / 'build.sh'} holds-lock && bash {self.lean / 'scripts' / 'build.sh'} lake build"

@@ -35,8 +35,9 @@ holds_lock() {
 # lock until the child ends. The child does not inherit the locked descriptor, so a process it
 # leaves behind does not keep the lock. Ctrl-C, SIGTERM and SIGHUP go to the whole group, so
 # Charon, Aeneas or lake under a wrapper script stop with it instead of outliving the lock. After
-# such a signal the lock is held until the whole group has stopped, and a group still running
-# after 30 seconds is killed. A run that ends on its own may leave idle processes behind.
+# such a signal the lock is held until every live process of the group has stopped (zombies do
+# not count), and the group is killed when it still runs $FRAKTOR_LEAN_CANCEL_SECONDS (default
+# 30) after the first signal. A run that ends on its own may leave idle processes behind.
 take_lock='
 import fcntl, os, signal, subprocess, sys, time
 path, argv = sys.argv[1], sys.argv[2:]
@@ -47,26 +48,31 @@ except BlockingIOError:
     print(f"build.sh: another Lean run holds {path}; waiting for it to finish", file=sys.stderr, flush=True)
     fcntl.flock(fd, fcntl.LOCK_EX)
 child = subprocess.Popen(argv, preexec_fn=os.setpgrp)
-cancelled = []
-def forward(number, frame):
-    cancelled.append(number)
+grace = float(os.environ.get("FRAKTOR_LEAN_CANCEL_SECONDS", "30"))
+cancelled_at = []
+def signal_group(number):
     try:
         os.killpg(child.pid, number)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
+def forward(number, frame):
+    if not cancelled_at:
+        cancelled_at.append(time.monotonic())
+    signal_group(number)
 for passed in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(passed, forward)
-code = child.wait()
 def group_running():
-    try:
-        os.killpg(child.pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-deadline = time.monotonic() + 30
-while cancelled and group_running():
-    if time.monotonic() > deadline:
-        forward(signal.SIGKILL, None)
+    listing = subprocess.run(["ps", "-A", "-o", "pgid=,stat="], capture_output=True, text=True).stdout
+    rows = (line.split() for line in listing.splitlines())
+    return any(row[0] == str(child.pid) and not row[1].startswith("Z") for row in rows if len(row) == 2)
+code = None
+while True:
+    if code is None:
+        code = child.poll()
+    if code is not None and not (cancelled_at and group_running()):
+        break
+    if cancelled_at and time.monotonic() > cancelled_at[0] + grace:
+        signal_group(signal.SIGKILL)
     time.sleep(0.1)
 sys.exit(code if code >= 0 else 128 - code)
 '
