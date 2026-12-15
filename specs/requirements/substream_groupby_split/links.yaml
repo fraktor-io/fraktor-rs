@@ -33,8 +33,7 @@ scenarios:
     - substreamCancelOrTimeout
     - onUpstreamFinish
     - substreamPullDeliversPending
-    mbt_replays:
-    - mbt-replays/stream-substream-groupby-split.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-566
@@ -49,8 +48,7 @@ scenarios:
     - openSubstream
     - substreamCancelOrTimeout
     - onMasterDownstreamCancel
-    mbt_replays:
-    - mbt-replays/stream-substream-groupby-split.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:466-566
@@ -63,8 +61,7 @@ scenarios:
     - configureSplitEagerCancel
     - openSubstream
     - substreamCancelOrTimeout
-    mbt_replays:
-    - mbt-replays/stream-substream-groupby-split.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:623-728
@@ -77,8 +74,7 @@ scenarios:
     quint_actions:
     - openSubstream
     - rejectOverMaxSubstreamsStop
-    mbt_replays:
-    - mbt-replays/stream-substream-groupby-split.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:484-494
@@ -90,8 +86,7 @@ scenarios:
     quint_actions:
     - openSubstream
     - onUpstreamFailureAbort
-    mbt_replays:
-    - mbt-replays/stream-substream-groupby-split.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462-463
@@ -108,8 +103,7 @@ scenarios:
     - splitRolloverToNextSubstream
     - substreamPullDeliversPending
     - onUpstreamFinish
-    mbt_replays:
-    - mbt-replays/stream-substream-groupby-split.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:642-675
