@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt` (#122, #355, #356, #511)."""
+"""Fixture for `crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt` (#122, #355, #356, #376, #511)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,9 @@ from quint_fixtures import Mutant, stream_fixture
 FIXTURE = stream_fixture(
     "actor_graph_interpreter_driver",
     runs=(
+        "afterDelayTest",
+        "missingClockTest",
+        "ownershipRefusedTest",
         "asyncCallbackAutoProgressTest",
         "stageTimerAutoFireTest",
         "boundaryDemandAndCancelTest",
@@ -42,6 +45,51 @@ FIXTURE = stream_fixture(
         "starvedDueTimer",
     ),
     mutants=(
+        Mutant(
+            name="unowned_admission",
+            edits=(("hasClock and ownsIsland", "hasClock"),),
+            runs=("ownershipRefusedTest",),
+            violates=("admissionFailed", "ownershipRefused"),
+        ),
+        Mutant(
+            name="clockless_admission",
+            edits=(("hasClock and ownsIsland", "ownsIsland"),),
+            runs=("missingClockTest",),
+            violates=("admissionFailed", "missingClock"),
+        ),
+        Mutant(
+            name="leaked_timer",
+            edits=(
+                (
+                    "driverState == \"Running\", driverState' = \"Stopped\", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false",
+                    "driverState == \"Running\", driverState' = \"Stopped\", asyncPending' = 0, wakeScheduled' = false, timerArmed' = timerArmed",
+                ),
+            ),
+            runs=("abruptShutdownAbortsLiveGraphTest",),
+            violates=("stoppedClearsDriverState", "abortDriver"),
+        ),
+        Mutant(
+            name="live_completion",
+            edits=(
+                (
+                    "driverState' = \"Stopped\", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,\n    boundaryDemand' = boundaryDemand",
+                    "driverState' = \"Running\", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,\n    boundaryDemand' = boundaryDemand",
+                ),
+            ),
+            runs=("asyncCallbackAutoProgressTest",),
+            violates=("completionStopsActor", "completeGraph"),
+        ),
+        Mutant(
+            name="early_cancel",
+            edits=(
+                (
+                    "boundaryCancelled' = false, postStopCount' = 0,",
+                    "boundaryCancelled' = (hasClock and ownsIsland), postStopCount' = 0,",
+                ),
+            ),
+            runs=("afterDelayTest",),
+            violates=("delayPending", "startAfterDelay"),
+        ),
         Mutant(
             name="lost_async_wake",
             edits=(
@@ -140,7 +188,7 @@ FIXTURE = stream_fixture(
             ),
             runs=("syncLimitResumeTest",),
             skips=(("syncLimitResumeTest", ("handleResume", "completeGraph")),),
-            violates=("suspendedRequiresResume", "deliverAsyncWake"),
+            violates=("resumeOnlyWhenBudgetExhausted", "deliverAsyncWake"),
         ),
         Mutant(
             name="undercharged_timer_budget",
@@ -158,7 +206,7 @@ FIXTURE = stream_fixture(
             ),
             runs=("timerSyncLimitResumeTest",),
             skips=(("timerSyncLimitResumeTest", ("handleResume", "completeGraph")),),
-            violates=("suspendedRequiresResume", "deliverTimerTick"),
+            violates=("noLostAsyncWake", "deliverTimerTick"),
         ),
     ),
 )
