@@ -81,3 +81,11 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-295
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-345
+- id: SRS-LC-008
+  parent: SRS-LC-000
+  title: Configured user guardian supervision strategy (stop vs escalate)
+  description: Apply the configured /user guardian supervisor strategy on the guardian's own turn so a stopping strategy stops only the failing top-level actor with existenceConfirmed=true and addressTerminated=false while keeping the ActorSystem alive, whereas an escalating strategy propagates the failure to the root guardian and terminates the entire ActorSystem.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-324
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392
