@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Tests of the merge line, version 1 (#569): the decision and its GitHub adaptor, without network."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import merge_line_github as io  # noqa: E402
+from merge_line import CONFLICTING, FAILURE, PENDING, SUCCESS, Action, Pull, base_candidates, decide  # noqa: E402
+
+
+def pr(n: int, **kw) -> Pull:
+    fields = {"head": f"{n:040d}", "created_at": f"2026-12-15T00:{n:02d}:00Z", "checks": SUCCESS, "current": True}
+    fields.update(kw)
+    return Pull(number=n, **fields)
+
+
+def acts(*pulls: Pull) -> list[tuple[str, int]]:
+    return [(a.kind, a.pr) for a in decide(pulls).actions]
+
+
+class Order(unittest.TestCase):
+    def test_bug_prs_come_first_then_the_oldest_created(self):
+        decision = decide([pr(3), pr(1), pr(4, bug=True), pr(2, bug=True)])
+        self.assertEqual(decision.order, (2, 4, 1, 3))
+
+    def test_a_larger_change_comes_before_an_older_one_of_the_same_kind(self):
+        decision = decide([pr(1, lines=10), pr(2, lines=900), pr(3, lines=900), pr(4, bug=True, lines=1)])
+        self.assertEqual(decision.order, (4, 2, 3, 1))
+
+    def test_a_bug_pr_takes_the_head(self):
+        self.assertEqual(acts(pr(1), pr(9, bug=True)), [("arm", 9)])
+
+
+class AutoMerge(unittest.TestCase):
+    def test_only_the_head_gets_auto_merge_pinned_to_its_head_commit(self):
+        self.assertEqual(decide([pr(1), pr(2), pr(3)]).actions, (Action("arm", 1, f"{1:040d}"),))
+
+    def test_no_auto_merge_while_the_merge_queue_holds_a_pr(self):
+        decision = decide([pr(1, in_queue=True), pr(2)])
+        self.assertEqual(decision.actions, ())
+        self.assertIn("#1", decision.waits[0])
+
+    def test_a_head_that_already_carries_auto_merge_is_not_armed_again(self):
+        self.assertEqual(acts(pr(1, auto_merge=True), pr(2)), [])
+
+    def test_a_pr_github_has_not_judged_mergeable_is_passed_over(self):
+        decision = decide([pr(1, mergeable="UNKNOWN"), pr(2)])
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 2)])
+        self.assertIn("#1 waits: GitHub reports it UNKNOWN/CLEAN", decision.waits)
+
+    def test_a_pr_blocked_by_anything_else_is_passed_over(self):
+        decision = decide([pr(1, merge_state="BLOCKED"), pr(2, merge_state="BLOCKED")])
+        self.assertEqual(decision.actions, ())
+        self.assertIn("#1 waits: GitHub reports it MERGEABLE/BLOCKED", decision.waits)
+
+    def test_an_empty_line_does_nothing(self):
+        self.assertEqual(decide([]).actions, ())
+
+
+class Skips(unittest.TestCase):
+    def test_a_pr_with_the_merge_hold_label_is_neither_armed_nor_updated(self):
+        self.assertEqual(acts(pr(1, hold=True), pr(2, hold=True, current=False), pr(3)), [("arm", 3)])
+
+    def test_a_pr_with_unresolved_threads_is_skipped(self):
+        self.assertEqual(acts(pr(1, unresolved=2), pr(2)), [("arm", 2)])
+
+    def test_a_red_pr_is_skipped(self):
+        self.assertEqual(acts(pr(1, checks=FAILURE), pr(2)), [("arm", 2)])
+
+    def test_a_conflicting_pr_is_skipped(self):
+        self.assertEqual(acts(pr(1, mergeable=CONFLICTING), pr(2)), [("arm", 2)])
+
+    def test_a_pending_head_is_skipped_and_the_next_green_current_pr_is_armed(self):
+        decision = decide([pr(1, checks=PENDING), pr(2)])
+        self.assertEqual(decision.actions, (Action("arm", 2, f"{2:040d}"),))
+        self.assertIn("#1 skipped: required checks are pending", decision.waits)
+
+
+class UpdateBranch(unittest.TestCase):
+    def test_the_head_and_the_next_behind_main_are_updated_at_most_two(self):
+        self.assertEqual(
+            acts(pr(1, current=False), pr(2, current=False), pr(3, current=False)),
+            [("update_branch", 1), ("update_branch", 2)],
+        )
+
+    def test_only_green_prs_behind_main_are_updated(self):
+        self.assertEqual(acts(pr(1, current=False), pr(2, checks=PENDING, current=False)), [("update_branch", 1)])
+
+    def test_the_first_two_green_prs_behind_main_are_updated_even_while_another_is_armed(self):
+        pulls = [
+            pr(1, current=False),
+            pr(2, auto_merge=True),
+            pr(3, checks=PENDING),
+            pr(4, current=False),
+            pr(5, current=False),
+        ]
+        self.assertEqual(acts(*pulls), [("update_branch", 1), ("update_branch", 4)])
+        self.assertEqual(
+            acts(pr(1, current=False), pr(2), pr(3, current=False)),
+            [("arm", 2), ("update_branch", 1), ("update_branch", 3)],
+        )
+
+    def test_when_the_first_ready_pr_already_carries_auto_merge_no_other_pr_is_armed(self):
+        decision = decide([pr(1, auto_merge=True, armed_at="2026-12-15T07:00:00Z"), pr(2)])
+        self.assertEqual(decision.actions, ())
+        self.assertIn("#1 already carries auto-merge (since 2026-12-15T07:00:00Z)", decision.waits)
+
+    def test_nothing_is_updated_while_the_merge_queue_holds_a_pr(self):
+        self.assertEqual(acts(pr(1, in_queue=True), pr(2, current=False)), [])
+
+
+class BaseCandidates(unittest.TestCase):
+    def test_main_is_compared_only_for_green_prs_no_one_has_to_act_on(self):
+        self.assertEqual(
+            base_candidates([pr(1, unresolved=1), pr(2), pr(3, checks=PENDING), pr(4, hold=True), pr(5)]), [2, 5]
+        )
+        self.assertEqual(base_candidates([pr(1, in_queue=True), pr(2)]), [])
+
+
+class Idempotency(unittest.TestCase):
+    def test_the_same_github_state_gives_the_same_decision(self):
+        pulls = [pr(1, current=False), pr(2, bug=True, checks=FAILURE), pr(3)]
+        self.assertEqual(decide(pulls), decide(list(reversed(pulls))))
+
+
+REPO = "o/r"
+
+
+REQUIRED = frozenset({"CI Gate", "Lean Gate"})
+
+
+def run_check(conclusion="SUCCESS", status="COMPLETED", name="CI Gate"):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion}
+
+
+def both_gates(conclusion="SUCCESS", status="COMPLETED"):
+    return [run_check(conclusion, status), run_check(conclusion, status, name="Lean Gate")]
+
+
+def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None):
+    contexts = {"totalCount": len(checks) if total is None else total, "nodes": list(checks)}
+    return {
+        "id": f"PR_{n}",
+        "number": n,
+        "headRefOid": f"{n:040d}",
+        "createdAt": f"2026-12-15T00:{n:02d}:00Z",
+        "additions": 30,
+        "deletions": 12,
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "CLEAN",
+        "isInMergeQueue": queued,
+        "autoMergeRequest": {"enabledAt": "2026-12-15T07:00:00Z"} if auto else None,
+        "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
+        "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
+    }
+
+
+def listed(n, draft=False, fork=False, queued=False):
+    return {"number": n, "isDraft": draft, "isCrossRepository": fork, "isInMergeQueue": queued}
+
+
+def page(nodes, after=None):
+    info = {"hasNextPage": after is not None, "endCursor": after}
+    return {"data": {"repository": {"pullRequests": {"pageInfo": info, "nodes": nodes}}}}
+
+
+class FakeGh:
+    def __init__(self, routes: dict[str, object]):
+        self.routes, self.calls = routes, []
+
+    def __call__(self, args: list[str]) -> str:
+        self.calls.append(args)
+        line = " ".join(args)
+        for key, value in self.routes.items():
+            if key in line:
+                return json.dumps(value)
+        return json.dumps({"data": {}})
+
+
+class AdaptorRequiredChecks(unittest.TestCase):
+    def test_only_the_required_checks_of_main_count(self):
+        checks = [*both_gates(), run_check("FAILURE", name="Optional")]
+        self.assertEqual(io.required_checks(checks, REQUIRED), SUCCESS)
+
+    def test_a_failure_wins_over_pending(self):
+        checks = [run_check("FAILURE"), run_check(None, "IN_PROGRESS", name="Lean Gate")]
+        self.assertEqual(io.required_checks(checks, REQUIRED), FAILURE)
+
+    def test_a_required_check_not_reported_yet_is_pending_even_when_the_others_are_green(self):
+        self.assertEqual(io.required_checks([run_check()], REQUIRED), PENDING)
+
+    def test_nothing_reported_or_still_running_is_pending(self):
+        self.assertEqual(io.required_checks([], REQUIRED), PENDING)
+        self.assertEqual(io.required_checks(both_gates(None, "QUEUED"), REQUIRED), PENDING)
+        status = {"__typename": "StatusContext", "context": "Lean Gate", "state": "PENDING"}
+        self.assertEqual(io.required_checks([run_check(), status], REQUIRED), PENDING)
+
+
+def run_at(conclusion, status="COMPLETED", *, started="", completed="", run_id=0):
+    check = run_check(conclusion, status)
+    check.update(startedAt=started or None, completedAt=completed or None, databaseId=run_id)
+    return [check, run_check(name="Lean Gate")]
+
+
+def status_at(state, created):
+    return {"__typename": "StatusContext", "context": "CI Gate", "state": state, "createdAt": created}
+
+
+class AdaptorRerunChecks(unittest.TestCase):
+    """After a rerun the rollup keeps the old run next to the new one; only the newest counts."""
+
+    def test_an_old_failure_and_a_new_success_is_success(self):
+        old = run_at("FAILURE", started="2026-12-15T06:00:00Z", run_id=1)
+        new = run_at("SUCCESS", started="2026-12-15T07:00:00Z", run_id=2)
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), SUCCESS)
+
+    def test_an_old_success_and_a_new_failure_is_failure(self):
+        old = run_at("SUCCESS", started="2026-12-15T06:00:00Z", run_id=1)
+        new = run_at("FAILURE", started="2026-12-15T07:00:00Z", run_id=2)
+        self.assertEqual(io.required_checks(old[:1] + new, REQUIRED), FAILURE)
+
+    def test_an_old_cancelled_run_and_a_new_running_one_is_pending(self):
+        old = run_at("CANCELLED", started="2026-12-15T06:00:00Z", run_id=1)
+        new = run_at(None, "IN_PROGRESS", started="2026-12-15T07:00:00Z", run_id=2)
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), PENDING)
+
+    def test_a_queued_rerun_without_any_time_beats_an_old_success_by_its_larger_id(self):
+        old = run_at("SUCCESS", started="2026-12-15T06:00:00Z", completed="2026-12-15T06:30:00Z", run_id=1)
+        new = run_at(None, "QUEUED", run_id=2)
+        self.assertEqual(io.required_checks(old[:1] + new, REQUIRED), PENDING)
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), PENDING)
+
+    def test_the_larger_id_decides_and_times_break_a_tie_without_ids(self):
+        old = run_at("FAILURE", completed="2026-12-15T06:00:00Z")
+        new = run_at("SUCCESS", completed="2026-12-15T07:00:00Z")
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), SUCCESS)
+        self.assertEqual(
+            io.required_checks(run_at("FAILURE", run_id=1)[:1] + run_at("SUCCESS", run_id=2), REQUIRED), SUCCESS
+        )
+        self.assertEqual(
+            io.required_checks(run_at("SUCCESS", run_id=1)[:1] + run_at("FAILURE", run_id=2), REQUIRED), FAILURE
+        )
+
+    def test_the_newest_status_context_decides(self):
+        lean = run_check(name="Lean Gate")
+        old, new = "2026-12-15T06:00:00Z", "2026-12-15T07:00:00Z"
+        self.assertEqual(
+            io.required_checks([status_at("SUCCESS", new), status_at("FAILURE", old), lean], REQUIRED), SUCCESS
+        )
+        self.assertEqual(
+            io.required_checks([status_at("SUCCESS", old), status_at("ERROR", new), lean], REQUIRED), FAILURE
+        )
+        self.assertEqual(
+            io.required_checks([status_at("PENDING", new), status_at("FAILURE", old), lean], REQUIRED), PENDING
+        )
+
+
+class AdaptorReadLine(unittest.TestCase):
+    def fake(self, first=None, fork_queued=False):
+        nodes = [listed(1), listed(2), listed(3, draft=True), listed(4, fork=True, queued=fork_queued)]
+        p1 = first or pr_node(1, checks=both_gates(), labels=["bug"], threads=[True])
+        p2 = pr_node(2, checks=both_gates(None, "IN_PROGRESS"), labels=["merge-hold"], auto=True)
+        return FakeGh(
+            {
+                "cursor=c1": page(nodes[2:]),
+                "pullRequests(states:OPEN": page(nodes[:2], after="c1"),
+                "p1:pullRequest": {"data": {"repository": {"p1": p1, "p2": p2}}},
+                "branches/main": sorted(REQUIRED),
+                "commits/main": {"sha": "m" * 40},
+                "compare/": {"behind_by": 0},
+            }
+        )
+
+    def test_the_line_reads_every_input_of_the_decision_and_skips_drafts_and_forks(self):
+        line = io.read_line(self.fake(), REPO)
+        (one, two), ids = line.pulls, line.node_ids
+        self.assertEqual((one.number, one.bug, one.checks, one.unresolved, one.current), (1, True, SUCCESS, 0, True))
+        self.assertEqual((one.mergeable, one.merge_state, one.lines, one.hold), ("MERGEABLE", "CLEAN", 42, False))
+        self.assertEqual((two.number, two.checks, two.auto_merge, two.current), (2, PENDING, True, False))
+        self.assertEqual((two.armed_at, two.hold), ("2026-12-15T07:00:00Z", True))
+        self.assertEqual((ids, line.queued_outside), ({1: "PR_1", 2: "PR_2"}, ()))
+
+    def test_every_page_of_open_prs_is_read_before_filtering(self):
+        fake = self.fake()
+        io.read_line(fake, REPO)
+        lists = [args for args in fake.calls if "pullRequests(states:OPEN" in " ".join(args)]
+        self.assertEqual(len(lists), 2)
+        self.assertIn("cursor=c1", lists[1])
+
+    def test_a_fork_pr_in_the_merge_queue_stops_the_line(self):
+        fake = self.fake(fork_queued=True)
+        line = io.read_line(fake, REPO)
+        self.assertEqual(line.queued_outside, (4,))
+        self.assertFalse(any("compare/" in " ".join(args) for args in fake.calls))
+        decision = decide(line.pulls, line.queued_outside)
+        self.assertEqual(decision.actions, ())
+        self.assertIn("#4", decision.waits[0])
+
+    def test_labels_or_review_threads_past_the_first_hundred_fail_the_run(self):
+        for field in ("labels", "reviewThreads"):
+            node = pr_node(1, checks=both_gates())
+            node[field]["totalCount"] = 101
+            with self.assertRaises(RuntimeError, msg=field):
+                io.read_line(self.fake(first=node), REPO)
+
+    def test_every_pr_is_read_in_one_query_and_main_is_compared_only_for_candidates(self):
+        fake = self.fake()
+        io.read_line(fake, REPO)
+        details = [args for args in fake.calls if "p1:pullRequest" in " ".join(args)]
+        self.assertEqual(len(details), 1)
+        self.assertIn("p2:pullRequest", " ".join(details[0]))
+        compares = [args for args in fake.calls if any("compare/" in a for a in args)]
+        self.assertEqual(len(compares), 1)
+        self.assertIn(f"compare/{'m' * 40}...{1:040d}?per_page=1", compares[0][1])
+
+    def test_check_contexts_past_the_first_hundred_fail_the_run(self):
+        with self.assertRaises(RuntimeError):
+            io.read_line(self.fake(first=pr_node(1, checks=both_gates(), total=101)), REPO)
+
+    def test_no_readable_required_check_fails_the_run(self):
+        fake = self.fake()
+        fake.routes["branches/main"] = None
+        with self.assertRaises(RuntimeError):
+            io.read_line(fake, REPO)
+
+
+class AdaptorApply(unittest.TestCase):
+    def test_auto_merge_and_update_branch_pin_the_head_commit(self):
+        fake = FakeGh({})
+        io.apply(fake, REPO, {1: "PR_1"}, (Action("arm", 1, "a" * 40), Action("update_branch", 2, "b" * 40)))
+        arm, update = fake.calls
+        self.assertIn("head=" + "a" * 40, arm)
+        self.assertIn("mergeMethod:SQUASH", " ".join(arm))
+        self.assertEqual(update[:4], ["api", "-X", "PUT", "repos/o/r/pulls/2/update-branch"])
+        self.assertIn("expected_head_sha=" + "b" * 40, update)
+
+
+class AdaptorRetry(unittest.TestCase):
+    def test_a_network_blip_is_retried_and_any_other_error_raises_at_once(self):
+        calls = []
+
+        def flaky(args):
+            calls.append(args)
+            if len(calls) < 3:
+                raise RuntimeError("gh api: error connecting to api.github.com")
+            return "ok"
+
+        self.assertEqual(io.retrying(flaky, sleep=lambda _: None)(["api"]), "ok")
+        calls.clear()
+
+        def broken(args):
+            calls.append(args)
+            raise RuntimeError("gh api: HTTP 422 Unprocessable Entity")
+
+        with self.assertRaises(RuntimeError):
+            io.retrying(broken, sleep=lambda _: None)(["api"])
+        self.assertEqual(len(calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
