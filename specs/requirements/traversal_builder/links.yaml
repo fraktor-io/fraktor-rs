@@ -52,6 +52,9 @@ scenarios:
     - keepRightTraversalReplayTest
     - keepBothTraversalReplayTest
     - keepNoneTraversalReplayTest
+    - rejectTupleTransformTest
+    - rejectSingletonTupleTransformTest
+    - transformAfterKeepRightTest
     quint_invariants:
     - matStackNonNegativeAndFinalOne
     - keepSelectionMatchesPekko
