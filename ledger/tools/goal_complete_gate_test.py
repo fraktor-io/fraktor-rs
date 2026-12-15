@@ -1640,6 +1640,62 @@ def test_fence_closer_must_be_one_contiguous_run():
             print(f"{label}: split closer keeps the fence open: exit_code =", result["exit_code"])
 
 
+def test_check_docs_passes_for_real_repo_and_fails_closed_on_broken_docs():
+    """--check-docs validates all real docs/goals/*.md in-process and fails closed on mismatches."""
+    proc = subprocess.run(
+        [sys.executable, str(GATE), "--check-docs"],
+        cwd=str(REPO),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
+    assert "0 error(s)" in proc.stdout, proc.stdout
+
+    # Negative control 1: table id mismatch fails closed.
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        goals_dir = root / "docs" / "goals"
+        goals_dir.mkdir(parents=True)
+        (goals_dir / "g0z.md").write_text(
+            "# Goal G0z: sample\n\n## Target Nodes\n\n| id |\n| --- |\n| `a/Wrong.scala` |\n",
+            encoding="utf-8",
+        )
+        ledger = root / "ledger" / "nodes.yaml"
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text(ledger_yaml([("a/Expected.scala", "green", "G0z")]), encoding="utf-8")
+        bad_table = subprocess.run(
+            [sys.executable, str(GATE), "--check-docs", "--goals-dir", str(goals_dir), "--ledger", str(ledger)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert bad_table.returncode != 0, (bad_table.returncode, bad_table.stdout, bad_table.stderr)
+        assert "G0z" in bad_table.stderr, bad_table.stderr
+
+    # Negative control 2: missing goal header fails closed.
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        goals_dir = root / "docs" / "goals"
+        goals_dir.mkdir(parents=True)
+        (goals_dir / "g0z.md").write_text(
+            "# Not a goal header\n\n## Target Nodes\n\n| id |\n| --- |\n| `a/Expected.scala` |\n",
+            encoding="utf-8",
+        )
+        ledger = root / "ledger" / "nodes.yaml"
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text(ledger_yaml([("a/Expected.scala", "green", "G0z")]), encoding="utf-8")
+        bad_header = subprocess.run(
+            [sys.executable, str(GATE), "--check-docs", "--goals-dir", str(goals_dir), "--ledger", str(ledger)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert bad_header.returncode != 0, (bad_header.returncode, bad_header.stdout, bad_header.stderr)
+
+
 def main() -> int:
     tests = [
         test_pending_node_is_not_complete,
@@ -1712,6 +1768,7 @@ def main() -> int:
         test_invalid_or_missing_english_headings_fail,
         test_four_space_indented_backticks_do_not_open_a_fence,
         test_fence_closer_must_be_one_contiguous_run,
+        test_check_docs_passes_for_real_repo_and_fails_closed_on_broken_docs,
     ]
     failures = 0
     for test in tests:

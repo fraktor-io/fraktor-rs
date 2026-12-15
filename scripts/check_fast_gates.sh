@@ -111,6 +111,12 @@ if selected docs; then
     uv run python3 ledger/tools/spec_port_gaps_guard.py
   queue_task "docs" "ledger/tools/relocate_nodes.py" \
     uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check
+  queue_task "docs" "ledger/tools/report_ledger_1to1.py" \
+    uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check
+  queue_task "docs" "ledger/tools/pekko_baseline.py check-refs" \
+    uv run python3 ledger/tools/pekko_baseline.py check-refs
+  queue_task "docs" "ledger/tools/goal_complete_gate.py --check-docs" \
+    uv run --with pyyaml python3 ledger/tools/goal_complete_gate.py --check-docs
 fi
 
 if selected public-api; then

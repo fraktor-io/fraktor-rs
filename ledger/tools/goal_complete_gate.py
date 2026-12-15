@@ -20,16 +20,19 @@ triage や ledger-update の指示に頼らず、機械的に次を順に行う�
 それ以外は port_node へ戻す。
 """
 
+import argparse
 import json
 import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import yaml
 from excluded_approvals import ledger_loader
 
 LEDGER = os.path.join("ledger", "nodes.yaml")
+GOALS_DIR = os.path.join("docs", "goals")
 ROLLUP = os.path.join("ledger", "tools", "rollup.py")
 GOAL_PATH = re.compile(r"(?<![\w.-])docs/goals/[A-Za-z0-9_-]+\.md(?![\w./-])")
 TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
@@ -243,7 +246,81 @@ def evaluate(response: str | None) -> dict:
     return {"exit_code": exit_code, "goal": goal_id, "output": output}
 
 
-def main() -> int:
+def _load_goal_members(ledger_path: Path) -> tuple[dict[str, list[str]] | None, str]:
+    """Load ledger/nodes.yaml once and group active + retired node IDs by goal."""
+    if not ledger_path.is_file():
+        return None, f"台帳が無い: {ledger_path}"
+    try:
+        with ledger_path.open(encoding="utf-8") as f:
+            doc = yaml.load(f, Loader=ledger_loader()) or {}
+    except (OSError, yaml.YAMLError) as error:
+        return None, f"台帳を読めない ({ledger_path}): {error}"
+    if not isinstance(doc, dict):
+        return None, f"台帳のトップレベルがマッピングではない: {ledger_path}"
+    members_by_goal: dict[str, list[str]] = {}
+    for entry in doc.get("nodes") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("goal"), str) and isinstance(entry.get("id"), str):
+            members_by_goal.setdefault(entry["goal"], []).append(entry["id"])
+    retired = doc.get("retired")
+    if isinstance(retired, list):
+        for entry in retired:
+            if isinstance(entry, dict) and isinstance(entry.get("goal"), str) and isinstance(entry.get("id"), str):
+                members_by_goal.setdefault(entry["goal"], []).append(entry["id"])
+    return members_by_goal, ""
+
+
+def check_docs(goals_dir: Path = Path(GOALS_DIR), ledger_path: Path = Path(LEDGER)) -> tuple[int, list[str]]:
+    """Validate all non-.ja.md goal documents in-process against ledger/nodes.yaml."""
+    members_by_goal, error = _load_goal_members(ledger_path)
+    if members_by_goal is None:
+        return 0, [error]
+    docs = [p for p in sorted(goals_dir.glob("*.md")) if not p.name.endswith(".ja.md")]
+    if not docs:
+        return 0, [f"no goal documents under {goals_dir}"]
+    errors: list[str] = []
+    for doc_path in docs:
+        try:
+            text = doc_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            errors.append(f"{doc_path}: cannot read ({exc})")
+            continue
+        goal_id, err = goal_id_from_document(text)
+        if goal_id is None:
+            errors.append(f"{doc_path}: {err}")
+            continue
+        doc_ids, err = table_ids_from_document(text)
+        if doc_ids is None:
+            errors.append(f"{doc_path} ({goal_id}): {err}")
+            continue
+        member_ids = members_by_goal.get(goal_id, [])
+        if not member_ids:
+            errors.append(f"{doc_path} ({goal_id}): no ledger member for goal")
+            continue
+        if sorted(doc_ids) != sorted(member_ids):
+            errors.append(
+                f"{doc_path} ({goal_id}): table ids {sorted(doc_ids)} do not match ledger {sorted(member_ids)}"
+            )
+    return len(docs), errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--check-docs", action="store_true")
+    parser.add_argument("--goals-dir", default=GOALS_DIR)
+    parser.add_argument("--ledger", default=LEDGER)
+    args, unknown = parser.parse_known_args(argv)
+    if args.check_docs:
+        if unknown:
+            print(f"error: unknown arguments: {' '.join(unknown)}", file=sys.stderr)
+            return FAIL_EXIT
+        checked, errors = check_docs(Path(args.goals_dir), Path(args.ledger))
+        if errors:
+            for item in errors:
+                print(f"error: {item}", file=sys.stderr)
+            return 1
+        print(f"goal docs: checked {checked} file(s), 0 error(s)")
+        return 0
+
     try:
         result = evaluate(os.environ.get("TAKT_PREVIOUS_RESPONSE_FILE", ""))
     except Exception as error:  # 入力起因の失敗を JSON 契約へ変換する。原因は隠さない
