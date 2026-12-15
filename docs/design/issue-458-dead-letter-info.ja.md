@@ -14,12 +14,14 @@
 
 ## 公開 API と互換差
 
+> 履歴上の注記: この節は PR #543 時点の設計を記録したものであり、現在のコードとは異なる。現在の `LogMarker` は属性を持つ構造体であり、デッドレターの `Info` はマーカーを持ち（`Info::marker()` は `Some`）、`LogEvent::marker_property` は `Option<&MdcValue>` を返す。
+
 PR #543 で型付き `Info` に `marker_name` / `marker_property` を追加し、後続の案 A 実装で `LogEvent` トレイトにもデフォルト実装（`None`）付きの `marker_name(&self) -> Option<&str>` と `marker_property(&self, _key: &str) -> Option<&str>` を追加した（`Info` は完全修飾委譲 `Info::marker_name(self)` / `Info::marker_property(self, key)`、`Error` は `self.marker.map(|m| m.name())` で実装）。これにより `EventSink::publish(&self, event: &dyn LogEvent)` を含む共通ログインターフェースからも `pekkoDeadLetter`・`pekkoMessageClass`・`SECURITY` を観測できる。`Warning` および `Debug` へのマーカー対応は `#458` の範囲外とする。
 
 残る表現差は環境の違い（`pekkoMessageClass` が JVM クラス名ではなく Rust 型名、`log_class` が JVM `Class[?]` ではなく既存整数値 `i32`）と設計上の選択（公開 enum `LogMarker` の網羅 `match` 互換を保つため `Security` のみとし、デッドレターの `Info::marker()` は `None` を維持）に切り分け、既存公開 API の破壊的変更なしに `#458` を完了とする。
 
-Rust 側の根拠は `kernel/actor/Logging/log_event.rs`、`kernel/actor/Logging/info.rs`、`kernel/actor/Logging/error.rs`、`kernel/event/dead_letter_listener.rs`、`kernel/actor_ref/actor_ref_value.rs`、`kernel/actor/Logging/event_sink.rs`（いずれも `crates/fraktor-actor/src` 配下）。旧 main の `kernel/executor/executor_value.rs:1106` は全宛先に class 0 を与えていた。
+Rust 側の根拠は `kernel/actor/logging/log_event.rs`、`kernel/actor/logging/info.rs`、`kernel/actor/logging/error.rs`、`kernel/event/dead_letter_listener.rs`、`kernel/actor/actor_ref/actor_ref_value.rs`、`kernel/actor/logging/event_sink.rs`（いずれも `crates/fraktor-actor-kernel/src` 配下）。旧 main の `kernel/executor/executor_value.rs:1106` は全宛先に class 0 を与えていた。
 
 ## 固定回帰
 
-main `6e6d9a856bf073417fb5ea41146ec9f82a3e5412` に試験 `5ed26502e46d7869ae2daf0cc5fc25170e47e36e`、製品 `ee60169fa506cc4327d6ae6341a7dc85d0b6bfff` の順に積んだ（PR #543）。さらに `LogEvent` / `EventSink` 経由の観測を固定する回帰テスト 2 件（`event_sink_observes_dead_letter_marker_and_log_class_through_log_event`、`dyn_log_event_reports_marker_consistently_for_ordinary_security_and_error_events`）を [公開 API の試験](../../crates/fraktor-actor/tests/dead_letter_log_metadata_test.rs) に追加した（製品変更前はいずれも `E0599` で RED）。[内部試験](../../crates/fraktor-actor/src/kernel/event/dead_letter_listener_test.rs)
+main `6e6d9a856bf073417fb5ea41146ec9f82a3e5412` に試験 `5ed26502e46d7869ae2daf0cc5fc25170e47e36e`、製品 `ee60169fa506cc4327d6ae6341a7dc85d0b6bfff` の順に積んだ（PR #543）。さらに `LogEvent` / `EventSink` 経由の観測を固定する回帰テスト 2 件（`event_sink_observes_dead_letter_marker_and_log_class_through_log_event`、`dyn_log_event_reports_marker_consistently_for_ordinary_security_and_error_events`）を [公開 API の試験](../../crates/fraktor-actor/tests/dead_letter_log_metadata_test.rs) に追加した（製品変更前はいずれも `E0599` で RED）。[内部試験](../../crates/fraktor-actor-kernel/src/kernel/event/dead_letter_listener_test.rs)
