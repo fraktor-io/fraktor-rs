@@ -93,6 +93,11 @@ def python_tests(root: Path) -> list[PythonTest]:
         f"SLOW_TEST_INPUTS names {path}, which the python gate does not run"
         for path in sorted(set(SLOW_TEST_INPUTS) - set(paths))
     ]
+    problems += [
+        f"{path!r} cannot be passed to python3 as a script path by check_fast_gates.sh; rename it"
+        for path in paths
+        if path.startswith("-") or path != path.strip() or "\n" in path or "\r" in path
+    ]
     if problems:
         raise DiscoveryError("; ".join(problems))
     return [PythonTest(path, SLOW_TEST_INPUTS.get(path)) for path in paths]

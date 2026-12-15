@@ -19,6 +19,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -35,10 +36,19 @@ COPIED = (
 )
 SELECTOR = ("scripts/select_fast_gates.py", "scripts/select_fast_gates_inputs.py", "scripts/check_fast_gates.sh")
 NEW_TEST = "tools/brand-new/brand_new_test.py"
+# Variables that point Git at another repository; a caller such as a Git hook may export them.
+GIT_LOCATION_VARIABLES = subprocess.run(
+    ["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True
+).stdout.split()
 
 
 class DiscoveryTest(unittest.TestCase):
     def setUp(self) -> None:
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in GIT_LOCATION_VARIABLES:
+            os.environ.pop(name, None)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.repo = Path(temporary.name) / "repo"
@@ -64,10 +74,10 @@ class DiscoveryTest(unittest.TestCase):
 
     def add(self, path: str, text: str = "") -> None:
         self.write(path, text)
-        self.git("add", path)
+        self.git("add", "--", path)
 
     def remove(self, path: str) -> None:
-        self.git("rm", "-q", "--cached", path)
+        self.git("rm", "-q", "--cached", "--", path)
         (self.repo / path).unlink()
 
     def select(self, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -154,6 +164,18 @@ class DiscoveryTest(unittest.TestCase):
         for path in self.git("ls-files", "--", "*_test.py").splitlines():
             self.remove(path)
         self.assert_rejected("no tracked *_test.py")
+
+    def test_a_path_the_runner_cannot_pass_safely_fails(self) -> None:
+        for name in ("-cpass#_test.py", " leading_test.py"):
+            with self.subTest(name=name):
+                self.add(name)
+                self.assert_rejected(repr(name))
+                self.remove(name)
+
+    def test_git_location_variables_of_the_caller_do_not_leak_into_the_fixture(self) -> None:
+        self.assertIn("GIT_DIR", GIT_LOCATION_VARIABLES)
+        self.assertIn("GIT_INDEX_FILE", GIT_LOCATION_VARIABLES)
+        self.assertFalse(set(GIT_LOCATION_VARIABLES) & set(os.environ))
 
     def test_a_stale_slow_test_key_fails(self) -> None:
         path = min(SLOW_TEST_INPUTS)

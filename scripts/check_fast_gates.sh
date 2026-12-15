@@ -129,7 +129,7 @@ if selected python; then
   echo "==> [1/5] python tests"
   python_tests="$(python3 scripts/select_fast_gates.py --python-tests "$@")"
   needs_yaml=1
-  while read -r test; do
+  while IFS= read -r test; do
     [ -n "$test" ] || continue
     queue_task "python" "$test" uv run --with pyyaml python3 "$test"
   done <<< "$python_tests"
