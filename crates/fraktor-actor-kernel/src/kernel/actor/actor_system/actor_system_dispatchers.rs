@@ -72,14 +72,16 @@ impl ActorSystem {
   /// an `ExecutionContext` (`AbstractDispatcher.scala:142, 208-218`). The
   /// default dispatcher's is [`execution_context`](Self::execution_context).
   /// A calling-thread dispatcher runs each task on the thread that hands it
-  /// over, as `CallingThreadDispatcher.executeTask` does.
+  /// over, as `CallingThreadDispatcher.executeTask` does. A pinned dispatcher
+  /// creates a fresh dedicated single-thread executor per lookup
+  /// (`Dispatchers.scala:395-404`, `PinnedDispatcher.scala:30-43`) that shuts
+  /// down after its `shutdown-timeout` once idle.
   ///
   /// # Errors
   ///
   /// Returns a [`ConfigurationException`] when no dispatcher of the system
   /// has the id, an alias leads nowhere, or the dispatcher has no executor to
-  /// run tasks on. A pinned dispatcher has none yet, though Pekko's runs them
-  /// on a thread of its own (#2685).
+  /// run tasks on.
   pub fn dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationException> {
     Executor::lend(&self.executor, |executor| executor.execution_context_of(id)).map_err(ConfigurationException::new)
   }

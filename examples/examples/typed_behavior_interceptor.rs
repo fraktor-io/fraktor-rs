@@ -26,8 +26,8 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PreStartTarget, ReceiveTarget, Signal,
-    SignalTarget,
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, PreStartTarget, ReceiveTarget,
+    Signal, SignalTarget,
   },
   context::ActorContext,
 };
@@ -94,7 +94,7 @@ impl BehaviorInterceptor<Ping> for OrElseInterceptor {
   ) -> Result<Behavior<Ping>, ActorError> {
     let mut index = 0;
     while let Some(handler) = self.handler_at(index) {
-      let next = handler.interpret_message(ctx, message.clone())?;
+      let next = handler.interpret_message(ctx, message.clone())?.into_behavior();
       if next.is_unhandled() {
         index += 1;
       } else if !next.is_alive() {
@@ -130,9 +130,9 @@ fn ping1(count: i32) -> Behavior<Ping> {
     | Ping::Ping1(reply_to) => {
       let next = count + 1;
       reply_to.tell(Pong { handler: "ping1", count: next });
-      Some(ping1(next))
+      PartialReceive::Handled(ping1(next))
     },
-    | Ping::Ping2(_) | Ping::Ping3(_) => None,
+    | other @ (Ping::Ping2(_) | Ping::Ping3(_)) => PartialReceive::Unhandled(other),
   })
 }
 
@@ -141,9 +141,9 @@ fn ping2(count: i32) -> Behavior<Ping> {
     | Ping::Ping2(reply_to) => {
       let next = count + 1;
       reply_to.tell(Pong { handler: "ping2", count: next });
-      Some(ping2(next))
+      PartialReceive::Handled(ping2(next))
     },
-    | Ping::Ping1(_) | Ping::Ping3(_) => None,
+    | other @ (Ping::Ping1(_) | Ping::Ping3(_)) => PartialReceive::Unhandled(other),
   })
 }
 
@@ -152,9 +152,9 @@ fn ping3(count: i32) -> Behavior<Ping> {
     | Ping::Ping3(reply_to) => {
       let next = count + 1;
       reply_to.tell(Pong { handler: "ping3", count: next });
-      Some(ping3(next))
+      PartialReceive::Handled(ping3(next))
     },
-    | Ping::Ping1(_) | Ping::Ping2(_) => None,
+    | other @ (Ping::Ping1(_) | Ping::Ping2(_)) => PartialReceive::Unhandled(other),
   })
 }
 

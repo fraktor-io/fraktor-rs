@@ -105,6 +105,8 @@ struct Fixture {
   stopped: Arc<spin::Mutex<Vec<i32>>>,
   ask_answered: bool,
   ask_reply: i64,
+  conn_system: ActorSystem,
+  conn_probe: ActorRef,
   connection: ActorRef,
   conn_sent: Vec<String>,
   conn_delivered: Arc<spin::Mutex<Vec<String>>>,
@@ -126,19 +128,23 @@ impl Fixture {
       GroupKind::ScatterGatherFirstCompleted { within: WITHIN },
       workers.iter().map(|actor| actor.path().to_string()).collect(),
     )));
+    let probe = system.function_ref("probe", |_, _| {});
+    system.run_until_idle();
 
+    let mut conn_system = ActorSystem::new("RouterDeliveryPathsConn", Arc::new(ChannelBoundary::new()));
+    conn_system.set_clock(Arc::new(ManualClock));
     let conn_delivered = Arc::new(spin::Mutex::new(Vec::new()));
     let delivered_sink = Arc::clone(&conn_delivered);
-    let probe = system.function_ref("probe", move |_, message| {
+    let conn_probe = conn_system.function_ref("probe", move |_, message| {
       if let Some(text) = message.downcast_ref::<String>() {
         delivered_sink.lock().push(text.clone());
       }
     });
-    let connection = system.actor_of(Props::new({
-      let probe = probe.clone();
+    let connection = conn_system.actor_of(Props::new({
+      let probe = conn_probe.clone();
       move || ForwardingActor { probe: probe.clone() }
     }));
-    system.run_until_idle();
+    conn_system.run_until_idle();
 
     Self {
       system,
@@ -147,6 +153,8 @@ impl Fixture {
       stopped,
       ask_answered: false,
       ask_reply: 0,
+      conn_system,
+      conn_probe,
       connection,
       conn_sent: Vec::new(),
       conn_delivered,
@@ -174,8 +182,11 @@ impl Fixture {
 
   fn send_connection(&mut self, msg: String) {
     self.conn_sent.push(msg.clone());
-    self.connection.tell(msg, self.probe.clone());
-    self.system.run_until_idle();
+    self.connection.tell(msg, self.conn_probe.clone());
+  }
+
+  fn drain_connection(&mut self) {
+    self.conn_system.run_until_idle();
   }
 }
 
@@ -247,6 +258,10 @@ impl Driver for DeliveryPathsDriver {
         self.fixture_mut()?.send_connection(msg);
         Ok(())
       },
+      | "drainConnection" => {
+        self.fixture_mut()?.drain_connection();
+        Ok(())
+      },
       | other => Err(io::Error::other(format!("unexpected delivery path action `{other}`")).into()),
     }
   }
@@ -295,25 +310,25 @@ fn router_delivery_paths_mbt_rejects_each_mutant() {
           },
           "broadcastAsk",
         ),
-        // A NoRouter connection that drops sent messages.
+        // A NoRouter connection that drops pending messages on drain.
         (
           Mutant {
             name: "no-router-drops-message",
-            from: "    connSent' = connSent.append(msg),\n    connDelivered' = connDelivered.append(msg),",
-            to: "    connSent' = connSent.append(msg),\n    connDelivered' = connDelivered,",
+            from: "    connPending' = [],\n    connDelivered' = connDelivered.concat(connPending),",
+            to: "    connPending' = [],\n    connDelivered' = connDelivered,",
             differs: |model, rust| model.conn_delivered != rust.conn_delivered,
           },
-          "sendConnection",
+          "drainConnection",
         ),
-        // A NoRouter connection that delivers messages in reverse order.
+        // A NoRouter connection that reverses pending messages on drain.
         (
           Mutant {
             name: "no-router-reorders-message",
-            from: "    connSent' = connSent.append(msg),\n    connDelivered' = connDelivered.append(msg),",
-            to: "    connSent' = connSent.append(msg),\n    connDelivered' = [msg].concat(connDelivered),",
+            from: "    connPending' = [],\n    connDelivered' = connDelivered.concat(connPending),",
+            to: "    connPending' = [],\n    connDelivered' = connDelivered.concat(connPending.foldl([], (acc, m) => [m].concat(acc))),",
             differs: |model, rust| model.conn_delivered != rust.conn_delivered,
           },
-          "sendConnection",
+          "drainConnection",
         ),
       ],
       DeliveryPathsDriver::default,

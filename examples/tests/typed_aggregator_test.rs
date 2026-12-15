@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Integration tests for the typed Aggregator interaction pattern example.
+
+use std::time::Duration;
+
+use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_examples::typed_aggregator::{
+  aggregate_quotes, aggregator, hotel, silent_hotel, AggregatedQuotes, Quote, RequestQuote,
+};
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+fn quiet_kit(name: &str) -> ActorTestKit {
+  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  ActorTestKit::with_setup(name, setup)
+}
+
+#[test]
+fn aggregator_collects_all_expected_replies_and_stops() {
+  let mut kit = quiet_kit("AggregatorAllReplies");
+  let hotel1 = kit.create_test_probe::<RequestQuote>();
+  let hotel2 = kit.create_test_probe::<RequestQuote>();
+  let reply_probe = kit.create_test_probe::<AggregatedQuotes>();
+  let settings = kit.test_kit_settings();
+  let reply_wait = Duration::from_secs(3);
+  let no_message_window = settings.dilated(Duration::from_millis(50));
+  let receive_timeout = settings.dilated(Duration::from_secs(3));
+
+  let h1 = hotel1.actor_ref().clone();
+  let h2 = hotel2.actor_ref().clone();
+  let agg = kit.spawn(aggregator(
+    move |reply_to| {
+      h1.tell(RequestQuote { reply_to: reply_to.clone() });
+      h2.tell(RequestQuote { reply_to });
+    },
+    2,
+    reply_probe.actor_ref().clone(),
+    aggregate_quotes,
+    receive_timeout,
+  ));
+
+  let req1 = hotel1.receive_message_within(reply_wait);
+  let req2 = hotel2.receive_message_within(reply_wait);
+
+  req1.reply_to.tell(Quote { hotel: "Hotel1".to_owned(), price: 120 });
+  reply_probe.expect_no_message_within(no_message_window);
+
+  req2.reply_to.tell(Quote { hotel: "Hotel2".to_owned(), price: 95 });
+  reply_probe.expect_message_within(
+    reply_wait,
+    AggregatedQuotes {
+      quotes: vec![Quote { hotel: "Hotel2".to_owned(), price: 95 }, Quote { hotel: "Hotel1".to_owned(), price: 120 }],
+    },
+  );
+  reply_probe.expect_terminated(&agg);
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn aggregator_returns_partial_replies_when_receive_timeout_fires() {
+  let mut kit = quiet_kit("AggregatorPartialTimeout");
+  let hotel1 = kit.create_test_probe::<RequestQuote>();
+  let hotel2 = kit.create_test_probe::<RequestQuote>();
+  let reply_probe = kit.create_test_probe::<AggregatedQuotes>();
+  let settings = kit.test_kit_settings();
+  let reply_wait = Duration::from_secs(3);
+  let receive_timeout = settings.dilated(Duration::from_millis(150));
+
+  let h1 = hotel1.actor_ref().clone();
+  let h2 = hotel2.actor_ref().clone();
+  let agg = kit.spawn(aggregator(
+    move |reply_to| {
+      h1.tell(RequestQuote { reply_to: reply_to.clone() });
+      h2.tell(RequestQuote { reply_to });
+    },
+    2,
+    reply_probe.actor_ref().clone(),
+    aggregate_quotes,
+    receive_timeout,
+  ));
+
+  let req1 = hotel1.receive_message_within(reply_wait);
+  let _req2 = hotel2.receive_message_within(reply_wait);
+
+  req1.reply_to.tell(Quote { hotel: "Hotel1".to_owned(), price: 120 });
+  reply_probe.expect_message_within(
+    reply_wait,
+    AggregatedQuotes { quotes: vec![Quote { hotel: "Hotel1".to_owned(), price: 120 }] },
+  );
+  reply_probe.expect_terminated(&agg);
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn aggregator_returns_empty_result_when_no_replies_arrive_before_receive_timeout() {
+  let mut kit = quiet_kit("AggregatorEmptyTimeout");
+  let hotel1 = kit.create_test_probe::<RequestQuote>();
+  let hotel2 = kit.create_test_probe::<RequestQuote>();
+  let reply_probe = kit.create_test_probe::<AggregatedQuotes>();
+  let settings = kit.test_kit_settings();
+  let reply_wait = Duration::from_secs(3);
+  let receive_timeout = settings.dilated(Duration::from_millis(150));
+
+  let h1 = hotel1.actor_ref().clone();
+  let h2 = hotel2.actor_ref().clone();
+  let agg = kit.spawn(aggregator(
+    move |reply_to| {
+      h1.tell(RequestQuote { reply_to: reply_to.clone() });
+      h2.tell(RequestQuote { reply_to });
+    },
+    2,
+    reply_probe.actor_ref().clone(),
+    aggregate_quotes,
+    receive_timeout,
+  ));
+
+  let _req1 = hotel1.receive_message_within(reply_wait);
+  let _req2 = hotel2.receive_message_within(reply_wait);
+
+  reply_probe.expect_message_within(reply_wait, AggregatedQuotes { quotes: Vec::new() });
+  reply_probe.expect_terminated(&agg);
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn aggregator_with_hotel_and_silent_hotel_actors_matches_example_flow() {
+  let mut kit = quiet_kit("AggregatorExampleActors");
+  let hotel1 = kit.spawn_named(hotel("Hotel1", 120), "hotel-1");
+  let silent = kit.spawn_named(silent_hotel(), "silent-hotel");
+  let reply_probe = kit.create_test_probe::<AggregatedQuotes>();
+  let settings = kit.test_kit_settings();
+  let reply_wait = Duration::from_secs(3);
+  let receive_timeout = settings.dilated(Duration::from_millis(150));
+
+  let agg = kit.spawn(aggregator(
+    move |reply_to| {
+      hotel1.tell(RequestQuote { reply_to: reply_to.clone() });
+      silent.tell(RequestQuote { reply_to });
+    },
+    2,
+    reply_probe.actor_ref().clone(),
+    aggregate_quotes,
+    receive_timeout,
+  ));
+
+  reply_probe.expect_message_within(
+    reply_wait,
+    AggregatedQuotes { quotes: vec![Quote { hotel: "Hotel1".to_owned(), price: 120 }] },
+  );
+  reply_probe.expect_terminated(&agg);
+
+  kit.shutdown_test_kit();
+}

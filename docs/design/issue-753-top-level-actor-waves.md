@@ -1,98 +1,100 @@
-# #753：15 万のトップレベルのアクターで ask が 20 秒で切れる件
+# #753: `ask` timing out after 20 seconds with 150,000 top-level actors
 
-[Issue #753](https://github.com/fraktor-io/fraktor-rs/issues/753)（親 [#729](https://github.com/fraktor-io/fraktor-rs/issues/729)）。原典は Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296`。基点は main `10d9b4806`。
+English | [日本語](./issue-753-top-level-actor-waves.ja.md)
 
-## 結論
+[Issue #753](https://github.com/fraktor-io/fraktor-rs/issues/753) (parent [#729](https://github.com/fraktor-io/fraktor-rs/issues/729)). Upstream is Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296`. Base commit is `main` `10d9b4806`.
 
-遅さの原因は、原典と振る舞いが違うことではなかった。性能の問題である。アクターが 1 つ止まるたびに、止まるアクターの数と同じ長さの表を 3 つ走査し、全体で O(n²) になっていた。
+## Conclusion
 
-1. 実行キューの全体の作り直し（`take_runs_of`）
-2. `/user` の子の表（`ParentEntry.children`）の線形の探索と、`Vec` の詰め直し
-3. `ActorTree` の、親ごとの子の `Vec` の線形の探索と、詰め直し
+The slowdown was a performance issue rather than a behavioral mismatch with upstream. Each time an actor stopped, three tables proportional to the number of stopping actors were scanned linearly, making the workload `O(n²)`:
 
-3 つとも、表を「作られた順の番号をキーにした `BTreeMap`」と「索引」に替えるか、索引を先に引く形にして、1 件あたり O(log n) にした。状態遷移も、メッセージの順序も、子を読む順も変えていない。
+1. Rebuilding the entire run queue (`take_runs_of`).
+2. Linear scan and `Vec` shift on `/user`'s child table (`ParentEntry.children`).
+3. Linear scan and `Vec` shift on each parent's child `Vec` in `ActorTree`.
 
-## どう遅くなっていたか
+All three were changed to `BTreeMap` keyed by creation sequence number plus indexes (or an index check before scanning), reducing each operation to `O(log n)`. State transitions, message order, and child iteration order are unchanged.
 
-ケース 11 は、3 つの `Waves` がそれぞれ受信の中で 5 万のトップレベルの `Terminator` を作る。キューは先入れ先出しなので、3 つの `Waves` の受信が先に全部走る。そのため `/user` の子は最大 15 万になり、キューには 15 万の `Terminator` の run が並ぶ。そのあと `Terminator` が作られた順に 1 つずつ止まる。
+## Why it was slow
 
-止まるたびに次の経路を通る（`executor_value.rs` の行は main `10d9b4806` のもの）。
+Case 11 creates three `Waves` actors, each spawning 50,000 top-level `Terminator` actors during `receive`. Because the queue is FIFO, all three `Waves` receives run first, leaving up to 150,000 children under `/user` and 150,000 queued `Terminator` runs. Each `Terminator` then stops in creation order.
 
-| 箇所 | していたこと | 1 件あたり | 通る経路 |
+Every stop traversed these paths (`executor_value.rs` line numbers are from `main` `10d9b4806`):
+
+| Site | Work done | Cost per stop | When hit |
 |:--|:--|:--|:--|
-| `finish_terminate`（`executor_value.rs:4949`）→ `queued_to_dead_letters`（`:5304-5316`）→ `ManualExecutor::take_runs_of`（`manual_executor.rs:206-222`） | 閉じた mailbox の run をキューから抜くため、キューを全部 `drain` して、新しい `VecDeque` に詰め直す | キューの長さ（最大 15 万） | 期限前。止まるたびに毎回通る |
-| `finish_terminate` → `child_ended_under`（`:5021-5023`）→ `ParentEntry::remove_child`（`:334-337`） | `/user` の子の `Vec<ChildRecord>` を `position` で探し、`Vec::remove` で後ろを詰め、`dying` の `Vec` を `retain` する | 子の数（最大 15 万）。先頭から止まるので、主に詰め直しの memmove | 期限前。`/user` は cell を持たないので、表は `ref_parents` にある |
-| `child_ended_under` → `ActorTree::remove_cell`（`:5026`、`live_actors.rs:140-157`） | 親のパスの下の `Vec<TreeChild>` を `position` で探し、`Vec::remove` で詰める | 子の数 | 期限前 |
-| `finish_terminate` → `check_guardian_branch_progress`（`:3140`）→ `top_level_actors`（`:3088-3092`） | `/user` が止まり始めたあと、止まるたびにトップレベルの全員を写して名前順に並べ、空かどうかを見る | 子の数 × log | 片付け。系の終了で `/user` が止まり始めたあとだけ |
+| `finish_terminate` (`executor_value.rs:4949`) -> `queued_to_dead_letters` (`:5304-5316`) -> `ManualExecutor::take_runs_of` (`manual_executor.rs:206-222`) | Drains the whole queue into a new `VecDeque` to remove runs for the closed mailbox | Queue length (up to 150,000) | Before timeout; every stop |
+| `finish_terminate` -> `child_ended_under` (`:5021-5023`) -> `ParentEntry::remove_child` (`:334-337`) | Searches `/user`'s `Vec<ChildRecord>` with `position`, shifts with `Vec::remove`, and runs `retain` on `dying` `Vec` | Child count (up to 150,000); mostly `memmove` because stops happen from the front | Before timeout; `/user` has no cell, so its table lives in `ref_parents` |
+| `child_ended_under` -> `ActorTree::remove_cell` (`:5026`, `live_actors.rs:140-157`) | Searches parent's `Vec<TreeChild>` with `position` and shifts with `Vec::remove` | Child count | Before timeout |
+| `finish_terminate` -> `check_guardian_branch_progress` (`:3140`) -> `top_level_actors` (`:3088-3092`) | After `/user` begins stopping, copies and sorts all top-level actors by name on every stop just to test emptiness | Child count * log | Teardown; only after `/user` starts stopping on shutdown |
 
-ほかの、生成の経路（`try_spawn_child_from_weak`、`install_actor`、名前の自動生成、`ActorTree::insert_cell`、watch の登録）は、どれも O(1) か O(log n) だった。death watch の表（`actor_cell.rs` の `DeathWatch`）は、はじめから `BTreeMap` である。
+Creation paths (`try_spawn_child_from_weak`, `install_actor`, auto-naming, `ActorTree::insert_cell`, and watch registration) were already `O(1)` or `O(log n)`. `DeathWatch` in `actor_cell.rs` already used `BTreeMap`.
 
-#741 の最初の CI（`f685cbfd3`）の 574 秒は、試験のバイナリ全体の時間である。ケース 11 は 20 秒で ask が切れて落ちる。そのあと、残った 15 万近くのアクターを系の終了で止める片付けにも、同じ 3 つの走査と 4 つ目の `top_level_actors` が効く。574 秒には、期限前と片付けの両方が入っている。
+The 574 seconds in #741's first CI run (`f685cbfd3`) covered the whole test binary. Case 11 failed with an `ask` timeout at 20 seconds, and then system teardown stopping the remaining ~150,000 actors hit the same three scans plus `top_level_actors`. Both phases contributed to the 574 seconds.
 
-## 原典の同じ経路
+## Upstream equivalent paths
 
-| 原典 | 何を、どのデータ構造で持つか | port の対応 |
+| Upstream | Data structure | Port equivalent |
 |:--|:--|:--|
-| `dungeon/ChildrenContainer.scala:120-125`（`NormalChildrenContainer`） | 子を `immutable.TreeMap[String, ChildStats]` に名前をキーにして持つ。追加、名前と参照での探索、削除は O(log n) | `ParentEntry.children`。作られた順を保つので、作られた順の番号のキーと、参照と名前の索引で持つ（下の「直し方」） |
-| `dungeon/ChildrenContainer.scala:173-188`（`TerminatingChildrenContainer`） | 止まるのを待つ子を `toDie: Set[ActorRef]` で持つ | `ParentEntry.dying`。`BTreeSet` にした |
-| `dungeon/Children.scala:159-176`（`reserveChild`、`initChild`）、`:246`（`removeChildAndGetStateChange`）、`:279`（`makeChild`） | 名前の予約、子の登録、子の削除。どれも上の `TreeMap` に対する 1 回の操作 | `install_actor`、`child_ended_under`、`handle_child_terminated` |
-| `ActorSystem.scala:958`（`actorOf`） | トップレベルは `/user` の cell の `attachChild` で作る。`/user` も普通の cell で、子の表は上と同じ | `/user` は cell を持たない。子の表は `ref_parents` の `ParentEntry` と、`ActorTree` の `/user` の下にある |
-| `dispatch/Mailbox.scala:262-264`（`run`） | 閉じた mailbox の run は、dispatcher のキューに残る。走ったときに `if (!isClosed)` で何もしない | 閉じたときに `take_runs_of` でキューから抜く（下の「直し方」） |
+| `dungeon/ChildrenContainer.scala:120-125` (`NormalChildrenContainer`) | Stores children in `immutable.TreeMap[String, ChildStats]` keyed by name; insert, lookup by name/ref, and delete are `O(log n)` | `ParentEntry.children`; preserves creation order using sequence-number keys plus ref and name indexes (see "Fix" below) |
+| `dungeon/ChildrenContainer.scala:173-188` (`TerminatingChildrenContainer`) | Tracks stopping children in `toDie: Set[ActorRef]` | `ParentEntry.dying`, changed to `BTreeSet` |
+| `dungeon/Children.scala:159-176` (`reserveChild`, `initChild`), `:246` (`removeChildAndGetStateChange`), `:279` (`makeChild`) | Name reservation, registration, and removal as single `TreeMap` operations | `install_actor`, `child_ended_under`, `handle_child_terminated` |
+| `ActorSystem.scala:958` (`actorOf`) | Top-level actors attach to `/user`'s cell, which is a regular cell with the same child map | `/user` has no cell; its child tables are `ParentEntry` in `ref_parents` and `/user` in `ActorTree` |
+| `dispatch/Mailbox.scala:262-264` (`run`) | Leaves runs of closed mailboxes in the dispatcher queue and skips them via `if (!isClosed)` | Removes them on close via `take_runs_of` (see "Fix" below) |
 
-原典の `children` は名前順に並ぶ。port は作られた順に並べる。この違いは前からあり、今回は変えていない。名前順が要るところ（`top_level_actors`、all-for-one の兄弟、child-terminated のフック）は、読む側で並べ替えている。
+Upstream orders `children` by name; this port preserves creation order. That difference predates this issue and stays unchanged. Callers requiring name order (`top_level_actors`, all-for-one siblings, and child-terminated hooks) sort on read.
 
-## 直し方
+## Fix
 
-### 実行キュー（`manual_executor.rs`）
+### Run queue (`manual_executor.rs`)
 
-キュー（`ManualQueue`）に、mailbox ごとの「キューにある run の数」を足した（`queued_runs: BTreeMap<usize, usize>`、キーは mailbox のアドレス）。run を積むとき（`push`、`insert_user_task`）に 1 を足し、取り出すとき（`remove`、`pop` から呼ぶ）に 1 を引く。`take_runs_of` は、まずこの数を引く。キューにその mailbox の run が無ければ、走査せずに空を返す。あれば、これまでどおり全部を走査して抜く。
+Added a per-mailbox queued-run counter to `ManualQueue` (`queued_runs: BTreeMap<usize, usize>`, keyed by mailbox address). Increment on enqueue (`push`, `insert_user_task`) and decrement on dequeue (`remove`, called by `pop`). `take_runs_of` checks this count first; if the mailbox has zero queued runs, it returns empty without scanning. Otherwise it scans and removes them as before.
 
-アクターは、ふつう自分の run の中で止まる。そのとき run はキューから出て走っている途中なので、キューには無い。ケース 11 の 15 万回の停止は、どれも走査なしで済む。
+Actors normally stop during their own run, when the run is already popped and executing, so the queue holds zero runs for that mailbox. All 150,000 stops in case 11 skip the scan.
 
-mailbox のアドレスは、キューにある run がその `Arc` を持っている間は、ほかの mailbox と重ならない。数が 0 になるとキーを消すので、捨てた mailbox のアドレスが残ることもない。
+While a queued run holds an `Arc` to the mailbox, its address cannot collide with another mailbox. Removing the key when the count reaches `0` prevents stale addresses from remaining.
 
-閉じた mailbox の run をキューに残す直し方（原典の `Mailbox.run` の形）は取らなかった。`manual.is_empty()`（`settle_after_run` と `Executor::with_permit` の、予約した終了の判定）と、run の予約（`ReservationTracker`）を返す時期が変わるからである。これは状態遷移の変更にあたり、先に Quint の仕様が要る。索引を足す形なら、キューの中身も、取り出す順も、予約を返す時期も、前と同じになる。
+We did not adopt upstream's `Mailbox.run` approach of leaving closed mailbox runs in the queue, because that changes `manual.is_empty()` (used by `settle_after_run` and `Executor::with_permit` for reserved termination) and when `ReservationTracker` releases run reservations. That would change state transitions and require a Quint spec first. Adding an index keeps queue contents, dequeue order, and reservation release timing identical.
 
-### `/user` の子の表（`executor_value.rs` の `ParentEntry`）
+### `/user` child table (`ParentEntry` in `executor_value.rs`)
 
-`children: Vec<ChildRecord>` を、新しい `ChildTable` にした。
+Replaced `children: Vec<ChildRecord>` with `ChildTable`:
 
-- `records: BTreeMap<u64, ChildRecord>`：作られた順の番号をキーにする。`iter()` は前と同じく作られた順に返す
-- `by_ref: BTreeMap<ActorKey, u64>`：handle の鍵（識別子と世代、`ActorRef` の等しさと同じ）から番号を引く
-- `names: BTreeMap<String, usize>`：名前ごとの子の数。名前が使われているかを O(log n) で答える
+- `records: BTreeMap<u64, ChildRecord>` keyed by creation sequence number, so `iter()` preserves creation order.
+- `by_ref: BTreeMap<ActorKey, u64>` mapping handle keys (ID and generation, matching `ActorRef` equality) to sequence numbers.
+- `names: BTreeMap<String, usize>` tracking child counts per name for `O(log n)` name-in-use checks.
 
-1 つの handle は表に 1 回しか入らない。子は作られるときに新しい識別子（`next_actor_id`）で 1 回だけ記録されるからである。`push` に `debug_assert!` を置いた。
+Each handle appears at most once because every child gets a fresh `next_actor_id`. Added a `debug_assert!` in `push`.
 
-`dying: Vec<ActorRef>` は `BTreeSet<ActorKey>` にした。原典の `toDie: Set[ActorRef]` と同じく集合で、読み手は `is_empty` と、入れる、消すだけである。
+Replaced `dying: Vec<ActorRef>` with `BTreeSet<ActorKey>`, matching upstream `toDie: Set[ActorRef]`, as callers only use `is_empty`, insert, and remove.
 
-### `ActorTree`（`live_actors.rs`）
+### `ActorTree` (`live_actors.rs`)
 
-親のパスごとの `Vec<TreeChild>` を、新しい `ChildList` にした。`entries: BTreeMap<u64, TreeChild>` で入れた順を保つ。cell と関数参照の種類ごとに、名前の索引と handle の鍵の索引（`KindIndex`）を持つ。索引は番号の集合を持つので、同じ名前や同じ handle が重なっても、前と同じく「入れた順で最初のもの」を返す。
+Replaced per-parent `Vec<TreeChild>` with `ChildList`, storing `entries: BTreeMap<u64, TreeChild>` in insertion order plus separate name and handle-key indexes (`KindIndex`) for cells and function refs. Each index stores a set of sequence numbers, so duplicate names or handles still return the first inserted entry.
 
-`children_of` は、前と同じく cell の子を入れた順に写して返す。空かどうかだけを見る 3 か所（`check_guardian_branch_progress`、関数参照の後片付けの `:5568` と `:5621`）は、写さずに答える `has_cell_children` に替えた。
+`children_of` still returns cell children in insertion order. Replaced three emptiness-only checks (`check_guardian_branch_progress` and function-ref cleanup at `:5568` and `:5621`) with `has_cell_children` to avoid cloning.
 
-### Quint を書かなかった理由
+### Why no Quint spec was added
 
-3 つとも、表の持ち方を替えただけである。どの操作も、前と同じ要素を、同じ順で返し、同じ要素を消す。状態遷移、メッセージの順序、予約を返す時期は変わらない。そのため Quint の仕様と不変条件は足していない。
+All three changes replace only container representations. Every operation returns the same elements in the same order and removes the same entries. State transitions, message order, and reservation release timing do not change, so no Quint spec or invariants were added.
 
-## 直していないもの
+## Remaining linear scans
 
-ケース 11 の経路は通らないが、子の数に比例する走査がまだある。
+These paths are not hit by case 11, but still scan proportionally to child count:
 
-| 箇所 | 中身 | 通るとき |
+| Site | Behavior | When hit |
 |:--|:--|:--|
-| `take_runs_of` | キューに run がある mailbox を閉じるときは、キュー全体を走査する | 外から止めたアクターの run がまだキューにあるとき |
-| `ManualQueue::runnable_index`、`prioritize_run` | 先頭が `/user` の番で動けないとき、番でない最初の仕事を探す | `/user` 宛ての仕事が先頭にあるとき |
-| `run_user_guardian_child_terminated_hook`（`:5183`） | トップレベルの全員を写して名前順に並べる | ガーディアンの戦略に child-terminated のフックがあるときだけ。既定の戦略には無い |
-| `stop_user_guardian` などの `top_level_actors`、`children_of` | 子を全員写す | 系の終了で 1 回、または選択（`ActorSelection`）の解決 |
+| `take_runs_of` | Scans the full queue when closing a mailbox that still has queued runs | When an actor stopped externally still has runs queued |
+| `ManualQueue::runnable_index`, `prioritize_run` | Searches for the first non-`/user` task when a blocked `/user` task is at the head | When a `/user` task sits at the queue head |
+| `run_user_guardian_child_terminated_hook` (`:5183`) | Copies and sorts all top-level actors by name | Only when the guardian strategy has a child-terminated hook (not the default strategy) |
+| `top_level_actors`, `children_of` in `stop_user_guardian`, etc. | Copies all children | Once during shutdown, or during `ActorSelection` resolution |
 
-## ケース 11 と時間
+## Case 11 and timings
 
-ケース 11（`reliably_creates_waves_of_actors`）は、`crates/fraktor-actor/tests/actor_system_spec.rs` に原典どおりの数と待ちで戻した（3 × 50000、ask は 20 秒、全体は 25 秒）。待ちが切れたときは、どの波がどれだけの時間で切れたかを出す。
+Restored case 11 (`reliably_creates_waves_of_actors`) in `crates/fraktor-actor/tests/actor_system_spec.rs` to upstream counts and timeouts (3 * 50,000, 20 s `ask`, 25 s overall), reporting which wave timed out and after how long on failure.
 
-時間は GitHub の CI（debug ビルド、系は単一スレッドで駆動）で測る。比べるのは、どちらも試験のバイナリ `actor_system_spec` 全体の時間である。
+Timings are measured on GitHub CI (debug build, single-threaded system drive) across the full `actor_system_spec` test binary:
 
-| | CI | 時間 |
+| | CI | Time |
 |:--|:--|:--|
-| 直す前 | #741 の最初の HEAD `f685cbfd3` の `Run CI / check`（[run 47138579893](https://github.com/fraktor-io/fraktor-rs/actions/runs/47138579893/job/144367454935)） | 574.05 秒。ケース 11 は AskTimedOut |
-| 直した後 | この PR の CI | PR 本文に書く |
+| Before | `Run CI / check` on #741 initial HEAD `f685cbfd3` ([run 47138579893](https://github.com/fraktor-io/fraktor-rs/actions/runs/47138579893/job/144367454935)) | 574.05 s; case 11 failed with `AskTimedOut` |
+| After | This PR's CI | Recorded in PR description |

@@ -30,7 +30,7 @@ use std::{
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, PartialReceive},
   context::ActorContext,
   stash::StashBuffer,
 };
@@ -96,16 +96,16 @@ impl DataAccess {
     Behaviors::receive_partial(move |context, command| match command {
       | Command::Get { reply_to } => {
         reply_to.tell(state.clone());
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       },
       | Command::Save { value, reply_to } => {
         context.pipe_to_self(this.db.save(&this.id, &value), |result| match result {
           | Ok(_) => Command::SaveSuccess,
           | Err(cause) => Command::DbError(cause),
         });
-        Some(this.saving(value, reply_to))
+        PartialReceive::Handled(this.saving(value, reply_to))
       },
-      | _ => None,
+      | other => PartialReceive::Unhandled(other),
     })
   }
 

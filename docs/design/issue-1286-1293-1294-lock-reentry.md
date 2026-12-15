@@ -1,55 +1,57 @@
-# 設計：ロックの再入で止まるのを構造で防ぐ（#1286・#1293・#1294）
+# Design: preventing lock re-entry deadlocks structurally (#1286, #1293, #1294)
 
-対象は [#1286](https://github.com/fraktor-io/fraktor-rs/issues/1286)（直の `spin::Mutex` を port に寄せる）、[#1293](https://github.com/fraktor-io/fraktor-rs/issues/1293)（鍵の型でコンパイルエラーにする）、[#1294](https://github.com/fraktor-io/fraktor-rs/issues/1294)（実行時に検知して理由つきで落とす）です。3つの順番と段の分け方を決める材料をまとめます。実装の全面展開はしません。試作は `tools/lock-discipline-trial/` にあり、製品のコードは変えていません。数えは main `4abe8061a`、計測は main `26e8f7b94` で行いました。
+English | [日本語](./issue-1286-1293-1294-lock-reentry.ja.md)
 
-## 1. 結論
+This document covers [#1286](https://github.com/fraktor-io/fraktor-rs/issues/1286) (consolidating direct `spin::Mutex` uses onto the port), [#1293](https://github.com/fraktor-io/fraktor-rs/issues/1293) (compile-time errors via key types), and [#1294](https://github.com/fraktor-io/fraktor-rs/issues/1294) (runtime detection with diagnostic panics). It collects the evidence needed to choose their order and staging without rolling out production changes. Prototypes live in `tools/lock-discipline-trial/`, and production code is untouched. Counts were taken on `main` `4abe8061a` and measurements on `main` `26e8f7b94`.
 
-- **これまでの再入のバグは、#1191 を除いて、どれも「同じ実行文脈が同じロックを取り直す」形でした（§2）。** #1191 は別の文脈との競合で、再入ではありません。 スレッドをまたぐロックの順序の逆転（A が L1 を持って L2 を待ち、B が L2 を持って L1 を待つ）はありません。
-- **#1294（実行時の検知）は、その形をまとめて捕まえます。** 止まる代わりに、ロックの名前と、取り直した場所と持った場所を添えて panic します。費用は、取り合いの無い1回の取得あたり 2.6〜3.7 ns です。std のロックを 4 スレッドで取り合うと、1回あたり 6〜11 ns 増えます（§6）。公開 API は変わりません。`LockCell` に入れれば、port を通るロックすべてに一度に効きます。 ただし、届かない物が3つあります。port を通らないロック（#1284 の testkit の `std::sync::Mutex`、#1229 の利用者の mutex）、文脈の番号を返さない host（`no_std` の既定、§4.3）、別の文脈との競合（#1191）です。
-- **#1293（鍵の型）は、kernel の中の取り直しと順序違反をコンパイルエラーにできます（§5）。** ただし、効かせるには公開 API に鍵を通す必要があり、Pekko の API の形から外れます。ロックを直接取る関数だけで約 400 あります。過去のバグのうち #1282・#1283・#1285 は、公開 API に鍵を出せばコンパイル時に捕まえられます。公開 API に鍵を出さないなら、鍵が実行時の検知より先に捕まえるものはありません。広げることは勧めません。
-- **#1286（port への集約）は、#1294 が届く範囲を決めます。** port を通らないロックには検知が届きません。
-- 勧める順番は **#1286 段 1 → #1294 → #1286 段 2〜4（移した所から順に検知が効く）** です。#1293 は試作のまま残し、順序の逆転が実際に起きたときに、その部分系だけに入れるかを判断します。
+## 1. Conclusion
 
-| 案 | 費用 | 効き目 | 勧め |
+- **Every prior re-entry bug except #1191 was the same execution context re-acquiring the same lock (§2).** #1191 was contention with another context, not re-entry. There have been no cross-thread lock-order inversions (A holds L1 waiting for L2 while B holds L2 waiting for L1).
+- **#1294 (runtime detection) catches that entire class.** Instead of hanging, it panics with the lock name, the re-entry call site, and the holding call site. Overhead is 2.6 to 3.7 ns per uncontended acquisition and +6 to 11 ns under 4-thread `std` lock contention (§6). Public APIs stay unchanged. Placing detection inside `LockCell` covers every lock routed through the port at once. Three things remain outside its reach: locks that bypass the port (testkit's `std::sync::Mutex` in #1284 and user mutexes in #1229), hosts that return no context ID (the `no_std` default, §4.3), and contention with another context (#1191).
+- **#1293 (key types) turns kernel re-entry and order violations into compile errors (§5).** Making it effective requires threading keys through public APIs, diverging from Pekko's API shape. Roughly 400 functions acquire locks directly. Among past bugs, #1282, #1283, and #1285 are caught at compile time only if public APIs accept keys; without public keys, keys catch nothing that runtime detection does not already catch. Broad rollout is not recommended.
+- **#1286 (port consolidation) determines the reach of #1294.** Locks that do not pass through the port cannot be checked.
+- The recommended sequence is **#1286 Stage 1 -> #1294 -> #1286 Stages 2 to 4 (each migrated lock gains detection immediately)**. Keep #1293 as a prototype and revisit it for a specific subsystem only if lock-order inversion actually occurs.
+
+| Proposal | Cost | Effect | Recommendation |
 |:---|:---|:---|:---|
-| #1286 段 1（`RawLock::try_lock`、#1191・#1229 の箇所） | port の trait に必須のメソッドが1つ増える。実装は製品で2つ、kernel の試験で3つ、loom の試験で1つ。移すのは3か所 | loom と adaptor のロックが、その3か所に届く | 先にやる |
-| #1294 検知（`LockCell` の中に持ち主の記録） | kernel の `sync` に 100 行ほど（試作からの見積もり）。`LockCell::new` に名前の引数が1つ増える（今は14か所）。取り合いの無い取得で +2.6〜3.7 ns、std の取り合いで +6〜11 ns | port を通るロックでの同じ文脈の取り直しが、止まらずに名前つきの panic になる。release でも有効 | 2番目 |
-| #1286 段 2〜4（残りの直の `spin::Mutex` を移す） | 35 か所の生成、183 か所の取得を閉区間の形に直す。障害の区分ごとに段を分ける（§3.3） | 移した所から順に検知と adaptor のロックが届く | 3番目、段ごとに |
-| #1293 鍵 | ロックを取る関数（約 400）と、その呼び手に鍵の引数が増える。公開の関数 41 の形が変わる | kernel の中の取り直しと順序違反がコンパイルエラーになる。利用者の閉包は、鍵を受け取る API でないと見えない | 広げない。順序の逆転が出たら、その部分系にだけ |
+| #1286 Stage 1 (`RawLock::try_lock`, #1191 and #1229 sites) | Adds one required method to the port trait (2 production impls, 3 kernel test impls, 1 loom test impl); migrates 3 sites | Brings loom and adaptor locks to those 3 sites | Do first |
+| #1294 detection (owner record inside `LockCell`) | About 100 lines in kernel `sync` (estimated from prototype); adds one name argument to `LockCell::new` (14 sites today); +2.6 to 3.7 ns uncontended, +6 to 11 ns contended on `std` | Same-context re-entry on any port-backed lock becomes a named panic instead of a hang; enabled in release builds too | Second |
+| #1286 Stages 2 to 4 (migrate remaining direct `spin::Mutex` sites) | Converts 35 constructions and 183 acquisitions to closed-interval form, staged by obstacle type (§3.3) | Each migrated site gains detection and adaptor locks | Third, stage by stage |
+| #1293 keys | Adds a key parameter to roughly 400 locking functions and their callers; changes 41 public function signatures | Turns kernel re-entry and order violations into compile errors; user closures remain invisible unless APIs accept keys | Do not expand; revisit per subsystem only if order inversion occurs |
 
-## 2. 過去のバグとそれぞれの効き目
+## 2. Past bugs and how each mechanism performs
 
-| バグ | 形 | ロックの持ち主 | #1266 の構文規則 | #1294 検知 | #1293 鍵 |
+| Bug | Pattern | Lock owner | #1266 syntax rule | #1294 detection | #1293 keys |
 |:---|:---|:---|:---|:---|:---|
-| #1282 `Switch` | 利用者の action が同じ `Switch` を操作する | kernel（直の `spin::Mutex`） | 捕まえた | 捕まえる（試験 `the_switch_shape_of_1282_panics_with_the_name`）。ただし原典は再入できるので、直し方は #1282 の再入可能なモニタ | 公開 API が鍵を取るなら捕まえる（`Key` の compile_fail） |
-| #1283 `Index` | 比較関数や `Clone` の中から同じ `Index` を読む | kernel（直の `spin::Mutex`） | 捕まえた | `Index` を `LockCell` に移した後なら捕まえる | 公開 API が鍵を取るなら |
-| #1285 `FsmHandle`・`ActorHandle` | 状態の `Clone` などの中から同じ handle を触る | kernel の `test_support`（直の `spin::Mutex`） | 捕まえた | 移した後なら | 公開 API が鍵を取るなら |
-| #1284 testkit | フィルタと `with_inner` の閉包をロックの中で呼ぶ | testkit（`std::sync::Mutex`） | 捕まえた | 届かない（port を通らない） | 届かない |
-| #1229 `CoordinatedShutdown` | 通知元が、future の読む mutex を持ったまま `wake` を呼び、`wake` がその場で poll する | 利用者の mutex | 構文では見えない | ロックが利用者のものなら届かない。`wake` の中の poll が、通知元の持つ同じ kernel のロックを取り直す形だけを捕まえる。kernel のロック A と利用者の mutex B を持って `wake` し、poll が B を取り直す形は捕まえず、B で止まる | `wake` は鍵を受け取れない。根の鍵を取り直そうとすると実行時に panic（試験 `a_waker_that_locks_on_the_waking_context_panics`）。利用者の mutex には届かない |
-| #1191 permit | 別のスレッドの送信が permit を取りに行き、`already borrowed` で panic | kernel の permit | 対象外 | 対象外。再入ではなく、別の文脈との競合（設計 D5） | 対象外 |
+| #1282 `Switch` | User action mutates the same `Switch` | Kernel (direct `spin::Mutex`) | Caught | Catches it (`the_switch_shape_of_1282_panics_with_the_name`), though upstream allows re-entry so the actual fix is #1282's re-entrant monitor | Catches it if public API accepts a key (`Key` compile_fail) |
+| #1283 `Index` | Comparator or `Clone` reads the same `Index` | Kernel (direct `spin::Mutex`) | Caught | Catches it once `Index` moves to `LockCell` | Only if public API accepts a key |
+| #1285 `FsmHandle`, `ActorHandle` | State `Clone` or similar touches the same handle | Kernel `test_support` (direct `spin::Mutex`) | Caught | Catches it after migration | Only if public API accepts a key |
+| #1284 testkit | Filter and `with_inner` closures called under lock | testkit (`std::sync::Mutex`) | Caught | Does not reach (bypasses port) | Does not reach |
+| #1229 `CoordinatedShutdown` | Notifier calls `wake` while holding a mutex read by the future, and `wake` polls inline | User mutex | Invisible to syntax | Cannot reach user mutexes; catches only the case where `poll` inside `wake` re-acquires the same kernel lock held by the notifier. Holding kernel lock A and user mutex B across `wake` where `poll` re-acquires B still hangs on B | `wake` cannot take a key; re-acquiring the root key panics at runtime (`a_waker_that_locks_on_the_waking_context_panics`); does not reach user mutexes |
+| #1191 permit | Send from another thread tries to take the permit and panics with `already borrowed` | Kernel permit | Out of scope | Out of scope; contention with another context (design D5), not re-entry | Out of scope |
 
-利用者の閉包をロックの中で呼ばないことは、#1266 の構文規則と、閉包を外に出す修正が受け持ちます。検知と鍵は、そこを漏れた分を受け止める網です。#1229 の本当の直しは「`wake` は積むだけにする」です。鍵の試作でも、`wake` から鍵つきのロックを取る形は、鍵が無いのでそのままでは書けません。この型の力で、積むだけの形に寄せることになります（`a_waker_that_only_marks_returns`）。
+Keeping user closures out of locks is the job of the #1266 syntax rule and structural fixes that move closures outside locks. Detection and keys are safety nets for anything that slips through. The real fix for #1229 is making `wake` only enqueue work. In the key prototype, `wake` has no key and cannot acquire a keyed lock directly, pushing designs toward mark-only wakers (`a_waker_that_only_marks_returns`).
 
-## 3. #1286：port への集約
+## 3. #1286: consolidating onto the port
 
-### 3.1 今の数え
+### 3.1 Current inventory
 
-数え方：`cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory` で数えます。`crates/fraktor-actor-kernel/src` の非試験のファイル（`*_test.rs` と `kernel/tests/` を除く）から `//` のコメントを除いて数えます。`test_support/` は `test-support` の機能で製品に入るので、別の行にします。全ファイルの表は付録 A にあります。
+Counting method: `cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory`. Scans non-test files under `crates/fraktor-actor-kernel/src` (excluding `*_test.rs` and `kernel/tests/`) after stripping `//` comments. `test_support/` ships when the `test-support` feature is enabled, so it is counted in a separate row. The full per-file table is in Appendix A.
 
-| 区分 | ファイル | `spin::Mutex` の記述 | spin の Mutex の生成 | `spin::Once` の生成 | `LockCell`（factory を受け取る） | `LockCell`（`SpinLockFactory` を直に使う） | spin の取得 | `LockCell` の取得 |
+| Category | Files | `spin::Mutex` mentions | `spin::Mutex` constructions | `spin::Once` constructions | `LockCell` (factory passed) | `LockCell` (direct `SpinLockFactory`) | `spin` acquisitions | `LockCell` acquisitions |
 |:---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 製品 | 27 | 70 | 36 | 4 | 10 | 4 | 186 | 315 |
+| Product | 27 | 70 | 36 | 4 | 10 | 4 | 186 | 315 |
 | `test_support` | 3 | 3 | 4 | 0 | 0 | 0 | 39 | 0 |
 
-port の spin のロックそのもの（`spin_lock_factory.rs` の生成1つと取得2つ、`sync.rs` の取得1つ）は移す対象ではないので、移す数は生成 35、取得 183 です。
+Excluding the port's own spin lock implementation (1 construction and 2 acquisitions in `spin_lock_factory.rs`, plus 1 acquisition in `sync.rs`), the migration target is 35 constructions and 183 acquisitions.
 
-#1264 の担当の「30 ファイル 73 か所」は、コメントを除いた `spin::Mutex` の記述の数（製品 70 と `test_support` 3、27 と 3 ファイル）と一致します。記述の数には型の名前や引数の型も入るので、移す手間は生成の数（35 と 4）と取得の数（183 と 39）で見ます。`use spin::Mutex;` と書いて `Mutex::new` で作る12ファイルは記述の数では1回にしか数えられないので、生成の数のほうが正確です。
+The "30 files, 73 occurrences" count from #1264 matches the comment-stripped `spin::Mutex` mention count (70 in product across 27 files plus 3 in `test_support` across 3 files). Because mentions include type annotations and parameters, migration effort is better measured by constructions (35 and 4) and acquisitions (183 and 39); 12 files import `use spin::Mutex;` and call `Mutex::new`, which counts as only one mention.
 
-`LockCell` のうち4つ（`executor_value.rs` の `ExecutorState`、`error_cause.rs`、`scatter_gather_reply.rs`、`scatter_gather_request.rs`）は、型は port を通りますが、`SpinLockFactory.new_lock()` を直に呼びます。adaptor のロックは届きません。
+Four `LockCell` instances (`ExecutorState` in `executor_value.rs`, `error_cause.rs`, `scatter_gather_reply.rs`, and `scatter_gather_request.rs`) use the port type but call `SpinLockFactory.new_lock()` directly, so adaptor locks never reach them.
 
 ### 3.2 `RawLock::try_lock`
 
-`RawLock` は閉区間の形（`lock(&self, section: &mut dyn FnMut())`）で、ガードを返しません。`dyn` で呼ぶので、ガードの型を外に出せないからです。試しの取得も同じ形にします。
+`RawLock` uses closed-interval locking (`lock(&self, section: &mut dyn FnMut())`) and does not return a guard because `dyn` dispatch cannot expose a guard type. Non-blocking acquisition uses the same shape.
 
 ```rust
 pub unsafe trait RawLock: Send + Sync {
@@ -60,211 +62,211 @@ pub unsafe trait RawLock: Send + Sync {
 }
 ```
 
-既定の実装は置けません（`lock` で代わりをすると、待ってしまう）。必須のメソッドなので、実装する型がすべて変わります。製品は `SpinRawLock`（kernel）と `StdRawLock`（adaptor-std）、kernel の試験は `StdLockFactory`、`HookedRawLock`、`CheckedLock` です。`tools/kernel-loom-tests` の `LoomRawLock`（#1289）も足します。`scripts/pub_api_diff.py` で公開 API の差分を見ます。
+No default implementation is possible (falling back to `lock` would block). Adding a required method updates every implementor: `SpinRawLock` (kernel), `StdRawLock` (adaptor-std), `StdLockFactory`, `HookedRawLock`, and `CheckedLock` (kernel tests), plus `LoomRawLock` in `tools/kernel-loom-tests` (#1289). Public API changes are checked with `scripts/pub_api_diff.py`.
 
-`kernel/sync.rs` の `lock` は、`try_lock` に失敗すると `already borrowed: re-entrant or concurrent use` で panic します。使うのは `GatedExecutor` の permit と `actor_event_bus.rs` の5か所で、別の文脈との競合も panic にします（D5）。移した後も、`RawLock::try_lock` が偽を返したら同じ文で panic すれば、意味は変わりません。この panic は再入だけでなく競合でも起きるので、#1294 の検知とは別の物として残します。
+`kernel/sync.rs`'s `lock` panics with `already borrowed: re-entrant or concurrent use` when `try_lock` fails. Its callers are the `GatedExecutor` permit and 5 sites in `actor_event_bus.rs`, panicking on cross-context contention as well (D5). After migration, panicking with the same message when `RawLock::try_lock` returns `false` preserves semantics. Because this panic covers contention as well as re-entry, it stays separate from #1294 detection.
 
-`GatedExecutor` の permit は、ガードを関数の間で渡します（`take_permit` が `spin::MutexGuard` を返し、`executor_value.rs` の `with_permit` が受け取る）。閉区間の形に直すと、`with_permit` が `take_permit` の閉包の中で動く形になります。#688・#689 の「再入か、別の文脈か」の判定と、`already borrowed` の panic（D5）は、`try_lock` が偽を返したときに今と同じ判定をすれば変わりません。 終了のコールバックの位置も保ちます。今の `with_permit` は、持ち主の記録を消して permit を手放してから、終了のコールバックを走らせます（`executor_value.rs` の `drop(permit)` の後の `run_callbacks`）。閉区間の形でも、コールバックは区間の中で取り出すだけにし、区間を抜けてから走らせます。区間の中で走らせると、コールバックが `register_on_termination` などで `Executor::lend` を通ったとき、記録は消えているのに permit は持たれているので、`already borrowed` で panic します。
+The `GatedExecutor` permit currently passes its guard across functions (`take_permit` returns `spin::MutexGuard` to `with_permit` in `executor_value.rs`). In closed-interval form, `with_permit` runs inside `take_permit`'s closure. The #688/#689 re-entry vs. cross-context distinction and `already borrowed` panic (D5) remain identical when `try_lock` returns `false`. Termination callback placement is also preserved: today `with_permit` clears the owner record and drops the permit before running `run_callbacks` (`executor_value.rs` after `drop(permit)`). In closed-interval form, callbacks are only extracted inside the section and executed after leaving it; running them inside would panic with `already borrowed` if a callback entered `Executor::lend` (for example via `register_on_termination`) while the permit is still held.
 
-### 3.3 段の分け方
+### 3.3 Staging
 
-障害の種類で段を分けます。各段は、移した箇所の試験と loom の筋書きで閉じます。
+Stages are grouped by obstacle type, and each stage closes with unit tests and loom scenarios for its migrated sites.
 
-| 段 | 対象 | 障害 | 直し方 |
+| Stage | Scope | Obstacle | Approach |
 |:---|:---|:---|:---|
-| 1 | `GatedExecutor` の permit（#1191）、`CoordinatedShutdown` の `driver`・`reason`（#1229） | permit はガードを関数の間で渡す。`GatedExecutor::new` が `const fn` | §3.2 の閉区間の形にする。factory は `Executor` の生成時に受け取る |
-| 2 | 系の中で作られ、factory が届く所（`dead_letters_shared`、`shared_trampoline`、`dispatcher_task_executor`、`routed_endpoint`、`task_holder`、`ask_protocol`、`coordinated_shutdown` の残り、`termination_future`、`executor_value` の5つ） | 障害なし | 生成元から `&dyn LockFactory` を渡す |
-| 3 | `SpinLockFactory` を直に使う `LockCell` の4つ | factory が生成の場所まで来ていない | 段 2 と同じ |
-| 4 | 公開型で、利用者が factory 無しに作るもの（`Switch`、`Index`、`EventStream`、`EventStreamBus`、`ActorEventBus`、`AtomicCancellable`、`Fsm`、`LightArrayRevolverScheduler`）と `test_support` の3つ | `pub fn new` に factory を渡す場所が無い | `SpinLockFactory` を既定にして `LockCell` に乗せる。検知は `LockCell` に入るので（§4.2）、factory が spin のままでも効く。`Switch` は #1282 で再入可能なモニタになるので対象から外れる |
-| 移さない | `spin::Once` の4つ、`wait_drivers`・`reservation_tracker`・`GatedExecutor` の `const fn` の生成 | 1回だけの初期化。`const fn` | `Once` は初期化の中で同じ `Once` を読まない限り再入しない。`const fn` は段 1 で外すか、移さない理由を一覧に残す |
+| 1 | `GatedExecutor` permit (#1191); `driver` and `reason` in `CoordinatedShutdown` (#1229) | Permit passes its guard across functions; `GatedExecutor::new` is `const fn` | Convert to closed-interval form (§3.2); pass factory when constructing `Executor` |
+| 2 | Types constructed inside the system where a factory is in scope (`dead_letters_shared`, `shared_trampoline`, `dispatcher_task_executor`, `routed_endpoint`, `task_holder`, `ask_protocol`, remainder of `coordinated_shutdown`, `termination_future`, and 5 sites in `executor_value`) | None | Pass `&dyn LockFactory` from the constructor |
+| 3 | The 4 `LockCell` sites calling `SpinLockFactory` directly | Factory not yet plumbed to construction sites | Same as Stage 2 |
+| 4 | Public types constructed by users without a factory (`Switch`, `Index`, `EventStream`, `EventStreamBus`, `ActorEventBus`, `AtomicCancellable`, `Fsm`, `LightArrayRevolverScheduler`) and 3 `test_support` sites | `pub fn new` has no factory parameter | Wrap in `LockCell` defaulting to `SpinLockFactory`; detection lives in `LockCell` (§4.2) so it still applies. `Switch` becomes a re-entrant monitor in #1282 and drops out of scope |
+| Not migrated | 4 `spin::Once` sites; `const fn` constructors in `wait_drivers`, `reservation_tracker`, `GatedExecutor` | One-time init; `const fn` | `Once` cannot re-enter unless its init reads itself; either drop `const fn` in Stage 1 or document why it stays |
 
-段 2 と段 4 の境は、型を作るのが系か利用者かで決まります。上の割り振りは付録 A の「pub fn ctor」の列と型の公開範囲から付けた見込みで、各段の着手時に生成の経路を確かめます。
+The split between Stages 2 and 4 depends on whether the system or the user constructs the type, estimated from Appendix A's `pub fn ctor` column and visibility and verified at each stage's start.
 
-段 0 として、付録 A の数えを試験にし、直の `spin::Mutex` が増えたら落とすこともできます。これは他の PR を止める規則なので、入れるかはオーナーの判断です。オーナーは入れると決めました（2026-12-08）。検査は #1979（PR #1982）で、2026-12-08 時点では未導入です（オーナー判断で、CI の振り返りの後に入れる）。
+As Stage 0, Appendix A's count can be turned into a gate that fails if direct `spin::Mutex` usage grows. Because that blocks other PRs, it required owner approval. The owner approved adding it (2026-12-08); the check is #1979 (PR #1982), not yet merged as of 2026-12-08 pending CI retrospective.
 
-### 3.4 移した結果と移さない一覧（2026-12-08）
+### 3.4 Migration results and non-migrated list (2026-12-08)
 
-§3.3 の段は、実際には open の PR と同じファイルに触らない所から、同じ責務の数か所ずつ移しました（coordinator の判断、2026-12-07）。§3.3 の「段」と PR は1対1になっていません。移した PR は次のとおりです。
+In practice, Stage §3.3 work was grouped by responsibility starting from files not touched by open PRs (decided 2026-12-07), so PRs do not map 1:1 to §3.3 stages. Merged PRs are listed below.
 
-| まとまり | PR |
+| Group | PR |
 |:---|:---|
-| `CoordinatedShutdown`・`TerminationFuture`・終了の監視役（#1229 の箇所。loom で #1229 の形を退ける負の対照つき） | #1652 |
-| `DeadLettersShared`・`SharedTrampoline`・`TaskHolder`・`Index`・`AtomicCancellable`・`LightArrayRevolverScheduler`・FSM のタイマーの表・`test_support` の共有の状態・`ActorEventBus` | #1637 |
-| `EventStreamBus`・`ReentrantGuard` | #1667 |
-| `EventStream` の `setup`・actor の MDC の共有 | #1809 |
-| `RoutedEndpoint`・`DispatcherTaskExecutor` の `event_stream`・同期の `set_state` の `data` | #1736 |
-| 系の型の表（`control_messages`・`not_influence_receive_timeout`） | #1741 |
-| unsubscriber の debug の受け手の残り | #1745 |
-| アクターの終了の callback の入れ物 | #1755 |
-| 同期の `set_state` の返答 | #1838 |
-| 系の `event_sink` | #1928 |
-| `UnstartedQueue`・`ExecutionContextExecutor` | #1946 |
-| ScatterGather の返答の受け口 | #1961 |
-| `WaitDrivers`・`ReservationTracker` | #1970 |
-| `static` の `REPORTING`（`dispatch_failure_reporting.rs`）・`WAITING_HOLDS`（`gated_executor.rs`） | #1962 |
+| `CoordinatedShutdown`, `TerminationFuture`, shutdown watcher (#1229 sites, with loom negative control rejecting the #1229 pattern) | #1652 |
+| `DeadLettersShared`, `SharedTrampoline`, `TaskHolder`, `Index`, `AtomicCancellable`, `LightArrayRevolverScheduler`, FSM timer table, `test_support` shared state, `ActorEventBus` | #1637 |
+| `EventStreamBus`, `ReentrantGuard` | #1667 |
+| `EventStream` `setup`, shared actor MDC | #1809 |
+| `RoutedEndpoint`, `DispatcherTaskExecutor` `event_stream`, synchronous `set_state` `data` | #1736 |
+| System type tables (`control_messages`, `not_influence_receive_timeout`) | #1741 |
+| Remaining unsubscriber debug recipients | #1745 |
+| Actor termination callback container | #1755 |
+| Synchronous `set_state` reply | #1838 |
+| System `event_sink` | #1928 |
+| `UnstartedQueue`, `ExecutionContextExecutor` | #1946 |
+| ScatterGather reply sink | #1961 |
+| `WaitDrivers`, `ReservationTracker` | #1970 |
+| `static` `REPORTING` (`dispatch_failure_reporting.rs`) and `WAITING_HOLDS` (`gated_executor.rs`) | #1962 |
 
-§3.3 で「移さない」に入れた `wait_drivers`・`reservation_tracker` の `const fn` は、`static` や `const` の文脈で使う呼び手が無かったので、`const fn` をやめて移しました（#1970）。
+`wait_drivers` and `reservation_tracker`, listed as "Not migrated" in §3.3 for `const fn`, had no callers in `static` or `const` contexts, so `const fn` was dropped and both were migrated (#1970).
 
-`REPORTING` と `WAITING_HOLDS` は、どちらも系や `EventStream` をまたいで同じ実行文脈の状態を共有するガードであるため、`static` のまま残します（`REPORTING` は `report_from` が同じ文脈番号を取得できる場合に別ストリームへの入れ子報告も標準出力へ逃がし、文脈番号が無い場合や境界ごとに別番号になる場合は最初の入れ子報告を publish する、`WAITING_HOLDS` は異なる2つの系の間で待ちが循環するのを W1 で防ぐ）。`LockCell<T, L = Box<dyn RawLock>>` に `StaticLockCell<T> = LockCell<T, SpinRawLock>` と `const fn new_static` を足し、port の公開 API を変えずに既存の `LockCell::with`（`OwnerRecord` と `held_at` による名前・両方の場所つきの再入 panic）を2箇所へ届けました（#1962）。`SpinRawLock` は既存の `RawLock` 実装をそのまま使うため、`no_std`・`thumbv7em` 互換と `syn-check` の `lock-callback`（allow なし）を保ち、既存の `LockCell<T>` にも実行時の分岐や大きさの増加はありません。
+`REPORTING` and `WAITING_HOLDS` remain `static` because both share per-execution-context state across systems or `EventStream` instances (`REPORTING` routes nested reports across streams to stdout when `report_from` obtains the same context ID, and publishes the first nested report when no context ID exists or boundaries assign distinct IDs; `WAITING_HOLDS` enforces W1 to prevent cyclic waits across two systems). Adding `StaticLockCell<T> = LockCell<T, SpinRawLock>` and `const fn new_static` to `LockCell<T, L = Box<dyn RawLock>>` brought `LockCell::with` (re-entry panics with lock name and both `OwnerRecord`/`held_at` sites) to both statics without changing the public port API (#1962). Because `SpinRawLock` reuses the existing `RawLock` impl, `no_std`/`thumbv7em` compatibility and `syn-check` `lock-callback` (zero allows) stay intact with zero runtime branches or size growth on `LockCell<T>`.
 
-まだ移していないのは `ask_protocol.rs` と `dispatcher_pool.rs` です。どちらも open の PR（`ask_protocol.rs` は #1721、`dispatcher_pool.rs` は #1843）が同じ行を書き換えているので、そのマージの後に移します。
+Two files remain unmigrated: `ask_protocol.rs` (modified by open PR #1721) and `dispatcher_pool.rs` (modified by open PR #1843). Both will migrate after those PRs merge.
 
-次の4つは移しません。段0の検査（#1979、PR #1982）は、入ればこれらだけを数えない形にします。2026-12-08 時点で段0の検査は main に入っておらず（オーナー判断で導入を待っている）、`scripts/check_fast_gates.sh` にもありません。それまで、これら以外の直の `spin::Mutex` を止める検査はありません。一覧に足すにはオーナーの許可が要ります。
+The following four items are excluded from migration. When Stage 0 (#1979, PR #1982) lands, it will exempt only these four. As of 2026-12-08, Stage 0 is not yet on `main` or in `scripts/check_fast_gates.sh` (awaiting owner-approved rollout), so no gate yet blocks other direct `spin::Mutex` uses. Adding entries to this exclusion list requires owner approval.
 
-| 場所 | 区分 | 理由 | 移す issue |
+| Location | Category | Reason | Tracking issue |
 |:---|:---|:---|:---|
-| `kernel::sync::lock` | 定義 | 取れなければ `already borrowed` で panic する、直の `spin::Mutex` を受ける関数そのもの。使うのは permit だけ | （permit と一緒） |
-| `SpinRawLock`（`kernel/sync/spin_lock_factory.rs`） | 定義 | `LockCell` が既定で乗る port の `RawLock` の、spin による実装そのもの | — |
-| `GatedExecutor` の permit | まだ移せない | ガードを関数の間で渡し、その間に利用者の work を走らせる実行の許可。§3.2 の閉区間にすると、利用者の work を `LockCell` の区間の中で呼ぶことになり、#1266 の `lock-callback` に当たる | #1737 |
-| `FsmControl::SetState` の `data`（`test-support` の公開 enum） | まだ移せない | 公開 enum のフィールドなので、crate の中だけの `LockCell` を出せない | #1963 |
+| `kernel::sync::lock` | Definition | The helper itself that takes a direct `spin::Mutex` and panics with `already borrowed` on failure; used only by permit | (with permit) |
+| `SpinRawLock` (`kernel/sync/spin_lock_factory.rs`) | Definition | The spin-based implementation of port `RawLock` used by default in `LockCell` | — |
+| `GatedExecutor` permit | Not yet migratable | Passes the guard across functions while running user work; making it a `LockCell` closed interval runs user work inside `LockCell` and triggers #1266 `lock-callback` | #1737 |
+| `FsmControl::SetState` `data` (public `test-support` enum) | Not yet migratable | Public enum field cannot expose crate-private `LockCell` | #1963 |
 
-`spin::Once` は mutex ではなく、§3.3 のとおり移しません。`id_allocator.rs` の `critical_section::Mutex` は、64 bit の atomic が無い target のための critical section で、spin の mutex ではないので対象外です。
+`spin::Once` is not a mutex and stays unmigrated per §3.3. `critical_section::Mutex` in `id_allocator.rs` is a critical section for targets without 64-bit atomics, not a spin mutex, and is out of scope.
 
-## 4. #1294：実行時の検知
+## 4. #1294: runtime detection
 
-### 4.1 持ち主の覚え方
+### 4.1 Recording the owner
 
-`OwnerRecord`（`tools/lock-discipline-trial/src/owner_record.rs`）が、ロックを持つ文脈の番号を1つの atomic に持ちます。番号を書くのは、その文脈自身だけです。手放す前に消すので、自分の番号を読んだ文脈は、呼び出しのもっと外でロックを持っています。別の文脈は、古い番号か「誰もいない」を読むことはあっても、自分の番号は読みません。これは `GatedExecutor::is_held_by`（#688）と同じ論法です。
+`OwnerRecord` (`tools/lock-discipline-trial/src/owner_record.rs`) stores the owning context ID in a single atomic. Only the owning context writes its own ID and clears it before releasing. Therefore, if a context reads its own ID, it already holds the lock further up the call stack; another context may read a stale ID or "none", but never its own ID. This is the same argument as `GatedExecutor::is_held_by` (#688).
 
-`OwnerCheckedLock`（`owner_checked_lock.rs`）は、取る前に記録と自分の番号を比べます。一致すれば、内側のロックに頼まず、名前を添えて panic します。`RawLock` の約束は、入れ子の `lock` に「panic してもよい、止まってもよい、入ってはいけない」と書いているので、約束は変わりません。区間が unwind しても、記録は消えます（`an_unwound_section_frees_the_owner_record`）。
+`OwnerCheckedLock` (`owner_checked_lock.rs`) compares the record against the caller's ID before locking. On a match, it panics immediately with the lock name without touching the inner lock. `RawLock`'s contract already permits nested `lock` to panic or hang and forbids entry, so the contract stays unchanged. If the section unwinds, the record is cleared (`an_unwound_section_frees_the_owner_record`).
 
-文脈の番号は、製品と同じく `ExecutionHost::context_id` から読みます（`context.rs`）。試作の試験と計測は `tools/kernel-test-host` の host をリンクするので、`std` の adaptor と同じ thread local を通ります。
+Context IDs come from `ExecutionHost::context_id` (`context.rs`), matching production. Prototype tests and benchmarks link `tools/kernel-test-host`, exercising the same thread-local path as the `std` adaptor.
 
-### 4.2 置き場
+### 4.2 Placement
 
-試作は2つの置き場を持ちます。`OwnerCheckedLockFactory` は `RawLock` を包む形で、adaptor が factory を包めば、場所を変えずに全部に効くことを示します。`CheckedCell`（`checked_cell.rs`）は `LockCell` の中に置く形で、製品にはこちらを勧めます。
+The prototype explores two placements. `OwnerCheckedLockFactory` wraps `RawLock`, showing an adaptor can wrap a factory to cover all locks without changing call sites. `CheckedCell` (`checked_cell.rs`) embeds detection inside `LockCell`, which is recommended for production.
 
-- `LockCell::with` は `dyn` を通らない総称の関数なので、`#[track_caller]` で呼んだ場所を取れます。`CheckedCell` は、取るたびに `&'static Location` を1回 store し、取り直した場所と持った場所の両方を panic に添えます（試験 `a_reentry_names_both_call_sites`）。
-- adaptor がどの factory を渡しても効きます。段 4 の `SpinLockFactory` 既定の所にも効きます。
-- 名前は `LockCell::new(lock, name)` で渡します。`LockFactory::new_lock` は変えません。factory で名前を付けるなら、port の trait を変えることになります。
+- `LockCell::with` is a generic function without `dyn` dispatch, so `#[track_caller]` captures the call site. `CheckedCell` stores `&'static Location` on each acquisition and reports both the re-entry site and the holding site in the panic (`a_reentry_names_both_call_sites`).
+- Works regardless of which factory the adaptor passes, including Stage 4 sites defaulting to `SpinLockFactory`.
+- Lock names pass through `LockCell::new(lock, name)` without altering `LockFactory::new_lock` or the port trait.
 
-### 4.3 文脈の番号が無い host
+### 4.3 Hosts without context IDs
 
-`context_id` が `None` を返す host（`no_std` の既定）では、記録と比べるものがありません。そのときは内側のロックのまま振る舞います。spin なら回り続け、止まります（`a_host_without_context_names_keeps_the_inner_behaviour`）。`GatedExecutor` は境界の番号（`ShardBoundary::reentry_context_id`）に頼れますが、ロックの所からは境界が見えません。
+On hosts where `context_id` returns `None` (the `no_std` default), there is no ID to compare, so the inner lock's behavior is preserved (spinning hangs as before, `a_host_without_context_names_keeps_the_inner_behaviour`). `GatedExecutor` can fall back to `ShardBoundary::reentry_context_id`, but locks have no visibility into boundaries.
 
-一つの文脈しか動かない host（割り込みを止めて取る critical section のロックなど）では、「持たれているなら再入」と決められます。`RawLock` の doc が critical section の実装に求めている「ロックごとの旗を見て panic する」がこれにあたります。そうした host の adaptor が、自分のロックに旗を持てば足ります。kernel の検知とは別の物です。
+On single-context hosts (such as interrupt-disabling critical-section locks), any held lock implies re-entry. The `RawLock` documentation already directs critical-section implementations to check a per-lock flag and panic; such an adaptor handles this in its own lock, independent of kernel detection.
 
-### 4.4 #1282 との方向合わせ
+### 4.4 Alignment with #1282
 
-#1282 の担当は、`Switch` を `ReentrantMonitor`（kernel の `sync`、持ち主の番号と入れ子の深さを atomic に持つ）にする方向で進めています（2026-12-06 時点、作業ツリー arowana、未コミット）。持ち主の番号の記録は、検知（一致したら panic）と再入（一致したら深さを足す）で同じ物です。#1282 が先にマージされる見込みなので、#1294 の段では `ReentrantMonitor` の持ち主の記録を `OwnerRecord` として取り出し、両方がそれを使う形にします。番号が無い host で待つ、という振る舞いもそろっています。
+#1282 is moving `Switch` to `ReentrantMonitor` in kernel `sync` (storing owner ID and nesting depth atomically; uncommitted in worktree `arowana` as of 2026-12-06). Both detection (panic on match) and re-entry (increment depth on match) need the same owner record. Because #1282 is expected to merge first, #1294 will extract `ReentrantMonitor`'s owner tracking into `OwnerRecord` shared by both, keeping the same fallback behavior on ID-less hosts.
 
-### 4.5 事例：typed の `StashBuffer` の貸し出し（#1312、PR #1313、2026-12-06 時点で未マージ）
+### 4.5 Case study: typed `StashBuffer` lending (#1312, PR #1313, unmerged as of 2026-12-06)
 
-`StashBuffer` は、`T: Send` だけで `Send` と `Sync` にしたい型です。ここでは、メッセージの `Clone`・`PartialEq`・利用者の関数をロックの下で呼ばずに済ませています。`Arc<T>` で共有すると `T: Sync` が要ります。メッセージごとの `spin::Mutex` の下で呼ぶと、`Clone` が同じ buffer の `contains` を呼ぶ形で止まります。
+`StashBuffer` needs `Send + Sync` with only `T: Send` while avoiding `Clone`, `PartialEq`, and user closures under locks. Sharing via `Arc<T>` would require `T: Sync`, whereas per-message `spin::Mutex` hangs if `Clone` calls `contains` on the same buffer.
 
-- buffer は各メッセージを key 付きの `Option<T>` で持ちます。読むときは、buffer のロックの中でその1件を `take` して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼びます。貸し出しは `Drop` で戻ります。panic の巻き戻しでも戻り、戻す先が `clear` などで消えていれば、ロックの外で drop します。
-- 貸し出し中の1件をもう一度読むと、止まる代わりに `StashBuffer: the message at position N is lent out ...` で panic します。同じスレッドの再入でも、別スレッドでも同じです。
-- 原典は単一スレッドで値を共有して読めるので、`docs/pekko-differences.md` に「環境の違い」として載っています。回帰は `crates/fraktor-testkit-typed/tests/stash_buffer_lock_test.rs` です。
+- The buffer stores each message as a keyed `Option<T>`. Reading takes the entry out under the buffer lock and lends it out, running `Clone`, `PartialEq`, and user closures unlocked. `Drop` returns the entry (including during panic unwinding) and drops it outside the lock if the slot was cleared.
+- Reading a lent-out entry again panics with `StashBuffer: the message at position N is lent out ...` instead of hanging, for both same-thread re-entry and cross-thread access.
+- Because upstream reads shared values single-threaded, this is listed as an environment difference in `docs/pekko-differences.md`, with regression tests in `crates/fraktor-testkit-typed/tests/stash_buffer_lock_test.rs`.
 
-これは「利用者のコードをロックの外で呼ぶ」構造の直し（#1266 の規則が求める形）と、「止まる代わりに理由つきで落とす」#1294 の方針を、値の単位で組み合わせた例です。ロックの単位の検知（§4.1）が届かない所、つまり値を取り出してロックを外した後の再入でも、同じ方針で失敗を説明できます。逆に、この形はロックの中身ごとに貸し出しの状態を設計する必要があり、kernel のロック全体に一律にかぶせる仕組みにはなりません。#1294 の検知は、こうした個別の直しが漏れた所を受け止める網として置きます。
+This combines the #1266 structural rule (run user code outside locks) with #1294's diagnostic-panic policy at value granularity, explaining re-entry even after releasing the lock. Because lending requires per-value design, it cannot be applied uniformly to all kernel locks; #1294 detection acts as the net catching anything missed by individual fixes.
 
-### 4.6 release でも有効にするか
+### 4.6 Enable in release builds?
 
-勧めは「有効にする」です。費用は §6 のとおり1回の取得あたり数 ns から 10 ns ほど で、止まって原因が分からない失敗を、その場で名前つきの panic に変えます。`#[cfg(test)]` だけで入れることは、製品に試験専用の処理を置かない決まりに反するので、しません。
+Yes. Cost is a few to ~10 ns per acquisition (§6), turning opaque hangs into immediate named panics. Enabling it only under `#[cfg(test)]` would violate the rule against test-only logic in production code.
 
-### 4.7 製品に入れた形（#1294）
+### 4.7 Production implementation (#1294)
 
-§4.2 の勧めどおり、検知は `LockCell` の中に入れました（`crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs`）。
+As recommended in §4.2, detection was placed inside `LockCell` (`crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs`).
 
-- 持ち主の記録は `OwnerRecord`（`kernel/sync/owner_record.rs`）です。#1282 の `ReentrantMonitor` が持っていた番号の記録を取り出し、`LockCell` と `ReentrantMonitor` の両方が使います（§4.4）。番号は `ExecutionHost::context_id` から読み、`None` の host では何も記録しません。
-- `LockCell::new(lock, name, value)` で名前を受け取ります。今の14か所は `型::欄`（`Mailbox::gate`、`SharedTables::inner` など）で名付けました。
-- `LockCell::with` は `#[track_caller]` で呼んだ場所を取り、区間の中で記録と場所を書きます。区間が戻るか unwind すると、記録を消してから手放します。
-- 取得は、まず `RawLock::try_lock`（#1286 段 1）を試します。取れなかったときだけ記録と自分の番号を比べ、一致すれば、ロックの名前、取り直した場所、持った場所を添えた `re-entrant lock` の文で panic し、一致しなければ `lock` で待ちます。§6 の推定どおり、取り合いのときに待つ側が毎回記録を読むことはなくなりました。
-- release でも有効です（§4.6）。
+- Owner tracking is `OwnerRecord` (`kernel/sync/owner_record.rs`), extracted from #1282's `ReentrantMonitor` and shared by `LockCell` and `ReentrantMonitor` (§4.4). IDs come from `ExecutionHost::context_id`, recording nothing when `None`.
+- `LockCell::new(lock, name, value)` accepts a name; the existing 14 sites use `Type::field` (such as `Mailbox::gate` and `SharedTables::inner`).
+- `LockCell::with` captures the caller via `#[track_caller]`, records owner and location inside the section, and clears them before release on normal return or unwind.
+- Acquisition tries `RawLock::try_lock` (#1286 Stage 1) first. Only on failure does it compare the record against the caller's ID: a match panics with `re-entrant lock` naming the lock and both sites, while a mismatch falls back to blocking `lock`. As predicted in §6, waiters no longer read the owner record on every contended lock.
+- Enabled in release builds (§4.6).
 
-回帰は `lock_cell_test.rs`（同じ文脈の取り直しが名前と両方の場所つきで panic する、別のスレッドは待つ、unwind の後は記録が消える、負の対照として同じ取り直しを検知の無い std のロックで行うと止まったままになる）と、`crates/fraktor-actor/specs/lock_owner.qnt` の再生 `lock_owner_mbt_test.rs` です。再生は文脈2つで、セルの取得・取り直し・戻り・unwind、モニタの入れ子の取得と解放を、本物の `LockCell` と `ReentrantMonitor` に当てます。負の対照の変異は、unwind で記録を消さない版、待つ側が記録を上書きする版、モニタが深さを数えない版の3つです。
+Regression tests live in `lock_cell_test.rs` (same-context re-entry panics with name and both sites, another thread waits, unwind clears the record, and a negative control showing an unchecked `std` lock hangs on the same re-entry) and MBT replay `lock_owner_mbt_test.rs` for `crates/fraktor-actor/specs/lock_owner.qnt`. Replay exercises two contexts across cell acquire, re-entry, return, unwind, and nested monitor acquire/release against real `LockCell` and `ReentrantMonitor`. Three negative-control mutants cover skipping record cleanup on unwind, waiter overwriting the record, and monitor not counting depth.
 
-製品の `LockCell` での再計測（Apple M4 Pro、14 コア、1分の load average 5.6〜7.7、5回、各回は 200 万回の取得を 15 回の中央値。比べる相手は同じ `RawLock` を検知なしで閉区間で取る形）：
+Re-measurement on production `LockCell` (Apple M4 Pro, 14 cores, 1-minute load average 5.6 to 7.7, 5 runs, median of 15 batches of 2M acquisitions each; baseline is the same `RawLock` closed interval without detection):
 
-| 場合 | 検知なし | `LockCell`（検知つき） |
+| Scenario | Unchecked | `LockCell` (checked) |
 |:---|---:|---:|
-| 単一スレッド、spin | 2.63〜2.71 ns | 5.44〜5.58 ns |
-| 単一スレッド、std | 4.85〜4.97 ns | 6.54〜6.62 ns |
-| 4 スレッドで取り合い、spin | 113〜177 ns | 47〜75 ns |
-| 4 スレッドで取り合い、std | 21〜48 ns | 22〜25 ns |
+| Single-threaded, spin | 2.63 to 2.71 ns | 5.44 to 5.58 ns |
+| Single-threaded, std | 4.85 to 4.97 ns | 6.54 to 6.62 ns |
+| 4-thread contention, spin | 113 to 177 ns | 47 to 75 ns |
+| 4-thread contention, std | 21 to 48 ns | 22 to 25 ns |
 
-取り合いの無い取得では、spin で +2.8 ns、std で +1.6 ns です。取り合いでは、検知つきが遅くなった回はありません。spin で検知つきが速いのは、`try_lock` に失敗してから `lock` に入るまでの間に、取り合う行への書き込みが減るためと推定します（確かめていません）。取り合いの値は回ごとに揺れが大きく、差の大きさは測れたとは言えません。
+Uncontended cost is +2.8 ns on `spin` and +1.6 ns on `std`. Under contention, no run was slower with detection. Spin appearing faster with detection is likely due to reduced writes to the contended cache line between `try_lock` failure and `lock` (unverified); contended runs have high variance, so the delta is not measurable.
 
-## 5. #1293：鍵の型
+## 5. #1293: key types
 
-### 5.1 形
+### 5.1 Design
 
-- `Level` はロックの段、`LockAfter<A>` は「段 A を持ったまま取ってよい」です。`lock_order!(Driver, Task, Switch)` が鎖と推移の impl を作ります。自分の後に自分は来ないので、同じロックの二度取りと同じ段の2つは、型が合いません。 試作は外の crate から使うので `LockAfter` を公開していて、使う側が自分の段に好きな関係（自分の後に自分、逆の順序）を足せます。そうすると、型の検査は抜けて、残るのは spin のロックの待ちだけです。kernel に入れるなら、`LockAfter` を crate の中だけの trait にし、順序は1か所の `lock_order!` で宣言します。
-- `Key<L>` は「段 L より後のロックを持っていない」ことの証拠です。外から作れず、`Send` でも `Sync` でもありません。
-- `KeyedCell::with(&self, key: &mut Key<A>, f: impl FnOnce(&mut T, &mut Key<L>) -> R)` は `LockCell::with` に鍵を足した物です。渡された鍵を可変で借りたまま、区間の中では段 L の鍵だけを渡します。
-- 鍵の始まりは `with_root_key` です。ここだけは型で守れないので、同じ文脈が根の鍵を二度取ると実行時に panic します（`root_key.rs`）。`Waker::wake` や `Drop` のように形の決まった呼び出しは、鍵を受け取れないので、ここに来ます。 根を持つ文脈の表は `spin::Mutex<BTreeSet<usize>>` で、名前を足し引きする間だけロックを持ちます。数の上限は無く、ある文脈の根の取得が、別の文脈の根の終わりを待つことはありません。
+- `Level` represents a lock rank, and `LockAfter<A>` marks ranks acquirable while holding rank `A`. `lock_order!(Driver, Task, Switch)` generates the chain and transitive impls. Because a rank never follows itself, re-acquiring the same lock or two locks at the same rank fails type checking. The prototype makes `LockAfter` public for external crates, which would let callers add reflexive or reverse impls and bypass checking; in the kernel, `LockAfter` must be crate-private with one central `lock_order!`.
+- `Key<L>` is proof that no lock after rank `L` is held. It cannot be constructed externally and is neither `Send` nor `Sync`.
+- `KeyedCell::with(&self, key: &mut Key<A>, f: impl FnOnce(&mut T, &mut Key<L>) -> R)` extends `LockCell::with` with a key, borrowing the outer key mutably and passing only a rank-`L` key into the section.
+- Keys originate from `with_root_key`. Because root acquisition cannot be enforced by types, a context taking the root key twice panics at runtime (`root_key.rs`). Fixed-signature callbacks such as `Waker::wake` and `Drop` cannot receive keys and enter here. Active root-key contexts live in a `spin::Mutex<BTreeSet<usize>>` locked only to insert or remove an ID, with no size cap and no cross-context blocking.
 
-鍵は大きさ 0 の型で、`no_std`（`thumbv7em-none-eabihf`）でもそのまま組めます。根の検査は `context_id` を使うので、番号の無い host では検査されません。
+Keys are zero-sized types and build on `no_std` (`thumbv7em-none-eabihf`). Root checking relies on `context_id` and is skipped on ID-less hosts.
 
-### 5.2 compile_fail の結果
+### 5.2 `compile_fail` results
 
-試作の doc の試験（`cargo test --doc`）で示します。どれも、違反だけを除いた対の例がコンパイルされることも示します。stable の rustdoc は誤りの番号を確かめないので、番号は手で確かめました。
+Demonstrated by prototype doctests (`cargo test --doc`), each paired with a passing counterpart that removes the violation. Because stable rustdoc does not verify error codes, codes were checked manually.
 
-| 形 | 結果 | 対の例 |
+| Pattern | Result | Passing counterpart |
 |:---|:---|:---|
-| 区間で渡された鍵で同じセルを取る | エラー（E0308。前の段が1つしかないと、rustc は段の不一致を型の不一致として出す） | 段が後のセルなら通る |
-| 外の鍵で同じセルを取る | エラー（E0500・E0501、鍵の二重の可変借用） | 区間が終わってからなら通る |
-| 順序に反して取る | エラー（E0308） | 順序どおりなら通る |
-| 同じ段の別のセル（mailbox を2つ） | エラー。段では個体を見分けられない。デッドロックではない物も退ける、この方式の限界 | 一つずつなら通る |
-| #1282 の `Switch`（action から同じ `Switch` を操作） | エラー | action が後の段を取るなら通る |
-| 鍵を渡されない所（`Waker`）で鍵を作る | エラー（E0624、`Key::new` は非公開） | 根の鍵を取る。実行時に検査 |
+| Acquire same cell with inner key | Error (`E0308`; with one prior rank, rustc reports rank mismatch as type mismatch) | Higher-ranked cell compiles |
+| Acquire same cell with outer key | Error (`E0500`, `E0501`: double mutable borrow of key) | Acquiring after section ends compiles |
+| Acquire out of order | Error (`E0308`) | Acquiring in order compiles |
+| Two distinct cells at same rank (two mailboxes) | Error; ranks cannot distinguish instances (a limitation that rejects non-deadlocking code) | Acquiring one at a time compiles |
+| #1282 `Switch` (action mutates same `Switch`) | Error | Action acquiring a later rank compiles |
+| Construct key without receiving one (`Waker`) | Error (`E0624`: `Key::new` is private) | Take root key (checked at runtime) |
 
-### 5.3 費用
+### 5.3 Cost
 
-- 付録 A の数えでは、製品で直接ロックを取る関数が 400 あります（spin の取得 186 と `LockCell` の取得 315 を含む関数）。文字の照合による近似です。`LockCell` の取得は `.with(|` で数えていて、`executor_value.rs` の 238 のうち 236 は `inner.with(|` でした。`.with(` に関数を渡す形は数えていないので少なめに、thread local の `.with(|` があれば多めに出ます。そのすべてと、呼び手を推移的にたどった関数に、鍵の引数が増えます。推移の分は数えていません。
-- そのうち 41 は公開の関数です。`Switch`、`Index`、`EventStream` などの公開 API に鍵が出ます。Pekko の API の形から外れるので、`docs/pekko-differences.md` に差分の行が増えます。
-- 利用者の閉包をロックの中で呼ぶ所（#1282 から #1285 の形）は、公開 API が鍵を取らない限り、閉包の中が見えません。鍵を内部で作ると、穴が開きます。
-- 同じ段の2つを同時に持てません。mailbox から mailbox へ移す処理などは、段を分けるか、鍵の外で書く必要があります。
-- `'static` の閉包（登録する callback）には鍵を入れられません。鍵を要る処理は、根の鍵を取り直すことになり、実行時の検査に頼ります。
+- Appendix A counts 400 product functions that acquire locks directly (186 `spin` and 315 `LockCell` acquisitions). This is a text-match approximation: `LockCell` acquisitions match `.with(|` (236 of 238 in `executor_value.rs` were `inner.with(|`), undercounting function pointers passed to `.with(` and overcounting thread-local `.with(|`. Every such function and its transitive callers (uncounted) would gain a key parameter.
+- 41 of those functions are public (`Switch`, `Index`, `EventStream`, etc.). Exposing keys diverges from Pekko APIs and adds rows to `docs/pekko-differences.md`.
+- User closures called under locks (#1282 to #1285) remain opaque unless public APIs take keys; minting keys internally leaves holes.
+- Two locks at the same rank cannot be held together, so operations such as moving between two mailboxes need distinct ranks or unkeyed escapes.
+- `'static` closures (registered callbacks) cannot carry keys and must re-acquire the root key, falling back to runtime checks.
 
-### 5.4 `LockCell::with` との関係
+### 5.4 Relationship to `LockCell::with`
 
-`KeyedCell` は `LockCell` に鍵の引数を足しただけで、区間の中身は同じです。同じセルに鍵なしの `with` と鍵つきの `with_key` を並べると、`with_key` の区間の中から同じセルの鍵なしの `with` を呼べてしまいます。これは型では防げず、コンパイルが通って、実行時に止まります。そこで、入れるならセルごとに型を替えます。あるセルを `LockCell` から `KeyedCell` に替えると、そのセルには鍵なしの取得が無くなり、そのセルを取る呼び手はすべて同じ変更で鍵を通すことになります。移す単位はセルで、部分系はセルを一つずつ替えて移します。替えたセルの中の区間から、まだ `LockCell` のままの別のセルを取ることは型で見えません。このため、部分系の移行は、その部分系が取るロックがすべて鍵を要る形になったときを完了とします。`LockCell` だけでなく、直に使う `spin::Mutex` も含みます。たとえば executor は `inner`（`LockCell`）のほかに permit（直の `spin::Mutex`）を持ち、permit を持ったまま `inner.with` を呼ぶので、permit も段を持つ鍵つきのロックにしないと、permit と `inner` の順序は鍵で検査されません。#1286 で直の `spin::Mutex` を port に寄せることが、鍵を入れる前提になります。鍵は大きさ 0 の型なので、鍵の受け渡しに実行時の費用は無いと推定します。根の鍵の取得は別で、文脈の番号を読み、共有の `BTreeSet` のロックの中で名前を足して消します。§6 の計測は根を1回取ってから 200 万回のループを回すので、この費用は含まれず、測っていません。公開の入口ごとに根を取る形にするなら、その段で測ります。§6 で `KeyedCell` が `dyn RawLock` より 1 ns 遅いのは、`LockCell::with` と同じ「閉包を `Option` から取り出し、結果を `Option` に入れる」扱いの分と推定します（確かめていません）。
+`KeyedCell` only adds a key parameter to `LockCell`. Offering both unkeyed `with` and keyed `with_key` on the same cell allows calling `with` inside `with_key`, compiling cleanly and hanging at runtime. Migration therefore replaces `LockCell` with `KeyedCell` per cell so every caller of that cell threads a key in one change. A subsystem migration is complete only when every lock it acquires is keyed, including direct `spin::Mutex` sites: for example, the executor holds both `inner` (`LockCell`) and `permit` (direct `spin::Mutex`), calling `inner.with` while holding `permit`, so `permit` must also be keyed to check their order. Consolidating direct `spin::Mutex` onto the port (#1286) is thus a prerequisite for keys. Because keys are zero-sized, passing them should have zero runtime cost. Taking a root key reads the context ID and updates the shared `BTreeSet` under a lock; §6 takes the root key once before the 2M-iteration loop, so root-key cost is not measured and would need benchmarking if taken at every public entry point. `KeyedCell` being ~1 ns slower than `dyn RawLock` in §6 is likely the `Option` closure/result wrapping shared with `LockCell::with` (unverified).
 
-## 6. 計測
+## 6. Benchmarks
 
-`cargo run --release --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_bench`。Apple M4 Pro（14 コア）、他の作業と共用の機械で、1分の load average は 24〜45 でした。止められない負荷なので、5回の実行を時間を置いて並べ、ばらつきごと示します。各場合は区間の中で数を1つ足し、終わりに数が取得の回数と一致することを確かめます（後の2回で追加）。値は1回の取得あたりの ns の中央値です。
+Command: `cargo run --release --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_bench`. Measured on an Apple M4 Pro (14 cores) shared with other work (1-minute load average 24 to 45). Because background load could not be stopped, 5 spaced runs are shown to display variance. Each case increments a counter inside the section and checks the total at the end (added in the last two runs). Values are median nanoseconds per acquisition.
 
-単一スレッド（1回 200 万回の取得を 15 回）：
+Single-threaded (15 batches of 2M acquisitions):
 
-| 場合 | 1 | 2 | 3 | 4 | 5 |
+| Case | 1 | 2 | 3 | 4 | 5 |
 |:---|---:|---:|---:|---:|---:|
-| `spin::Mutex` を直に | 1.85 | 1.85 | 1.92 | 1.79 | 1.84 |
-| `dyn RawLock`（spin） | 2.31 | 2.28 | 2.32 | 2.32 | 2.21 |
-| `OwnerCheckedLock`（spin） | 5.62 | 5.54 | 5.56 | 5.58 | 5.74 |
-| `dyn RawLock`（std） | 5.85 | 5.76 | 5.86 | 5.88 | 6.02 |
-| `OwnerCheckedLock`（std） | 9.10 | 9.06 | 9.17 | 9.11 | 8.66 |
-| `KeyedCell`（spin） | 3.38 | 3.41 | 3.41 | 3.39 | 3.38 |
-| `CheckedCell`（spin、場所の記録つき） | 6.94 | 6.61 | 6.94 | 7.10 | 6.92 |
-| `host_context()` だけ | 2.66 | 2.73 | 2.73 | 2.81 | 2.60 |
+| Direct `spin::Mutex` | 1.85 | 1.85 | 1.92 | 1.79 | 1.84 |
+| `dyn RawLock` (spin) | 2.31 | 2.28 | 2.32 | 2.32 | 2.21 |
+| `OwnerCheckedLock` (spin) | 5.62 | 5.54 | 5.56 | 5.58 | 5.74 |
+| `dyn RawLock` (std) | 5.85 | 5.76 | 5.86 | 5.88 | 6.02 |
+| `OwnerCheckedLock` (std) | 9.10 | 9.06 | 9.17 | 9.11 | 8.66 |
+| `KeyedCell` (spin) | 3.38 | 3.41 | 3.41 | 3.39 | 3.38 |
+| `CheckedCell` (spin, with location) | 6.94 | 6.61 | 6.94 | 7.10 | 6.92 |
+| `host_context()` alone | 2.66 | 2.73 | 2.73 | 2.81 | 2.60 |
 
-取り合いの無い取得では、検知が spin で +3.2〜3.5 ns、std で +2.6〜3.3 ns 足します。`LockCell` の形どうし（`KeyedCell` と `CheckedCell`）で比べると +3.2〜3.7 ns です。5回のばらつきより十分大きい差です。そのうち約 2.7 ns は文脈の番号を読む分（`execution_host()` の `dyn` の呼び出しと thread local）で、残りは記録の store と load です。
+Uncontended detection adds +3.2 to 3.5 ns on `spin` and +2.6 to 3.3 ns on `std`. Comparing `LockCell`-shaped types (`KeyedCell` vs. `CheckedCell`) gives +3.2 to 3.7 ns, well above run-to-run variance. Roughly 2.7 ns is reading the context ID (`execution_host()` dynamic dispatch plus thread-local), and the remainder is storing and loading the record.
 
-4 スレッドで1つのロックを取り合う場合（1スレッド 200 万回を 7 回。壁時計の時間を全取得の数で割った値）：
+4 threads contending on one lock (7 batches of 2M acquisitions per thread; wall-clock time divided by total acquisitions):
 
-| 場合 | 1 | 2 | 3 | 4 | 5 |
+| Case | 1 | 2 | 3 | 4 | 5 |
 |:---|---:|---:|---:|---:|---:|
-| `dyn RawLock`（spin） | 60.43 | 93.42 | 43.09 | 41.80 | 48.15 |
-| `OwnerCheckedLock`（spin） | 42.51 | 61.04 | 51.08 | 48.28 | 52.75 |
-| `dyn RawLock`（spin）、番号を区間の外で読むだけ | 44.59 | 81.51 | 61.01 | 25.90 | 47.01 |
-| `dyn RawLock`（std） | 16.73 | 9.22 | 10.05 | 12.12 | 11.81 |
-| `OwnerCheckedLock`（std） | 17.82 | 20.06 | 20.08 | 18.36 | 18.44 |
+| `dyn RawLock` (spin) | 60.43 | 93.42 | 43.09 | 41.80 | 48.15 |
+| `OwnerCheckedLock` (spin) | 42.51 | 61.04 | 51.08 | 48.28 | 52.75 |
+| `dyn RawLock` (spin), reading ID outside section | 44.59 | 81.51 | 61.01 | 25.90 | 47.01 |
+| `dyn RawLock` (std) | 16.73 | 9.22 | 10.05 | 12.12 | 11.81 |
+| `OwnerCheckedLock` (std) | 17.82 | 20.06 | 20.08 | 18.36 | 18.44 |
 
-- spin の取り合いは、実行ごとの中央値が 26〜93 ns と揺れ、検知の有無の差はその揺れの中に収まります。判定は「差は測れない」です。番号を区間の外で読むだけの対照も同じ揺れの中にあり、前の短い計測で検知つきが速く見えたのは、この揺れと推定します。
-- std の取り合いでは、検知が 5回中 4回で +6〜11 ns 足しました（中央値 9〜12 ns が 18〜20 ns に）。原因は確かめていません。推定では、持ち主の記録を持ち主が書き、待つ側が毎回読むので、同じキャッシュ行の取り合いが増えています。#1286 の `try_lock` があれば、まず `try_lock` を試し、失敗したときだけ記録と比べる形にできます。取り合いの無い取得では、番号を読む分は残ります。
-- メッセージ1通あたりのロックの取得の回数は測っていないので、1通の処理の時間に占める割合は出していません。製品に入れる段で、mailbox の送受信の一巡を測って判断します。
+- Spin contention medians swing between 26 and 93 ns, swallowing any detection delta ("not measurable"). The control reading the ID outside the section shows the same variance, indicating earlier short runs showing checked spin faster were noise.
+- Under `std` contention, detection added +6 to 11 ns in 4 of 5 runs (median 9 to 12 ns rising to 18 to 20 ns). The likely cause (unverified) is cache-line contention from waiters reading the owner record the holder writes. With #1286 `try_lock`, the fast path tries `try_lock` first and checks the record only on failure, leaving only the ID read on uncontended locks.
+- Lock acquisitions per message were not measured, so per-message overhead percentage is not reported here and will be measured via mailbox round-trip benchmarks when integrating into production.
 
-## 7. 試作の中身と再現
+## 7. Prototype contents and reproduction
 
-- `tools/lock-discipline-trial/` は独立した workspace の crate です。製品の crate からは使いません。
-- `cargo test --locked --manifest-path tools/lock-discipline-trial/Cargo.toml` が、検知の試験（`RawLock` を包む形 8件、`LockCell` の形 2件）、根の鍵の試験（4件）、doc の試験（compile_fail 6件と通る例 3件）を流します。panic を待つ試験は 10 秒まで待ち、止まることを確かめる試験は 300 ms 見て止まったとみなします。
-- 負の対照：同じ取り直しを検知なしの std のロックで行うと、止まったままになることを、別スレッドと時間の限りで確かめます（`the_same_reentry_without_the_detector_hangs`、`the_switch_shape_of_1282_hangs_without_the_detector`）。spin で止まると CPU を使い続けるので、負の対照は std のロックで行います。
-- `cargo check --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf` で、鍵と検知が `no_std` で組めることを確かめます。
-- `scripts/check_pr.sh` と CI の `check` のジョブがこれらを流します。
+- `tools/lock-discipline-trial/` is a standalone workspace crate unused by production crates.
+- `cargo test --locked --manifest-path tools/lock-discipline-trial/Cargo.toml` runs detection tests (8 `RawLock` wrapper tests, 2 `LockCell` tests), root-key tests (4), and doctests (6 `compile_fail`, 3 passing). Panic tests wait up to 10 seconds; hang checks observe for 300 ms.
+- Negative controls verify that the same re-entry hangs on an unchecked `std` lock on a separate thread within a timeout (`the_same_reentry_without_the_detector_hangs`, `the_switch_shape_of_1282_hangs_without_the_detector`). Using `std` locks avoids burning CPU indefinitely in a hung spin lock.
+- `cargo check --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf` verifies `no_std` compilation of both keys and detection.
+- `scripts/check_pr.sh` and the CI `check` job run these checks.
 
-## 付録 A：kernel のロックの一覧（main `4abe8061a`）
+## Appendix A: kernel lock inventory (`main` `4abe8061a`)
 
-`cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory` の出力です。「fns that lock」は、ロックを取る行を含む関数の数で、括弧の中は `pub fn` の数です。「const fn ctor」「pub fn ctor」は、spin の Mutex を作る行を含む関数がそれにあたるかです。「guard returned」は、ガードの型が関数の境を越えるかです。数えは文字の照合なので、近似です。
+Output of `cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory`. `fns that lock` counts functions containing a lock acquisition, with `pub fn` count in parentheses. `const fn ctor` and `pub fn ctor` mark whether a function constructing a `spin::Mutex` has those qualifiers. `guard returned` marks whether a guard type crosses a function boundary. Counts are text-match approximations.
 
 | file | `spin::Mutex` in code | spin Mutex made | spin Once made | LockCell (factory passed) | LockCell (SpinLockFactory) | spin acquisitions | LockCell acquisitions | fns that lock (pub) | const fn ctor | pub fn ctor | guard returned |
 |---|---|---|---|---|---|---|---|---|---|---|---|

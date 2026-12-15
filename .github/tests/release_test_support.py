@@ -37,7 +37,7 @@ EXPECTED_LAYERS: tuple[tuple[str, ...], ...] = (
         "fraktor-stream-adaptor-zstd",
     ),
     ("fraktor-actor", "fraktor-actor-typed", "fraktor-stream-kernel"),
-    ("fraktor-stream", "fraktor-stream-testkit", "fraktor-testkit"),
+    ("fraktor-stream", "fraktor-stream-testkit", "fraktor-stream-typed", "fraktor-testkit"),
     ("fraktor-testkit-typed",),
 )
 
@@ -86,6 +86,7 @@ WORKSPACE_DEPS: dict[str, tuple[str, ...]] = {
         "fraktor-stream-port",
     ),
     "fraktor-stream-testkit": ("fraktor-actor", "fraktor-stream-kernel"),
+    "fraktor-stream-typed": ("fraktor-actor-kernel", "fraktor-actor-typed", "fraktor-stream-kernel"),
     "fraktor-testkit": ("fraktor-actor", "fraktor-actor-adaptor-std", "fraktor-actor-kernel", "fraktor-actor-port"),
     "fraktor-testkit-typed": (
         "fraktor-actor",

@@ -20,6 +20,7 @@ module backoff_supervisor {
   var childAlive: bool
   var childGen: int
   var restartCount: int
+  var strategyRestartCount: int
   var pendingStartChild: bool
   var pendingResetCount: int
   var finalStopReceived: bool
@@ -36,6 +37,7 @@ module backoff_supervisor {
     childAlive' = true,
     childGen' = 1,
     restartCount' = 0,
+    strategyRestartCount' = 0,
     pendingStartChild' = false,
     pendingResetCount' = -1,
     finalStopReceived' = false,
@@ -61,6 +63,7 @@ module backoff_supervisor {
     stoppedHandling' = stoppedHandling,
     strategy' = strategy,
     childGen' = childGen,
+    strategyRestartCount' = 0,
     pendingResetCount' = pendingResetCount,
     finalStopReceived' = finalStopReceived,
     lastReply' = lastReply,
@@ -107,6 +110,7 @@ module backoff_supervisor {
       childAlive' = true,
       childGen' = childGen,
       restartCount' = restartCount,
+      strategyRestartCount' = strategyRestartCount,
       pendingStartChild' = false,
     } else if (mode == "on_failure") {
       if (strategy == "stopping") all {
@@ -114,39 +118,45 @@ module backoff_supervisor {
         childAlive' = false,
         childGen' = childGen,
         restartCount' = restartCount,
+        strategyRestartCount' = 0,
         pendingStartChild' = false,
       } else if (maxRetries >= 0 and restartCount + 1 > maxRetries) all {
         supervisorAlive' = false,
         childAlive' = false,
         childGen' = childGen,
         restartCount' = restartCount,
+        strategyRestartCount' = 0,
         pendingStartChild' = false,
       } else all {
         supervisorAlive' = true,
         childAlive' = false,
         childGen' = childGen,
         restartCount' = restartCount + 1,
+        strategyRestartCount' = 0,
         pendingStartChild' = true,
       }
     } else {
-      if (strategy == "stopping") {
+      if (strategy == "stopping" or (maxRetries >= 0 and strategyRestartCount + 1 > maxRetries)) {
         if (finalStopReceived) all {
           supervisorAlive' = false,
           childAlive' = false,
           childGen' = childGen,
           restartCount' = restartCount,
+          strategyRestartCount' = 0,
           pendingStartChild' = false,
         } else if (maxRetries == -1 or restartCount + 1 <= maxRetries) all {
           supervisorAlive' = true,
           childAlive' = false,
           childGen' = childGen,
           restartCount' = restartCount + 1,
+          strategyRestartCount' = 0,
           pendingStartChild' = true,
         } else all {
           supervisorAlive' = false,
           childAlive' = false,
           childGen' = childGen,
           restartCount' = restartCount,
+          strategyRestartCount' = 0,
           pendingStartChild' = false,
         }
       } else all {
@@ -154,6 +164,7 @@ module backoff_supervisor {
         childAlive' = true,
         childGen' = childGen + 1,
         restartCount' = restartCount,
+        strategyRestartCount' = if (maxRetries == -1) 0 else strategyRestartCount + 1,
         pendingStartChild' = false,
       }
     }
@@ -172,6 +183,7 @@ module backoff_supervisor {
     childAlive' = true,
     childGen' = childGen + 1,
     restartCount' = restartCount,
+    strategyRestartCount' = 0,
     pendingStartChild' = false,
     pendingResetCount' = if (resetMode == "auto" and restartCount > 0) restartCount else pendingResetCount,
     finalStopReceived' = finalStopReceived,
@@ -192,6 +204,7 @@ module backoff_supervisor {
     childAlive' = childAlive,
     childGen' = childGen,
     restartCount' = if (pendingResetCount == restartCount and restartCount > 0) 0 else restartCount,
+    strategyRestartCount' = strategyRestartCount,
     pendingStartChild' = pendingStartChild,
     pendingResetCount' = -1,
     finalStopReceived' = finalStopReceived,
@@ -211,6 +224,7 @@ module backoff_supervisor {
     childAlive' = childAlive,
     childGen' = childGen,
     restartCount' = 0,
+    strategyRestartCount' = strategyRestartCount,
     pendingStartChild' = pendingStartChild,
     pendingResetCount' = pendingResetCount,
     finalStopReceived' = finalStopReceived,
@@ -229,6 +243,7 @@ module backoff_supervisor {
     childAlive' = childAlive,
     childGen' = childGen,
     restartCount' = restartCount,
+    strategyRestartCount' = strategyRestartCount,
     pendingStartChild' = pendingStartChild,
     pendingResetCount' = pendingResetCount,
     lastReply' = lastReply,
@@ -253,6 +268,7 @@ module backoff_supervisor {
     childAlive' = childAlive,
     childGen' = childGen,
     restartCount' = restartCount,
+    strategyRestartCount' = strategyRestartCount,
     pendingStartChild' = pendingStartChild,
     pendingResetCount' = pendingResetCount,
     finalStopReceived' = finalStopReceived,
@@ -272,6 +288,7 @@ module backoff_supervisor {
     childAlive' = childAlive,
     childGen' = childGen,
     restartCount' = restartCount,
+    strategyRestartCount' = strategyRestartCount,
     pendingStartChild' = pendingStartChild,
     pendingResetCount' = pendingResetCount,
     finalStopReceived' = finalStopReceived,
@@ -296,6 +313,11 @@ module backoff_supervisor {
   val invRestartCountBounded: bool =
     restartCount >= 0 and (maxRetries == -1 or restartCount <= maxRetries)
 
+  val invStrategyRestartCountBounded: bool =
+    strategyRestartCount >= 0 and
+      (maxRetries == -1 or strategyRestartCount <= maxRetries) and
+      (not(childAlive) implies strategyRestartCount == 0)
+
   val invFinalStopWhenStoppedTerminates: bool =
     (mode == "on_stop" and finalStopReceived and not(childAlive)) implies not(supervisorAlive)
 
@@ -315,6 +337,7 @@ module backoff_supervisor {
   val invariant: bool = all {
     invNoChildWhenSupervisorDead,
     invRestartCountBounded,
+    invStrategyRestartCountBounded,
     invFinalStopWhenStoppedTerminates,
     invChildGenMonotonic,
     invManualResetNeverSchedulesAuto,
@@ -436,4 +459,16 @@ module backoff_supervisor {
     initConfig("on_failure", "manual", 2, "reply", "resume")
       .then(childFailsRestart)
       .then(sendUserMessage)
+
+  // On stop with default strategy and two retries: the first two failures
+  // restart the child in place, the third exhausts the default strategy's
+  // restart history so the child stops and schedules a backoff restart, and
+  // the restarted child starts with a fresh strategy restart history.
+  run onStopDefaultStrategyRetryLimitTest =
+    initConfig("on_stop", "manual", 2, "reply", "default")
+      .then(childFailsRestart)
+      .then(childFailsRestart)
+      .then(childFailsRestart)
+      .then(fireStartChild)
+      .then(childFailsRestart)
 }

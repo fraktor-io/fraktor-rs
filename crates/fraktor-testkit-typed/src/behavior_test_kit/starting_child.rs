@@ -120,6 +120,8 @@ impl ErasedActorContext for StartingChild {
     ActorContext::on_unhandled(&mut self.context, message);
   }
 
+  fn on_unhandled_empty(&mut self) {}
+
   fn send_to_dead_letters(&mut self, message: Box<dyn Any + Send>) {
     self.dead_letters.2.push(message);
   }

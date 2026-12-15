@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
-EXPECTED_CRATE_COUNT = 21
+EXPECTED_CRATE_COUNT = 22
 EXPECTED_LAYER_COUNT = 5
 EXCLUDED_CRATES = frozenset({"fraktor-examples"})
 RETRYABLE = frozenset({429, 500, 502, 503, 504})

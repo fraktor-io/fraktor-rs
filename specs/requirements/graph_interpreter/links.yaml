@@ -241,34 +241,43 @@ source_cases:
     scenarios: [SCN-SGI-006]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement identity
-    scenarios: [SCN-SGI-001]
+    gaps: [GAP-SGI-004]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement chained identity
-    scenarios: [SCN-SGI-001]
+    gaps: [GAP-SGI-004]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement detacher stage
-    scenarios: [SCN-SGI-001]
+    gaps: [GAP-SGI-004]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement Zip
-    scenarios: [SCN-SGI-001]
+    other_domain:
+      domain: zip_unzip_alignment
+      spec: crates/fraktor-stream-kernel/specs/zip_unzip_alignment.qnt
+      reason: Zip の全入力揃いペア放出は zip_unzip_alignment 領域（SCN-ZUA-001）が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement Broadcast
-    scenarios: [SCN-SGI-001]
+    other_domain:
+      domain: fanout_routing
+      spec: crates/fraktor-stream-kernel/specs/fanout_routing.qnt
+      reason: Broadcast の全出力同期配布は fanout_routing 領域（SCN-FOR-001）が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement broadcast-zip
-    scenarios: [SCN-SGI-001]
+    gaps: [GAP-SGI-004]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement zip-broadcast
-    scenarios: [SCN-SGI-001]
+    gaps: [GAP-SGI-004]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement merge
-    scenarios: [SCN-SGI-001]
+    other_domain:
+      domain: fanin_merge_variants
+      spec: crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt
+      reason: Merge の複数入力合流選択は fanin_merge_variants 領域（SCN-FMV-001）が担当する
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement balance
-    scenarios: [SCN-SGI-001]
+    gaps: [GAP-SGI-006]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement non-divergent cycle
-    scenarios: [SCN-SGI-001]
+    gaps: [GAP-SGI-004]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: implement divergent cycle
     scenarios: [SCN-SGI-001]
@@ -277,7 +286,7 @@ source_cases:
     scenarios: [SCN-SGI-006]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: snapshot connections whose stage ids cannot be resolved
-    scenarios: [SCN-SGI-006]
+    gaps: [GAP-SGI-005]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
     case: release references after cascading stage completion
     scenarios: [SCN-SGI-006]
@@ -304,3 +313,23 @@ gaps:
       StageLogic の構築には push・pull に必要な StageContext がない。
       detect_missing_in_and_out_handlers はハンドラ未設定を確認する。原典の実体化時の診断、
       境界や島をまたぐ診断、SubSource の二重 push の診断は未検証。
+  - id: GAP-SGI-004
+    issue: "#1"
+    reason: >-
+      GraphInterpreterSpec.scala の identity・chained identity・detacher・broadcast-zip・
+      zip-broadcast・non-divergent cycle は個別演算子構成や非発散サイクルの配線実行を検証する。
+      SCN-SGI-001 は eventLimit・chase 予算・中断再開の検証であり演算子固有挙動や複合トポロジを
+      モデル化していないため GAP として追跡する。
+  - id: GAP-SGI-005
+    issue: "#1"
+    reason: >-
+      GraphInterpreterSpec.scala:370 の snapshot connections whose stage ids cannot be resolved は
+      未解決ステージ ID を含む接続スナップショットの構築を検証する。graph_interpreter.qnt および
+      SCN-SGI-006（postStop 失敗隔離・finish 参照解放）はステージ ID 解決と接続スナップショットを
+      モデル化していないため GAP として追跡する。
+  - id: GAP-SGI-006
+    issue: "#74"
+    reason: >-
+      GraphInterpreterSpec.scala の implement balance は Balance の下流要求に応じた振り分け配送を検証する。
+      fanout_routing.qnt の SCN-FOR-002 は waitForAllDownstreams 待機解除とキャンセル伝播のみをモデル化しており、
+      Balance の要求ベース振り分け配送は未モデル化のため GAP として追跡する。

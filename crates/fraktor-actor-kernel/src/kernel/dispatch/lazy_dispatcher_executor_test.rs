@@ -473,3 +473,99 @@ fn creation_started_before_termination_cannot_install_an_executor() {
   assert_eq!(rig.factory.shutdowns(), 1);
   assert!(rig.dispatcher.current_executor().is_none());
 }
+
+#[test]
+fn terminate_during_pinned_creation_recreates_executor_and_runs_task() {
+  let factory = Arc::new(HeldFactory::default());
+  let clock = Arc::new(HandClock { nanos: AtomicU64::new(0) });
+  let scheduler =
+    Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::clone(&clock) as Arc<dyn Clock>));
+  let dispatcher = LazyDispatcherExecutor::pinned(
+    String::from("sys-pinned"),
+    Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    Arc::downgrade(&scheduler),
+  );
+  let dispatcher_weak = Arc::downgrade(&dispatcher);
+  let scheduler_clone = Arc::clone(&scheduler);
+  *factory.on_create.lock() = Some(Box::new(move || {
+    scheduler_clone.close();
+    dispatcher_weak.upgrade().expect("dispatcher alive").terminate();
+  }));
+
+  let ran = Arc::new(AtomicBool::new(false));
+  let flag = Arc::clone(&ran);
+  dispatcher
+    .execute(Box::new(move || flag.store(true, Ordering::Release)))
+    .expect("attached task must recreate executor after terminate during create_pinned");
+  assert_eq!(factory.made(), 2, "stale executor shut down and fresh post-terminate executor created");
+  assert_eq!(factory.shutdowns(), 1, "stale pre-terminate executor shut down unused");
+  assert_eq!(dispatcher.inhabitants(), 1);
+
+  factory.latest().run_all();
+  assert!(ran.load(Ordering::Acquire));
+  assert_eq!(dispatcher.inhabitants(), 0);
+  assert_eq!(factory.shutdowns(), 2, "post-terminate executor shuts down once task ends");
+  assert!(dispatcher.current_executor().is_none());
+}
+
+#[test]
+fn terminate_while_pinned_creation_has_waiter_recreates_executor_for_both_tasks() {
+  finishes_within(dilated(Duration::from_secs(10)), "terminate while pinned creation has waiter", || {
+    let factory = Arc::new(HeldFactory::default());
+    let clock = Arc::new(HandClock { nanos: AtomicU64::new(0) });
+    let scheduler =
+      Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::clone(&clock) as Arc<dyn Clock>));
+    let dispatcher = LazyDispatcherExecutor::pinned(
+      String::from("sys-pinned"),
+      Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
+      DEFAULT_SHUTDOWN_TIMEOUT,
+      Arc::downgrade(&scheduler),
+    );
+    let (creating, started) = mpsc::channel();
+    let (release, ready) = mpsc::channel();
+    *factory.on_create.lock() = Some(Box::new(move || {
+      creating.send(()).unwrap();
+      ready.recv().unwrap();
+    }));
+
+    let ran = Arc::new(AtomicUsize::new(0));
+    let ran1 = Arc::clone(&ran);
+    let d1 = Arc::clone(&dispatcher);
+    let first = thread::spawn(move || {
+      d1.execute(Box::new(move || {
+        ran1.fetch_add(1, Ordering::AcqRel);
+      }))
+      .expect("creator task must succeed after terminate")
+    });
+    started.recv().unwrap();
+
+    let ran2 = Arc::clone(&ran);
+    let d2 = Arc::clone(&dispatcher);
+    let second = thread::spawn(move || {
+      d2.execute(Box::new(move || {
+        ran2.fetch_add(1, Ordering::AcqRel);
+      }))
+      .expect("waiter task must succeed after terminate")
+    });
+    while dispatcher.creation_waiters() != Some(1) {
+      thread::sleep(dilated(Duration::from_millis(1)));
+    }
+
+    scheduler.close();
+    dispatcher.terminate();
+    release.send(()).unwrap();
+    first.join().unwrap();
+    second.join().unwrap();
+
+    assert_eq!(factory.made(), 2);
+    assert_eq!(factory.shutdowns(), 1);
+    assert_eq!(dispatcher.inhabitants(), 2);
+
+    factory.latest().run_all();
+    assert_eq!(ran.load(Ordering::Acquire), 2);
+    assert_eq!(dispatcher.inhabitants(), 0);
+    assert_eq!(factory.shutdowns(), 2);
+    assert!(dispatcher.current_executor().is_none());
+  });
+}

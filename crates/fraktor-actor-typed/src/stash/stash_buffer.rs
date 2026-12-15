@@ -22,7 +22,11 @@ use core::fmt;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use spin::{Mutex, MutexGuard};
 
-use crate::{behavior::Behavior, context::ActorContext, stash::StashOverflowException};
+use crate::{
+  behavior::{Behavior, PartialReceive},
+  context::ActorContext,
+  stash::StashOverflowException,
+};
 
 /// The messages of a buffer and the unstash it is in.
 ///
@@ -345,13 +349,17 @@ impl<T: 'static> StashBuffer<T> {
       if kept {
         ctx.forget_behavior_on_failure();
       }
-      let next = if result.is_same() {
-        started.clone()
-      } else if result.is_unhandled() {
-        ctx.on_unhandled(message);
-        started.clone()
-      } else {
-        result
+      let next = match result {
+        | PartialReceive::Unhandled(message) => {
+          ctx.on_unhandled(message);
+          started.clone()
+        },
+        | PartialReceive::Handled(next) if next.is_same() => started.clone(),
+        | PartialReceive::Handled(next) if next.is_unhandled() => {
+          ctx.on_unhandled(message);
+          started.clone()
+        },
+        | PartialReceive::Handled(next) => next,
       };
       if !next.is_alive() {
         self.send_rest_to_dead_letters(ctx, remaining, wrap);

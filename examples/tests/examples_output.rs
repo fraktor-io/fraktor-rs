@@ -211,6 +211,8 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
     "typed_pipe_to_self",
     "typed_receptionist",
     "typed_event_stream",
+    "typed_routers",
+    "typed_aggregator",
   ];
 
   for example in examples {

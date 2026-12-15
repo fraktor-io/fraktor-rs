@@ -1,373 +1,376 @@
-# actor-typed の境界の確認と移植の計画
+# actor-typed boundary assessment and porting plan
 
-状態：案 B（独立 crate `crates/fraktor-actor-typed`・`crates/fraktor-testkit-typed`）を採用し、実装・Spec 移植が進行中。親の issue は #1177。以下は着手時点（`20fd58ffd545`）の境界調査と束（T0〜T9・H）の移植計画である。
+English | [日本語](./actor-typed-plan.ja.md)
 
-固定の版：fraktor-rs main `20fd58ffd545`、Pekko v2.0.0 `9fbd2283b1cf`、旧実装 j5ik2o/fraktor-rs main `e4c0651b0e9b`。
+Status: Option B (standalone crates `crates/fraktor-actor-typed` and `crates/fraktor-testkit-typed`) is adopted, and implementation and spec porting are in progress. The parent issue is #1177. The rest of this document records the boundary survey and the porting plan for groups T0 through T9 and H as of the start baseline (`20fd58ffd545`).
 
-## 目的
+Pinned revisions: fraktor-rs main `20fd58ffd545`, Pekko v2.0.0 `9fbd2283b1cf`, and the legacy implementation `j5ik2o/fraktor-rs` main `e4c0651b0e9b`.
 
-オーナーの方針（2026-12-05）は「モジュールの境界面となる API 仕様が安定しているなら actor-typed を進める。基本は actor モジュールと同じ考え方」である。この文書は、着手してよいかを決めるための材料をまとめる。
+## Purpose
 
-1. Pekko の actor-typed が classic に頼っている面の一覧（§1）
-2. それぞれの面に当たる fraktor の API と、その安定度（§2）
-3. typed の crate の置き方の案（§3）
-4. 台帳の 146 ノードの移植の順番と、最初の束（§4）
-5. 着手の見立てと、先に決めること（§5）
+The owner policy (2026-12-05) states that actor-typed should move forward once the boundary API specifications stabilize, following the same approach as the actor module. This document gathers the evidence needed to decide whether to start.
 
-前提が1つある。typed の crate も試験も、バンドル `fraktor-actor` の再エクスポートのパスを使わない。定義の元の crate（`fraktor-actor-kernel`、`fraktor-actor-port` など）から import する（オーナー 2026-12-05、運用担当の連絡）。再エクスポートの設計はこの計画に入れない。
+1. The list of classic surfaces that Pekko actor-typed depends on (§1)
+2. The corresponding fraktor APIs and their stability (§2)
+3. Options for organizing the typed crates (§3)
+4. The porting order for the 146 ledger nodes and the initial group (§4)
+5. The readiness assessment and decisions required before starting (§5)
 
-## 結論
+One constraint applies throughout. Neither the typed crates nor their tests use re-export paths from the `fraktor-actor` bundle crate. They import directly from the defining crates (`fraktor-actor-kernel`, `fraktor-actor-port`, and similar crates, per the owner policy on 2026-12-05 and operations guidance). Re-export design is outside the scope of this plan.
 
-- **Behavior の核と、同期のテストキットからなら、今すぐ着手できる。** Pekko の `BehaviorTestKit`・`TestInbox`・`StubbedActorContext` は classic の系を使わない（`ActorSystemStub` は classic を持たない作りで、`classicSystem` は例外を投げる）。fraktor でも、この束は kernel の動いている面に触れずに写せる（§4.2）。
-- **系の上で動く試験の大半は、kernel の3つの面を待つ。** 利用者の guardian を与えて系を作る口（#267、#734）、`systemActorOf` に当たる口（無い。`TestProbe` と receptionist が使う）、子の失敗の原因を親が受け取る口（#714）である。どれもまだ着手されていない。
-- **crate は、新しい `fraktor-actor-typed`（no_std、kernel と port だけに依存）を推奨する**（§3、案 B）。typed には外と話す出力が無いので、port と adaptor に分ける理由が無い。
-- 監督の Restart・Resume・Stop は、typed の中で port の `execution_host().catch` を使って子の中で捕まえられる。この部分は kernel の動いている面に依存しない（§2 の 5 行目）。ただし panic を捕まえるのは std の host だけである。no_std のバンドルの `NoopExecutionHost::catch` は panic を捕まえずに `body()` を呼ぶ（`crates/fraktor-actor/src/lib.rs`）。no_std では panic が target の決める unwind か abort で外へ出るので、`Behaviors::supervise` は働かない（§5.2 の判断 3）。
+## Conclusion
 
-## 1. typed が classic に頼る面（Pekko v2.0.0）
+- **Work can start immediately on the Behavior core and the synchronous test kit.** Pekko's `BehaviorTestKit`, `TestInbox`, and `StubbedActorContext` do not use a classic system (`ActorSystemStub` holds no classic system and throws from `classicSystem`). In fraktor, this group can be ported without touching any moving kernel surface (§4.2).
+- **Most tests that run on a live system wait on three kernel surfaces.** Those surfaces are creating a system with a user-supplied guardian (#267, #734), an entry point equivalent to `systemActorOf` (missing; used by `TestProbe` and receptionist), and passing a child's failure cause to its parent (#714). None of them has started yet.
+- **We recommend a new standalone `fraktor-actor-typed` crate (`no_std`, depending only on kernel and port)** (§3, Option B). Because typed has no external I/O output, splitting it into port and adaptor crates has no reason.
+- **Restart, Resume, and Stop supervision can be caught inside the child in typed by using `execution_host().catch` from port.** This part does not depend on moving kernel surfaces (§2, row 5). However, only the std host catches panics. In the `no_std` bundle, `NoopExecutionHost::catch` calls `body()` without catching panics (`crates/fraktor-actor/src/lib.rs`). Under `no_std`, panics unwind or abort according to the target, so `Behaviors::supervise` does not run (§5.2, Decision 3).
 
-Pekko の typed は classic の上の「適応の層」（`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/`）で動く。typed の actor は classic の `Actor` である `ActorAdapter` の中で Behavior を解釈する。下の表の行番号は v2.0.0 のファイルのものである。
+## 1. Classic surfaces that typed depends on (Pekko v2.0.0)
 
-| # | 面 | 原典で classic に頼るところ |
+Pekko's typed layer runs on an adapter layer over classic (`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/`). A typed actor interprets a `Behavior` inside `ActorAdapter`, which is a classic `Actor`. Line numbers in the table below come from v2.0.0 files.
+
+| # | Surface | Upstream classic dependency |
 |--:|:--|:--|
-| 1 | 生成 | `ActorContextAdapter.spawn`（:80）→ `ActorRefFactoryAdapter` → classic の `actorOf`。`PropsAdapter`（:30-72）が typed の `Props` を classic の `Deploy`（mailbox、dispatcher、tags）に写し、remote の配置を禁じる |
-| 2 | 系の生成と guardian | `ActorSystem.createInternal`（`ActorSystem.scala:313`）が classic の `ActorSystemImpl` を `guardianProps = PropsAdapter(GuardianStartupBehavior(...))` で作る。guardian の停止で系を終える（`GuardianStartupBehavior`）。`systemActorOf`（`ActorSystemAdapter.scala:128`） |
-| 3 | ActorRef | `ActorRefAdapter` が classic の `InternalActorRef` を包む。typed の system message（Watch、Unwatch、Terminate、DeathWatchNotification）を classic の system message に写す（`ActorRefAdapter.scala:70`） |
-| 4 | ActorContext | `ActorContextAdapter` の `self`、`children`（:67）、`child`、`stop`（:85、自分の子でなければ失敗にする）、`system` |
-| 5 | 監督 | typed の子の失敗は、親の classic の `supervisorStrategy`（`ActorAdapter.scala:236`）がいつも Stop にする。失敗の原因は `recordChildFailure`（:272）が覚え、`Terminated` を `ChildFailed(ref, cause)` に変える（:94）。Restart・Resume・backoff は typed の `Supervision.scala` の interceptor が子の中で例外を捕まえて行う。classic の子には classic の既定の decider を使う（:55） |
-| 6 | 生存の hook | `preStart`・`preRestart`・`postRestart`・`postStop`（:303-329）で Behavior の開始と `PreRestart`・`PostStop` の signal を出す |
-| 7 | watch・Terminated | `watch`（:114）、`watchWith`（:118）は classic へ。処理されなかった `Terminated` は `DeathPactException`（:229） |
-| 8 | receive timeout | `setReceiveTimeout`（:127）は classic へ。届いた `ReceiveTimeout` を利用者のメッセージに替える |
-| 9 | timers | `TimerSchedulerImpl` は `system.scheduler` で `scheduleOnce`・`scheduleWithFixedDelay`・`scheduleAtFixedRate` を呼ぶ（:127-132）。世代の番号で古い印を捨てるのは typed の中 |
-| 10 | stash | `StashBufferImpl` は typed の中の buffer。溢れたものは dead letters と event stream の `Dropped` へ（`StashBufferImpl.scala:254`、`Supervision.scala:125`） |
-| 11 | message adapter | `internalSpawnMessageAdapter`（:142）は classic の `ActorCell.addFunctionRef` |
-| 12 | ask | `AskPattern` は classic の `PromiseActorRef`（`AskPattern.scala:161`）と provider の dead letters |
-| 13 | event stream | `EventStreamAdapter` が typed の命令を classic の `EventStream.subscribe`（:41）へ写す |
-| 14 | dead letters | `ActorSystemAdapter.deadLetters`（:91）。`UnhandledMessage`・`DeadLetter`・`Dropped` は classic の型 |
-| 15 | CoordinatedShutdown | typed の `terminate`（:120）は classic の `terminate`、つまり CoordinatedShutdown を流す（`ActorSystem.scala:114` の doc） |
-| 16 | 拡張 | typed の `ExtensionsImpl` は自前の登録。`AdapterExtension` は classic の拡張で、typed の系を classic の系に1つだけ結ぶ |
-| 17 | scheduler | `SchedulerAdapter` は classic の scheduler を包むだけ |
-| 18 | dispatcher | `ActorSystemAdapter.dispatchers`（:96）が classic の `dispatchers.lookup` を呼ぶ。`DispatcherSelector` は `PropsAdapter` で `Deploy.dispatcher` に写す |
-| 19 | mailbox | `MailboxSelector`（既定、上限つき、設定から）は `PropsAdapter` で `Deploy.mailbox` に写す |
-| 20 | receptionist | `ReceptionistImpl`（:31）は、cluster でなければ `LocalReceptionist` を `systemActorOf` で作る。登録した相手を watch する |
-| 21 | ルーター・pubsub | `PoolRouterImpl`・`GroupRouterImpl`・`TopicImpl` は typed の中の Behavior。group は receptionist を使い、落としたものを event stream・dead letters へ（`GroupRouterImpl.scala:99`、`TopicImpl.scala:96`） |
-| 22 | ログ | slf4j の `Logger` と MDC。テストキットの `LoggingTestKit` は logback が要る |
-| 23 | 直列化 | `ActorRefResolver`（`ActorRefResolver.scala:59-89`）と `ServiceKeySerializer` は classic の provider と serialization |
-| 24 | テストキット | `ActorTestKit` は本物の系。`TestProbe` は classic の provider を読む。`ManualTime` は classic の `ExplicitlyTriggeredScheduler` を要る。`BehaviorTestKit` と `TestInbox` は `ActorSystemStub` だけで、classic の系を使わない |
+| 1 | Spawning | `ActorContextAdapter.spawn` (:80) to `ActorRefFactoryAdapter` to classic `actorOf`. `PropsAdapter` (:30-72) maps typed `Props` to classic `Deploy` (mailbox, dispatcher, tags) and forbids remote deployment |
+| 2 | System creation and guardian | `ActorSystem.createInternal` (`ActorSystem.scala:313`) creates classic `ActorSystemImpl` with `guardianProps = PropsAdapter(GuardianStartupBehavior(...))`. Stopping the guardian terminates the system (`GuardianStartupBehavior`). `systemActorOf` (`ActorSystemAdapter.scala:128`) |
+| 3 | ActorRef | `ActorRefAdapter` wraps classic `InternalActorRef`. Maps typed system messages (`Watch`, `Unwatch`, `Terminate`, `DeathWatchNotification`) to classic system messages (`ActorRefAdapter.scala:70`) |
+| 4 | ActorContext | `ActorContextAdapter` provides `self`, `children` (:67), `child`, `stop` (:85, fails if the target is not a direct child), and `system` |
+| 5 | Supervision | On child failure, the parent's classic `supervisorStrategy` (`ActorAdapter.scala:236`) always chooses Stop. `recordChildFailure` (:272) records the cause and turns `Terminated` into `ChildFailed(ref, cause)` (:94). Restart, Resume, and backoff are handled inside the child by interceptors in typed `Supervision.scala`. Classic children use the classic default decider (:55) |
+| 6 | Lifecycle hooks | `preStart`, `preRestart`, `postRestart`, and `postStop` (:303-329) start the `Behavior` and emit `PreRestart` and `PostStop` signals |
+| 7 | Watch and Terminated | `watch` (:114) and `watchWith` (:118) delegate to classic. Unhandled `Terminated` throws `DeathPactException` (:229) |
+| 8 | Receive timeout | `setReceiveTimeout` (:127) delegates to classic. Incoming `ReceiveTimeout` is translated to the user message |
+| 9 | Timers | `TimerSchedulerImpl` calls `scheduleOnce`, `scheduleWithFixedDelay`, and `scheduleAtFixedRate` on `system.scheduler` (:127-132). Generation numbers that drop stale timer ticks live inside typed |
+| 10 | Stash | `StashBufferImpl` is a buffer inside typed. Overflow goes to dead letters and `Dropped` on the event stream (`StashBufferImpl.scala:254`, `Supervision.scala:125`) |
+| 11 | Message adapter | `internalSpawnMessageAdapter` (:142) calls classic `ActorCell.addFunctionRef` |
+| 12 | Ask | `AskPattern` uses classic `PromiseActorRef` (`AskPattern.scala:161`) and the provider's dead letters |
+| 13 | Event stream | `EventStreamAdapter` maps typed commands to classic `EventStream.subscribe` (:41) |
+| 14 | Dead letters | `ActorSystemAdapter.deadLetters` (:91). `UnhandledMessage`, `DeadLetter`, and `Dropped` are classic types |
+| 15 | CoordinatedShutdown | Typed `terminate` (:120) calls classic `terminate`, which runs CoordinatedShutdown (doc in `ActorSystem.scala:114`) |
+| 16 | Extensions | Typed `ExtensionsImpl` keeps its own registry. `AdapterExtension` is a classic extension that binds one typed system to one classic system |
+| 17 | Scheduler | `SchedulerAdapter` wraps the classic scheduler |
+| 18 | Dispatcher | `ActorSystemAdapter.dispatchers` (:96) calls classic `dispatchers.lookup`. `DispatcherSelector` maps to `Deploy.dispatcher` in `PropsAdapter` |
+| 19 | Mailbox | `MailboxSelector` (default, bounded, from config) maps to `Deploy.mailbox` in `PropsAdapter` |
+| 20 | Receptionist | `ReceptionistImpl` (:31) spawns `LocalReceptionist` via `systemActorOf` when not in a cluster, and watches registered refs |
+| 21 | Routers and pubsub | `PoolRouterImpl`, `GroupRouterImpl`, and `TopicImpl` are typed Behaviors. Group routers use receptionist and send dropped messages to event stream and dead letters (`GroupRouterImpl.scala:99`, `TopicImpl.scala:96`) |
+| 22 | Logging | slf4j `Logger` and MDC. `LoggingTestKit` in the test kit requires logback |
+| 23 | Serialization | `ActorRefResolver` (`ActorRefResolver.scala:59-89`) and `ServiceKeySerializer` use classic provider and serialization |
+| 24 | Test kit | `ActorTestKit` uses a real system. `TestProbe` reads the classic provider. `ManualTime` requires classic `ExplicitlyTriggeredScheduler`. `BehaviorTestKit` and `TestInbox` use only `ActorSystemStub` and no classic system |
 
-## 2. fraktor 側の対応と安定度
+## 2. Corresponding fraktor APIs and stability
 
-区分の意味は次のとおり。
+The stability labels mean the following.
 
-- **安定**：開いている issue・PR がこの面の signature を変えない。
-- **動いている**：開いている issue・PR がこの面を変える。落ち着くのはその issue・PR が閉じるとき。
-- **無い**：当たる公開の口が無い。
+- **Stable**: no open issue or PR changes this surface's signature.
+- **Moving**: open issues or PRs are changing this surface. It stabilizes when those issues or PRs close.
+- **Missing**: no public entry point exists.
 
-パスは `crates/fraktor-actor-kernel/src/kernel/` からの相対で、行番号は main `20fd58ffd545` のもの。
+Paths are relative to `crates/fraktor-actor-kernel/src/kernel/`, and line numbers come from main `20fd58ffd545`.
 
-| # | 面 | fraktor の API | 区分 | 動いているもの・無いもの |
+| # | Surface | fraktor API | Status | Moving or missing items |
 |--:|:--|:--|:--|:--|
-| 1 | 生成 | `ActorContext::actor_of`（`actor/actor_context.rs:466`）、`ActorSystem::actor_of`（`actor_system/actor_system_value.rs:431`）、`Props::new`・`with_dispatcher`・`with_mailbox`（`actor/props.rs:96`・`155`・`178`） | 生成は安定。配置は動いている | #1167（deployment の mailbox・dispatcher が生成に使われない）、#1168（deployment の router） |
-| 2 | 系の生成と guardian | `ActorSystem::new(name, boundary)`（`actor_system_value.rs:143`）は guardian を受け取らない。系の actor を作る公開の口も無い | 無い | #267（guardian を与える構築子、ガーディアンを読む口）、#734（guardian を差し替えた系）。`systemActorOf` に当たる issue は無い |
-| 3 | ActorRef | `ActorRef::tell`（`actor_ref/actor_ref_value.rs:330`）、`path`（:257）。構築子はすべて `pub(crate)`（:108-231） | tell と path は安定 | kernel の外から ActorRef を作れない。typed の `ActorRef<T>` は Pekko と同じく typed の側の trait にし、kernel の ActorRef を包む実装と、試験用の実装（Pekko の `DebugRef`）を分ける（§3.3） |
-| 4 | ActorContext | `self_ref`、`child`（`actor_context.rs:476`）、`stop`（:727）、`system`（:159） | 安定。`children`（名前順）も #715 で公開した | なし |
-| 5 | 監督 | 親の側は `SupervisorStrategy::with_decider`（`supervision/supervisor_strategy.rs:335`）。`Decider` は `Fn(&ActorRef, FailureKind) -> Directive`（:40）で原因を受け取らない。子の側で捕まえるのは port の `fraktor_actor_port::execution_host().catch`（`crates/fraktor-actor-port/src/host.rs:99`） | 子の中の Restart・Resume・Stop は安定。親の判断は動いている | #714（decider と post_restart が原因を受け取る）。#1150 と PR #1173（`FailureKind::NonException` の追加。`FailureKind` を網羅する match を壊す） |
-| 6 | 生存の hook | `Actor::pre_start`・`post_stop`・`pre_restart`・`post_restart`（`actor/actor_trait.rs:100`・`106`・`133`・`145`） | 動いている | #714 は `postRestart(reason)` を写すので、`post_restart` の signature が変わる見込み |
-| 7 | watch・Terminated | `watch`（`actor_context.rs:577`）、`watch_with`（:600）、`unwatch`（:648）、`is_watching`（:634）、`Terminated`（`actor/terminated.rs:35`）、`DeathPactException`、`FailureKind::DeathPact` | 安定。ただし `ChildFailed` の原因は動いている | `ChildFailed(ref, cause)` は親が原因を知る必要があり、#714 を待つ |
-| 8 | receive timeout | `set_receive_timeout`（`actor_context.rs:735`） | 安定 | #293（Timers の印つきメッセージで時間切れが戻らないこと）は試験の移植で、signature は変えない |
-| 9 | timers | `ActorContext::timers`（`actor_context.rs:694`）、`scheduler`（:679）、`Scheduler`・`Cancellable`（`scheduler.rs`） | 動いている | #257（#234 段6、dispatcher の寿命と scheduler の port） |
-| 10 | stash | typed の `StashBuffer` は typed の中に作る。溢れたものの行き先は `ActorSystem::dead_letters`（`actor_system_value.rs:818`）と `Dropped`（`actor/dropped.rs:35`） | 安定 | なし |
-| 11 | message adapter | `ActorContext::add_function_ref`（`actor_context.rs:371`）、`FunctionRef`（`actor/function_ref.rs:51`） | 安定 | なし |
-| 12 | ask | `ActorRef::ask`・`ask_with_timeout`（`pattern/ask_future.rs:117`・`126`）、`ask_with_status`（`pattern/status_ask_future.rs:32`） | 安定 | #931 S9 で kernel に移り終えた |
-| 13 | event stream | `ActorSystem::event_stream`（`actor_system_value.rs:724`）、`EventStream::subscribe`・`publish`（`event/event_stream.rs:183`・`161`） | 安定 | なし |
-| 14 | dead letters | `ActorSystem::dead_letters`（`actor_system_value.rs:818`）、`DeadLetter`、`UnhandledMessage`（`actor/unhandled_message.rs:29`） | 動いている | #209（DeadLetter を event stream に出す） |
-| 15 | CoordinatedShutdown | `actor_system/coordinated_shutdown/`（設定だけ）、`terminate`（`actor_system_value.rs:960`）、`when_terminated`（:949） | 動いている | #719（PR #1169、phase のグラフと型付きの設定）、#727（タスクの登録と実行） |
-| 16 | 拡張 | `register_extension`（`actor_system_value.rs:553`）、`extension`（:584）、`ExtensionId` | 安定 | なし |
-| 17 | scheduler | `ActorSystem::scheduler`（`actor_system_value.rs:703`） | 動いている | #257 |
-| 18 | dispatcher | `Props::with_dispatcher`（`actor/props.rs:155`）、`dispatch/dispatchers` | 動いている | #256、#257、#258（#234 段5〜7a）、#1167 |
-| 19 | mailbox | `Props::with_mailbox`（`actor/props.rs:178`）、上限つきの queue（`dispatch/bounded_queue`） | 動いている | #1167、#722（mailbox の生成の失敗） |
-| 20 | receptionist | 系の actor を作る口が無い | 無い | 面 2 と同じ。issue は無い |
-| 21 | ルーター・pubsub | typed の中に Behavior として作る。kernel の `routing` は使わない | 安定（kernel に頼らない） | group と pubsub は面 20 を待つ |
-| 22 | ログ | `kernel::actor::logging`（`LogEvent`、`LogLevel`、MDC の値）。classic のテストキットの `event_filter`（`crates/fraktor-testkit/src/event_filter/`） | 安定 | typed の `LoggingTestKit` は無い（新しく作る）。原典の `LogCapturing` は失敗した試験のログだけを出す mixin で、確かめる中身は無い |
-| 23 | 直列化 | 無い | 無い | serialization は fraktor に無い。`ActorRefSerializationSpec`・`ServiceKeySerializationSpec` が待つ |
-| 24 | テストキット | `ActorSystem::advance_scheduler_tick`（`actor_system_value.rs:715`）、`fraktor-testkit` の `ManualScheduler`（`crates/fraktor-testkit/src/manual_scheduler.rs:113`） | 動いている | #257。`ActorTestKit` は面 2 を待つ |
-| 25 | 実行の host | port の `define_execution_host!`（`crates/fraktor-actor-port/src/host.rs:251`）。記号を定めるのはバンドル（`crates/fraktor-actor/src/lib.rs`）だけ | 安定 | typed の crate の単体試験をどの host で流すかは決める必要がある（§5 の判断 1） |
+| 1 | Spawning | `ActorContext::actor_of` (`actor/actor_context.rs:466`), `ActorSystem::actor_of` (`actor_system/actor_system_value.rs:431`), `Props::new`, `with_dispatcher`, `with_mailbox` (`actor/props.rs:96`, `155`, `178`) | Spawning is stable. Deployment is moving | #1167 (deployment mailbox and dispatcher are not used on spawn), #1168 (deployment router) |
+| 2 | System creation and guardian | `ActorSystem::new(name, boundary)` (`actor_system_value.rs:143`) does not accept a guardian. No public entry point exists for system actors | Missing | #267 (constructor taking a guardian, accessor for guardian), #734 (system with custom guardian). No issue exists for `systemActorOf` |
+| 3 | ActorRef | `ActorRef::tell` (`actor_ref/actor_ref_value.rs:330`), `path` (:257). All constructors are `pub(crate)` (:108-231) | `tell` and `path` are stable | Callers outside kernel cannot construct `ActorRef`. Typed `ActorRef<T>` uses a typed-side trait just like Pekko, separating the kernel-wrapping implementation from the test implementation (Pekko's `DebugRef`, §3.3) |
+| 4 | ActorContext | `self_ref`, `child` (`actor_context.rs:476`), `stop` (:727), `system` (:159) | Stable. `children` (name-ordered) was also made public in #715 | None |
+| 5 | Supervision | Parent side uses `SupervisorStrategy::with_decider` (`supervision/supervisor_strategy.rs:335`). `Decider` is `Fn(&ActorRef, FailureKind) -> Directive` (:40) and does not receive the cause. Child side catches via `fraktor_actor_port::execution_host().catch` (`crates/fraktor-actor-port/src/host.rs:99`) | Child-side Restart, Resume, and Stop are stable. Parent-side decisions are moving | #714 (pass cause to decider and `post_restart`). #1150 and PR #1173 (adding `FailureKind::NonException`, which breaks exhaustive matches on `FailureKind`) |
+| 6 | Lifecycle hooks | `Actor::pre_start`, `post_stop`, `pre_restart`, `post_restart` (`actor/actor_trait.rs:100`, `106`, `133`, `145`) | Moving | #714 ports `postRestart(reason)` and is expected to change the `post_restart` signature |
+| 7 | Watch and Terminated | `watch` (`actor_context.rs:577`), `watch_with` (:600), `unwatch` (:648), `is_watching` (:634), `Terminated` (`actor/terminated.rs:35`), `DeathPactException`, `FailureKind::DeathPact` | Stable, except the `ChildFailed` cause is moving | `ChildFailed(ref, cause)` requires the parent to know the cause and waits on #714 |
+| 8 | Receive timeout | `set_receive_timeout` (`actor_context.rs:735`) | Stable | #293 (timer-tagged messages do not reset receive timeout) is a test port and does not change signatures |
+| 9 | Timers | `ActorContext::timers` (`actor_context.rs:694`), `scheduler` (:679), `Scheduler`, `Cancellable` (`scheduler.rs`) | Moving | #257 (#234 Stage 6, dispatcher lifetime and scheduler port) |
+| 10 | Stash | Typed `StashBuffer` lives inside typed. Overflow goes to `ActorSystem::dead_letters` (`actor_system_value.rs:818`) and `Dropped` (`actor/dropped.rs:35`) | Stable | None |
+| 11 | Message adapter | `ActorContext::add_function_ref` (`actor_context.rs:371`), `FunctionRef` (`actor/function_ref.rs:51`) | Stable | None |
+| 12 | Ask | `ActorRef::ask`, `ask_with_timeout` (`pattern/ask_future.rs:117`, `126`), `ask_with_status` (`pattern/status_ask_future.rs:32`) | Stable | Completed move into kernel in #931 S9 |
+| 13 | Event stream | `ActorSystem::event_stream` (`actor_system_value.rs:724`), `EventStream::subscribe`, `publish` (`event/event_stream.rs:183`, `161`) | Stable | None |
+| 14 | Dead letters | `ActorSystem::dead_letters` (`actor_system_value.rs:818`), `DeadLetter`, `UnhandledMessage` (`actor/unhandled_message.rs:29`) | Moving | #209 (publish `DeadLetter` to event stream) |
+| 15 | CoordinatedShutdown | `actor_system/coordinated_shutdown/` (config only), `terminate` (`actor_system_value.rs:960`), `when_terminated` (:949) | Moving | #719 (PR #1169, phase graph and typed config), #727 (task registration and execution) |
+| 16 | Extensions | `register_extension` (`actor_system_value.rs:553`), `extension` (:584), `ExtensionId` | Stable | None |
+| 17 | Scheduler | `ActorSystem::scheduler` (`actor_system_value.rs:703`) | Moving | #257 |
+| 18 | Dispatcher | `Props::with_dispatcher` (`actor/props.rs:155`), `dispatch/dispatchers` | Moving | #256, #257, #258 (#234 Stages 5 to 7a), #1167 |
+| 19 | Mailbox | `Props::with_mailbox` (`actor/props.rs:178`), bounded queue (`dispatch/bounded_queue`) | Moving | #1167, #722 (mailbox creation failure) |
+| 20 | Receptionist | No entry point to spawn system actors | Missing | Same as Surface 2. No issue exists |
+| 21 | Routers and pubsub | Built inside typed as Behaviors. Does not use kernel `routing` | Stable (does not depend on kernel) | Group router and pubsub wait on Surface 20 |
+| 22 | Logging | `kernel::actor::logging` (`LogEvent`, `LogLevel`, MDC values). Classic test kit `event_filter` (`crates/fraktor-testkit/src/event_filter/`) | Stable | Typed `LoggingTestKit` does not exist yet (new implementation). Upstream `LogCapturing` is a mixin that prints logs only on test failure and has no behavior to verify |
+| 23 | Serialization | None | Missing | Serialization does not exist in fraktor. `ActorRefSerializationSpec` and `ServiceKeySerializationSpec` wait on it |
+| 24 | Test kit | `ActorSystem::advance_scheduler_tick` (`actor_system_value.rs:715`), `fraktor-testkit` `ManualScheduler` (`crates/fraktor-testkit/src/manual_scheduler.rs:113`) | Moving | #257. `ActorTestKit` waits on Surface 2 |
+| 25 | Execution host | `define_execution_host!` in port (`crates/fraktor-actor-port/src/host.rs:251`). Only the bundle (`crates/fraktor-actor/src/lib.rs`) defines the symbols | Stable | Need to decide which host runs unit tests in the typed crate (§5, Decision 1) |
 
-運用担当が挙げたもののうち、#1166（PR #1170、TestProbe の停止）は classic のテストキットの直しである。typed の `TestProbe` は新しく作るので、typed の境界は直接は動かさない。ただし typed の `TestProbe` の停止の振る舞いを写すときに、同じ原典の振る舞いを参照するので、#1166 の結論に合わせる。
+Among the items raised by operations, #1166 (PR #1170, stopping `TestProbe`) is a fix in the classic test kit. Because typed `TestProbe` is implemented fresh, #1166 does not directly move the typed boundary. When porting the stop behavior of typed `TestProbe`, we follow the same upstream behavior and align with the conclusion of #1166.
 
-## 3. crate の置き方
+## 3. Crate layout
 
-### 3.1 守る原則
+### 3.1 Principles to uphold
 
-- kernel は port だけに依存する。adaptor は kernel を知らない。kernel と adaptor をつなぐのはバンドルだけ。
-- crate の中は責務ごとのモジュールに分ける。フラットに並べない。
-- 再エクスポートのパスを使わず、定義の元の crate から import する。
+- Kernel depends only on port. Adaptors do not know about kernel. Only the bundle wires kernel and adaptors together.
+- Organize each crate into responsibility-based modules rather than a flat file layout.
+- Import from the defining crate instead of re-export paths.
 
-### 3.2 案の比較
+### 3.2 Comparison of options
 
-| | 案 A：kernel の中のモジュール | 案 B：独立の crate（推奨） | 案 C：typed も4つに割る |
+| | Option A: module inside kernel | Option B: standalone crate (recommended) | Option C: split typed into 4 crates |
 |:--|:--|:--|:--|
-| 形 | `fraktor-actor-kernel` に `kernel::typed` を足す | `crates/fraktor-actor-typed`（no_std）。依存は `fraktor-actor-kernel` と `fraktor-actor-port` だけ | `fraktor-actor-typed-port`・`-kernel`・`-adaptor-*`・バンドル |
-| 原典との対応 | 原典では actor-typed は classic と別のモジュールで、classic の公開の口と internal の口だけを使う。その境界が消える | 原典と同じく、kernel の上の別の層になる | 原典に無い分け方 |
-| 足りない口 | kernel の `pub(crate)`（`children_snapshot` など）を直接使えるので、口を足さずに済む | 足りない口は kernel の公開 API として足す。どれも原典の classic の公開面を写すもので、classic の移植で要るものと重なる（#714、#715、#267、#734） | 案 B と同じ |
-| 依存の向きの検査 | 変わらない | `scripts/check_crate_dependencies.py` の `ALLOWED` に `fraktor-actor-typed: {kernel, port}` を足す。#930 で main に入った `tools/actor-architecture` の依存の向きの試験にも、同じ向きを足す | typed の port と adaptor は中身が空になる |
-| 試験の host | kernel の `tools/kernel-source-tests` に乗る | typed の lib の単体試験は kernel と同じ問題を持つ（§5 の判断 1） | 同じ |
-| 欠点 | kernel がさらに大きくなる。typed の都合で kernel の内部を使うと、classic を直すたびに typed も壊れうる | crate が1つ増える | typed には外と話す出力が無い。時間も実行も kernel を通すので、port と adaptor に入れるものが無い |
+| Shape | Add `kernel::typed` to `fraktor-actor-kernel` | `crates/fraktor-actor-typed` (`no_std`). Depends only on `fraktor-actor-kernel` and `fraktor-actor-port` | `fraktor-actor-typed-port`, `-kernel`, `-adaptor-*`, bundle |
+| Upstream alignment | Upstream actor-typed is a separate module from classic and uses only classic's public and internal entry points. Option A erases that boundary | Matches upstream as a separate layer on top of kernel | Split does not exist upstream |
+| Missing entry points | Can call kernel `pub(crate)` items directly (such as `children_snapshot`) without adding public APIs | Add missing entry points as public kernel APIs. Every one of them mirrors an upstream classic public surface and overlaps with classic porting work (#714, #715, #267, #734) | Same as Option B |
+| Dependency direction checks | Unchanged | Add `fraktor-actor-typed: {kernel, port}` to `ALLOWED` in `scripts/check_crate_dependencies.py`, and add the same rule to `tools/actor-architecture` added in #930 | Typed port and adaptor crates would be empty |
+| Test host | Rides on kernel's `tools/kernel-source-tests` | Typed lib unit tests have the same host issue as kernel (§5, Decision 1) | Same |
+| Drawbacks | Makes kernel even larger. Relying on kernel internals means classic refactors can break typed | Adds one crate | Typed has no external I/O output. Time and execution both go through kernel, so nothing belongs in port or adaptor |
 
-**推奨：案 B（担当の案）。** 根拠は3つある。原典の境界と同じ形になる。kernel に足す口は classic の移植でも要るものなので、typed のためだけの口が増えない。依存の向きの検査に1行足すだけで、コンパイラと CI が境界を守る。
+**Recommendation: Option B (proposed by the author).** Three reasons support it. It matches the upstream boundary. Every entry point added to kernel is also needed for classic porting, so no typed-only APIs are invented. Adding one line to the dependency check lets the compiler and CI enforce the boundary.
 
-参考値（Jev `jev-latest`、参考値）：案 A 0.00、案 B 0.96、案 C 0.04、確信度 0.94。渡した state は、上の3案の要約と原則だけで、リポジトリは見ていない。
+Reference value (Jev `jev-latest`, advisory): Option A 0.00, Option B 0.96, Option C 0.04, confidence 0.94. The input state contained only the summary of the three options and the principles above, without inspecting the repository.
 
-### 3.3 案 B の中身
+### 3.3 Contents of Option B
 
-**`crates/fraktor-actor-typed`（no_std）**。責務ごとのモジュールの案：
+**`crates/fraktor-actor-typed` (`no_std`).** Proposed responsibility modules:
 
-| モジュール | 中身（原典の対応） |
+| Module | Contents (upstream counterparts) |
 |:--|:--|
-| `behavior` | `Behavior<T>`、`Behaviors` の生成子、`Signal`（`PreRestart`、`PostStop`、`Terminated`、`ChildFailed`、`MessageAdaptionFailure`）、interceptor（`Behavior.scala`、`BehaviorImpl.scala`、`InterceptorImpl.scala`、`MessageAndSignals.scala`） |
-| `actor_ref` | `ActorRef<T>`（typed の側の trait）、`RecipientRef`（`ActorRef.scala`、`ActorRefImpl.scala`） |
-| `context` | `ActorContext<T>`（`ActorContextImpl.scala`、`scaladsl/ActorContext.scala`） |
-| `adapter` | kernel への接続。kernel の `Actor` を実装して Behavior を解釈する（`internal/adapter/` の全体） |
-| `system` | typed の `ActorSystem<T>`、guardian の起動（`ActorSystem.scala`、`GuardianStartupBehavior.scala`） |
-| `supervision` | `SupervisorStrategy`、Restart・Resume・Stop・backoff の interceptor（`SupervisorStrategy.scala`、`Supervision.scala`） |
-| `timer` | `TimerScheduler<T>`（`TimerSchedulerImpl.scala`） |
-| `stash` | `StashBuffer<T>`（`StashBufferImpl.scala`） |
-| `ask` | ask と `StatusReply` の typed の口（`AskPattern.scala`） |
-| `eventstream` | `EventStream` の命令（`eventstream/`、`EventStreamAdapter.scala`） |
-| `receptionist` | `Receptionist`、`ServiceKey`（`receptionist/`、`internal/receptionist/`） |
-| `routing` | `Routers`、pool と group（`internal/routing/`） |
-| `pubsub` | `Topic`（`pubsub/`） |
-| `delivery` | reliable delivery（`delivery/`）。最後の束で作る |
-| `props` | `Props`、`DispatcherSelector`、`MailboxSelector`、`ActorTags`（`Props.scala`） |
+| `behavior` | `Behavior<T>`, `Behaviors` factories, `Signal` (`PreRestart`, `PostStop`, `Terminated`, `ChildFailed`, `MessageAdaptionFailure`), interceptors (`Behavior.scala`, `BehaviorImpl.scala`, `InterceptorImpl.scala`, `MessageAndSignals.scala`) |
+| `actor_ref` | `ActorRef<T>` (typed-side trait), `RecipientRef` (`ActorRef.scala`, `ActorRefImpl.scala`) |
+| `context` | `ActorContext<T>` (`ActorContextImpl.scala`, `scaladsl/ActorContext.scala`) |
+| `adapter` | Kernel bridge. Implements kernel `Actor` to interpret Behaviors (all of `internal/adapter/`) |
+| `system` | Typed `ActorSystem<T>` and guardian startup (`ActorSystem.scala`, `GuardianStartupBehavior.scala`) |
+| `supervision` | `SupervisorStrategy`, Restart, Resume, Stop, and backoff interceptors (`SupervisorStrategy.scala`, `Supervision.scala`) |
+| `timer` | `TimerScheduler<T>` (`TimerSchedulerImpl.scala`) |
+| `stash` | `StashBuffer<T>` (`StashBufferImpl.scala`) |
+| `ask` | Typed ask and `StatusReply` entry points (`AskPattern.scala`) |
+| `eventstream` | `EventStream` commands (`eventstream/`, `EventStreamAdapter.scala`) |
+| `receptionist` | `Receptionist`, `ServiceKey` (`receptionist/`, `internal/receptionist/`) |
+| `routing` | `Routers`, pool and group routers (`internal/routing/`) |
+| `pubsub` | `Topic` (`pubsub/`) |
+| `delivery` | Reliable delivery (`delivery/`). Built in a late group |
+| `props` | `Props`, `DispatcherSelector`, `MailboxSelector`, `ActorTags` (`Props.scala`) |
 
-scaladsl と javadsl は分けない。Rust の DSL は1つにする。
+We do not split `scaladsl` and `javadsl`. Rust provides one DSL.
 
-**`crates/fraktor-testkit-typed`（std）**。原典の actor-testkit-typed に当たる。依存は `fraktor-actor-typed`、`fraktor-actor-kernel`、`fraktor-actor-port`、系を std で組むためのバンドル `fraktor-actor`（バンドルが定義している `adaptor` のモジュールを使う。再エクスポートではない）、`fraktor-testkit`。モジュールは `behavior_test_kit`（`BehaviorTestKit`、`TestInbox`、`Effect`、stub の context と系）、`actor_test_kit`、`test_probe`、`manual_time`、`logging_test_kit` に分ける。
+**`crates/fraktor-testkit-typed` (`std`).** Corresponds to upstream `actor-testkit-typed`. Dependencies are `fraktor-actor-typed`, `fraktor-actor-kernel`, `fraktor-actor-port`, the `fraktor-actor` bundle to assemble a `std` system (using the `adaptor` module defined by the bundle, not a re-export), and `fraktor-testkit`. Modules are `behavior_test_kit` (`BehaviorTestKit`, `TestInbox`, `Effect`, stub context and system), `actor_test_kit`, `test_probe`, `manual_time`, and `logging_test_kit`.
 
-**試験の置き場所**。原典の actor-typed-tests の 120 ノードと actor-testkit-typed の 26 ノードは、いずれも Cargo が自動検出する `crates/fraktor-testkit-typed/tests/` 直下に置く（#1830 で `Cargo.toml` の手動 `[[test]]` 競合をなくすためフラット化した）。`fraktor-actor-typed` は試験のための dev-dependency でテストキットやバンドルに戻らない（#931 の kernel と同じ決まり）。
+**Test location.** All 120 nodes from upstream `actor-typed-tests` and 26 nodes from `actor-testkit-typed` live directly under `crates/fraktor-testkit-typed/tests/`, where Cargo discovers them automatically (flattened in #1830 to avoid manual `[[test]]` conflicts in `Cargo.toml`). `fraktor-actor-typed` does not add dev-dependencies back on testkit or the bundle (the same rule as kernel in #931).
 
-**旧実装（j5ik2o/fraktor-rs の `modules/actor-core-typed`）から学ぶこと**。読んだ範囲は `Cargo.toml`、`src/` の並び、`src/actor/typed_actor.rs`、`src/dsl/supervise.rs`、`docs/rfc/0008-actor-typed-layer.md`。
+**Lessons from the legacy implementation (`modules/actor-core-typed` in `j5ik2o/fraktor-rs`).** Files reviewed: `Cargo.toml`, `src/` layout, `src/actor/typed_actor.rs`, `src/dsl/supervise.rs`, and `docs/rfc/0008-actor-typed-layer.md`.
 
-- 良い点：依存は kernel と utils だけで、adaptor に依存していなかった（本番の依存）。typed は独自のランタイムを持たず、untyped の kernel を包む形だった（RFC 0008 §2）。案 B と同じ向きである。
-- 直す点 1：dev-dependency に `fraktor-actor-adaptor-std-rs` を持っていた。今回は、typed の crate の試験の graph にも adaptor を入れない。
-- 直す点 2：`src/` の直下に約 60 のファイルが並んでいた（`actor_ref.rs`、`backoff_supervisor_strategy.rs`、`dispatcher_selector.rs` など）。今回は §3.3 の責務ごとのモジュールにまとめる。
-- 直す点 3：`Behavior` と kernel の `Actor` の間に、`TypedActor<M>` という trait の層をもう1つ持っていた。原典には無い層なので作らない。
-- 直す点 4：`Behaviors::supervise(...).on_failure(...)` を、untyped の `Actor::supervisor_strategy` として親の判断に載せていた（RFC 0008 TY-7、`dsl/supervise.rs:37`）。原典では、typed の子の失敗を親はいつも Stop にし、Restart と Resume は子の中の interceptor が行う（`ActorAdapter.scala:236`、`Supervision.scala`）。今回は原典の形に戻す。
+- What worked: production dependencies included only kernel and utils, with no adaptor dependency. Typed had no runtime of its own and wrapped the untyped kernel (RFC 0008 §2), matching Option B.
+- Fix 1: `fraktor-actor-adaptor-std-rs` appeared in dev-dependencies. In the new layout, adaptors stay out of the typed crate's test dependency graph as well.
+- Fix 2: roughly 60 files sat flat directly under `src/` (`actor_ref.rs`, `backoff_supervisor_strategy.rs`, `dispatcher_selector.rs`, and others). In the new layout, files are grouped into the responsibility modules in §3.3.
+- Fix 3: an extra `TypedActor<M>` trait layer sat between `Behavior` and kernel `Actor`. Upstream has no such layer, so we do not create it.
+- Fix 4: `Behaviors::supervise(...).on_failure(...)` was placed on the parent's untyped `Actor::supervisor_strategy` (RFC 0008 TY-7, `dsl/supervise.rs:37`). Upstream always stops a failed typed child at the parent and handles Restart and Resume inside the child via an interceptor (`ActorAdapter.scala:236`, `Supervision.scala`). We restore the upstream shape.
 
-## 4. 移植の順番
+## 4. Porting order
 
-### 4.1 束の分け方
+### 4.1 Grouping
 
-台帳 `ledger/nodes.yaml` の actor-typed-tests（120）と actor-testkit-typed（26）の 146 ノードを、kernel のどの面を待つかで 10 の束と、移し方に人の判断が要る1組（H）に分けた。全ノードの表は付録にある。分けたスクリプトは、ノードのクラスの名前を束に割り当てるだけの表引きである。
+The 146 ledger nodes in `ledger/nodes.yaml` (120 in `actor-typed-tests` and 26 in `actor-testkit-typed`) are partitioned by the kernel surfaces they wait on into 10 groups plus one group (H) that requires human decisions on how to port. The full node table is in the appendix. The grouping script is a lookup table that maps each node's class name to a group.
 
-| 束 | 中身 | ノード | ケース概数 | 待つもの（§2 の番号） |
+| Group | Contents | Nodes | Approx. cases | Waiting on (§2 numbers) |
 |:--|:--|--:|--:|:--|
-| T0 | Behavior の核と同期のテストキット（`BehaviorTestKit`、`TestInbox`、stub の context） | 9 | 110 | なし |
-| T1 | 系、`ActorTestKit`・`TestProbe`、watch、停止、interceptor、stash | 45 | 225 | 2（guardian）、20（`systemActorOf`。`TestProbe` が probe の actor を作る）、4（#715）、7 の一部、15（`terminate`）。timers を使うケースは T3 |
-| T2 | message adapter、ask、pipeToSelf | 14 | 61 | T1 |
-| T3 | timers、receive timeout、scheduler、`ManualTime` | 7 | 12 | T1、9・17・24（#257） |
-| T4 | 監督 | 4 | 81 | T1、5・6（#714、#1150）。backoff は T3（#257） |
-| T5 | ログ（`LoggingTestKit`） | 9 | 57 | T1 |
-| T6 | dispatcher・mailbox の選び方 | 9 | 19 | T1、18・19（#256〜#258、#1167） |
-| T7 | event stream、拡張、receptionist、ルーター、pubsub | 19 | 72 | T1、14（#209）、20（系の actor） |
-| T8 | reliable delivery | 8 | 57 | T3、T7 |
-| T9 | classic との共存、直列化（`ActorRefResolverSpec` を含む） | 11 | 49 | T4、23（直列化は無い） |
-| H | JUnit・ScalaTest の結合、Scala の版ごとの試験、Java の API の compile 試験、JVM のクラスファイルを読む試験 | 11 | 35 | 人の判断（§5 の判断 2） |
+| T0 | Behavior core and synchronous test kit (`BehaviorTestKit`, `TestInbox`, stub context) | 9 | 110 | None |
+| T1 | System, `ActorTestKit`, `TestProbe`, watch, stop, interceptors, stash | 45 | 225 | 2 (guardian), 20 (`systemActorOf`; `TestProbe` spawns a probe actor), 4 (#715), part of 7, 15 (`terminate`). Cases using timers belong to T3 |
+| T2 | Message adapter, ask, `pipeToSelf` | 14 | 61 | T1 |
+| T3 | Timers, receive timeout, scheduler, `ManualTime` | 7 | 12 | T1, 9, 17, 24 (#257) |
+| T4 | Supervision | 4 | 81 | T1, 5, 6 (#714, #1150). Backoff waits on T3 (#257) |
+| T5 | Logging (`LoggingTestKit`) | 9 | 57 | T1 |
+| T6 | Dispatcher and mailbox selection | 9 | 19 | T1, 18, 19 (#256 to #258, #1167) |
+| T7 | Event stream, extensions, receptionist, routers, pubsub | 19 | 72 | T1, 14 (#209), 20 (system actors) |
+| T8 | Reliable delivery | 8 | 57 | T3, T7 |
+| T9 | Coexistence with classic, serialization (including `ActorRefResolverSpec`) | 11 | 49 | T4, 23 (no serialization) |
+| H | JUnit and ScalaTest integration, Scala version-specific tests, Java API compile tests, JVM classfile tests | 11 | 35 | Human decision (§5, Decision 2) |
 
-検算：146 ノード（actor-typed-tests 120、actor-testkit-typed 26）。束ごとの内訳は付録の表の見出しに書いた。
+Cross-check: 146 nodes (120 in `actor-typed-tests`, 26 in `actor-testkit-typed`). Per-group breakdowns appear in the appendix headings.
 
-T1 のノードには、timers を使うケースがある（例：`TestProbeSpec.scala:57-62` の「allow probing for actor stop when actor has not stopped yet」は `withTimers` と `startSingleTimer` で停止を待つ）。そうしたケースは T3 で移し、それまでノードは red のまま残す。ケースを外すのではない。
+Some T1 nodes contain cases that use timers. For example, "allow probing for actor stop when actor has not stopped yet" in `TestProbeSpec.scala:57-62` uses `withTimers` and `startSingleTimer` to wait for stop. Those cases are ported in T3, and the node stays red until then rather than excluding those cases.
 
-並べ方：T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9。T2、T3、T5、T6 は互いに独立で、T1 の後ならどの順でもよい。T4 の backoff は、再起動と再起動の回数の戻しを `scheduleOnce` で予約するので（`Supervision.scala:386`・`403`）、T3 の後に置く。上の順は、kernel の待つ面が早く落ち着くものを先にした。
+Order: T0, T1, T2, T3, T4, T5, T6, T7, T8, T9. Groups T2, T3, T5, and T6 are independent of one another and can run in any order after T1. Backoff in T4 schedules restarts and restart-count resets via `scheduleOnce` (`Supervision.scala:386`, `403`), so it comes after T3. The order above puts groups whose kernel dependencies stabilize earlier first.
 
-### 4.2 最初の束
+### 4.2 Initial group
 
-**T0a（推奨）：`TerminatedSpec`（1）、`OrElseSpec`（3）、`StashBufferSpec`（13）。** ケースは合わせて 17。
+**T0a (recommended): `TerminatedSpec` (1), `OrElseSpec` (3), and `StashBufferSpec` (13).** Total: 17 cases.
 
-- どれも `TestInbox`、`BehaviorTestKit`、`StubbedActorContext` だけを使い、系を作らない（原典の `TerminatedSpec.scala`、`OrElseSpec.scala`、`scaladsl/StashBufferSpec.scala` を読んで確かめた）。
-- 写すのに要るのは、`Behavior<T>` と `Behaviors` の核（`receive`、`receiveMessage`、`receiveMessagePartial`、`same`、`unhandled`、`empty`、`ignore`、`setup`、`intercept`）、`Signal`、typed の `ActorRef<T>` の trait、`StashBuffer`、テストキットの stub である。kernel の動いている面を1つも使わない。
-- `TerminatedSpec` は `ChildFailed` を値として比べるだけで、原因を親へ運ぶ仕組み（#714）は使わない。
-- この束で、§3.3 の crate の形と `ActorRef<T>` の形（kernel を包む実装と試験用の実装を分ける）を先に確かめられる。後の束の土台がここで決まる。
+- All three use only `TestInbox`, `BehaviorTestKit`, and `StubbedActorContext` and create no system (verified by reading upstream `TerminatedSpec.scala`, `OrElseSpec.scala`, and `scaladsl/StashBufferSpec.scala`).
+- Porting them requires `Behavior<T>`, the `Behaviors` core (`receive`, `receiveMessage`, `receiveMessagePartial`, `same`, `unhandled`, `empty`, `ignore`, `setup`, `intercept`), `Signal`, the typed `ActorRef<T>` trait, `StashBuffer`, and the test kit stubs. None of the moving kernel surfaces are used.
+- `TerminatedSpec` only compares `ChildFailed` as a value and does not use parent-side failure cause delivery (#714).
+- This group validates the crate layout from §3.3 and the `ActorRef<T>` split (kernel wrapper vs. test implementation) up front, setting the base for all later groups.
 
-**T0b（次）：`BehaviorSpec`（24）、`BehaviorTestKitSpec`（34）、`SyncTestingExampleSpec`（8）。** `BehaviorSpec` は `ScalaTestWithActorTestKit` を継ぐが、ケースは `BehaviorTestKit` で動く。最後の `FullBehaviorSpec`（`BehaviorSpec.scala:346`）だけが本物の系を使うので、そこは T1 に回す。`BehaviorTestKitSpec` は spawn・watch・timers・ask の `Effect` を記録するので、`Effect` の型を一通り作る必要がある。Java の版（`BehaviorTestKitTest`、`SyncTestingExampleTest`、`StashBufferTest`）の扱いは判断 2 による。
+**T0b (next): `BehaviorSpec` (24), `BehaviorTestKitSpec` (34), and `SyncTestingExampleSpec` (8).** `BehaviorSpec` extends `ScalaTestWithActorTestKit`, but its cases run on `BehaviorTestKit`. Only the last suite, `FullBehaviorSpec` (`BehaviorSpec.scala:346`), uses a real system and is deferred to T1. `BehaviorTestKitSpec` records `Effect` values for spawn, watch, timers, and ask, so the full `Effect` type set must be built. Handling of the Java suites (`BehaviorTestKitTest`, `SyncTestingExampleTest`, `StashBufferTest`) depends on Decision 2.
 
-## 5. 着手の見立てと、先に決めること
+## 5. Readiness assessment and pre-start decisions
 
-### 5.1 見立て
+### 5.1 Assessment
 
-- **T0 は今すぐ着手してよい。** kernel の動いている面を使わない。§2 の表で T0 が使う行は、3（ActorRef の trait は typed の側）、10（stash）、25（host）だけで、どれも安定である。
-- **T1 以降は、kernel の面 2（guardian と `systemActorOf`）が決まるまで待つ。** #267 と #734 はまだ着手されていない。`systemActorOf` に当たる口には issue が無い。原典の `TestProbe` もこの口で probe を作る。typed の系の作り方はこの口の形で決まる。先に typed の側で guardian を top-level の actor で代用すると、guardian の停止で系を終える振る舞い（`GuardianStartupBehavior`）と、`system ! msg` が guardian に届く振る舞いを、後で作り直すことになる。
-- **T4 の大半（Restart・Resume・Stop・backoff）は、#714 を待たずに書ける。** 子の中で port の `execution_host().catch` を使うからである。待つのは、親が原因を受け取る `ChildFailed` と、classic の子を typed の親が監督するところ（T9）である。
+- **T0 can start immediately.** It touches no moving kernel surface. In §2, T0 relies only on rows 3 (typed-side `ActorRef` trait), 10 (stash), and 25 (host), all of which are stable.
+- **T1 and later groups wait until kernel Surface 2 (guardian and `systemActorOf`) is settled.** #267 and #734 have not started yet, and no issue tracks `systemActorOf`. Upstream `TestProbe` also spawns its probe through `systemActorOf`. The shape of typed `ActorSystem` depends on these entry points. Substituting a top-level actor for the guardian on the typed side would force a rewrite of system termination on guardian stop (`GuardianStartupBehavior`) and routing `system ! msg` to the guardian.
+- **Most of T4 (Restart, Resume, Stop, backoff) can be written without waiting for #714.** It catches failures inside the child via `execution_host().catch` from port. Only `ChildFailed` cause delivery to the parent and typed-supervising-classic (T9) wait on #714.
 
-参考値（Jev `jev-latest`、参考値）：「T0 から今すぐ着手してよいか」は 0.43。この数字は、`ActorRef<T>` を kernel の外で作れるかを確かめる前の state で取った。その後、kernel の ActorRef の構築子が `pub(crate)` であり（`actor_ref_value.rs:108-231`）、原典でも typed の `ActorRef` は trait で、試験用の `DebugRef` が別の実装であることを一次情報で確かめた。T0 が kernel の ActorRef を作らずに済むことは、この一次情報で裏付けた。
+Reference value (Jev `jev-latest`, advisory): "Can T0 start immediately?" scored 0.43. That score was taken before checking whether `ActorRef<T>` could be constructed outside kernel. Primary-source inspection then confirmed that kernel `ActorRef` constructors are `pub(crate)` (`actor_ref_value.rs:108-231`) and that upstream typed `ActorRef` is a trait with a separate test implementation (`DebugRef`). That primary evidence confirms T0 does not need to construct a kernel `ActorRef`.
 
-### 5.2 着手の前に決めること（運用担当への判断の依頼）
+### 5.2 Decisions required before starting (for operations review)
 
-1. **typed の crate の単体試験の host。** `fraktor-actor-typed` は kernel にリンクするので、lib の単体試験のバイナリにも実行の host の記号が要る。kernel は `tools/kernel-source-tests`（別の workspace、#1021 の T1'）でこれを解いた。担当の案は、typed の lib の中には host を要らない純粋な試験だけを置き、系を使う試験はすべて `fraktor-testkit-typed` の `tests/` に置くことである。純粋な試験で足りなくなったら、kernel と同じ別の workspace を作る。
-2. **Java の DSL、docs の例、JUnit・ScalaTest の結合の試験の移し方。** 146 ノードのうち Java の試験は 51、docs の例は 45 ある（重なりあり）。束 H の 11 ノードは JUnit・ScalaTest・Scala の版・JVM のクラスファイルに固有である（`StashBufferInstrumentationPointsSpec` はコンパイルしたクラスファイルを読んで hook の呼び出しを確かめる）。Rust の DSL は1つなので、Scala と Java の両方を写すと同じ振る舞いを2回確かめることになる。移すか、移し方を変えるか、外すかは人の判断であり、この計画では決めない。
-3. **typed の Behavior の失敗の表し方。** 原典は例外で表す。kernel の classic の `Actor::receive` も、失敗を panic で表して `FailureCatcher` が捕まえる。担当の案は、typed も panic で表し、`Behaviors::supervise` は port の `execution_host().catch` で捕まえることである。`Result` で返す形も考えられるが、原典と kernel のどちらとも形が違ってしまう。panic で表すと、監督が働くのは panic を捕まえる host（std）の範囲に限られる。no_std の `NoopExecutionHost` では捕まえられないので、no_std での失敗の表し方（監督を std に限ると書くか、no_std でも働く形を別に持つか）もあわせて決める。
-4. **kernel に足す口の issue。** `systemActorOf` に当たる口（面 2・20）には issue が無い。#267 の範囲に含めるか、別の issue にするかを決める。
+1. **Unit test host for the typed crate.** Because `fraktor-actor-typed` links against kernel, a lib unit test binary also needs execution host symbols. Kernel solved this with a separate workspace in `tools/kernel-source-tests` (#1021 T1'). The author's proposal is to keep only pure tests that need no host inside typed's lib, and place all system-using tests in `fraktor-testkit-typed/tests/`. If pure tests prove insufficient, add a separate workspace like kernel.
+2. **How to handle Java DSL tests, docs examples, and JUnit or ScalaTest integration tests.** Out of 146 nodes, 51 are Java tests and 45 are docs examples (with overlap). The 11 nodes in group H are specific to JUnit, ScalaTest, Scala versions, or JVM classfiles (`StashBufferInstrumentationPointsSpec` inspects compiled classfiles for hook calls). Because Rust has one DSL, porting both Scala and Java tests checks the same behavior twice. Whether to port, adapt, or exclude them is a human decision and is not decided in this plan.
+3. **How to represent typed Behavior failures.** Upstream uses exceptions. Classic kernel `Actor::receive` represents failures with panics caught by `FailureCatcher`. The author's proposal is to represent typed failures with panics as well, caught in `Behaviors::supervise` via `execution_host().catch` from port. Returning `Result` is an alternative, but it diverges from both upstream and kernel. Using panics limits supervision to hosts that catch panics (`std`). Because `NoopExecutionHost` under `no_std` cannot catch panics, we also need to decide whether to document supervision as `std`-only or provide a separate `no_std` mechanism.
+4. **Issue for the new kernel entry point.** No issue tracks the `systemActorOf` entry point (Surfaces 2 and 20). Decide whether to fold it into #267 or open a separate issue.
 
-### 5.3 着手の前に待つべき動いている面
+### 5.3 Moving surfaces to wait on before starting
 
-| 待つもの | 待つ束 | 理由 |
+| Dependency | Blocked groups | Reason |
 |:--|:--|:--|
-| #267、#734（guardian を与えて系を作る） | T1 以降のすべて | typed の系の作り方がこの口で決まる |
-| `systemActorOf` に当たる口（issue なし） | T1、T7、T8 | 原典の `TestProbe` は probe の actor を `systemActorOf` で作る（`TestProbeImpl.scala:98`）。receptionist も系の actor として作る |
-| #714（decider・post_restart が原因を受け取る） | T4 の一部、T9 | `ChildFailed` の原因。`post_restart` の signature が変わる |
-| #1150・PR #1173（`FailureKind::NonException`） | T4 | typed の adapter の decider は `FailureKind` を網羅して match するので、追加の後に書く |
-| #257（scheduler の port、dispatcher の寿命） | T3、T4 の backoff、T8 | timers と `ManualTime` |
-| #256、#258、#1167 | T6 | dispatcher と mailbox の選び方 |
-| #719・PR #1169、#727（CoordinatedShutdown） | T1 の `ActorSystemSpec` の一部 | typed の `terminate` は CoordinatedShutdown を流す |
-| #209（DeadLetter の発行） | T7 | dead letters を確かめる試験 |
+| #267, #734 (create system with guardian) | T1 and all later groups | Determines how typed `ActorSystem` is constructed |
+| `systemActorOf` entry point (no issue) | T1, T7, T8 | Upstream `TestProbe` spawns its probe via `systemActorOf` (`TestProbeImpl.scala:98`). Receptionist also runs as a system actor |
+| #714 (pass cause to decider and `post_restart`) | Part of T4, T9 | Cause for `ChildFailed`. Changes `post_restart` signature |
+| #1150, PR #1173 (`FailureKind::NonException`) | T4 | Typed adapter decider matches `FailureKind` exhaustively, so write it after the addition |
+| #257 (scheduler port, dispatcher lifetime) | T3, T4 backoff, T8 | Timers and `ManualTime` |
+| #256, #258, #1167 | T6 | Dispatcher and mailbox selection |
+| #719, PR #1169, #727 (CoordinatedShutdown) | Part of `ActorSystemSpec` in T1 | Typed `terminate` runs CoordinatedShutdown |
+| #209 (publish `DeadLetter`) | T7 | Tests asserting dead letters |
 
-T0 はどれも待たない。
+T0 waits on none of these.
 
-## 付録：146 ノードの束
+## Appendix: 146 nodes by group
 
-種類の列：`scala`・`java` は試験の言語、`docs` は原典の docs の例、`javadsl` は Java の DSL の試験。
-### T0（9 ノード、ケース概数 110）
+Kind column: `scala` and `java` indicate the test language, `docs` indicates upstream docs examples, and `javadsl` indicates Java DSL tests.
 
-| module | ノード | ケース概数 | 種類 |
+### T0 (9 nodes, approx. 110 cases)
+
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | testkit-typed | `actor/testkit/typed/scaladsl/BehaviorTestKitSpec` | 34 | scala |
-| testkit-typed | `actor/testkit/typed/javadsl/BehaviorTestKitTest` | 17 | java・javadsl |
-| testkit-typed | `actor/testkit/typed/scaladsl/SyncTestingExampleSpec` | 8 | scala・docs |
-| testkit-typed | `actor/testkit/typed/javadsl/SyncTestingExampleTest` | 8 | java・docs |
+| testkit-typed | `actor/testkit/typed/javadsl/BehaviorTestKitTest` | 17 | java, javadsl |
+| testkit-typed | `actor/testkit/typed/scaladsl/SyncTestingExampleSpec` | 8 | scala, docs |
+| testkit-typed | `actor/testkit/typed/javadsl/SyncTestingExampleTest` | 8 | java, docs |
 | typed | `actor/typed/BehaviorSpec` | 24 | scala |
 | typed | `actor/typed/OrElseSpec` | 3 | scala |
 | typed | `actor/typed/scaladsl/StashBufferSpec` | 13 | scala |
-| typed | `actor/typed/javadsl/StashBufferTest` | 2 | java・javadsl |
+| typed | `actor/typed/javadsl/StashBufferTest` | 2 | java, javadsl |
 | typed | `actor/typed/TerminatedSpec` | 1 | scala |
 
-### T1（45 ノード、ケース概数 225）
+### T1 (45 nodes, approx. 225 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | testkit-typed | `actor/testkit/typed/scaladsl/ActorTestKitSpec` | 19 | scala |
-| testkit-typed | `actor/testkit/typed/javadsl/ActorTestKitTest` | 4 | java・javadsl |
-| testkit-typed | `actor/testkit/typed/scaladsl/AsyncTestingExampleSpec` | 4 | scala・docs |
-| testkit-typed | `actor/testkit/typed/javadsl/AsyncTestingExampleTest` | 5 | java・docs |
+| testkit-typed | `actor/testkit/typed/javadsl/ActorTestKitTest` | 4 | java, javadsl |
+| testkit-typed | `actor/testkit/typed/scaladsl/AsyncTestingExampleSpec` | 4 | scala, docs |
+| testkit-typed | `actor/testkit/typed/javadsl/AsyncTestingExampleTest` | 5 | java, docs |
 | testkit-typed | `actor/testkit/typed/scaladsl/ScalaTestWithActorTestKitSpec` | 1 | scala |
 | testkit-typed | `actor/testkit/typed/scaladsl/TestProbeSpec` | 13 | scala |
-| testkit-typed | `actor/testkit/typed/javadsl/TestProbeTest` | 8 | java・javadsl |
+| testkit-typed | `actor/testkit/typed/javadsl/TestProbeTest` | 8 | java, javadsl |
 | typed | `actor/typed/ActorContextSpec` | 22 | scala |
 | typed | `actor/typed/ActorRefIgnoreSpec` | 6 | scala |
 | typed | `actor/typed/ActorSystemSpec` | 1 | scala |
 | typed | `actor/typed/internal/ActorSystemSpec` | 12 | scala |
 | typed | `actor/typed/ActorSystemTest` | 3 | java |
 | typed | `actor/typed/scaladsl/ActorThreadSpec` | 9 | scala |
-| typed | `actor/typed/javadsl/BehaviorBuilderTest` | 5 | java・javadsl |
+| typed | `actor/typed/javadsl/BehaviorBuilderTest` | 5 | java, javadsl |
 | typed | `actor/typed/DeferredSpec` | 9 | scala |
-| typed | `typed/FSMDocSpec` | 1 | scala・docs |
-| typed | `typed/FSMDocTest` | 0 | java・docs |
-| typed | `actor/typed/javadsl/FunctionWildcardBoundsTest` | 6 | java・javadsl |
-| typed | `typed/GracefulStopDocSpec` | 2 | scala・docs |
-| typed | `typed/GracefulStopDocTest` | 0 | java・docs |
+| typed | `typed/FSMDocSpec` | 1 | scala, docs |
+| typed | `typed/FSMDocTest` | 0 | java, docs |
+| typed | `actor/typed/javadsl/FunctionWildcardBoundsTest` | 6 | java, javadsl |
+| typed | `typed/GracefulStopDocSpec` | 2 | scala, docs |
+| typed | `typed/GracefulStopDocTest` | 0 | java, docs |
 | typed | `actor/typed/scaladsl/GracefulStopSpec` | 2 | scala |
 | typed | `actor/typed/scaladsl/adapter/GuardianStartupSpec` | 3 | scala |
 | typed | `actor/typed/InterceptSpec` | 18 | scala |
-| typed | `actor/typed/javadsl/InterceptTest` | 2 | java・javadsl |
-| typed | `typed/IntroSpec` | 2 | scala・docs |
-| typed | `typed/IntroTest` | 0 | java・docs |
+| typed | `actor/typed/javadsl/InterceptTest` | 2 | java, javadsl |
+| typed | `typed/IntroSpec` | 2 | scala, docs |
+| typed | `typed/IntroTest` | 0 | java, docs |
 | typed | `actor/typed/MonitorSpec` | 3 | scala |
-| typed | `typed/OOIntroSpec` | 1 | scala・docs |
-| typed | `typed/OOIntroTest` | 0 | java・docs |
-| typed | `typed/OnMessageIntroTest` | 0 | java・docs |
+| typed | `typed/OOIntroSpec` | 1 | scala, docs |
+| typed | `typed/OOIntroTest` | 0 | java, docs |
+| typed | `typed/OnMessageIntroTest` | 0 | java, docs |
 | typed | `actor/typed/scaladsl/OnSignalSpec` | 1 | scala |
 | typed | `actor/typed/internal/adapter/PropsAdapterSpec` | 1 | scala |
 | typed | `actor/typed/PropsSpec` | 2 | scala |
-| typed | `actor/typed/javadsl/ReceiveBuilderTest` | 4 | java・javadsl |
+| typed | `actor/typed/javadsl/ReceiveBuilderTest` | 4 | java, javadsl |
 | typed | `actor/typed/scaladsl/ReceivePartialSpec` | 2 | scala |
-| typed | `typed/SpawnProtocolDocSpec` | 1 | scala・docs |
-| typed | `typed/SpawnProtocolDocTest` | 0 | java・docs |
+| typed | `typed/SpawnProtocolDocSpec` | 1 | scala, docs |
+| typed | `typed/SpawnProtocolDocTest` | 0 | java, docs |
 | typed | `actor/typed/SpawnProtocolSpec` | 6 | scala |
-| typed | `typed/StashDocSpec` | 1 | scala・docs |
-| typed | `typed/StashDocTest` | 1 | java・docs |
+| typed | `typed/StashDocSpec` | 1 | scala, docs |
+| typed | `typed/StashDocTest` | 1 | java, docs |
 | typed | `actor/typed/scaladsl/StashSpec` | 19 | scala |
 | typed | `actor/typed/scaladsl/StopSpec` | 5 | scala |
 | typed | `actor/typed/TransformMessagesSpec` | 7 | scala |
 | typed | `actor/typed/WatchSpec` | 12 | scala |
-| typed | `actor/typed/javadsl/WatchTest` | 2 | java・javadsl |
+| typed | `actor/typed/javadsl/WatchTest` | 2 | java, javadsl |
 
-### T2（14 ノード、ケース概数 61）
+### T2 (14 nodes, approx. 61 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | typed | `actor/typed/scaladsl/ActorContextAskSpec` | 8 | scala |
-| typed | `actor/typed/javadsl/ActorContextAskTest` | 4 | java・javadsl |
+| typed | `actor/typed/javadsl/ActorContextAskTest` | 4 | java, javadsl |
 | typed | `actor/typed/scaladsl/ActorContextDelegateSpec` | 2 | scala |
 | typed | `actor/typed/scaladsl/ActorContextPipeToSelfSpec` | 3 | scala |
-| typed | `actor/typed/javadsl/ActorContextPipeToSelfTest` | 3 | java・javadsl |
-| typed | `actor/typed/javadsl/AdaptationFailureSpec` | 0 | scala・javadsl |
+| typed | `actor/typed/javadsl/ActorContextPipeToSelfTest` | 3 | java, javadsl |
+| typed | `actor/typed/javadsl/AdaptationFailureSpec` | 0 | scala, javadsl |
 | typed | `actor/typed/scaladsl/AdaptationFailureSpec` | 0 | scala |
-| typed | `typed/AggregatorSpec` | 3 | scala・docs |
-| typed | `typed/AggregatorTest` | 3 | java・docs |
+| typed | `typed/AggregatorSpec` | 3 | scala, docs |
+| typed | `typed/AggregatorTest` | 3 | java, docs |
 | typed | `actor/typed/AskSpec` | 12 | scala |
-| typed | `typed/InteractionPatternsAskWithStatusTest` | 2 | java・docs |
-| typed | `typed/InteractionPatternsSpec` | 10 | scala・docs |
-| typed | `typed/InteractionPatternsTest` | 5 | java・docs |
+| typed | `typed/InteractionPatternsAskWithStatusTest` | 2 | java, docs |
+| typed | `typed/InteractionPatternsSpec` | 10 | scala, docs |
+| typed | `typed/InteractionPatternsTest` | 5 | java, docs |
 | typed | `actor/typed/scaladsl/MessageAdapterSpec` | 6 | scala |
 
-### T3（7 ノード、ケース概数 12）
+### T3 (7 nodes, approx. 12 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | testkit-typed | `actor/testkit/typed/scaladsl/ManualTimeSpec` | 2 | scala |
-| testkit-typed | `actor/testkit/typed/scaladsl/ManualTimerExampleSpec` | 3 | scala・docs |
-| testkit-typed | `actor/testkit/typed/javadsl/ManualTimerExampleTest` | 1 | java・docs |
+| testkit-typed | `actor/testkit/typed/scaladsl/ManualTimerExampleSpec` | 3 | scala, docs |
+| testkit-typed | `actor/testkit/typed/javadsl/ManualTimerExampleTest` | 1 | java, docs |
 | typed | `actor/typed/CancelReceiveTimeoutSpec` | 1 | scala |
 | typed | `actor/typed/SchedulerSpec` | 0 | scala |
 | typed | `actor/typed/SchedulerTest` | 0 | java |
 | typed | `actor/typed/TimerSpec` | 5 | scala |
 
-### T4（4 ノード、ケース概数 81）
+### T4 (4 nodes, approx. 81 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
-| typed | `typed/BubblingSampleTest` | 1 | java・docs |
-| typed | `typed/FaultToleranceDocSpec` | 1 | scala・docs |
-| typed | `typed/supervision/SupervisionCompileOnlyTest` | 0 | java・docs |
+| typed | `typed/BubblingSampleTest` | 1 | java, docs |
+| typed | `typed/FaultToleranceDocSpec` | 1 | scala, docs |
+| typed | `typed/supervision/SupervisionCompileOnlyTest` | 0 | java, docs |
 | typed | `actor/typed/SupervisionSpec` | 79 | scala |
 
-### T5（9 ノード、ケース概数 57）
+### T5 (9 nodes, approx. 57 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
-| testkit-typed | `actor/testkit/typed/javadsl/LogCapturingExampleTest` | 1 | java・docs |
+| testkit-typed | `actor/testkit/typed/javadsl/LogCapturingExampleTest` | 1 | java, docs |
 | testkit-typed | `actor/testkit/typed/scaladsl/LoggingEventFilterSpec` | 12 | scala |
-| testkit-typed | `actor/testkit/typed/javadsl/LoggingTestKitTest` | 3 | java・javadsl |
+| testkit-typed | `actor/testkit/typed/javadsl/LoggingTestKitTest` | 3 | java, javadsl |
 | testkit-typed | `actor/testkit/typed/scaladsl/TestAppenderSpec` | 7 | scala |
 | typed | `actor/typed/scaladsl/ActorLoggingSpec` | 19 | scala |
-| typed | `actor/typed/javadsl/ActorLoggingTest` | 3 | java・javadsl |
+| typed | `actor/typed/javadsl/ActorLoggingTest` | 3 | java, javadsl |
 | typed | `actor/typed/LocalActorRefProviderLogMessagesSpec` | 3 | scala |
 | typed | `actor/typed/LogMessagesSpec` | 7 | scala |
 | typed | `actor/typed/scaladsl/LoggerOpsSpec` | 2 | scala |
 
-### T6（9 ノード、ケース概数 19）
+### T6 (9 nodes, approx. 19 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | typed | `actor/typed/scaladsl/DispatcherSelectorSpec` | 6 | scala |
 | typed | `actor/typed/DispatcherSelectorTest` | 0 | java |
-| typed | `typed/DispatchersDocSpec` | 1 | scala・docs |
-| typed | `typed/DispatchersDocTest` | 0 | java・docs |
-| typed | `typed/MailboxDocSpec` | 2 | scala・docs |
-| typed | `typed/MailboxDocTest` | 2 | java・docs |
+| typed | `typed/DispatchersDocSpec` | 1 | scala, docs |
+| typed | `typed/DispatchersDocTest` | 0 | java, docs |
+| typed | `typed/MailboxDocSpec` | 2 | scala, docs |
+| typed | `typed/MailboxDocTest` | 2 | java, docs |
 | typed | `actor/typed/MailboxSelectorSpec` | 4 | scala |
 | typed | `actor/typed/scaladsl/MailboxSelectorSpec` | 4 | scala |
 | typed | `actor/typed/MailboxSelectorTest` | 0 | java |
 
-### T7（19 ノード、ケース概数 72）
+### T7 (19 nodes, approx. 72 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | typed | `actor/typed/eventstream/EventStreamDocSpec` | 2 | scala |
 | typed | `actor/typed/eventstream/EventStreamDocTest` | 1 | java |
 | typed | `actor/typed/eventstream/EventStreamSpec` | 7 | scala |
 | typed | `actor/typed/eventstream/EventStreamSuperClassDocTest` | 1 | java |
 | typed | `actor/typed/eventstream/EventStreamTest` | 0 | java |
-| typed | `typed/extensions/ExtensionDocSpec` | 0 | scala・docs |
-| typed | `typed/extensions/ExtensionDocTest` | 0 | java・docs |
+| typed | `typed/extensions/ExtensionDocSpec` | 0 | scala, docs |
+| typed | `typed/extensions/ExtensionDocTest` | 0 | java, docs |
 | typed | `actor/typed/ExtensionsSpec` | 13 | scala |
 | typed | `actor/typed/ExtensionsTest` | 3 | java |
 | typed | `actor/typed/pubsub/LocalPubSubSpec` | 4 | scala |
@@ -375,15 +378,15 @@ T0 はどれも待たない。
 | typed | `actor/typed/internal/routing/PoolRouterSpec` | 2 | scala |
 | typed | `actor/typed/receptionist/ReceptionistApiSpec` | 0 | scala |
 | typed | `actor/typed/receptionist/ReceptionistApiTest` | 0 | java |
-| typed | `typed/RouterSpec` | 3 | scala・docs |
-| typed | `typed/RouterTest` | 1 | java・docs |
+| typed | `typed/RouterSpec` | 3 | scala, docs |
+| typed | `typed/RouterTest` | 1 | java, docs |
 | typed | `actor/typed/scaladsl/RoutersSpec` | 9 | scala |
-| typed | `actor/typed/javadsl/RoutersTest` | 1 | java・javadsl |
+| typed | `actor/typed/javadsl/RoutersTest` | 1 | java, javadsl |
 | typed | `actor/typed/internal/routing/RoutingLogicSpec` | 13 | scala |
 
-### T8（8 ノード、ケース概数 57）
+### T8 (8 nodes, approx. 57 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | typed | `actor/typed/delivery/ConsumerControllerSpec` | 19 | scala |
 | typed | `actor/typed/delivery/DurableProducerControllerSpec` | 6 | scala |
@@ -394,34 +397,34 @@ T0 はどれも待たない。
 | typed | `actor/typed/delivery/ReliableDeliverySpec` | 7 | scala |
 | typed | `actor/typed/delivery/WorkPullingSpec` | 5 | scala |
 
-### T9（11 ノード、ケース概数 49）
+### T9 (11 nodes, approx. 49 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
 | typed | `actor/typed/ActorRefResolverSpec` | 1 | scala |
 | typed | `actor/typed/internal/ActorRefSerializationSpec` | 2 | scala |
 | typed | `actor/typed/scaladsl/adapter/AdapterSpec` | 18 | scala |
-| typed | `actor/typed/javadsl/AdapterTest` | 12 | java・javadsl |
+| typed | `actor/typed/javadsl/AdapterTest` | 12 | java, javadsl |
 | typed | `actor/typed/coexistence/ClassicSupervisingTypedSpec` | 8 | scala |
-| typed | `typed/coexistence/ClassicWatchingTypedSpec` | 2 | scala・docs |
-| typed | `typed/coexistence/ClassicWatchingTypedTest` | 2 | java・docs |
+| typed | `typed/coexistence/ClassicWatchingTypedSpec` | 2 | scala, docs |
+| typed | `typed/coexistence/ClassicWatchingTypedTest` | 2 | java, docs |
 | typed | `actor/typed/internal/receptionist/ServiceKeySerializationSpec` | 1 | scala |
 | typed | `actor/typed/coexistence/TypedSupervisingClassicSpec` | 1 | scala |
-| typed | `typed/coexistence/TypedWatchingClassicSpec` | 1 | scala・docs |
-| typed | `typed/coexistence/TypedWatchingClassicTest` | 1 | java・docs |
+| typed | `typed/coexistence/TypedWatchingClassicSpec` | 1 | scala, docs |
+| typed | `typed/coexistence/TypedWatchingClassicTest` | 1 | java, docs |
 
-### H（11 ノード、ケース概数 35）
+### H (11 nodes, approx. 35 cases)
 
-| module | ノード | ケース概数 | 種類 |
+| module | Node | Approx. cases | Kind |
 |:--|:--|--:|:--|
-| testkit-typed | `actor/testkit/typed/javadsl/ActorTestKitApiTest` | 0 | java・javadsl |
-| testkit-typed | `actor/testkit/typed/javadsl/ActorTestKitJUnitJupiterTest` | 4 | java・javadsl |
-| testkit-typed | `actor/testkit/typed/javadsl/JUnitJupiterIntegrationExampleTest` | 3 | java・docs |
+| testkit-typed | `actor/testkit/typed/javadsl/ActorTestKitApiTest` | 0 | java, javadsl |
+| testkit-typed | `actor/testkit/typed/javadsl/ActorTestKitJUnitJupiterTest` | 4 | java, javadsl |
+| testkit-typed | `actor/testkit/typed/javadsl/JUnitJupiterIntegrationExampleTest` | 3 | java, docs |
 | testkit-typed | `actor/testkit/typed/scaladsl/JUnit5TestKitBuilderSpec` | 5 | scala |
 | testkit-typed | `actor/testkit/typed/scaladsl/JUnitJupiterTestKitBuilderSpec` | 5 | scala |
-| testkit-typed | `actor/testkit/typed/javadsl/JunitIntegrationExampleTest` | 1 | java・docs |
-| testkit-typed | `actor/testkit/typed/javadsl/LogCapturingExtensionExampleTest` | 2 | java・docs |
-| testkit-typed | `actor/testkit/typed/scaladsl/ScalaTestIntegrationExampleSpec` | 3 | scala・docs |
+| testkit-typed | `actor/testkit/typed/javadsl/JunitIntegrationExampleTest` | 1 | java, docs |
+| testkit-typed | `actor/testkit/typed/javadsl/LogCapturingExtensionExampleTest` | 2 | java, docs |
+| testkit-typed | `actor/testkit/typed/scaladsl/ScalaTestIntegrationExampleSpec` | 3 | scala, docs |
 | typed | `actor/typed/ActorSystemScala213PlusSpec` | 1 | scala |
-| typed | `typed/InteractionPatterns3Spec` | 10 | scala・docs |
+| typed | `typed/InteractionPatterns3Spec` | 10 | scala, docs |
 | typed | `actor/typed/internal/StashBufferInstrumentationPointsSpec` | 1 | scala |

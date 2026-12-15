@@ -19,6 +19,7 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::any::{self, Any};
 use core::time::Duration;
 
@@ -87,15 +88,21 @@ pub(crate) struct DispatcherExecutionContext {
   scheduler: Weak<LightArrayRevolverScheduler>,
   shutdown_timeout: LockCell<Duration>,
   pool_backed: AtomicBool,
+  /// Live dedicated pinned execution-context dispatchers created via
+  /// `on_pinned`, tracked weakly so system termination shuts them down without
+  /// retaining dropped contexts or adding `DispatcherPool` slots (#154).
+  pinned_executors: LockCell<Vec<Weak<LazyDispatcherExecutor>>>,
   /// The dispatcher the tasks go to, when it is not the default one (#1750).
   bound: Option<Bound>,
 }
 
 /// A dispatcher other than the default one, used as an execution context.
-#[derive(Clone, Copy)]
 enum Bound {
   /// The thread pool dispatcher whose executor is this slot of the pools.
   Slot(usize),
+  /// A dedicated single-thread lazy dispatcher for a pinned execution context
+  /// (`PinnedDispatcherConfigurator.dispatcher()`, `Dispatchers.scala:395-404`).
+  Dedicated(Arc<LazyDispatcherExecutor>),
   /// The calling-thread dispatcher, which runs each task on the thread that
   /// hands it over (`CallingThreadDispatcher.executeTask`,
   /// `testkit/.../CallingThreadDispatcher.scala:248`).
@@ -131,6 +138,11 @@ impl DispatcherExecutionContext {
         DEFAULT_SHUTDOWN_TIMEOUT,
       ),
       pool_backed: AtomicBool::new(false),
+      pinned_executors: LockCell::new(
+        SpinLockFactory.new_lock(),
+        "DispatcherExecutionContext::pinned_executors",
+        Vec::new(),
+      ),
       bound: None,
     }
   }
@@ -143,6 +155,19 @@ impl DispatcherExecutionContext {
   /// dispatcher until it ends, and makes its executor again after a shutdown.
   pub(super) fn on_slot(&self, slot: usize) -> Self {
     self.bound_to(Bound::Slot(slot))
+  }
+
+  /// The execution context of a pinned dispatcher lookup: tasks run on the
+  /// dedicated single-thread lazy `dispatcher`, which shuts down after its
+  /// `shutdown-timeout` once idle and is tracked weakly for system termination
+  /// without allocating a `DispatcherPool` slot (#154).
+  pub(super) fn on_pinned(&self, dispatcher: Arc<LazyDispatcherExecutor>) -> Self {
+    let weak = Arc::downgrade(&dispatcher);
+    self.pinned_executors.with(|list| {
+      list.retain(|entry| entry.strong_count() > 0);
+      list.push(weak);
+    });
+    self.bound_to(Bound::Dedicated(dispatcher))
   }
 
   /// The execution context of the calling-thread dispatcher: a task runs on
@@ -171,6 +196,11 @@ impl DispatcherExecutionContext {
         DEFAULT_SHUTDOWN_TIMEOUT,
       ),
       pool_backed: AtomicBool::new(true),
+      pinned_executors: LockCell::new(
+        SpinLockFactory.new_lock(),
+        "DispatcherExecutionContext::pinned_executors",
+        Vec::new(),
+      ),
       bound: Some(bound),
     }
   }
@@ -194,24 +224,33 @@ impl DispatcherExecutionContext {
     drop(previous);
   }
 
-  /// Shuts down the boundary executor, for system termination. A task
-  /// submitted afterwards makes it again, and it shuts down once the task
-  /// ends.
+  /// Shuts down the boundary executor and any live pinned execution-context
+  /// dispatchers, for system termination. A task submitted afterwards makes
+  /// its executor again, and it shuts down once the task ends.
   pub(crate) fn shutdown(&self) {
     let dispatcher = self.boundary_executor.with(|slot| slot.as_ref().map(Arc::clone));
     if let Some(dispatcher) = dispatcher {
       dispatcher.terminate();
     }
+    let pinned: Vec<Arc<LazyDispatcherExecutor>> = self.pinned_executors.with(|list| {
+      let live = list.iter().filter_map(Weak::upgrade).collect();
+      list.clear();
+      live
+    });
+    for dispatcher in pinned {
+      dispatcher.terminate();
+    }
   }
 
   fn resolve_executor(&self) -> ResolvedExecutor {
-    match self.bound {
+    match &self.bound {
       | Some(Bound::Slot(slot)) => {
         return match self.manual.upgrade() {
-          | Some(manual) => ResolvedExecutor::PoolSlot(manual, slot),
+          | Some(manual) => ResolvedExecutor::PoolSlot(manual, *slot),
           | None => ResolvedExecutor::Gone,
         };
       },
+      | Some(Bound::Dedicated(dispatcher)) => return ResolvedExecutor::Boundary(Arc::clone(dispatcher)),
       | Some(Bound::CallingThread) => return ResolvedExecutor::Inline,
       | None => {},
     }
@@ -259,7 +298,13 @@ impl TaskExecutor for DispatcherExecutionContext {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
     let event_stream = Arc::clone(&self.event_stream);
     let event_sink = Arc::clone(&self.event_sink);
+    let resolved = self.resolve_executor();
+    let keep_alive = match (&self.bound, &resolved) {
+      | (Some(Bound::Dedicated(_)), ResolvedExecutor::Boundary(dispatcher)) => Some(Arc::clone(dispatcher)),
+      | _ => None,
+    };
     let invocation: Box<dyn FnOnce() + Send> = Box::new(move || {
+      let keep_alive = keep_alive;
       if let Err(payload) = catch_unwind(task) {
         let (cause_type, message) = describe_panic_payload(payload.as_ref());
         // `TaskInvocation.run` logs `e.getMessage`, which is also the cause's
@@ -274,8 +319,9 @@ impl TaskExecutor for DispatcherExecutionContext {
         .with_captured_cause(ErrorCause::from_payload(payload));
         publish_error(&event_stream, &event_sink, error);
       }
+      drop(keep_alive);
     });
-    let refused = match self.resolve_executor() {
+    let refused = match resolved {
       | ResolvedExecutor::PoolDefault(manual) => match manual.pool() {
         | Some(pool) => pool.execute_default(invocation).err(),
         | None => None,

@@ -6,10 +6,30 @@ from quint_fixtures import Mutant, actor_fixture
 
 FIXTURE = actor_fixture(
     "named_execution_context",
-    runs=("builtinBeforeSpawnTest", "builtinAfterSpawnTest", "callingThreadPrecedenceTest", "aliasAndUnknownTest"),
-    fields=("builtinCached", "lastId", "lastTarget", "lastOrderMismatch"),
+    runs=(
+        "builtinBeforeSpawnTest",
+        "builtinAfterSpawnTest",
+        "callingThreadPrecedenceTest",
+        "aliasAndUnknownTest",
+        "pinnedDedicatedTest",
+        "pinnedDropIdleShutsDownTest",
+        "pinnedTaskKeepsExecutorAliveUntilFinishTest",
+    ),
+    fields=(
+        "builtinCached",
+        "lastId",
+        "lastTarget",
+        "lastOrderMismatch",
+        "pinnedContextLive",
+        "pinnedExecutorLive",
+        "pinnedTaskRunning",
+        "pinnedShutdowns",
+    ),
     mutants=(
         Mutant("skip_builtin_factory", (), ("skipBuiltinFactoryTest",)),
         Mutant("slot_before_calling_thread", (), ("slotBeforeCallingThreadTest",)),
+        Mutant("reject_pinned", (), ("rejectPinnedTest",)),
+        Mutant("skip_pinned_drop_shutdown", (), ("skipPinnedDropShutdownTest",)),
+        Mutant("shutdown_while_task_running", (), ("shutdownWhileTaskRunningTest",)),
     ),
 )

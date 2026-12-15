@@ -82,6 +82,12 @@ quint:
     model_internal:
     - init
     - step
+  - spec: crates/fraktor-actor/specs/user_guardian_supervision.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -628,6 +634,30 @@ scenarios:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:216-296
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:585-649
+  SCN-LC-022:
+    quint_runs:
+    - user_guardian_supervision::deferredDecisionTest
+    - user_guardian_supervision::queuedKillTest
+    - user_guardian_supervision::configuredStopStrategyTest
+    - user_guardian_supervision::configuredEscalateStrategyTest
+    quint_invariants:
+    - user_guardian_supervision::invariant
+    quint_actions:
+    - user_guardian_supervision::failChild
+    - user_guardian_supervision::queueKill
+    - user_guardian_supervision::drainRestart
+    - user_guardian_supervision::drainStop
+    - user_guardian_supervision::drainEscalate
+    - user_guardian_supervision::receiveKill
+    mbt_replays:
+    - mbt-replays/user-guardian-supervision.json
+    rust_tests:
+    - crates/fraktor-actor/tests/guardian_supervisor_strategy_test.rs::user_guardian_supervision_replays_quint_traces
+    - crates/fraktor-actor/tests/actor_system_spec.rs::allows_configuration_of_the_guardian_supervisor_strategy
+    - crates/fraktor-actor/tests/actor_system_spec.rs::shuts_down_when_user_escalates
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-324
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392
 negative_control_runs:
   actor_system_lifecycle_status::nullContextOnStopBreaksInvariantTest:
     ears_ids:
@@ -1232,6 +1262,42 @@ negative_control_runs:
     - crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
+  user_guardian_supervision::bugDecidedInChildTurnTest:
+    ears_ids:
+    - EARS-LC-018
+    breaks:
+    - user_guardian_supervision::invariant
+    mbt_replays:
+    - mbt-replays/user-guardian-supervision-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-233
+  user_guardian_supervision::bugStopTerminatesSystemTest:
+    ears_ids:
+    - EARS-LC-018
+    breaks:
+    - user_guardian_supervision::invariant
+    mbt_replays:
+    - mbt-replays/user-guardian-supervision-mutants.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-374
+  user_guardian_supervision::bugStopWrongTerminatedFlagsTest:
+    ears_ids:
+    - EARS-LC-018
+    breaks:
+    - user_guardian_supervision::invariant
+    mbt_replays:
+    - mbt-replays/user-guardian-supervision-mutants.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-374
+  user_guardian_supervision::bugEscalateLeavesSystemAliveTest:
+    ears_ids:
+    - EARS-LC-018
+    breaks:
+    - user_guardian_supervision::invariant
+    mbt_replays:
+    - mbt-replays/user-guardian-supervision-mutants.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:376-392
 source_cases:
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: invoke preRestart, preStart, postRestart when using OneForOneStrategy
@@ -1344,12 +1410,12 @@ source_cases:
   - GAP-LC-004
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: allow configuration of guardian supervisor strategy
-  gaps:
-  - GAP-LC-014
+  scenarios:
+  - SCN-LC-022
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: shut down when /user escalates
-  gaps:
-  - GAP-LC-014
+  scenarios:
+  - SCN-LC-022
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: not allow top-level actor creation with custom guardian
   scenarios:
@@ -1492,6 +1558,3 @@ gaps:
 - id: GAP-LC-005
   issue: '#30'
   reason: ActorSystemSpec.scala:298-301 (find actors that just have been created) is not yet ported or linked to a Quint specification pending concurrent cross-thread driving. Tracked in #30.
-- id: GAP-LC-014
-  issue: '#133'
-  reason: Configured user guardian supervisor strategy stop and escalation paths (ActorSystemSpec.scala:353-392) are tested in actor_system_spec.rs, but the strategy-driven transition from guardian failure to selective stop or system termination is not yet linked to Quint runs and negative controls. Tracked in #133.

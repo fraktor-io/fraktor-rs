@@ -216,13 +216,39 @@ fn actor_system_scope_termination_rejects_negative_controls() {
   let traces: NegativeTraces = itf::from_str(include_str!("actor_system_scope_termination_negative_traces.json"))
     .expect("decode negative actor_system_scope_termination traces");
 
-  for (name, steps) in [
-    ("dropSkipsTerminationBreaksInvariantTest", &traces.drop_skips_termination_breaks_invariant_test),
-    ("dropLeavesBoundaryPendingBreaksInvariantTest", &traces.drop_leaves_boundary_pending_breaks_invariant_test),
+  let expected_actual = ModelState {
+    in_scope: false,
+    scope_exited: true,
+    actor_spawned: true,
+    actor_released: true,
+    boundary_has_pending: false,
+    terminated: true,
+    when_terminated_completed: true,
+    post_exit_sent: false,
+  };
+
+  for (name, steps, expected_model) in [
+    (
+      "dropSkipsTerminationBreaksInvariantTest",
+      &traces.drop_skips_termination_breaks_invariant_test,
+      ModelState {
+        actor_released: false,
+        boundary_has_pending: true,
+        terminated: false,
+        when_terminated_completed: false,
+        ..expected_actual
+      },
+    ),
+    (
+      "dropLeavesBoundaryPendingBreaksInvariantTest",
+      &traces.drop_leaves_boundary_pending_breaks_invariant_test,
+      ModelState { boundary_has_pending: true, ..expected_actual },
+    ),
   ] {
     assert!(!steps.is_empty(), "{name} must have steps");
     let diff = replay(steps).expect_err(&format!("{name} must diverge from real ActorSystem drop"));
     assert_eq!(diff.action, "leaveScope", "{name} diverged at unexpected action");
-    assert!(diff.actual.terminated && diff.actual.when_terminated_completed && !diff.actual.boundary_has_pending);
+    assert_eq!(diff.model, expected_model, "{name} expected model state mismatch");
+    assert_eq!(diff.actual, expected_actual, "{name} actual runtime state mismatch");
   }
 }

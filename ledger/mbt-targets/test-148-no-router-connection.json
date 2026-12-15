@@ -7,7 +7,7 @@
   "replay": "router-delivery-paths",
   "evidence": {
     "operation": "Spawn a forwarding actor without a router configuration and send hello and end to it",
-    "observation": "Both messages arrive at the forwarding probe in exact FIFO order [hello, end], and Fail-First mutants that drop or reorder messages are rejected at sendConnection",
+    "observation": "Both messages arrive at the forwarding probe in exact FIFO order [hello, end], and Fail-First mutants that drop or reorder pending messages are rejected at drainConnection",
     "pending": {
       "quint": "CI job URL not yet recorded; verified locally via quint test and Apalache verify",
       "rust": "CI job URL not yet recorded; verified locally via router_delivery_paths_mbt_rejects_each_mutant",

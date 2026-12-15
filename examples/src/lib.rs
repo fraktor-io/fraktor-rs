@@ -17,6 +17,8 @@ pub mod classic_consistent_hashing_router;
 pub mod classic_graceful_stop;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
+pub mod typed_aggregator;
+#[cfg(feature = "std")]
 mod typed_dispatcher_selection;
 #[cfg(feature = "std")]
 pub mod typed_event_stream;
@@ -38,6 +40,8 @@ pub mod typed_per_session_child;
 pub mod typed_pipe_to_self;
 #[cfg(feature = "std")]
 pub mod typed_receptionist;
+#[cfg(feature = "std")]
+pub mod typed_routers;
 #[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]

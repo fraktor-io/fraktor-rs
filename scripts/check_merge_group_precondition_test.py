@@ -80,10 +80,7 @@ class FakeGitHubClient:
 
     def register_runs(self, workflow_file: str, head_sha: str, runs: list[dict[str, Any]]) -> None:
         wf_name = Path(workflow_file).name
-        route = (
-            f"/repos/{REPO}/actions/workflows/{wf_name}/runs"
-            f"?event=pull_request&head_sha={head_sha}&per_page=30"
-        )
+        route = f"/repos/{REPO}/actions/workflows/{wf_name}/runs?event=pull_request&head_sha={head_sha}&per_page=30"
         self.json_routes[route] = {"workflow_runs": runs}
 
     def register_artifact(self, run_id: int, name: str, zip_bytes: bytes, *, expired: bool = False) -> None:
@@ -693,7 +690,7 @@ class QualifyingRunsQueryTests(unittest.TestCase):
 
 
 class WorkflowGateIntegrationTests(unittest.TestCase):
-    """Verify quint-verify.yml and lean-verify.yml gate scripts and SHA-pinned upload-artifact."""
+    """quint-verify.yml's gate and the workflows that run real checks in merge_group (#576)."""
 
     def _run_quint_gate(self, env_overrides: dict[str, str]) -> int:
         import yaml
@@ -702,95 +699,58 @@ class WorkflowGateIntegrationTests(unittest.TestCase):
         script = wf["jobs"]["gate"]["steps"][0]["run"]
         env = {
             **os.environ,
-            "EVENT": "pull_request",
             "CHANGES_RESULT": "success",
             "SHOULD_RUN": "true",
             "FULL_COUNT": "0",
-            "SAME_REPO": "true",
             "VERIFY_RESULT": "success",
             "FULL_RESULT": "skipped",
-            "RECORD_RESULT": "success",
-            "PRECONDITION_RESULT": "skipped",
             **env_overrides,
         }
         return subprocess.run(["bash", "-c", script], env=env, capture_output=True, check=False).returncode
 
-    def test_quint_gate_semantics_for_pull_request_and_merge_group(self) -> None:
+    def test_quint_gate_semantics(self) -> None:
         self.assertEqual(self._run_quint_gate({}), 0)
-        self.assertEqual(
-            self._run_quint_gate({"SHOULD_RUN": "false", "VERIFY_RESULT": "skipped", "RECORD_RESULT": "skipped"}), 0
-        )
-        self.assertNotEqual(self._run_quint_gate({"RECORD_RESULT": "failure"}), 0)
-        self.assertNotEqual(self._run_quint_gate({"RECORD_RESULT": "skipped"}), 0)
-        # Fork PR skips record-precondition and still passes
-        self.assertEqual(self._run_quint_gate({"SAME_REPO": "false", "RECORD_RESULT": "skipped"}), 0)
-        # merge_group paths
-        self.assertEqual(
-            self._run_quint_gate(
-                {
-                    "EVENT": "merge_group",
-                    "SHOULD_RUN": "true",
-                    "VERIFY_RESULT": "skipped",
-                    "RECORD_RESULT": "skipped",
-                    "PRECONDITION_RESULT": "success",
-                }
-            ),
-            0,
-        )
-        self.assertEqual(
-            self._run_quint_gate(
-                {
-                    "EVENT": "merge_group",
-                    "SHOULD_RUN": "false",
-                    "VERIFY_RESULT": "skipped",
-                    "RECORD_RESULT": "skipped",
-                    "PRECONDITION_RESULT": "skipped",
-                }
-            ),
-            0,
-        )
+        self.assertEqual(self._run_quint_gate({"SHOULD_RUN": "false", "VERIFY_RESULT": "skipped"}), 0)
+        self.assertEqual(self._run_quint_gate({"FULL_COUNT": "2", "FULL_RESULT": "success"}), 0)
         for bad in ("failure", "cancelled", "skipped", ""):
-            with self.subTest(precondition=bad):
-                self.assertNotEqual(
-                    self._run_quint_gate(
-                        {
-                            "EVENT": "merge_group",
-                            "SHOULD_RUN": "true",
-                            "VERIFY_RESULT": "skipped",
-                            "RECORD_RESULT": "skipped",
-                            "PRECONDITION_RESULT": bad,
-                        }
-                    ),
-                    0,
-                )
+            with self.subTest(verify=bad):
+                self.assertNotEqual(self._run_quint_gate({"VERIFY_RESULT": bad}), 0)
+            with self.subTest(full=bad):
+                self.assertNotEqual(self._run_quint_gate({"FULL_COUNT": "2", "FULL_RESULT": bad}), 0)
+            with self.subTest(changes=bad):
+                self.assertNotEqual(self._run_quint_gate({"CHANGES_RESULT": bad}), 0)
+        for should_run in ("", "maybe"):
+            with self.subTest(should_run=should_run):
+                self.assertNotEqual(self._run_quint_gate({"SHOULD_RUN": should_run}), 0)
 
-    def test_precondition_upload_artifact_is_commit_sha_pinned(self) -> None:
+    def test_merge_group_runs_the_checks_instead_of_a_fingerprint(self) -> None:
+        import yaml
+
+        for wf_name, jobs in (
+            ("quint-verify.yml", ("quint-verify-pr", "quint-verify-full-changed")),
+            ("lean-verify.yml", ("verify",)),
+        ):
+            wf = yaml.safe_load((mgp.ROOT / ".github/workflows" / wf_name).read_text(encoding="utf-8"))
+            for removed in ("record-precondition", "merge-group-precondition"):
+                self.assertNotIn(removed, wf["jobs"], wf_name)
+            self.assertNotIn("check_merge_group_precondition.py", json.dumps(wf), wf_name)
+            for job in jobs:
+                with self.subTest(workflow=wf_name, job=job):
+                    self.assertNotIn("!= 'merge_group'", wf["jobs"][job]["if"])
+                    self.assertNotIn("github.event_name == 'pull_request' &&", wf["jobs"][job]["if"])
+
+    def test_docs_ci_precondition_upload_artifact_is_commit_sha_pinned(self) -> None:
         import re
 
         import yaml
 
-        sha_pin = re.compile(r"^actions/upload-artifact@[0-9a-f]{40}$")
-        for wf_name in ("quint-verify.yml", "lean-verify.yml", "main-pr-ci.yml"):
-            wf = yaml.safe_load((mgp.ROOT / ".github/workflows" / wf_name).read_text(encoding="utf-8"))
-            self.assertIn("record-precondition", wf["jobs"], f"{wf_name} must isolate record-precondition job")
-            rec_job = wf["jobs"]["record-precondition"]
-            self.assertEqual(rec_job["runs-on"], "ubuntu-latest")
-            uploads = [s for s in rec_job["steps"] if "precondition" in str(s.get("name", "")).lower() and "uses" in s]
-            self.assertEqual(len(uploads), 1, f"{wf_name}:record-precondition missing precondition upload step")
-            self.assertRegex(
-                uploads[0]["uses"], sha_pin, f"{wf_name}:record-precondition must pin upload-artifact to a 40-char SHA"
-            )
-            self.assertIs(
-                (uploads[0].get("with") or {}).get("overwrite"),
-                True,
-                f"{wf_name}: upload-artifact must set overwrite: true",
-            )
-        # Ensure Lean verify job itself does not record/upload precondition artifacts (prevents PR code tampering).
-        lean_wf = yaml.safe_load((mgp.ROOT / ".github/workflows/lean-verify.yml").read_text(encoding="utf-8"))
-        verify_steps_text = "\n".join(
-            str(s.get("name", "")) + str(s.get("run", "")) for s in lean_wf["jobs"]["verify"]["steps"]
-        )
-        self.assertNotIn("check_merge_group_precondition.py", verify_steps_text)
+        wf = yaml.safe_load((mgp.ROOT / ".github/workflows/docs-ci.yml").read_text(encoding="utf-8"))
+        rec_job = wf["jobs"]["record-precondition"]
+        self.assertEqual(rec_job["runs-on"], "ubuntu-latest")
+        uploads = [s for s in rec_job["steps"] if "precondition" in str(s.get("name", "")).lower() and "uses" in s]
+        self.assertEqual(len(uploads), 1)
+        self.assertRegex(uploads[0]["uses"], re.compile(r"^actions/upload-artifact@[0-9a-f]{40}$"))
+        self.assertIs((uploads[0].get("with") or {}).get("overwrite"), True)
 
 
 if __name__ == "__main__":

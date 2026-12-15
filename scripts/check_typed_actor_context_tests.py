@@ -27,6 +27,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ignored_tests_scan import mask, scan_text  # noqa: E402
+from typed_actor_context_scan import (  # noqa: E402
+    blank_cfg_disabled_modules,
+    expand_test_modules,
+    is_cfg_disabled,
+    matching_brace,
+    preceding_attributes_start,
+    top_level_items,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTOR_CONTEXT_REL = Path("crates/fraktor-actor-typed/src/context/actor_context.rs")
@@ -41,7 +49,6 @@ PUB_FN_DECL = re.compile(r"\bpub\s+(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*
 SELF_CALL = re.compile(r"\bself\s*\.\s*([A-Za-z_]\w*)\s*(?:::<|\()")
 TEST_ENTRY_PATH = re.compile(r'^\s*path\s*=\s*"([^"]+)"\s*$')
 AUTOTESTS_FALSE = re.compile(r"^\s*autotests\s*=\s*false\s*(?:#.*)?$")
-OUT_OF_LINE_MOD = re.compile(r"\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;")
 ATTR_TEST = re.compile(r"#\[\s*(?:core::prelude::v\d::|std::prelude::v\d::)?test\s*\]")
 FN_START = re.compile(r"\b(?:async\s+)?fn\s+[A-Za-z_]\w*\s*(?:<|\()")
 FN_NAMED = re.compile(r"\b(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)\s*(?:<|\()")
@@ -65,39 +72,6 @@ class ActorContextSurface:
         """Every public entry point that must be called in an ActorTestKit test."""
         direct = [name for name in self.trait_methods if name not in self.delegated_trait_methods]
         return tuple(direct + list(self.dyn_methods))
-
-
-def matching_brace(text: str, open_pos: int) -> int:
-    """Return the index of the `}` matching `{` at `open_pos`, or len(text) - 1."""
-    depth = 0
-    for index in range(open_pos, len(text)):
-        char = text[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return index
-    return len(text) - 1
-
-
-def top_level_items(body: str) -> list[tuple[int, str]]:
-    """Return `(offset, text)` segments at brace depth 0 inside a trait or impl body."""
-    segments: list[tuple[int, str]] = []
-    depth = 0
-    seg_start = 0
-    for index, char in enumerate(body):
-        if char == "{":
-            if depth == 0:
-                segments.append((seg_start, body[seg_start:index]))
-            depth += 1
-        elif char == "}":
-            depth = max(0, depth - 1)
-            if depth == 0:
-                seg_start = index + 1
-    if depth == 0 and seg_start < len(body):
-        segments.append((seg_start, body[seg_start:]))
-    return segments
 
 
 def _extract_trait_methods(masked: str) -> list[str]:
@@ -138,32 +112,6 @@ def extract_surface(source: str) -> ActorContextSurface:
     )
 
 
-def _resolve_child_module(parent: Path, is_crate_root: bool, mod_name: str) -> Path | None:
-    """Resolve an out-of-line `mod <mod_name>;` declaration relative to `parent`."""
-    base_dir = parent.parent if (is_crate_root or parent.name == "mod.rs") else parent.parent / parent.stem
-    for candidate in (base_dir / f"{mod_name}.rs", base_dir / mod_name / "mod.rs"):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def _expand_test_modules(root_files: list[Path]) -> list[Path]:
-    """Expand registered integration test roots to include out-of-line `mod <name>;` children."""
-    visited: set[Path] = set()
-    queue: list[tuple[Path, bool]] = [(path, True) for path in root_files]
-    while queue:
-        current, is_crate_root = queue.pop(0)
-        if current in visited or not current.is_file():
-            continue
-        visited.add(current)
-        masked = mask(current.read_text(encoding="utf-8"))
-        for match in OUT_OF_LINE_MOD.finditer(masked):
-            child = _resolve_child_module(current, is_crate_root, match.group(1))
-            if child is not None and child not in visited:
-                queue.append((child, False))
-    return sorted(visited)
-
-
 def registered_test_files(root: Path) -> list[Path]:
     """Return Rust integration test files Cargo discovers under crates/fraktor-testkit-typed/tests/."""
     cargo_toml = root / TESTKIT_CARGO_REL
@@ -192,7 +140,7 @@ def registered_test_files(root: Path) -> list[Path]:
     if autotests and tests_dir.is_dir():
         files.extend(path for path in tests_dir.glob("*.rs") if path.is_file())
         files.extend(path for path in tests_dir.glob("*/main.rs") if path.is_file())
-    return _expand_test_modules(sorted(set(files)))
+    return expand_test_modules(sorted(set(files)))
 
 
 @dataclass(frozen=True)
@@ -203,43 +151,6 @@ class TestFunction:
     body: str
 
 
-def _matching_open_bracket(text: str, close_pos: int) -> int | None:
-    depth = 0
-    for index in range(close_pos, -1, -1):
-        char = text[index]
-        if char == "]":
-            depth += 1
-        elif char == "[":
-            depth -= 1
-            if depth == 0:
-                return index
-    return None
-
-
-def _preceding_attributes_start(masked: str, pos: int) -> int:
-    """Walk backwards across contiguous `#[...]` attributes before `#[test]` (same-line or multi-line)."""
-    start = pos
-    cursor = pos - 1
-    while cursor >= 0:
-        while cursor >= 0 and masked[cursor].isspace():
-            cursor -= 1
-        if cursor < 0 or masked[cursor] != "]":
-            break
-        open_bracket = _matching_open_bracket(masked, cursor)
-        if open_bracket is None:
-            break
-        hash_pos = open_bracket - 1
-        while hash_pos >= 0 and masked[hash_pos].isspace():
-            hash_pos -= 1
-        if hash_pos < 0 or masked[hash_pos] != "#":
-            break
-        if masked[hash_pos + 1 : open_bracket].strip() == "!":
-            break
-        start = hash_pos
-        cursor = hash_pos - 1
-    return start
-
-
 def extract_test_functions(source: str, masked: str) -> list[TestFunction]:
     """Locate `#[test]` functions (including leading attributes and body) in masked Rust code."""
     functions: list[TestFunction] = []
@@ -248,7 +159,7 @@ def extract_test_functions(source: str, masked: str) -> list[TestFunction]:
         match = ATTR_TEST.search(masked, pos)
         if not match:
             break
-        block_start = _preceding_attributes_start(masked, match.start())
+        block_start = preceding_attributes_start(masked, match.start())
         fn_match = FN_START.search(masked, match.end())
         if not fn_match:
             break
@@ -256,7 +167,9 @@ def extract_test_functions(source: str, masked: str) -> list[TestFunction]:
         if brace_open < 0:
             break
         brace_close = matching_brace(masked, brace_open)
-        ignored = bool(scan_text("", source[block_start : fn_match.start()]))
+        ignored = bool(scan_text("", source[block_start : fn_match.start()])) or is_cfg_disabled(
+            masked[block_start : fn_match.start()]
+        )
         functions.append(
             TestFunction(
                 start=block_start, end=brace_close + 1, ignored=ignored, body=masked[brace_open : brace_close + 1]
@@ -319,7 +232,7 @@ def _reachable_code(seed_body: str, helpers: dict[str, list[str]]) -> str:
 
 def actor_test_kit_code(source: str) -> str:
     """Return the masked Rust source reachable from active ActorTestKit tests (excluding ignored/BehaviorTestKit tests)."""
-    masked = mask(source)
+    masked = blank_cfg_disabled_modules(mask(source))
     if not ACTOR_TEST_KIT.search(masked):
         return ""
 

@@ -52,6 +52,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A merge group checks its own tree, so the checkout must be the group's
+      # head and the group's base must be on its first-parent chain (#576).
+      - name: Verify merge group parents
+        if: github.event_name == 'merge_group'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          checkout_sha=$(git rev-parse --verify HEAD)
+          printf 'Checkout SHA: %s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+            "$checkout_sha" "$BASE_SHA" "$HEAD_SHA"
+          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
+            echo '::error::The checkout is not the merge group head.'
+            exit 1
+          fi
+          first_parents=$(git rev-list --first-parent --skip=1 "$HEAD_SHA")
+          printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
+          if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
+            echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
+            exit 1
+          fi
+
       - name: Check Lean-related changes from tools/lean/targets
         id: filter
         shell: bash
@@ -68,7 +91,8 @@ jobs:
   verify:
     name: Lean proofs
     needs: changes
-    if: github.event_name != 'merge_group' && needs.changes.outputs.should_run == 'true'
+    if: needs.changes.outputs.should_run == 'true'
+    # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
     # code never runs on self-hosted Spark runners.
     runs-on: >-
@@ -249,109 +273,28 @@ jobs:
           name: lean-verify
           path: out
 
-  record-precondition:
-    name: Record Lean precondition
-    needs: [changes, verify]
-    if: >-
-      ${{ !cancelled()
-        && github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && needs.changes.result == 'success'
-        && needs.changes.outputs.should_run == 'true'
-        && needs.verify.result == 'success' }}
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-      - name: Record Lean merge_group precondition
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py record
-          --kind lean
-          --repo "$GITHUB_REPOSITORY"
-          --pr-number "$PR_NUMBER"
-          --pr-head-sha "$PR_HEAD_SHA"
-          --output "$RUNNER_TEMP/precondition.json"
-      - name: Upload Lean merge_group precondition artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: lean-verify-precondition-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/precondition.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
-
-  merge-group-precondition:
-    name: Check merge_group precondition
-    needs: changes
-    if: github.event_name == 'merge_group' && needs.changes.outputs.should_run == 'true'
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Verify Lean merge_group precondition against official PR artifact
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py verify
-          --kind lean
-          --repo "$GITHUB_REPOSITORY"
-          --merge-group-head-ref "$MERGE_GROUP_HEAD_REF"
-          --merge-group-base-sha "$MERGE_GROUP_BASE_SHA"
-          --merge-group-head-sha "$MERGE_GROUP_HEAD_SHA"
-          --workflow-file .github/workflows/lean-verify.yml
-
   gate:
     name: Lean Verify Gate
-    needs: [changes, verify, record-precondition, merge-group-precondition]
+    needs: [changes, verify]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A pull_request and a merge group pass on the same terms (#576).
       - name: Require Lean Verify success
         env:
-          EVENT: ${{ github.event_name }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           SHOULD_RUN: ${{ needs.changes.outputs.should_run }}
-          SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           VERIFY_RESULT: ${{ needs.verify.result }}
-          RECORD_RESULT: ${{ needs.record-precondition.result }}
-          PRECONDITION_RESULT: ${{ needs.merge-group-precondition.result }}
         run: |
           if [[ "$CHANGES_RESULT" != success ]]; then
             printf 'Lean change detection returned %s\n' "${CHANGES_RESULT:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$EVENT" == merge_group ]]; then
-            if [[ "$SHOULD_RUN" == true ]]; then
-              if [[ "$PRECONDITION_RESULT" != success ]]; then
-                printf 'Lean merge_group precondition required but returned %s\n' "${PRECONDITION_RESULT:-<missing>}" >&2
-                exit 1
-              fi
-            elif [[ "$SHOULD_RUN" == false ]]; then
-              if [[ "$PRECONDITION_RESULT" != success && "$PRECONDITION_RESULT" != skipped ]]; then
-                printf 'Lean merge_group precondition returned %s\n' "${PRECONDITION_RESULT:-<missing>}" >&2
-                exit 1
-              fi
-            else
-              printf 'Lean change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
-              exit 1
-            fi
-            exit 0
+          if [[ "$SHOULD_RUN" != true && "$SHOULD_RUN" != false ]]; then
+            printf 'Lean change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
+            exit 1
           fi
           if [[ "$SHOULD_RUN" == true && "$VERIFY_RESULT" != success ]]; then
             printf 'Lean proofs required but returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
@@ -359,13 +302,5 @@ jobs:
           fi
           if [[ "$VERIFY_RESULT" != success && "$VERIFY_RESULT" != skipped ]]; then
             printf 'Lean proofs returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
-            exit 1
-          fi
-          if [[ "$SHOULD_RUN" == true && "$SAME_REPO" == true && "$RECORD_RESULT" != success ]]; then
-            printf 'Lean precondition record required but returned %s\n' "${RECORD_RESULT:-<missing>}" >&2
-            exit 1
-          fi
-          if [[ "$RECORD_RESULT" != success && "$RECORD_RESULT" != skipped ]]; then
-            printf 'Lean precondition record returned %s\n' "${RECORD_RESULT:-<missing>}" >&2
             exit 1
           fi

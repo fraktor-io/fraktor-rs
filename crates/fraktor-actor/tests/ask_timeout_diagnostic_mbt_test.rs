@@ -334,66 +334,76 @@ fn ask_timeout_diagnostic_runs_replay() {
 
 #[test]
 fn ask_timeout_diagnostic_rejects_each_mutant() {
-  type FieldCheck = fn(&Observation, &Observation) -> bool;
   type TracePicker = fn(&MutantTraces) -> &[Step];
-  let target_differs: FieldCheck = |model, actual| model.diag_target != actual.diag_target;
-  let timeout_differs: FieldCheck = |model, actual| model.diag_timeout != actual.diag_timeout;
-  let msg_type_differs: FieldCheck = |model, actual| model.diag_message_type != actual.diag_message_type;
+  let expected_actual = Observation {
+    phase: PHASE_TIMED_OUT,
+    req_target: TARGET_ALPHA,
+    req_timeout: TIMEOUT_SHORT,
+    req_message_type: MSG_TEXT,
+    diag_target: TARGET_ALPHA,
+    diag_timeout: TIMEOUT_SHORT,
+    diag_message_type: MSG_TEXT,
+  };
 
-  let mutants: [(&str, &str, TracePicker, FieldCheck); 6] = [
+  let mutants: [(&str, &str, TracePicker, &str, Observation); 6] = [
     (
       "drop_target",
       include_str!("ask_timeout_diagnostic_drop_target_traces.json"),
       |t| &t.bug_drop_target_diagnostic_test,
-      target_differs,
+      "expireWith(noValue, shortTimeout, textMessage)",
+      Observation { diag_target: NO_VALUE, ..expected_actual },
     ),
     (
       "wrong_target",
       include_str!("ask_timeout_diagnostic_wrong_target_traces.json"),
       |t| &t.bug_wrong_target_diagnostic_test,
-      target_differs,
+      "expireWith(targetBeta, shortTimeout, textMessage)",
+      Observation { diag_target: TARGET_BETA, ..expected_actual },
     ),
     (
       "drop_timeout",
       include_str!("ask_timeout_diagnostic_drop_timeout_traces.json"),
       |t| &t.bug_drop_timeout_diagnostic_test,
-      timeout_differs,
+      "expireWith(targetAlpha, noValue, textMessage)",
+      Observation { diag_timeout: NO_VALUE, ..expected_actual },
     ),
     (
       "wrong_timeout",
       include_str!("ask_timeout_diagnostic_wrong_timeout_traces.json"),
       |t| &t.bug_wrong_timeout_diagnostic_test,
-      timeout_differs,
+      "expireWith(targetAlpha, longTimeout, textMessage)",
+      Observation { diag_timeout: TIMEOUT_LONG, ..expected_actual },
     ),
     (
       "drop_message_type",
       include_str!("ask_timeout_diagnostic_drop_message_type_traces.json"),
       |t| &t.bug_drop_message_type_diagnostic_test,
-      msg_type_differs,
+      "expireWith(targetAlpha, shortTimeout, noValue)",
+      Observation { diag_message_type: NO_VALUE, ..expected_actual },
     ),
     (
       "wrong_message_type",
       include_str!("ask_timeout_diagnostic_wrong_message_type_traces.json"),
       |t| &t.bug_wrong_message_type_diagnostic_test,
-      msg_type_differs,
+      "expireWith(targetAlpha, shortTimeout, intMessage)",
+      Observation { diag_message_type: MSG_INT, ..expected_actual },
     ),
   ];
 
-  for (name, json, pick, differs) in mutants {
+  for (name, json, pick, expected_action, expected_model) in mutants {
     let traces: MutantTraces = itf::from_str(json).expect("valid mutant trace fixture");
     let steps = pick(&traces);
     assert!(!steps.is_empty(), "mutant {name} trace must not be empty");
     let diff = replay_run(steps).unwrap_or_else(|| panic!("real runtime must reject mutant {name}"));
-    assert!(
-      diff.action.starts_with("expireWith("),
-      "mutant {name} must diverge at expireWith, diverged at {}",
+    assert_eq!(
+      diff.action, expected_action,
+      "mutant {name} must diverge at {expected_action}, diverged at {}",
       diff.action
     );
-    assert!(
-      differs(&diff.model, &diff.actual),
-      "mutant {name} diverged on unexpected field: model={:?}, actual={:?}",
-      diff.model,
-      diff.actual
+    assert_eq!(diff.model, expected_model, "mutant {name} model observation did not match expected mutant state");
+    assert_eq!(
+      diff.actual, expected_actual,
+      "mutant {name} runtime observation did not match expected non-mutated state"
     );
   }
 }

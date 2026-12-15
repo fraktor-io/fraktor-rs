@@ -39,7 +39,7 @@ use fraktor_actor_port::execution_host;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
-  behavior::{Behavior, Signal},
+  behavior::{Behavior, PartialReceive, Signal},
   context::{AskRequest, ChildBehavior, PipeToSelfRequest, ScheduleOncePayload},
   internal::{
     context::{ErasedActorContext, TypedScheduleOncePayload},
@@ -420,10 +420,7 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// delegator failed with. A host that cannot unwind raises a panic of its
   /// own instead; [`try_delegate`](#method.try_delegate) returns the error to
   /// the caller on every host.
-  pub fn delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>
-  where
-    T: Clone,
-  {
+  pub fn delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T> {
     self.try_delegate(delegator, msg).unwrap_or_else(|error| execution_host().resume(Box::new(error)))
   }
 
@@ -435,32 +432,43 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// built with `Behaviors::try_receive` and its kin. Starts `delegator`,
   /// interprets `msg` against it (using [`Behavior::interpret_signal`] when
   /// `msg` is a [`Signal`], or [`Behavior::interpret_message`] otherwise),
-  /// and maps `Behaviors::same` to the started `delegator` and
-  /// `Behaviors::unhandled` to recording `msg` via
-  /// [`on_unhandled`](ActorContext::on_unhandled) and returning the started
-  /// `delegator`. Any other resulting behavior is returned as-is.
+  /// and maps `Behaviors::same` to the started `delegator` and an unhandled
+  /// `msg` to publishing an unhandled message event and returning the started
+  /// `delegator`. When `msg` was returned unconsumed (for a [`Signal`],
+  /// `Behaviors::empty`, or a declining partial handler), it is recorded with
+  /// its payload via [`on_unhandled`](ActorContext::on_unhandled); when the
+  /// delegator consumed `msg` by value before returning `Behaviors::unhandled`,
+  /// an empty typed envelope is published as `ActorAdapter` does. Any other
+  /// resulting behavior is returned as-is.
   ///
   /// # Errors
   ///
   /// Returns the error that starting `delegator` or interpreting `msg`
   /// returns.
-  pub fn try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError>
-  where
-    T: Clone,
-  {
+  pub fn try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError> {
     let started = delegator.start(self)?;
-    let interpreted = if let Some(signal) = (&msg as &dyn Any).downcast_ref::<Signal>() {
-      started.interpret_signal(self, signal)
+    let mut unconsumed = Some(msg);
+    let interpreted = if let Some(signal) = unconsumed.as_ref().and_then(|m| (m as &dyn Any).downcast_ref::<Signal>()) {
+      started.interpret_signal(self, signal).map(PartialReceive::Handled)
     } else {
-      started.interpret_message(self, msg.clone())
+      let msg = unconsumed.take().expect("unconsumed message present");
+      started.interpret_message(self, msg)
     }?;
-    Ok(if interpreted.is_same() {
-      started
-    } else if interpreted.is_unhandled() {
-      self.on_unhandled(msg);
-      started
-    } else {
-      interpreted
+    Ok(match interpreted {
+      | PartialReceive::Unhandled(message) => {
+        self.on_unhandled(message);
+        started
+      },
+      | PartialReceive::Handled(next) if next.is_same() => started,
+      | PartialReceive::Handled(next) if next.is_unhandled() => {
+        if let Some(msg) = unconsumed.take() {
+          self.on_unhandled(msg);
+        } else if let Some(erased) = self.as_erased_context() {
+          erased.on_unhandled_empty();
+        }
+        started
+      },
+      | PartialReceive::Handled(next) => next,
     })
   }
 

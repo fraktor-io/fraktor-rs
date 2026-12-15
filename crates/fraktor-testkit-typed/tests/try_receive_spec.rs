@@ -37,7 +37,7 @@ use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget, Signal, SignalTarget},
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{
@@ -131,12 +131,12 @@ fn try_receive_family_propagates_actor_error_via_question_mark() {
   assert_eq!(err.downcast_ref::<DomainErr>(), Some(&DomainErr { code: 3, detail: "same" }));
 
   let mut partial_kit = BehaviorTestKit::new(Behaviors::try_receive_partial(|_ctx, msg: u32| match msg {
-    | 1 => Ok(Some(Behaviors::same())),
+    | 1 => Ok(PartialReceive::Handled(Behaviors::same())),
     | 2 => {
       fail_domain(4, "partial")?;
-      Ok(Some(Behaviors::same()))
+      Ok(PartialReceive::Handled(Behaviors::same()))
     },
-    | _ => Ok(None),
+    | other => Ok(PartialReceive::Unhandled(other)),
   }));
   assert!(partial_kit.try_run(1).is_ok());
   assert!(partial_kit.try_run(99).is_ok());
@@ -145,10 +145,10 @@ fn try_receive_family_propagates_actor_error_via_question_mark() {
   assert_eq!(err.downcast_ref::<DomainErr>(), Some(&DomainErr { code: 4, detail: "partial" }));
 
   let mut msg_partial_kit = BehaviorTestKit::new(Behaviors::try_receive_message_partial(|msg: u32| match msg {
-    | 1 => Ok(None),
+    | 1 => Ok(PartialReceive::Unhandled(msg)),
     | _ => {
       fail_domain(5, "msg_partial")?;
-      Ok(Some(Behaviors::same()))
+      Ok(PartialReceive::Handled(Behaviors::same()))
     },
   }));
   assert!(msg_partial_kit.try_run(1).is_ok());

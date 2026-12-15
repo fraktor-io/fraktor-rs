@@ -1980,7 +1980,7 @@ def
         if b1
         then
           ok
-            dispatch.execution_context_target.ExecutionContextTarget.PinnedUnsupported
+            dispatch.execution_context_target.ExecutionContextTarget.PinnedDedicated
         else
           let b2 ←
             match kind2 with

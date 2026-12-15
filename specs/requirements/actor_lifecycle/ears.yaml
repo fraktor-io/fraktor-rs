@@ -145,3 +145,11 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
   - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:585-649
+- id: EARS-LC-018
+  parent: SRS-LC-008
+  pattern: event_driven
+  text: 構成されたユーザーガーディアン監視戦略の下でトップレベルアクターが失敗したとき、ユーザーガーディアンは自身のターンで戦略に従い停止戦略では対象アクターのみを停止してexistenceConfirmedがtrueかつaddressTerminatedがfalseのTerminatedを監視者へ通知しシステムを稼働維持させ、エスカレート戦略では失敗をルートガーディアンへ伝播してシステム全体を終了させなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-324
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392

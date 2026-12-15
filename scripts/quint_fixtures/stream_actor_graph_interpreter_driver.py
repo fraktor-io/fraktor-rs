@@ -12,6 +12,7 @@ FIXTURE = stream_fixture(
         "stageTimerAutoFireTest",
         "boundaryDemandAndCancelTest",
         "syncLimitResumeTest",
+        "timerDueFiresOnResumeTest",
         "abruptShutdownAbortsLiveGraphTest",
     ),
     fields=(
@@ -42,6 +43,20 @@ FIXTURE = stream_fixture(
             runs=("asyncCallbackAutoProgressTest",),
             skips=(("asyncCallbackAutoProgressTest", ("deliverAsyncWake", "completeGraph")),),
             violates=("noLostAsyncWake", "enqueueAsyncInput"),
+        ),
+        Mutant(
+            name="starve_timer_on_resume",
+            edits=(
+                (
+                    "timerArmed' = if (timerDue) false else timerArmed,\n"
+                    "    timerDue' = false,\n"
+                    "    timerFires' = if (timerDue and timerFires < 2) timerFires + 1 else timerFires,",
+                    "timerArmed' = timerArmed,\n    timerDue' = timerDue,\n    timerFires' = timerFires,",
+                ),
+            ),
+            runs=("timerDueFiresOnResumeTest",),
+            skips=(("timerDueFiresOnResumeTest", ("completeGraph",)),),
+            violates=("noStarvedTimerOnResume", "handleResume"),
         ),
     ),
 )

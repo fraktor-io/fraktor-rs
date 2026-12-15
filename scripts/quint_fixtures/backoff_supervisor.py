@@ -32,6 +32,7 @@ FIXTURE = actor_fixture(
         "onFailureHandlerWhileStoppedAndParentTest",
         "onFailureCustomStoppingStrategyTest",
         "onFailureCustomResumeStrategyTest",
+        "onStopDefaultStrategyRetryLimitTest",
     ),
     fields=("supervisorAlive", "childAlive", "childGen", "restartCount", "lastReply"),
     project=project,
@@ -94,6 +95,7 @@ FIXTURE = actor_fixture(
                     "        childAlive' = false,\n"
                     "        childGen' = childGen,\n"
                     "        restartCount' = restartCount,\n"
+                    "        strategyRestartCount' = 0,\n"
                     "        pendingStartChild' = false,\n"
                     "      }",
                     '      if (strategy == "stopping") all {\n'
@@ -101,6 +103,7 @@ FIXTURE = actor_fixture(
                     "        childAlive' = false,\n"
                     "        childGen' = childGen,\n"
                     "        restartCount' = restartCount + 1,\n"
+                    "        strategyRestartCount' = 0,\n"
                     "        pendingStartChild' = true,\n"
                     "      }",
                 ),
@@ -117,6 +120,7 @@ FIXTURE = actor_fixture(
                     "      childAlive' = true,\n"
                     "      childGen' = childGen,\n"
                     "      restartCount' = restartCount,\n"
+                    "      strategyRestartCount' = strategyRestartCount,\n"
                     "      pendingStartChild' = false,\n"
                     "    }",
                     '    if (strategy == "resume") all {\n'
@@ -124,6 +128,7 @@ FIXTURE = actor_fixture(
                     "      childAlive' = false,\n"
                     "      childGen' = childGen,\n"
                     "      restartCount' = restartCount,\n"
+                    "      strategyRestartCount' = 0,\n"
                     "      pendingStartChild' = true,\n"
                     "    }",
                 ),
@@ -152,6 +157,19 @@ FIXTURE = actor_fixture(
                 ),
             ),
             ("onStopAutoResetTest",),
+        ),
+        # On stop with default strategy, the strategy restart limit lets one more in-place restart through.
+        Mutant(
+            "strategy_limit_off_by_one",
+            (
+                (
+                    "maxRetries >= 0 and strategyRestartCount + 1 > maxRetries",
+                    "maxRetries >= 0 and strategyRestartCount > maxRetries",
+                ),
+            ),
+            ("onStopDefaultStrategyRetryLimitTest",),
+            skips=(("onStopDefaultStrategyRetryLimitTest", ("fireStartChild",)),),
+            violates=("invStrategyRestartCountBounded", "childFailsRestart"),
         ),
     ),
 )

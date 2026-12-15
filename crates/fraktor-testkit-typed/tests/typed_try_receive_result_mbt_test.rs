@@ -189,7 +189,7 @@ fn replay(rows: Vec<Row>) -> Result<(), Box<Diverged>> {
       },
       | "receiveOk" => {
         let current = active_behavior.as_ref().expect("started behavior");
-        let next = current.interpret_message(stub.context_mut(), "ok").expect("receiveOk succeeds");
+        let next = current.interpret_message(stub.context_mut(), "ok").expect("receiveOk succeeds").into_behavior();
         let canonical = next.canonicalize(current, stub.context_mut()).expect("canonicalize succeeds");
         active_behavior = Some(canonical);
       },

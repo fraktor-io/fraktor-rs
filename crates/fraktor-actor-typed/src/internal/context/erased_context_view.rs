@@ -387,6 +387,10 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
     self.erased.on_unhandled(message);
   }
 
+  fn on_unhandled_empty(&mut self) {
+    self.erased.on_unhandled_empty();
+  }
+
   fn send_to_dead_letters(&mut self, message: Box<dyn Any + Send>) {
     self.erased.send_to_dead_letters(message);
   }

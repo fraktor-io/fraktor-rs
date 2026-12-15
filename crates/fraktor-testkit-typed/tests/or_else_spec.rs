@@ -151,6 +151,7 @@ mod composition_with_interceptor {
   use std::sync::Mutex;
 
   use super::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, Ping, Pong, ReceiveTarget};
+  use fraktor_actor_typed::behavior::PartialReceive;
   use fraktor_actor_typed::context::ActorContext;
 
   // This is much more useful for independent composition than the original
@@ -179,7 +180,7 @@ mod composition_with_interceptor {
     ) -> Result<Behavior<Ping>, ActorError> {
       let mut index = 0;
       while let Some(handler) = self.handler(index) {
-        let next = handler.interpret_message(ctx, message.clone())?;
+        let next = handler.interpret_message(ctx, message.clone())?.into_behavior();
         if next.is_unhandled() {
           index += 1;
         } else if !next.is_alive() {
@@ -208,9 +209,9 @@ mod composition_with_interceptor {
         // Note that this is nice since it doesn't have to know anything about
         // the shared state (counters Map) as in the other examples, and it
         // can switch to its own new behavior.
-        Some(ping1(new_count))
+        PartialReceive::Handled(ping1(new_count))
       },
-      | _ => None,
+      | other => PartialReceive::Unhandled(other),
     })
   }
 
@@ -230,9 +231,9 @@ mod composition_with_interceptor {
       | Ping::Ping3(reply_to) => {
         let new_count = count + 1;
         reply_to.tell(Pong(new_count));
-        Some(ping3(new_count))
+        PartialReceive::Handled(ping3(new_count))
       },
-      | _ => None,
+      | other => PartialReceive::Unhandled(other),
     })
   }
 

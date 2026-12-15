@@ -111,6 +111,7 @@ struct State {
 #[derive(Default)]
 struct Metrics {
   delivered: AtomicUsize,
+  callbacks_ran: AtomicUsize,
   timer_fires: AtomicUsize,
   aborted: AtomicBool,
   post_stop: AtomicUsize,
@@ -202,7 +203,11 @@ fn wire_graph(
   }
   let m2 = m.clone();
   src.set_post_stop(move || _ = m2.post_stop.fetch_add(1, SeqCst));
-  let cb = src.async_callback(|cx, msg: Option<i32>| {
+  let m3 = m.clone();
+  let cb = src.async_callback(move |cx, msg: Option<i32>| {
+    if msg.is_some() {
+      m3.callbacks_ran.fetch_add(1, SeqCst);
+    }
     match msg {
       | Some(v) if cx.is_available_out(OUT0) => cx.push(OUT0, v).map_err(StreamError::from_protocol)?,
       | Some(_) => {},
@@ -329,7 +334,11 @@ impl Harness {
       },
       | Action::DeliverAsyncWake => {
         self.s.1 = if self.s.0 > 0 && self.s.2 > 0 && self.mailbox.step() {
-          self.run();
+          if self.s.2 > 1 || self.s.0 <= 1 {
+            self.run();
+          } else if let Some(l) = self.live.as_mut() {
+            l.0.run_until_idle();
+          }
           (self.s.0, self.s.2) = (self.s.0 - 1, self.s.2 - 1);
           self.s.0 > 0 && self.s.2 > 0
         } else {
@@ -338,9 +347,25 @@ impl Harness {
         self.s.3 |= self.s.2 == 0 && self.s.0 > 0;
       },
       | Action::HandleResume => {
+        let now = self.m.clock_nanos.load(SeqCst) as i64;
+        let timer_due = self.live.as_ref().and_then(|l| l.3.next_deadline()).is_some_and(|d| d.wrapping_sub(now) <= 0);
+        let before_ran = self.m.callbacks_ran.load(SeqCst);
         self.run();
-        self.s.3 = false;
-        (self.s.0, self.s.2, self.s.1) = if self.s.0 > 0 { (self.s.0 - 1, 1, self.s.0 > 1) } else { (0, 2, false) };
+        let ran = self.m.callbacks_ran.load(SeqCst) - before_ran;
+        self.s.0 = self.s.0.saturating_sub(ran);
+        if timer_due {
+          if ran > 0 {
+            self.s.2 = 0;
+            self.s.1 = false;
+            self.s.3 = self.s.0 > 0;
+          } else {
+            self.s.2 = 1;
+            self.s.3 = self.s.0 > 0;
+          }
+        } else {
+          self.s.3 = false;
+          (self.s.2, self.s.1) = if ran > 0 { (1, self.s.0 > 0) } else { (2, false) };
+        }
       },
       | Action::ClockAdvanceDue => _ = self.m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst),
       | Action::DeliverTimerTick => {
@@ -459,6 +484,17 @@ fn actor_graph_interpreter_driver_rejects_lost_wake_mutant() {
   assert!(diff.action == Action::EnqueueAsyncInput && diff.actual.wake_scheduled && !diff.expected.wake_scheduled);
   assert!(h.mailbox.pending(), "the observed wake is a mailbox run queued for the interpreter actor");
   assert!(h.mailbox.step() && !h.mailbox.pending(), "taking that turn consumes the wake");
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_starved_timer_on_resume_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_starve_timer_on_resume_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["timerDueFiresOnResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::HandleResume);
+  assert_eq!((diff.actual.timer_fires, diff.expected.timer_fires), (1, 0));
+  assert!(!diff.actual.timer_due && diff.expected.timer_due);
+  assert!(!diff.actual.timer_armed && diff.expected.timer_armed);
 }
 
 #[test]
@@ -1050,4 +1086,144 @@ fn single_stage_and_nested_inner_dispatcher_never_override_graph_dispatcher() {
     "nested fragment covering all stages leaves outer graph dispatcher unset"
   );
   sys.run_until_idle();
+}
+
+#[test]
+fn due_timer_does_not_starve_while_resume_is_pending() {
+  let mailbox = StepExecutor::default();
+  let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(mailbox.clone()), Throughput::new(1));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+  let mut sys = ActorSystem::with_setup("DriverTimerFairness", Arc::new(ChannelBoundary::new()), setup);
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  let m = Arc::new(Metrics::default());
+  let clk = SharedClock::new(m.clone());
+  let timers = StageTimerRegistry::new(clk.clone());
+  let attrs = Attributes::from_attribute(SyncProcessingLimitAttribute::new(2))
+    .and(&Attributes::from_attribute(DispatcherAttribute::new(STEPPED)));
+  let mat = StreamMaterializer::from_attributes(attrs).with_supervisor(&sup).with_clock(clk);
+
+  let async_runs = Arc::new(AtomicUsize::new(0));
+  let runs_hook = async_runs.clone();
+  let mut stage = StageLogic::new(vec![], vec![]);
+  stage.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  timers.install(&mut stage, 0, Box::new(TestTimer(m.clone(), None)));
+  let cb = stage.async_callback(move |_, (): ()| {
+    runs_hook.fetch_add(1, SeqCst);
+    Ok(())
+  });
+  mat.materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), Some(timers.clone())).expect("materialize");
+
+  let drain = |sys: &mut ActorSystem| {
+    sys.run_until_idle();
+    while mailbox.step() {
+      sys.run_until_idle();
+    }
+  };
+  drain(&mut sys);
+
+  timers.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+  drain(&mut sys);
+
+  for _ in 0..3 {
+    cb.invoke(());
+  }
+  sys.run_until_idle();
+  assert!(mailbox.step(), "first async turn runs");
+  sys.run_until_idle();
+  assert_eq!(async_runs.load(SeqCst), 2, "first turn exhausts SyncProcessingLimit(2)");
+
+  m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
+
+  for _ in 0..20 {
+    if m.timer_fires.load(SeqCst) > 0 {
+      break;
+    }
+    cb.invoke(());
+    cb.invoke(());
+    sys.run_until_idle();
+    assert!(mailbox.step(), "driver must remain active");
+    sys.run_until_idle();
+  }
+
+  let (fired, ran) = (m.timer_fires.load(SeqCst), async_runs.load(SeqCst));
+  mat.shutdown();
+  drain(&mut sys);
+  assert_eq!(
+    fired, 1,
+    "due stage timer starved while Resume was continuously pending (async_runs={ran}, timer_fires={fired})"
+  );
+}
+
+#[test]
+fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() {
+  let mailbox = StepExecutor::default();
+  let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(mailbox.clone()), Throughput::new(1));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+  let mut sys = ActorSystem::with_setup("DriverAsyncFairness", Arc::new(ChannelBoundary::new()), setup);
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  let m = Arc::new(Metrics::default());
+  let clk = SharedClock::new(m.clone());
+  let timers = StageTimerRegistry::new(clk.clone());
+  let attrs = Attributes::from_attribute(SyncProcessingLimitAttribute::new(1))
+    .and(&Attributes::from_attribute(DispatcherAttribute::new(STEPPED)));
+  let mat = StreamMaterializer::from_attributes(attrs).with_supervisor(&sup).with_clock(clk);
+
+  let async_runs = Arc::new(AtomicUsize::new(0));
+  let runs_hook = async_runs.clone();
+  let mut stage = StageLogic::new(vec![], vec![]);
+  stage.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  timers.install(&mut stage, 0, Box::new(TestTimer(m.clone(), None)));
+  let cb = stage.async_callback(move |_, (): ()| {
+    runs_hook.fetch_add(1, SeqCst);
+    Ok(())
+  });
+  mat.materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), Some(timers.clone())).expect("materialize");
+
+  let drain = |sys: &mut ActorSystem| {
+    sys.run_until_idle();
+    while mailbox.step() {
+      sys.run_until_idle();
+    }
+  };
+  drain(&mut sys);
+
+  timers.stage_timers(0).schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, Duration::from_millis(1));
+  drain(&mut sys);
+
+  cb.invoke(());
+  cb.invoke(());
+  sys.run_until_idle();
+  assert!(mailbox.step(), "first async turn runs");
+  sys.run_until_idle();
+  assert_eq!(
+    async_runs.load(SeqCst),
+    1,
+    "first turn exhausts SyncProcessingLimit(1) and leaves second callback queued"
+  );
+
+  m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
+
+  for _ in 0..10 {
+    if async_runs.load(SeqCst) >= 2 {
+      break;
+    }
+    m.clock_nanos.fetch_add(Duration::from_millis(1).as_nanos() as u64, SeqCst);
+    sys.run_until_idle();
+    assert!(mailbox.step(), "driver must remain active");
+    sys.run_until_idle();
+  }
+
+  let (fired, ran) = (m.timer_fires.load(SeqCst), async_runs.load(SeqCst));
+  mat.shutdown();
+  drain(&mut sys);
+  assert!(
+    ran >= 2 && fired >= 1,
+    "queued async callback starved under repeating due timer with SyncProcessingLimit(1) (async_runs={ran}, timer_fires={fired})"
+  );
 }

@@ -20,6 +20,7 @@ module stream_typed_actor_source_sink {
   var sourceBufLen: int         // 0..2
   var sourceAwaitingAck: bool
   var sourceActorAlive: bool
+  var sourceBridgeAlive: bool
   var sourceDroppedOnCancel: int
 
   // ActorSink pre-creation API mode + state (supports both actorRef and actorRefWithBackpressure)
@@ -31,6 +32,7 @@ module stream_typed_actor_source_sink {
   var sinkSentElems: int
   var sinkTerminalSentCount: int // 0 or 1
   var sinkTargetAlive: bool
+  var sinkBridgeAlive: bool
 
   // Protocol / re-entry violation flags
   var sentBeforeAck: bool
@@ -43,6 +45,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = 0,
     sourceAwaitingAck' = false,
     sourceActorAlive' = false,
+    sourceBridgeAlive' = false,
     sourceDroppedOnCancel' = 0,
     sinkApiMode' = snkApi,
     sinkState' = if (snkApi == "actor_ref") "ready" else "uninit",
@@ -52,6 +55,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = 0,
     sinkTerminalSentCount' = 0,
     sinkTargetAlive' = true,
+    sinkBridgeAlive' = (snkApi == "actor_ref"),
     sentBeforeAck' = false,
     reentrantDoubleSend' = false,
   }
@@ -77,6 +81,7 @@ module stream_typed_actor_source_sink {
     sourceAwaitingAck' = false,
     sourceActorAlive' =
       not(sourceApiMode == "actor_ref" and sourceOverflowConfig == "backpressure"),
+    sourceBridgeAlive' = (sourceApiMode == "backpressure"),
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -86,6 +91,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -101,6 +107,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen + 1,
     sourceAwaitingAck' = false,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -110,6 +117,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -126,6 +134,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = 1,
     sourceAwaitingAck' = true,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -135,6 +144,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -150,6 +160,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = 0,
     sourceAwaitingAck' = false,
     sourceActorAlive' = false,
+    sourceBridgeAlive' = false,
     sourceDroppedOnCancel' = sourceDroppedOnCancel + sourceBufLen,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -159,6 +170,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -168,10 +180,11 @@ module stream_typed_actor_source_sink {
     sourceBufLen > 0,
     sourceApiMode' = sourceApiMode,
     sourceOverflowConfig' = sourceOverflowConfig,
-    sourceState' = sourceState,
+    sourceState' = if (sourceState == "draining" and sourceBufLen == 1) "completed" else sourceState,
     sourceBufLen' = sourceBufLen - 1,
     sourceAwaitingAck' = false,
-    sourceActorAlive' = sourceActorAlive,
+    sourceActorAlive' = if (sourceState == "draining" and sourceBufLen == 1) false else sourceActorAlive,
+    sourceBridgeAlive' = if (sourceState == "draining" and sourceBufLen == 1) false else sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -181,6 +194,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -193,6 +207,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = if (sourceBufLen == 0) false else sourceAwaitingAck,
     sourceActorAlive' = if (sourceBufLen == 0) false else true,
+    sourceBridgeAlive' = if (sourceBufLen == 0) false else sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -202,6 +217,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -216,6 +232,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = 0,
     sourceAwaitingAck' = false,
     sourceActorAlive' = false,
+    sourceBridgeAlive' = false,
     sourceDroppedOnCancel' = sourceDroppedOnCancel + sourceBufLen,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -225,28 +242,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
-    sentBeforeAck' = sentBeforeAck,
-    reentrantDoubleSend' = reentrantDoubleSend,
-  }
-
-  action sourceFinishDrain: bool = all {
-    sourceState == "draining",
-    sourceBufLen == 0,
-    sourceApiMode' = sourceApiMode,
-    sourceOverflowConfig' = sourceOverflowConfig,
-    sourceState' = "completed",
-    sourceBufLen' = 0,
-    sourceAwaitingAck' = false,
-    sourceActorAlive' = false,
-    sourceDroppedOnCancel' = sourceDroppedOnCancel,
-    sinkApiMode' = sinkApiMode,
-    sinkState' = sinkState,
-    sinkInitSent' = sinkInitSent,
-    sinkPendingElem' = sinkPendingElem,
-    sinkCompletionPending' = sinkCompletionPending,
-    sinkSentElems' = sinkSentElems,
-    sinkTerminalSentCount' = sinkTerminalSentCount,
-    sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -259,6 +255,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = 0,
     sourceAwaitingAck' = false,
     sourceActorAlive' = false,
+    sourceBridgeAlive' = false,
     sourceDroppedOnCancel' = sourceDroppedOnCancel + sourceBufLen,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -268,6 +265,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -280,6 +278,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = 0,
     sourceAwaitingAck' = false,
     sourceActorAlive' = false,
+    sourceBridgeAlive' = false,
     sourceDroppedOnCancel' = sourceDroppedOnCancel + sourceBufLen,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -289,6 +288,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -305,6 +305,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "ready",
@@ -314,6 +315,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems + 1,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -329,6 +331,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "awaiting_init_ack",
@@ -338,6 +341,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = true,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -356,6 +360,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -365,6 +370,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -382,6 +388,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -391,6 +398,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -406,6 +414,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' =
@@ -422,6 +431,9 @@ module stream_typed_actor_source_sink {
       if (not(sinkPendingElem) and sinkCompletionPending) sinkTerminalSentCount + 1
       else sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' =
+      if (not(sinkPendingElem) and sinkCompletionPending) false
+      else sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -439,6 +451,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "awaiting_elem_ack",
@@ -448,6 +461,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems + 1,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -465,6 +479,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "ready",
@@ -474,6 +489,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems + 1,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = false,
   }
@@ -490,6 +506,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "completed",
@@ -499,6 +516,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount + 1,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = false,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -514,6 +532,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "failed",
@@ -523,6 +542,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount + 1,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = false,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -537,6 +557,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "cancelled",
@@ -546,6 +567,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = false,
+    sinkBridgeAlive' = false,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -557,6 +579,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -566,6 +589,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -578,7 +602,6 @@ module stream_typed_actor_source_sink {
     sourceEmitAndAck,
     sourceMatchCompleteDraining,
     sourceMatchCompleteImmediately,
-    sourceFinishDrain,
     sourceMatchFailure,
     sourceCancelDrop,
     sinkSendElementNoBackpressure,
@@ -612,6 +635,17 @@ module stream_typed_actor_source_sink {
   val sinkDeadTargetCancelsStream =
     not(sinkTargetAlive) implies sinkState == "cancelled"
   val noReentrantDoubleSend = not(reentrantDoubleSend)
+  val sourceBridgeTracksBackpressureSource =
+    (sourceApiMode == "actor_ref" implies not(sourceBridgeAlive)) and
+    ((sourceState == "unmaterialized" or sourceState == "completed" or sourceState == "failed" or sourceState == "cancelled" or sourceState == "rejected_invalid_config")
+      implies not(sourceBridgeAlive)) and
+    ((sourceApiMode == "backpressure" and (sourceState == "running" or sourceState == "draining"))
+      implies sourceBridgeAlive)
+  val sinkBridgeStopsOnStreamEnd =
+    ((sinkState == "uninit" or sinkState == "completed" or sinkState == "failed" or sinkState == "cancelled")
+      implies not(sinkBridgeAlive)) and
+    ((sinkState == "ready" or sinkState == "awaiting_init_ack" or sinkState == "awaiting_elem_ack")
+      implies sinkBridgeAlive)
 
   val invariant = and {
     sourceBufferWithinBound,
@@ -623,6 +657,8 @@ module stream_typed_actor_source_sink {
     sinkTerminalMessageAtMostOnce,
     sinkDeadTargetCancelsStream,
     noReentrantDoubleSend,
+    sourceBridgeTracksBackpressureSource,
+    sinkBridgeStopsOnStreamEnd,
   }
 
   // --- Negative-control bug actions ---
@@ -635,6 +671,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "awaiting_elem_ack",
@@ -644,6 +681,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems + 1,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = true,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -656,6 +694,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = true,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -665,6 +704,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -677,6 +717,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "failed",
@@ -686,6 +727,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount + 1,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -699,6 +741,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "ready",
@@ -708,6 +751,7 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = false,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = reentrantDoubleSend,
   }
@@ -721,6 +765,7 @@ module stream_typed_actor_source_sink {
     sourceBufLen' = sourceBufLen,
     sourceAwaitingAck' = sourceAwaitingAck,
     sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = "awaiting_elem_ack",
@@ -730,8 +775,59 @@ module stream_typed_actor_source_sink {
     sinkSentElems' = sinkSentElems + 2,
     sinkTerminalSentCount' = sinkTerminalSentCount,
     sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
     sentBeforeAck' = sentBeforeAck,
     reentrantDoubleSend' = true,
+  }
+
+  action bugSinkLeakBridgeAfterComplete: bool = all {
+    (sinkState == "ready" or sinkState == "awaiting_init_ack" or sinkState == "awaiting_elem_ack"),
+    not(sinkPendingElem),
+    not(sinkCompletionPending),
+    sinkTargetAlive,
+    sourceApiMode' = sourceApiMode,
+    sourceOverflowConfig' = sourceOverflowConfig,
+    sourceState' = sourceState,
+    sourceBufLen' = sourceBufLen,
+    sourceAwaitingAck' = sourceAwaitingAck,
+    sourceActorAlive' = sourceActorAlive,
+    sourceBridgeAlive' = sourceBridgeAlive,
+    sourceDroppedOnCancel' = sourceDroppedOnCancel,
+    sinkApiMode' = sinkApiMode,
+    sinkState' = "completed",
+    sinkInitSent' = sinkInitSent,
+    sinkPendingElem' = false,
+    sinkCompletionPending' = false,
+    sinkSentElems' = sinkSentElems,
+    sinkTerminalSentCount' = sinkTerminalSentCount + 1,
+    sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = true,
+    sentBeforeAck' = sentBeforeAck,
+    reentrantDoubleSend' = reentrantDoubleSend,
+  }
+
+  action bugSourceLeakBridgeAfterCancel: bool = all {
+    sourceApiMode == "backpressure",
+    sourceState == "running",
+    sourceApiMode' = sourceApiMode,
+    sourceOverflowConfig' = sourceOverflowConfig,
+    sourceState' = "cancelled",
+    sourceBufLen' = 0,
+    sourceAwaitingAck' = false,
+    sourceActorAlive' = false,
+    sourceBridgeAlive' = true,
+    sourceDroppedOnCancel' = sourceDroppedOnCancel + sourceBufLen,
+    sinkApiMode' = sinkApiMode,
+    sinkState' = sinkState,
+    sinkInitSent' = sinkInitSent,
+    sinkPendingElem' = sinkPendingElem,
+    sinkCompletionPending' = sinkCompletionPending,
+    sinkSentElems' = sinkSentElems,
+    sinkTerminalSentCount' = sinkTerminalSentCount,
+    sinkTargetAlive' = sinkTargetAlive,
+    sinkBridgeAlive' = sinkBridgeAlive,
+    sentBeforeAck' = sentBeforeAck,
+    reentrantDoubleSend' = reentrantDoubleSend,
   }
 
   action mutantStep: bool = any { step, bugSinkSendBeforeInitOrAck }
@@ -745,7 +841,6 @@ module stream_typed_actor_source_sink {
       .then(sourceMatchCompleteDraining)
       .then(sourceEmitAndAck)
       .then(sourceEmitAndAck)
-      .then(sourceFinishDrain)
       .expect(and {
         invariant,
         sourceState == "completed",
@@ -853,6 +948,19 @@ module stream_typed_actor_source_sink {
         invariant,
         sinkState == "cancelled",
         not(sinkTargetAlive),
+        not(sinkBridgeAlive),
+      })
+
+  run actorSinkFailStopsBridgeTest =
+    initWith("actor_ref", "dropBuffer", "actor_ref")
+      .then(sinkSendElementNoBackpressure)
+      .then(sinkFail)
+      .expect(and {
+        invariant,
+        sinkState == "failed",
+        sinkSentElems == 1,
+        sinkTerminalSentCount == 1,
+        not(sinkBridgeAlive),
       })
 
   // --- Negative-control runs ---
@@ -888,4 +996,15 @@ module stream_typed_actor_source_sink {
       .then(sinkReceiveAck)
       .then(bugReentrantDoubleSend)
       .expect(not(noReentrantDoubleSend) and not(invariant))
+
+  run bugSinkLeakBridgeAfterCompleteTest =
+    initWith("actor_ref", "dropBuffer", "actor_ref")
+      .then(bugSinkLeakBridgeAfterComplete)
+      .expect(not(sinkBridgeStopsOnStreamEnd) and not(invariant))
+
+  run bugSourceLeakBridgeAfterCancelTest =
+    initWith("backpressure", "dropBuffer", "backpressure")
+      .then(sourceCreateOrReject)
+      .then(bugSourceLeakBridgeAfterCancel)
+      .expect(not(sourceBridgeTracksBackpressureSource) and not(invariant))
 }

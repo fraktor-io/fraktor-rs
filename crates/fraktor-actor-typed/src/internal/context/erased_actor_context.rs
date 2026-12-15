@@ -66,6 +66,10 @@ pub trait ErasedActorContext {
   /// Records that the behavior left `message` unhandled.
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>);
 
+  /// Records that a behavior left a message unhandled after consuming it by
+  /// value, publishing an empty typed envelope as `ActorAdapter` does.
+  fn on_unhandled_empty(&mut self);
+
   /// Sends `message` to the dead letters.
   fn send_to_dead_letters(&mut self, message: Box<dyn Any + Send>);
 

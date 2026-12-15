@@ -70,11 +70,17 @@ module actor_graph_interpreter_driver {
   }
 
   action deliverTimerTick = all {
-    driverState == "Running", timerDue, timerArmed' = false, timerDue' = false,
-    timerFires' = if (timerFires < 2) timerFires + 1 else timerFires, lastAction' = "deliverTimerTick",
+    driverState == "Running", timerDue,
+    lastAction' = "deliverTimerTick",
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, boundaryDemand' = boundaryDemand,
     boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
     deliveredCount' = deliveredCount, aborted' = aborted, postStopCount' = postStopCount,
+    if (not(resumePending)) all {
+      timerArmed' = false, timerDue' = false,
+      timerFires' = if (timerFires < 2) timerFires + 1 else timerFires,
+    } else all {
+      timerArmed' = timerArmed, timerDue' = timerDue, timerFires' = timerFires,
+    },
   }
 
   action boundaryRequest = all {
@@ -91,16 +97,30 @@ module actor_graph_interpreter_driver {
   }
 
   action handleResume = all {
-    driverState == "Running", resumePending, driverState' = driverState, timerArmed' = timerArmed, timerDue' = timerDue,
-    boundaryCancelled' = boundaryCancelled, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount, lastAction' = "handleResume",
-    if (asyncPending > 0) all {
-      asyncPending' = asyncPending - 1, currentLimit' = 1, wakeScheduled' = (asyncPending - 1 > 0), resumePending' = false,
-      boundaryDemand' = if (boundaryDemand > 0 and not(boundaryCancelled)) boundaryDemand - 1 else boundaryDemand,
-      deliveredCount' = if (boundaryDemand > 0 and not(boundaryCancelled) and deliveredCount < 2) deliveredCount + 1 else deliveredCount,
-    } else all {
-      asyncPending' = asyncPending, currentLimit' = 2, wakeScheduled' = wakeScheduled, resumePending' = false,
-      boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
-    },
+    driverState == "Running", resumePending, driverState' = driverState,
+    boundaryCancelled' = boundaryCancelled, aborted' = aborted, postStopCount' = postStopCount, lastAction' = "handleResume",
+    timerArmed' = if (timerDue) false else timerArmed,
+    timerDue' = false,
+    timerFires' = if (timerDue and timerFires < 2) timerFires + 1 else timerFires,
+    if (timerDue) (
+      if (asyncPending > 0) all {
+        asyncPending' = asyncPending - 1, currentLimit' = 0, wakeScheduled' = false, resumePending' = (asyncPending - 1 > 0),
+        boundaryDemand' = if (boundaryDemand > 0 and not(boundaryCancelled)) boundaryDemand - 1 else boundaryDemand,
+        deliveredCount' = if (boundaryDemand > 0 and not(boundaryCancelled) and deliveredCount < 2) deliveredCount + 1 else deliveredCount,
+      } else all {
+        asyncPending' = asyncPending, currentLimit' = 1, wakeScheduled' = wakeScheduled, resumePending' = false,
+        boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
+      }
+    ) else (
+      if (asyncPending > 0) all {
+        asyncPending' = asyncPending - 1, currentLimit' = 1, wakeScheduled' = (asyncPending - 1 > 0), resumePending' = false,
+        boundaryDemand' = if (boundaryDemand > 0 and not(boundaryCancelled)) boundaryDemand - 1 else boundaryDemand,
+        deliveredCount' = if (boundaryDemand > 0 and not(boundaryCancelled) and deliveredCount < 2) deliveredCount + 1 else deliveredCount,
+      } else all {
+        asyncPending' = asyncPending, currentLimit' = 2, wakeScheduled' = wakeScheduled, resumePending' = false,
+        boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
+      }
+    ),
   }
 
   action completeGraph = all {
@@ -134,11 +154,13 @@ module actor_graph_interpreter_driver {
   val abruptStopRunsPostStop = aborted implies (driverState == "Stopped" and postStopCount == 1)
   val cancelledHasZeroDemand = boundaryCancelled implies boundaryDemand == 0
   val timerDueRequiresArmed = timerDue implies timerArmed
-  val invariant = all { noLostAsyncWake, postStopAtMostOnce, stoppedClearsDriverState, abruptStopRunsPostStop, cancelledHasZeroDemand, timerDueRequiresArmed }
+  val noStarvedTimerOnResume = (lastAction == "handleResume") implies not(timerDue)
+  val invariant = all { noLostAsyncWake, postStopAtMostOnce, stoppedClearsDriverState, abruptStopRunsPostStop, cancelledHasZeroDemand, timerDueRequiresArmed, noStarvedTimerOnResume }
 
   run asyncCallbackAutoProgressTest = init.then(startDriver).then(boundaryRequest).then(enqueueAsyncInput).then(deliverAsyncWake).then(completeGraph).expect(driverState == "Stopped" and deliveredCount == 1 and postStopCount == 1 and not(aborted))
   run stageTimerAutoFireTest = init.then(startDriver).then(scheduleStageTimer).then(clockAdvanceDue).then(deliverTimerTick).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and not(timerArmed) and postStopCount == 1)
   run boundaryDemandAndCancelTest = init.then(startDriver).then(boundaryRequest).then(boundaryCancel).then(completeGraph).expect(driverState == "Stopped" and boundaryCancelled and boundaryDemand == 0 and postStopCount == 1)
   run syncLimitResumeTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest).then(enqueueAsyncInput).then(deliverAsyncWake).then(enqueueAsyncInput).then(enqueueAsyncInput).then(deliverAsyncWake).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and deliveredCount == 2 and asyncPending == 0 and not(resumePending))
+  run timerDueFiresOnResumeTest = init.then(startDriver).then(scheduleStageTimer).then(boundaryRequest).then(boundaryRequest).then(enqueueAsyncInput).then(deliverAsyncWake).then(enqueueAsyncInput).then(enqueueAsyncInput).then(deliverAsyncWake).then(clockAdvanceDue).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and deliveredCount == 2 and asyncPending == 0 and not(timerArmed) and not(resumePending) and postStopCount == 1)
   run abruptShutdownAbortsLiveGraphTest = init.then(startDriver).then(scheduleStageTimer).then(abortDriver).expect(driverState == "Stopped" and aborted and postStopCount == 1 and not(timerArmed))
 }
