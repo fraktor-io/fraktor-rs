@@ -150,7 +150,7 @@ fn traces(json: &str) -> BTreeMap<String, Vec<Step>> {
 #[test]
 fn classic_pipe_to_replays() {
   let runs = traces(include_str!("fixtures/classic_pipe_to_example_traces.json"));
-  for name in ["capacityTest", "repliesTest", "restartTest"] {
+  for name in ["capacityTest", "refillTest", "repliesTest", "restartTest"] {
     replay(&runs[name]).unwrap();
   }
 }

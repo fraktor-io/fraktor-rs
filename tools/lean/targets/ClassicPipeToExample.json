@@ -8,6 +8,6 @@
     "tools/lean/ClassicPipeToExample.lean",
     "tools/lean/ClassicPipeToExample/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "ClassicPipeToExample/Axioms.lean",
   "extract": null
 }

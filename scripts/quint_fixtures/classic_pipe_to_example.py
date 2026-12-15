@@ -5,7 +5,7 @@ from quint_fixtures import Fixture, Mutant, project_stream_value
 FIXTURE = Fixture(
     spec="crates/fraktor-actor/specs/classic_pipe_to_example.qnt",
     out="examples/tests/fixtures/classic_pipe_to_example_traces.json",
-    runs=("repliesTest", "capacityTest", "restartTest"),
+    runs=("repliesTest", "capacityTest", "refillTest", "restartTest"),
     fields=("event", "pending"),
     project=project_stream_value,
     mutants=(

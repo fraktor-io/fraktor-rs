@@ -14,6 +14,7 @@ scenarios:
     quint_runs:
     - classic_pipe_to_example::repliesTest
     - classic_pipe_to_example::capacityTest
+    - classic_pipe_to_example::refillTest
     quint_actions:
     - classic_pipe_to_example::update
     - classic_pipe_to_example::complete

@@ -10,7 +10,7 @@ requirements:
 - id: SRS-CPT-001
   parent: SRS-CPT-000
   title: Correlate and bound storage requests
-  description: Preserve the caller and customer ID for each of at most ten pending updates and release capacity on either outcome.
+  description: Preserve the caller and customer ID for each of at most ten pending updates and release exactly one slot on success, failure or an unexpected storage reply.
   status: reverse-draft
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:594-646

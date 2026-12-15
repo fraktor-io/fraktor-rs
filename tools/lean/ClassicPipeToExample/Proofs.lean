@@ -64,6 +64,6 @@ theorem releasesOne (remaining : Nat) (cause unit : Bool) :
 
 theorem staleIsolated (pending old : Nat) :
     completeOld pending old (old + 1) = (pending, false) := by
-  simp [completeOld, Nat.ne_of_lt (Nat.lt_succ_self old)]
+  simp [completeOld]
 
 end ClassicPipeToExample
