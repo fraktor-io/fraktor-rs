@@ -640,15 +640,17 @@ impl GraphStage for TimedClosed {
 
 #[test]
 fn cancellation_waits_for_earlier_source_work() {
-  for earlier in [0, 1] {
+  for (earlier, due) in [(0, false), (1, false), (1, true)] {
     let mailbox = StepExecutor::default();
     let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(mailbox.clone()), Throughput::new(1));
     let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
     let mut sys = ActorSystem::with_setup("CancelOrder", Arc::new(ChannelBoundary::new()), setup);
     let m = Arc::new(Metrics::default());
     let bnd = ActorOutputBoundary::new();
-    let (gi, cb, sub, _rx) = wire_graph(&bnd, None, None, &m);
-    let shell = GraphInterpreterShell::with_interpreter(0, "cancel", gi.with_chase_limit(0));
+    let timers = StageTimerRegistry::new(SharedClock::new(m.clone()));
+    let (gi, cb, sub, _rx) = wire_graph(&bnd, None, Some(&timers), &m);
+    let shell =
+      GraphInterpreterShell::with_interpreter(0, "cancel", gi.with_chase_limit(0)).with_timers(timers.clone());
     let actor = ActorGraphInterpreter::new(STEPPED, SYNC_LIMIT, shell);
     let backlog = Backlog::default();
     let slot = Mutex::new(Some(Observed(actor, backlog.clone())));
@@ -657,6 +659,12 @@ fn cancellation_waits_for_earlier_source_work() {
     sys.run_until_idle();
     while mailbox.step() {
       sys.run_until_idle();
+    }
+    if due {
+      timers.stage_timers(0).schedule_once(TIMER_KEY, SEEDED_TIMER_DELAY);
+      while mailbox.step() {
+        sys.run_until_idle();
+      }
     }
     for _ in 0..2 {
       sub.request(1);
@@ -677,7 +685,13 @@ fn cancellation_waits_for_earlier_source_work() {
     };
     assert_eq!(step(), (1, 1, 0, true, (0, 0), 0));
     sub.cancel();
-    if earlier == 1 {
+    if due {
+      m.clock_nanos.store(SEEDED_TIMER_DELAY.as_nanos() as u64, SeqCst);
+      assert_eq!(step(), (1, 0, 0, true, (0, 0), 0), "timer and queued pull");
+      assert_eq!(m.timer_fires.load(SeqCst), 1);
+      assert_eq!(step(), (1, 0, 0, true, (0, 0), 0), "one wake without budget");
+      assert_eq!(step(), (2, 1, 0, true, (0, 0), 0), "source pushes and the boundary pulls again");
+    } else if earlier == 1 {
       assert_eq!(step(), (2, 0, 0, true, (0, 0), 0), "source callback and queued pull");
       assert_eq!(step(), (2, 0, 0, true, (0, 0), 0), "cancel wake without budget");
     }
@@ -685,6 +699,40 @@ fn cancellation_waits_for_earlier_source_work() {
     assert_eq!(m.delivered.load(SeqCst), 1);
     assert!(driver.is_terminated());
   }
+}
+
+#[test]
+fn cancellation_wake_is_consumed_once_when_a_timer_drains_the_pull() {
+  let mut h = Harness::new();
+  for action in [
+    Action::StartDriver,
+    Action::ScheduleStageTimer,
+    Action::BoundaryRequest,
+    Action::BoundaryRequest,
+    Action::EnqueueAsyncInput,
+    Action::EnqueueAsyncInput,
+    Action::DeliverAsyncWake,
+    Action::BoundaryCancel,
+    Action::ClockAdvanceDue,
+  ] {
+    h.apply(action);
+  }
+  let timer = h.apply(Action::HandleResume);
+  assert!(timer.wake_scheduled && timer.resume_pending);
+  assert_eq!((timer.timer_fires, timer.async_pending, timer.pending_events, timer.current_limit), (1, 1, 0, 0));
+  let wake = h.apply(Action::DeliverAsyncWake);
+  assert!(!wake.wake_scheduled && wake.resume_pending);
+  assert_eq!((wake.async_pending, wake.current_limit), (1, 0));
+  let source = h.apply(Action::HandleResume);
+  assert_eq!((source.async_pending, source.pending_events, source.current_limit), (0, 1, 0));
+  assert!(source.resume_pending && !source.wake_scheduled);
+  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 0);
+  let done = h.apply(Action::HandleResume);
+  assert_eq!(done.driver_state, "Stopped");
+  assert_eq!((done.current_limit, done.pending_events, done.delivered_count, done.post_stop_count), (0, 0, 1, 1));
+  assert!(!done.resume_pending && !done.wake_scheduled);
+  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 1);
+  assert_eq!(h.m.cancel_events.load(SeqCst), 1);
 }
 
 #[test]
