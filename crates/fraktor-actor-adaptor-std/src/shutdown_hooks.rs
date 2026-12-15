@@ -17,6 +17,8 @@
 //! Process-wide OS shutdown hook registry backed by standard library and OS
 //! signal/exit handlers.
 
+#[cfg(any(unix, windows))]
+mod setup_stage;
 mod shutdown_hook_registry;
 mod std_shutdown_hooks;
 #[cfg(unix)]

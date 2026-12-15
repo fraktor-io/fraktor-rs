@@ -31,7 +31,7 @@ use std::{
   thread,
 };
 
-use super::std_shutdown_hooks::run_process_shutdown_hooks;
+use super::{setup_stage::SetupStage, std_shutdown_hooks::run_process_shutdown_hooks};
 #[cfg(any(target_os = "android", target_os = "netbsd", target_os = "openbsd", target_os = "cygwin"))]
 use libc::__errno as errno_location;
 #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "redox", target_os = "hurd"))]
@@ -51,8 +51,8 @@ static SIGNAL_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 /// Setup stages that succeeded so far; a failed stage is retried by the next
 /// `install` call until the watcher hands the signals back.
 struct InstallState {
-  atexit_registered: bool,
-  watcher_running: bool,
+  atexit: SetupStage,
+  watcher: SetupStage,
   /// What `install` did to each signal in `HANDLED_SIGNALS`; `None` until it
   /// succeeds.
   previous: [Option<Previous>; 2],
@@ -72,28 +72,31 @@ enum Previous {
 
 impl InstallState {
   const fn new() -> Self {
-    Self { atexit_registered: false, watcher_running: false, previous: [None, None], handed_back: false }
+    Self { atexit: SetupStage::new(), watcher: SetupStage::new(), previous: [None, None], handed_back: false }
   }
 }
 
 pub(super) fn install() {
   let mut state = INSTALL_STATE.lock().unwrap_or_else(PoisonError::into_inner);
-  if !state.atexit_registered {
-    // SAFETY: `atexit_handler` is an `extern "C"` function that never unwinds.
-    state.atexit_registered = unsafe { libc::atexit(atexit_handler) } == 0;
-  }
+  drop(state.atexit.ensure_registered(register_atexit));
   if state.handed_back {
     return;
   }
-  if !state.watcher_running {
-    state.watcher_running = start_signal_watcher().is_ok();
-  }
-  if state.watcher_running {
+  if state.watcher.ensure_registered(start_signal_watcher).is_ok() {
     for (previous, sig) in state.previous.iter_mut().zip(HANDLED_SIGNALS) {
       if previous.is_none() {
         *previous = install_signal(sig).ok();
       }
     }
+  }
+}
+
+fn register_atexit() -> io::Result<()> {
+  // SAFETY: `atexit_handler` is an `extern "C"` function that never unwinds.
+  if unsafe { libc::atexit(atexit_handler) } == 0 {
+    Ok(())
+  } else {
+    Err(io::Error::other("atexit rejected the shutdown hook handler"))
   }
 }
 
