@@ -340,56 +340,27 @@ class DiffSyncAxiomsAndGateTests(unittest.TestCase):
         wf = yaml.safe_load((ROOT / ".github/workflows/lean-verify.yml").read_text(encoding="utf-8"))
         script = wf["jobs"]["gate"]["steps"][0]["run"]
 
-        def run_gate(
-            changes: str,
-            should_run: str,
-            verify: str,
-            *,
-            event: str = "pull_request",
-            same_repo: str = "true",
-            record: str = "success",
-            precondition: str = "skipped",
-        ) -> int:
-            env = {
-                **os.environ,
-                "EVENT": event,
-                "CHANGES_RESULT": changes,
-                "SHOULD_RUN": should_run,
-                "SAME_REPO": same_repo,
-                "VERIFY_RESULT": verify,
-                "RECORD_RESULT": record,
-                "PRECONDITION_RESULT": precondition,
-            }
+        def run_gate(changes: str, should_run: str, verify: str) -> int:
+            env = {**os.environ, "CHANGES_RESULT": changes, "SHOULD_RUN": should_run, "VERIFY_RESULT": verify}
             return subprocess.run(["bash", "-c", script], env=env, capture_output=True, check=False).returncode
 
-        self.assertEqual(run_gate("success", "false", "skipped", record="skipped"), 0)
-        self.assertEqual(run_gate("success", "true", "success", record="success"), 0)
-        self.assertEqual(run_gate("success", "true", "success", same_repo="false", record="skipped"), 0)
-        self.assertNotEqual(run_gate("success", "true", "success", record="failure"), 0)
-        self.assertNotEqual(run_gate("success", "true", "success", record="skipped"), 0)
-        self.assertNotEqual(run_gate("success", "true", "failure", record="skipped"), 0)
-        self.assertNotEqual(run_gate("success", "true", "cancelled", record="skipped"), 0)
-        self.assertNotEqual(run_gate("success", "true", "skipped", record="skipped"), 0)
-        self.assertNotEqual(run_gate("failure", "false", "skipped", record="skipped"), 0)
-        # merge_group gate semantics (#2718)
-        self.assertEqual(
-            run_gate("success", "false", "skipped", event="merge_group", record="skipped", precondition="skipped"), 0
-        )
-        self.assertEqual(
-            run_gate("success", "true", "skipped", event="merge_group", record="skipped", precondition="success"), 0
-        )
-        self.assertNotEqual(
-            run_gate("success", "true", "skipped", event="merge_group", record="skipped", precondition="failure"), 0
-        )
-        self.assertNotEqual(
-            run_gate("success", "true", "skipped", event="merge_group", record="skipped", precondition="cancelled"), 0
-        )
-        self.assertNotEqual(
-            run_gate("success", "true", "skipped", event="merge_group", record="skipped", precondition="skipped"), 0
-        )
-        self.assertNotEqual(
-            run_gate("success", "", "skipped", event="merge_group", record="skipped", precondition="skipped"), 0
-        )
+        # A pull_request and a merge group pass on the same terms (#576).
+        self.assertEqual(run_gate("success", "false", "skipped"), 0)
+        self.assertEqual(run_gate("success", "true", "success"), 0)
+        for verify in ("failure", "cancelled", "skipped", ""):
+            self.assertNotEqual(run_gate("success", "true", verify), 0, verify)
+        self.assertNotEqual(run_gate("success", "false", "failure"), 0)
+        self.assertNotEqual(run_gate("failure", "false", "skipped"), 0)
+        self.assertNotEqual(run_gate("success", "", "skipped"), 0)
+
+    def test_merge_group_proves_the_selected_targets(self) -> None:
+        # Negative control (#576): the verify job used to skip every merge group.
+        wf = yaml.safe_load((ROOT / ".github/workflows/lean-verify.yml").read_text(encoding="utf-8"))
+        jobs = wf["jobs"]
+        self.assertEqual(jobs["verify"]["if"], "needs.changes.outputs.should_run == 'true'")
+        self.assertEqual(jobs["gate"]["needs"], ["changes", "verify"])
+        self.assertNotIn("merge-group-precondition", jobs)
+        self.assertNotIn("record-precondition", jobs)
 
 
 if __name__ == "__main__":
