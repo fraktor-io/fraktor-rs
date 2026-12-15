@@ -1226,6 +1226,28 @@
     ],
     "scope": "Protobuf が対応するワイヤ型をビット表現に変換し、ビット表現から復元する。"
   },
+  "remote-system-message-domain": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_strictly_monotonic",
+      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_none_at_max",
+      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_rejects_full_window",
+      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_preserves_within_capacity",
+      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_releases_only_prefix",
+      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_preserves_within_capacity",
+      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_in_order_and_duplicate_suppression",
+      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_suppresses_duplicates",
+      "tools/lean/RemoteDomain/Proofs.lean#clear_resets_window_and_counts_discarded",
+      "tools/lean/RemoteDomain/Proofs.lean#clear_incarnation_and_uid_guards",
+      "tools/lean/RemoteDomain/Proofs.lean#delivery_phase_draining_and_stopped"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#withinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#receiptIsInOrder",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#checksUidAtReceipt"
+    ],
+    "scope": "Prove monotonic SeqNo, cumulative Ack(n) prefix release, duplicate/gap receipt decisions, buffer-size overflow rejection, incarnation clear guards, and DeliveryPhase draining transitions in Lean 4."
+  },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
