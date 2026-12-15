@@ -124,6 +124,7 @@ struct Metrics {
   delivered: AtomicUsize,
   timer_fires: AtomicUsize,
   async_ran: AtomicUsize,
+  boundary_signals: AtomicUsize,
   queued_events: AtomicUsize,
   ran_events: AtomicUsize,
   aborted: AtomicBool,
@@ -149,6 +150,7 @@ impl OutHandler for TestOut {
     Ok(())
   }
   fn on_downstream_finish(&mut self, _: &mut StageContext<'_>, _: Option<StreamError>) -> Result<(), StreamError> {
+    self.1.ran_events.fetch_add(1, SeqCst);
     self.1.cancelled.store(true, SeqCst);
     Ok(())
   }
@@ -249,7 +251,10 @@ fn wire_graph(
   sink.set_in_handler(0, Box::new(BoundaryIn(bnd.clone(), m.clone())));
   let m_sig = m.clone();
   let sig = sink.async_callback(move |cx, req: Option<i64>| {
+    m_sig.boundary_signals.fetch_add(1, SeqCst);
     if req.is_none() {
+      // The single connection reuses a queued pull or push for cancellation.
+      m_sig.queued_events.fetch_max(m_sig.ran_events.load(SeqCst) + 1, SeqCst);
       cx.cancel(IN0, None);
     } else if !cx.has_been_pulled(IN0) && !cx.is_closed_in(IN0) {
       m_sig.queued_events.fetch_add(1, SeqCst);
@@ -372,7 +377,10 @@ impl Harness {
   }
 
   fn observed_work(&self) -> usize {
-    self.m.async_ran.load(SeqCst) + self.m.timer_fires.load(SeqCst) + self.m.ran_events.load(SeqCst)
+    self.m.async_ran.load(SeqCst)
+      + self.m.boundary_signals.load(SeqCst)
+      + self.m.timer_fires.load(SeqCst)
+      + self.m.ran_events.load(SeqCst)
   }
 
   fn run(&mut self) {
@@ -622,6 +630,33 @@ impl GraphStage for TimedClosed {
     });
     logic.set_post_stop(move || _ = m.post_stop.fetch_add(1, SeqCst));
     Ok((logic, NotUsed))
+  }
+}
+
+#[test]
+fn cancellation_consumes_the_queued_pull_on_resume() {
+  for timer in [false, true] {
+    let mut h = Harness::new();
+    h.apply(Action::StartDriver);
+    h.apply(Action::BoundaryRequest);
+    h.apply(Action::BoundaryRequest);
+    let suspended = if timer {
+      h.apply(Action::ScheduleStageTimer);
+      h.apply(Action::ClockAdvanceDue);
+      h.apply(Action::DeliverTimerTick)
+    } else {
+      h.apply(Action::EnqueueAsyncInput);
+      h.apply(Action::DeliverAsyncWake)
+    };
+    assert!(suspended.resume_pending);
+    assert_eq!(suspended.pending_events, 1);
+    assert_eq!(h.apply(Action::BoundaryCancel).pending_events, 1);
+    let resumed = h.apply(Action::HandleResume);
+    assert_eq!(resumed.pending_events, 0);
+    assert_eq!(resumed.current_limit, 0);
+    assert_eq!(resumed.delivered_count, 1);
+    assert_eq!(resumed.driver_state, "Stopped");
+    assert_eq!(resumed.post_stop_count, 1);
   }
 }
 
