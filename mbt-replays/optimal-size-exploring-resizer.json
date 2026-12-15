@@ -1,7 +1,7 @@
 {
   "source": "crates/fraktor-actor/tests/optimal_size_exploring_resizer_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor",
+  "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
