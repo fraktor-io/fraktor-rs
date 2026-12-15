@@ -280,30 +280,73 @@ fn std_shutdown_hooks_replays_positive_runs() {
   }
 }
 
-/// Maps the model state at the diverging step to the state the real registry shows there.
-type ExpectedReal = fn(Observed) -> Observed;
+/// An observed state after shutdown began: `(completed, registered, executed, rejected, waiting,
+/// reentrant)`.
+const fn started(state: (bool, usize, usize, bool, bool, bool)) -> Observed {
+  let (completed, registered_count, executed_count, last_rejected, second_waiting, reentrant_returned) = state;
+  Observed {
+    in_progress: true,
+    completed,
+    registered_count,
+    executed_count,
+    last_rejected,
+    second_waiting,
+    reentrant_returned,
+  }
+}
 
 #[test]
 fn std_shutdown_hooks_rejects_negative_control_runs() {
-  let controls: [(&str, usize, &str, ExpectedReal); 6] = [
-    ("allowLateAddViolatesInvariantTest", 3, "addHook(2)", |model| Observed {
-      registered_count: 0,
-      last_rejected: true,
-      ..model
-    }),
-    ("runCancelledHookDivergesTest", 4, "triggerShutdown", |model| Observed { executed_count: 1, ..model }),
-    ("runTwiceOnSecondTriggerDivergesTest", 5, "triggerShutdown", |model| Observed { executed_count: 2, ..model }),
-    ("runTwiceOneHookDivergesTest", 4, "triggerShutdown", |model| Observed { executed_count: 1, ..model }),
-    ("returnWithoutWaitingDivergesTest", 3, "triggerShutdown", |model| Observed { second_waiting: true, ..model }),
-    ("reentrantWaitsDivergesTest", 3, "reentrantTrigger", |model| Observed { reentrant_returned: true, ..model }),
+  let controls = [
+    (
+      "allowLateAddViolatesInvariantTest",
+      3,
+      "addHook(2)",
+      started((false, 1, 1, false, false, false)),
+      started((false, 0, 1, true, false, false)),
+    ),
+    (
+      "runCancelledHookDivergesTest",
+      4,
+      "triggerShutdown",
+      started((false, 0, 2, false, false, false)),
+      started((false, 0, 1, false, false, false)),
+    ),
+    (
+      "runTwiceOnSecondTriggerDivergesTest",
+      5,
+      "triggerShutdown",
+      started((true, 0, 4, false, false, false)),
+      started((true, 0, 2, false, false, false)),
+    ),
+    (
+      "runTwiceOneHookDivergesTest",
+      4,
+      "triggerShutdown",
+      started((true, 0, 2, false, false, false)),
+      started((true, 0, 1, false, false, false)),
+    ),
+    (
+      "returnWithoutWaitingDivergesTest",
+      3,
+      "triggerShutdown",
+      started((false, 0, 1, false, false, false)),
+      started((false, 0, 1, false, true, false)),
+    ),
+    (
+      "reentrantWaitsDivergesTest",
+      3,
+      "reentrantTrigger",
+      started((false, 0, 1, false, false, false)),
+      started((false, 0, 1, false, false, true)),
+    ),
   ];
-  for (run, step, action, expected_real) in controls {
+  for (run, step, action, model, real) in controls {
     let error = replay(run).expect_err(&format!("broken run {run} must diverge from the real registry"));
     assert_eq!(
-      (error.step, error.action.as_str(), error.real),
-      (step, action, expected_real(error.model)),
-      "unexpected divergence for {run}: model {:?}",
-      error.model
+      (error.step, error.action.as_str(), error.model, error.real),
+      (step, action, model, real),
+      "unexpected divergence for {run}"
     );
   }
 }
