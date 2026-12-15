@@ -17,9 +17,17 @@
 //! Consolidated integration test harness for `fraktor-testkit-typed`.
 
 mod support {
+  mod dispatching;
+  mod mailbox_fill;
   mod promise;
+  mod spawner;
 
+  pub(crate) use dispatching::{dispatchers, executors, setup, thread_name};
+  pub(crate) use mailbox_fill::{
+    assert_mailbox_holds, define_non_blocking_bounded_mailbox, define_single_consumer_only_unbounded_mailbox,
+  };
   pub(crate) use promise::Promise;
+  pub(crate) use spawner::Spawn;
 }
 
 mod actor_context_ask_spec;
@@ -47,6 +55,8 @@ mod behavior_test_kit_timer_test;
 mod cancel_receive_timeout_spec;
 mod classic_actor_system_provider_test;
 mod deferred_spec;
+mod dispatcher_selector_spec;
+mod dispatchers_doc_spec;
 mod event_stream_concurrent_reading_test;
 mod execution_context_test;
 mod group_router_test;
@@ -59,6 +69,8 @@ mod local_receptionist_spec;
 mod logging_event_missing_message_test;
 mod logging_test_kit_spec;
 mod logging_test_kit_test;
+mod mailbox_doc_spec;
+mod mailbox_selector_spec;
 mod message_adapter_spec;
 mod on_signal_spec;
 mod or_else_spec;
@@ -70,6 +82,7 @@ mod receive_partial_spec;
 mod receptionist_api_spec;
 mod routers_spec;
 mod routing_logic_spec;
+mod scaladsl_mailbox_selector_spec;
 mod spawn_protocol_doc_spec;
 mod spawn_protocol_spec;
 mod stash_buffer_lock_test;
