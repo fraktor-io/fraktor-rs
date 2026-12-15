@@ -655,7 +655,7 @@
       "tools/lean/DispatcherResolution/Proofs.lean#calling_thread_always_selects_calling_thread",
       "tools/lean/DispatcherResolution/Proofs.lean#explicit_slot_precedes_fallbacks",
       "tools/lean/DispatcherResolution/Proofs.lean#builtin_factory_precedes_default_factory",
-      "tools/lean/DispatcherResolution/Proofs.lean#pinned_non_default_without_slot_is_unsupported"
+      "tools/lean/DispatcherResolution/Proofs.lean#pinned_non_default_without_slot_is_dedicated"
     ],
     "mbt": [
       "named-execution-context"
@@ -663,7 +663,7 @@
     "quint": [
       "crates/fraktor-actor/specs/named_execution_context.qnt#invariant"
     ],
-    "scope": "名前付き dispatcher の実行文脈選択（DefaultDispatcherPolicy::execution_context_target と ExecutionContextTarget）。CallingThread 優先（default・slot 共存含む）、明示 slot 優先、組み込み専用 factory 優先と取得順非依存を Lean 4・Quint・実経路 MBT と負の対照で検証する。Pinned について、Quint 仕様は Pekko v2.0.0 準拠の専用実行（pinned_dedicated）を表し、現行の一時的な拒否（#2685）は Lean 4 定理 pinned_non_default_without_slot_is_unsupported と個別 Rust 試験 a_pinned_dispatcher_has_no_execution_context_yet で個別に確認する。"
+    "scope": "Named dispatcher execution context selection (DefaultDispatcherPolicy::execution_context_target and ExecutionContextTarget). Verifies CallingThread precedence (including default and slot coexistence), explicit slot precedence, built-in dedicated factory precedence with lookup-order independence, and Pekko v2.0.0-compatible dedicated single-thread execution for pinned dispatchers (PinnedDedicated) via Lean 4, Quint, and real-path MBT with negative controls."
   },
   "namespace": {
     "exclude": "reexport-facade",

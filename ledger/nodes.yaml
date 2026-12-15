@@ -24847,7 +24847,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -24900,7 +24900,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg', 'test-probe', 'expect-terminated', 'event-filter', 'await-assert']
     premise_flags: []
@@ -24926,7 +24926,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Artery Aeron は RemoteTransportPort の sans-IO 境界で将来 adaptor 追加余地を維持・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender']
     premise_flags: []
@@ -24952,7 +24952,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 条件付き除外登録（2026-12-10 オーナー承認（案 1A）・remote-java-serialization・docs/design/remote-inventory-v2.0.0.md §5・追跡 #446・代替未完了のため unported 維持）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit']
     premise_flags: ['java-serialization']
@@ -24970,14 +24970,14 @@ nodes:
   goal: null
   conditional_exclusion:
     bundle: remote-java-serialization
-    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認
-    approved_by: owner (オーナー承認
+    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認）
+    approved_by: owner (案 1A)
     approved_at: '2026-12-10'
     inquiry_doc: docs/design/remote-inventory-v2.0.0.md
     reason: Java 直列化を無効にしたとき、ローカルと受信側の両方で JavaSerializer を使えないことを守る（AllowJavaSerializationOffSpec.scala:118）。
     alternatives:
       - kind: rust_test
-        target: RemoteSerializerPort・NestedPayloadDepthSpec の移植
+        target: RemoteSerializerPort・NestedPayloadDepthSpec の移植 (#446)
         description: 登録した ID と manifest の組だけを受理する。未登録 ID、未許可 manifest、ネスト深度超過を単体試験と MBT で拒否することを確かめる。
         fulfilled: false
 - id: remote/src/test/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializerSpec.scala
@@ -25147,7 +25147,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 条件付き除外登録（2026-12-10 オーナー承認（案 1A）・remote-java-serialization・docs/design/remote-inventory-v2.0.0.md §5・追跡 #446・代替未完了のため unported 維持）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: ['java-serialization']
@@ -25165,14 +25165,14 @@ nodes:
   goal: null
   conditional_exclusion:
     bundle: remote-java-serialization
-    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認
-    approved_by: owner (オーナー承認
+    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認）
+    approved_by: owner (案 1A)
     approved_at: '2026-12-10'
     inquiry_doc: docs/design/remote-inventory-v2.0.0.md
     reason: リモート生成要求の引数と配備設定の往復を守る。JVM の関数や JavaSerializer による引数の復元は、明示登録した型とシリアライザに置き換える（DaemonMsgCreateSerializerAllowJavaSerializationSpec.scala:94、151）。
     alternatives:
       - kind: rust_test
-        target: DaemonMsgCreateSerializerAllowListSpec・NestedPayloadDepthSpec の移植
+        target: DaemonMsgCreateSerializerAllowListSpec・NestedPayloadDepthSpec の移植 (#446)
         description: 許可リストにある生成引数と配備設定の往復を確かめる。未登録 ID、未許可 manifest、ネスト深度超過は単体試験と MBT で拒否することを確かめる。
         fulfilled: false
 - id: remote/src/test/scala/org/apache/pekko/remote/DaemonicSpec.scala
@@ -25290,7 +25290,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -25396,7 +25396,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'default-timeout', 'expect-msg', 'await-cond']
     premise_flags: []
@@ -25659,7 +25659,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 条件付き除外登録（2026-12-10 オーナー承認（案 1A）・remote-flight-recorder・docs/design/remote-inventory-v2.0.0.md §5・追跡 #447・代替未完了のため unported 維持）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit']
     premise_flags: []
@@ -25677,14 +25677,14 @@ nodes:
   goal: null
   conditional_exclusion:
     bundle: remote-flight-recorder
-    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認
-    approved_by: owner (オーナー承認
+    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認）
+    approved_by: owner (案 1A)
     approved_at: '2026-12-10'
     inquiry_doc: docs/design/remote-inventory-v2.0.0.md
     reason: 観測を有効にしたときに実レコーダを使い、無効化できることを守る。JDK 固有の JFR は RemoteFlightRecorderPort と tracing に置き換える（JFRRemotingFlightRecorderSpec.scala:27）。
     alternatives:
       - kind: rust_test
-        target: RemoteFlightRecorderPort の有効・無効とイベント発火
+        target: RemoteFlightRecorderPort の有効・無効とイベント発火 (#447)
         description: テスト用レコーダで接続、ハンドシェイク、クォランティン、圧縮テーブル更新のイベントを受け取れることを確かめる。NoOp では記録されないことを確かめる。
         fulfilled: false
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/LargeMessagesStreamSpec.scala
@@ -25931,7 +25931,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: []
     premise_flags: []
@@ -26115,7 +26115,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'expect-msg', 'expect-terminated', 'await-cond']
     premise_flags: []
@@ -26141,7 +26141,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'default-timeout', 'expect-msg', 'event-filter']
     premise_flags: ['eventually']
@@ -26428,7 +26428,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'test-probe', 'event-filter']
     premise_flags: []
@@ -26506,7 +26506,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'event-filter']
     premise_flags: []
@@ -26610,7 +26610,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: []
     premise_flags: ['eventually']
@@ -26792,7 +26792,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['pekko-spec']
     premise_flags: []
@@ -26844,7 +26844,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'within', 'await-assert']
     premise_flags: []
@@ -26870,7 +26870,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 条件付き除外登録（2026-12-10 オーナー承認（案 1A）・remote-flight-recorder・docs/design/remote-inventory-v2.0.0.md §5・追跡 #447・代替未完了のため unported 維持）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -26888,14 +26888,14 @@ nodes:
   goal: null
   conditional_exclusion:
     bundle: remote-flight-recorder
-    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認
-    approved_by: owner (オーナー承認
+    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認）
+    approved_by: owner (案 1A)
     approved_at: '2026-12-10'
     inquiry_doc: docs/design/remote-inventory-v2.0.0.md
     reason: 観測できるレコーダを実行時に選べることを守る。JFR を既定とする JVM 固有の選択は、既定の NoOp と任意の tracing 配線に置き換える（RemotingFlightRecorderSpec.scala:25）。
     alternatives:
       - kind: rust_test
-        target: RemoteFlightRecorderPort と tracing の配線
+        target: RemoteFlightRecorderPort と tracing の配線 (#447)
         description: レコーダを接続したときにハンドシェイク、クォランティン、圧縮テーブル更新を記録し、既定の NoOp では記録されないことを確かめる。
         fulfilled: false
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/RemotingSpec.scala
@@ -26908,7 +26908,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'test-probe', 'last-sender', 'event-filter', 'within', 'await-assert', 'await-cond', 'receive-n']
     premise_flags: []
@@ -27142,7 +27142,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'default-timeout', 'await-cond']
     premise_flags: []
@@ -27220,7 +27220,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'test-probe', 'event-filter']
     premise_flags: ['current-time-millis']
@@ -27299,7 +27299,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'default-timeout', 'expect-msg', 'await-cond']
     premise_flags: []
@@ -27325,7 +27325,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -27351,7 +27351,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'event-filter', 'await-cond', 'fish-for-message', 'receive-one']
     premise_flags: ['nano-time']
@@ -27377,7 +27377,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: []
     premise_flags: []
@@ -27612,7 +27612,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'event-filter']
     premise_flags: []
@@ -27690,7 +27690,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 条件付き除外登録（2026-12-10 オーナー承認（案 1A）・remote-instrumentation・docs/design/remote-inventory-v2.0.0.md §5・追跡 #446・代替未完了のため unported 維持）
   needs:
     testkit: []
     premise_flags: []
@@ -27708,19 +27708,19 @@ nodes:
   goal: null
   conditional_exclusion:
     bundle: remote-instrumentation
-    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認
-    approved_by: owner (オーナー承認
+    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認）
+    approved_by: owner (案 1A)
     approved_at: '2026-12-10'
     inquiry_doc: docs/design/remote-inventory-v2.0.0.md
     reason: OpenTelemetry Java Agent が参照する、リモート送受信と直列化の計装点を守る。JVM バイトコードのメソッドシグネチャは、RemoteInstrument のフックと tracing span
       に置き換える（InstrumentationPointsSpec.scala:39、75）。
     alternatives:
       - kind: rust_test
-        target: RemoteInstrument のフックと tracing span
+        target: RemoteInstrument のフックと tracing span (#446)
         description: エンベロープの初期化と解放、直列化と復元、送受信と配送の境界で、フックの呼び出しと span の発火を確かめる。
         fulfilled: false
       - kind: scaladsl_port
-        target: MetadataCarryingSpec・RemoteInstrumentsSpec・RemoteInstrumentsSerializationSpec
+        target: MetadataCarryingSpec・RemoteInstrumentsSpec・RemoteInstrumentsSerializationSpec (#446)
         description: メタデータの伝搬と直列化を原典の 13 ケースで確かめる。
         fulfilled: false
 - id: remote/src/test/scala/org/apache/pekko/remote/NonTlsWarningSpec.scala
@@ -27915,7 +27915,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 条件付き除外登録（2026-12-10 オーナー承認（案 1A）・remote-scalapb・docs/design/remote-inventory-v2.0.0.md §5・追跡 #445・代替未完了のため unported 維持）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -27933,14 +27933,14 @@ nodes:
   goal: null
   conditional_exclusion:
     bundle: remote-scalapb
-    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認
-    approved_by: owner (オーナー承認
+    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認）
+    approved_by: owner (案 1A)
     approved_at: '2026-12-10'
     inquiry_doc: docs/design/remote-inventory-v2.0.0.md
     reason: 生成メッセージの Protobuf ワイヤ互換と、直列化のバインディングを明示的に上書き・無効化できることを守る（ScalaPbSerializationSpec.scala:56）。
     alternatives:
       - kind: rust_test
-        target: ProtobufSerializerSpec の移植
+        target: ProtobufSerializerSpec の移植 (#445)
         description: Rust のエンコーダで原典と同じバイト列を生成し、元の値に戻せることを確かめる。明示登録の優先と登録が無い場合の拒否も確かめる。
         fulfilled: false
 - id: remote/src/test/scala/org/apache/pekko/remote/transport/ThrottlerHandleSpec.scala
@@ -27953,7 +27953,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -27979,7 +27979,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -28083,7 +28083,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: []
     premise_flags: []
@@ -28473,7 +28473,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 条件付き除外登録（2026-12-10 オーナー承認（案 1A）・remote-direct-memory・docs/design/remote-inventory-v2.0.0.md §5・追跡 #443・代替未完了のため unported 維持）
   needs:
     testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'within']
     premise_flags: []
@@ -28491,18 +28491,18 @@ nodes:
   goal: null
   conditional_exclusion:
     bundle: remote-direct-memory
-    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認
-    approved_by: owner (オーナー承認
+    decision: 12/06 原則に基づく案 1A の条件付き除外（オーナー承認）
+    approved_by: owner (案 1A)
     approved_at: '2026-12-10'
     inquiry_doc: docs/design/remote-inventory-v2.0.0.md
     reason: 通常サイズと大容量のメッセージをプール容量を超えて繰り返し送っても、バッファを再利用できることを守る。JVM の direct buffer と起動引数は、所有権と Drop を使ったプールに置き換える（DirectMemorySpec.scala:73、80）。
     alternatives:
       - kind: rust_test
-        target: EnvelopeBufferPool の上限・返却・途中 Drop
+        target: EnvelopeBufferPool の上限・返却・途中 Drop (#443)
         description: 通常サイズと大容量の両プールで、容量を超える繰り返し取得、正常返却、中断時の Drop 後にバッファを再利用できることを確かめる。
         fulfilled: false
       - kind: quint_invariant
-        target: EnvelopeBufferPool の異常遷移と MBT
+        target: EnvelopeBufferPool の異常遷移と MBT (#443)
         description: 未実行 Drop の経路をモデル化して、バッファの所有とプール上限の不変条件を検証する。実経路でトレースを再生する。
         fulfilled: false
 - id: remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/FanInThrougputSpec.scala
@@ -28723,7 +28723,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Artery Aeron は RemoteTransportPort の sans-IO 境界で将来 adaptor 追加余地を維持・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'test-probe', 'test-latch', 'within']
     premise_flags: []
@@ -28749,7 +28749,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Artery Aeron は RemoteTransportPort の sans-IO 境界で将来 adaptor 追加余地を維持・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['implicit-sender', 'expect-msg', 'test-probe', 'within']
     premise_flags: ['thread-sleep', 'nano-time']
@@ -28775,7 +28775,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Artery Aeron は RemoteTransportPort の sans-IO 境界で将来 adaptor 追加余地を維持・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['implicit-sender', 'test-latch']
     premise_flags: ['nano-time']
@@ -28801,7 +28801,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Artery Aeron は RemoteTransportPort の sans-IO 境界で将来 adaptor 追加余地を維持・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['test-actor', 'expect-msg']
     premise_flags: []
@@ -28827,7 +28827,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['expect-msg', 'event-filter', 'within', 'await-assert']
     premise_flags: []
@@ -28853,7 +28853,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['expect-msg', 'test-probe', 'event-filter', 'within', 'await-assert']
     premise_flags: []
@@ -28879,7 +28879,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['expect-msg', 'test-probe', 'expect-terminated', 'within', 'await-assert', 'receive-while']
     premise_flags: []
@@ -28905,7 +28905,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 後回し登録（2026-12-10 オーナー承認（案 1A）・Classic Remoting / Netty は deprecated かつ optional classpath のため Artery TCP/TLS 優先・docs/design/remote-port-plan.md §3.1, §5.2・docs/design/remote-inventory-v2.0.0.md §5・追跡 #438）
   needs:
     testkit: ['expect-msg', 'within', 'await-assert']
     premise_flags: []

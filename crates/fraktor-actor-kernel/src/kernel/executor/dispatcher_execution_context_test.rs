@@ -36,6 +36,7 @@ use crate::kernel::{
     logging::{EventSink, LogEvent, LogLevel},
     scheduler::TaskExecutor,
   },
+  dispatch::{LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT},
   execution_host::catch_unwind,
   sync::{Arc, LockCell, SpinLockFactory, Weak},
 };
@@ -77,21 +78,29 @@ struct RecordingFactory {
   created: Arc<AtomicUsize>,
   refuse_count: Arc<AtomicUsize>,
   queued: TaskQueue,
+  shutdowns: Arc<AtomicUsize>,
+  on_create: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 struct RecordingExecutor {
   refuse_count: Arc<AtomicUsize>,
   queued: TaskQueue,
   shutdown: Arc<AtomicUsize>,
+  total_shutdowns: Arc<AtomicUsize>,
 }
 
 impl DispatcherExecutorFactory for RecordingFactory {
   fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
     self.created.fetch_add(1, Ordering::Relaxed);
+    let hook = self.on_create.lock().take();
+    if let Some(hook) = hook {
+      hook();
+    }
     Box::new(RecordingExecutor {
       refuse_count: Arc::clone(&self.refuse_count),
       queued: Arc::clone(&self.queued),
       shutdown: Arc::new(AtomicUsize::new(0)),
+      total_shutdowns: Arc::clone(&self.shutdowns),
     })
   }
 
@@ -116,6 +125,7 @@ impl DispatcherExecutor for RecordingExecutor {
 
   fn shutdown(&self) {
     self.shutdown.fetch_add(1, Ordering::Release);
+    self.total_shutdowns.fetch_add(1, Ordering::Release);
   }
 }
 
@@ -170,6 +180,8 @@ fn submits_to_boundary_executor_and_retries_once_on_rejection() {
     created: Arc::clone(&created),
     refuse_count: Arc::clone(&refuse_count),
     queued: Arc::clone(&queued),
+    shutdowns: Arc::new(AtomicUsize::new(0)),
+    on_create: Mutex::new(None),
   });
   let (ctx, _sink) = context_with_sink(Some(factory));
 
@@ -192,6 +204,8 @@ fn shutdown_before_first_execute_does_not_create_executor() {
     created: Arc::clone(&created),
     refuse_count: Arc::new(AtomicUsize::new(0)),
     queued: Arc::new(Mutex::new(Vec::new())),
+    shutdowns: Arc::new(AtomicUsize::new(0)),
+    on_create: Mutex::new(None),
   });
   let (ctx, _sink) = context_with_sink(Some(factory));
   ctx.shutdown();
@@ -218,6 +232,8 @@ fn double_rejection_reports_dispatcher_error_and_panics() {
     created: Arc::new(AtomicUsize::new(0)),
     refuse_count: Arc::new(AtomicUsize::new(2)),
     queued: Arc::new(Mutex::new(Vec::new())),
+    shutdowns: Arc::new(AtomicUsize::new(0)),
+    on_create: Mutex::new(None),
   });
   let (ctx, sink) = context_with_sink(Some(factory));
 
@@ -259,4 +275,124 @@ fn pool_backed_context_without_boundary_factory_rejects_after_manual_is_gone() {
   assert_eq!(events[0].level, LogLevel::Error);
   assert_eq!(events[0].source, DISPATCHER_LOG_SOURCE);
   assert_eq!(events[0].message.as_deref(), Some(EXECUTE_TASK_REJECTED_TWICE));
+}
+
+#[test]
+fn pinned_context_uses_create_pinned_and_shuts_down_without_arc_cycles() {
+  let created = Arc::new(AtomicUsize::new(0));
+  let queued = Arc::new(Mutex::new(Vec::new()));
+  let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(RecordingFactory {
+    created: Arc::clone(&created),
+    refuse_count: Arc::new(AtomicUsize::new(0)),
+    queued: Arc::clone(&queued),
+    shutdowns: Arc::new(AtomicUsize::new(0)),
+    on_create: Mutex::new(None),
+  });
+  let (root, _sink) = context_with_sink(None);
+  let lazy = LazyDispatcherExecutor::pinned(
+    String::from("sys-pinned"),
+    Arc::clone(&factory),
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    Weak::new(),
+  );
+  let weak_lazy = Arc::downgrade(&lazy);
+  let pinned_ctx = Arc::new(root.on_pinned(lazy));
+  let weak_ctx = Arc::downgrade(&pinned_ctx);
+
+  pinned_ctx.execute(Box::new(|| {}));
+  assert_eq!(created.load(Ordering::Relaxed), 1);
+  let task = queued.lock().pop().expect("task queued on pinned executor");
+  task();
+
+  root.shutdown();
+  drop(pinned_ctx);
+  assert!(weak_ctx.upgrade().is_none(), "pinned context must release without Arc cycles");
+  assert!(weak_lazy.upgrade().is_none(), "pinned lazy executor must release without Arc cycles");
+}
+
+#[test]
+fn pinned_context_survives_shutdown_during_create_pinned_without_panicking() {
+  let created = Arc::new(AtomicUsize::new(0));
+  let queued = Arc::new(Mutex::new(Vec::new()));
+  let (root, sink) = context_with_sink(None);
+  let root_weak = Arc::downgrade(&root);
+  let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(RecordingFactory {
+    created: Arc::clone(&created),
+    refuse_count: Arc::new(AtomicUsize::new(0)),
+    queued: Arc::clone(&queued),
+    shutdowns: Arc::new(AtomicUsize::new(0)),
+    on_create: Mutex::new(Some(Box::new(move || {
+      root_weak.upgrade().expect("root context alive").shutdown();
+    }))),
+  });
+  let lazy = LazyDispatcherExecutor::pinned(
+    String::from("sys-pinned"),
+    Arc::clone(&factory),
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    Weak::new(),
+  );
+  let weak_lazy = Arc::downgrade(&lazy);
+  let pinned_ctx = Arc::new(root.on_pinned(lazy));
+  let weak_ctx = Arc::downgrade(&pinned_ctx);
+
+  let ran = Arc::new(Mutex::new(false));
+  let flag = Arc::clone(&ran);
+  pinned_ctx.execute(Box::new(move || *flag.lock() = true));
+
+  assert_eq!(created.load(Ordering::Relaxed), 2, "stale creation retired and fresh pinned executor created");
+  assert!(sink.events.lock().is_empty(), "must not report executeTask was rejected twice");
+  let task = queued.lock().pop().expect("task queued on recreated pinned executor");
+  task();
+  assert!(*ran.lock());
+
+  drop(pinned_ctx);
+  assert!(weak_ctx.upgrade().is_none(), "pinned context must release without Arc cycles");
+  assert!(weak_lazy.upgrade().is_none(), "pinned lazy executor must release without Arc cycles");
+}
+
+#[test]
+fn dropping_pinned_context_keeps_executor_alive_until_accepted_task_finishes() {
+  let created = Arc::new(AtomicUsize::new(0));
+  let queued = Arc::new(Mutex::new(Vec::new()));
+  let shutdowns = Arc::new(AtomicUsize::new(0));
+  let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(RecordingFactory {
+    created: Arc::clone(&created),
+    refuse_count: Arc::new(AtomicUsize::new(0)),
+    queued: Arc::clone(&queued),
+    shutdowns: Arc::clone(&shutdowns),
+    on_create: Mutex::new(None),
+  });
+  let (root, _sink) = context_with_sink(None);
+  let lazy = LazyDispatcherExecutor::pinned(
+    String::from("sys-pinned"),
+    Arc::clone(&factory),
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    Weak::new(),
+  );
+  let weak_lazy = Arc::downgrade(&lazy);
+  let pinned_ctx = Arc::new(root.on_pinned(lazy));
+  let weak_ctx = Arc::downgrade(&pinned_ctx);
+
+  let ran = Arc::new(Mutex::new(false));
+  let flag = Arc::clone(&ran);
+  let observed_shutdowns = Arc::new(AtomicUsize::new(usize::MAX));
+  let observed = Arc::clone(&observed_shutdowns);
+  let shutdowns_in_task = Arc::clone(&shutdowns);
+  pinned_ctx.execute(Box::new(move || {
+    observed.store(shutdowns_in_task.load(Ordering::Acquire), Ordering::Release);
+    *flag.lock() = true;
+  }));
+  assert_eq!(created.load(Ordering::Relaxed), 1);
+
+  drop(pinned_ctx);
+  assert!(weak_ctx.upgrade().is_none(), "pinned context itself is dropped");
+  assert!(weak_lazy.upgrade().is_some(), "accepted task keeps pinned dispatcher alive until it finishes");
+  assert_eq!(shutdowns.load(Ordering::Acquire), 0, "dropping pinned context must not shut down executor mid-task");
+
+  let task = queued.lock().pop().expect("task queued on pinned executor");
+  task();
+  assert!(*ran.lock());
+  assert_eq!(observed_shutdowns.load(Ordering::Acquire), 0, "executor must stay alive while task runs");
+  assert_eq!(shutdowns.load(Ordering::Acquire), 1, "executor shuts down once task ends and context is gone");
+  assert!(weak_lazy.upgrade().is_none(), "pinned lazy executor releases without Arc cycles after task ends");
 }

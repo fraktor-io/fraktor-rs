@@ -97,7 +97,7 @@ inductive dispatch.dispatcher_kind_tag.DispatcherKindTag where
 | CallingThread : dispatch.dispatcher_kind_tag.DispatcherKindTag
 
 /-- [fraktor_actor_kernel_domain::dispatch::execution_context_target::ExecutionContextTarget]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/execution_context_target.rs', lines 22:0-37:1
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/execution_context_target.rs', lines 22:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.execution_context_target.ExecutionContextTarget where
@@ -108,7 +108,7 @@ inductive dispatch.execution_context_target.ExecutionContextTarget where
   dispatch.execution_context_target.ExecutionContextTarget
 | DefaultFallbackSlot :
   dispatch.execution_context_target.ExecutionContextTarget
-| PinnedUnsupported : dispatch.execution_context_target.ExecutionContextTarget
+| PinnedDedicated : dispatch.execution_context_target.ExecutionContextTarget
 | NoExecutor : dispatch.execution_context_target.ExecutionContextTarget
 
 /-- [fraktor_actor_kernel_domain::dispatch::shutdown_schedule::ShutdownSchedule]

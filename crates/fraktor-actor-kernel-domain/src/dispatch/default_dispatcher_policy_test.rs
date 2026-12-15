@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{ActorExecutorPlacement, DefaultDispatcherPolicy, DispatcherKindTag};
+use super::{ActorExecutorPlacement, DefaultDispatcherPolicy, DispatcherKindTag, ExecutionContextTarget};
 
 #[test]
 fn pinned_registration_sets_pinned_even_for_default_id() {
@@ -68,4 +68,25 @@ fn actor_placement_chooses_dedicated_pinned_when_default_is_pinned() {
   assert_eq!(DefaultDispatcherPolicy::actor_placement(true, true), ActorExecutorPlacement::SharedPoolSlot);
   assert_eq!(DefaultDispatcherPolicy::actor_placement(false, true), ActorExecutorPlacement::DedicatedPinnedExecutor);
   assert_eq!(DefaultDispatcherPolicy::actor_placement(false, false), ActorExecutorPlacement::Manual);
+}
+
+#[test]
+fn pinned_non_default_without_slot_selects_pinned_dedicated() {
+  for has_builtin in [false, true] {
+    for has_default in [false, true] {
+      for has_pool in [false, true] {
+        assert_eq!(
+          DefaultDispatcherPolicy::execution_context_target(
+            Some(DispatcherKindTag::Pinned),
+            false,
+            false,
+            has_builtin,
+            has_default,
+            has_pool,
+          ),
+          ExecutionContextTarget::PinnedDedicated
+        );
+      }
+    }
+  }
 }

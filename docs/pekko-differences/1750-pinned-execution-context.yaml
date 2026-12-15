@@ -1,7 +1,0 @@
-category: 一時的（原典どおりに戻す）
-topic: pinned の dispatcher を実行文脈として使う
-pekko_source: '`actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:395-404`（`PinnedDispatcherConfigurator.dispatcher()` は lookup のたびに新しい `PinnedDispatcher` を作る）、`PinnedDispatcher.scala:30-43`（1 スレッドの thread-pool executor を持つ `Dispatcher`）、`Dispatcher.scala:103-113` と `AbstractDispatcher.scala:208-218`（`ExecutionContext` として渡したタスクをその executor で動かし、終わるまで住人として数える）'
-current_behavior: '`ActorSystem::dispatcher_execution_context` は、pinned の dispatcher の id に `ConfigurationException`（#2685 を名指す）を返し、タスクを動かさない。スレッドプールの dispatcher は自分の executor で、calling-thread の dispatcher は渡した側のスレッドで動かす。fraktor の pinned の executor はアクターごとに `DispatcherPool` の slot に置いてアクターが止まると外すので、lookup ごとに executor を作ると slot が増え続け、pool の外で持つと走っているタスクの executor を止める役が決まらない。試験は `crates/fraktor-actor/tests/dispatcher_named_execution_context_test.rs` の `a_pinned_dispatcher_has_no_execution_context_yet`'
-issue: '#2685'
-resolution_plan: '#2685 で pinned の factory の 1 スレッドの executor にタスクを渡し、shutdown-timeout の後に止めて slot を残さない形を入れ、このファイルを消す'
-status: open
