@@ -418,6 +418,25 @@ class AdaptorChecksSinceReady(unittest.TestCase):
         self.assertEqual(io.required_checks([draft_ci, draft_lean, ready_ci], REQUIRED, self.READY), PENDING)
         self.assertEqual(io.required_checks([draft_ci, draft_lean, ready_ci, ready_lean], REQUIRED, self.READY), SUCCESS)
 
+    def test_a_draft_run_still_going_at_the_ready_event_does_not_count(self):
+        # Its gate starts after the ready event, but its suite was created
+        # by the Draft-time event, so the skipped-heavy success does not count.
+        def gate(name, suite, started, run_id):
+            check = run_check(name=name)
+            check.update(startedAt=started, databaseId=run_id, checkSuite={"createdAt": suite})
+            return check
+
+        late = [
+            gate("CI Gate", "2026-12-15T06:50:00Z", "2026-12-15T07:05:00Z", 1),
+            gate("Lean Gate", "2026-12-15T06:50:00Z", "2026-12-15T07:06:00Z", 2),
+        ]
+        self.assertEqual(io.required_checks(late, REQUIRED, self.READY), PENDING)
+        ready = [
+            gate("CI Gate", "2026-12-15T07:00:01Z", "2026-12-15T07:40:00Z", 3),
+            gate("Lean Gate", "2026-12-15T07:00:01Z", "2026-12-15T07:41:00Z", 4),
+        ]
+        self.assertEqual(io.required_checks(late + ready, REQUIRED, self.READY), SUCCESS)
+
     def test_a_draft_time_failure_does_not_decide_a_ready_pr(self):
         draft_time = run_at("FAILURE", started="2026-12-15T06:00:00Z", run_id=1)
         self.assertEqual(io.required_checks(draft_time[:1], REQUIRED, self.READY), PENDING)

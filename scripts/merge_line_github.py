@@ -62,7 +62,7 @@ PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable merg
   ... on PullRequestCommit{commit{oid}}}}
  ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
  commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId}
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId checkSuite{createdAt}}
   ... on StatusContext{context state createdAt}}}}}}}"""
 
 ARM = (
@@ -127,9 +127,13 @@ def _age(c: dict) -> tuple[int, str]:
 
 
 def _started(c: dict) -> str:
-    """When a context started; "" for a queued check run, which is newer than any event."""
+    """When the run behind a context started. A check run takes its suite's creation, the event
+    that started the workflow run: a Draft run still going when the PR becomes ready creates its
+    gate after the ready event, yet its suite is older (#646). Without a suite, its own start;
+    "" for a queued check run, which is newer than any event."""
     if c["__typename"] == "CheckRun":
-        return c.get("startedAt") or c.get("completedAt") or ""
+        suite = (c.get("checkSuite") or {}).get("createdAt")
+        return suite or c.get("startedAt") or c.get("completedAt") or ""
     return c.get("createdAt") or ""
 
 
