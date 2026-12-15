@@ -158,5 +158,18 @@ FIXTURE = actor_fixture(
             ),
             ("onStopAutoResetTest",),
         ),
+        # On stop with default strategy, the strategy restart limit lets one more in-place restart through.
+        Mutant(
+            "strategy_limit_off_by_one",
+            (
+                (
+                    "maxRetries >= 0 and strategyRestartCount + 1 > maxRetries",
+                    "maxRetries >= 0 and strategyRestartCount > maxRetries",
+                ),
+            ),
+            ("onStopDefaultStrategyRetryLimitTest",),
+            skips=(("onStopDefaultStrategyRetryLimitTest", ("fireStartChild",)),),
+            violates=("invStrategyRestartCountBounded", "childFailsRestart"),
+        ),
     ),
 )
