@@ -61,7 +61,6 @@ scenarios:
   SCN-RQU-003:
     quint_runs:
     - newUidReleasesGateButKeepsOldMarkerTest
-    - unknownOriginIsDeliveredTest
     quint_invariants:
     - markerLifetime
     - deliveryRespectsOrigin
@@ -83,6 +82,22 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:472-480
     - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/RemoteQuarantinePiercingSpec.scala:80-112
     - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/RemoteRestartedQuarantinedSpec.scala:74-99
+  SCN-RQU-009:
+    quint_runs:
+    - unknownOriginIsDeliveredTest
+    quint_invariants:
+    - deliveryRespectsOrigin
+    - replyRespectsKind
+    quint_actions:
+    - deferInbound
+    - checkInbound
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-47
+    - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:72-77
   SCN-RQU-004:
     quint_runs:
     - inFlightAndReentrantSendAreGatedTest
@@ -273,6 +288,15 @@ negative_control_runs:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:511-522
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
+  bugDropPreHandshakeInboundTest:
+    ears_ids:
+    - EARS-RQU-011
+    breaks:
+    - deliveryRespectsOrigin
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:72-77
 source_cases:
 - node: remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/PiercingShouldKeepQuarantineSpec.scala
   case: not lose existing quarantine marker
