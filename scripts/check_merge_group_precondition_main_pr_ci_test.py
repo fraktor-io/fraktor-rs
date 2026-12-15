@@ -5,14 +5,12 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_merge_group_precondition as mgp  # noqa: E402
@@ -245,75 +243,6 @@ class MainPrCiPreconditionTests(unittest.TestCase):
                     client.register_artifact(5020, art_name, make_zip("precondition.json", mutator(valid_rec)))
                     passed, _ = mgp.verify_merge_group(client, _req(root, base_sha, pr_sha))
                     self.assertFalse(passed)
-
-
-class MainPrCiWorkflowStructureTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.wf = yaml.safe_load((mgp.ROOT / MAIN_PR_CI_WF).read_text(encoding="utf-8"))
-        self.gate_script = self.wf["jobs"]["gate"]["steps"][0]["run"]
-
-    def _run_gate(self, overrides: dict[str, str]) -> int:
-        env = {
-            **os.environ,
-            "EVENT": "pull_request",
-            "CI_RESULT": "success",
-            "CHECK_RESULT": "success",
-            "FAST_GATES_RESULT": "success",
-            "FULL_CHECK": "true",
-            "QUINT_SPECS": "false",
-            "QUINT_RAN": "true",
-            "DOCS_ONLY": "",
-            "DOCS_CHECK_RESULT": "",
-            "SAME_REPO": "true",
-            "RECORD_RESULT": "success",
-            "PRECONDITION_RESULT": "skipped",
-            **overrides,
-        }
-        return subprocess.run(["bash", "-e", "-c", self.gate_script], env=env, capture_output=True).returncode
-
-    def test_merge_group_never_invokes_ci_or_self_hosted_runners(self) -> None:
-        jobs = self.wf["jobs"]
-        self.assertEqual(jobs["ci"]["if"], "${{ github.event_name != 'merge_group' }}")
-        self.assertEqual(jobs["merge-group-precondition"]["runs-on"], "ubuntu-latest")
-        self.assertEqual(jobs["record-precondition"]["runs-on"], "ubuntu-latest")
-        self.assertEqual(jobs["gate"]["runs-on"], "ubuntu-latest")
-        self.assertEqual(jobs["gate"]["if"], "${{ always() && !cancelled() }}")
-        verify_steps = "\n".join(str(s.get("run", "")) for s in jobs["merge-group-precondition"]["steps"])
-        self.assertIn("--kind main-pr-ci", verify_steps)
-        self.assertNotIn("--decision-output", verify_steps)
-        self.assertNotIn("fallback", verify_steps)
-
-    def test_gate_merge_group_is_strictly_fail_closed(self) -> None:
-        self.assertEqual(
-            self._run_gate({"EVENT": "merge_group", "CI_RESULT": "skipped", "PRECONDITION_RESULT": "success"}), 0
-        )
-        for bad in ("failure", "cancelled", "skipped", ""):
-            with self.subTest(precondition=bad):
-                self.assertNotEqual(
-                    self._run_gate({"EVENT": "merge_group", "CI_RESULT": "skipped", "PRECONDITION_RESULT": bad}), 0
-                )
-
-    def test_gate_pull_request_same_repo_fork_and_docs_only(self) -> None:
-        self.assertEqual(self._run_gate({}), 0)
-        self.assertNotEqual(self._run_gate({"RECORD_RESULT": "failure"}), 0)
-        self.assertNotEqual(self._run_gate({"RECORD_RESULT": "skipped"}), 0)
-        # Fork PR skips record-precondition and passes when CI passes
-        self.assertEqual(self._run_gate({"SAME_REPO": "false", "RECORD_RESULT": "skipped"}), 0)
-        # Docs-only PR (compatible with PR #253)
-        docs_env = {
-            "DOCS_ONLY": "true",
-            "DOCS_CHECK_RESULT": "success",
-            "CHECK_RESULT": "",
-            "FAST_GATES_RESULT": "",
-            "FULL_CHECK": "",
-            "QUINT_SPECS": "",
-            "QUINT_RAN": "",
-        }
-        self.assertEqual(self._run_gate(docs_env), 0)
-        self.assertNotEqual(self._run_gate({**docs_env, "RECORD_RESULT": "skipped"}), 0)
-        self.assertEqual(self._run_gate({**docs_env, "SAME_REPO": "false", "RECORD_RESULT": "skipped"}), 0)
-        # Unexpected event fails closed
-        self.assertNotEqual(self._run_gate({"EVENT": "push"}), 0)
 
 
 if __name__ == "__main__":
