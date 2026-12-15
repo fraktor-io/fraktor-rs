@@ -13,6 +13,7 @@ FIXTURE = stream_fixture(
         "keepNoneTraversalReplayTest",
         "asyncIslandTraversalReplayTest",
         "wrongStackDepthTraversalReplayTest",
+        "transformAfterKeepRightTest",
     ),
     fields=("state",),
     mutants=(

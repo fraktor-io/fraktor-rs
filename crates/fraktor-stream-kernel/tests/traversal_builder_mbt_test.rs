@@ -149,7 +149,7 @@ impl Harness {
         let hits = self.transform_hits.clone();
         self.builder.transform_mat(move |value| {
           hits.fetch_add(1, Ordering::SeqCst);
-          let n = value.downcast::<i32>().expect("transform awaits first atomic's value");
+          let n = value.downcast::<i32>().expect("transform requires a scalar materialized value");
           Ok(MatValue::new(n + 100))
         });
       },
@@ -218,7 +218,9 @@ fn materialized_values(value: MatValue) -> Vec<i32> {
 
 #[test]
 fn traversal_builder_runs_replay() {
-  for (run, rows) in load(include_str!("traversal_builder_traces.json")) {
+  let traces = load(include_str!("traversal_builder_traces.json"));
+  assert!(traces.contains_key("transformAfterKeepRightTest"), "missing scalar transform after Keep.right");
+  for (run, rows) in traces {
     let mut harness = Harness::new();
     assert_eq!(mismatch(&rows, |action| harness.apply(action)), None, "{run}");
   }
