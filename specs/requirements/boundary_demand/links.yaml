@@ -22,7 +22,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
@@ -37,7 +37,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:162-175
@@ -50,7 +50,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
@@ -62,7 +62,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-588
@@ -172,7 +172,7 @@ gaps:
     kind: missing-in-quint
     issue: "#484"
     note: >-
-      stream_test_kit_spec.rs の probe_to_strict_with_failing_source_panics、
-      probe_expect_next_or_error_with_right_element_and_error、probe_expect_error_returns_same_error_instance
-      で 3 ケースを試験済み。boundary_demand.qnt の対象は境界の要求数で、Probe のアサーションはモデル化されていない。
-      誤った要素・終端信号の拒否、指定時間での失敗、Java List ヘルパの扱いも未解決。
+      All 22 StreamTestKitSpec cases are ported 1:1 in stream_test_kit_spec.rs (one test function per
+      upstream case). boundary_demand.qnt models boundary demand only; the probe's own assertions
+      (rejecting a wrong element or terminal signal, failing after a timeout, the element-list helper)
+      are not modeled in Quint.

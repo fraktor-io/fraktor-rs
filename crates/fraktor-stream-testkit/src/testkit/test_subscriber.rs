@@ -66,17 +66,9 @@ impl<T: Send + 'static> TestSubscriber<T> {
   ///
   /// Panics if no [`SubscriberEvent`] arrives within `timeout`.
   pub fn expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T> {
-    let deadline = Instant::now() + timeout;
-    let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-    loop {
-      if let Some(event) = guard.events.pop_front() {
-        return event;
-      }
-      let remaining = deadline.saturating_duration_since(Instant::now());
-      assert!(!remaining.is_zero(), "expected SubscriberEvent, but timed out after {timeout:?}");
-      let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
-      guard = next_guard;
-    }
+    self
+      .poll_event(timeout)
+      .unwrap_or_else(|| panic!("timeout ({timeout:?}) during expectMsg while waiting for SubscriberEvent"))
   }
 
   /// Pops and returns the next raw [`SubscriberEvent`], waiting up to `DEFAULT_TIMEOUT`.
@@ -149,22 +141,59 @@ impl<T: Send + 'static> TestSubscriber<T> {
     }
   }
 
-  /// Asserts that the next event is `OnNext` matching `pf`, returning its mapped value.
+  /// Asserts that the next event is `OnNext` matching `pf`, returning its mapped value
+  /// (`TestSubscriber.ManualProbe#expectNextPF`).
   ///
   /// # Panics
   ///
   /// Panics if no event arrives before the default timeout, the next event is not
   /// `SubscriberEvent::OnNext`, or `pf` returns `None`.
   pub fn expect_next_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> R {
+    self.expect_next_with_timeout_pf(DEFAULT_TIMEOUT, pf)
+  }
+
+  /// Asserts that `OnNext` matching `pf` arrives within `max`, returning its mapped value
+  /// (`TestSubscriber.ManualProbe#expectNextWithTimeoutPF`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives within `max`, the next event is not `SubscriberEvent::OnNext`, or
+  /// `pf` returns `None`.
+  pub fn expect_next_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R {
+    const HINT: &str = "message matching partial function";
     self.consume_head_subscription();
-    match self.expect_event() {
-      | SubscriberEvent::OnNext(elem) => {
-        pf(&elem).unwrap_or_else(|| panic!("expected message matching partial function"))
+    let event = self.poll_event(max).unwrap_or_else(|| panic!("timeout ({max:?}) during expectMsg: {HINT}"));
+    let unexpected = match &event {
+      | SubscriberEvent::OnNext(elem) => match pf(elem) {
+        | Some(mapped) => return mapped,
+        | None => "OnNext",
       },
-      | SubscriberEvent::OnComplete => panic!("expected OnNext, got OnComplete"),
-      | SubscriberEvent::OnError(err) => panic!("expected OnNext, got OnError({err})"),
-      | SubscriberEvent::OnSubscribe(_) => panic!("expected OnNext, got OnSubscribe"),
-    }
+      | SubscriberEvent::OnComplete => "OnComplete",
+      | SubscriberEvent::OnError(_) => "OnError",
+      | SubscriberEvent::OnSubscribe(_) => "OnSubscribe",
+    };
+    panic!("expected: {HINT} but got unexpected message {unexpected}")
+  }
+
+  /// Asserts that `OnNext` matching `pf` arrives within the default timeout and returns the probe
+  /// for chaining (`TestSubscriber.ManualProbe#expectNextChainingPF`).
+  ///
+  /// # Panics
+  ///
+  /// Panics under the same conditions as [`Self::expect_next_pf`].
+  pub fn expect_next_chaining_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> &Self {
+    self.expect_next_chaining_with_timeout_pf(DEFAULT_TIMEOUT, pf)
+  }
+
+  /// Asserts that `OnNext` matching `pf` arrives within `max` and returns the probe for chaining
+  /// (`TestSubscriber.ManualProbe#expectNextChainingPF(max, f)`).
+  ///
+  /// # Panics
+  ///
+  /// Panics under the same conditions as [`Self::expect_next_with_timeout_pf`].
+  pub fn expect_next_chaining_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self {
+    let _mapped: R = self.expect_next_with_timeout_pf(max, pf);
+    self
   }
 
   /// Asserts no pending events are queued on this probe.
@@ -177,28 +206,46 @@ impl<T: Send + 'static> TestSubscriber<T> {
     assert!(guard.events.is_empty(), "expected no message, but {} event(s) were queued", guard.events.len());
   }
 
-  /// Requests all elements until completion (`TestSubscriber.Probe#toStrict`, `StreamTestKitSpec.scala:32-71`).
+  /// Requests all elements and collects them until completion, waiting at most `at_most` in total
+  /// (`TestSubscriber.ManualProbe#toStrict`).
   ///
   /// # Panics
   ///
-  /// Panics if waiting for a subscription or event times out, or if `SubscriberEvent::OnError` is
-  /// received before completion.
-  pub fn to_strict(&self) -> Vec<T>
+  /// Panics if waiting for a subscription or event exceeds `at_most`, or if
+  /// `SubscriberEvent::OnError` is received before completion.
+  pub fn to_strict(&self, at_most: Duration) -> Vec<T>
   where
     T: fmt::Debug,
   {
+    let deadline = Instant::now() + at_most;
     let sub = self.ensure_subscription();
     sub.request(i64::MAX);
     let mut collected = Vec::new();
     loop {
-      match self.expect_event() {
+      match self.expect_event_within(deadline.saturating_duration_since(Instant::now())) {
         | SubscriberEvent::OnNext(elem) => collected.push(elem),
         | SubscriberEvent::OnComplete => return collected,
         | SubscriberEvent::OnError(err) => {
-          panic!("toStrict received OnError({err}) after collecting {collected:?}");
+          panic!("toStrict received OnError while draining stream! Accumulated elements: {collected:?}, cause: {err}");
         },
         | SubscriberEvent::OnSubscribe(_) => {},
       }
+    }
+  }
+
+  fn poll_event(&self, timeout: Duration) -> Option<SubscriberEvent<T>> {
+    let deadline = Instant::now() + timeout;
+    let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+      if let Some(event) = guard.events.pop_front() {
+        return Some(event);
+      }
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        return None;
+      }
+      let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
+      guard = next_guard;
     }
   }
 
@@ -268,6 +315,20 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
       }
     }
     out
+  }
+
+  /// Asserts that the next events are `OnNext` of each element of `all`, in order
+  /// (`TestSubscriber.ManualProbe#expectNextN(all)`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if an event does not arrive before the default timeout or does not equal the next
+  /// expected `OnNext`.
+  pub fn expect_next_n_elements(&self, all: impl IntoIterator<Item = T>) -> &Self {
+    for expected in all {
+      self.expect_next(expected);
+    }
+    self
   }
 
   /// Asserts the next event is either `OnNext(expected)` or `OnError(expected_error)`.

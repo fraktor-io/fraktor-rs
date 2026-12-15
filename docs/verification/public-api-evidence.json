@@ -2097,6 +2097,10 @@
     "exclude": "test-harness",
     "reason": "試験用の線形グラフを組み立て、グラフが静止するまで駆動するテストキットの入口。実行した stage の公開経路は個別に記録する。"
   },
+  "stream-subscriber-probe-test-harness": {
+    "exclude": "test-harness",
+    "reason": "TestSubscriber probe assertions ported from Pekko StreamTestKit (expectNextWithTimeoutPF, expectNextChainingPF, expectNextN(all), toStrict(atMost)). Their pass and failure paths are exercised by stream_test_kit_spec.rs (#467)."
+  },
   "stream-request": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#non_positive_request_rejected",

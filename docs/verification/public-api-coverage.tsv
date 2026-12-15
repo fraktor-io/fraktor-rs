@@ -4574,16 +4574,20 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_error(&self) -> S
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event(&self) -> SubscriberEvent<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next(&self, expected: T) -> &Self	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-subscriber-probe-test-harness
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-subscriber-probe-test-harness
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_n(&self, count: usize) -> Vec<T>	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_n_elements(&self, all: impl IntoIterator<Item = T>) -> &Self	stream-subscriber-probe-test-harness
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_or_complete(&self, expected: T) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_or_error(&self, expected: T, expected_error: &StreamError) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> R	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R	stream-subscriber-probe-test-harness
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_no_message(&self)	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_subscription(&self) -> Arc<dyn Subscription>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Self>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::probe() -> Arc<Self>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::request(&self, n: i64) -> &Self	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestSubscriber::to_strict(&self) -> Vec<T> where T: fmt::Debug	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::to_strict(&self, at_most: Duration) -> Vec<T> where T: fmt::Debug	stream-subscriber-probe-test-harness
 pub fn fraktor_stream_typed::actor_sink::ActorSink::actor_ref<T: Any + Clone + Send + Sync + 'static>(target: ActorRef<T>, on_complete_message: T, on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static) -> TypedActorRefSink<T>	stream-typed-actor-source-sink
 pub fn fraktor_stream_typed::actor_sink::ActorSink::actor_ref_with_backpressure<T: Any + Send + Sync + 'static, M: Any + Clone + Send + Sync + 'static, A: Any + Clone + PartialEq + Send + Sync + 'static>(target: ActorRef<M>, message_adapter: impl Fn(ActorRef<A>, T) -> M + Send + Sync + 'static, on_init_message: impl Fn(ActorRef<A>) -> M + Send + Sync + 'static, ack_message: Option<A>, on_complete_message: M, on_failure_message: impl Fn(StreamError) -> M + Send + Sync + 'static) -> TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
 pub fn fraktor_stream_typed::actor_source::ActorSource::actor_ref<T: Any + Send + Sync + Clone + 'static>(completion_matcher: impl Fn(&T) -> bool + Send + Sync + 'static, failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TypedActorRefSource<T>	stream-typed-actor-source-sink

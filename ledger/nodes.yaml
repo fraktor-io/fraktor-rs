@@ -29292,7 +29292,7 @@ nodes:
     module: stream-testkit
     class: StreamTestKitSpec
     test_cases_approx: 22
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29303,14 +29303,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 22
+    ported: 22
+    passing: 22
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
   name: stream-testkit:TestPublisherSubscriberSpec
   kind: test
@@ -34603,10 +34604,10 @@ nodes:
     module: stream-tests
     class: JsonFramingTest
     test_cases_approx: 1
-  status: unported
+  status: do_not_port
   triage:
-    kind: pending
-    reason: "条件付き除外登録（2026-12-09 オーナー承認（案 A）・bundle-1-javadsl・代替未完了のため unported 維持）"
+    kind: do_not_port
+    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): stream-tests:JsonFramingSpec is green in crates/fraktor-stream/tests/json_framing_spec.rs"
   needs:
     testkit: ['pekko-spec']
     premise_flags: []
@@ -34623,6 +34624,7 @@ nodes:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
   conditional_exclusion:
     bundle: bundle-1-javadsl
     decision: "2026-12-09 オーナー承認（案 A）"
@@ -34634,7 +34636,8 @@ nodes:
       - kind: scaladsl_port
         target: "scaladsl/JsonFramingSpec.scala"
         description: "対応する scaladsl Spec 移植で 1 ケースを検証"
-        fulfilled: false
+        fulfilled: true
+        evidence: "crates/fraktor-stream/tests/json_framing_spec.rs (stream-tests:JsonFramingSpec green)"
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala
   name: stream-tests:KeepGoingStageSpec
   kind: test
@@ -38574,10 +38577,10 @@ nodes:
     module: stream-typed
     class: ActorSourceSinkCompileTest
     test_cases_approx: 0
-  status: unported
+  status: do_not_port
   triage:
-    kind: pending
-    reason: "条件付き除外登録（2026-12-09 オーナー承認（案 A）・bundle-1-javadsl・代替未完了のため unported 維持）"
+    kind: do_not_port
+    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): the compile-only alternative crates/fraktor-stream-typed/tests/actor_source_sink_compile_test.rs exists"
   needs:
     testkit: []
     premise_flags: []
@@ -38591,9 +38594,10 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: fraktor-stream-typed
-    test_file: crates/fraktor-stream-typed/tests/actor_source_sink_compile_test.rs
+    crate: null
+    test_file: null
   goal: null
+  verified_against: v2.0.0
   conditional_exclusion:
     bundle: bundle-1-javadsl
     decision: "2026-12-09 オーナー承認（案 A）"
