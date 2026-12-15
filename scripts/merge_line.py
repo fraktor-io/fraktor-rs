@@ -32,12 +32,14 @@ checks finish.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 SUCCESS, PENDING, FAILURE = "success", "pending", "failure"
 MERGEABLE, CONFLICTING = "MERGEABLE", "CONFLICTING"
 READY_MERGE_STATES = frozenset({"CLEAN", "UNSTABLE", "HAS_HOOKS"})
+REVIEW_GRACE = dt.timedelta(minutes=15)
 UPDATE_LIMIT = 2
 HOLD_LABEL = "merge-hold"
 EJECTED_LABEL = "queue:ejected"
@@ -65,6 +67,7 @@ class Pull:
     ejected_at: str = ""
     ejected_label: bool = False
     conflict_noted: bool = False
+    review_wait_since: str = ""
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,12 @@ def ejected(p: Pull, stage: int) -> str | None:
     return None
 
 
+def review_wait_since(since: str, now: dt.datetime, reviewed: bool) -> str:
+    if reviewed or now >= dt.datetime.fromisoformat(since.replace("Z", "+00:00")) + REVIEW_GRACE:
+        return ""
+    return since
+
+
 def _skip(p: Pull, stage: int) -> str | None:
     return owner_must_act(p) or ejected(p, stage)
 
@@ -138,7 +147,14 @@ def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int
         if not _skip(p, stage) and p.checks != SUCCESS
     ]
     green = _green(order, stage)
-    ready = [p for p in green if _ready(p, stage)]
+    ready = []
+    for p in green:
+        if not _ready(p, stage):
+            continue
+        if p.review_wait_since and not p.auto_merge:
+            waits.append(f"#{p.number} skipped: waiting for CodeRabbit on this head (since {p.review_wait_since})")
+        else:
+            ready.append(p)
     if stage == SERIAL:
         ready = ready[:1]
     actions = []

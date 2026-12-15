@@ -42,6 +42,7 @@ from merge_line import (  # noqa: E402
     base_candidates,
     decide,
     overlaps,
+    review_wait_since,
 )
 
 SHADOW, ACT = "shadow", "act"
@@ -56,14 +57,15 @@ LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(ow
 
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
+ ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
+ reviews(last:100){nodes{author{login} commit{oid} submittedAt}}
  labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
  timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{
   __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
   ... on PullRequestCommit{commit{oid}}}}
- ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
- commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId checkSuite{createdAt}}
-  ... on StatusContext{context state createdAt}}}}}}}"""
+ commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){totalCount nodes{__typename
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt app{slug}}}
+  ... on StatusContext{context state createdAt description creator{login}}}}}}}}"""
 
 ARM = (
     "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge("
@@ -198,7 +200,8 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}"
     raw = graphql(run, query, owner=owner, name=name)["repository"]
     required = required_names(run, repo)
-    pulls = [to_pull(raw[f"p{n}"], required) for n in numbers]
+    now = dt.datetime.now(dt.timezone.utc)
+    pulls = [to_pull(raw[f"p{n}"], required, now) for n in numbers]
     candidates = base_candidates(pulls, outside, stage)
     if candidates:
         main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
@@ -254,9 +257,52 @@ def conflict_noted(run: Runner, repo: str, number: int, head: str) -> bool:
     return bool(out.strip())
 
 
-def to_pull(r: dict, required: frozenset[str]) -> Pull:
+def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
+    """GitHub returns null for pushedDate. The first suite timestamps the push even for an old commit."""
+    suites = [(c.get("checkSuite") or {}).get("createdAt") for c in contexts]
+    pushed = min((at for at in suites if at), default=commit.get("committedDate") or r["createdAt"])
+    ready = max((e["createdAt"] for e in r["ready"]["nodes"]), default=r["createdAt"])
+    return max(pushed, ready)
+
+
+def reviewed_head(r: dict, contexts: list[dict]) -> bool:
+    if any(
+        (review.get("author") or {}).get("login") == "coderabbitai"
+        and (review.get("commit") or {}).get("oid") == r["headRefOid"]
+        and review["submittedAt"]
+        for review in r["reviews"]["nodes"]
+    ):
+        return True
+    statuses = [
+        c for c in contexts
+        if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
+    ]
+    checks = [
+        c for c in contexts
+        if c.get("name") == "CodeRabbit"
+        and ((c.get("checkSuite") or {}).get("app") or {}).get("slug") == "coderabbitai"
+    ]
+    latest = max(checks, key=_age, default=None)
+    if latest:
+        if latest["status"] != "COMPLETED":
+            return False
+        if latest["conclusion"] in {"SUCCESS", "SKIPPED"}:
+            return True
+        message = latest.get("title")
+    else:
+        status = max(statuses, key=_age, default=None)
+        if not status or status["state"] == "PENDING":
+            return False
+        message = status.get("description")
+    text = (message or "").lower()
+    return "rate limit" in text or "skipped" in text
+
+
+def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
     head_commits = r["commits"]["nodes"]
     head_commit = head_commits[0]["commit"] if head_commits else {}
+    if head_commit.get("oid") != r["headRefOid"]:
+        raise RuntimeError(f"#{r['number']} head changed while reading checks")
     rollup = head_commit.get("statusCheckRollup") or {}
     contexts = rollup.get("contexts") or {"totalCount": 0, "nodes": []}
     for what, connection in (
@@ -274,6 +320,9 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         bug=BUG_LABEL in labels,
         lines=r["additions"] + r["deletions"],
         hold=HOLD_LABEL in labels,
+        review_wait_since=review_wait_since(
+            review_start(r, head_commit, contexts["nodes"]), now, reviewed_head(r, contexts["nodes"])
+        ),
         checks=required_checks(contexts["nodes"], required, ready_since(r["ready"]["nodes"])),
         unresolved=sum(1 for t in r["reviewThreads"]["nodes"] if not t["isResolved"]),
         mergeable=r["mergeable"],

@@ -282,7 +282,7 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
         "timelineItems": {"nodes": [committed(f"{n:040d}")] if timeline is None else list(timeline)},
         "ready": {"nodes": list(ready)},
-        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
+        "commits": {"nodes": [{"commit": {"oid": f"{n:040d}", "statusCheckRollup": {"contexts": contexts}}}]},
     }
 
 
@@ -483,16 +483,14 @@ class HeadReview(unittest.TestCase):
         node["createdAt"] = "2026-12-15T11:16:57Z"
         node["ready"]["nodes"] = [{"createdAt": time} for time in ready]
         node["reviews"]["nodes"] = [
-            {"author": {"login": login}, "commit": {"oid": oid}} for login, oid in reviews
+            {"author": {"login": login}, "commit": {"oid": oid}, "submittedAt": "2026-12-15T16:02:00Z"} for login, oid in reviews
         ]
         commit = node["commits"]["nodes"][0]["commit"]
         commit["committedDate"] = "2026-12-15T11:07:27Z"
         suite = "2026-12-15T11:16:56Z" if ready else "2026-12-15T16:00:00Z"
         commit["statusCheckRollup"]["contexts"]["nodes"][0]["checkSuite"] = {"createdAt": suite}
         now = dt.datetime.fromisoformat(f"2026-12-15T{at}+00:00")
-        with mock.patch.object(io.dt, "datetime", wraps=dt.datetime) as clock:
-            clock.now.return_value = now
-            return decide([io.to_pull(node, REQUIRED)])
+        return decide([io.to_pull(node, REQUIRED, now)])
 
     def test_waits_for_review_even_when_required_checks_pass(self):
         result = self.decision()
@@ -513,6 +511,12 @@ class HeadReview(unittest.TestCase):
 
     def test_draft_time_does_not_consume_review_grace(self):
         self.assertFalse(self.decision(ready=["2026-12-15T16:02:46Z"]).actions)
+
+    def test_explicit_skip_or_rate_limit_status_counts(self):
+        status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
+        for description in ("Review skipped", "Rate limited"):
+            self.assertTrue(self.decision(checks=[dict(status, state="ERROR", description=description)]).actions)
+        self.assertFalse(self.decision(checks=[dict(status, state="PENDING", description="Review skipped")]).actions)
 
     def test_completed_check_from_the_app_counts(self):
         check = run_check(name="CodeRabbit")
@@ -604,7 +608,7 @@ class AdaptorEjection(unittest.TestCase):
     HEAD, OLD, NEW = f"{1:040d}", "a" * 40, "b" * 40
 
     def pull(self, **kw):
-        return io.to_pull(pr_node(1, checks=both_gates(), **kw), REQUIRED)
+        return io.to_pull(pr_node(1, checks=both_gates(), **kw), REQUIRED, dt.datetime.now(dt.timezone.utc))
 
     def test_the_latest_failed_removal_of_the_current_head_marks_it_ejected(self):
         timeline = [
