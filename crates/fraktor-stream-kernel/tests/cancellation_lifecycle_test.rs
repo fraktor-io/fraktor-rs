@@ -14,7 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt` driving
+//! Hand-written scenarios for the witness and bug runs of
+//! `crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt`. They read no Quint trace (#680).
+//! They drive
 //! `CancellationStrategy`, `StageContext::cancel_stage`, deferred `AfterDelay` cancellation,
 //! `DoOnFirstStage`, `DoOnCancelStage`, and the `Sink.onComplete` once-only callback (#1889).
 //!
@@ -198,7 +200,7 @@ fn terminal_count(signals: &[Signal]) -> usize {
 }
 
 #[test]
-fn cancellation_lifecycle_runs_replay() {
+fn cancellation_lifecycle_follows_witness_scenarios() {
   // Witness 1 (SCN-SCL-001): immediatePropagateFailureTest — PropagateFailure + Failure cause fails.
   let strategy = CancellationStrategy::PropagateFailure;
   let kind = StageContext::cancel_cause_kind(Some(&failure()));
@@ -251,7 +253,7 @@ fn cancellation_lifecycle_runs_replay() {
 }
 
 #[test]
-fn cancellation_lifecycle_rejects_broken_modes() {
+fn cancellation_lifecycle_excludes_bug_modes() {
   // Negative control 1 (bugPropagateFailureCompletesOnErrorTest).
   assert_eq!(CancellationStrategyKind::PropagateFailure.resolve(CancelCauseKind::Failure), StageOutcome::Fail);
   assert_eq!(

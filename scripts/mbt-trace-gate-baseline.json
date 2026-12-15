@@ -1,17 +1,5 @@
 [
   {
-    "code": "MBT_FILE_WITHOUT_TRACE",
-    "path": "crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs",
-    "issue": "#1889",
-    "reason": "stage 4 MBT from #2280 (Refs #1889) replays a hand-written scenario; the spec is pre-registered and reads no Quint trace yet"
-  },
-  {
-    "code": "MBT_FILE_WITHOUT_TRACE",
-    "path": "crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs",
-    "issue": "#1889",
-    "reason": "stage 4 MBT from #2280 (Refs #1889) replays a hand-written scenario; the spec is pre-registered and reads no Quint trace yet"
-  },
-  {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
     "issue": "#2175",
@@ -157,20 +145,8 @@
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt",
-    "issue": "#1889",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-stream-kernel/specs/kill_switch.qnt",
     "issue": "#1896",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/supervision_recovery.qnt",
-    "issue": "#1889",
     "reason": "stream spec pre-registered without any replay, so without a negative control"
   },
   {
@@ -199,20 +175,8 @@
   },
   {
     "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-cancellation-lifecycle.json",
-    "issue": "#1889",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
     "path": "mbt-replays/stream-kill-switch.json",
     "issue": "#1896",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-supervision-recovery.json",
-    "issue": "#1889",
     "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
   }
 ]

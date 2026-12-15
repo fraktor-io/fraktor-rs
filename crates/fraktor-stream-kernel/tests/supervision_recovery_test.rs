@@ -14,7 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/fraktor-stream-kernel/specs/supervision_recovery.qnt` driving
+//! Hand-written scenarios for the witness and bug runs of
+//! `crates/fraktor-stream-kernel/specs/supervision_recovery.qnt`. They read no Quint trace (#680).
+//! They drive
 //! `MapStage`, `DoOnFirstStage`, `RecoverStage`, `RecoverWithStage`, `MapErrorStage`,
 //! `OnErrorCompleteStage`, `WireTapStage`, `SupervisionDecider`, and `RecoverWithBudget` (#1889).
 //!
@@ -183,7 +185,7 @@ fn counting_first(
 }
 
 #[test]
-fn supervision_recovery_runs_replay() {
+fn supervision_recovery_follows_witness_scenarios() {
   // Witness 1 (SCN-SSR-001): supervisionDirectivesLifecycleTest
   // processOkElem -> failWithResume (accState kept) -> failWithRestart (accState reset)
   //   -> onErrorContinueMatch (consumer once) -> failWithStop (failed, nothing emitted after).
@@ -263,7 +265,7 @@ fn supervision_recovery_runs_replay() {
 }
 
 #[test]
-fn supervision_recovery_rejects_broken_modes() {
+fn supervision_recovery_excludes_bug_modes() {
   // Negative control 1 (bugEmitAfterStopTest): nothing is emitted once Stop failed the stage.
   let mut stopped =
     Pipeline::new(vec![supervised_map(SupervisionDecider::stopping())], CancellationStrategy::default());
