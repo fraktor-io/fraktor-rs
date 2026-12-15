@@ -7,8 +7,10 @@ from __future__ import annotations
 import copy
 import json
 import re
+import subprocess
 import tempfile
 import unittest
+from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -55,29 +57,116 @@ def _check_top_level(config: dict[str, Any]) -> list[str]:
     return errors
 
 
-def _rule_applies(rule: dict[str, Any], manager: str, package: str) -> bool:
-    managers = rule.get("matchManagers")
-    if managers is not None and manager not in managers:
-        return False
-    names = rule.get("matchPackageNames")
-    if names is None:
+@dataclass(frozen=True)
+class Target:
+    """One dependency Renovate would update: its manager, package name, and manifest file."""
+
+    manager: str
+    package: str
+    file: str
+
+
+@dataclass(frozen=True)
+class ProtectedTargets:
+    quint: tuple[Target, ...]
+    internal_crates: tuple[Target, ...]
+    actions: tuple[Target, ...]
+
+
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    """minimatch as Renovate uses it: `**/` spans directories, `*` and `?` stay inside one."""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+REGEX_PATTERN = re.compile(r"^/(.*)/(i?)$")
+
+
+def _pattern_matches(pattern: str, value: str) -> bool:
+    regex = REGEX_PATTERN.match(pattern)
+    if regex:
+        return re.search(regex.group(1), value, re.IGNORECASE if regex.group(2) else 0) is not None
+    return _glob_regex(pattern).match(value) is not None
+
+
+def _patterns_match(patterns: Any, value: str) -> bool:
+    """Renovate list semantics: some positive pattern (or none given) matches and no `!` pattern does."""
+    if not isinstance(patterns, list):
         return True
-    for name in names:
-        if name.startswith("/") and name.endswith("/") and len(name) > 1:
-            if re.search(name[1:-1], package):
-                return True
-        elif name == package:
-            return True
-    return False
+    positives = [p for p in patterns if isinstance(p, str) and not p.startswith("!")]
+    negatives = [p[1:] for p in patterns if isinstance(p, str) and p.startswith("!")]
+    if positives and not any(_pattern_matches(p, value) for p in positives):
+        return False
+    return not any(_pattern_matches(p, value) for p in negatives)
 
 
-def effective_setting(rules: list[dict[str, Any]], manager: str, package: str, key: str) -> Any:
-    """The value of `key` after every rule matching the package applies in order, later rules winning."""
+def _rule_applies(rule: dict[str, Any], target: Target) -> bool:
+    """Every selector of a rule must match. Selectors that depend on the update itself
+    (`matchUpdateTypes`, `matchCurrentVersion`, ...) are assumed to match, so an override is never missed."""
+    managers = rule.get("matchManagers")
+    if isinstance(managers, list) and target.manager not in managers:
+        return False
+    return _patterns_match(rule.get("matchFileNames"), target.file) and _patterns_match(
+        rule.get("matchPackageNames"), target.package
+    )
+
+
+def effective_setting(rules: list[dict[str, Any]], target: Target, key: str) -> Any:
+    """The value of `key` after every rule matching the target applies in order, later rules winning."""
     value = None
     for rule in rules:
-        if key in rule and _rule_applies(rule, manager, package):
+        if key in rule and _rule_applies(rule, target):
             value = rule[key]
     return value
+
+
+USES_RE = re.compile(r"^\s*-?\s*uses:\s*['\"]?([^@\s'\"]+)@", re.MULTILINE)
+CRATE_NAME_RE = re.compile(r'^name\s*=\s*"(fraktor-[^"]+)"', re.MULTILINE)
+
+
+def repo_protected_targets(repo_root: Path) -> ProtectedTargets:
+    """Every Quint dependency, internal crate reference, and action reference tracked in the repository."""
+    files = subprocess.run(
+        ["git", "ls-files"], cwd=repo_root, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+
+    def text(path: str) -> str:
+        return (repo_root / path).read_text(encoding="utf-8")
+
+    package_jsons = [f for f in files if f == "package.json" or f.endswith("/package.json")]
+    quint = tuple(Target("npm", "@informalsystems/quint", f) for f in package_jsons if "@informalsystems/quint" in text(f))
+    manifests = [f for f in files if f == "Cargo.toml" or f.endswith("/Cargo.toml")]
+    crates = sorted({name for f in manifests for name in CRATE_NAME_RE.findall(text(f))})
+    internal = tuple(Target("cargo", crate, f) for crate in crates for f in manifests)
+    action_files = [
+        f
+        for f in files
+        if (f.startswith(".github/workflows/") and f.endswith((".yml", ".yaml")))
+        or (f.startswith(".github/actions/") and f.endswith(("action.yml", "action.yaml")))
+    ]
+    actions = tuple(
+        Target("github-actions", "/".join(ref.split("/")[:2]), f)
+        for f in action_files
+        for ref in sorted(set(USES_RE.findall(text(f))))
+        if not ref.startswith(("./", "docker://"))
+    )
+    return ProtectedTargets(quint, internal, actions)
 
 
 def _matches_quint(rule: dict[str, Any]) -> bool:
@@ -85,7 +174,7 @@ def _matches_quint(rule: dict[str, Any]) -> bool:
     return isinstance(names, list) and "@informalsystems/quint" in names
 
 
-def _check_package_rules(config: dict[str, Any]) -> list[str]:
+def _check_package_rules(config: dict[str, Any], targets: ProtectedTargets) -> list[str]:
     errors: list[str] = []
     rules = config.get("packageRules")
     if not isinstance(rules, list) or not rules:
@@ -124,12 +213,15 @@ def _check_package_rules(config: dict[str, Any]) -> list[str]:
     if not cargo_internal:
         errors.append("internal /^fraktor-/ workspace crates must be disabled for cargo")
 
-    if effective_setting(dict_rules, "npm", "@informalsystems/quint", "enabled") is not False:
-        errors.append("a later packageRule re-enables @informalsystems/quint")
-    if effective_setting(dict_rules, "cargo", "fraktor-actor", "enabled") is not False:
-        errors.append("a later packageRule re-enables internal /^fraktor-/ workspace crates")
-    if effective_setting(dict_rules, "github-actions", "actions/checkout", "automerge") is True:
-        errors.append("a later packageRule turns on github-actions automerge")
+    for target in targets.quint:
+        if effective_setting(dict_rules, target, "enabled") is not False:
+            errors.append(f"a later packageRule re-enables @informalsystems/quint in {target.file}")
+    for target in targets.internal_crates:
+        if effective_setting(dict_rules, target, "enabled") is not False:
+            errors.append(f"a later packageRule re-enables internal crate {target.package} in {target.file}")
+    for target in targets.actions:
+        if effective_setting(dict_rules, target, "automerge") is True:
+            errors.append(f"a later packageRule turns on github-actions automerge for {target.package} in {target.file}")
 
     for manager in ("cargo", "npm", "pip_requirements"):
         grouped = any(
@@ -167,10 +259,10 @@ def _check_lean_toolchain_ignored(config: dict[str, Any]) -> list[str]:
     return ["tools/lean/lean-toolchain must be ignored so Lean toolchain pins are not modified"]
 
 
-def validate_renovate_config(config: dict[str, Any], repo_root: Path) -> list[str]:
+def validate_renovate_config(config: dict[str, Any], repo_root: Path, targets: ProtectedTargets) -> list[str]:
     """Validate Renovate policy invariants and return a list of violation messages."""
     errors = _check_top_level(config)
-    errors.extend(_check_package_rules(config))
+    errors.extend(_check_package_rules(config, targets))
     errors.extend(_check_lean_toolchain_ignored(config))
     if (repo_root / ".github" / "dependabot.yml").exists():
         errors.append(".github/dependabot.yml must not exist alongside renovate.json")
@@ -187,11 +279,33 @@ def load_renovate_config(path: Path = RENOVATE_JSON) -> dict[str, Any]:
 class RenovateConfigPolicyTest(unittest.TestCase):
     def test_repo_renovate_config_satisfies_all_policy_invariants(self) -> None:
         config = load_renovate_config()
-        errors = validate_renovate_config(config, ROOT)
+        errors = validate_renovate_config(config, ROOT, repo_protected_targets(ROOT))
         self.assertEqual(errors, [], f"renovate.json policy violations: {errors}")
+
+    def test_the_repo_inventory_finds_every_protected_class(self) -> None:
+        targets = repo_protected_targets(ROOT)
+        self.assertIn(Target("npm", "@informalsystems/quint", "package.json"), targets.quint)
+        self.assertGreaterEqual(len({t.package for t in targets.internal_crates}), 20)
+        self.assertIn("actions/checkout", {t.package for t in targets.actions})
+        self.assertIn("Swatinem/rust-cache", {t.package for t in targets.actions})
 
     def test_dependabot_config_does_not_exist(self) -> None:
         self.assertFalse((ROOT / ".github" / "dependabot.yml").exists())
+
+
+FIXTURE_TARGETS = ProtectedTargets(
+    quint=(Target("npm", "@informalsystems/quint", "package.json"),),
+    internal_crates=tuple(
+        Target("cargo", crate, manifest)
+        for crate in ("fraktor-actor", "fraktor-actor-port")
+        for manifest in ("Cargo.toml", "crates/fraktor-actor/Cargo.toml")
+    ),
+    actions=tuple(
+        Target("github-actions", action, workflow)
+        for action in ("actions/checkout", "actions/setup-node")
+        for workflow in (".github/workflows/ci.yml",)
+    ),
+)
 
 
 class RenovateConfigNegativeControlTest(unittest.TestCase):
@@ -250,34 +364,34 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
 
     def test_baseline_fixture_is_valid(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(validate_renovate_config(self._valid_config(), Path(tmp)), [])
+            self.assertEqual(validate_renovate_config(self._valid_config(), Path(tmp), FIXTURE_TARGETS), [])
 
     def test_rejects_pr_concurrent_limit_above_two(self) -> None:
         cfg = copy.deepcopy(self._valid_config())
         cfg["prConcurrentLimit"] = 3
         with tempfile.TemporaryDirectory() as tmp:
-            errors = validate_renovate_config(cfg, Path(tmp))
+            errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
         self.assertTrue(any("prConcurrentLimit" in err for err in errors), errors)
 
     def test_rejects_reenabled_quint(self) -> None:
         cfg = copy.deepcopy(self._valid_config())
         cfg["packageRules"][0]["enabled"] = True
         with tempfile.TemporaryDirectory() as tmp:
-            errors = validate_renovate_config(cfg, Path(tmp))
+            errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
         self.assertTrue(any("@informalsystems/quint" in err for err in errors), errors)
 
     def test_rejects_github_actions_automerge_true(self) -> None:
         cfg = copy.deepcopy(self._valid_config())
         cfg["packageRules"][2]["automerge"] = True
         with tempfile.TemporaryDirectory() as tmp:
-            errors = validate_renovate_config(cfg, Path(tmp))
+            errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
         self.assertTrue(any("github-actions" in err and "automerge" in err for err in errors), errors)
 
     def test_rejects_missing_semantic_commit_type_all_chore(self) -> None:
         cfg = copy.deepcopy(self._valid_config())
         cfg["extends"].remove(":semanticCommitTypeAll(chore)")
         with tempfile.TemporaryDirectory() as tmp:
-            errors = validate_renovate_config(cfg, Path(tmp))
+            errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
         self.assertTrue(any("semanticCommitTypeAll" in err for err in errors), errors)
 
     def test_rejects_a_later_rule_overriding_a_hold(self) -> None:
@@ -285,26 +399,52 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
             "@informalsystems/quint": {"matchPackageNames": ["@informalsystems/quint"], "enabled": True},
             "/^fraktor-/": {"matchManagers": ["cargo"], "matchPackageNames": ["fraktor-actor"], "enabled": True},
             "github-actions automerge": {"matchManagers": ["github-actions", "npm"], "automerge": True},
+            "quint glob": {"matchPackageNames": ["@informalsystems/*"], "enabled": True},
+            "one other internal crate": {
+                "matchManagers": ["cargo"],
+                "matchPackageNames": ["fraktor-actor-port"],
+                "enabled": True,
+            },
+            "one other action": {
+                "matchManagers": ["github-actions", "npm"],
+                "matchPackageNames": ["actions/setup-node"],
+                "automerge": True,
+            },
+            "a negation that keeps quint": {"matchPackageNames": ["!left-pad"], "enabled": True},
+            "a file glob that reaches the root manifest": {"matchFileNames": ["**/package.json"], "enabled": True},
         }
         for expected, override in overrides.items():
             with self.subTest(override=expected):
                 cfg = copy.deepcopy(self._valid_config())
                 cfg["packageRules"].append(override)
                 with tempfile.TemporaryDirectory() as tmp:
-                    errors = validate_renovate_config(cfg, Path(tmp))
+                    errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
                 self.assertTrue(any("later packageRule" in err for err in errors), errors)
+
+    def test_a_rule_whose_other_selectors_miss_leaves_the_holds_intact(self) -> None:
+        misses = {
+            "an unrelated manifest": {"matchManagers": ["npm"], "matchFileNames": ["not-a-real-manifest.json"], "enabled": True},
+            "a negation of quint": {"matchPackageNames": ["!@informalsystems/quint"], "enabled": True, "matchManagers": ["npm"]},
+            "a glob that does not cross a slash": {"matchPackageNames": ["@informalsystems"], "enabled": True},
+        }
+        for name, rule in misses.items():
+            with self.subTest(rule=name):
+                cfg = copy.deepcopy(self._valid_config())
+                cfg["packageRules"].append(rule)
+                with tempfile.TemporaryDirectory() as tmp:
+                    self.assertEqual(validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS), [])
 
     def test_an_earlier_rule_does_not_override_a_hold(self) -> None:
         cfg = copy.deepcopy(self._valid_config())
         cfg["packageRules"].insert(0, {"matchPackageNames": ["@informalsystems/quint"], "enabled": True})
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(validate_renovate_config(cfg, Path(tmp)), [])
+            self.assertEqual(validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS), [])
 
     def test_rejects_missing_minimum_release_age(self) -> None:
         cfg = copy.deepcopy(self._valid_config())
         del cfg["minimumReleaseAge"]
         with tempfile.TemporaryDirectory() as tmp:
-            errors = validate_renovate_config(cfg, Path(tmp))
+            errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
         self.assertTrue(any("minimumReleaseAge" in err for err in errors), errors)
 
     def test_rejects_dependabot_file_presence(self) -> None:
@@ -312,7 +452,7 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
             gh = Path(tmp) / ".github"
             gh.mkdir()
             (gh / "dependabot.yml").write_text("version: 2\n", encoding="utf-8")
-            errors = validate_renovate_config(self._valid_config(), Path(tmp))
+            errors = validate_renovate_config(self._valid_config(), Path(tmp), FIXTURE_TARGETS)
         self.assertTrue(any("dependabot.yml" in err for err in errors), errors)
 
 
