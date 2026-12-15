@@ -100,6 +100,21 @@ Keep both `PUSH_RELEASE_TAG` switches set to `'false'` until these prerequisites
 2. In a separate PR, remove `publish = false` only from the libraries intended for publication. Keep examples and other private packages unpublished.
 3. For each release crate, configure a crates.io Trusted Publisher for GitHub repository `fraktor-io/fraktor-rs` and workflow `lib-release.yml`. For an unregistered crate, agree on a first-publication procedure with the maintainers. This workflow requires OIDC and has no fallback credential.
 
+### Check queued version bumps
+
+The bump workflow serializes runs for the same ref with `queue: max`. Up to 100 runs may wait. Check for gaps after a cancellation, overflow, out-of-order completion or a rejected or uncertain tag push. A newer tag can block an older bump. Two runs that both see an absent tag can select the same commit. Selection does not guarantee tag creation. The workflow pushes without force and never replaces a conflicting tag.
+
+1. Wait for pending runs to settle. Use a complete local history and an independently verified commit on the first-parent history of main **before** the affected pushes. Set `BASE` to that full SHA. Do not start at the newest tag, which could hide an earlier gap.
+2. Save one successful, complete read-only advertisement of main and release tags, including peeled targets. Use a fresh file and run the audit only if the read succeeds.
+
+```bash
+snapshot=$(mktemp) &&
+  git ls-remote origin refs/heads/main 'refs/tags/v*' > "$snapshot" &&
+  python3 -B .github/release_queue.py --before "$BASE" < "$snapshot"
+```
+
+3. Exit 0 means every observed version change matches its tag in this snapshot. Exit 1 lists missing, conflicting or non-release versions for review. Exit 2 means the evidence is invalid. Stop on any error. If visibility is uncertain, repeat with a fresh snapshot and the same baseline. Compare each SHA with the merged PR and the original push run. A match proves neither who created the tag nor publication. A missing tag does not authorize a retry. Escalate unresolved cases to maintainers without dispatching, pushing, deleting or recreating tags.
+
 ### Interrupted publication
 
 Only the first attempt of the tag creation push can upload. Before authentication, the workflow saves an immutable Actions artifact containing the manifest of crate names, versions, and SHA-256 checksums. Its name binds the tag, commit SHA, and manifest digest. This records intended sends. It does not prove registry acceptance.

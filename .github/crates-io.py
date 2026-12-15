@@ -6,16 +6,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import http.client as http_client
 import json
 import os
 import re
-import socket
 import sys
-import threading
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +25,6 @@ from crates_io_decide import (
     index_path,
     latest_release_tag_with_sha,
     parse_index_versions,
-    parse_retry_after,
     read_max_version,
     read_version,
     registry_ok,
@@ -51,9 +45,7 @@ from crates_io_files import (
     validate_manifest_against_workspace,
     verify_crates,
 )
-
-USER_AGENT = "fraktor-rs-release (+https://github.com/fraktor-io/fraktor-rs)"
-BODY_CHUNK = 64 * 1024
+from crates_io_http import Deadline, http
 
 
 @dataclass(frozen=True)
@@ -66,90 +58,6 @@ class Runtime:
     lockfile: Path | None = None
     crates_dir: Path | None = None
     manifest_path: Path | None = None
-
-
-class Deadline:
-    def __init__(self, seconds: float, clock: Callable[[], float] = time.monotonic):
-        self.clock, self.end = clock, clock() + seconds
-
-    def remaining(self) -> float:
-        return max(0.0, self.end - self.clock())
-
-
-def _read_body(resp: object, deadline: Deadline, timeout: float) -> bytes:
-    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
-    sock = sock if isinstance(sock, socket.socket) else None
-    read_fn = getattr(resp, "read1", None) or resp.read  # type: ignore[attr-defined]
-    shut_err: list[OSError] = []
-
-    def _shut() -> None:
-        if sock is not None and sock.fileno() >= 0:
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError as err:
-                shut_err.append(err)
-
-    timer = threading.Timer(max(deadline.remaining(), 0.0), _shut) if sock else None
-    if timer:
-        timer.daemon = True
-        timer.start()
-    try:
-        chunks: list[bytes] = []
-        while True:
-            if (left := deadline.remaining()) <= 0:
-                raise TimeoutError("deadline passed while reading body")
-            if sock is not None and sock.fileno() >= 0:
-                sock.settimeout(min(timeout, left))
-            if not (chunk := read_fn(BODY_CHUNK)):
-                break
-            chunks.append(chunk)
-        if deadline.remaining() <= 0:
-            raise TimeoutError("deadline passed while reading body")
-        if isinstance((rem := getattr(resp, "length", None)), int) and rem > 0:
-            raise http_client.IncompleteRead(b"".join(chunks), rem)
-        return b"".join(chunks)
-    finally:
-        if timer:
-            timer.cancel()
-            if shut_err:
-                raise TimeoutError(f"socket shutdown failed: {shut_err[0]}")
-
-
-def http(url: str, deadline: Deadline, timeout: float = 60.0, headers: dict[str, str] | None = None) -> Response:
-    left = deadline.remaining()
-    if left <= 0:
-        return Response(None)
-    outcome: list[object] = []
-    hdrs = {"User-Agent": USER_AGENT, **(headers or {})}
-    step_t = min(timeout, left)
-
-    def run() -> None:
-        try:
-            req = urllib.request.Request(url, headers=hdrs)
-            try:
-                with urllib.request.urlopen(req, timeout=step_t) as r:
-                    body = _read_body(r, deadline, step_t)
-                    outcome.append(Response(r.status, body, parse_retry_after(r.headers)))
-            except urllib.error.HTTPError as err:
-                with err:
-                    ra = parse_retry_after(err.headers)
-                    try:
-                        body = _read_body(getattr(err, "fp", None) or err, deadline, step_t)
-                        outcome.append(Response(err.code, body, ra))
-                    except (urllib.error.URLError, http_client.HTTPException, TimeoutError, OSError, ValueError):
-                        outcome.append(Response(err.code if err.code in RETRYABLE else None, b"", ra))
-        except (urllib.error.URLError, http_client.HTTPException, TimeoutError, OSError, ValueError):
-            outcome.append(Response(None))
-        except BaseException as err:  # noqa: BLE001
-            outcome.append(err)
-
-    worker = threading.Thread(target=run, daemon=True)
-    worker.start()
-    worker.join(max(0.0, deadline.remaining()))
-    res = outcome[0] if outcome else Response(None)
-    if isinstance(res, BaseException):
-        raise res
-    return res  # type: ignore[return-value]
 
 
 def http_with_backoff(
@@ -266,24 +174,27 @@ def _initial_upload(args: argparse.Namespace, manifest: Manifest, digest: str, d
     if args.tag != f"v{manifest.version}" or not re.fullmatch(r"[0-9a-f]{40}", args.sha):
         raise Stop("invalid release intent tag or commit")
     name = f"release-intent-{args.tag}-{args.sha}-{digest}"
-    run = _unique_action(
-        f"workflows/lib-release.yml/runs?event=push&head_sha={args.sha}", "workflow_runs", deadline
-    )
+    run = _unique_action(f"workflows/lib-release.yml/runs?event=push&head_sha={args.sha}", "workflow_runs", deadline)
     artifact = _unique_action(f"artifacts?name={name}", "artifacts", deadline)
     source = artifact.get("workflow_run")
     if (
         not isinstance(source, dict)
         or any(type(row.get("id")) is not int or row["id"] <= 0 for row in (run, artifact, source))
-        or run.get("event") != "push" or run.get("head_sha") != args.sha
-        or source.get("id") != run["id"] or source.get("head_sha") != args.sha
-        or artifact.get("name") != name or artifact.get("expired") is not False
+        or run.get("event") != "push"
+        or run.get("head_sha") != args.sha
+        or source.get("id") != run["id"]
+        or source.get("head_sha") != args.sha
+        or artifact.get("name") != name
+        or artifact.get("expired") is not False
     ):
         raise Stop("release intent does not match the original push and sealed manifest")
     if not args.artifact_id:
         return False
     if (
-        os.environ.get("GITHUB_EVENT_NAME") != "push" or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
-        or os.environ.get("GITHUB_RUN_ID") != str(run["id"]) or args.token_deadline is None
+        os.environ.get("GITHUB_EVENT_NAME") != "push"
+        or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+        or os.environ.get("GITHUB_RUN_ID") != str(run["id"])
+        or args.token_deadline is None
         or str(artifact["id"]) != args.artifact_id
     ):
         raise Stop("release intent: only the original tag push may upload")
@@ -291,8 +202,14 @@ def _initial_upload(args: argparse.Namespace, manifest: Manifest, digest: str, d
 
 
 def publish_loop(
-    manifest: Manifest, sha: str, remote: str, interval: float, deadline: Deadline, runtime: Runtime | None = None,
-    *, allow_upload: bool = False,
+    manifest: Manifest,
+    sha: str,
+    remote: str,
+    interval: float,
+    deadline: Deadline,
+    runtime: Runtime | None = None,
+    *,
+    allow_upload: bool = False,
 ) -> dict[str, list[str]]:
     if not interval > 0:
         raise Stop(f"--interval must be > 0, got {interval}")
@@ -305,7 +222,7 @@ def publish_loop(
         validate_manifest_against_workspace(manifest, rt.metadata, rt.lockfile)
     if rt.crates_dir is not None:
         verify_crates(manifest, rt.crates_dir)
-    latest_tag = latest_release_tag_with_sha((rt.git or ls_remote_tags)(remote, deadline))
+    latest_tag = latest_release_tag_with_sha((rt.git or ls_remote_tags)(remote, deadline)) if allow_upload else None
     skipped, published_now = [], []
     pub_fn = rt.publisher or (
         lambda c: cargo_publish(
@@ -315,8 +232,10 @@ def publish_loop(
     for crate in manifest.ordered:
         if deadline.remaining() <= 0:
             raise Stop(f"publish window expired before checking {crate}; reconcile only, do not resend")
-        state = precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep)
-        if not allow_upload or state == "published":
+        if (
+            not allow_upload
+            or precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published"
+        ):
             print(f"skipping upload for {crate} {manifest.version}; confirming origin and checksum")
             confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, rt.sleep, sha=sha)
             skipped.append(crate)
@@ -373,8 +292,10 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
             if deadline.remaining() <= 0:
                 raise Stop("publish window expired during authentication; reconcile only, do not resend")
         mpath = rt.manifest_path or Path(a.manifest_path).resolve()
-        meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(
-            a.metadata, str(mpath), timeout=deadline.remaining()
+        meta = (
+            rt.metadata
+            if rt.metadata is not None
+            else load_cargo_metadata(a.metadata, str(mpath), timeout=deadline.remaining())
         )
         lock = rt.lockfile or resolve_lockfile(mpath, a.lockfile)
         cdir = rt.crates_dir or (Path(a.crates_dir) if a.crates_dir else None)

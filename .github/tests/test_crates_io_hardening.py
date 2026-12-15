@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -23,6 +26,8 @@ from release_test_support import (
     load_crates_io,
     workspace_metadata,
 )
+
+from crates_io_decide import parse_retry_after
 
 crates = load_crates_io()
 SHA = "a" * 40
@@ -39,7 +44,7 @@ class PublishWindowTests(unittest.TestCase):
         self.runtime = crates.Runtime(
             clock=lambda: self.now, sleep=self.advance, git=lambda *_: f"{SHA}\trefs/tags/v0.1.1\n", publisher=self.upload
         )
-        self.enterContext(mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPOSITORY, "CARGO_REGISTRY_TOKEN": "dummy"}))
+        self.enterContext(mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPOSITORY}))
         self.enterContext(mock.patch.object(crates, "http", side_effect=self.registry))
 
     def registry(self, url, *args, **kwargs):
@@ -226,7 +231,7 @@ class HardeningRegressionTest(unittest.TestCase):
 
     def test_retry_after_http_date_is_parsed(self):
         now = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
-        delay = crates.parse_retry_after({"Retry-After": "Mon, 14 Dec 2026 12:00:45 GMT"}, now=now)
+        delay = parse_retry_after({"Retry-After": "Mon, 14 Dec 2026 12:00:45 GMT"}, now=now)
         self.assertEqual(delay, 45.0)
 
     def test_record_manifest_rejects_workspace_version_skew(self):
@@ -441,6 +446,7 @@ class HardeningRegressionTest(unittest.TestCase):
                 0.1,
                 crates.Deadline(30),
                 crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: wrong_tags, publisher=publisher),
+                allow_upload=True,
             )
         self.assertEqual(publisher.call_count, 0)
         self.assertIn(f"v0.1.1 at {SHA} does not match latest release tag", str(ctx.exception))
@@ -542,16 +548,16 @@ class HardeningRegressionTest(unittest.TestCase):
 
             def read(self, _n=-1):
                 self.read_called = True
-                raise crates.http_client.IncompleteRead(b"ab", 3)
+                raise http.client.IncompleteRead(b"ab", 3)
 
             def close(self):
                 self.closed = True
 
         body_fp = TruncatedBody()
-        err = crates.urllib.error.HTTPError(
+        err = urllib.error.HTTPError(
             "http://127.0.0.1/x", 429, "Too Many Requests", {"Retry-After": "120"}, body_fp
         )
-        with mock.patch.object(crates.urllib.request, "urlopen", side_effect=err):
+        with mock.patch.object(urllib.request, "urlopen", side_effect=err):
             resp = crates.http("http://127.0.0.1/x", crates.Deadline(10.0))
         self.assertTrue(body_fp.read_called)
         self.assertEqual(resp.code, 429)

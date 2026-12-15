@@ -7,7 +7,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +26,7 @@ from release_gate_manifest import (
     verify_lockfile_versions,
     verify_workspace_metadata,
 )
+from release_queue import version_changes
 
 __all__ = [
     "LOCK_FILE",
@@ -293,32 +293,12 @@ def load_verified_checkout_metadata(expected_sha: str, manifest_path: str = VERS
 
 def _cmd_select_push(args: argparse.Namespace) -> None:
     """Find the single version transition on the pushed first-parent chain."""
-    def git(*argv: str) -> str:
-        result = subprocess.run(["git", *argv], capture_output=True, text=True)
-        if result.returncode:
-            raise GateError(f"cannot inspect push history: {result.stderr.strip()}")
-        return result.stdout
 
-    before, after = args.before, args.after
-    if not all(re.fullmatch(r"[0-9a-f]{40}", oid) and oid != "0" * 40 for oid in (before, after)):
-        raise GateError("push requires two existing commit IDs")
-    if git("rev-parse", "HEAD").strip() != after:
-        raise GateError("checkout does not match the push tip")
-    commits = git("rev-list", "--first-parent", "--reverse", f"{before}..{after}").splitlines()
-    if not commits or git("rev-parse", f"{commits[0]}^").strip() != before:
-        raise GateError("push is not a first-parent advance")
-
-    previous = locate_version(git("show", f"{before}:{VERSION_FILE}")).version
-    selected = None
-    for sha in commits:
-        version = locate_version(git("show", f"{sha}:{VERSION_FILE}")).version
-        if version == previous:
-            continue
-        if selected is not None:
-            raise GateError("multiple version changes in one push")
-        selected, previous = sha, version
-    if selected:
-        print(selected)
+    changes = version_changes(args.before, args.after, require_checkout=True)
+    if len(changes) > 1:
+        raise GateError("multiple version changes in one push")
+    if changes:
+        print(changes[0][0])
 
 
 def _cmd_check(args: argparse.Namespace) -> None:

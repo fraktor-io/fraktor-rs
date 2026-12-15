@@ -112,9 +112,10 @@ class ReleasePushTests(unittest.TestCase):
         self.before = self.version("0.1.0")
         self.candidate = self.version("0.1.1")
         (self.root / ".github").mkdir()
-        for name in ("check-release-candidate.sh", "release-gate.py", "release_gate_manifest.py", "release_workspace.py"):
+        for name in ("check-release-candidate.sh", "release-gate.py", "release_gate_manifest.py", "release_workspace.py", "release_queue.py"):
             shutil.copy(ROOT / ".github" / name, self.root / ".github")
-        self.stub("git", f'#!/bin/sh\nif [ "$1" = ls-remote ]; then exit 0; fi\nexec "{shutil.which("git")}" "$@"\n')
+        self.stub("git", f'#!/bin/sh\nif [ "$1" = ls-remote ]; then cat remote-refs; exit 0; fi\nexec "{shutil.which("git")}" "$@"\n')
+        (self.root / "remote-refs").touch()
         self.stub("gh", FAKE_RELEASE_API)
         self.stub("cargo", """#!/usr/bin/env python3
 import json, pathlib, sys, tomllib
@@ -147,9 +148,9 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
         manifest = f'[workspace]\nmembers = ["crates/sample"]\n[workspace.package]\nversion = "{version}"\n'
         return self.commit("Cargo.toml", manifest)
 
-    def gate(self, replies, before=None, after=None):
+    def gate(self, replies, before=None, after=None, main=None):
         tip = self.git("rev-parse", "HEAD")
-        self.git("update-ref", "refs/remotes/origin/main", tip)
+        self.git("update-ref", "refs/remotes/origin/main", main or tip)
         for name in ("waits", "output", "calls"):
             (self.root / name).write_text("")
         (self.root / "replies").write_text(json.dumps(replies))
@@ -165,6 +166,124 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
         self.calls = (self.root / "calls").read_text().splitlines()
         self.waits = (self.root / "waits").read_text().splitlines()
         return result
+
+    def test_pending_bump_survives_later_manifest_push_exactly_once(self):
+        tip = self.commit("Cargo.toml", (self.root / "Cargo.toml").read_text() + "# later push\n")
+        policy = load("lib-bump-version.yml")["concurrency"]
+        self.assertEqual(policy["group"], "lib-bump-version-${{ github.ref }}")
+        self.assertFalse(policy.get("cancel-in-progress", False))
+        # With a run already active, the default queue replaces the waiting push.
+        pending = [(self.before, self.candidate), (self.candidate, tip)]
+        if policy.get("queue") != "max":
+            pending = pending[-1:]
+        selected = []
+        for before, after in pending:
+            self.git("checkout", "-q", "--detach", after)
+            result = self.gate([[self.candidate]], before, after, main=tip)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if self.outputs:
+                selected.append(self.outputs)
+        self.assertEqual(selected, [{"tag": "v0.1.1", "sha": self.candidate}])
+
+    def test_replayed_bump_with_existing_remote_tag_has_no_output(self):
+        (self.root / "remote-refs").write_text(f"{self.candidate}\trefs/tags/v0.1.1\n")
+        result = self.gate([[self.candidate]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.outputs)
+
+    def audit(self, refs, before=None):
+        return subprocess.run(
+            [sys.executable, "-B", str(ROOT / ".github/release_queue.py"), "--before", before or self.before],
+            cwd=self.root, env=self.env, input=refs, capture_output=True, text=True, check=False,
+        )
+
+    def test_reverse_order_still_selects_only_the_bump(self):
+        tip = self.commit("Cargo.toml", (self.root / "Cargo.toml").read_text() + "# later push\n")
+        later = self.gate([[]], self.candidate, tip)
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertFalse(self.outputs)
+        self.git("checkout", "-q", "--detach", self.candidate)
+        first = self.gate([[self.candidate]], main=tip)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(self.outputs, {"tag": "v0.1.1", "sha": self.candidate})
+
+    def test_separate_bumps_in_forward_and_reverse_order(self):
+        second = self.version("0.1.2")
+        pushes = [(self.before, self.candidate, "v0.1.1"), (self.candidate, second, "v0.1.2")]
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                refs = ""
+                selected = []
+                for before, after, tag in (reversed(pushes) if reverse else pushes):
+                    self.git("checkout", "-q", "--detach", after)
+                    (self.root / "remote-refs").write_text(refs)
+                    result = self.gate([[after]], before, after, main=second)
+                    if reverse and after == self.candidate:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("greater than latest tag", result.stderr)
+                        self.assertFalse(self.outputs)
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(self.outputs, {"tag": tag, "sha": after})
+                    selected.append(after)
+                    refs += f"{after}\trefs/tags/{tag}\n"
+                self.assertEqual(selected, [second] if reverse else [self.candidate, second])
+                audit = self.audit(f"{second}\trefs/heads/main\n" + refs)
+                self.assertEqual(audit.returncode, int(reverse), audit.stderr)
+                self.assertIn(f"matched v0.1.2 {second}", audit.stdout)
+                self.assertIn(f"{'missing' if reverse else 'matched'} v0.1.1 {self.candidate}", audit.stdout)
+
+    def test_overflow_audit_finds_dropped_bump_behind_a_hundred_waiting_pushes(self):
+        path = self.root / "Cargo.toml"
+        for n in range(100):
+            path.write_text(path.read_text() + f"# manifest push {n}\n")
+            self.git("commit", "-qm", "manifest", "--", "Cargo.toml")
+        dropped = self.version("0.1.2")
+        snapshot = f"{dropped}\trefs/heads/main\n{self.candidate}\trefs/tags/v0.1.1\n"
+        result = self.audit(snapshot)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"missing v0.1.2 {dropped}", result.stdout)
+        self.assertEqual(self.git("rev-parse", "HEAD"), dropped)
+        self.assertFalse(self.git("for-each-ref", "refs/tags"))
+
+    def test_stale_tag_visibility_can_select_twice_then_reconcile(self):
+        selections = []
+        for _ in range(2):
+            result = self.gate([[self.candidate]])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            selections.append(self.outputs)
+        self.assertEqual(selections, [{"tag": "v0.1.1", "sha": self.candidate}] * 2)
+        main = f"{self.candidate}\trefs/heads/main\n"
+        tag = "refs/tags/v0.1.1"
+        self.assertIn("missing", self.audit(main).stdout)
+        refs = f"{'b' * 40}\t{tag}\n{self.candidate}\t{tag}^{{}}\n"
+        (self.root / "remote-refs").write_text(refs)
+        self.assertEqual(self.gate([[self.candidate]]).returncode, 0)
+        self.assertFalse(self.outputs)
+        audit = self.audit(main + refs)
+        self.assertEqual(audit.returncode, 0, audit.stderr)
+        self.assertEqual(audit.stdout.splitlines(), [f"matched v0.1.1 {self.candidate}"])
+
+    def test_conflicting_tag_blocks_selection_and_audit(self):
+        refs = f"{self.before}\trefs/tags/v0.1.1\n"
+        (self.root / "remote-refs").write_text(refs)
+        result = self.gate([[self.candidate]])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already exists on another commit", result.stderr)
+        self.assertFalse(self.outputs)
+        audit = self.audit(f"{self.candidate}\trefs/heads/main\n" + refs)
+        self.assertEqual(audit.returncode, 1, audit.stderr)
+        self.assertIn(f"conflict v0.1.1 {self.candidate} {self.before}", audit.stdout)
+
+    def test_audit_rejects_invalid_or_ambiguous_evidence(self):
+        main = f"{self.candidate}\trefs/heads/main\n"
+        tag = f"{self.candidate}\trefs/tags/v0.1.1"
+        for snapshot in ("", main * 2, main + "invalid", main + tag + "^{}\n", main + (tag + "\n") * 2):
+            with self.subTest(snapshot=snapshot):
+                result = self.audit(snapshot)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(result.stdout)
+        self.assertEqual(self.audit(main, self.candidate).returncode, 2)
 
     def test_single_valid_candidate(self):
         result = self.gate([[self.candidate]])
@@ -236,6 +355,11 @@ import base64, json, subprocess, sys
 from pathlib import Path
 
 url = sys.argv[-1]
+def version(oid):
+    import tomllib
+    raw = subprocess.check_output(['git', 'show', oid + ':Cargo.toml'], text=True)
+    return tomllib.loads(raw)['workspace']['package']['version']
+
 if url.endswith('/pulls'):
     sha = url.split('/')[-2]
     with open('calls', 'a') as f:
@@ -244,7 +368,7 @@ if url.endswith('/pulls'):
     rows = replies.pop(0)
     Path('replies').write_text(json.dumps(replies))
     print(json.dumps([[dict(number=i+1, merged_at='now', merge_commit_sha=oid, base={'ref':'main'},
-                            head={'sha':oid, 'ref':'release/v0.1.1', 'repo':{'full_name':'fraktor-io/fraktor-rs'}})
+                            head={'sha':oid, 'ref':'release/v'+version(oid), 'repo':{'full_name':'fraktor-io/fraktor-rs'}})
                        for i,oid in enumerate(rows)]]))
 elif url.endswith('/files'):
     print('[[{"filename":"Cargo.toml"}]]')
@@ -301,7 +425,7 @@ class ReleaseRestartTests(unittest.TestCase):
                     if auth_seconds >= 60 * step.get("timeout-minutes", 360):
                         return "auth timeout"
                     env["CLOCK"] = str(100 + auth_seconds)
-                    ctx["steps"]["auth"] = {"outputs": {"token": "dummy"}}
+                    ctx["steps"]["auth"] = {"outputs": {"token": github["run_id"]}}
                 elif "actions/upload-artifact@" in step.get("uses", ""):
                     name = re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(evaluate(m[1], ctx)), step["with"]["name"])
                     self.assertEqual(step["with"]["path"], "${{ runner.temp }}/release-staging/release-manifest.json")
@@ -346,12 +470,20 @@ class ReleaseRestartTests(unittest.TestCase):
         lookups = int((self.registry / "lookups").read_text())
         self.assertGreaterEqual(lookups, 3)
         self.assertLessEqual(lookups, 47)
-        self.assertEqual((self.registry / "stale-list").read_text(), "0.1.0")
+        self.assertFalse((self.registry / "list-request").exists())
+
+    def test_list_already_visible_while_exact_version_lags(self):
+        self.restart("listed", "")
+
+    def test_initial_precheck_still_stops_when_only_the_list_shows_the_version(self):
+        self.assertIn("already has sample", self.runner(self.push, "listed-before-upload"))
+        self.assertFalse(self.auth)
+        self.assertFalse((self.registry / "sends").exists())
 
     def test_stale_then_confirmed_on_new_run(self):
         self.restart("transient", "")
 
-    def test_both_endpoints_stay_stale(self):
+    def test_exact_version_stays_missing(self):
         self.restart("persistent", "timeout confirming")
 
     def test_repeated_attempt_of_original_push(self):
@@ -494,8 +626,12 @@ def http(url, *args, **kwargs):
                              **action_id("artifact", 79 if scenario == "wrong-id" else 78)))
         return ok(dict(total_count=len(rows), artifacts=rows))
     if "/versions?" in url:
+        if scenario == "listed-before-upload":
+            return ok({"versions":[{"num":"0.1.1"}]})
         if (registry / "sends").exists():
-            (registry / "stale-list").write_text("0.1.0")
+            (registry / "list-request").touch()
+            if scenario == "listed":
+                return ok({"versions":[{"num":"0.1.1"}]})
         return ok({"versions":[{"num":"0.1.0"}]})
     if not (registry / "sends").exists():
         return cli.Response(404)

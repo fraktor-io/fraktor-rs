@@ -27,7 +27,8 @@ permissions:
 
 concurrency:
   group: lib-bump-version-${{ github.ref }}
-  cancel-in-progress: false
+  # Each push checks its own commit range. Keep pending bumps when later pushes arrive.
+  queue: max
 
 jobs:
   policy:

@@ -227,6 +227,10 @@ def cargo_publish(
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=left, check=False, env=env)
     except subprocess.TimeoutExpired as err:
-        raise Stop(f"cargo publish timed out for {crate}; upload may have succeeded, reconcile only and do not resend") from err
+        raise Stop(
+            f"cargo publish timed out for {crate}; upload may have succeeded, reconcile only and do not resend"
+        ) from err
     if proc.returncode != 0:
-        raise Stop(f"cargo publish failed for {crate}, reconcile before any further action: {proc.stderr.strip() or proc.stdout.strip()}")
+        raise Stop(
+            f"cargo publish failed for {crate}, reconcile before any further action: {proc.stderr.strip() or proc.stdout.strip()}"
+        )
