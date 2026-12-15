@@ -554,23 +554,29 @@ class DocsCiRunsItsChecksInTheMergeGroup(unittest.TestCase):
             git("commit", "-q", "-m", "base")
             base = git("rev-parse", "HEAD")
 
-            def hygiene_selected(path: str) -> str:
+            def hygiene_selected(*paths: str, script: str = step["run"]) -> str:
                 git("reset", "-q", "--hard", base)
-                (repo / path).parent.mkdir(parents=True, exist_ok=True)
-                (repo / path).write_text("change\n", encoding="utf-8")
-                git("add", path)
-                git("commit", "-q", "-m", "change")
+                for path in paths:
+                    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                    (repo / path).write_text("change\n", encoding="utf-8")
+                    git("add", path)
+                    git("commit", "-q", "-m", f"change {path}")
                 output = repo / "output"
                 env = {**clean_env, "EVENT": "merge_group", "MERGE_GROUP_BASE": base, "PUSH_BEFORE": "", "PUSH_SHA": ""}
                 env["GITHUB_OUTPUT"] = str(output)
                 output.write_text("", encoding="utf-8")
-                subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp, env=env, check=True, capture_output=True)
+                subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True, capture_output=True)
                 return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())[
                     "run_docs_hygiene"
                 ]
 
             self.assertEqual(hygiene_selected("docs/guide.md"), "true")
             self.assertEqual(hygiene_selected("crates/a/src/lib.rs"), "false")
+            # A group whose docs commit is not its last one: only a diff from the base sees it.
+            self.assertEqual(hygiene_selected("docs/guide.md", "crates/a/src/lib.rs"), "true")
+            last_commit_only = step["run"].replace('base="$MERGE_GROUP_BASE"', 'base="HEAD^1"')
+            self.assertNotEqual(last_commit_only, step["run"])
+            self.assertEqual(hygiene_selected("docs/guide.md", "crates/a/src/lib.rs", script=last_commit_only), "false")
 
 
 # One path of each kind of Quint input, and paths that are not one.
