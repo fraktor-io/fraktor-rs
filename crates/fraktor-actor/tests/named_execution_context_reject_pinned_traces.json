@@ -1,3 +1,3 @@
 {
-"rejectPinnedTest":[{"action":"initRejectPinned","builtinCached":false,"lastId":"","lastTarget":"","lastOrderMismatch":false},{"action":"queryPinned","builtinCached":false,"lastId":"pinned","lastTarget":"pinned_unsupported","lastOrderMismatch":false}]
+"rejectPinnedTest":[{"action":"initRejectPinned","builtinCached":false,"lastId":"","lastTarget":"","lastOrderMismatch":false,"pinnedContextLive":false,"pinnedExecutorLive":false,"pinnedTaskRunning":false,"pinnedShutdowns":{"#bigint":"0"}},{"action":"queryPinned","builtinCached":false,"lastId":"pinned","lastTarget":"pinned_unsupported","lastOrderMismatch":false,"pinnedContextLive":false,"pinnedExecutorLive":false,"pinnedTaskRunning":false,"pinnedShutdowns":{"#bigint":"0"}}]
 }
