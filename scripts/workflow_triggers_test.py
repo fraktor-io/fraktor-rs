@@ -2135,5 +2135,90 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         self.assertEqual(env["HYGIENE_RESULT"], "${{ needs.docs-hygiene.result }}")
 
 
+class LineCountWorkflowTests(unittest.TestCase):
+    """Read-only tokei line-count workflow stays pinned, least-privilege, and off merge_group (#417)."""
+
+    def setUp(self):
+        self.workflow = load("line-count.yml")
+        self.job = self.workflow["jobs"]["line-count"]
+
+    def test_triggers_permissions_and_runner_are_read_only_and_off_merge_group(self):
+        on = self.workflow["on"]
+        self.assertEqual(on["push"]["branches"], ["main"])
+        self.assertTrue(on["schedule"])
+        self.assertIn("workflow_dispatch", on)
+        self.assertNotIn("merge_group", on)
+        self.assertNotIn("pull_request", on)
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.job)
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+
+    def test_actions_and_binary_digest_are_pinned(self):
+        sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+        uses_steps = [step for step in self.job["steps"] if "uses" in step]
+        self.assertGreaterEqual(len(uses_steps), 2)
+        for step in uses_steps:
+            self.assertRegex(step["uses"], sha_pin)
+            if step["uses"].startswith("actions/checkout@"):
+                self.assertIs(step.get("with", {}).get("persist-credentials"), False)
+        env = self.workflow["env"]
+        self.assertRegex(env["TOKEI_SHA256"], re.compile(r"^[0-9a-f]{64}$"))
+        self.assertTrue(env["TOKEI_VERSION"].startswith("v"))
+        install_step = next(s for s in self.job["steps"] if s.get("name") == "Install pinned tokei binary")
+        self.assertIn("sha256sum -c -", install_step["run"])
+
+    def test_summary_script_renders_markdown_table_including_embedded_blobs(self):
+        step = next(s for s in self.job["steps"] if s.get("name") == "Count lines and write step summary")
+        sample = {
+            "Rust": {
+                "blanks": 2,
+                "code": 10,
+                "comments": 3,
+                "reports": [{"name": "src/lib.rs"}],
+                "children": {
+                    "Markdown": [
+                        {
+                            "stats": {
+                                "blanks": 1,
+                                "code": 0,
+                                "comments": 4,
+                                "blobs": {"Rust": {"blanks": 0, "code": 2, "comments": 1, "blobs": {}}},
+                            }
+                        }
+                    ]
+                },
+            },
+            "Total": {"blanks": 3, "code": 12, "comments": 8},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            stub = bin_dir / "tokei"
+            stub.write_text(
+                "#!/bin/sh\n"
+                'if [ "$1" = "--version" ]; then echo "tokei 12.1.2"; exit 0; fi\n'
+                f"cat '{root / 'sample.json'}'\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            (root / "sample.json").write_text(json.dumps(sample), encoding="utf-8")
+            summary = root / "summary.md"
+            summary.touch()
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                "RUNNER_TEMP": str(root),
+                "GITHUB_STEP_SUMMARY": str(summary),
+                "GITHUB_SHA": "0" * 40,
+                "GITHUB_REF_NAME": "main",
+            }
+            res = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            text = summary.read_text(encoding="utf-8")
+            self.assertIn("| Rust | 1 | 23 | 12 | 8 | 3 |", text)
+            self.assertIn("| **Total** | **1** | **23** | **12** | **8** | **3** |", text)
+
+
 if __name__ == "__main__":
     unittest.main()
