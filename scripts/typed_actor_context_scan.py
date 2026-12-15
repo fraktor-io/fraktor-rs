@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Rust module tree and static `#[cfg(...)]` helpers for check_typed_actor_context_tests.py (#335)."""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ignored_tests_scan import items, mask, matching_paren  # noqa: E402
+
+MOD_DECL = re.compile(r"\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*([;{])")
+ATTR_CFG = re.compile(r"#\[\s*cfg\s*\(")
+
+
+def matching_brace(text: str, open_pos: int) -> int:
+    """Return the index of the `}` matching `{` at `open_pos`, or len(text) - 1."""
+    depth = 0
+    for index in range(open_pos, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return len(text) - 1
+
+
+def top_level_items(body: str) -> list[tuple[int, str]]:
+    """Return `(offset, text)` segments at brace depth 0 inside a Rust block."""
+    segments: list[tuple[int, str]] = []
+    depth = 0
+    seg_start = 0
+    for index, char in enumerate(body):
+        if char == "{":
+            if depth == 0:
+                segments.append((seg_start, body[seg_start:index]))
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+            if depth == 0:
+                seg_start = index + 1
+    if depth == 0 and seg_start < len(body):
+        segments.append((seg_start, body[seg_start:]))
+    return segments
+
+
+def _matching_open_bracket(text: str, close_pos: int) -> int | None:
+    depth = 0
+    for index in range(close_pos, -1, -1):
+        char = text[index]
+        if char == "]":
+            depth += 1
+        elif char == "[":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def preceding_attributes_start(masked: str, pos: int) -> int:
+    """Walk backwards across contiguous outer `#[...]` attributes before `pos`."""
+    start = pos
+    cursor = pos - 1
+    while cursor >= 0:
+        while cursor >= 0 and masked[cursor].isspace():
+            cursor -= 1
+        if cursor < 0 or masked[cursor] != "]":
+            break
+        open_bracket = _matching_open_bracket(masked, cursor)
+        if open_bracket is None:
+            break
+        hash_pos = open_bracket - 1
+        while hash_pos >= 0 and masked[hash_pos].isspace():
+            hash_pos -= 1
+        if hash_pos < 0 or masked[hash_pos] != "#":
+            break
+        if masked[hash_pos + 1 : open_bracket].strip() == "!":
+            break
+        start = hash_pos
+        cursor = hash_pos - 1
+    return start
+
+
+def eval_cfg_predicate(predicate: str) -> bool | None:
+    """Evaluate a masked `cfg(...)` predicate to True/False when statically known, else None."""
+    expr = predicate.strip()
+    if expr == "true":
+        return True
+    if expr == "false":
+        return False
+    open_paren = expr.find("(")
+    if open_paren < 0 or not expr.endswith(")"):
+        return None
+    op = expr[:open_paren].strip()
+    if op not in {"all", "any", "not"} or matching_paren(expr, open_paren) != len(expr) - 1:
+        return None
+    inner = expr[open_paren + 1 : -1].strip()
+    if not inner:
+        return True if op == "all" else (False if op == "any" else None)
+    arg_starts = items(inner, 0, len(inner))
+    arg_ends = [start - 1 for start in arg_starts[1:]] + [len(inner)]
+    args = [inner[start:end].strip() for start, end in zip(arg_starts, arg_ends) if inner[start:end].strip()]
+    values = [eval_cfg_predicate(arg) for arg in args]
+    if op == "not":
+        return (not values[0]) if len(values) == 1 and values[0] is not None else None
+    if op == "all":
+        if any(value is False for value in values):
+            return False
+        return True if all(value is True for value in values) else None
+    if any(value is True for value in values):
+        return True
+    return False if all(value is False for value in values) else None
+
+
+def is_cfg_disabled(attr_block: str) -> bool:
+    """Return True if any `#[cfg(...)]` attribute in `attr_block` is statically false."""
+    for match in ATTR_CFG.finditer(attr_block):
+        open_paren = match.end() - 1
+        close_paren = matching_paren(attr_block, open_paren)
+        if close_paren is not None and eval_cfg_predicate(attr_block[open_paren + 1 : close_paren]) is False:
+            return True
+    return False
+
+
+def _resolve_child_module(base_dir: Path, mod_name: str) -> Path | None:
+    for candidate in (base_dir / f"{mod_name}.rs", base_dir / mod_name / "mod.rs"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _iter_top_level_mods(body: str) -> list[tuple[str, str, bool, int, int]]:
+    decls: list[tuple[str, str, bool, int, int]] = []
+    for seg_start, seg_text in top_level_items(body):
+        seg_end = seg_start + len(seg_text)
+        chunk = body[seg_start : seg_end + 1] if seg_end < len(body) and body[seg_end] == "{" else seg_text
+        for match in MOD_DECL.finditer(chunk):
+            mod_start = seg_start + match.start()
+            disabled = is_cfg_disabled(body[preceding_attributes_start(body, mod_start) : mod_start])
+            mod_name, delimiter = match.group(1), match.group(2)
+            brace_open = (seg_start + match.end() - 1) if delimiter == "{" else -1
+            brace_close = matching_brace(body, brace_open) if brace_open >= 0 else -1
+            decls.append((mod_name, delimiter, disabled, brace_open, brace_close))
+    return decls
+
+
+def _collect_child_modules(body: str, base_dir: Path) -> list[Path]:
+    children: list[Path] = []
+    for mod_name, delimiter, disabled, brace_open, brace_close in _iter_top_level_mods(body):
+        if disabled:
+            continue
+        if delimiter == ";":
+            child = _resolve_child_module(base_dir, mod_name)
+            if child is not None:
+                children.append(child)
+        else:
+            children.extend(_collect_child_modules(body[brace_open + 1 : brace_close], base_dir / mod_name))
+    return children
+
+
+def expand_test_modules(root_files: list[Path]) -> list[Path]:
+    """Expand registered integration test roots to include active out-of-line `mod <name>;` children."""
+    visited: set[Path] = set()
+    queue: list[tuple[Path, bool]] = [(path, True) for path in root_files]
+    while queue:
+        current, is_crate_root = queue.pop(0)
+        if current in visited or not current.is_file():
+            continue
+        visited.add(current)
+        base_dir = current.parent if (is_crate_root or current.name == "mod.rs") else current.parent / current.stem
+        masked = mask(current.read_text(encoding="utf-8"))
+        for child in _collect_child_modules(masked, base_dir):
+            if child not in visited:
+                queue.append((child, False))
+    return sorted(visited)
+
+
+def blank_cfg_disabled_modules(masked: str) -> str:
+    """Blank out statically cfg-disabled inline `mod` bodies while preserving character offsets."""
+    chars = list(masked)
+
+    def _walk(body: str, offset: int) -> None:
+        for _name, delimiter, disabled, brace_open, brace_close in _iter_top_level_mods(body):
+            if delimiter != "{":
+                continue
+            if disabled:
+                for index in range(offset + brace_open, offset + brace_close + 1):
+                    if chars[index] != "\n":
+                        chars[index] = " "
+            else:
+                _walk(body[brace_open + 1 : brace_close], offset + brace_open + 1)
+
+    _walk(masked, 0)
+    return "".join(chars)
