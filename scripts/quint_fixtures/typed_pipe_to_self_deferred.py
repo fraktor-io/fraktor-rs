@@ -1,8 +1,9 @@
-"""The deferred-pipe fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#150).
+"""The deferred-pipe fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#150, #378).
 
-Replays the four deferred-poller-creation runs on the no-wait host in
+Replays the deferred-poller-creation runs on the no-wait host in
 `tools/no-std-reentry-verify` and rejects mutants that drop the deferred
-wakeup guarantee or drop deferred pipes on actor restart.
+wakeup guarantee, drop deferred pipes on actor restart, or release a
+deferred pipe at a system stop without its first poll.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ FIXTURE = Fixture(
         "deferredPipeSurvivesRestartTest",
         "systemStopReleasesDeferredPipeTest",
         "deferredPipeAfterActorStopIsDeadLetteredTest",
+        "deferredReadyPipeDeliversWhenPollerCreationCompletesTest",
+        "systemStopDeliversTheDeferredReadyPipeTest",
     ),
     fields=("status", "starts", "handled", "signals", "polls", "live", "mapRuns", "deadLettered"),
     project=project,
@@ -37,6 +40,13 @@ FIXTURE = Fixture(
             (("    val keepsDeferred = true", "    val keepsDeferred = false"),),
             runs=("deferredPipeSurvivesRestartTest",),
             violates=("deferredSurvivesRestart", "restartActor"),
+        ),
+        # Releasing a deferred pipe at a system stop without its first poll
+        # is the model that disagreed with `PipeToSelfRequest::defer` (#378).
+        Mutant(
+            "skips_first_poll_at_system_stop",
+            (("    val firstPolls = if (drive == Deferred) 1 else 0", "    val firstPolls = 0"),),
+            runs=("systemStopReleasesDeferredPipeTest",),
         ),
     ),
 )
