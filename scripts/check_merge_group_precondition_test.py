@@ -689,6 +689,8 @@ class QualifyingRunsQueryTests(unittest.TestCase):
         self.assertEqual([8106], self._qualifying_ids(StatusIndexLagClient(self.WF, runs)))
 
 
+DRAFT_GUARD = " && !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
+
 class WorkflowGateIntegrationTests(unittest.TestCase):
     """quint-verify.yml's gate and the workflows that run real checks in merge_group (#576)."""
 
@@ -736,8 +738,12 @@ class WorkflowGateIntegrationTests(unittest.TestCase):
             self.assertNotIn("check_merge_group_precondition.py", json.dumps(wf), wf_name)
             for job in jobs:
                 with self.subTest(workflow=wf_name, job=job):
-                    self.assertNotIn("!= 'merge_group'", wf["jobs"][job]["if"])
-                    self.assertNotIn("github.event_name == 'pull_request' &&", wf["jobs"][job]["if"])
+                    # The Draft guard (#640) skips a Draft pull_request only.
+                    condition = wf["jobs"][job]["if"]
+                    self.assertTrue(condition.endswith(DRAFT_GUARD), condition)
+                    condition = condition.removesuffix(DRAFT_GUARD)
+                    self.assertNotIn("!= 'merge_group'", condition)
+                    self.assertNotIn("github.event_name == 'pull_request' &&", condition)
 
     def test_docs_ci_precondition_upload_artifact_is_commit_sha_pinned(self) -> None:
         import re

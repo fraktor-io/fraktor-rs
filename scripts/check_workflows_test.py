@@ -408,6 +408,7 @@ class CheckPrTest(unittest.TestCase):
         ci = self.ci.replace(
             "      - name: cargo fmt\n",
             "      - name: cargo doc\n        run: cargo doc --workspace\n      - name: cargo fmt\n",
+            1,
         )
         messages = self.messages(ci=ci)
         self.assertEqual(len(messages), 2, messages)

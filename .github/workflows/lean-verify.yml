@@ -8,6 +8,7 @@ name: Lean Verify
 # Design: docs/design/formal-verification-mandatory-gate.md (item 2491, Phase 2a).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   push:
@@ -91,7 +92,7 @@ jobs:
   verify:
     name: Lean proofs
     needs: changes
-    if: needs.changes.outputs.should_run == 'true'
+    if: needs.changes.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
     # code never runs on self-hosted Spark runners.
@@ -281,12 +282,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A pull_request and a merge group pass on the same terms (#576).
+      # A pull_request and a merge group pass on the same terms (#576). A
+      # Draft PR passes with the self-hosted proofs skipped and says so (#640).
       - name: Require Lean Verify success
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           SHOULD_RUN: ${{ needs.changes.outputs.should_run }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
           if [[ "$CHANGES_RESULT" != success ]]; then
             printf 'Lean change detection returned %s\n' "${CHANGES_RESULT:-<missing>}" >&2
@@ -295,6 +298,16 @@ jobs:
           if [[ "$SHOULD_RUN" != true && "$SHOULD_RUN" != false ]]; then
             printf 'Lean change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
             exit 1
+          fi
+          if [[ "$DRAFT" == true && "$SHOULD_RUN" == true ]]; then
+            if [[ "$VERIFY_RESULT" != skipped ]]; then
+              printf 'A Draft run must skip the self-hosted Lean proofs: verify=%s\n' "${VERIFY_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+            reason='Heavy checks were skipped because the PR is a Draft: the Lean proofs did not run. Marking the PR ready for review runs them on this head.'
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            exit 0
           fi
           if [[ "$SHOULD_RUN" == true && "$VERIFY_RESULT" != success ]]; then
             printf 'Lean proofs required but returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
