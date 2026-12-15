@@ -11,5 +11,12 @@
   "generator": "scripts/quint_run_fixtures.py",
   "spec": "crates/fraktor-actor/specs/hot_swap.qnt",
   "test": "hot_swap_rejects_each_mutant",
-  "fixture": "crates/fraktor-actor/tests/hot_swap_discard_drops_all_traces.json"
+  "fixtures": [
+    "crates/fraktor-actor/tests/hot_swap_discard_drops_all_traces.json",
+    "crates/fraktor-actor/tests/hot_swap_push_replaces_top_traces.json",
+    "crates/fraktor-actor/tests/hot_swap_ctor_always_pushes_init_traces.json",
+    "crates/fraktor-actor/tests/hot_swap_restart_keeps_stack_traces.json",
+    "crates/fraktor-actor/tests/hot_swap_dispatch_uses_init_traces.json",
+    "crates/fraktor-actor/tests/hot_swap_resume_resets_stack_traces.json"
+  ]
 }
