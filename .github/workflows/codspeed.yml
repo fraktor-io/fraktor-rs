@@ -21,15 +21,13 @@ on:
 permissions:
   contents: read
 
-# The runs of one PR share a group, and a push cancels the run of the head it
-# replaces. A re-run keeps the head of its first attempt, so it takes a group
-# of its own and never cancels the run of the current head (#1139, #1453). Runs
-# on main never cancel: each one records the baseline of its commit, so a newer
-# push waits for the running one instead.
+# A shared group replaces pending baselines even when cancel-in-progress is false.
+# Only first attempts on the same PR should compete for a slot.
 concurrency:
   group: >-
-    ${{ github.run_attempt != '1' && format('codspeed-rerun-{0}', github.run_id)
-      || format('codspeed-{0}', github.event.pull_request.number || github.ref) }}
+    ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+      && format('codspeed-pr-{0}', github.event.pull_request.number)
+      || format('codspeed-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 jobs:

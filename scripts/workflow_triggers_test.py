@@ -3369,9 +3369,20 @@ class CodspeedWorkflowTests(unittest.TestCase):
         running = codspeed_main_run("push", run_id=8000)
         for newer in (codspeed_main_run("push", run_id=8001), codspeed_main_run("workflow_dispatch", run_id=8001)):
             with self.subTest(event=newer["github"]["event_name"]):
+                self.assertFalse(evaluate(self.cancel, newer))
                 self.assertFalse(cancels(self.group, self.cancel, running, newer))
-        # Negative control: cancelling on push drops the baseline of the older main commit.
-        self.assertTrue(cancels(self.group, BEFORE_CODEQL_CANCEL, running, codspeed_main_run("push", run_id=8001)))
+        shared = "${{ format('codspeed-{0}', github.ref) }}"
+        self.assertTrue(cancels(shared, BEFORE_CODEQL_CANCEL, running, codspeed_main_run(run_id=8001)))
+
+    def test_later_push_or_backfill_cannot_replace_a_pending_main_baseline(self):
+        # GitHub replaces the pending run in a shared group even with cancel-in-progress disabled.
+        running = codspeed_main_run(run_id=8000)
+        pending = codspeed_main_run(run_id=8001)
+        for event in ("push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                incoming = codspeed_main_run(event, run_id=8002)
+                groups = {evaluate(self.group, run) for run in (running, pending, incoming)}
+                self.assertEqual(len(groups), 3)
 
 
 class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
