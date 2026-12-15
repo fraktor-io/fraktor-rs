@@ -1,0 +1,89 @@
+name: Quint Result Record
+
+# Records the Quint specs a pull request's Quint Verify run passed, so a later
+# run with the same inputs, such as the pull request's merge group, skips them
+# (#597). This workflow always runs from the default branch, and its cache
+# entries land in the refs/heads/main scope, which no pull_request or
+# merge_group run can write. It never checks out or runs the tested tree:
+# scripts/quint_result_record.py reads it as git objects, accepts only a
+# same-repository pull_request run whose head and tested merge change no
+# executed file, keeps
+# the jobs the Actions API reports as successful, and recomputes every key.
+on:
+  workflow_run:
+    workflows: [Quint Verify]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: quint-result-record-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check passing Quint specs
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.path == '.github/workflows/quint-verify.yml'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      keys: ${{ steps.check.outputs.keys }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the PR action's selector
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: j5ik2o/ci
+          ref: fafa51715fd9a15a474b854218f75ef5baafc38a
+          persist-credentials: false
+          path: .quint-verify-ci
+          sparse-checkout: actions/quint-verify/run_verify.py
+          sparse-checkout-cone-mode: false
+      # A run without evidence, or an unreadable one, records nothing.
+      - name: Download the verified specs
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          pattern: quint-pass-*
+          path: ${{ runner.temp }}/quint-pass
+      # The script fetches the tested merge commit as objects; nothing from it runs.
+      - name: Check the passes against the tested commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/quint-pass"
+          python3 scripts/quint_result_record.py --artifacts "$RUNNER_TEMP/quint-pass" --output "$RUNNER_TEMP/quint-pass-keys.json"
+          printf 'keys=%s\n' "$(cat "$RUNNER_TEMP/quint-pass-keys.json")" >> "$GITHUB_OUTPUT"
+
+  # One job per key, each saving an empty file under it: the key is the record.
+  # The entry lands in this run's scope, refs/heads/main.
+  save:
+    name: Record ${{ matrix.key }}
+    needs: check
+    if: needs.check.outputs.keys != '' && needs.check.outputs.keys != '[]'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        key: ${{ fromJSON(needs.check.outputs.keys) }}
+    steps:
+      - name: Write the record
+        run: mkdir -p quint-pass-record && touch quint-pass-record/pass
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: quint-pass-record
+          key: ${{ matrix.key }}

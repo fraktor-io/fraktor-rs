@@ -10,8 +10,8 @@ merge_group run with the `merge_group.base_sha` of the queue entry.
 
 The GitHub output gives `base`, which the PR Quint Verify passes as its
 base-ref, `should_run`, set when a `.qnt`, the registration or this workflow
-changes, and `registry_changed`, set when the registration or a planner file
-changes.
+changes, and `registry_changed`, set when the registration, a planner file, a
+recorded-pass file or the workflow changes; such a run ignores recorded passes.
 """
 
 from __future__ import annotations
@@ -24,14 +24,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # The planner files decide which specs each shard checks, so a change to them
-# checks every spec on all seven shards like a registration change.
+# checks every spec on all seven shards like a registration change. The
+# recorded-pass files decide which specs a run skips, so a change to them, or
+# to either workflow, runs every spec without the records (#597).
 REGISTRY = (
+    ".github/workflows/quint-result-record.yml",
+    ".github/workflows/quint-verify.yml",
     "quint-verify.json",
     "quint-verify/*",
     "scripts/mbt_registry.py",
     "scripts/quint_changes.py",
     "scripts/quint_empty_shards.py",
     "scripts/quint_pr_shards.py",
+    "scripts/quint_result_cache.py",
+    "scripts/quint_result_record.py",
 )
 QUINT = (
     "*.qnt",
