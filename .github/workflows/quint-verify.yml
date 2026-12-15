@@ -2,6 +2,7 @@ name: Quint Verify
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   schedule:
@@ -168,7 +169,7 @@ jobs:
   quint-verify-pr:
     name: Quint Verify (PR, shard ${{ matrix.shard }}/7)
     needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.should_run == 'true'
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # Run shards on self-hosted runners of either architecture (#598): merge
     # groups use the fraktor pool, same-repo PRs its fraktor-pr runners, and
     # fork PRs fall back to ubuntu-latest. A merge group checks the specs its
@@ -217,7 +218,7 @@ jobs:
   quint-verify-full-changed:
     name: Quint Verify (Full, changed specs)
     needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.full_count != '' && needs.changes.outputs.full_count != '0'
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.full_count != '' && needs.changes.outputs.full_count != '0' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # A merge group and a PR from a branch of this repository, whose author
     # can already push here, run on the self-hosted runners; a PR from a fork
     # runs on GitHub's.
@@ -247,7 +248,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A pull_request and a merge group pass on the same terms (#576).
+      # A pull_request and a merge group pass on the same terms (#576). A
+      # Draft PR passes with the self-hosted jobs skipped and says so (#640).
       - name: Require Quint Verify success
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
@@ -255,6 +257,7 @@ jobs:
           FULL_COUNT: ${{ needs.changes.outputs.full_count }}
           VERIFY_RESULT: ${{ needs.quint-verify-pr.result }}
           FULL_RESULT: ${{ needs.quint-verify-full-changed.result }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
           if [[ "$CHANGES_RESULT" != success ]]; then
             printf 'Quint change detection returned %s\n' "${CHANGES_RESULT:-<missing>}" >&2
@@ -263,6 +266,17 @@ jobs:
           if [[ "$SHOULD_RUN" != true && "$SHOULD_RUN" != false ]]; then
             printf 'Quint change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
             exit 1
+          fi
+          if [[ "$DRAFT" == true && ( "$SHOULD_RUN" == true || ( -n "$FULL_COUNT" && "$FULL_COUNT" != 0 ) ) ]]; then
+            if [[ "$VERIFY_RESULT" != skipped || "$FULL_RESULT" != skipped ]]; then
+              printf 'A Draft run must skip the self-hosted jobs: pr=%s full=%s\n' \
+                "${VERIFY_RESULT:-<missing>}" "${FULL_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+            reason='Heavy checks were skipped because the PR is a Draft: Quint Verify (PR) and (Full, changed specs) did not run. Marking the PR ready for review runs them on this head.'
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            exit 0
           fi
           if [[ "$SHOULD_RUN" == true && "$VERIFY_RESULT" != success ]]; then
             printf 'Quint Verify (PR) required but returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
