@@ -223,15 +223,26 @@ impl StreamMaterializer {
 
   fn host_interpreter(
     &self,
-    interpreter: GraphInterpreter,
+    mut interpreter: GraphInterpreter,
     timers: Option<StageTimerRegistry>,
     dispatcher: Option<&DispatcherAttribute>,
   ) -> Result<ActorRef, StreamError> {
-    let supervisor = self.active_supervisor()?;
+    let supervisor = match self.active_supervisor() {
+      | Ok(supervisor) => supervisor,
+      | Err(err) => {
+        if let Some(timers) = timers.as_ref() {
+          timers.clear_all();
+        }
+        interpreter.try_abort(err.clone());
+        return Err(err);
+      },
+    };
     if timers.is_none() && self.clock.is_none() && interpreter.defers_cancellation() {
-      return Err(StreamError::from_message(
+      let err = StreamError::from_message(
         "IllegalStateException: AfterDelay cancellation needs a clock, and the materializer has none",
-      ));
+      );
+      interpreter.try_abort(err.clone());
+      return Err(err);
     }
     let stream_name = self.default_attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
     let sync_limit = self
@@ -613,15 +624,17 @@ fn boundary_snapshot(name: &str) -> InterpreterSnapshot {
 /// The stages and connections of `interpreter` as its island starts hosting it.
 fn hosted_topology(interpreter: &GraphInterpreter) -> InterpreterSnapshot {
   let snapshot = interpreter.to_snapshot();
+  let logics: Vec<LogicSnapshot> = snapshot
+    .stage_labels
+    .into_iter()
+    .enumerate()
+    .map(|(index, label)| LogicSnapshot::new(index, label, interpreter.stage(index).is_finalized()))
+    .collect();
+  let stopped_logics = logics.iter().filter(|logic| logic.is_stopped()).cloned().collect();
   InterpreterSnapshot::Running {
-    logics: snapshot
-      .stage_labels
-      .into_iter()
-      .enumerate()
-      .map(|(index, label)| LogicSnapshot::new(index, label, false))
-      .collect(),
+    logics,
     connections: snapshot.connections.into_iter().map(|(_, _, state)| state).collect(),
-    stopped_logics: Vec::new(),
+    stopped_logics,
   }
 }
 

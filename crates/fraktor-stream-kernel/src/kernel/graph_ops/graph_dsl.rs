@@ -43,6 +43,8 @@ pub struct GraphDsl {
   ops: Vec<MatOp>,
   slot_count: usize,
   status: GraphBuildStatus,
+  top_level_items: usize,
+  root_attributes: Attributes,
 }
 
 impl GraphDsl {
@@ -57,6 +59,8 @@ impl GraphDsl {
       ops: Vec::new(),
       slot_count: 0,
       status: GraphBuildStatus::Building,
+      top_level_items: 0,
+      root_attributes: Attributes::none(),
     }
   }
 
@@ -129,6 +133,8 @@ impl GraphDsl {
     let slot = self.alloc_slot();
     self.nodes.push(StageNode::from_stage_ref(stage_ref, attributes));
     self.ops.push(MatOp::Create { node: index, slot });
+    self.top_level_items += 1;
+    self.root_attributes = Attributes::none();
     (shape, Mat::new(self.builder_id, slot))
   }
 
@@ -240,6 +246,8 @@ impl GraphDsl {
     let node_offset = self.nodes.len();
     let slot_offset = self.slot_count;
     let combined_attrs = inherited.and(graph.attributes());
+    self.top_level_items += 1;
+    self.root_attributes = if self.top_level_items == 1 { combined_attrs.clone() } else { Attributes::none() };
     for node in &graph.nodes {
       let mut cloned = node.clone();
       cloned.conceal_ports();
@@ -394,7 +402,7 @@ impl GraphDsl {
     self.status.ensure_building()?;
     MatOwnerCheck::check_owner(self.builder_id, root.owner())?;
     self.finalize()?;
-    Ok(ClosedGraph::new(self.nodes, self.edges, self.ops, self.slot_count, root.slot()))
+    Ok(ClosedGraph::new(self.nodes, self.edges, self.ops, self.slot_count, root.slot(), self.root_attributes))
   }
 
   /// Finalizes a closed graph that materializes [`NotUsed`].
