@@ -1643,11 +1643,7 @@ def test_fence_closer_must_be_one_contiguous_run():
 def test_check_docs_passes_for_real_repo_and_fails_closed_on_broken_docs():
     """--check-docs validates all real docs/goals/*.md in-process and fails closed on mismatches."""
     proc = subprocess.run(
-        [sys.executable, str(GATE), "--check-docs"],
-        cwd=str(REPO),
-        capture_output=True,
-        text=True,
-        timeout=30,
+        [sys.executable, str(GATE), "--check-docs"], cwd=str(REPO), capture_output=True, text=True, timeout=30
     )
     assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
     assert "0 error(s)" in proc.stdout, proc.stdout
@@ -1658,8 +1654,7 @@ def test_check_docs_passes_for_real_repo_and_fails_closed_on_broken_docs():
         goals_dir = root / "docs" / "goals"
         goals_dir.mkdir(parents=True)
         (goals_dir / "g0z.md").write_text(
-            "# Goal G0z: sample\n\n## Target Nodes\n\n| id |\n| --- |\n| `a/Wrong.scala` |\n",
-            encoding="utf-8",
+            "# Goal G0z: sample\n\n## Target Nodes\n\n| id |\n| --- |\n| `a/Wrong.scala` |\n", encoding="utf-8"
         )
         ledger = root / "ledger" / "nodes.yaml"
         ledger.parent.mkdir(parents=True)
@@ -1680,8 +1675,7 @@ def test_check_docs_passes_for_real_repo_and_fails_closed_on_broken_docs():
         goals_dir = root / "docs" / "goals"
         goals_dir.mkdir(parents=True)
         (goals_dir / "g0z.md").write_text(
-            "# Not a goal header\n\n## Target Nodes\n\n| id |\n| --- |\n| `a/Expected.scala` |\n",
-            encoding="utf-8",
+            "# Not a goal header\n\n## Target Nodes\n\n| id |\n| --- |\n| `a/Expected.scala` |\n", encoding="utf-8"
         )
         ledger = root / "ledger" / "nodes.yaml"
         ledger.parent.mkdir(parents=True)
@@ -1694,6 +1688,99 @@ def test_check_docs_passes_for_real_repo_and_fails_closed_on_broken_docs():
             timeout=30,
         )
         assert bad_header.returncode != 0, (bad_header.returncode, bad_header.stdout, bad_header.stderr)
+
+
+def test_check_docs_validates_tests_not_counted_doc_refs():
+    """#469: --check-docs validates docs/ paths in rust.tests_not_counted.reason for nodes and retired."""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        goals_dir = root / "docs" / "goals"
+        goals_dir.mkdir(parents=True)
+        (goals_dir / "g0z.md").write_text(
+            "# Goal G0z: sample\n\n## Target Nodes\n\n| id |\n| --- |\n| `a/A.scala` |\n| `a/Old.scala` |\n",
+            encoding="utf-8",
+        )
+        active_doc = root / "docs" / "design" / "active-decision.md"
+        retired_doc = root / "docs" / "design" / "retired-decision.md"
+        write(active_doc, "# active\n")
+        write(retired_doc, "# retired\n")
+        ledger = root / "ledger" / "nodes.yaml"
+        write(
+            ledger,
+            "nodes:\n"
+            "- id: a/A.scala\n"
+            "  kind: test\n"
+            "  pekko:\n"
+            "    module: stub\n"
+            "  status: green\n"
+            "  goal: G0z\n"
+            "  rust:\n"
+            "    tests_not_counted:\n"
+            "    - test: helper_test\n"
+            "      kind: auxiliary\n"
+            "      reason: 'documented in docs/design/active-decision.md'\n"
+            "retired:\n"
+            "- id: a/Old.scala\n"
+            "  goal: G0z\n"
+            "  rust:\n"
+            "    tests_not_counted:\n"
+            "    - test: old_helper\n"
+            "      kind: auxiliary\n"
+            "      reason: 'documented in docs/design/retired-decision.md'\n",
+        )
+
+        # Positive control: both referenced docs exist.
+        ok = subprocess.run(
+            [sys.executable, str(GATE), "--check-docs", "--goals-dir", str(goals_dir), "--ledger", str(ledger)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert ok.returncode == 0, (ok.returncode, ok.stdout, ok.stderr)
+
+        # Negative control 1: deleting a doc referenced by an active node fails closed.
+        active_doc.unlink()
+        missing_active = subprocess.run(
+            [sys.executable, str(GATE), "--check-docs", "--goals-dir", str(goals_dir), "--ledger", str(ledger)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert missing_active.returncode != 0, (missing_active.returncode, missing_active.stdout, missing_active.stderr)
+        assert "docs/design/active-decision.md" in missing_active.stderr, missing_active.stderr
+        assert "rust.tests_not_counted[0].reason" in missing_active.stderr, missing_active.stderr
+
+        # Restore active doc; delete doc referenced by a retired node.
+        write(active_doc, "# active\n")
+        retired_doc.unlink()
+        missing_retired = subprocess.run(
+            [sys.executable, str(GATE), "--check-docs", "--goals-dir", str(goals_dir), "--ledger", str(ledger)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert missing_retired.returncode != 0, (
+            missing_retired.returncode,
+            missing_retired.stdout,
+            missing_retired.stderr,
+        )
+        assert "docs/design/retired-decision.md" in missing_retired.stderr, missing_retired.stderr
+
+        # Negative control 3: directory reference under docs/ fails closed (matches ledger_case_fields._docs_paths).
+        write(retired_doc, "# retired\n")
+        write(ledger, ledger.read_text(encoding="utf-8").replace("docs/design/active-decision.md", "docs/design"))
+        dir_ref = subprocess.run(
+            [sys.executable, str(GATE), "--check-docs", "--goals-dir", str(goals_dir), "--ledger", str(ledger)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert dir_ref.returncode != 0, (dir_ref.returncode, dir_ref.stdout, dir_ref.stderr)
+        assert "docs/design" in dir_ref.stderr, dir_ref.stderr
 
 
 def main() -> int:
@@ -1769,6 +1856,7 @@ def main() -> int:
         test_four_space_indented_backticks_do_not_open_a_fence,
         test_fence_closer_must_be_one_contiguous_run,
         test_check_docs_passes_for_real_repo_and_fails_closed_on_broken_docs,
+        test_check_docs_validates_tests_not_counted_doc_refs,
     ]
     failures = 0
     for test in tests:

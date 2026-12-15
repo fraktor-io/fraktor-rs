@@ -19,7 +19,6 @@
 
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::sync::Arc;
-use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::ThreadFactory;
 
 #[cfg(test)]
@@ -49,10 +48,5 @@ impl ActorSystem {
   /// threads gives none.
   pub fn thread_factory(&self) -> Option<Arc<dyn ThreadFactory>> {
     self.platform.thread_factory()
-  }
-
-  /// Returns the process shutdown hook registry supplied by the shard boundary.
-  pub(crate) fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
-    self.platform.shutdown_hooks()
   }
 }

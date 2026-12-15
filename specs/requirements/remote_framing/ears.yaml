@@ -76,3 +76,20 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:366-370
   - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:189-209
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:59-72
+- id: EARS-RFR-009
+  parent: SRS-RFR-001
+  pattern: event_driven
+  text: tcp-magic を読み込むとき、設定は各要素の UTF-8 先頭4バイトを設定順に並べ、切り詰めた後に重複した値は最初の出現だけを残して受理する magic の一覧としなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
+- id: EARS-RFR-010
+  parent: SRS-RFR-001
+  pattern: unwanted
+  text: もし tcp-magic が空であるか、いずれかの要素の UTF-8 表現が4バイトに満たない場合、設定の読み込みはその値を名指しして失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-126
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:129-131
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:138-140

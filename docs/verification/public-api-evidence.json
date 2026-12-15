@@ -270,6 +270,25 @@
     ],
     "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks."
   },
+  "coordinated-shutdown-process-exit": {
+    "lean": [
+      "tools/lean/SystemTerminateDecision/Proofs.lean#decide_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#should_exit_now_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#running_hook_never_exits_after_terminate",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#exit_off_never_exits"
+    ],
+    "scope": "CoordinatedShutdown actor-system-terminate process exit decision (#144)."
+  },
+  "coordinated-shutdown-process-exit-std": {
+    "exclude": "pending-issue:#549",
+    "reason": "StdProcessExit ends the calling process, so its evidence is a child-process test tracked in #549."
+  },
+  "coordinated-shutdown-process-exit-port": {
+    "mbt": [
+      "coordinated-shutdown-system"
+    ],
+    "scope": "The run reaches ProcessExit::exit through ShardBoundary::process_exit with the configured exit code, and only when the replayed model exits the process (#144)."
+  },
   "data-value": {
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
@@ -2697,5 +2716,24 @@
       "tools/lean/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
+  },
+  "remote-tcp-magic-settings": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#first_occurrence_loop_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_first_occurrence",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_rejects_short",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_takes_first_four"
+    ],
+    "mbt": [
+      "remote-tcp-magic-settings"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedCoversSettings",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedInFirstOccurrenceOrder",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedIsDistinct",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedSettingsAreLongEnough",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#rejectionNamesTheFirstShortSetting"
+    ],
+    "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
   }
 }

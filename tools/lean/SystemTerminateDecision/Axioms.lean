@@ -1,0 +1,11 @@
+import HeavyQueueGuard
+import SystemTerminateDecision
+
+#print axioms SystemTerminateDecision.Proofs.should_exit_now_refines
+#print axioms SystemTerminateDecision.Proofs.decide_refines
+#print axioms SystemTerminateDecision.Proofs.running_hook_never_exits_after_terminate
+#print axioms SystemTerminateDecision.Proofs.running_hook_exits_at_once_when_terminate_off
+#print axioms SystemTerminateDecision.Proofs.exit_off_never_exits
+#print axioms SystemTerminateDecision.Proofs.terminate_flag_governs_termination
+#print axioms SystemTerminateDecision.Proofs.refutes_mutant_exits_when_off
+#print axioms SystemTerminateDecision.Proofs.refutes_mutant_exits_during_hook

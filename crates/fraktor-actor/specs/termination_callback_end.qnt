@@ -34,6 +34,16 @@
 // registrations after termination with `RejectedExecutionException`
 // (`ActorSystemSpec.scala:266,275`).
 //
+// #578: a `registerOnTermination` callback that throws does not stop the
+// others, and the call that drives the end returns: `Future.andThen` hands
+// what a callback throws to the dispatcher's `reportFailure`
+// (`ActorSystem.scala:1335-1363`), which publishes one `Error`
+// (`AbstractDispatcher.scala:220-224`). `cbFail` is such a callback; the end
+// reports it once (`reports`) and returns (`escaped` stays false). The
+// replay does not drive `registerOnTermination`; the Rust test
+// `issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns`
+// in `tests/system_termination_test.rs` covers this path.
+//
 // `input` names what the replay does at each step. Every collection is a list
 // of strings so the fixture the replay reads stays plain JSON.
 module termination_callback_end {
@@ -50,6 +60,9 @@ module termination_callback_end {
   var ranCallbacks: List[str]
   var rejected: List[str]
   var acceptedAfterEnd: bool
+  var failingRegistered: bool
+  var reports: int
+  var escaped: bool
 
   pure def has(l: List[str], x: str): bool = l.indices().exists(i => l[i] == x)
   // The end of the system stops every reference still running, and their
@@ -71,6 +84,9 @@ module termination_callback_end {
     ranCallbacks' = [],
     rejected' = [],
     acceptedAfterEnd' = false,
+    failingRegistered' = false,
+    reports' = 0,
+    escaped' = false,
   }
 
   // The system ends: every queued notice has run by now, and the end
@@ -80,11 +96,18 @@ module termination_callback_end {
     wakes' = wakes,
   }
 
+  action keepFailure = all {
+    failingRegistered' = failingRegistered,
+    reports' = reports,
+    escaped' = escaped,
+  }
+
   action keepCallbacks = all {
     registered' = registered,
     ranCallbacks' = ranCallbacks,
     rejected' = rejected,
     acceptedAfterEnd' = acceptedAfterEnd,
+    keepFailure,
   }
 
   // From outside: stopping `first` runs its callback at once, which is where
@@ -197,7 +220,7 @@ module termination_callback_end {
 
   // Before the system completes, `registerOnTermination` accepts callbacks
   // (including while shutdown is already in progress, `ActorSystemSpec.scala:275`).
-  action registerCallback(cb: str): bool = all {
+  action registerCallbackWith(cb: str, fails: bool): bool = all {
     not(completed),
     not(has(registered, cb)),
     input' = "register",
@@ -212,9 +235,16 @@ module termination_callback_end {
     ranCallbacks' = ranCallbacks,
     rejected' = rejected,
     acceptedAfterEnd' = acceptedAfterEnd,
+    failingRegistered' = (failingRegistered or fails),
+    reports' = reports,
+    escaped' = escaped,
   }
 
+  action registerCallback(cb: str): bool = registerCallbackWith(cb, false)
+
   action registerCb1 = registerCallback("cb1")
+  // #578: a callback that throws when it runs.
+  action registerCbFail = registerCallbackWith("cbFail", true)
   action registerCb2 = all {
     has(registered, "cb1"),
     registerCallback("cb2"),
@@ -238,6 +268,7 @@ module termination_callback_end {
     ranCallbacks' = ranCallbacks,
     rejected' = rejected.append("cbLate"),
     acceptedAfterEnd' = acceptedAfterEnd,
+    keepFailure,
   }
 
   // Defect (#1860): `registerOnTermination` erroneously accepts a callback
@@ -257,6 +288,7 @@ module termination_callback_end {
     ranCallbacks' = ranCallbacks,
     rejected' = rejected,
     acceptedAfterEnd' = true,
+    keepFailure,
   }
 
   // The callback of `first` returns. The driver runs the queued notices; a
@@ -278,7 +310,7 @@ module termination_callback_end {
   // end is reserved, runs registered `registerOnTermination` callbacks in
   // reverse registration order (LIFO), and takes the end. A drive with nothing
   // to do changes nothing, so the model never runs out of steps.
-  action drive = all {
+  action driveWith(reportFailure: bool, returns: bool): bool = all {
     not(inCallback),
     input' = "drive",
     stopped' = if ((userStopping or reserved) and not(completed)) stopped.concat(unstopped(stopped)) else stopped,
@@ -293,7 +325,20 @@ module termination_callback_end {
     ranCallbacks' = if ((userStopping or reserved) and not(completed)) reverseList(registered) else ranCallbacks,
     rejected' = rejected,
     acceptedAfterEnd' = acceptedAfterEnd,
+    failingRegistered' = failingRegistered,
+    // A callback that throws is reported once, and the drive returns (#578).
+    reports' = if ((userStopping or reserved) and not(completed) and failingRegistered and reportFailure)
+      reports + 1 else reports,
+    escaped' = (escaped or ((userStopping or reserved) and not(completed) and failingRegistered and not(returns))),
   }
+
+  action drive = driveWith(true, true)
+
+  // Defect (#578): the callback that throws is dropped without a report.
+  action driveBugUnreported = driveWith(false, true)
+
+  // Defect (#578): the drive raises what the callback threw to its caller.
+  action driveBugRethrow = driveWith(true, false)
 
   // Defect (#1860): the system runs `registerOnTermination` callbacks in FIFO
   // insertion order instead of reverse (LIFO) order (`ActorSystemSpec.scala:215`).
@@ -312,11 +357,14 @@ module termination_callback_end {
     ranCallbacks' = registered,
     rejected' = rejected,
     acceptedAfterEnd' = acceptedAfterEnd,
+    failingRegistered' = failingRegistered,
+    reports' = if (failingRegistered) reports + 1 else reports,
+    escaped' = escaped,
   }
 
   action step = any {
     stopFirst, stopSecond, stopUser, nestedRun, terminate, callbackReturns, drive,
-    registerCb1, registerCb2, registerAfterEnd,
+    registerCb1, registerCb2, registerCbFail, registerAfterEnd,
   }
 
   // The future is never completed while a termination callback is running.
@@ -336,6 +384,13 @@ module termination_callback_end {
     rejected.indices().forall(i => not(has(registered, rejected[i])) and not(has(ranCallbacks, rejected[i]))),
   }
 
+  // A callback that throws is reported exactly once when the end runs it, and
+  // the call that drives the end returns (#578).
+  val callbackFailureReportedOnceAndReturns = all {
+    not(escaped),
+    reports == (if (completed and failingRegistered) 1 else 0),
+  }
+
   val invariant = all {
     completedOnlyAfterTheCallbacks,
     everyAcceptedNoticeRuns,
@@ -344,6 +399,7 @@ module termination_callback_end {
     registeredCallbacksRunOnlyOnEnd,
     registeredCallbacksRunInReverseOrder,
     postTerminationRegistrationRejected,
+    callbackFailureReportedOnceAndReturns,
   }
 
   // The order of #707: the end the callback starts completes on the drive after
@@ -462,6 +518,35 @@ module termination_callback_end {
     .expect(ranCallbacks == ["cb1"] and completed and invariant)
     .then(registerAfterEnd)
     .expect(rejected == ["cbLate"] and ranCallbacks == ["cb1"] and completed and invariant)
+
+  // #578: a callback that throws is reported once, the callback registered
+  // before it still runs, and the end completes.
+  run registerOnTerminationFailureReportedTest = init
+    .then(registerCb1)
+    .then(registerCbFail)
+    .then(stopFirst)
+    .then(terminate)
+    .then(callbackReturns)
+    .then(drive)
+    .expect(ranCallbacks == ["cbFail", "cb1"] and reports == 1 and not(escaped) and completed and invariant)
+
+  // Negative control (#578): the callback that throws is not reported.
+  run bugRegisterOnTerminationFailureUnreportedTest = init
+    .then(registerCbFail)
+    .then(stopFirst)
+    .then(terminate)
+    .then(callbackReturns)
+    .then(driveBugUnreported)
+    .expect(completed and reports == 0 and not(callbackFailureReportedOnceAndReturns) and not(invariant))
+
+  // Negative control (#578): what the callback threw reaches the caller.
+  run bugRegisterOnTerminationFailureRethrownTest = init
+    .then(registerCbFail)
+    .then(stopFirst)
+    .then(terminate)
+    .then(callbackReturns)
+    .then(driveBugRethrow)
+    .expect(completed and escaped and not(callbackFailureReportedOnceAndReturns) and not(invariant))
 
   // Negative control (#707): the nested drive ends the system inside the callback.
   run bugEndsInsideTheCallbackTest = init

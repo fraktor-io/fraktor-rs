@@ -187,6 +187,8 @@ pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
+pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::decide(terminate_actor_system: bool, exit_process: bool, running_shutdown_hook: bool) -> Self	coordinated-shutdown-process-exit
+pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::should_exit_now(exit_process: bool, running_shutdown_hook: bool) -> bool	coordinated-shutdown-process-exit
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
@@ -351,6 +353,8 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -492,6 +496,7 @@ pub const fn fraktor_remote_kernel_domain::framing::StreamId::from_byte(byte: u8
 pub const fn fraktor_remote_kernel_domain::framing::StreamId::to_byte(self) -> u8	remote-framing-stream-id
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::bytes(self) -> [u8; 4]	stored-value
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::connection_header(self, stream: StreamId) -> [u8; 5]	remote-framing-connection-header
+pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::from_setting(bytes: &[u8]) -> Option<Self>	remote-tcp-magic-settings
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::new(bytes: [u8; 4]) -> Self	data-value
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::delivers(origin_uid: u64, peer_uid: Option<u64>, origin_retired: bool) -> bool	remote-handshake-admission
@@ -1191,6 +1196,7 @@ pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationIn
 pub enum fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError	gap-actor-time
 pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
 pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
+pub enum fraktor_actor_kernel_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
 pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherKindTag	gap-actor-domain
@@ -2541,6 +2547,7 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::monotonic_time(&se
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll(&self) -> Option<Envelope>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll_within(&self, max: Duration) -> Option<Envelope>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::post(&self, envelope: Envelope)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::process_exit(&self) -> Option<Arc<dyn ProcessExit>>	coordinated-shutdown-process-exit-port
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::reentry_context_id(&self) -> Option<usize>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>>	coordinated-shutdown-hooks
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>>	gap-actor-executor
@@ -2959,6 +2966,7 @@ pub fn fraktor_actor_port::ExecutionHost::wait_time(&self) -> Option<Duration>	g
 pub fn fraktor_actor_port::ExecutionHost::wall_clock_millis(&self) -> Option<i64>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::write_standard_err(&self, _line: &str)	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::write_standard_out(&self, _line: &str)	gap-ports
+pub fn fraktor_actor_port::ProcessExit::exit(&self, exit_code: i32)	coordinated-shutdown-process-exit-port
 pub fn fraktor_actor_port::QueueCondition::await_signal(&self, ticket: ConditionTicket)	gap-ports
 pub fn fraktor_actor_port::QueueCondition::await_signal_for(&self, ticket: ConditionTicket, timeout: Duration) -> Duration	gap-ports
 pub fn fraktor_actor_port::QueueCondition::enroll(&self) -> ConditionTicket	gap-ports
@@ -3443,6 +3451,10 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress(&self, entry: &T) -> Option<u32>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
@@ -3579,6 +3591,7 @@ pub fn fraktor_remote_kernel_domain::envelope_header::Varint::encode(value: u64,
 pub fn fraktor_remote_kernel_domain::framing::FrameLength::decode(bytes: [u8; 4], limit: u32) -> Result<Self, FrameLengthError>	remote-framing-length
 pub fn fraktor_remote_kernel_domain::framing::FrameLength::encode_header(length: u32) -> [u8; 4]	remote-framing-length-wire
 pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
+pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
 pub fn fraktor_remote_port::FrameSinkPort::on_frame(&mut self, stream_id: u8, frame: &[u8])	remote-framing-sink
 pub fn fraktor_remote_port::RemoteClockPort::now_nanos(&self) -> u64	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization-pending
@@ -5327,6 +5340,10 @@ pub fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven	data-value
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::LookupRoot	selection-anchor
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::RootGuardian	selection-anchor
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::DoNothing	coordinated-shutdown-process-exit
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::ExitImmediately	coordinated-shutdown-process-exit
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateAndExit	coordinated-shutdown-process-exit
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateOnly	coordinated-shutdown-process-exit
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
@@ -6269,6 +6286,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
+pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
@@ -6359,6 +6377,7 @@ pub struct fraktor_actor_adaptor_std::RevolverSchedulerDriver	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SenderThreadTrampoline	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdExecutionHost	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdLockFactory	gap-host-sync
+pub struct fraktor_actor_adaptor_std::StdProcessExit	coordinated-shutdown-process-exit-std
 pub struct fraktor_actor_adaptor_std::StdThreadFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SystemClock	gap-host-sync
 pub struct fraktor_actor_adaptor_std::ThreadPoolExecutor	gap-host-sync
@@ -6737,6 +6756,8 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
+pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime
@@ -7181,6 +7202,7 @@ pub trait fraktor_actor_port::DeadlineTimer: Send + Sync	gap-ports
 pub trait fraktor_actor_port::DispatcherExecutor: Send + Sync	gap-ports
 pub trait fraktor_actor_port::DispatcherExecutorFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::ExecutionHost: Send + Sync	gap-ports
+pub trait fraktor_actor_port::ProcessExit: Send + Sync	coordinated-shutdown-process-exit-port
 pub trait fraktor_actor_port::QueueCondition: Send + Sync	gap-ports
 pub trait fraktor_actor_port::QueueConditionFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::TaskSpawner	gap-ports

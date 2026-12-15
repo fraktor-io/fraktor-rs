@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_setting::ReceiveTimeoutSetting]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_setting.rs', lines 27:0-34:1
+    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_setting.rs', lines 31:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting where
@@ -33,7 +33,7 @@ inductive receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting where
   receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
 
 /-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_task::ReceiveTimeoutTask]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_task.rs', lines 27:0-39:1
+    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_task.rs', lines 31:0-43:1
     Visibility: public -/
 @[discriminant isize]
 inductive receive_timeout.receive_timeout_task.ReceiveTimeoutTask where
@@ -45,7 +45,7 @@ inductive receive_timeout.receive_timeout_task.ReceiveTimeoutTask where
 | Fired : receive_timeout.receive_timeout_task.ReceiveTimeoutTask
 
 /-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_state::ReceiveTimeoutState]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs', lines 32:0-36:1
+    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs', lines 36:0-40:1
     Visibility: public -/
 structure receive_timeout.receive_timeout_state.ReceiveTimeoutState where
   timeout : receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting

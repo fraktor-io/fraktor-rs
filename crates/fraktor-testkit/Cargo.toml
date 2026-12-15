@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-testkit"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Test probes, test actors, and testing utilities for fraktor-rs classic actors"
+keywords = ["actor", "testing", "testkit", "probes", "fraktor"]
+categories = ["development-tools::testing", "concurrency"]
 publish = false
 exclude = ["**/*.qnt"]
 autotests = false
@@ -56,10 +63,10 @@ path = "tests/test_probe_poison_pill_mbt_test.rs"
 workspace = true
 
 [dependencies]
-fraktor-actor = { path = "../fraktor-actor", features = ["test-support"] }
-fraktor-actor-adaptor-std = { path = "../fraktor-actor-adaptor-std" }
-fraktor-actor-kernel = { path = "../fraktor-actor-kernel", features = ["test-support"] }
-fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-actor = { workspace = true, features = ["test-support"] }
+fraktor-actor-adaptor-std = { workspace = true }
+fraktor-actor-kernel = { workspace = true, features = ["test-support"] }
+fraktor-actor-port = { workspace = true }
 spin = "0.9"
 hdrhistogram = { version = "=7.6.0", default-features = false }
 regex-lite = "=0.1.9"

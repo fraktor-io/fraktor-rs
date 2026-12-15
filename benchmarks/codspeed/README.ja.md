@@ -1,0 +1,40 @@
+# CodSpeed ホットパスベンチマーク
+
+[English](README.md) | 日本語
+
+`fraktor-rs` のホットパスを測るベンチマーク。[CodSpeed](https://codspeed.io/) で継続計測できるよう [`codspeed-criterion-compat`](https://crates.io/crates/codspeed-criterion-compat) で書いている。`benchmarks/codspeed` は独自の Cargo ワークスペースと `Cargo.lock` を持つ。`crates/` 配下のライブラリクレートとルートワークスペースは、ここから依存を受けない。
+
+## 実行方法
+
+`heavy-queue` を `PATH` に置き、リポジトリのルートで実行する。
+
+```sh
+heavy-queue run -- cargo bench --manifest-path benchmarks/codspeed/Cargo.toml --locked -- --test
+heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/codspeed/Cargo.toml --locked
+```
+
+`--test` は各ケースを 1 回ずつ実行し、結果を検証する。`--test` を付けなければ、互換レイヤーが Criterion と同じく実時間を測る。CodSpeed のランナー（`cargo codspeed build` と `cargo codspeed run`）の下では、同じベンチマークを CodSpeed の CPU シミュレーションで測る。
+
+## 計測ケース
+
+| ケース | 1 回の反復 |
+| --- | --- |
+| `classic_actor/tell_100` | classic アクター 1 体へ `tell` を 100 回送り、呼び出し元スレッドがシステムをアイドルまで駆動する。アクターが受け取った合計を検証する。 |
+| `classic_actor/ask_round_trip` | エコーアクターへ classic の `ask` を 1 回送り、アイドルまで駆動する。返信を検証する。 |
+| `typed_actor/tell_100` | typed のガーディアンへ `tell` を 100 回送り、アイドルまで駆動する。ガーディアンが受け取った合計を検証する。 |
+| `typed_actor/ask_10` | typed アクター 2 体の間で `ActorContext::ask` の往復を順に 10 回行い、アイドルまで駆動する。10 件の応答がすべて届いたことを検証する。 |
+| `stream_pipeline/map_map_fold_1000` | 融合した `GraphDsl` のグラフ（範囲ソース、`MapStage` 2 段、畳み込みシンク）をマテリアライズし、`GraphInterpreter` で 1,000 要素を完了まで流す。畳み込んだ合計を検証する。 |
+| `remote_codec/tcp_framing_decode_32` | 1 接続分のバイト列から `TcpFramingDecoder` で 64 バイトのフレームを 32 個切り出す。フレーム数とペイロードの大きさを検証する。 |
+| `remote_codec/envelope_encode_decode` | `EnvelopeHeader` と 64 バイトのペイロードを再利用するバッファへエンコードし、`EnvelopeDecoder` でデコードする。ヘッダーとペイロードを検証する。 |
+
+アクターのベンチマークは既定のアクターシステムを使う。このシステムは、呼び出し元スレッドが `run_until_idle` で駆動したときだけメッセージを配送する。そのため全ケースが 1 スレッドで動き、計測区間にスレッドプールが入らず、結果が再現しやすい。例外が 1 つある。`typed_actor/ask_10` は往復ごとにシステムのスケジューラへ ask のタイムアウトを登録し、応答が届くと取り消す。スケジューラのホイールは実時間で進むため、このケースだけは遅い実行でわずかに仕事が増えることがある。システムの起動とグラフの構築は計測区間の外にある。グラフのマテリアライズは計測区間に含む。
+
+各ケースは計測ループの中で結果を検証する。配送経路が壊れると、速い時間を報告するのではなく実行が失敗する。
+
+## 依存
+
+`codspeed-criterion-compat` のライセンスは `MIT OR Apache-2.0`。`benchmarks/codspeed/Cargo.lock` がリポジトリのライセンス方針を満たすかは次で確認する。
+
+```sh
+heavy-queue run -- cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/codspeed/Cargo.toml check licenses bans sources
+```

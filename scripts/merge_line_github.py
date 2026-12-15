@@ -60,8 +60,9 @@ PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable merg
  timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{
   __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
   ... on PullRequestCommit{commit{oid}}}}
+ ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
  commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId}
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId checkSuite{createdAt}}
   ... on StatusContext{context state createdAt}}}}}}}"""
 
 ARM = (
@@ -95,13 +96,17 @@ def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[fl
     return call
 
 
-def required_checks(contexts: list[dict], required: frozenset[str]) -> str:
+def required_checks(contexts: list[dict], required: frozenset[str], ready_since: str = "") -> str:
     """success, pending or failure over the required checks; a required check not reported yet
     is pending (its gate job is created only when the jobs it needs finish). Only the newest
-    context of each name counts, so a failed run that was rerun no longer decides."""
+    context of each name counts, so a failed run that was rerun no longer decides. A context
+    that started before the PR last became ready (`ready_since`) is not counted: a Draft run
+    passes the gates with the heavy checks skipped (#640, #646)."""
     newest: dict[str, dict] = {}
     for c in contexts:
         name = c.get("name") or c.get("context")
+        if ready_since and _started(c) and _started(c) < ready_since:
+            continue
         if name in required and (name not in newest or _age(c) > _age(newest[name])):
             newest[name] = c
     if len(newest) < len(required):
@@ -119,6 +124,23 @@ def _age(c: dict) -> tuple[int, str]:
     if c["__typename"] == "CheckRun":
         return (c.get("databaseId") or 0, c.get("startedAt") or c.get("completedAt") or "")
     return (0, c.get("createdAt") or "")
+
+
+def _started(c: dict) -> str:
+    """When the run behind a context started. A check run takes its suite's creation, the event
+    that started the workflow run: a Draft run still going when the PR becomes ready creates its
+    gate after the ready event, yet its suite is older (#646). Without a suite, its own start;
+    "" for a queued check run, which is newer than any event."""
+    if c["__typename"] == "CheckRun":
+        suite = (c.get("checkSuite") or {}).get("createdAt")
+        return suite or c.get("startedAt") or c.get("completedAt") or ""
+    return c.get("createdAt") or ""
+
+
+def ready_since(events: list[dict]) -> str:
+    """When the PR last became ready for review, or "" for a PR that was never a Draft. The
+    events come from a connection of their own, so no other timeline event pushes them out."""
+    return max((e["createdAt"] for e in events), default="")
 
 
 def _state(c: dict) -> str:
@@ -252,7 +274,7 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         bug=BUG_LABEL in labels,
         lines=r["additions"] + r["deletions"],
         hold=HOLD_LABEL in labels,
-        checks=required_checks(contexts["nodes"], required),
+        checks=required_checks(contexts["nodes"], required, ready_since(r["ready"]["nodes"])),
         unresolved=sum(1 for t in r["reviewThreads"]["nodes"] if not t["isResolved"]),
         mergeable=r["mergeable"],
         merge_state=r["mergeStateStatus"],

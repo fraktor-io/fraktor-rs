@@ -28,9 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ignored_tests_scan import mask, scan_text  # noqa: E402
 from typed_actor_context_scan import (  # noqa: E402
-    blank_cfg_disabled_modules,
+    blank_cfg_disabled_code,
     expand_test_modules,
-    is_cfg_disabled,
     matching_brace,
     preceding_attributes_start,
     top_level_items,
@@ -167,9 +166,7 @@ def extract_test_functions(source: str, masked: str) -> list[TestFunction]:
         if brace_open < 0:
             break
         brace_close = matching_brace(masked, brace_open)
-        ignored = bool(scan_text("", source[block_start : fn_match.start()])) or is_cfg_disabled(
-            masked[block_start : fn_match.start()]
-        )
+        ignored = bool(scan_text("", source[block_start : fn_match.start()]))
         functions.append(
             TestFunction(
                 start=block_start, end=brace_close + 1, ignored=ignored, body=masked[brace_open : brace_close + 1]
@@ -232,7 +229,7 @@ def _reachable_code(seed_body: str, helpers: dict[str, list[str]]) -> str:
 
 def actor_test_kit_code(source: str) -> str:
     """Return the masked Rust source reachable from active ActorTestKit tests (excluding ignored/BehaviorTestKit tests)."""
-    masked = blank_cfg_disabled_modules(mask(source))
+    masked = blank_cfg_disabled_code(mask(source))
     if not ACTOR_TEST_KIT.search(masked):
         return ""
 

@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-actor-adaptor-tokio"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Tokio runtime execution host and port adaptors for fraktor-rs actors"
+keywords = ["actor", "tokio", "async", "adaptor", "fraktor"]
+categories = ["concurrency", "asynchronous"]
 publish = false
 autotests = false
 exclude = ["**/*.qnt"]
@@ -16,7 +23,7 @@ path = "tests/integration.rs"
 workspace = true
 
 [dependencies]
-fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-actor-port = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
