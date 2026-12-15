@@ -198,6 +198,59 @@ class AdaptorRequiredChecks(unittest.TestCase):
         self.assertEqual(io.required_checks([run_check(), status], REQUIRED), PENDING)
 
 
+def run_at(conclusion, status="COMPLETED", *, started="", completed="", run_id=0):
+    check = run_check(conclusion, status)
+    check.update(startedAt=started or None, completedAt=completed or None, databaseId=run_id)
+    return [check, run_check(name="Lean Gate")]
+
+
+def status_at(state, created):
+    return {"__typename": "StatusContext", "context": "CI Gate", "state": state, "createdAt": created}
+
+
+class AdaptorRerunChecks(unittest.TestCase):
+    """After a rerun the rollup keeps the old run next to the new one; only the newest counts."""
+
+    def test_an_old_failure_and_a_new_success_is_success(self):
+        old = run_at("FAILURE", started="2026-12-15T06:00:00Z", run_id=1)
+        new = run_at("SUCCESS", started="2026-12-15T07:00:00Z", run_id=2)
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), SUCCESS)
+
+    def test_an_old_success_and_a_new_failure_is_failure(self):
+        old = run_at("SUCCESS", started="2026-12-15T06:00:00Z", run_id=1)
+        new = run_at("FAILURE", started="2026-12-15T07:00:00Z", run_id=2)
+        self.assertEqual(io.required_checks(old[:1] + new, REQUIRED), FAILURE)
+
+    def test_an_old_cancelled_run_and_a_new_running_one_is_pending(self):
+        old = run_at("CANCELLED", started="2026-12-15T06:00:00Z", run_id=1)
+        new = run_at(None, "IN_PROGRESS", started="2026-12-15T07:00:00Z", run_id=2)
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), PENDING)
+
+    def test_without_start_times_the_completion_time_then_the_larger_id_decides(self):
+        old = run_at("FAILURE", completed="2026-12-15T06:00:00Z", run_id=9)
+        new = run_at("SUCCESS", completed="2026-12-15T07:00:00Z", run_id=1)
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), SUCCESS)
+        self.assertEqual(
+            io.required_checks(run_at("FAILURE", run_id=1)[:1] + run_at("SUCCESS", run_id=2), REQUIRED), SUCCESS
+        )
+        self.assertEqual(
+            io.required_checks(run_at("SUCCESS", run_id=1)[:1] + run_at("FAILURE", run_id=2), REQUIRED), FAILURE
+        )
+
+    def test_the_newest_status_context_decides(self):
+        lean = run_check(name="Lean Gate")
+        old, new = "2026-12-15T06:00:00Z", "2026-12-15T07:00:00Z"
+        self.assertEqual(
+            io.required_checks([status_at("SUCCESS", new), status_at("FAILURE", old), lean], REQUIRED), SUCCESS
+        )
+        self.assertEqual(
+            io.required_checks([status_at("SUCCESS", old), status_at("ERROR", new), lean], REQUIRED), FAILURE
+        )
+        self.assertEqual(
+            io.required_checks([status_at("PENDING", new), status_at("FAILURE", old), lean], REQUIRED), PENDING
+        )
+
+
 class AdaptorReadLine(unittest.TestCase):
     def fake(self, first=None):
         nodes = [listed(1), listed(2), listed(3, draft=True), listed(4, fork=True)]

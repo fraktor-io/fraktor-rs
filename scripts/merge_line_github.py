@@ -39,8 +39,8 @@ PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable merg
  autoMergeRequest{enabledAt}
  labels(first:50){nodes{name}} reviewThreads(first:100){nodes{isResolved}}
  commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion}
-  ... on StatusContext{context state}}}}}}}"""
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId}
+  ... on StatusContext{context state createdAt}}}}}}}"""
 
 ARM = (
     "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge("
@@ -75,21 +75,35 @@ def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[fl
 
 def required_checks(contexts: list[dict], required: frozenset[str]) -> str:
     """success, pending or failure over the required checks; a required check not reported yet
-    is pending (its gate job is created only when the jobs it needs finish)."""
-    states = {name: [] for name in required}
+    is pending (its gate job is created only when the jobs it needs finish). Only the newest
+    context of each name counts, so a failed run that was rerun no longer decides."""
+    newest: dict[str, dict] = {}
     for c in contexts:
         name = c.get("name") or c.get("context")
-        if name not in states:
-            continue
-        if c["__typename"] == "CheckRun":
-            done = c["status"] == "COMPLETED"
-            states[name].append(PENDING if not done else SUCCESS if c["conclusion"] in OK_CONCLUSIONS else FAILURE)
-        else:
-            states[name].append({"SUCCESS": SUCCESS, "FAILURE": FAILURE, "ERROR": FAILURE}.get(c["state"], PENDING))
-    seen = [state for found in states.values() for state in found]
-    if FAILURE in seen:
+        if name in required and (name not in newest or _age(c) > _age(newest[name])):
+            newest[name] = c
+    if len(newest) < len(required):
+        states = [FAILURE] if any(_state(c) == FAILURE for c in newest.values()) else [PENDING]
+    else:
+        states = [_state(c) for c in newest.values()]
+    if FAILURE in states:
         return FAILURE
-    return SUCCESS if all(found and all(s == SUCCESS for s in found) for found in states.values()) else PENDING
+    return SUCCESS if all(s == SUCCESS for s in states) else PENDING
+
+
+def _age(c: dict) -> tuple[str, int]:
+    """Newer sorts larger: CheckRun startedAt, else completedAt, then databaseId; StatusContext createdAt."""
+    if c["__typename"] == "CheckRun":
+        return (c.get("startedAt") or c.get("completedAt") or "", c.get("databaseId") or 0)
+    return (c.get("createdAt") or "", 0)
+
+
+def _state(c: dict) -> str:
+    if c["__typename"] == "CheckRun":
+        if c["status"] != "COMPLETED":
+            return PENDING
+        return SUCCESS if c["conclusion"] in OK_CONCLUSIONS else FAILURE
+    return {"SUCCESS": SUCCESS, "FAILURE": FAILURE, "ERROR": FAILURE}.get(c["state"], PENDING)
 
 
 def required_names(run: Runner, repo: str) -> frozenset[str]:
