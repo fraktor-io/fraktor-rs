@@ -41,9 +41,14 @@ done
 
 run_bench() {
   local dir=$1 out=$2
+  local -a test_args=(--test actor_system_send_stage1_bench)
+  if [ -f "$dir/crates/fraktor-actor/tests/integration.rs" ] \
+    && grep -q 'mod actor_system_send_stage1_bench;' "$dir/crates/fraktor-actor/tests/integration.rs"; then
+    test_args=(--test integration actor_system_send_stage1_bench::stage1_bench_s1_to_s7)
+  fi
   # The harness may glue the first printed line onto the test name, so
   # the BENCH records are cut out of the lines instead of anchored.
-  if ! (cd "$dir" && cargo test --release -p fraktor-actor --test actor_system_send_stage1_bench \
+  if ! (cd "$dir" && cargo test --release -p fraktor-actor "${test_args[@]}" \
     -- --ignored --nocapture 2>"$out.err" | grep -o 'BENCH [A-Z0-9]* [0-9.]*' > "$out") || [ ! -s "$out" ]; then
     echo "bench run failed in $dir; cargo said:" >&2
     cat "$out.err" >&2
