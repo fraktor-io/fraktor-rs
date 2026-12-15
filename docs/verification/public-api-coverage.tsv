@@ -215,6 +215,9 @@ pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::resolve(explici
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::decide(reply: LoggerInitReply) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_start(self) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_warn(self) -> bool	gap-actor-domain
+pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::after_dissociation(self, removed_classifier: bool) -> Self	actor-event-bus-notifications
+pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::emits_unregister_debug(self, debug_enabled: bool) -> bool	actor-event-bus-notifications
+pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::processes_notifications(self) -> bool	actor-event-bus-notifications
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::from_epoch_millis(timestamp: i64) -> Self	utc-from-epoch
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::hours(&self) -> i64	stored-value
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::millis(&self) -> i64	stored-value
@@ -1213,6 +1216,7 @@ pub enum fraktor_actor_kernel_domain::dispatch::PushTimeout	push-timeout
 pub enum fraktor_actor_kernel_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
 pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
+pub enum fraktor_actor_kernel_domain::event::NotificationSequence	actor-event-bus-notifications
 pub enum fraktor_actor_kernel_domain::executor::CallingThreadLockDecision	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::FatalDeliveryState	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::PermitAcquireDecision	gap-actor-domain
@@ -5415,6 +5419,8 @@ pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::FailAsk	gap-actor-dom
 pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::FailUnexpected	gap-actor-domain
 pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::FailWithWarning	gap-actor-domain
 pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::Start	gap-actor-domain
+pub fraktor_actor_kernel_domain::event::NotificationSequence::Blocked	actor-event-bus-notifications
+pub fraktor_actor_kernel_domain::event::NotificationSequence::InOrder	actor-event-bus-notifications
 pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::AcquireAndProcess	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::Done	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::EnqueueOnly	gap-actor-domain

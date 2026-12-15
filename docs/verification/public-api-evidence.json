@@ -26,6 +26,23 @@
     ],
     "scope": "協調終了タスク、監視通知、境界の停止がそろうまで駆動する。待ち時間切れの経路も再生する。"
   },
+  "actor-event-bus-notifications": {
+    "lean": [
+      "tools/lean/NotificationSequence/Proofs.lean#dissociation_refines",
+      "tools/lean/NotificationSequence/Proofs.lean#blocking_is_permanent",
+      "tools/lean/NotificationSequence/Proofs.lean#watch_processing_refines",
+      "tools/lean/NotificationSequence/Proofs.lean#unregister_debug_refines",
+      "tools/lean/NotificationSequence/Proofs.lean#classifier_removal_stashes_notifications"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#blocksSequence",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#subscribe",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#stopWith",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#unsubscribeWith",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#unsubscribeEmitsUnregisterDebug"
+    ],
+    "scope": "Classifier removal permanently blocks later watch notifications. In-order notifications update watches and emit unregister Debug events when logging is enabled."
+  },
   "actor-termination-state": {
     "mbt": [
       "actor-system-lifecycle-status"
