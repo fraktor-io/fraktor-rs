@@ -1,0 +1,4 @@
+parent (my-dispatcher) and system default use different workers: true
+implicit default uses the system default worker: true
+explicit default uses the system default worker: true
+my-dispatcher child uses the parent worker: true
