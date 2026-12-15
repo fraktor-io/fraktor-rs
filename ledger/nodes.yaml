@@ -29240,7 +29240,7 @@ nodes:
     module: stream-testkit
     class: ScriptedTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29251,14 +29251,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/script_runner_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamSpec.scala
   name: stream-testkit:StreamSpec
   kind: test

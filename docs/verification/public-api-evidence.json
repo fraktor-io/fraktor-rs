@@ -2104,6 +2104,10 @@
     ],
     "scope": "正でない需要の拒否と加算の飽和を証明する。"
   },
+  "stream-scripted-test-harness": {
+    "exclude": "test-harness",
+    "reason": "ScriptedTest port: Script (inputs and expected outputs per phase) and ScriptRunner (random demand and input timing over a LinearStreamProbe operator chain), plus the non-blocking LinearStreamProbe polls they use. script_runner_test.rs covers the Script transitions, seeded runs, and negative controls for a wrong element and a premature completion (#677)."
+  },
   "stream-source-stage-contract": {
     "exclude": "pending-issue:#1900",
     "reason": "属性を継承して SourceStage のロジックを組み立てる契約。ファイル以外の source と属性の組み合わせも同じ入口で照合する。"
