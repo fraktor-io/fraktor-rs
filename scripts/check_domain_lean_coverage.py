@@ -174,7 +174,7 @@ def proof_files_for_target(root: Path, target: Target) -> list[Path]:
         masked = mask_lean_source(current.read_text(encoding="utf-8"))
         for module in LEAN_IMPORT_RE.findall(masked):
             components = [escaped or plain for escaped, plain in LEAN_MODULE_COMPONENT_RE.findall(module)]
-            candidate = lean_dir.joinpath(*components).with_suffix(".lean")
+            candidate = lean_dir.joinpath(*components[:-1], f"{components[-1]}.lean")
             if not _is_proof_lean_file(candidate, root, target_dir_resolved, target):
                 continue
             resolved = candidate.resolve()

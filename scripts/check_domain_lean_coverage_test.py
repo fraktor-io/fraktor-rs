@@ -458,6 +458,13 @@ class DomainLeanCoverageTest(unittest.TestCase):
             self.assertEqual(code, 1, module)
             self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
 
+    def test_escaped_dotted_component_keeps_the_full_file_name(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Extra.Proof.lean", "theorem bad : False := by sorry\n")
+        self.write(PROOFS, f"import PoolDrain.Sub.«Extra.Proof»\n{GOOD_PROOFS}")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Sub/Extra.Proof.lean contains `sorry`", err)
+
     def test_nested_proof_module_imported_by_library_root_is_checked(self) -> None:
         self.write("tools/lean/PoolDrain.lean", "import PoolDrain.Proofs\nimport PoolDrain.Nested.Deep\n")
         self.write("tools/lean/PoolDrain/Nested/Deep.lean", GOOD_PROOFS)
