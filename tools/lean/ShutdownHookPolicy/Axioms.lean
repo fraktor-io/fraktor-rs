@@ -1,0 +1,12 @@
+import ShutdownHookPolicy.Proofs
+
+#print axioms ShutdownHookPolicy.Proofs.should_register_system_hook_refines
+#print axioms ShutdownHookPolicy.Proofs.should_admit_user_hook_refines
+#print axioms ShutdownHookPolicy.Proofs.should_cleanup_system_hook_refines
+#print axioms ShutdownHookPolicy.Proofs.register_system_hook_iff_both_enabled
+#print axioms ShutdownHookPolicy.Proofs.admit_user_hook_refuses_when_started
+#print axioms ShutdownHookPolicy.Proofs.admit_user_hook_refuses_without_registry
+#print axioms ShutdownHookPolicy.Proofs.cleanup_system_hook_skipped_while_running
+#print axioms ShutdownHookPolicy.Proofs.refutes_mutant_ignores_jvm_shutdown_hooks
+#print axioms ShutdownHookPolicy.Proofs.refutes_mutant_admits_user_hook_after_start
+#print axioms ShutdownHookPolicy.Proofs.refutes_mutant_cleans_up_while_running_jvm_hook

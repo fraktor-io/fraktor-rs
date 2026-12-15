@@ -59,6 +59,12 @@ inductive actor.selection_anchor.SelectionAnchor where
 | LookupRoot : actor.selection_anchor.SelectionAnchor
 | DeadLetters : actor.selection_anchor.SelectionAnchor
 
+/-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 30:0-30:30
+    Visibility: public -/
+@[reducible]
+def actor.shutdown_hook_policy.ShutdownHookPolicy := Unit
+
 /-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision]
     Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 29:0-39:1
     Visibility: public -/

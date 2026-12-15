@@ -69,6 +69,11 @@ module coordinated_shutdown_system {
     systemHookRegistered: bool,
     userHookRegistered: bool,
     extensionAccessedAfterTermination: bool,
+    shutdownInProgress: bool,
+    reentryObserved: bool,
+    userHookCancelledWhileInProgress: bool,
+    userHookAdmittedWhileInProgress: bool,
+    discardedUserHookLeaked: bool,
   }
 
   var system: System
@@ -89,6 +94,17 @@ module coordinated_shutdown_system {
     else if (exitProcess) ExitImmediately
     else DoNothing
   }
+
+  // Pure shutdown-hook admission and gating predicates (#390, proved in Lean 4
+  // under `tools/lean/ShutdownHookPolicy/`).
+  pure def shouldRegisterSystemHook(jvmShutdownHooks: bool, runByShutdownHook: bool): bool =
+    jvmShutdownHooks and runByShutdownHook
+
+  pure def shouldAdmitUserHook(shutdownStarted: bool, hasShutdownHooks: bool): bool =
+    not(shutdownStarted) and hasShutdownHooks
+
+  pure def shouldCleanupSystemHook(runningJvmHook: bool, hasSystemHook: bool): bool =
+    not(runningJvmHook) and hasSystemHook
 
   pure def started(s: System): bool = s.reason != NoReason
 
@@ -163,9 +179,14 @@ module coordinated_shutdown_system {
       exitedCode: 0,
       exitedBeforeTermination: false,
       runDone: false,
-      systemHookRegistered: not(rejected) and runByShutdownHook and jvmShutdownHooks,
+      systemHookRegistered: not(rejected) and shouldRegisterSystemHook(jvmShutdownHooks, runByShutdownHook),
       userHookRegistered: false,
       extensionAccessedAfterTermination: false,
+      shutdownInProgress: false,
+      reentryObserved: false,
+      userHookCancelledWhileInProgress: false,
+      userHookAdmittedWhileInProgress: false,
+      discardedUserHookLeaked: false,
     }
   }
 
@@ -237,13 +258,47 @@ module coordinated_shutdown_system {
     system' = settle({ ...system, actorAlive: false }),
   }
 
+  action beginShutdownInProgress = all {
+    not(system.configRejected),
+    not(system.shutdownInProgress),
+    system' = { ...system, shutdownInProgress: true },
+  }
+
+  action endShutdownInProgress = all {
+    not(system.configRejected),
+    system.shutdownInProgress,
+    system' = { ...system, shutdownInProgress: false },
+  }
+
   action addUserHook = all {
     not(system.configRejected),
     not(system.userHookRegistered),
-    system' = if (started(system)) system else { ...system, userHookRegistered: true },
+    system' =
+      if (shouldAdmitUserHook(started(system), true) and not(system.shutdownInProgress))
+        { ...system, userHookRegistered: true }
+      else
+        system,
+  }
+
+  action reenterAddUserHook = all {
+    not(system.configRejected),
+    not(system.userHookRegistered),
+    shouldAdmitUserHook(started(system), true),
+    not(system.shutdownInProgress),
+    system' = { ...system, userHookRegistered: true, reentryObserved: true },
   }
 
   action cancelUserHook = all {
+    not(system.configRejected),
+    system.userHookRegistered,
+    system' =
+      if (system.shutdownInProgress)
+        system
+      else
+        { ...system, userHookRegistered: false },
+  }
+
+  action discardUserHook = all {
     not(system.configRejected),
     system.userHookRegistered,
     system' = { ...system, userHookRegistered: false },
@@ -266,8 +321,12 @@ module coordinated_shutdown_system {
     terminate,
     runCustom,
     stopActor,
+    beginShutdownInProgress,
+    endShutdownInProgress,
     addUserHook,
+    reenterAddUserHook,
     cancelUserHook,
+    discardUserHook,
     accessExtensionAfterTermination,
     idle,
   }
@@ -340,6 +399,11 @@ module coordinated_shutdown_system {
       systemHookRegistered: true,
       userHookRegistered: false,
       extensionAccessedAfterTermination: false,
+      shutdownInProgress: false,
+      reentryObserved: false,
+      userHookCancelledWhileInProgress: false,
+      userHookAdmittedWhileInProgress: false,
+      discardedUserHookLeaked: false,
     }
 
   action initBugRegistersSystemHookWhenJvmHooksOff =
@@ -352,6 +416,10 @@ module coordinated_shutdown_system {
       exitedCode: 0, exitedBeforeTermination: false, runDone: false,
       systemHookRegistered: true, userHookRegistered: false,
       extensionAccessedAfterTermination: false,
+      shutdownInProgress: false, reentryObserved: false,
+      userHookCancelledWhileInProgress: false,
+      userHookAdmittedWhileInProgress: false,
+      discardedUserHookLeaked: false,
     }
 
   action terminateBugLeaksSystemHook = all {
@@ -364,6 +432,26 @@ module coordinated_shutdown_system {
     not(system.configRejected),
     system.terminated,
     system' = { ...system, extensionAccessedAfterTermination: true, systemHookRegistered: true },
+  }
+
+  action cancelUserHookBugClearsDuringShutdownInProgress = all {
+    not(system.configRejected),
+    system.userHookRegistered,
+    system.shutdownInProgress,
+    system' = { ...system, userHookRegistered: false, userHookCancelledWhileInProgress: true },
+  }
+
+  action addUserHookBugAdmitsDuringShutdownInProgress = all {
+    not(system.configRejected),
+    not(system.userHookRegistered),
+    system.shutdownInProgress,
+    system' = { ...system, userHookRegistered: true, userHookAdmittedWhileInProgress: true },
+  }
+
+  action discardUserHookBugLeavesRegistered = all {
+    not(system.configRejected),
+    system.userHookRegistered,
+    system' = { ...system, userHookRegistered: true, discardedUserHookLeaked: true },
   }
 
   val invariant = all {
@@ -379,6 +467,8 @@ module coordinated_shutdown_system {
         and not(system.runDone)
         and not(system.systemHookRegistered)
         and not(system.userHookRegistered)
+        and not(system.shutdownInProgress)
+        and not(system.reentryObserved)
     ),
     // A run that has ended has ended its system when terminate-actor-system=on.
     (system.runDone and system.terminateActorSystem) implies system.terminated,
@@ -394,7 +484,7 @@ module coordinated_shutdown_system {
     not(system.runByTerminate) implies system.reason != TerminateReason,
     // Before termination, the system hook is registered iff both flags are enabled.
     (not(system.configRejected) and not(system.terminated))
-      implies (system.systemHookRegistered == (system.runByShutdownHook and system.jvmShutdownHooks)),
+      implies (system.systemHookRegistered == shouldRegisterSystemHook(system.jvmShutdownHooks, system.runByShutdownHook)),
     // After termination, the system hook is removed unless a shutdown hook is running.
     (system.terminated and not(system.runningShutdownHook)) implies not(system.systemHookRegistered),
     // Process exit never follows termination while a shutdown hook is running.
@@ -411,6 +501,11 @@ module coordinated_shutdown_system {
     // A measured phase timeout exits before termination completes.
     (system.runDone and system.processExited and system.terminateActorSystem and system.waitClock and system.timeoutFirst)
       implies system.exitedBeforeTermination,
+    // Abnormal hook transitions: in-flight ShutdownInProgress never cancels or admits,
+    // and discarding an unexecuted hook closure never leaves it registered.
+    not(system.userHookCancelledWhileInProgress),
+    not(system.userHookAdmittedWhileInProgress),
+    not(system.discardedUserHookLeaked),
   }
 
   run terminateWaitsForTheActorTest =
@@ -508,6 +603,36 @@ module coordinated_shutdown_system {
     initExitWithoutWaitClock
       .then(runCustom).expect(system.terminated and system.exitedCode == 29 and not(system.exitedBeforeTermination) and invariant)
 
+  // Abnormal hook transitions (#390): in-flight ShutdownInProgress refusal and retry,
+  // discarded unexecuted hook closure, and callback reentrancy.
+  run cancelRefusedDuringShutdownInProgressThenSucceedsTest =
+    initHookOffTerminateOff
+      .then(addUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(beginShutdownInProgress).expect(system.shutdownInProgress and hooksCount(system) == 1 and invariant)
+      .then(cancelUserHook).expect(system.userHookRegistered and hooksCount(system) == 1 and invariant)
+      .then(endShutdownInProgress).expect(not(system.shutdownInProgress) and hooksCount(system) == 1 and invariant)
+      .then(cancelUserHook).expect(not(system.userHookRegistered) and hooksCount(system) == 0 and invariant)
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
+
+  run addUserHookRefusedDuringShutdownInProgressTest =
+    initHookOffTerminateOff
+      .then(beginShutdownInProgress).expect(system.shutdownInProgress and hooksCount(system) == 0 and invariant)
+      .then(addUserHook).expect(not(system.userHookRegistered) and hooksCount(system) == 0 and invariant)
+      .then(endShutdownInProgress).expect(not(system.shutdownInProgress) and hooksCount(system) == 0 and invariant)
+      .then(addUserHook).expect(system.userHookRegistered and hooksCount(system) == 1 and invariant)
+      .then(cancelUserHook).expect(not(system.userHookRegistered) and hooksCount(system) == 0 and invariant)
+
+  run discardedUserHookClearsRegistrationTest =
+    initHookOffTerminateOff
+      .then(addUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(discardUserHook).expect(not(system.userHookRegistered) and hooksCount(system) == 0 and invariant)
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
+
+  run reentrantHookCallbackSucceedsTest =
+    initHookOffTerminateOff
+      .then(reenterAddUserHook).expect(system.reentryObserved and hooksCount(system) == 1 and invariant)
+      .then(cancelUserHook).expect(hooksCount(system) == 0 and invariant)
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
   // Negative controls: each broken behavior violates invariant.
   run unwiredTest =
     initUnwired
@@ -547,4 +672,20 @@ module coordinated_shutdown_system {
     initHookOnTerminateOn
       .then(terminate).expect(system.terminated and not(system.systemHookRegistered) and invariant)
       .then(accessExtensionBugReRegistersSystemHook).expect(system.terminated and system.systemHookRegistered and not(invariant))
+
+  run bugCancelUserHookClearsDuringShutdownInProgressTest =
+    initHookOffTerminateOff
+      .then(addUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(beginShutdownInProgress).expect(system.shutdownInProgress and hooksCount(system) == 1 and invariant)
+      .then(cancelUserHookBugClearsDuringShutdownInProgress).expect(not(system.userHookRegistered) and not(invariant))
+
+  run bugAddUserHookAdmitsDuringShutdownInProgressTest =
+    initHookOffTerminateOff
+      .then(beginShutdownInProgress).expect(system.shutdownInProgress and hooksCount(system) == 0 and invariant)
+      .then(addUserHookBugAdmitsDuringShutdownInProgress).expect(system.userHookRegistered and not(invariant))
+
+  run bugDiscardUserHookLeavesRegisteredTest =
+    initHookOffTerminateOff
+      .then(addUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(discardUserHookBugLeavesRegistered).expect(system.userHookRegistered and not(invariant))
 }

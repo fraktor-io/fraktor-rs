@@ -619,6 +619,10 @@ scenarios:
     - coordinated_shutdown_system::accessExtensionAfterTerminationTest
     - coordinated_shutdown_system::exitProcessSkippedWhenHookRunningTest
     - coordinated_shutdown_system::exitProcessImmediateWhileHookRunningTest
+    - coordinated_shutdown_system::cancelRefusedDuringShutdownInProgressThenSucceedsTest
+    - coordinated_shutdown_system::addUserHookRefusedDuringShutdownInProgressTest
+    - coordinated_shutdown_system::discardedUserHookClearsRegistrationTest
+    - coordinated_shutdown_system::reentrantHookCallbackSucceedsTest
     quint_invariants:
     - coordinated_shutdown_system::invariant
     quint_actions:
@@ -626,6 +630,10 @@ scenarios:
     - coordinated_shutdown_system::cancelUserHook
     - coordinated_shutdown_system::accessExtensionAfterTermination
     - coordinated_shutdown_system::terminate
+    - coordinated_shutdown_system::beginShutdownInProgress
+    - coordinated_shutdown_system::endShutdownInProgress
+    - coordinated_shutdown_system::discardUserHook
+    - coordinated_shutdown_system::reenterAddUserHook
     mbt_excluded_reason: pending-issue:#549 replays coordinated_shutdown_system::exitProcessSkippedWhenHookRunningTest and coordinated_shutdown_system::exitProcessImmediateWhileHookRunningTest in an integration-test binary of their own; the shared replay binary cannot set the process-wide hook flag.
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system.json
@@ -1148,6 +1156,33 @@ negative_control_runs:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:651-663
+  coordinated_shutdown_system::bugCancelUserHookClearsDuringShutdownInProgressTest:
+    ears_ids:
+    - EARS-LC-017
+    breaks:
+    - coordinated_shutdown_system::invariant
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-system-unwired.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+  coordinated_shutdown_system::bugAddUserHookAdmitsDuringShutdownInProgressTest:
+    ears_ids:
+    - EARS-LC-017
+    breaks:
+    - coordinated_shutdown_system::invariant
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-system-unwired.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+  coordinated_shutdown_system::bugDiscardUserHookLeavesRegisteredTest:
+    ears_ids:
+    - EARS-LC-017
+    breaks:
+    - coordinated_shutdown_system::invariant
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-system-unwired.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
   coordinated_shutdown_watcher::deduplicateByNameBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
