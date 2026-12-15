@@ -88,17 +88,22 @@ def resolve(importer: str, target: str, read) -> str | None:
     return None
 
 
+class Symlinked(Exception):
+    """A spec or import path goes through a symlink, so the spec gets no key."""
+
+
 def regular_files(root: Path):
-    """A read of the working tree that gives None for any path through a symlink.
+    """A read of the working tree that raises Symlinked for any path through a symlink.
 
     The action resolves a symlinked spec to its target and reads the imports
-    beside the target, so a key over the link's path would hash other files.
+    beside the target, and it picks a symlinked import candidate before an
+    extensionless sibling, so neither may be hashed in place of the target.
     """
 
     def read(path: str) -> str | None:
         parts = PurePosixPath(path).parts
         if any(root.joinpath(*parts[: i + 1]).is_symlink() for i in range(len(parts))):
-            return None
+            raise Symlinked(path)
         file = root / path
         return file.read_text(encoding="utf-8") if file.is_file() else None
 
@@ -129,7 +134,10 @@ def closure(spec: str, read, parse) -> list[list[str]] | None:
 
 
 def spec_key(entry: dict, mode: str, versions: dict, read, parse) -> str | None:
-    files = closure(entry["spec"], read, parse)
+    try:
+        files = closure(entry["spec"], read, parse)
+    except Symlinked:
+        return None
     if files is None:
         return None
     material = {"schema": 1, "mode": mode, "entry": entry, "versions": versions, "files": files}

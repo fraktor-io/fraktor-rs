@@ -107,6 +107,14 @@ class SymlinkTests(unittest.TestCase):
         (self.root / "specs/a.qnt").write_text('module a { import lib.* from "./lib" }', encoding="utf-8")
         self.assertIsNotNone(self.key())
 
+    def test_a_symlinked_import_does_not_fall_through_to_an_extensionless_sibling(self):
+        """The action opens the symlinked `lib.qnt` before `lib`, so hashing `lib` would miss its target."""
+        (self.root / "specs/a.qnt").write_text('module a { import lib.* from "./lib" }', encoding="utf-8")
+        (self.root / "specs/lib").write_text("module lib {}", encoding="utf-8")
+        (self.root / "specs/lib.qnt").unlink()
+        (self.root / "specs/lib.qnt").symlink_to("../other/lib.qnt")
+        self.assertIsNone(self.key())
+
     def test_a_symlinked_spec_import_or_directory_has_no_key(self):
         (self.root / "specs/a.qnt").symlink_to("../other/a.qnt")
         self.assertIsNone(self.key())
@@ -415,7 +423,8 @@ class RecordTests(unittest.TestCase):
         self.evidence(tested, key="quint-pass-v1-" + "0" * 64)
         self.assertEqual(self.run_record(), [])
         tree = mbt_registry.GitTree(self.root, tested)
-        self.assertIsNone(record.regular_blobs(tree)("specs/a.qnt"))
+        with self.assertRaises(cache.Symlinked):
+            record.regular_blobs(tree)("specs/a.qnt")
         self.assertIsNotNone(record.regular_blobs(tree)("specs/real.qnt"))
 
     def test_classifies_executed_paths(self):

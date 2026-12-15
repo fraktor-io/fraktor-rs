@@ -122,10 +122,12 @@ def registered_entry(entry: dict, registry: dict[str, dict], mode: str) -> bool:
 
 
 def regular_blobs(tree: mbt_registry.GitTree):
-    """A read of the tested commit that gives None for a symlink, as the reader's regular_files does."""
+    """A read of the tested commit that raises Symlinked for a symlink, as the reader's regular_files does."""
 
     def read(path: str) -> str | None:
         listed = tree.git("ls-tree", tree.commit, "--", path).split()
+        if listed and listed[0] == "120000":
+            raise cache.Symlinked(path)
         return tree.read(path) if listed and listed[0] in ("100644", "100755") else None
 
     return read
