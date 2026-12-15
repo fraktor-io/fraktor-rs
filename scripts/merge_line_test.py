@@ -251,26 +251,19 @@ def both_gates(conclusion="SUCCESS", status="COMPLETED"):
     return [run_check(conclusion, status), run_check(conclusion, status, name="Lean Gate")]
 
 
-PUSHED = "2026-12-15T05:00:00Z"
-
-
 def removed(at, reason="failed_checks"):
-    return {"createdAt": at, "reason": reason}
+    return {"__typename": "RemovedFromMergeQueueEvent", "createdAt": at, "reason": reason}
 
 
-def pr_node(
-    n,
-    *,
-    checks=(),
-    labels=(),
-    threads=(),
-    queued=False,
-    auto=False,
-    total=None,
-    suites=(PUSHED,),
-    removals=(),
-    comments=(),
-):
+def committed(oid):
+    return {"__typename": "PullRequestCommit", "commit": {"oid": oid}}
+
+
+def force_pushed(oid):
+    return {"__typename": "HeadRefForcePushedEvent", "afterCommit": {"oid": oid}}
+
+
+def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None, timeline=None):
     contexts = {"totalCount": len(checks) if total is None else total, "nodes": list(checks)}
     return {
         "id": f"PR_{n}",
@@ -285,18 +278,8 @@ def pr_node(
         "autoMergeRequest": {"enabledAt": "2026-12-15T07:00:00Z"} if auto else None,
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
-        "timelineItems": {"nodes": [*removals]},
-        "comments": {"nodes": [{"body": body} for body in comments]},
-        "commits": {
-            "nodes": [
-                {
-                    "commit": {
-                        "checkSuites": {"nodes": [{"createdAt": at} for at in suites]},
-                        "statusCheckRollup": {"contexts": contexts},
-                    }
-                }
-            ]
-        },
+        "timelineItems": {"nodes": [committed(f"{n:040d}")] if timeline is None else list(timeline)},
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
     }
 
 
@@ -481,27 +464,42 @@ class AdaptorReadLine(unittest.TestCase):
 
 
 class AdaptorEjection(unittest.TestCase):
+    HEAD, OLD, NEW = f"{1:040d}", "a" * 40, "b" * 40
+
     def pull(self, **kw):
         return io.to_pull(pr_node(1, checks=both_gates(), **kw), REQUIRED)
 
-    def test_a_failed_removal_after_the_head_was_pushed_marks_the_head_ejected(self):
-        removals = [
+    def test_the_latest_failed_removal_of_the_current_head_marks_it_ejected(self):
+        timeline = [
+            committed(self.HEAD),
             removed("2026-12-15T04:00:00Z"),
             removed("2026-12-15T06:00:00Z"),
             removed("2026-12-15T07:00:00Z", "manual"),
         ]
-        self.assertEqual(self.pull(removals=removals).ejected_at, "2026-12-15T06:00:00Z")
+        self.assertEqual(self.pull(timeline=timeline).ejected_at, "2026-12-15T06:00:00Z")
 
-    def test_a_removal_before_the_head_was_pushed_belongs_to_an_older_head(self):
-        self.assertEqual(self.pull(removals=[removed("2026-12-15T04:59:59Z")]).ejected_at, "")
+    def test_the_same_commit_is_ejected_whatever_ran_on_it_elsewhere_before(self):
+        timeline = [committed(self.OLD), force_pushed(self.HEAD), removed("2026-12-15T06:00:00Z")]
+        self.assertEqual(self.pull(timeline=timeline).ejected_at, "2026-12-15T06:00:00Z")
 
-    def test_the_earliest_check_suite_of_the_head_dates_the_push(self):
-        pull = self.pull(suites=("2026-12-15T09:00:00Z", PUSHED), removals=[removed("2026-12-15T06:00:00Z")])
-        self.assertEqual(pull.ejected_at, "2026-12-15T06:00:00Z")
+    def test_a_new_head_pushed_after_the_removal_clears_it(self):
+        for change in (committed(self.HEAD), force_pushed(self.HEAD)):
+            timeline = [committed(self.OLD), removed("2026-12-15T06:00:00Z"), change]
+            self.assertEqual(self.pull(timeline=timeline).ejected_at, "", change["__typename"])
+
+    def test_a_removal_older_than_every_head_change_in_view_with_another_head_after_it_is_not_this_head(self):
+        self.assertEqual(self.pull(timeline=[removed("2026-12-15T06:00:00Z"), committed(self.HEAD)]).ejected_at, "")
+
+    def test_a_removal_with_no_head_change_in_view_ejected_the_current_head(self):
+        self.assertEqual(self.pull(timeline=[removed("2026-12-15T06:00:00Z")]).ejected_at, "2026-12-15T06:00:00Z")
 
     def test_merged_and_manual_removals_are_not_ejections(self):
-        removals = [removed("2026-12-15T06:00:00Z", "merged"), removed("2026-12-15T06:30:00Z", "manual")]
-        self.assertEqual(self.pull(removals=removals).ejected_at, "")
+        timeline = [
+            committed(self.HEAD),
+            removed("2026-12-15T06:00:00Z", "merged"),
+            removed("2026-12-15T06:30:00Z", "manual"),
+        ]
+        self.assertEqual(self.pull(timeline=timeline).ejected_at, "")
 
     def test_the_ejected_label_is_read(self):
         self.assertTrue(self.pull(labels=["queue:ejected"]).ejected_label)
@@ -517,11 +515,28 @@ class AdaptorEjection(unittest.TestCase):
 
 
 class AdaptorConflict(unittest.TestCase):
-    def test_a_conflict_comment_on_the_current_head_is_recognised(self):
-        head = f"{1:040d}"
-        noted = io.to_pull(pr_node(1, comments=["hi", io.conflict_comment(head)]), REQUIRED)
-        older = io.to_pull(pr_node(1, comments=[io.conflict_comment("f" * 40)]), REQUIRED)
-        self.assertEqual((noted.conflict_noted, older.conflict_noted), (True, False))
+    def test_every_page_of_comments_is_searched_for_the_marker_of_the_current_head(self):
+        head = "c" * 40
+        fake = FakeGh({"issues/1/comments": Raw("987\n")})
+        self.assertTrue(io.conflict_noted(fake, REPO, 1, head))
+        (call,) = fake.calls
+        self.assertIn("--paginate", call)
+        self.assertIn(f"<!-- merge-line:conflict {head} -->", " ".join(call))
+        self.assertFalse(io.conflict_noted(FakeGh({"issues/1/comments": Raw("")}), REPO, 1, head))
+
+    def test_only_conflicting_prs_in_stage_2_have_their_comments_read(self):
+        fake = AdaptorReadLine().fake()
+        fake.routes["p1:pullRequest"]["data"]["repository"]["p2"]["mergeable"] = "CONFLICTING"
+        fake.routes["issues/2/comments"] = Raw("1\n")
+        line = io.read_line(fake, REPO)
+        self.assertEqual([p.conflict_noted for p in line.pulls], [False, True])
+        self.assertEqual(
+            [c for c in fake.calls if "comments" in " ".join(c) and "issues/" in " ".join(c)], [fake.calls[-1]]
+        )
+        serial_fake = AdaptorReadLine().fake()
+        serial_fake.routes["p1:pullRequest"]["data"]["repository"]["p2"]["mergeable"] = "CONFLICTING"
+        io.read_line(serial_fake, REPO, SERIAL)
+        self.assertFalse(any("issues/2/comments" in " ".join(c) for c in serial_fake.calls))
 
     def test_the_conflict_comment_is_posted_on_the_pr(self):
         fake = FakeGh({})
@@ -561,6 +576,15 @@ class AdaptorOverlaps(unittest.TestCase):
         self.assertIn("- #1 and #2: `src/b.rs`", out.getvalue())
         self.assertNotIn("#3", out.getvalue().split("### Armed PRs touching the same files")[1])
         self.assertFalse(any("pulls/3/files" in " ".join(args) for args in fake.calls))
+
+
+class AdaptorFiles(unittest.TestCase):
+    def test_paths_with_spaces_stay_whole(self):
+        fake = FakeGh({"pulls/1/files": Raw("src/a b.rs\n"), "pulls/2/files": Raw("src/a c.rs\n")})
+        decision = decide([pr(1), pr(2)])
+        files = io.armed_files(fake, REPO, [], decision)
+        self.assertEqual(files, {1: ["src/a b.rs"], 2: ["src/a c.rs"]})
+        self.assertEqual(overlaps(files), [])
 
 
 class AdaptorStage(unittest.TestCase):

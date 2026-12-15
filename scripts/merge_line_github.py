@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from merge_line import (  # noqa: E402
+    CONFLICTING,
     EJECTED_LABEL,
     FAILURE,
     HOLD_LABEL,
@@ -56,9 +57,10 @@ LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(ow
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
  labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
- comments(last:100){nodes{body}}
- timelineItems(last:20,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}
- commits(last:1){nodes{commit{checkSuites(first:100){nodes{createdAt}} statusCheckRollup{contexts(first:100){totalCount nodes{__typename
+ timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{
+  __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
+  ... on PullRequestCommit{commit{oid}}}}
+ commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
   ... on CheckRun{name status conclusion startedAt completedAt databaseId}
   ... on StatusContext{context state createdAt}}}}}}}"""
 
@@ -179,6 +181,11 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     if candidates:
         main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
         pulls = [replace(p, current=contains(run, repo, main, p.head)) if p.number in candidates else p for p in pulls]
+    if stage == PARALLEL:
+        pulls = [
+            replace(p, conflict_noted=conflict_noted(run, repo, p.number, p.head)) if p.mergeable == CONFLICTING else p
+            for p in pulls
+        ]
     return Line(pulls, {n: raw[f"p{n}"]["id"] for n in numbers}, outside)
 
 
@@ -190,13 +197,39 @@ def conflict_comment(head: str) -> str:
     )
 
 
-def ejected_at(removals: list[dict], suites: list[dict]) -> str:
+def ejected_at(timeline: list[dict], head: str) -> str:
     """When the merge queue last removed the current head with a failure, or "". A removal event
-    does not name the head it removed, so the head's earliest check suite dates its push: a
-    failed removal after it removed this head, one before it removed an older head."""
-    pushed = min((s["createdAt"] for s in suites), default="")
-    failed = [e["createdAt"] for e in removals if e.get("reason") not in NOT_EJECTED and e["createdAt"] > pushed]
-    return max(failed) if pushed and failed else ""
+    does not name the head it removed, so the head at the event is the commit of the last head
+    change (a pushed commit or a force push) before it in the timeline, which lists them in the
+    order they reached the PR. With no head change in view before the event, the head counts as
+    the removed one unless it changed after the event."""
+    failed = [i for i, e in enumerate(timeline) if _kind(e) == "removed" and e.get("reason") not in NOT_EJECTED]
+    if not failed:
+        return ""
+    at = failed[-1]
+    before = [_oid(e) for e in timeline[:at] if _kind(e) == "head"]
+    after = [_oid(e) for e in timeline[at + 1 :] if _kind(e) == "head"]
+    removed_head = before[-1] if before else (None if after else head)
+    return timeline[at]["createdAt"] if removed_head == head else ""
+
+
+def _kind(e: dict) -> str:
+    if e["__typename"] == "RemovedFromMergeQueueEvent":
+        return "removed"
+    return "head" if e["__typename"] in ("PullRequestCommit", "HeadRefForcePushedEvent") else ""
+
+
+def _oid(e: dict) -> str | None:
+    commit = e.get("commit") if e["__typename"] == "PullRequestCommit" else e.get("afterCommit")
+    return (commit or {}).get("oid")
+
+
+def conflict_noted(run: Runner, repo: str, number: int, head: str) -> bool:
+    """Whether any comment on the PR, across every page, carries the conflict marker of `head`."""
+    marker = f"<!-- merge-line:conflict {head} -->"
+    jq = f".[] | select(.body | endswith({json.dumps(marker)})) | .id"
+    out = run(["api", "--paginate", f"repos/{repo}/issues/{number}/comments?per_page=100", "--jq", jq])
+    return bool(out.strip())
 
 
 def to_pull(r: dict, required: frozenset[str]) -> Pull:
@@ -226,11 +259,8 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         auto_merge=r["autoMergeRequest"] is not None,
         armed_at=(r["autoMergeRequest"] or {}).get("enabledAt") or "",
         in_queue=r["isInMergeQueue"],
-        ejected_at=ejected_at(r["timelineItems"]["nodes"], (head_commit.get("checkSuites") or {}).get("nodes") or []),
+        ejected_at=ejected_at(r["timelineItems"]["nodes"], r["headRefOid"]),
         ejected_label=EJECTED_LABEL in labels,
-        conflict_noted=any(
-            c["body"].endswith(f"<!-- merge-line:conflict {r['headRefOid']} -->") for c in r["comments"]["nodes"]
-        ),
     )
 
 
@@ -279,7 +309,7 @@ def armed_files(run: Runner, repo: str, pulls: list[Pull], decision: Decision) -
         p.number for p in pulls if p.auto_merge or p.in_queue
     }
     return {
-        n: run(["api", "--paginate", f"repos/{repo}/pulls/{n}/files?per_page=100", "--jq", ".[].filename"]).split()
+        n: run(["api", "--paginate", f"repos/{repo}/pulls/{n}/files?per_page=100", "--jq", ".[].filename"]).splitlines()
         for n in sorted(armed)
     }
 
