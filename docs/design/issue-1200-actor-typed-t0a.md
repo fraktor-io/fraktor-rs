@@ -1,163 +1,165 @@
-# actor-typed の T0a の設計（#1200）
+# actor-typed T0a design (#1200)
 
-状態：T0a の2本の PR の設計。親の issue は #1177、計画は `docs/design/actor-typed-plan.md`（以下「計画」）。
+English | [日本語](./issue-1200-actor-typed-t0a.ja.md)
 
-固定の版：Pekko v2.0.0 `9fbd2283b1cf`。
+Status: design for the two T0a PRs. The parent issue is #1177, and the overall plan is `docs/design/actor-typed-plan.md` (hereafter "the plan").
 
-## 目的
+Pinned revision: Pekko v2.0.0 `9fbd2283b1cf`.
 
-計画 §4.2 の最初の束 T0a を移す。対象は `TerminatedSpec`（1件）、`OrElseSpec`（3件）、`scaladsl/StashBufferSpec`（13件）の17件である。どれも `BehaviorTestKit`・`TestInbox`・`StubbedActorContext` だけを使い、系を作らない。この束で、typed の crate の形と `ActorRef<T>` の形を先に決める。
+## Purpose
 
-PR は2本に分ける（運用判断）。
+Port T0a, the first group in §4.2 of the plan. The target is 17 cases across `TerminatedSpec` (1), `OrElseSpec` (3), and `scaladsl/StashBufferSpec` (13). All of them use only `BehaviorTestKit`, `TestInbox`, and `StubbedActorContext` and do not create a system. This group establishes the typed crate layout and the `ActorRef<T>` design up front.
 
-| PR | 中身 | 試験 |
+The work is split into two PRs (operations decision).
+
+| PR | Contents | Tests |
 |:--|:--|:--|
-| 1本目 | 2つの crate、Behavior の核、`TestInbox`、`BehaviorTestKit`、最小の stub の context、依存の向きの検査 | `TerminatedSpec`（1）、`OrElseSpec`（3） |
-| 2本目 | `StashBuffer`、stub の context の残り（現在の behavior、unhandled の記録、dead letters） | `StashBufferSpec`（13） |
+| PR 1 | Two crates, Behavior core, `TestInbox`, `BehaviorTestKit`, minimal stub context, dependency direction checks | `TerminatedSpec` (1), `OrElseSpec` (3) |
+| PR 2 | `StashBuffer`, remaining stub context methods (current behavior, unhandled recording, dead letters) | `StashBufferSpec` (13) |
 
-この文書は1本目の設計で、2本目の分は「2本目の予定」の節にまとめる。
+This document covers PR 1's design and summarizes PR 2 in the "PR 2: StashBuffer" section.
 
-## crate とモジュール
+## Crates and modules
 
-計画 §3.2 の案 B のとおり、2つの crate を足す。依存は計画 §5.2 の判断のとおりで、`scripts/check_crate_dependencies.py` の `ALLOWED` と `tools/actor-architecture` の `allowed_crates` に同じ表を書いた。
+Following Option B in §3.2 of the plan, we add two crates. Dependencies follow Decision 1 in §5.2 of the plan and are recorded identically in `ALLOWED` (`scripts/check_crate_dependencies.py`) and `allowed_crates` (`tools/actor-architecture`).
 
-| crate | 種類 | 依存してよい actor の crate | 1本目で使う依存 |
+| Crate | Kind | Allowed actor crate dependencies | Dependencies used in PR 1 |
 |:--|:--|:--|:--|
-| `fraktor-actor-typed` | no_std（alloc） | `fraktor-actor-kernel`、`fraktor-actor-port` | kernel（`ActorPath` だけ） |
-| `fraktor-testkit-typed` | std | `fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-actor-typed` | kernel（`ActorPath`・`Address`）、typed |
+| `fraktor-actor-typed` | `no_std` (`alloc`) | `fraktor-actor-kernel`, `fraktor-actor-port` | kernel (`ActorPath` only) |
+| `fraktor-testkit-typed` | `std` | `fraktor-actor-kernel`, `fraktor-actor-port`, `fraktor-actor-typed` | kernel (`ActorPath`, `Address`), typed |
 
-`fraktor-testkit-typed` は、計画 §3.3 では系を組むためにバンドルと `fraktor-testkit` にも依存する。T0 の試験は系を作らないので、1本目では足さない。T1 で要るときに、依存と2つの表を一緒に広げる。
+In §3.3 of the plan, `fraktor-testkit-typed` also depends on the bundle and `fraktor-testkit` to assemble a system. Because T0 tests do not create a system, PR 1 omits those dependencies. We will expand the dependencies and both allow tables together when T1 needs them.
 
-モジュールは責務ごとに分け、直下にフラットに並べない。再エクスポートは、親が直属の末端の子を `mod x; pub use x::X;` で配線する形だけを使う。crate の中のコードと試験は、定義の元のモジュールのパスで import する。
+Modules are grouped by responsibility rather than laid out flat. Re-exports appear only when a parent wires a direct leaf child via `mod x; pub use x::X;`. Code and tests inside the crates import from the defining module path.
 
 ### `fraktor-actor-typed`
 
-| モジュール | 公開の型 | 原典 |
+| Module | Public types | Upstream |
 |:--|:--|:--|
-| `actor_ref` | `ActorRef<T>`、`ActorRefImpl<T>` | `ActorRef.scala`、`internal/ActorRefImpl.scala` |
-| `behavior` | `Behavior<T>`、`Behaviors`、`ExtensibleBehavior<T>`、`BehaviorInterceptor<T>`、`PreStartTarget`、`ReceiveTarget`、`SignalTarget`、`Signal`、`Terminated`、`ChildFailed`、`FailureCause` | `Behavior.scala`、`internal/BehaviorImpl.scala`、`internal/InterceptorImpl.scala`、`BehaviorInterceptor.scala`、`MessageAndSignals.scala`、`scaladsl/Behaviors.scala` |
-| `context` | `ActorContext<T>` | `scaladsl/ActorContext.scala`、`TypedActorContext.scala` |
+| `actor_ref` | `ActorRef<T>`, `ActorRefImpl<T>` | `ActorRef.scala`, `internal/ActorRefImpl.scala` |
+| `behavior` | `Behavior<T>`, `Behaviors`, `ExtensibleBehavior<T>`, `BehaviorInterceptor<T>`, `PreStartTarget`, `ReceiveTarget`, `SignalTarget`, `Signal`, `Terminated`, `ChildFailed`, `FailureCause` | `Behavior.scala`, `internal/BehaviorImpl.scala`, `internal/InterceptorImpl.scala`, `BehaviorInterceptor.scala`, `MessageAndSignals.scala`, `scaladsl/Behaviors.scala` |
+| `context` | `ActorContext<T>` | `scaladsl/ActorContext.scala`, `TypedActorContext.scala` |
 
-crate の中だけの型は3つある。`InterceptorBehavior<T>`（原典の `InterceptorImpl`）、`ReceiveBehavior<T>`（`ReceiveBehavior` と `ReceiveMessageBehavior`）、`NothingRef<T>`（下の「`ActorRef<Nothing>`」）。
+Three types are crate-private: `InterceptorBehavior<T>` (upstream `InterceptorImpl`), `ReceiveBehavior<T>` (`ReceiveBehavior` and `ReceiveMessageBehavior`), and `NothingRef<T>` (see "`ActorRef<Nothing>`" below).
 
 ### `fraktor-testkit-typed`
 
-| モジュール | 公開の型 | 原典 |
+| Module | Public types | Upstream |
 |:--|:--|:--|
-| `behavior_test_kit` | `BehaviorTestKit<T>`、`TestInbox<T>`、`StubbedActorContext<T>` | `scaladsl/BehaviorTestKit.scala`、`internal/BehaviorTestKitImpl.scala`、`scaladsl/TestInbox.scala`、`internal/TestInboxImpl.scala`、`internal/StubbedActorContext.scala` |
+| `behavior_test_kit` | `BehaviorTestKit<T>`, `TestInbox<T>`, `StubbedActorContext<T>` | `scaladsl/BehaviorTestKit.scala`, `internal/BehaviorTestKitImpl.scala`, `scaladsl/TestInbox.scala`, `internal/TestInboxImpl.scala`, `internal/StubbedActorContext.scala` |
 
-crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionRef`）である。
+One type is crate-private: `InboxRef<T>` (the `FunctionRef` provided by `TestInboxImpl`).
 
-## `ActorRef<T>` の形
+## Shape of `ActorRef<T>`
 
-原典の `ActorRef[-T]` は trait で、実装は `internal/ActorRefImpl` を混ぜた別の型（classic を包む `ActorRefAdapter`、テストキットの `FunctionRef` と `DebugRef`）である。Rust では、試験やメッセージの中で値として持ち回り、複製し、比べる型が要る。そこで次の2つに分けた。
+Upstream `ActorRef[-T]` is a trait whose implementations mix in `internal/ActorRefImpl` (`ActorRefAdapter` wrapping classic, plus `FunctionRef` and `DebugRef` in the test kit). In Rust, tests and messages need a concrete handle that can be passed around, cloned, and compared. We split it into two parts.
 
-- `ActorRef<T>`：利用者が持つハンドル。`Arc<dyn ActorRefImpl<T>>` を1つ持ち、`tell` と `path` を委ねる。
-- `ActorRefImpl<T>`：届け方の trait。`tell`、`path`、`uid` を持つ。原典の `ActorRefImpl` に当たる。
+- `ActorRef<T>`: user-facing handle holding `Arc<dyn ActorRefImpl<T>>` and delegating `tell` and `path`.
+- `ActorRefImpl<T>`: delivery trait providing `tell`, `path`, and `uid`. Corresponds to upstream `ActorRefImpl`.
 
-実装は2つの系統に分かれる。kernel の `ActorRef` を包む実装は、系を作る T1 で `fraktor-actor-typed` に置く。試験用の実装は `fraktor-testkit-typed` に置く（1本目の `InboxRef`）。kernel の `ActorRef` の構築子は `pub(crate)` なので（計画 §2 の3行目）、試験用の実装は kernel の `ActorRef` を作らない。
+Implementations fall into two families. The kernel-wrapping implementation will live in `fraktor-actor-typed` in T1 when systems are added. Test implementations live in `fraktor-testkit-typed` (`InboxRef` in PR 1). Because kernel `ActorRef` constructors are `pub(crate)` (§2, row 3 of the plan), test implementations do not construct kernel `ActorRef` values.
 
-**等しさ。** 原典の `ActorRefImpl.equals` は path と uid で比べ、メッセージの型は見ない。`ActorRef<T>` も `ActorRefImpl::path` と `ActorRefImpl::uid` で比べ、`PartialEq<ActorRef<U>>` を型の組ごとに実装した。kernel の `ActorPath` は uid を持たない（kernel では uid は `ActorRef` の側にあり、読む口は `pub(crate)`）。そこで uid は `ActorRefImpl` が別に返す。T1 で kernel の `ActorRef` を包むときは、kernel に uid を読む公開の口が要る。これは T1 で kernel に足す口の候補として記録しておく。
+**Equality.** Upstream `ActorRefImpl.equals` compares `path` and `uid` and ignores the message type. `ActorRef<T>` likewise compares `ActorRefImpl::path` and `ActorRefImpl::uid`, implementing `PartialEq<ActorRef<U>>` across message types. Kernel `ActorPath` carries no `uid` (in kernel, `uid` lives on `ActorRef` behind a `pub(crate)` accessor), so `ActorRefImpl` returns `uid` separately. Wrapping kernel `ActorRef` in T1 will need a public `uid` accessor on kernel `ActorRef`; we record that as a candidate kernel addition for T1.
 
-**uid の採り方。** 原典の `TestInbox` と `BehaviorTestKit` は乱数の uid を使う。テストキットはプロセスの中の数え上げで uid を採る。0 は「どの実体も指さない uid」（kernel の `UNDEFINED_UID`）なので飛ばす。乱数は重なりうるが、数え上げは重ならない。
+**Assigning `uid`.** Upstream `TestInbox` and `BehaviorTestKit` use random UIDs. The test kit assigns UIDs from a process-wide counter, skipping 0 because 0 represents "no instance" (kernel `UNDEFINED_UID`). Random values can collide, whereas a counter cannot.
 
-**`ActorRef<Nothing>`。** 原典の `ActorRef` は反変なので、どの `ActorRef[T]` も `ActorRef[Nothing]` として `Terminated` に入る。Rust のハンドルには変性が無いので、`ActorRef::to_nothing` で明示的に変える。`Nothing` には `core::convert::Infallible` を当てた。変えた後の参照は `NothingRef` で、メッセージを受け取らず、path と uid は元の参照のものを返す。だから変えた後も元の参照と等しい。
+**`ActorRef<Nothing>`.** Upstream `ActorRef` is contravariant, so any `ActorRef[T]` fits as `ActorRef[Nothing]` inside `Terminated`. Because a Rust handle has no variance, `ActorRef::to_nothing` performs the conversion explicitly using `core::convert::Infallible` for `Nothing`. The converted reference is `NothingRef`, which accepts no messages and returns the original reference's `path` and `uid`, preserving equality with the original ref.
 
-## Behavior の表し方
+## Representing `Behavior`
 
-`Behavior<T>` は不変の値で、中身は原典の `BehaviorTags` に当たる非公開の enum である。
+`Behavior<T>` is an immutable value backed by a private enum matching upstream `BehaviorTags`.
 
-| 変種 | 原典 |
+| Variant | Upstream |
 |:--|:--|
 | `Extensible(Arc<dyn ExtensibleBehavior<T>>)` | `ExtensibleBehavior` |
-| `Intercepted(Arc<InterceptorBehavior<T>>)` | `InterceptorImpl`（原典では `ExtensibleBehavior` の一種） |
+| `Intercepted(Arc<InterceptorBehavior<T>>)` | `InterceptorImpl` (a subtype of `ExtensibleBehavior` upstream) |
 | `Deferred(Arc<dyn Fn(&mut dyn ActorContext<T>) -> Behavior<T>>)` | `DeferredBehavior` |
-| `Empty`、`Ignore`、`Unhandled`、`Same`、`Stopped` | 同名の object |
+| `Empty`, `Ignore`, `Unhandled`, `Same`, `Stopped` | Companion objects of the same names |
 
-原典の `Behavior` の companion object の解釈の関数は、`Behavior<T>` のメソッドにした（`start`、`canonicalize`、`interpret_message`、`interpret_signal`、`is_alive`、`is_unhandled`、`validate_as_initial`）。`OrElseSpec` の interceptor がこれらを呼ぶので、公開にした。原典が `eq` で比べるところ（`start` の「中が変わらなければ同じ interceptor を返す」）は、`Arc::ptr_eq` と変種の一致で比べる。
+Interpreter functions from upstream's `Behavior` companion object become methods on `Behavior<T>` (`start`, `canonicalize`, `interpret_message`, `interpret_signal`, `is_alive`, `is_unhandled`, `validate_as_initial`). They are public because `OrElseSpec`'s interceptor calls them. Where upstream compares by `eq` (such as `start` returning the same interceptor when the inner behavior is unchanged), we compare with `Arc::ptr_eq` and matching variants.
 
-`Intercepted` を `Extensible` から分けたのは、`start` と `existsInStack` が interceptor を見分けるためである。原典は `InterceptorImpl` を型で見分けている。
+`Intercepted` is separated from `Extensible` so `start` and `existsInStack` can recognize interceptors. Upstream recognizes `InterceptorImpl` by runtime type.
 
-**失敗の表し方。** 計画 §5.2 の判断 3 のとおり、classic の kernel と同じく panic で表す。原典が `IllegalArgumentException` を投げるところ（`same` や `unhandled` を解釈しようとした、など）は、原典と同じ文面で panic する。`Terminated` が処理されなかったときの `DeathPactException` も、原典の文面の panic にした。型の付いた失敗として監督が受け取る形は、監督の束 T4 で決める。no_std では panic が target の決める unwind か abort で外へ出るので、監督は働かない。これは classic と同じ環境の違いである。
+**Representing failure.** Following Decision 3 in §5.2 of the plan, typed uses panics just like classic kernel. Places where upstream throws `IllegalArgumentException` (such as trying to interpret `same` or `unhandled`) panic with the upstream message. Unhandled `Terminated` also panics with the upstream `DeathPactException` message. How supervision receives typed failures is decided in group T4. Under `no_std`, panics unwind or abort according to the target and supervision does not run, matching classic.
 
-**DSL。** 原典の Scala と Java の DSL は1つにまとめた（計画 §3.3）。`Behaviors` は関連関数だけを持つ型で、`setup`、`same`、`unhandled`、`stopped`、`empty`、`ignore`、`receive`、`receive_message`、`receive_message_partial`、`intercept` を持つ。部分関数は `Option` で表し、`None` を返したメッセージは unhandled になる。
+**DSL.** Upstream Scala and Java DSLs are unified into one (§3.3 of the plan). `Behaviors` holds associated functions only: `setup`, `same`, `unhandled`, `stopped`, `empty`, `ignore`, `receive`, `receive_message`, `receive_message_partial`, and `intercept`. Partial functions return `Option`, with `None` treated as unhandled.
 
-## interceptor
+## Interceptors
 
-`BehaviorInterceptor<T>` は `around_start`、`around_receive`、`around_signal`、`is_same` を持つ。原典の `InterceptorImpl` のとおり、結果を start してから重複を除く。始めた behavior の中に `is_same` の interceptor があればそのまま返し、無ければこの interceptor で包み直す。
+`BehaviorInterceptor<T>` provides `around_start`, `around_receive`, `around_signal`, and `is_same`. Following upstream `InterceptorImpl`, it starts the result and then deduplicates. If an interceptor matching `is_same` is already present in the started behavior, return it as-is; otherwise wrap it again with this interceptor.
 
-1つの interceptor の実体は、包み直しても同じものを使い続ける（原典も `new InterceptorImpl(interceptor, started)` で同じ実体を渡す）。そのため実体は `Arc` で共有する。メソッドは `&self` を取り、状態を持つ interceptor は自分の中で持つ。枠組みのロックの中で利用者の interceptor を呼ばないためである（`AGENTS.md` の「ロック保持中にコールバック実行しない」）。
+A single interceptor instance is reused across re-wrappings (upstream passes the same instance in `new InterceptorImpl(interceptor, started)`). The instance is therefore shared via `Arc`. Methods take `&self`, and stateful interceptors manage interior mutability themselves so the framework never calls user interceptors while holding a lock (`AGENTS.md` rule against invoking callbacks under locks).
 
-`is_same` の既定は原典と同じく実体の一致である。型で比べたい interceptor のために、`BehaviorInterceptor` は `Any` を親の trait に持つ。`OrElseSpec` の interceptor は、`&dyn BehaviorInterceptor<T>` を `&dyn Any` に変えて型を調べる。
+`is_same` defaults to instance identity, matching upstream. For interceptors that compare by type, `BehaviorInterceptor` has `Any` as a supertrait. `OrElseSpec`'s interceptor upcasts `&dyn BehaviorInterceptor<T>` to `&dyn Any` to inspect its type.
 
-外の型と中の型が同じ interceptor だけを扱う。原典の `BehaviorInterceptor[Outer, Inner]` の、型が違う形（`transformMessages`、`narrow` との組み合わせ）は、context の型を変える仕組みが要るので、`InterceptSpec` を移す T1 で足す。原典の `interceptMessageClass` は実行時の型で絞る仕組みで、外と中が同じ型なら全部のメッセージが当たるので、写していない。
+PR 1 handles only interceptors whose outer and inner message types match. Upstream `BehaviorInterceptor[Outer, Inner]` with differing types (`transformMessages` and combinations with `narrow`) requires context type adaptation and is added in T1 with `InterceptSpec`. Upstream `interceptMessageClass` filters by runtime type; when outer and inner types match, all messages match, so it is not ported.
 
 ## Signal
 
-原典の `Signal` は開いた trait だが、Rust では閉じた enum にした。1本目の変種は `PreRestart`、`PostStop`、`Terminated`、`ChildFailed` である。`MessageAdaptionFailure` は message adapter の束 T2 で足す。
+Upstream `Signal` is an open trait, whereas Rust uses a closed enum. PR 1 defines `PreRestart`, `PostStop`, `Terminated`, and `ChildFailed`. `MessageAdaptionFailure` will be added in group T2 (message adapters).
 
-原典の `ChildFailed` は `Terminated` を継ぎ、`Terminated(ref)` の抽出子で ChildFailed も取り出せる。`Signal::terminated()` が両方の変種に答えることで、この性質を写した。`TerminatedSpec` はこれを確かめる。
+Upstream `ChildFailed` extends `Terminated`, so the `Terminated(ref)` extractor matches `ChildFailed` as well. `Signal::terminated()` responds to both variants to preserve this behavior, which `TerminatedSpec` verifies.
 
-`ChildFailed` の原因は `FailureCause` で表す。`Arc<dyn Any + Send + Sync>` を持ち、同じ値のときだけ等しい（原典の例外の `equals` と同じ）。kernel にも失敗の原因を持つ型（`supervision::ErrorCause`）があるが、`pub(crate)` である。親が原因を受け取る形は #714 で決まるので、`FailureCause` の最終の形もそこに合わせる。
+`ChildFailed` holds its cause in `FailureCause`, which wraps `Arc<dyn Any + Send + Sync>` and compares equal only for the same instance (matching Java exception `equals`). Kernel also has a failure cause type (`supervision::ErrorCause`), which is `pub(crate)`. Because parent-side cause delivery is decided in #714, the final shape of `FailureCause` will align with #714.
 
-## テストキット
+## Test kit
 
-`BehaviorTestKit` は原典の `BehaviorTestKitImpl` のうち、T0a が通る道を写した。作るときに behavior を start して `validate_as_initial` で確かめる。`run` は現在の behavior にメッセージを解釈させ、返った behavior を現在の behavior に対して `canonicalize` する。失敗したら `PostStop` を送ってから、元の panic を投げ直す（原典の `handleException`）。`signal`、`run_one`、`self_inbox`、`current_behavior`、`returned_behavior`、`is_alive` も写した。
+`BehaviorTestKit` ports the paths of upstream `BehaviorTestKitImpl` exercised by T0a. Construction starts the behavior and checks `validate_as_initial`. `run` interprets a message on the current behavior and runs `canonicalize` against the current behavior. On failure, it sends `PostStop` and rethrows the original panic (upstream `handleException`). `signal`, `run_one`, `self_inbox`, `current_behavior`, `returned_behavior`, and `is_alive` are also ported.
 
-`TestInbox` は原典の `TestInboxImpl` で、参照に送られたメッセージを順に取り出す。path は原典と同じ `pekko.actor.typed.inbox://anonymous/<name>` である。`StubbedActorContext` は、1本目では自分の参照（`self_ref`）とその inbox だけを持つ。
+`TestInbox` ports upstream `TestInboxImpl` and drains messages sent to its ref in order. Its path matches upstream `pekko.actor.typed.inbox://anonymous/<name>`. In PR 1, `StubbedActorContext` holds only its own ref (`self_ref`) and inbox.
 
-まだ写さないものは次のとおりである。どれも T0a の17件が通らない道で、計画の束に従って足す。
+Items not yet ported are listed below. None of them is exercised by the 17 T0a cases, and each will be added in its planned group.
 
-| 写さないもの | 足す束 |
+| Not ported yet | Target group |
 |:--|:--|
-| `Effect` の記録（spawn・watch・timers など）と `expectEffect` | T0b（`BehaviorTestKitSpec`） |
-| message adapter の interceptor（`BehaviorTestKitImpl.Interceptor`）と `runAsk` | T0b、T2 |
-| `ControlledExecutor` の `runAllTasks` | T0b |
-| 子の spawn と `childInbox`・`childTestKit` | T0b |
-| ログの記録（`logEntries`） | T0b、T5 |
-| actor の thread の確かめ（`setCurrentActorThread`） | T1 |
+| `Effect` recording (spawn, watch, timers, etc.) and `expectEffect` | T0b (`BehaviorTestKitSpec`) |
+| Message adapter interceptor (`BehaviorTestKitImpl.Interceptor`) and `runAsk` | T0b, T2 |
+| `ControlledExecutor` `runAllTasks` | T0b |
+| Child spawning, `childInbox`, `childTestKit` | T0b |
+| Log recording (`logEntries`) | T0b, T5 |
+| Actor thread check (`setCurrentActorThread`) | T1 |
 
-## 試験の置き場所と host
+## Test location and host
 
-計画 §5.2 の判断 1 のとおり、typed の lib には host の要らない純粋な試験だけを置く。1本目では lib に試験を置かない。17件はすべてテストキットを使うので、`crates/fraktor-testkit-typed/tests/` に、ノードごとに1ファイルで置く（`terminated_spec.rs`、`or_else_spec.rs`、2本目の `stash_buffer_spec.rs`）。（#1830 で Cargo 自動検出の `tests/` 直下へ移行済み。）
+Per Decision 1 in §5.2 of the plan, typed's lib keeps only pure tests that need no host. PR 1 adds no lib tests. All 17 cases use the test kit and live in `crates/fraktor-testkit-typed/tests/`, one file per node (`terminated_spec.rs`, `or_else_spec.rs`, and `stash_buffer_spec.rs` in PR 2). (Migrated directly under Cargo auto-discovered `tests/` in #1830.)
 
-試験のバイナリは kernel の `ActorPath` と `Address` を使うが、系は作らないので実行の host の記号を参照しない。kernel の doctest が host なしでリンクできているのと同じ形である。`fraktor-actor-typed` は no_std で組めることを、CI の thumbv7em の `cargo check` に足した。
+The test binaries use kernel `ActorPath` and `Address`, but they create no system and therefore do not reference execution host symbols. This mirrors how kernel doctests link without a host. We added `fraktor-actor-typed` to the CI `thumbv7em` `cargo check` to verify `no_std` compilation.
 
-## 2本目：StashBuffer
+## PR 2: StashBuffer
 
-2本目は `StashBuffer` と `StashBufferSpec` の13件である。
+PR 2 covers `StashBuffer` and the 13 cases of `StashBufferSpec`.
 
-- **置き場所。** `fraktor-actor-typed` の `stash` モジュールに、`StashBuffer<T>` と `StashOverflowException` を置いた。`Behaviors::with_stash` も足した。
-- **共有と再入。** 原典の試験は、unstash の途中の behavior から同じ buffer に `stash` と `clear` を呼ぶ（3件）。そのため buffer は複製できるハンドル（`Arc` と spin の `Mutex`）にした。メッセージを読むか変えるときだけロックを取り、behavior を解釈している間はロックも借用も持たない。メッセージを読むときは、buffer のロックの中でそのメッセージを取り出して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼び、もう一度ロックを取って戻す（#1312）。どのロックの下でも利用者のコードを呼ばず、`T: Send` だけで buffer が `Send` と `Sync` になる。`Arc<T>` で共有すると `T: Sync` が要り、メッセージごとのロックの下で呼ぶと同じメッセージへの再入で止まる。貸し出し中の同じメッセージをもう一度読むと、止まる代わりに位置を名指した理由つきで panic する。これは原典との差として `docs/pekko-differences.md` に「環境の違い」で載せた（どれも `stash_buffer_lock_test.rs`）。貸し出しの状態は `crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt` に書き、clear か取り出し以外でメッセージを失わないことを不変条件にした。Rust の再生 `stash_buffer_lending_mbt_test` は `lend(i)` の段を `exists` の中で再帰して再生し、貸し出し中の先頭を消してから断る壊した版を退ける。取り出す件数は呼んだ時点の `min(n, size)` で固め、1件ごとに空かどうかを見直す（原典の `take(math.min(numberOfMessages, size))` と `hasNext = nonEmpty`）。原典が `finally` で「unstash の途中の behavior」を戻すところは、drop で戻す。
-- **context を引数に取る。** 原典の `StashBuffer` は作るときに context を持つが、Rust では behavior が借りる context と寿命が重なる。そこで `unstash` と `unstash_all` が context を引数に取る。
-- **`ActorContext` に足した口。** `current_behavior`（`same` で始めた unstash が続ける behavior）、`on_unhandled`、`send_to_dead_letters`（behavior が止まったときの残り）。stub の context は、現在の behavior、unhandled の記録、dead letters の inbox を持つ。`StubbedActorContext::new(name)` で作った context は behavior を動かしていないので、`current_behavior` を聞くと panic する（原典の試験が渡す「呼ばれない provider」と同じ）。
-- **原典が例外を投げるところ。** 溢れは classic の kernel の stash の前例に合わせ、`try_stash` が `StashOverflowException` を返し、`stash` はその文面で panic する。原典の文面（`Couldn't add [..] because stash with capacity [..] is full`）を使う。空の `head` は `None` を返す（原典は `NoSuchElementException`）。`unhandled` で始める unstash は原典の文面で panic する。
-- **`T: Clone` を求めるところ。** unstash は unhandled になったメッセージを `on_unhandled` に渡すので、解釈に渡す前に複製する。`head` は所有した値を返すので複製する。`for_each`、`exists`、`contains` は貸し出したメッセージを読むので、複製は要らない。
-- **まだ写さないもの。** 原典は unstash の途中の例外を `UnstashException` で包み、監督がどの behavior で失敗したかを知る。監督の束 T4 で足す。`Signal` を stash した場合の分岐も、typed の `T` が `Signal` になりえないので写していない。
+- **Location.** `StashBuffer<T>` and `StashOverflowException` live in the `stash` module of `fraktor-actor-typed`, along with `Behaviors::with_stash`.
+- **Sharing and reentrancy.** Upstream tests call `stash` and `clear` on the same buffer from a behavior running inside `unstash` (3 cases). The buffer is therefore a cloneable handle (`Arc` plus `spin::Mutex`). It locks only while reading or mutating messages and holds neither a lock nor a borrow while interpreting a behavior. When reading a message, the buffer takes it out under the lock, lends it while unlocked to run `Clone`, `PartialEq`, or user closures, and puts it back under a second lock (#1312). No user code runs under any lock, and `T: Send` alone suffices for the buffer to be `Send + Sync`. Sharing via `Arc<T>` would require `T: Sync`, and per-message locking would deadlock on reentrant reads of the same message. Reading an already-lent message panics with a reason naming the slot instead of deadlocking. That divergence is recorded as an environment difference in `docs/pekko-differences.md` (covered by `stash_buffer_lock_test.rs`). Lending state is specified in `crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt`, with the invariant that no message is lost except via `clear` or dequeue. The Rust replay `stash_buffer_lending_mbt_test` replays `lend(i)` steps recursively inside `exists` and rejects a broken variant that drops the lent head before rejecting. The dequeue count is fixed at call entry as `min(n, size)`, rechecking emptiness on each item (upstream `take(math.min(numberOfMessages, size))` and `hasNext = nonEmpty`). Where upstream restores the in-progress unstash behavior in `finally`, Rust restores it on drop.
+- **Passing context as an argument.** Upstream `StashBuffer` stores the context at creation, which in Rust overlaps with the context borrow passed to a behavior. Instead, `unstash` and `unstash_all` accept the context as a parameter.
+- **Methods added to `ActorContext`.** Added `current_behavior` (the behavior resumed when `unstash` starts from `same`), `on_unhandled`, and `send_to_dead_letters` (for leftovers when a behavior stops). The stub context tracks the current behavior, unhandled messages, and a dead-letters inbox. A context created via `StubbedActorContext::new(name)` has no running behavior and panics if `current_behavior` is queried (matching the uninvoked provider passed in upstream tests).
+- **Places where upstream throws.** Matching the classic kernel stash precedent, `try_stash` returns `StashOverflowException` and `stash` panics with the upstream message (`Couldn't add [..] because stash with capacity [..] is full`). `head` on an empty buffer returns `None` (upstream throws `NoSuchElementException`). Starting `unstash` with `unhandled` panics with the upstream message.
+- **Where `T: Clone` is required.** `unstash` clones a message before interpreting it so that unhandled messages can be passed to `on_unhandled`. `head` clones to return an owned value. `for_each`, `exists`, and `contains` read lent messages and do not require `Clone`.
+- **Not ported yet.** Upstream wraps exceptions thrown during unstash in `UnstashException` so supervision knows which behavior failed; this will be added in T4. The branch for stashing a `Signal` is omitted because typed `T` cannot be a `Signal`.
 
-### Quint の仕様と MBT
+### Quint specification and MBT
 
-`crates/fraktor-actor-typed/specs/stash_buffer.qnt` に、原典の `StashBufferImpl` だけから仕様を書いた。1つの action が1回の `unstash` の呼び出しで、behavior が取り出した1件目、2件目……にどう反応するか（何もしない、1件か2件 stash する、clear する、clear してから stash する）を引数で与える。こうすると、壊した版のモデルでも同じ手順を取れ、違いは状態に出る。
+`crates/fraktor-actor-typed/specs/stash_buffer.qnt` specifies `StashBuffer` strictly from upstream `StashBufferImpl`. Each action represents one `unstash` call, parameterized by how the behavior reacts to the first, second, and subsequent dequeued items (do nothing, stash 1 or 2 items, clear, or clear then stash). This lets broken model variants run the same step sequence so divergences show up in state.
 
-| 不変条件 | 中身 |
+| Invariant | Meaning |
 |:--|:--|
-| `withinCapacity` | buffer は容量を超えない |
-| `firstInFirstOut` | 取り出した順と buffer の中は、stash した順 |
-| `callTakesAtMostItsStartSize` | 1回の呼び出しは、呼んだ時点の件数より多く取り出さない |
-| `clearedNeverDelivered` | clear で消えたメッセージは取り出されない |
+| `withinCapacity` | Buffer never exceeds capacity |
+| `firstInFirstOut` | Dequeued order and buffer contents preserve stash order |
+| `callTakesAtMostItsStartSize` | A single call dequeues no more items than were present when it started |
+| `clearedNeverDelivered` | Messages removed by `clear` are never delivered |
 
-モデルの大きさは、容量 3、要求する件数 0〜4、id は 6 まで。CI の `quint verify`（quint 0.35.0、Apalache 0.62.4）は、PR では 4 段まで（手元で約 13 秒）、定期の全体では 5 段まで（約 85 秒）を調べる。壊した版の2つは、4 段までの `quint verify` で不変条件を破る。
+Model bounds: capacity 3, requested count 0 to 4, IDs up to 6. CI `quint verify` (quint 0.35.0, Apalache 0.62.4) checks up to 4 steps on PRs (about 13 seconds locally) and up to 5 steps on scheduled full runs (about 85 seconds). Both broken variants violate invariants within 4 steps of `quint verify`.
 
-確かめたこと（`quint` 0.32.0、各 5000 標本、10 段まで）：
+Verified results (`quint` 0.32.0, 5000 samples each, up to 10 steps):
 
-- 不変条件は破れない。`stash`・`clear`・`unstash` の3つの action と、4つの反応（`stash`、`stashTwice`、`clear`、`clearThenStash`）がどれも1回以上起きる。呼び出しの中の溢れと、件数で止まって buffer に残る呼び出しも起きる。
-- 壊した版の2つが不変条件を破る。`takes_what_it_stashed`（buffer が空になるまで取り出す）は `callTakesAtMostItsStartSize` を、`clear_misses_the_call`（呼び出しの中の clear が残りを消さない）は `clearedNeverDelivered` を破る。
+- No invariant is violated. All three actions (`stash`, `clear`, `unstash`) and all four reactions (`stash`, `stashTwice`, `clear`, `clearThenStash`) occur at least once. Both mid-call overflow and stopping at the requested count with remaining items occur.
+- Both broken variants violate invariants: `takes_what_it_stashed` (draining until empty) violates `callTakesAtMostItsStartSize`, and `clear_misses_the_call` (mid-call clear fails to remove remaining items) violates `clearedNeverDelivered`.
 
-Rust の再生（`crates/fraktor-testkit-typed/tests/stash_buffer_mbt_test.rs`）は、6つの run を本物の `StashBuffer` と stub の context で再生し、各段の buffer の中身、取り出した順、溢れの数を照合する。負の対照として、壊した版のモデルから作った軌跡を再生し、呼び出しの段で分かれることを確かめる。前者は、モデルが stash した 3 を取り出すのに対し、実装は `[1, 2]` で止めて 3 を残す。後者は、モデルが clear で消えたメッセージを取り出すのに対し、実装は取り出さない。
+The Rust replay (`crates/fraktor-testkit-typed/tests/stash_buffer_mbt_test.rs`) replays 6 runs against the real `StashBuffer` and stub context, checking buffer contents, delivery order, and overflow count at every step. As negative controls, it replays traces from both broken models and verifies they diverge at the call step: the first model delivers the newly stashed 3 while the implementation stops at `[1, 2]` and leaves 3 buffered; the second model delivers a cleared message while the implementation does not.
 
-classic の `crates/fraktor-actor/specs/bounded_stash.qnt` とは仕組みが違う。classic の `unstashAll` は stash を mailbox の先頭に戻し、溢れは古いものから dead letters へ落とす。共通の不変条件は FIFO と容量の上限で、typed は呼び出しの中で同期に解釈し、件数を呼んだ時点の大きさで抑え、入らないメッセージを拒む。
+This mechanism differs from classic `crates/fraktor-actor/specs/bounded_stash.qnt`. Classic `unstashAll` prepends the stash back onto the mailbox and drops the oldest items to dead letters on overflow. Both share FIFO and capacity invariants, whereas typed interprets synchronously within the call, caps the count at the size on entry, and rejects messages that do not fit.
 
-## 確かめ方
+## Verification
 
-- 1本目：試験を移したコミットで、Behavior の解釈が次の behavior を捨てる版をブランチの CI で流し、`OrElseSpec` の3件が落ちることを確かめた。実装のコミットでは4件が通り、clippy、fmt、syn checker、依存の向きの検査（Cargo と ArchUnitRust）、thumbv7em の check も通った。
-- 2本目：オーナーの指示（2026-12-05）で、RED のための probe ブランチは使わない。試験がずれを捕まえることは、同じ PR の負の対照（壊した版の2つのモデルの軌跡を、本物の `StashBuffer` の再生が退ける）で示し、確かめは PR の CI に任せる。
+- PR 1: pushed a test-porting commit with a broken Behavior interpreter that dropped the next behavior to branch CI and confirmed all 3 cases of `OrElseSpec` failed. On the implementation commit, all 4 tests passed along with clippy, fmt, syn checker, dependency checks (Cargo and ArchUnitRust), and the `thumbv7em` check.
+- PR 2: per owner directive (2026-12-05), no RED probe branch was used. Test sensitivity is demonstrated in the same PR via negative controls (the real `StashBuffer` replay rejects traces from both broken models), with full verification run on PR CI.
