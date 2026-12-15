@@ -58,6 +58,7 @@ LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(ow
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
  ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
+ lastForcePush:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}
  reviews(last:100){nodes{author{login} commit{oid} submittedAt}}
  labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
  timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{
@@ -258,11 +259,12 @@ def conflict_noted(run: Runner, repo: str, number: int, head: str) -> bool:
 
 
 def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
-    """GitHub returns null for pushedDate. The first suite timestamps the push even for an old commit."""
+    """Approximate the push with the first suite, bounded by the latest force push and ready event."""
     suites = [(c.get("checkSuite") or {}).get("createdAt") for c in contexts]
     pushed = min((at for at in suites if at), default=commit.get("committedDate") or r["createdAt"])
     ready = max((e["createdAt"] for e in r["ready"]["nodes"]), default=r["createdAt"])
-    return max(pushed, ready)
+    force_push = max((e["createdAt"] for e in r["lastForcePush"]["nodes"]), default="")
+    return max(pushed, ready, force_push)
 
 
 def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
@@ -294,13 +296,17 @@ def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
             if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
         ]
         status = max(statuses, key=_age, default=None)
-        if not status or status["state"] == "PENDING":
+        if not status:
             return None
+        if status["state"] == "PENDING":
+            return PENDING
+        if status["state"] == "SUCCESS":
+            return SUCCESS
         message = status.get("description")
     text = (message or "").lower()
     if "rate limit" in text or "skipped" in text:
         return SUCCESS
-    return FAILURE if check else None
+    return FAILURE
 
 
 def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:

@@ -278,6 +278,7 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "isInMergeQueue": queued,
         "autoMergeRequest": {"enabledAt": "2026-12-15T07:00:00Z"} if auto else None,
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
+        "lastForcePush": {"nodes": []},
         "reviews": {"nodes": []},
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
         "timelineItems": {"nodes": [committed(f"{n:040d}")] if timeline is None else list(timeline)},
@@ -545,6 +546,22 @@ class HeadReview(unittest.TestCase):
 
     def test_absent_bugbot_does_not_block(self):
         self.assertTrue(self.decision(checks=[self.check(status="COMPLETED", conclusion="SUCCESS")]).actions)
+
+    def test_pending_and_failed_statuses_are_not_absent_after_grace(self):
+        status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
+        for state in ("PENDING", "ERROR", "FAILURE"):
+            checks = [dict(status, state=state)]
+            self.assertFalse(self.decision(at="16:35:00", checks=checks).actions)
+            self.assertTrue(self.decision(at="17:00:00", checks=checks).actions)
+
+    def test_force_push_back_to_an_old_head_restarts_both_timers(self):
+        for checks in ([], [self.check()]):
+            node = pr_node(1, checks=both_gates() + checks)
+            node["lastForcePush"]["nodes"] = [{"createdAt": "2026-12-15T18:00:00Z"}]
+            now = dt.datetime.fromisoformat("2026-12-15T18:02:00+00:00")
+            result = decide([io.to_pull(node, REQUIRED, now)])
+            self.assertFalse(result.actions)
+            self.assertIn("18:00:00Z", result.waits[0])
 
     def test_explicit_skip_or_rate_limit_status_counts(self):
         status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
