@@ -248,7 +248,21 @@ def check_pr_violations(path: str, workflow: dict) -> list[Violation]:
     )
 
 
+def release_switch_violations(path: str, workflow: dict) -> list[Violation]:
+    if Path(path).name not in {"lib-bump-version.yml", "lib-release.yml"}:
+        return []
+    switch = "PUSH_RELEASE_TAG"
+    if (workflow.get("env") or {}).get(switch) != "false":
+        return [Violation(path, "release-switch", "PUSH_RELEASE_TAG must remain the string 'false' until cutover")]
+    for job in workflow.get("jobs", {}).values():
+        for scope in [job, *job.get("steps", [])]:
+            if switch in (scope.get("env") or {}):
+                return [Violation(path, "release-switch", "Jobs and steps must not override PUSH_RELEASE_TAG")]
+    return []
+
+
 RULES = (
+    release_switch_violations,
     edited_violations,
     bot_event_violations,
     windows_shell_violations,

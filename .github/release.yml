@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+changelog:
+  categories:
+    - title: Bug fixes
+      labels: [bug]
+    - title: Enhancements
+      labels: [enhancement]
+    - title: Continuous integration
+      labels: [ci]
+    - title: Documentation
+      labels: [documentation]
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Other changes
+      labels: ['*']

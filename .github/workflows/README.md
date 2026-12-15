@@ -63,7 +63,7 @@ flowchart TD
     end
 ```
 
-## Complete 18-workflow inventory
+## Complete 20-workflow inventory
 
 The table below lists every workflow under `.github/workflows/`, verified directly against each YAML definition.
 
@@ -87,6 +87,10 @@ The table below lists every workflow under `.github/workflows/`, verified direct
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule` (`0 0 * * 1`, weekly), `workflow_dispatch` | `ubuntu-latest` | Regenerates `docs/baseline/v2.0.0-spec-port-gaps.md` in a read-only `render` job and pushes a fresh `chore/spec-port-gaps-refresh-<run-id>-<attempt>` branch in an isolated `publish` job | None (scheduled refresh) |
 | [`line-count.yml`](line-count.yml) (`Line count`) | `push` (`main`), `schedule` (`23 4 * * *`, daily), `workflow_dispatch` | `ubuntu-latest` | `tokei` (`v12.1.2` SHA-256-verified binary) line-of-code report respecting `.gitignore` (excluding `Cargo.lock`, `package-lock.json`, and `uv.lock`); the read-only `line-count` job writes a Markdown breakdown table to `$GITHUB_STEP_SUMMARY` and uploads `loc.json` as an artifact. On `main` only, the `publish-badges` job renders Shields.io endpoint JSON with `scripts/render_loc_badges.py` in a step without the token and force-pushes a single-commit orphan `badges` branch holding `loc.json` and `loc-rust.json`. An in-progress run is never cancelled, and a rerun whose commit is no longer the `main` head skips the push | None (observability) |
 | [`scorecard.yml`](scorecard.yml) (`Scorecard`) | `branch_protection_rule`, `schedule` (`41 2 * * 1`, weekly), `push` (`main`), `workflow_dispatch` | `ubuntu-latest` | OpenSSF Scorecard (`ossf/scorecard-action` `v2.6.0`) supply-chain analysis of the default branch only; publishes signed results to the Scorecard API (`publish_results: true`), uploads `results.sarif` as a 5-day artifact, and sends it to GitHub code scanning. The job keeps to the Scorecard publish restrictions: no `env` or `defaults`, no `run` steps, and only allowlisted actions | None (supply-chain audit) |
+| [`lib-bump-version.yml`](lib-bump-version.yml) | Manual, `Cargo.toml` push to `main` | `ubuntu-latest` | When enabled, opens a version PR on dispatch and tags a verified squash merge | None |
+| [`lib-release.yml`](lib-release.yml) | `vX.Y.Z` tag push, manual | `ubuntu-latest` | When enabled, verifies archive checksums, publishes via OIDC, then creates a GitHub Release with generated notes after all crates are confirmed | None |
+
+Both workflows set `PUSH_RELEASE_TAG` to `'false'`. Dispatch Lib Release without a tag to check packaging, publication order, and offline tests. This skips tagging, OIDC, and publication. Cutover requires enabling both switches and configuring `RELEASE_TAG_TOKEN` with permission to push tags and trigger the release workflow.
 
 ## Design deep-dives
 

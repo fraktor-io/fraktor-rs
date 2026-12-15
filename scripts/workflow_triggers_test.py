@@ -83,6 +83,57 @@ def load(name: str) -> dict:
     return parse((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
+class ReleaseSwitchTests(unittest.TestCase):
+    def test_only_explicit_cutover_enables_release_jobs(self):
+        for file, live_jobs in (
+            ("lib-bump-version.yml", ("bump", "tag")),
+            ("lib-release.yml", ("package", "publish", "confirm", "github-release", "docs-deploy-hook")),
+        ):
+            workflow = load(file)
+            self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "false")
+            jobs = workflow["jobs"]
+            policy = jobs["policy"]
+            self.assertEqual(policy["permissions"], {})
+            for switch in ("false", "", "true"):
+                with tempfile.TemporaryDirectory() as work:
+                    output = Path(work) / "output"
+                    step = policy["steps"][0]
+                    subprocess.run(["bash", "-ec", step["run"]], cwd=work, check=True,
+                                   env={"PUSH_RELEASE_TAG": switch, "GITHUB_OUTPUT": str(output)})
+                    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                    enabled = evaluate(policy["outputs"]["enabled"], {"steps": {step["id"]: {"outputs": values}}})
+                for event in ("push", "workflow_dispatch"):
+                    ctx = {"needs": {"policy": {"outputs": {"enabled": enabled}}},
+                           "github": {"event_name": event, "ref": "refs/heads/main"}}
+                    self.assertEqual(evaluate(jobs["rehearsal"]["if"], ctx), switch != "true")
+                    for name in live_jobs:
+                        with self.subTest(file=file, job=name, switch=switch, event=event):
+                            job = jobs[name]
+                            self.assertIn("policy", job["needs"])
+                            trigger = {"tag": "push", "bump": "workflow_dispatch"}.get(name, event)
+                            expected = switch == "true" and event == trigger
+                            self.assertEqual(evaluate(job["if"], ctx), expected)
+
+    def test_tag_push_requires_an_approved_candidate_and_cutover(self):
+        steps = load("lib-bump-version.yml")["jobs"]["tag"]["steps"]
+        push = next(step for step in steps if "refs/tags/" in step.get("run", ""))
+        for switch, tag, expected in (("false", "v1.2.3", False), ("true", "", False), ("true", "v1.2.3", True)):
+            ctx = {"env": {"PUSH_RELEASE_TAG": switch}, "steps": {"gate": {"outputs": {"tag": tag}}}}
+            self.assertEqual(evaluate(push["if"], ctx), expected)
+
+    def test_github_release_requires_confirm_and_generated_notes(self):
+        jobs = load("lib-release.yml")["jobs"]
+        release = jobs["github-release"]
+        self.assertIn("confirm", release["needs"])
+        self.assertEqual(release["permissions"], {"contents": "write"})
+        command = next(s["run"] for s in release["steps"] if "gh release create" in s.get("run", ""))
+        self.assertIn("--generate-notes", command)
+        self.assertIn("--verify-tag", command)
+        for name, job in jobs.items():
+            self.assertEqual(job["permissions"].get("id-token") == "write", name == "publish")
+            self.assertEqual(job["permissions"].get("contents") == "write", name == "github-release")
+
+
 def sender(login: str) -> dict:
     return {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"}
 

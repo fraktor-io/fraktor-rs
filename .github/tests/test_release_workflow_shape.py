@@ -931,12 +931,11 @@ jobs:
         job_text = "    needs:\n    - package\n    runs-on: ubuntu-latest\n    steps:\n    - confirm\n"
         self.assertEqual(_parse_job_needs(job_text), {"package"})
 
-    def test_live_release_workflows_if_present(self) -> None:
-        if BUMP_WORKFLOW_PATH.is_file() and RELEASE_WORKFLOW_PATH.is_file():
-            errors = validate_release_workflow_contract(
-                BUMP_WORKFLOW_PATH.read_text(encoding="utf-8"), RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
-            )
-            self.assertEqual(errors, [])
+    def test_live_release_workflows(self) -> None:
+        bump = BUMP_WORKFLOW_PATH.read_text(encoding="utf-8")
+        release = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+        self.assertEqual(_parse_workflow_env(release).get("PUSH_RELEASE_TAG"), "false")
+        self.assertEqual(validate_release_workflow_contract(bump, release), [])
 
 
 if __name__ == "__main__":

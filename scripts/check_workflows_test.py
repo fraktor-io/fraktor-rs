@@ -131,6 +131,15 @@ class WorkflowLintTests(unittest.TestCase):
             code = check_workflows.main([])
         self.assertEqual(code, 0, output.getvalue())
 
+    def test_release_switch_cannot_be_enabled_or_overridden(self):
+        for file in ("lib-bump-version.yml", "lib-release.yml"):
+            for text in (
+                "env: {PUSH_RELEASE_TAG: 'true'}",
+                "env: {PUSH_RELEASE_TAG: 'false'}\njobs: {tag: {env: {PUSH_RELEASE_TAG: 'true'}}}",
+                "env: {PUSH_RELEASE_TAG: 'false'}\njobs: {tag: {steps: [{env: {PUSH_RELEASE_TAG: 'true'}}]}}",
+            ):
+                self.assertIn("release-switch", [v.rule for v in check_workflows.lint(file, text)])
+
     def test_ci_before_2477_skips_quint_after_a_skipped_selector(self):
         self.assertEqual(rules(CI_BEFORE_2477), ["skipped-needs"])
 
