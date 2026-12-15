@@ -6,13 +6,13 @@ The `.github/` directory holds the GitHub Actions workflows, issue templates, co
 Pull request verification runs full Rust, Quint, Lean 4, and documentation checks on `pull_request`, while `merge_group` performs fail-closed precondition fingerprint checks on `ubuntu-latest` without re-running heavy build jobs.
 Release gating and topological crates.io publishing scripts live here alongside offline unit tests that verify release invariants without network access. Both `release-gate.py` and `crates-io.py` validate all 22 workspace library crates (including `fraktor-stream-typed`, excluding `fraktor-examples`).
 
-For the full 15-workflow catalog, architecture diagram, and design rationale, read [GitHub Actions workflow architecture](workflows/README.md).
+For the full 16-workflow catalog, architecture diagram, and design rationale, read [GitHub Actions workflow architecture](workflows/README.md).
 
 ## Directory and file inventory
 
 | Path | Type | Purpose |
 |---|---|---|
-| [`workflows/`](workflows/README.md) | Directory | 15 GitHub Actions workflow definitions covering PR CI, Merge Queue preconditions, Docs CI, Quint and Lean formal verification, security scans, observability, and scheduled audits. See [workflows/README.md](workflows/README.md). |
+| [`workflows/`](workflows/README.md) | Directory | 16 GitHub Actions workflow definitions covering PR CI, Merge Queue preconditions, Docs CI, Quint and Lean formal verification, security scans, observability, and scheduled audits. See [workflows/README.md](workflows/README.md). |
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | Directory | Composite action that caches and fetches the pinned `quint_evaluator` Rust binary for Linux `X64` and `ARM64` with SHA-256 verification for both the archive and executable. |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | Directory | Structured issue forms (`bug_report.md`, `enhancement_request.md`) and `config.yml` (`blank_issues_enabled: false`). |
 | [`tests/`](tests/) | Directory | Offline unit and regression tests for release scripts: `release_test_support.py`, `test_crates_io.py`, `test_crates_io_hardening.py`, and `test_release_gate.py`. |
@@ -33,7 +33,7 @@ For the full 15-workflow catalog, architecture diagram, and design rationale, re
 
 ## Related documentation and verification scripts
 
-- [GitHub Actions workflow architecture](workflows/README.md) ([日本語版](workflows/README.ja.md)): 3-layer execution model, 15-workflow reference table, and design deep-dives.
+- [GitHub Actions workflow architecture](workflows/README.md) ([日本語版](workflows/README.ja.md)): 3-layer execution model, 16-workflow reference table, and design deep-dives.
 - [GitHub workflow guide](../docs/guides/github-workflow.md) ([日本語版](../docs/guides/github-workflow.ja.md)): repository rules for issues, pull requests, review threads, and the merge queue.
 - [Pre-PR verification and enforcement](../docs/guides/enforcement.md) ([日本語版](../docs/guides/enforcement.ja.md)): local commands that mirror CI fast gates and full PR checks.
 - [`scripts/check_workflows.py`](../scripts/check_workflows.py): static linter enforcing workflow trigger, concurrency, Windows shell, `needs` skip propagation, `rust-cache` save policy, and `check_pr.sh` parity rules.
