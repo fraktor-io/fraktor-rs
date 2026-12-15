@@ -250,6 +250,10 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     self.classic.unhandled(CarriedMessage::new(message).into_message());
   }
 
+  fn on_unhandled_empty(&mut self) {
+    ErasedActorContext::on_unhandled_empty(self);
+  }
+
   fn send_to_dead_letters(&mut self, message: T) {
     let own = self.classic.self_ref();
     let letter = DeadLetter::from_message(CarriedMessage::new(message).into_message(), own.clone(), own.clone());

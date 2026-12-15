@@ -7404,6 +7404,12 @@ nodes:
     - test: delegate_publishes_empty_unhandled_event_when_delegator_consumes_non_clone_message
       kind: auxiliary
       reason: "Added by #304: verifies ActorContext::delegate publishes an empty UnhandledMessage envelope when a delegator consumes a non-Clone message by value and returns Behaviors::unhandled. Not an upstream case."
+    - test: behavior_test_kit_counts_a_consumed_unhandled_delegation
+      kind: auxiliary
+      reason: "Added by #514: BehaviorTestKit counts a delegation whose delegator consumed the message and returned Behaviors::unhandled, which unhandled_messages cannot hold. Not an upstream case."
+    - test: try_delegate_reports_a_consumed_unhandled_message_to_a_context_without_an_erased_view
+      kind: auxiliary
+      reason: "Added by #510: a custom ActorContext without an erased view still records a consumed-unhandled delegation through ActorContext::on_unhandled_empty. A Rust extension with no upstream case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextPipeToSelfSpec.scala

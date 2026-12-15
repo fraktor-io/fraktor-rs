@@ -2315,6 +2315,10 @@
     ],
     "scope": "Refuse a virtual nodes factor below 1 and select the routee owning the hash key of a message on the classic consistent hash ring the typed logic routes with."
   },
+  "typed-consumed-unhandled-test-harness": {
+    "exclude": "test-harness",
+    "reason": "BehaviorTestKit's count of messages a behavior left unhandled after consuming them by value (#514). actor_context_delegate_spec checks the recording path; typed-context-delegate covers the real system's empty UnhandledMessage."
+  },
   "typed-context-delegate": {
     "mbt": [
       "typed-context-delegate-resolver"
@@ -2324,7 +2328,7 @@
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateUnhandledPublishesAndSwitches",
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateFailureResumesTypedSupervisor"
     ],
-    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled, and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
+    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled (with an empty typed envelope when the delegator consumed the message, on every ActorContext implementation), and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
   },
   "typed-partial-receive": {
     "pbt": [

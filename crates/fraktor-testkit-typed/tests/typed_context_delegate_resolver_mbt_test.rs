@@ -78,6 +78,7 @@ enum Command {
   Ping,
   Pong,
   UnPingable,
+  Consumed,
   Fail,
   Identify,
 }
@@ -122,6 +123,7 @@ fn ping(monitor: ActorRef<Event>) -> Behavior<Command> {
       PartialReceive::Handled(ctx.delegate(pong(monitor.clone()), Command::Pong))
     },
     | unpingable @ Command::UnPingable => PartialReceive::Unhandled(unpingable),
+    | Command::Consumed => PartialReceive::Handled(Behaviors::unhandled()),
     | Command::Fail => {
       monitor.tell(Event::ForwardTo(Tag::Failing));
       PartialReceive::Handled(ctx.delegate(failing(), Command::Fail))
@@ -146,6 +148,10 @@ fn pong(monitor: ActorRef<Event>) -> Behavior<Command> {
     | Command::UnPingable => {
       monitor.tell(Event::ForwardTo(Tag::Ping));
       ctx.delegate(ping(monitor.clone()), Command::UnPingable)
+    },
+    | Command::Consumed => {
+      monitor.tell(Event::ForwardTo(Tag::Ping));
+      ctx.delegate(ping(monitor.clone()), Command::Consumed)
     },
     | Command::Fail => {
       monitor.tell(Event::ForwardTo(Tag::Failing));
@@ -258,6 +264,21 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
         state.last_event = String::from("ForwardToPing");
         state.unhandled_count = ItfInt::of(unhandled_total);
       },
+      | "delegateConsumedFromPong" => {
+        actor.tell(Command::Consumed);
+        events.expect_message(Event::ForwardTo(Tag::Ping));
+        let fished = unhandled.fish_for_message(unhandled.remaining_or_default(), "empty unhandled event", |msg| {
+          if msg.recipient().path() == *actor.path() && msg.with_message::<Command, _>(|_| ()).is_none() {
+            FishingOutcome::Complete
+          } else {
+            FishingOutcome::Fail(String::from("unexpected unhandled message"))
+          }
+        });
+        unhandled_total += i64::try_from(fished.len()).expect("fished count fits i64");
+        state.active_behavior = active_behavior(&actor, &events);
+        state.last_event = String::from("ConsumedByPing");
+        state.unhandled_count = ItfInt::of(unhandled_total);
+      },
       | "delegateFailingFromPing" => {
         actor.tell(Command::Fail);
         events.expect_message(Event::ForwardTo(Tag::Failing));
@@ -352,6 +373,20 @@ fn typed_context_delegate_resolver_rejects_unhandled_skips_event() {
       "delegateUnPingableFromPong",
       observed("Ping", "ForwardToPing", 0, "None", "None"),
       observed("Ping", "ForwardToPing", 1, "None", "None"),
+    ),
+  );
+}
+
+#[test]
+fn typed_context_delegate_resolver_rejects_consumed_unhandled_skips_event() {
+  let (name, rows) =
+    only_run(include_str!("typed_context_delegate_resolver_consumed_unhandled_skips_event_traces.json"));
+  assert_eq!(
+    replay(&name, rows),
+    diverged(
+      "delegateConsumedFromPong",
+      observed("Ping", "ConsumedByPing", 0, "None", "None"),
+      observed("Ping", "ConsumedByPing", 1, "None", "None"),
     ),
   );
 }
