@@ -515,9 +515,9 @@ fn actor_context_ask_zero_timeout_sends_once_and_maps_only_failure() {
   let report = outcomes.actor_ref().clone();
   let stopped = kit.system().dead_letters::<ActorRef<u32>>();
   kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
-    ctx.ask(&plain_ref, Duration::ZERO, |reply| reply, |result| format!("plain {}", result.unwrap_err()));
-    ctx.ask_with_status(&status_ref, Duration::ZERO, |reply| reply, |result| format!("status {}", result.unwrap_err()));
-    ctx.ask(&stopped, Duration::ZERO, |reply| reply, |result| format!("stopped {}", result.unwrap_err()));
+    ctx.ask(&plain_ref, Duration::ZERO, |reply| reply, |result| format!("plain {result:?}"));
+    ctx.ask_with_status(&status_ref, Duration::ZERO, |reply| reply, |result| format!("status {result:?}"));
+    ctx.ask(&stopped, Duration::ZERO, |reply| reply, |result| format!("stopped {result:?}"));
     let report = report.clone();
     Behaviors::receive_message(move |event| {
       report.tell(event);

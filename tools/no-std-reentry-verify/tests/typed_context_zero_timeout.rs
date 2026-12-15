@@ -40,11 +40,11 @@ fn zero_timeout_sends_both_questions_and_maps_each_failure_once() {
       Behaviors::receive_message(move |question| {
         match question {
           | Question::Plain(reply) => {
-            received.lock().push(reply.to_nothing());
+            received.lock().push(("plain", reply.to_nothing()));
             reply.tell(42);
           },
           | Question::Status(reply) => {
-            received.lock().push(reply.to_nothing());
+            received.lock().push(("status", reply.to_nothing()));
             reply.tell(StatusReply::success(42));
           },
         }
@@ -69,5 +69,6 @@ fn zero_timeout_sends_both_questions_and_maps_each_failure_once() {
   let mut system = ActorSystem::new(guardian, "context-zero", Arc::new(LocalBoundary));
   system.run_until_idle();
   assert_eq!(*failures.lock(), [false, true]);
-  assert_eq!(*addresses.lock(), [system.dead_letters::<u32>(), system.dead_letters::<u32>()]);
+  let dead = system.dead_letters::<u32>().to_nothing();
+  assert_eq!(*addresses.lock(), [("plain", dead.clone()), ("status", dead)]);
 }
