@@ -174,6 +174,10 @@ module basic_sources_sinks {
   val iteratorBoundedBySource: bool =
     (opMode == 2) implies (emittedCount + iterRemaining == 2)
 
+  // IteratorSource.scala:81-89. The modeled iterator has an exact remaining bound.
+  val iteratorCompletesOnLastPush: bool =
+    (opMode == 2) implies ((phase == 1) == (iterRemaining == 0))
+
   val headCancelsAfterFirst: bool =
     ((opMode == 3 or opMode == 4) and sinkBufLen == 1) implies upstreamCancelled
 
@@ -193,6 +197,7 @@ module basic_sources_sinks {
     singleEmitsAtMostOne,
     maybeTerminalResolvesPromise,
     iteratorBoundedBySource,
+    iteratorCompletesOnLastPush,
     headCancelsAfterFirst,
     headEmptyFailsHeadOptionSucceeds,
     takeLastNeverExceedsCap,

@@ -775,6 +775,14 @@ fn recover_source_single_and_from_vec_complete_immediately_on_last_element() {
   let vec_src = RecoverSource::from_vec(vec![1_i32, 2]);
   assert_eq!(run_exact_pulls(&vec_src, 1), (vec![1], false));
   assert_eq!(run_exact_pulls(&vec_src, 2), (vec![1, 2], true));
+
+  let iter_src = RecoverSource::from_iterator(|| [11, 23].into_iter());
+  assert_eq!(run_exact_pulls(&iter_src, 1), (vec![11], false));
+  assert_eq!(run_exact_pulls(&iter_src, 2), (vec![11, 23], true));
+
+  let filtered = RecoverSource::from_iterator(|| [11, 23].into_iter().filter(|_| true));
+  assert_eq!(run_exact_pulls(&filtered, 1), (vec![11], false));
+  assert_eq!(run_exact_pulls(&filtered, 2), (vec![11, 23], true));
 }
 
 #[test]
