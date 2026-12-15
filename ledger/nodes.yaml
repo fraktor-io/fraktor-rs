@@ -25759,7 +25759,7 @@ nodes:
     module: remote
     class: ImmutableLongMapSpec
     test_cases_approx: 9
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25771,14 +25771,15 @@ nodes:
     - actor
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/immutable_long_map_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/InboundControlJunctionSpec.scala
   name: remote:InboundControlJunctionSpec
   kind: test
@@ -25955,7 +25956,7 @@ nodes:
     module: remote
     class: LruBoundedCacheSpec
     test_cases_approx: 8
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25966,14 +25967,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/lru_bounded_cache_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/serialization/MessageContainerSerializerSpec.scala
   name: remote:MessageContainerSerializerSpec
   kind: test
@@ -27218,7 +27220,7 @@ nodes:
     module: remote
     class: SendQueueSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -27229,14 +27231,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/send_queue_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/SerializationErrorSpec.scala
   name: remote:SerializationErrorSpec
   kind: test
@@ -28017,7 +28020,7 @@ nodes:
     module: remote
     class: SystemUidSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -28028,14 +28031,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/system_uid_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ArteryConfigSSLEngineProviderSpec.scala
   name: remote:ArteryConfigSSLEngineProviderSpec
   kind: test

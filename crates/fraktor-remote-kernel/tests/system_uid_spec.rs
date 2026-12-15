@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/SystemUidSpec.scala`
+//! (Pekko v2.0.0) onto `SystemUid`.
+
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel::kernel::{artery::SystemUid, control::UniqueAddress};
+
+#[test]
+fn be_the_uid_of_the_transport_local_address() {
+  let uid = SystemUid::resolve(None, "127.0.0.1", 25520, 1_700_000_000_000, 1_700_000_000_001, 42_000);
+  let local_address =
+    UniqueAddress::new(Address::with_host_port("pekko", "SystemUidSpec", "127.0.0.1", 25520), uid.value());
+  let bind_address =
+    UniqueAddress::new(Address::with_host_port("pekko", "SystemUidSpec", "0.0.0.0", 25520), uid.value());
+
+  assert_eq!(uid.value(), local_address.uid());
+  assert_eq!(uid.value(), bind_address.uid());
+  assert_eq!(uid.long_address_uid(true), uid.value());
+}
+
+#[test]
+fn be_stable() {
+  let uid = SystemUid::resolve(None, "127.0.0.1", 25520, 1_700_000_000_000, 1_700_000_000_001, 42_000);
+  assert_eq!(uid.value(), uid.value());
+  assert_eq!(uid.long_address_uid(true), uid.long_address_uid(true));
+}
+
+#[test]
+fn be_different_for_different_systems() {
+  for offset in 0..16_u16 {
+    let uid_a = SystemUid::resolve(None, "127.0.0.1", 25520 + offset, 1_700_000_000_000, 1_700_000_000_001, 42_000);
+    let uid_b = SystemUid::resolve(None, "127.0.0.1", 25521 + offset, 1_700_000_000_000, 1_700_000_000_002, 43_000);
+    assert_ne!(uid_a.value(), uid_b.value());
+    assert_eq!(uid_a.long_address_uid(true), uid_a.value());
+  }
+}
+
+#[test]
+fn use_the_test_only_uid_when_defined() {
+  let uid = SystemUid::resolve(Some(4711), "127.0.0.1", 25520, 1_700_000_000_000, 1_700_000_000_001, 42_000);
+  assert_eq!(uid.value(), 4711);
+  assert_eq!(uid.long_address_uid(true), 4711);
+}
+
+#[test]
+fn be_stable_without_remoting() {
+  let local_only = SystemUid::local(1_700_000_000_000, 1_700_000_000_001, 99_000);
+  assert_eq!(local_only.value(), local_only.value());
+}
