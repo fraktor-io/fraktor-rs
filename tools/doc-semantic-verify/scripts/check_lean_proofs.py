@@ -14,9 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -207,28 +205,6 @@ def parse_print_axioms_output(stdout: str, expected_theorems: list[str]) -> list
     return errors
 
 
-def _has_lean_heavy_queue_ticket() -> bool:
-    ticket = os.environ.get("HEAVY_QUEUE_HELD")
-    if not ticket:
-        return False
-    ticket_path = Path(ticket)
-    started_path = Path(f"{ticket}.started")
-    if not (ticket_path.is_file() and started_path.is_file()):
-        return False
-    text = ticket_path.read_text(encoding="utf-8", errors="ignore")
-    return '"kind": "lean"' in text or '"exclusive": true' in text
-
-
-def _build_lean_command(lean_cmd: list[str]) -> list[str]:
-    in_ci = os.environ.get("CI") == "true" or os.environ.get("GITHUB_ACTIONS") == "true"
-    if in_ci or _has_lean_heavy_queue_ticket():
-        return lean_cmd
-    hq = shutil.which("heavy-queue")
-    if hq:
-        return [hq, "run", "--kind", "lean", "--", *lean_cmd]
-    return lean_cmd
-
-
 def check_axioms(lean_dir: Path) -> list[str]:
     """Build the Lean library, run `lake env lean` on a `#print axioms` probe, and enforce ALLOWED_AXIOMS."""
     theorems = discover_theorems(lean_dir)
@@ -236,8 +212,7 @@ def check_axioms(lean_dir: Path) -> list[str]:
         return ["no public theorems found to verify axioms"]
 
     try:
-        build_cmd = _build_lean_command(["lake", "build"])
-        build_proc = subprocess.run(build_cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
+        build_proc = subprocess.run(["lake", "build"], cwd=str(lean_dir), capture_output=True, text=True, check=False)
     except FileNotFoundError as exc:
         return [f"`lake build` failed before axiom probe: {exc}"]
     if build_proc.returncode != 0:
@@ -250,8 +225,9 @@ def check_axioms(lean_dir: Path) -> list[str]:
         probe_path = Path(handle.name)
 
     try:
-        cmd = _build_lean_command(["lake", "env", "lean", str(probe_path)])
-        proc = subprocess.run(cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            ["lake", "env", "lean", str(probe_path)], cwd=str(lean_dir), capture_output=True, text=True, check=False
+        )
     except FileNotFoundError as exc:
         return [f"`lake env lean` axiom probe failed: {exc}"]
     finally:

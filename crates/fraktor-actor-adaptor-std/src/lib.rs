@@ -41,6 +41,7 @@ mod host;
 pub mod id;
 mod process_user;
 mod scheduler;
+pub mod shutdown_hooks;
 mod std_process_exit;
 mod std_thread_factory;
 mod supervision;

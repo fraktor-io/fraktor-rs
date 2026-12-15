@@ -4,4 +4,4 @@ set -euo pipefail
 
 unset CDPATH
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-exec heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml "$@"
+exec cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml "$@"

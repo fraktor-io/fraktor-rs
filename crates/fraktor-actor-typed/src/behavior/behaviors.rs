@@ -16,14 +16,14 @@
 
 //! The constructors of behaviors.
 
-use alloc::{boxed::Box, sync::Arc};
+use alloc::{boxed::Box, collections::BTreeMap, string::String, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{Behavior, BehaviorInterceptor, PartialReceive, Signal, Supervise},
   context::ActorContext,
-  internal::behavior::{InterceptorBehavior, ReceiveBehavior},
+  internal::behavior::{InterceptorBehavior, ReceiveBehavior, WithMdcBehaviorInterceptor},
   stash::StashBuffer,
   timer::TimerScheduler,
 };
@@ -149,6 +149,19 @@ impl Behaviors {
   /// Mirrors `Behaviors.stopped`.
   pub fn stopped<T: 'static>() -> Behavior<T> {
     Behavior::stopped()
+  }
+
+  /// Returns the behavior that stops the actor and invokes `post_stop` after
+  /// the previous behavior has handled [`Signal::PostStop`].
+  ///
+  /// Mirrors `Behaviors.stopped(postStop)`.
+  #[must_use]
+  pub fn stopped_with_post_stop<T, F>(post_stop: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn() + Send + Sync + 'static,
+  {
+    Behavior::stopped_with_post_stop(Arc::new(post_stop))
   }
 
   /// Returns the behavior that leaves every message and signal unhandled.
@@ -378,5 +391,19 @@ impl Behaviors {
   #[must_use]
   pub const fn supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T> {
     Supervise::new(wrapped)
+  }
+
+  /// Wraps `behavior` so that static and per-message MDC entries are applied
+  /// to the actor logger while starting, handling messages, and handling
+  /// signals.
+  ///
+  /// Mirrors `Behaviors.withMdc`.
+  pub fn with_mdc<T, F>(static_mdc: BTreeMap<String, String>, mdc_for_message: F, behavior: Behavior<T>) -> Behavior<T>
+  where
+    T: Send + 'static,
+    F: Fn(&T) -> BTreeMap<String, String> + Send + Sync + 'static,
+  {
+    let mdc_for_message = Arc::new(mdc_for_message);
+    Self::intercept(move || WithMdcBehaviorInterceptor::new(static_mdc.clone(), mdc_for_message.clone()), behavior)
   }
 }

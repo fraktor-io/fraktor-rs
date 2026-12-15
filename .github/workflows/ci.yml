@@ -9,6 +9,7 @@ run-name: >-
 on:
   pull_request:
     branches-ignore: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
     paths-ignore:
@@ -103,9 +104,11 @@ jobs:
   check:
     # A pull_request that changes only Markdown runs docs-check instead
     # (docs/design/ci-md-only-skip-design.md). An empty output, as in
-    # merge_group and push, runs the check.
+    # merge_group and push, runs the check. A Draft PR skips this job and
+    # every other job that takes a self-hosted runner, so Drafts leave those
+    # runners to the merge queue; marking the PR ready runs them (#640).
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor`),
     # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
     # workflow_dispatch stay on GitHub's `ubuntu-latest`.
@@ -409,6 +412,8 @@ jobs:
   # merge groups and pushes, where pr-ci-jobs is skipped (#2477). Fraktor CI
   # Gate requires the outcome of the last step, so a skipped, cancelled or
   # failed job fails the gate although ci.result counts a skipped job as a pass.
+  # A Draft PR, which skips check, still runs this job, on GitHub's runner as
+  # a fork PR does (#640).
   fast-gates:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
@@ -416,6 +421,7 @@ jobs:
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
         || (github.event_name == 'pull_request'
+            && !github.event.pull_request.draft
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
@@ -455,6 +461,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # check runs cargo fmt; a Draft PR, which skips check, runs it here (#640).
+      - name: cargo fmt
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: cargo fmt --check
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -544,7 +554,7 @@ jobs:
   # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
   quint-parts:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
@@ -825,7 +835,7 @@ jobs:
   # example for a board. It is its own job so the check job keeps its time.
   no-std-reentry:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
@@ -870,7 +880,7 @@ jobs:
   # product defines no test-only host (#1021, #931 S10).
   kernel-no-std:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
@@ -960,7 +970,7 @@ jobs:
   # the control of the real kernel crate with blocking-api (#950).
   execution-host-link-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     strategy:
       fail-fast: false
       matrix:
@@ -1024,7 +1034,7 @@ jobs:
   # system runs it.
   embedded-link-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
@@ -1054,7 +1064,7 @@ jobs:
 
   fsm-timer-scan-coverage:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
@@ -1092,7 +1102,7 @@ jobs:
   # setup and the teardown cancel out of the difference.
   condition-one-coverage:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')

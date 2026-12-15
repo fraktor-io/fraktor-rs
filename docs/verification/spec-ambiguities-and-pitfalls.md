@@ -79,9 +79,9 @@ Upstream `onFailure[T]` matches subclasses of `T`. Fraktor's supervisor checks c
 
 Python's `json.loads` keeps only the last value for duplicate keys. `mbt-replays/typed-supervision.json` had two `negative_controls` keys, silently dropping the first negative control. `mbt_registry.py` now rejects duplicate keys (#1397). See [`mbt_registry.py`](../../scripts/mbt_registry.py).
 
-## `heavy-queue-quint-verify` Exit Code Alone Does Not Prove Verification Passed
+## `quint verify` Exit Code Alone Does Not Prove Verification Passed
 
-When `heavy-queue-quint-verify` fell back locally, it once exited 0 without printing a verdict line while the same spec actually had a 2-step counterexample. Always confirm `[ok]` in stdout for valid specs and `[violation]` on the targeted invariant for negative controls. See [#1397](https://github.com/fraktor-io/fraktor-rs/issues/1397).
+When the former `heavy-queue-quint-verify` wrapper fell back locally, it once exited 0 without printing a verdict line while the same spec actually had a 2-step counterexample. Always confirm `[ok]` in stdout for valid specs and `[violation]` on the targeted invariant for negative controls. See [#1397](https://github.com/fraktor-io/fraktor-rs/issues/1397).
 
 ## Parenthesizing Boolean Expressions on the RHS of Quint Assignments
 

@@ -33,6 +33,7 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `restart_resets_and_keeps_open` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `superviseRestart`, `supervisionDirectiveConsistent` |
 | `stop_fails_stage` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `superviseStop`, `supervisionDirectiveConsistent` |
 | `most_specific_picks_head_match` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `pushGraphAttributes` / `pushStageAttributes`, `mostSpecificWinsOverDefault` |
+| `most_specific_concat_prefers_front` | `crates/fraktor-stream-kernel/specs/subgraph_attributes.qnt` | `mostSpecific`, `concatLookupPrefersFront`, `mostSpecificDispWins` |
 | `least_specific_picks_tail_match` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `pushGraphAttributes`, `leastSpecificMatchesTail` |
 | `is_async_iff_boundary_or_dispatcher` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `pushGraphAsyncBoundaryOnly` / `pushGraphAttributes`, `isAsyncMatchesBoundaryOrDispatcher` |
 | `empty_attributes_not_async` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `init`, `isAsyncMatchesBoundaryOrDispatcher` |
@@ -487,6 +488,69 @@ theorem most_specific_picks_head_match
   have hidx : Slice.index_usize entries 0#usize = ok head := by
     simp [Slice.index_usize, hlist]
   simp [hlt, hidx, hkind, attr_kind_eq_self]
+
+deriving instance DecidableEq for attributes.attribute_kind.AttributeKind
+
+/- Informal: from index `i`, the lookup loop returns the `value_id` of the first entry at or after
+`i` whose kind is `kind`, or `none`; induction on the number of entries left. -/
+private theorem most_specific_loop_spec (entries : Slice AttributeEntry) (kind : AttributeKind) :
+    ∀ (k : Nat) (i : Usize),
+      i.val + k = entries.val.length →
+      attributes.attribute_lookup.AttributeLookup.resolve_most_specific_loop entries kind i ⦃ r =>
+        r = ((entries.val.drop i.val).find? (fun e => decide (e.kind = kind))).map (·.value_id) ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro i hi
+    unfold attributes.attribute_lookup.AttributeLookup.resolve_most_specific_loop
+    have hnotlt : ¬ (i < Slice.len entries) := by scalar_tac
+    have hdrop : entries.val.drop i.val = [] := List.drop_eq_nil_of_le (by scalar_tac)
+    simp only [hnotlt, ↓reduceIte, WP.spec_ok]
+    simp [hdrop]
+  | succ k ih =>
+    intro i hi
+    unfold attributes.attribute_lookup.AttributeLookup.resolve_most_specific_loop
+    have hlt : i < Slice.len entries := by scalar_tac
+    have hlt_nat : i.val < entries.val.length := by scalar_tac
+    have hidx : Slice.index_usize entries i = ok (entries.val[i.val]'hlt_nat) := by
+      simp [Slice.index_usize, hlt_nat]
+    have hdrop : entries.val.drop i.val = entries.val[i.val]'hlt_nat :: entries.val.drop (i.val + 1) :=
+      List.drop_eq_getElem_cons hlt_nat
+    simp [hlt, hidx]
+    by_cases h1 : (entries.val[i.val]'hlt_nat).kind = kind
+    · have heq : attributes.attribute_kind.AttributeKind.Insts.CoreCmpPartialEqAttributeKind.eq
+          (entries.val[i.val]'hlt_nat).kind kind = ok true :=
+        (attr_kind_eq_true_iff _ _).mpr h1
+      rw [hdrop, List.find?_cons_of_pos (p := fun (e : AttributeEntry) => decide (e.kind = kind)) (by simpa using h1)]
+      simp [heq]
+    · have hne : attributes.attribute_kind.AttributeKind.Insts.CoreCmpPartialEqAttributeKind.eq
+          (entries.val[i.val]'hlt_nat).kind kind = ok false :=
+        (attr_kind_eq_false_iff _ _).mpr h1
+      simp [hne]
+      step as ⟨ i2, hi2 ⟩
+      have hi2_k : i2.val + k = entries.val.length := by scalar_tac
+      have hi2_v : i2.val = i.val + 1 := by scalar_tac
+      have hrec := ih i2 hi2_k
+      eapply WP.spec_mono hrec
+      intro r hr
+      rw [hr, hdrop, List.find?_cons_of_neg (p := fun (e : AttributeEntry) => decide (e.kind = kind)) (by simpa using h1), hi2_v]
+
+/- Informal: resolving a most-specific-first list built as `front ++ back` (an inner layer
+stacked over an outer one with `Attributes::and`) returns the first match in `front`, and falls
+back to the first match in `back` only when `front` has none. Translates `concatLookupPrefersFront`
+and the layered `mostSpecific` of `subgraph_attributes.qnt` (`Attributes.scala:126-145,179-192`). -/
+theorem most_specific_concat_prefers_front
+    (entries : Slice AttributeEntry) (front back : List AttributeEntry) (kind : AttributeKind)
+    (hlist : entries.val = front ++ back) :
+    attributes.attribute_lookup.AttributeLookup.resolve_most_specific entries kind ⦃ r =>
+      r = ((front.find? (fun e => decide (e.kind = kind))).or
+        (back.find? (fun e => decide (e.kind = kind)))).map (·.value_id) ⦄ := by
+  unfold attributes.attribute_lookup.AttributeLookup.resolve_most_specific
+  have h := most_specific_loop_spec entries kind entries.val.length 0#usize (by simp)
+  eapply WP.spec_mono h
+  intro r hr
+  rw [hr, hlist]
+  simp [List.find?_append]
 
 /- Informal: when the last entry of `entries` matches `kind`, `resolve_least_specific`
 returns `some last.value_id` on the first backward iteration (`Attributes.scala:331-347`). -/

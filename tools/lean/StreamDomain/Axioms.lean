@@ -29,6 +29,7 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.restart_resets_and_keeps_open
 #print axioms StreamDomain.Proofs.stop_fails_stage
 #print axioms StreamDomain.Proofs.most_specific_picks_head_match
+#print axioms StreamDomain.Proofs.most_specific_concat_prefers_front
 #print axioms StreamDomain.Proofs.least_specific_picks_tail_match
 #print axioms StreamDomain.Proofs.is_async_iff_boundary_or_dispatcher
 #print axioms StreamDomain.Proofs.empty_attributes_not_async

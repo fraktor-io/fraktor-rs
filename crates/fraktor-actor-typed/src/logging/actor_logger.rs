@@ -16,6 +16,8 @@
 
 //! Object-safe logger trait for typed actor contexts.
 
+use alloc::{collections::BTreeMap, string::String};
+
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 
 use crate::logging::LogLevel;
@@ -40,6 +42,15 @@ pub trait ActorLogger {
   fn describe_failure(&self, _error: &ActorError) -> Option<ActorError> {
     None
   }
+
+  /// Adds per-message or static MDC entries to the ones this logger has; a
+  /// repeated key takes the new value.
+  #[doc(hidden)]
+  fn set_mdc(&self, _mdc: &BTreeMap<String, String>) {}
+
+  /// Clears MDC entries set by [`Self::set_mdc`].
+  #[doc(hidden)]
+  fn clear_mdc(&self) {}
 }
 
 impl dyn ActorLogger + '_ {

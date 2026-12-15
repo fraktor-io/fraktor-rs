@@ -18,12 +18,18 @@
 //! otherwise only reached indirectly through stash or timer helpers (#2039).
 
 use std::{
+  any::Any,
+  collections::BTreeMap,
   panic::{self, AssertUnwindSafe},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
   time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef as ClassicActorRef, UnhandledMessage},
+  actor::{actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, UnhandledMessage},
   dispatch::DEFAULT_DISPATCHER_ID,
   event::EventClass,
   message::Message,
@@ -31,10 +37,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::Behaviors,
+  behavior::{Behaviors, PoisonPill, PoisonPillInterceptor, Signal},
   props::{DispatcherSelector, Props},
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TimerMsg {
@@ -218,4 +224,115 @@ fn spawn_with_props_refuses_unknown_dispatcher_in_real_system() {
   parent.tell(probe.actor_ref().clone());
   assert!(probe.expect_message(true), "unknown dispatcher config path must be refused at spawn");
   kit.shutdown_test_kit();
+}
+
+// ComposedStoppingBehavior (ActorAdapter.scala:346-365) runs the stop callback
+// only after the previous behavior handled PostStop without failing.
+#[test]
+fn stop_callback_is_skipped_when_the_previous_post_stop_fails() {
+  let kit = ActorTestKit::new("StopCallbackAfterFailedPostStop");
+  let probe = kit.create_test_probe::<String>();
+  let calls = Arc::new(AtomicUsize::new(0));
+  let counter = Arc::clone(&calls);
+  let actor = kit.spawn(Behaviors::try_receive_with_signal(
+    move |_, _: String| {
+      let counter = Arc::clone(&counter);
+      Ok(Behaviors::stopped_with_post_stop(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+      }))
+    },
+    |_, signal| match signal {
+      | Signal::PostStop => Err(ActorError::custom("post-stop failed")),
+      | _ => Ok(Behaviors::same()),
+    },
+  ));
+  actor.tell(String::from("stop"));
+  probe.expect_terminated(&actor);
+  assert_eq!(calls.load(Ordering::SeqCst), 0, "the stop callback ran after PostStop failed");
+}
+
+// An initially stopped actor runs its stop callback once (Behavior.scala:309-311).
+#[test]
+fn initially_stopped_actor_runs_its_stop_callback_once() {
+  let kit = ActorTestKit::new("InitiallyStoppedCallbackOnce");
+  let probe = kit.create_test_probe::<String>();
+  let calls = Arc::new(AtomicUsize::new(0));
+  let counter = Arc::clone(&calls);
+  let actor = kit.spawn(Behaviors::stopped_with_post_stop::<String, _>(move || {
+    counter.fetch_add(1, Ordering::SeqCst);
+  }));
+  probe.expect_terminated(&actor);
+  assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+// ActorAdapter.aroundReceive (ActorAdapter.scala:117-118) takes PoisonPill as a
+// signal before any protocol message, whatever the protocol type is.
+#[test]
+fn poison_pill_is_a_signal_for_any_protocol() {
+  let kit = ActorTestKit::new("PoisonPillAnyProtocol");
+  let probe = kit.create_test_probe::<String>();
+  let any = kit.spawn(Behaviors::intercept(
+    PoisonPillInterceptor::<Box<dyn Any + Send>>::new,
+    Behaviors::receive_message(|_: Box<dyn Any + Send>| Behaviors::same()),
+  ));
+  any.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
+  probe.expect_terminated(&any);
+  let pills = kit.spawn(Behaviors::intercept(
+    PoisonPillInterceptor::<PoisonPill>::new,
+    Behaviors::receive_message(|_: PoisonPill| Behaviors::same()),
+  ));
+  pills.tell(PoisonPill);
+  probe.expect_terminated(&pills);
+}
+
+// WithMdcBehaviorInterceptor.aroundStart (WithMdcBehaviorInterceptor.scala:51-81)
+// removes nested MDC interceptors, so the outermost one wins.
+#[test]
+fn outermost_with_mdc_wins_at_start() {
+  let kit = ActorTestKit::new("OutermostWithMdc");
+  let scope = |name: &str| BTreeMap::from([(String::from("scope"), String::from(name))]);
+  let inner = Behaviors::with_mdc(
+    scope("inner"),
+    |_: &String| BTreeMap::new(),
+    Behaviors::receive(|ctx, _: String| {
+      ctx.log().info("mdc-nesting");
+      Behaviors::same()
+    }),
+  );
+  let actor = kit.spawn(Behaviors::with_mdc(scope("outer"), |_: &String| BTreeMap::new(), inner));
+  LoggingTestKit::info("mdc-nesting").with_mdc(scope("outer")).expect(kit.system(), || {
+    actor.tell(String::from("log"));
+  });
+}
+
+// WithMdcBehaviorInterceptor.setMdcValues (WithMdcBehaviorInterceptor.scala:107-114)
+// adds its keys to the MDC, so a setup inside a nested `with_mdc` logs both.
+#[test]
+fn nested_with_mdc_adds_its_keys_to_the_outer_ones_at_start() {
+  let kit = ActorTestKit::new("NestedWithMdcStart");
+  let entry = |key: &str| BTreeMap::from([(String::from(key), String::from("v"))]);
+  let setup = Behaviors::setup(|ctx| {
+    ctx.log().info("mdc-start");
+    Behaviors::receive_message(|_: String| Behaviors::same())
+  });
+  let inner = Behaviors::with_mdc(entry("inner"), |_: &String| BTreeMap::new(), setup);
+  let both = BTreeMap::from([(String::from("outer"), String::from("v")), (String::from("inner"), String::from("v"))]);
+  LoggingTestKit::info("mdc-start").with_mdc(both).expect(kit.system(), || {
+    kit.spawn(Behaviors::with_mdc(entry("outer"), |_: &String| BTreeMap::new(), inner));
+  });
+}
+
+// ActorAdapter.aroundReceive (ActorAdapter.scala:117-118) takes a raw classic
+// PoisonPill as a signal too, not only one sent through the typed reference.
+#[test]
+fn raw_classic_poison_pill_is_a_signal() {
+  let kit = ActorTestKit::new("RawClassicPoisonPill");
+  let probe = kit.create_test_probe::<String>();
+  let actor = kit.spawn(Behaviors::intercept(
+    PoisonPillInterceptor::<PoisonPill>::new,
+    Behaviors::receive_message(|_: PoisonPill| Behaviors::same()),
+  ));
+  let classic = actor.classic_ref().expect("a local actor");
+  classic.tell(PoisonPill, classic.no_sender());
+  probe.expect_terminated(&actor);
 }

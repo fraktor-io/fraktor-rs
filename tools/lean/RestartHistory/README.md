@@ -26,18 +26,24 @@
 
 ## 流し方
 
-`tools/lean` の lake の project の `RestartHistory` ライブラリで、ほかの証明と Aeneas の release・Mathlib を共有する（置き方は `syn-check/README.md` と同じ）。Lean の実行は `tools/lean/scripts/build.sh` から流し、どの口も `heavy-queue run --kind lean --` に並ぶ（Lean は Mac 全体で同時1本、#1697・#1938）。
+`tools/lean` の lake の project の `RestartHistory` ライブラリで、ほかの証明と Aeneas の release・Mathlib を共有する（置き方は `syn-check/README.md` と同じ）。Lean の実行は `tools/lean/scripts/build.sh` から流し、どの口も Mac 全体で1つのロックを取ってから動く（Lean は Mac 全体で同時1本、#1697・#632）。
+
+手元で流すのは抽出の再生成だけにする（#632）。
 
 ```sh
 cd tools/lean
 scripts/build.sh run bash RestartHistory/extract.sh          # 訳し直し（.extract に出る）
 cp RestartHistory/.extract/Types.lean RestartHistory/.extract/Funs.lean RestartHistory/
-scripts/build.sh lake build RestartHistory
-scripts/build.sh lake env lean RestartHistory/Axioms.lean
-scripts/build.sh run python3 RestartHistory/mutants.py
 ```
 
-`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通って列に並ぶ。
+証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
+
+```sh
+scripts/build.sh lake build RestartHistory
+scripts/build.sh lake env lean RestartHistory/Axioms.lean
+```
+
+`mutants.py` は負の対照を確かめたいときだけ流す（`scripts/build.sh run python3 RestartHistory/mutants.py`）。`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通ってロックを取る。
 
 ## 壊したコードと Spec
 
