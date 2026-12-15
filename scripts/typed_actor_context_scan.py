@@ -22,7 +22,7 @@ PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*(?:r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*
 BLOCK_HEAD = re.compile(
     r"(?:'[A-Za-z_]\w*\s*:\s*)?(?:(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|const|default|extern|unsafe)\s+)*"
     r"(?:fn|mod|impl|struct|enum|trait|union|if|match|loop|while|for|unsafe)\b|"
-    r"(?:async\s+(?:move\s+)?|extern\s*|(?:[A-Za-z_]\w*\s*::\s*)*[A-Za-z_]\w*\s*!\s*(?:[A-Za-z_]\w*\s*)?)?\{)"
+    r"(?:async\s+(?:move\s+)?|const\s*|extern\s*|(?:[A-Za-z_]\w*\s*::\s*)*[A-Za-z_]\w*\s*!\s*(?:[A-Za-z_]\w*\s*)?)?\{)"
 )
 LET_HEAD = re.compile(r"let\b")
 PATTERN_GATE = re.compile(r"(?:'[A-Za-z_]\w*\s*:\s*)?(?:(for)\b|(?:if|while)\s+(let)\b)")

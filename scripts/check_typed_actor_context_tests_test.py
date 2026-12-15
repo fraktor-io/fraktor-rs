@@ -775,6 +775,7 @@ fn non_actor_test_kit_test() {
             "block_statement_after_if": "#[cfg(any())]\n    if true {}\n    {\n      let _ = ctx.spawn();\n    }",
             "qualified_braced_macro": "#[cfg(any())]\n    std::assert! { true }\n    let _ = ctx.spawn();",
             "numeric_comparison": "#[cfg(any())]\n    if 1<2 {}\n    let _ = ctx.spawn();",
+            "const_block": "#[cfg(any())]\n    const { let _ = 1; }\n    let _ = ctx.spawn();",
         }
         for name, body in bodies.items():
             with self.subTest(case=name):
