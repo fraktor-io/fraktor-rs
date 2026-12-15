@@ -15,6 +15,20 @@ heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/codspeed/C
 
 `--test` runs each case once and checks its result. Without `--test`, the compatibility layer measures wall time like Criterion does. Under the CodSpeed runner (`cargo codspeed build` and `cargo codspeed run`), the same benchmarks are measured in CodSpeed's CPU simulation instead.
 
+## Continuous Integration
+
+[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) runs these benchmarks in CodSpeed's CPU simulation on every push to `main`, on same-repo pull requests to `main` that change `crates/**`, `benchmarks/codspeed/**`, `Cargo.toml`, or `rust-toolchain.toml`, and on `workflow_dispatch`. CodSpeed compares each pull request with the `main` baseline and posts a report on it. Results are at [app.codspeed.io/fraktor-io/fraktor-rs](https://app.codspeed.io/fraktor-io/fraktor-rs).
+
+The workflow runs the same commands as this local run, from `benchmarks/codspeed`:
+
+```sh
+cargo install cargo-codspeed --version 6.1.0 --locked
+cargo codspeed build --measurement-mode simulation --locked
+codspeed run --mode simulation -- cargo codspeed run
+```
+
+Keep the `cargo-codspeed` version equal to the `codspeed-criterion-compat` version in `Cargo.lock`. The [`codspeed` CLI](https://codspeed.io/docs/cli) uploads the results; without it, `cargo codspeed run` only runs the benchmarks.
+
 ## Measured Cases
 
 | Case | One Iteration |

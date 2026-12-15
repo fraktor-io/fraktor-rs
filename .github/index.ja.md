@@ -6,13 +6,13 @@
 プルリクエストの検証は `pull_request` イベントで Rust・Quint・Lean 4・ドキュメントの全検査を実行し、`merge_group` では `ubuntu-latest` 上で事前条件フィンガープリントのフェイルクローズ照合のみを行います。
 リリースゲートとトポロジカル順の crates.io 公開スクリプト、およびネットワークなしで動作する単体テストもここにまとめています。`release-gate.py` と `crates-io.py` は、`fraktor-examples` を除く 22 のワークスペースライブラリクレート（`fraktor-stream-typed` を含む）すべてを検証します。
 
-全 18 ワークフローの一覧、全体構成図、設計の詳細は [GitHub Actions ワークフロー設計](workflows/README.ja.md) を参照してください。
+全 19 ワークフローの一覧、全体構成図、設計の詳細は [GitHub Actions ワークフロー設計](workflows/README.ja.md) を参照してください。
 
 ## ディレクトリとファイル一覧
 
 | パス | 種別 | 役割 |
 |---|---|---|
-| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン、OpenSSF Scorecard 分析、可観測性、定期監査を扱う 18 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
+| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン、OpenSSF Scorecard 分析、CodSpeed ベンチマーク、可観測性、定期監査を扱う 19 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | ディレクトリ | Linux `X64`・`ARM64` 向けに固定バージョンの `quint_evaluator` バイナリをキャッシュ・取得する複合アクション。アーカイブと実行ファイルの両方を SHA-256 で照合する。 |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | ディレクトリ | Issue 作成用のテンプレート（`bug_report.md`、`enhancement_request.md`）と `config.yml`（`blank_issues_enabled: false`）。 |
 | [`tests/`](tests/) | ディレクトリ | リリース用スクリプトのオフライン単体テストと回帰テスト。`release_test_support.py`、`test_crates_io.py`、`test_crates_io_hardening.py`、`test_release_gate.py` を置く。 |
@@ -33,7 +33,7 @@
 
 ## 関連ドキュメントと検証スクリプト
 
-- [GitHub Actions ワークフロー設計](workflows/README.ja.md)（[English](workflows/README.md)）: 3 層の実行モデル、18 ワークフロー一覧表、5 つの設計解説。
+- [GitHub Actions ワークフロー設計](workflows/README.ja.md)（[English](workflows/README.md)）: 3 層の実行モデル、19 ワークフロー一覧表、5 つの設計解説。
 - [GitHub 運用ガイド](../docs/guides/github-workflow.ja.md)（[English](../docs/guides/github-workflow.md)）: Issue、PR、レビュースレッド、マージキューの共通ルール。
 - [PR 前検証と強制ルール](../docs/guides/enforcement.ja.md)（[English](../docs/guides/enforcement.md)）: CI の fast gates と同等のローカル検証手順。
 - [`scripts/check_workflows.py`](../scripts/check_workflows.py): トリガー、並列実行制御、Windows シェル指定、`needs` のスキップ伝播、`rust-cache` 保存方針、`check_pr.sh` との整合を検査する静的リンター。

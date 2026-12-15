@@ -3104,6 +3104,121 @@ def draft_needs(
 DRAFT_REASON = "skipped because the PR is a Draft"
 
 
+def codspeed_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 7000, head_repo: str = REPOSITORY) -> dict:
+    payload = {"action": action, "pull_request": {"number": number, "head": {"repo": {"full_name": head_repo}}}}
+    github = {
+        "event_name": "pull_request",
+        "event": payload,
+        "ref": f"refs/pull/{number}/merge",
+        "repository": REPOSITORY,
+        "workflow": "CodSpeed",
+        "run_id": str(run_id),
+        "run_attempt": attempt,
+    }
+    return {"github": github, "inputs": {}}
+
+
+def codspeed_main_run(event: str = "push", run_id: int = 8000) -> dict:
+    github = {
+        "event_name": event,
+        "event": {},
+        "ref": "refs/heads/main",
+        "repository": REPOSITORY,
+        "workflow": "CodSpeed",
+        "run_id": str(run_id),
+        "run_attempt": "1",
+    }
+    return {"github": github, "inputs": {}}
+
+
+class CodspeedWorkflowTests(unittest.TestCase):
+    """CodSpeed stays SHA-pinned, least-privilege, rerun-safe, path-filtered, same-repo only, and off merge_group (#499)."""
+
+    def setUp(self):
+        self.workflow = load("codspeed.yml")
+        self.job = self.workflow["jobs"]["benchmarks"]
+        self.group = self.workflow["concurrency"]["group"]
+        self.cancel = self.workflow["concurrency"]["cancel-in-progress"]
+
+    def test_triggers_runner_and_permissions_match_issue_499(self):
+        on = self.workflow["on"]
+        self.assertEqual(on["push"]["branches"], ["main"])
+        self.assertNotIn("paths", on["push"])
+        pr = on["pull_request"]
+        self.assertEqual(pr["branches"], ["main"])
+        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened"])
+        self.assertIn("workflow_dispatch", on)
+        self.assertNotIn("merge_group", on)
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(self.job["permissions"], {"contents": "read", "id-token": "write"})
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+        run_step = next(step for step in self.job["steps"] if step.get("uses", "").startswith("CodSpeedHQ/action@"))
+        self.assertEqual(run_step["with"]["mode"], "simulation")
+
+    def test_actions_are_40_char_sha_pinned_and_checkout_disables_credentials(self):
+        sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+        uses_steps = [step for step in self.job["steps"] if "uses" in step]
+        self.assertEqual(len(uses_steps), 3)
+        for step in uses_steps:
+            self.assertRegex(step["uses"], sha_pin)
+            if step["uses"].startswith("actions/checkout@"):
+                self.assertIs(step.get("with", {}).get("persist-credentials"), False)
+
+    def test_only_benchmark_inputs_start_a_pr_run(self):
+        paths = self.workflow["on"]["pull_request"]["paths"]
+        for active in (
+            "crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs",
+            "benchmarks/codspeed/benches/typed_actor.rs",
+            "benchmarks/codspeed/Cargo.lock",
+            "Cargo.toml",
+            "rust-toolchain.toml",
+            ".github/workflows/codspeed.yml",
+        ):
+            with self.subTest(path=active):
+                self.assertTrue(_paths_triggered(paths, [active]))
+        for skipped in (
+            ["docs/guides/coding-rules.md"],
+            ["README.md", "website/docs/en/index.md"],
+            ["benchmarks/actor-compare/Cargo.toml"],
+            ["scripts/check_workflows.py"],
+            [".github/workflows/security.yml"],
+        ):
+            with self.subTest(skipped=skipped):
+                self.assertFalse(_paths_triggered(paths, skipped))
+
+    def test_a_fork_pr_starts_no_job(self):
+        condition = str(self.job["if"])
+        self.assertTrue(evaluate(condition, codspeed_run("opened")))
+        self.assertFalse(evaluate(condition, codspeed_run("opened", head_repo="someone/fraktor-rs")))
+        for event in ("push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertTrue(evaluate(condition, codspeed_main_run(event)))
+
+    def test_concurrency_is_rerun_safe_and_cancels_only_older_pr_head(self):
+        older = codspeed_run("synchronize", run_id=7000)
+        self.assertTrue(cancels(self.group, self.cancel, older, codspeed_run("synchronize", run_id=7001)))
+        self.assertFalse(
+            cancels(self.group, self.cancel, older, codspeed_run("synchronize", number=PR + 1, run_id=7001))
+        )
+        current = codspeed_run("synchronize", run_id=7001)
+        self.assertFalse(
+            cancels(self.group, self.cancel, current, codspeed_run("synchronize", attempt="2", run_id=7000))
+        )
+        self.assertFalse(cancels(self.group, self.cancel, current, codspeed_run("reopened", run_id=7002)))
+        # Negative control: naive workflow-ref concurrency cancels the current head on rerun.
+        self.assertTrue(
+            cancels(BEFORE_SECURITY_GROUP, "true", current, codspeed_run("synchronize", attempt="2", run_id=7000))
+        )
+
+    def test_a_push_to_main_never_cancels_the_baseline_run_of_main(self):
+        running = codspeed_main_run("push", run_id=8000)
+        for newer in (codspeed_main_run("push", run_id=8001), codspeed_main_run("workflow_dispatch", run_id=8001)):
+            with self.subTest(event=newer["github"]["event_name"]):
+                self.assertFalse(cancels(self.group, self.cancel, running, newer))
+        # Negative control: cancelling on push drops the baseline of the older main commit.
+        self.assertTrue(cancels(self.group, BEFORE_CODEQL_CANCEL, running, codspeed_main_run("push", run_id=8001)))
+
+
 class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
     """A Draft PR takes no self-hosted runner; ready_for_review and later pushes run the heavy jobs (#640)."""
 
