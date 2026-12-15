@@ -30,9 +30,10 @@ use std::{
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
-  actor::setup::ActorSystemSetup,
-  actor::supervision::FailureDescriptions,
-  actor::{DeadLetter as ClassicDeadLetter, Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage},
+  actor::{
+    setup::ActorSystemSetup, supervision::FailureDescriptions, DeadLetter as ClassicDeadLetter,
+    Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
+  },
   event::EventClass,
 };
 use fraktor_actor_typed::{
@@ -127,11 +128,36 @@ impl ActorTestKit {
     Self { system, driver, settings }
   }
 
+  /// Creates a test kit from an existing typed actor system whose guardian
+  /// runs [`TestKitCommand::guardian`].
+  ///
+  /// Mirrors `ActorTestKit(system)`.
+  #[must_use]
+  pub fn from_system(system: ActorSystem<TestKitCommand>) -> Self {
+    Self::from_system_with_settings(system, TestKitSettings::new())
+  }
+
+  /// Creates a test kit from an existing typed actor system, waiting with
+  /// `settings`.
+  ///
+  /// Mirrors `ActorTestKit(system, settings)`.
+  #[must_use]
+  pub fn from_system_with_settings(system: ActorSystem<TestKitCommand>, settings: TestKitSettings) -> Self {
+    attach_wait_driver(system.classic());
+    let driver = SystemDriver::new(system.classic().downgrade());
+    Self { system, driver, settings }
+  }
+
   /// Returns the system of the test kit.
   ///
   /// Mirrors `ActorTestKit.system`.
   pub fn system(&self) -> &ActorSystem<TestKitCommand> {
     &self.system
+  }
+
+  /// Returns a mutable reference to the system of the test kit.
+  pub fn system_mut(&mut self) -> &mut ActorSystem<TestKitCommand> {
+    &mut self.system
   }
 
   /// Returns the settings the test kit waits with.

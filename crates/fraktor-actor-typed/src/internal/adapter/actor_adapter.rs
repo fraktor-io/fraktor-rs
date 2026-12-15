@@ -287,7 +287,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
       | NextBehaviorStep::Fail | NextBehaviorStep::Stop => {
         if let Some(cause) = next.failed_cause() {
           if self.rethrow_typed_failure {
-            return Err(ActorError::from(TypedActorFailedError::new(cause.clone())));
+            let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
+            return Err(ActorError::from(TypedActorFailedError::new(described)));
           }
           // The actor stops instead of failing, so the behavior a failed
           // unstash left behind is installed now, as a restart or a stop after
@@ -392,7 +393,8 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     if !self.behavior.is_alive() {
       if let Some(cause) = self.behavior.failed_cause() {
         if self.rethrow_typed_failure {
-          return Err(ActorError::from(TypedActorFailedError::new(cause.clone())));
+          let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
+          return Err(ActorError::from(TypedActorFailedError::new(described)));
         }
       }
       if let Some(callback) = self.behavior.post_stop_callback() {

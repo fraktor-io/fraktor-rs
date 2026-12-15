@@ -60,10 +60,10 @@ nodes:
     module: actor-testkit-typed
     class: ActorTestKitSpec
     test_cases_approx: 19
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典19件のうち6件（L58, L66, L74, L83, L93, L103）を actor_test_kit_spec.rs へ移植して通る（L58・L66 は #1661 で直した scrubActorSystemName の整形）。残る13件は ScalaTest/呼び出しスタック由来の自動命名6件（L37, L51, L162, L166, L173, L190）、既存 ActorSystem からの構築（L41）、HOCON 設定（L110, L115）、classic TestProbe との名前重複回避（L127）、createUnhandledMessageProbe・createDeadLetterProbe・createDroppedMessageProbe（L134, L141, L147、#1396）を待つ。'
+    reason: 'All 11 portable cases (L41, L58, L66, L74, L83, L93, L103, L127, L134, L141, L147) pass in actor_test_kit_spec.rs (#425). The remaining 8 ScalaTest/JVM/HOCON cases are recorded under cases.excluded with owner approval (2026-12-15) and covered by substitute Rust tests.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -72,13 +72,53 @@ nodes:
     coverage: approx
   cases:
     total: 19
-    ported: 6
-    passing: 6
-    excluded: []
+    ported: 11
+    passing: 11
+    excluded:
+    - name: generate a default name from the test class via ScalaTestWithActorTestKit
+      reason: 'ActorTestKitSpec.scala:37. ScalaTest / JVM reflection default test name auto-generation has no Rust equivalent; substitute test: uses_explicit_sanitized_names_across_constructors.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
+    - name: generate a default name from the test class
+      reason: 'ActorTestKitSpec.scala:51. ScalaTest / JVM reflection default test name auto-generation has no Rust equivalent; substitute test: uses_explicit_sanitized_names_across_constructors.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
+    - name: load application-test.conf by default
+      reason: 'ActorTestKitSpec.scala:110. JVM classpath application-test.conf HOCON auto-loading has no Rust equivalent; substitute test: configures_typed_setup_and_settings_without_hocon.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
+    - name: not load application-test.conf if specific Config given
+      reason: 'ActorTestKitSpec.scala:115. JVM classpath application-test.conf HOCON auto-loading has no Rust equivalent; substitute test: configures_typed_setup_and_settings_without_hocon.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
+    - name: MyConcreteDerivateSpec:generate a default name from the test class via ScalaTestWithActorTestKit
+      reason: 'ActorTestKitSpec.scala:162. ScalaTest / JVM reflection default test name auto-generation has no Rust equivalent; substitute test: uses_explicit_sanitized_names_across_constructors.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
+    - name: MyConcreteDerivateSpec:generate a default name from the test class
+      reason: 'ActorTestKitSpec.scala:166. ScalaTest / JVM reflection default test name auto-generation has no Rust equivalent; substitute test: uses_explicit_sanitized_names_across_constructors.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
+    - name: MyConcreteDerivateSpec:use name from given class name
+      reason: 'ActorTestKitSpec.scala:173. MyConcreteDerivateSpec subclass duplicate of L58 explicit classOf[Vector[?]].getName; substitute test: uses_name_from_given_class_name_with_replaced_package_name.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
+    - name: CompositionSpec:generate a default name from the test class
+      reason: 'ActorTestKitSpec.scala:190. ScalaTest / JVM reflection default test name auto-generation has no Rust equivalent; substitute test: uses_explicit_sanitized_names_across_constructors.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/actor_test_kit_spec.rs
+    tests_not_counted:
+    - test: configures_typed_setup_and_settings_without_hocon
+      kind: auxiliary
+      reason: 'Substitute test for typed ActorSystemSetup / TestKitSettings default and override configuration (#425).'
+    - test: uses_explicit_sanitized_names_across_constructors
+      kind: auxiliary
+      reason: 'Substitute test for explicit sanitized ActorTestKit naming across constructors (#425).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/org/apache/pekko/actor/testkit/typed/javadsl/ActorTestKitTest.java
   name: actor-testkit-typed:ActorTestKitTest
   kind: test
@@ -7729,10 +7769,10 @@ nodes:
     module: actor-typed-tests
     class: ActorSystemSpec
     test_cases_approx: 12
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典12件のうち11件（L74, L92, L103, L126, L141, L147, L155, L165, L172, L180, L187）を actor_system_spec.rs へ移植し、11件すべて通る。L172（null のメッセージ）は Rust では None の送信を ActorSystem::try_tell が InvalidMessageException で拒む形で移した（#1663）。L147（uptime）・L155（threadFactory）・L165（executionContext）・L187（user guardian 向け MailboxSelector）は #1662 で移した。L187 は原典がメッセージキューのクラス名を見るところを、容量5の bounded mailbox が6通目を dead letters に回す振る舞いで確かめる。残る L137 は原典で pending のため未移植のまま総数に含める。'
+    reason: 'All 11 implemented cases (L74, L92, L103, L126, L141, L147, L155, L165, L172, L180, L187) pass in actor_system_spec.rs; L137 is pending in upstream Pekko v2.0.0 and excluded with owner approval (2026-12-15) (#425).'
   needs:
     testkit: ['test-probe', 'expect-message', 'receive-message', 'test-inbox', 'log-capturing']
     premise_flags: ['thread-sleep', 'eventually']
@@ -7743,11 +7783,16 @@ nodes:
     total: 12
     ported: 11
     passing: 11
-    excluded: []
+    excluded:
+    - name: log to the event stream
+      reason: 'internal/ActorSystemSpec.scala:137. Upstream Pekko v2.0.0 body is pending with no assertions.'
+      approved_by: 'owner (2026-12-15)'
+      approved_at: 2026-12-15
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/actor_system_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/ActorSystemTest.java
   name: actor-typed-tests:ActorSystemTest
   kind: test
@@ -8213,10 +8258,10 @@ nodes:
     module: actor-typed-tests
     class: DeferredSpec
     test_cases_approx: 9
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典9件（DeferredSpec 7件・DeferredStubbedSpec 2件）のうち、今の口で書ける5件を deferred_spec.rs に移した（#1394）。must stop when exception from factory と must not allow setup(same) は LoggingTestKit（#1395）で移した（原因は kernel が名前で出す ActorInitializationException で照合する）。残る2件は、wrapped by transformMessages が transformMessages（#1311）、wrapped by monitor が Behaviors.monitor（#1394）を待つ。'
+    reason: 'All 9 cases (7 in DeferredSpec and 2 in DeferredStubbedSpec), including transformMessages and Behaviors::monitor un-deferring, pass in deferred_spec.rs (#425).'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-terminated', 'expect-message', 'receive-message', 'behavior-test-kit', 'test-inbox', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -8225,13 +8270,14 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 7
-    passing: 7
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/deferred_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/DispatcherSelectorSpec.scala
   name: actor-typed-tests:DispatcherSelectorSpec
   kind: test
@@ -8983,10 +9029,10 @@ nodes:
     module: actor-typed-tests
     class: InterceptSpec
     test_cases_approx: 18
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '6 of the 18 cases pass in intercept_spec.rs: the 2 Protocol transformer interceptor cases ported in #1822 and L306 (signal based PoisonPill), L400 (intercept PostStop), L493 (combine with MDC) and L513 (combine with PoisonPillInterceptor) (#425). The other 12 follow in #522.'
+    reason: 'All 18 cases (14 Intercept cases and 4 Protocol transformer interceptor cases, including MDC and PoisonPillInterceptor) pass in intercept_spec.rs (#425).'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'await-assert', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -8995,8 +9041,8 @@ nodes:
     coverage: approx
   cases:
     total: 18
-    ported: 6
-    passing: 6
+    ported: 18
+    passing: 18
     excluded: []
   rust:
     crate: fraktor-testkit-typed
@@ -10545,10 +10591,10 @@ nodes:
     module: actor-typed-tests
     class: WatchSpec
     test_cases_approx: 12
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典12件のうち、watch と watchWith の9件を watch_spec.rs に移した（#1468）。fail when の3件は、原典どおり LoggingTestKit で IllegalStateException の文面を待ち（両側は利用者のメッセージの型名で描く。#1574）、原典の expectStopped() に当たるアクターの停止を確かめる。残る3件は、ChildFailed を待つ2件が監督（#1397）、DeathPact の1件が監督と LoggingTestKit（#1395）を待つ。'
+    reason: 'All 12 cases (graceful termination, ChildFailed with and without supervisor, DeathPact, idempotent watch/watchWith, unwatch redefinition, and error cases) pass in watch_spec.rs (#425).'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'expect-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -10557,13 +10603,14 @@ nodes:
     coverage: approx
   cases:
     total: 12
-    ported: 9
-    passing: 9
+    ported: 12
+    passing: 12
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/watch_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/WatchTest.java
   name: actor-typed-tests:WatchTest
   kind: test

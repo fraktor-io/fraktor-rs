@@ -21,9 +21,10 @@ use alloc::{boxed::Box, collections::BTreeMap, string::String, sync::Arc};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
+  actor_ref::ActorRef,
   behavior::{Behavior, BehaviorInterceptor, PartialReceive, Signal, Supervise},
   context::ActorContext,
-  internal::behavior::{InterceptorBehavior, ReceiveBehavior, WithMdcBehaviorInterceptor},
+  internal::behavior::{InterceptorBehavior, MonitorInterceptor, ReceiveBehavior, WithMdcBehaviorInterceptor},
   stash::StashBuffer,
   timer::TimerScheduler,
 };
@@ -391,6 +392,14 @@ impl Behaviors {
   #[must_use]
   pub const fn supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T> {
     Supervise::new(wrapped)
+  }
+
+  /// Wraps `behavior` so that a clone of every received message is forwarded
+  /// to `monitor` before `behavior` handles it.
+  ///
+  /// Mirrors `Behaviors.monitor`.
+  pub fn monitor<T: Clone + Send + 'static>(monitor: ActorRef<T>, behavior: Behavior<T>) -> Behavior<T> {
+    Self::intercept(move || MonitorInterceptor::new(monitor.clone()), behavior)
   }
 
   /// Wraps `behavior` so that static and per-message MDC entries are applied

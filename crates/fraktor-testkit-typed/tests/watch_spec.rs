@@ -33,16 +33,18 @@
 //! names the registered and the new message by the type of the actor's
 //! messages, as `toString` names a case object (#1574).
 //!
-//! The other three cases wait for supervision (#1397) and `LoggingTestKit`
-//! (#1395): the two that expect `ChildFailed` and the DeathPact case.
+//! All twelve cases of `WatchSpec` are ported here.
 
 use core::{any::type_name, convert::Infallible};
+use std::panic::panic_any;
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, Signal},
+  behavior::{Behavior, Behaviors, ChildFailed, DeathPactException, Signal, SupervisorStrategy, Terminated},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
+};
 
 const SYSTEM_NAME: &str = "WatchSpec";
 
@@ -222,6 +224,123 @@ fn get_notified_of_graceful_actor_termination() {
   let termination = setup.received_termination_signal.receive_message();
   assert_eq!(termination, setup.terminator);
   drop(setup.kit);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum ChildFailureObservation {
+  ChildHasFailed(ChildFailed),
+  HasTerminated(Terminated),
+}
+
+fn spawn_parent_watching_child(
+  kit: &ActorTestKit,
+  parent_name: &str,
+  child_behavior: Behavior<String>,
+  observed: ActorRef<ChildFailureObservation>,
+) -> ActorRef<String> {
+  kit.spawn_named(
+    Behaviors::setup::<String, _>(move |context| {
+      let child = context.spawn(child_behavior.clone(), "child");
+      context.watch(&child);
+      let observed = observed.clone();
+      Behaviors::receive_with_signal(
+        move |_, message: String| {
+          child.tell(message);
+          Behaviors::same()
+        },
+        move |_, signal| match signal {
+          | Signal::ChildFailed(failed) => {
+            observed.tell(ChildFailureObservation::ChildHasFailed(failed.clone()));
+            Behaviors::same()
+          },
+          | Signal::Terminated(terminated) => {
+            observed.tell(ChildFailureObservation::HasTerminated(terminated.clone()));
+            Behaviors::same()
+          },
+          | _ => Behaviors::unhandled(),
+        },
+      )
+    }),
+    parent_name,
+  )
+}
+
+fn assert_child_failed_boom(observation: ChildFailureObservation) {
+  match observation {
+    | ChildFailureObservation::ChildHasFailed(failed) => assert_eq!(failed.cause().message(), Some("boom")),
+    | ChildFailureObservation::HasTerminated(terminated) => {
+      panic!("expected ChildFailed, got plain Terminated({terminated:?})")
+    },
+  }
+}
+
+// "notify a parent of child termination because of failure"
+#[test]
+fn notify_a_parent_of_child_termination_because_of_failure() {
+  let kit = ActorTestKit::new(SYSTEM_NAME);
+  let probe = kit.create_test_probe::<ChildFailureObservation>();
+  let child = Behaviors::receive::<String, _>(|_, _| panic_any(TestException::new("boom")));
+  let parent = spawn_parent_watching_child(&kit, "supervised-child-parent", child, probe.actor_ref().clone());
+  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || parent.tell(String::from("boom")));
+  assert_child_failed_boom(probe.receive_message());
+}
+
+// "notify a parent of child termination because of failure with a supervisor"
+#[test]
+fn notify_a_parent_of_child_termination_because_of_failure_with_a_supervisor() {
+  let kit = ActorTestKit::new(SYSTEM_NAME);
+  let probe = kit.create_test_probe::<ChildFailureObservation>();
+  let child = Behaviors::supervise(Behaviors::receive::<String, _>(|_, _| {
+    panic_any(TestException::new("boom"));
+  }))
+  .on_failure_any(SupervisorStrategy::stop());
+  let parent = spawn_parent_watching_child(&kit, "parent", child, probe.actor_ref().clone());
+  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || parent.tell(String::from("boom")));
+  assert_child_failed_boom(probe.receive_message());
+}
+
+// "fail the actor itself with DeathPact if it does not accept Terminated"
+#[test]
+fn fail_the_actor_itself_with_death_pact_if_it_does_not_accept_terminated() {
+  let kit = ActorTestKit::new(SYSTEM_NAME);
+  let probe = kit.create_test_probe::<Terminated>();
+  let observed = probe.actor_ref().clone();
+  let grosso_bosso = kit.spawn_named(
+    Behaviors::setup::<String, _>(move |context| {
+      let middle_management = context.spawn(
+        Behaviors::setup::<String, _>(|context| {
+          let joe = context.spawn(Behaviors::receive::<String, _>(|_, _| panic_any(TestException::new("boom"))), "joe");
+          context.watch(&joe);
+          Behaviors::receive(move |_, message: String| {
+            joe.tell(message);
+            Behaviors::same()
+          })
+        }),
+        "middle-management",
+      );
+      context.watch(&middle_management);
+      let observed = observed.clone();
+      Behaviors::receive_with_signal(
+        move |_, message: String| {
+          middle_management.tell(message);
+          Behaviors::same()
+        },
+        move |_, signal| match signal.terminated() {
+          | Some(terminated) => {
+            observed.tell(terminated.clone());
+            Behaviors::stopped()
+          },
+          | None => Behaviors::unhandled(),
+        },
+      )
+    }),
+    "grosso-bosso",
+  );
+  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<DeathPactException>()
+      .expect(kit.system(), || grosso_bosso.tell(String::from("boom")));
+  });
+  let _failed = probe.receive_message();
 }
 
 // "allow idempotent invocations of watch"
