@@ -120,6 +120,10 @@ pub trait Scheduler: Any + Send + Sync {
     self.schedule_at_fixed_rate(initial_delay, interval, task, executor)
   }
 
+  /// Releases scheduler resources when the owning actor system terminates.
+  /// Schedulers without a shutdown lifecycle need no action.
+  fn close(&self) {}
+
   /// Returns the maximum scheduling frequency in Hz (`1.0 / tick_duration`).
   fn max_frequency(&self) -> f64;
 }

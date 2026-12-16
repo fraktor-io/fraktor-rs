@@ -7933,6 +7933,9 @@ impl SharedTables {
     for lane in &mut lanes {
       unsent.push(lane.recipients.with(|recipients| mem::replace(recipients, vec::Vec::new().into_iter())));
     }
+    if let Some(scheduler) = &self.custom_scheduler {
+      scheduler.close();
+    }
     self.scheduler.close();
     for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
       if let Some(boundary) = reference.boundary() {

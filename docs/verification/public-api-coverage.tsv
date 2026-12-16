@@ -2059,6 +2059,7 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverSchedul
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::is_closed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::new(settings: SchedulerSettings, clock: Arc<dyn Clock>) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::tick_duration(&self) -> Duration	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::close(&self)	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::max_frequency(&self) -> f64	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::schedule_at_fixed_rate(&self, initial_delay: Duration, interval: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::schedule_at_fixed_rate_message(&self, initial_delay: Duration, interval: Duration, receiver: ActorRef, message: Message, sender: ActorRef, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-actor-time

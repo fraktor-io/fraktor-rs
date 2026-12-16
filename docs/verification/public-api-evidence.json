@@ -2796,6 +2796,7 @@
       "explicitly-triggered-scheduler"
     ],
     "pbt": [
+      "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler_test.rs#terminating_the_system_closes_its_injected_scheduler",
       "crates/fraktor-actor-kernel/src/kernel/actor/setup/scheduler_setup_test.rs#every_system_started_from_one_scheduler_setup_runs_on_its_own_scheduler",
       "crates/fraktor-actor-kernel/src/kernel/actor/setup/scheduler_setup_test.rs#a_system_without_a_scheduler_setup_runs_on_its_revolver_scheduler"
     ],

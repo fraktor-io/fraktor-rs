@@ -31,6 +31,7 @@ use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, RepeatControl, ScheduleError, Scheduler,
   SchedulerLogEvent, SchedulerTask, TaskExecutor,
 };
+use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use crate::kernel::actor::{Actor, ActorContext, DeadLetter, Props, SchedulerSettings};
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
@@ -635,6 +636,30 @@ fn tick_wrap_around_executes_scheduled_tasks() {
   }
   let expected_all: Vec<u32> = (0u32..12).collect();
   assert_eq!(*order.lock(), expected_all);
+}
+
+#[test]
+fn terminating_the_system_closes_its_injected_scheduler() {
+  let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| {
+    Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::defaults(), Arc::new(ManualClock::new(0))))
+      as Arc<dyn Scheduler>
+  }));
+  let mut system = ActorSystem::with_setup("InjectedClose", Arc::new(ChannelBoundary::new()), setup);
+  let scheduler = system.scheduler();
+  let runs = Arc::new(AtomicUsize::new(0));
+  let observed = Arc::clone(&runs);
+  let task: Arc<dyn SchedulerTask> = Arc::new(FnSchedulerTask::run_on_close(move || {
+    observed.fetch_add(1, Ordering::SeqCst);
+  }));
+  let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+  let delay = Duration::from_secs(1);
+  scheduler.schedule_once(delay, Arc::clone(&task), Arc::clone(&executor)).unwrap();
+  assert_eq!(runs.load(Ordering::SeqCst), 0);
+
+  system.terminate_and_run();
+
+  assert_eq!(runs.load(Ordering::SeqCst), 1);
+  assert!(matches!(scheduler.schedule_once(delay, task, executor), Err(ScheduleError::SchedulerShutDown(_))));
 }
 
 #[test]

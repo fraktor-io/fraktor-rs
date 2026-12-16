@@ -906,6 +906,10 @@ impl Scheduler for LightArrayRevolverScheduler {
     Ok(handle)
   }
 
+  fn close(&self) {
+    LightArrayRevolverScheduler::close(self);
+  }
+
   fn max_frequency(&self) -> f64 {
     1.0 / self.inner.tick_duration.as_secs_f64()
   }
