@@ -7,6 +7,7 @@ quint:
   step_action: step
   model_internal:
   - init
+  - start
   - step
   - idle
 pekko:
@@ -42,8 +43,10 @@ scenarios:
     - transformStep
     - collectFirstMatch
     - collectWhileMiss
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    - finish
+    mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
@@ -53,6 +56,10 @@ scenarios:
     - scanEmitsZeroThenStepsTest
     - foldAndReduceTest
     - reduceNonEmptyAndEmptyTest
+    - emptyReduceTest
+    - emptyFoldTest
+    - foldWhileTest
+    - emptyScanTest
     quint_invariants:
     - scanEmitsZeroBeforeElements
     - foldEmitsExactlyOnceOnComplete
@@ -61,11 +68,14 @@ scenarios:
     - scanEmitZero
     - scanStep
     - foldStep
+    - foldStop
+    - finish
     - foldComplete
     - reduceStep
     - reduceComplete
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659
@@ -73,13 +83,15 @@ scenarios:
   SCN-SLT-003:
     quint_runs:
     - statefulMapLifecycleTest
+    - statefulMapTwoInputsTest
     quint_invariants:
     - statefulMapTailEmittedAtComplete
     quint_actions:
     - statefulMapStep
     - statefulMapComplete
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625
 negative_control_runs:
@@ -88,43 +100,37 @@ negative_control_runs:
     - EARS-SLT-001
     breaks:
     - filterMissAlwaysRepulls
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
   bugCollectFirstEmitsTwiceTest:
     ears_ids:
     - EARS-SLT-002
     breaks:
     - collectFirstAtMostOneOut
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
   bugScanSkipsZeroTest:
     ears_ids:
     - EARS-SLT-003
     breaks:
     - scanEmitsZeroBeforeElements
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
   bugFoldCompletesWithoutOutputTest:
     ears_ids:
     - EARS-SLT-004
     breaks:
     - foldEmitsExactlyOnceOnComplete
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
   bugReduceCompletesEmptyTest:
     ears_ids:
     - EARS-SLT-005
     breaks:
     - reduceEmptyAlwaysFails
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
   bugStatefulMapDropsOnCompleteTailTest:
     ears_ids:
     - EARS-SLT-006
     breaks:
     - statefulMapTailEmittedAtComplete
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapSpec.scala
   case: map

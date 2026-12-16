@@ -17,6 +17,7 @@
 //! Linear operators and sinks of stream stage 4 (`impl/fusing/Ops.scala`, `DoOnCancel.scala`,
 //! `DoOnFirst.scala`, `Sink.scala`).
 
+mod accumulate_stage;
 mod batch_stage;
 mod buffer_stage;
 mod completion_callback;
@@ -46,6 +47,7 @@ mod source_stage;
 mod typed_flow_stage;
 mod wire_tap_stage;
 
+pub use accumulate_stage::AccumulateStage;
 pub use batch_stage::BatchStage;
 pub use buffer_stage::BufferStage;
 pub use do_on_cancel_stage::DoOnCancelStage;
