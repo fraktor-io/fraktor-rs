@@ -7717,10 +7717,10 @@ nodes:
     module: actor-typed-tests
     class: ActorRefSerializationSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported both cases in actor_ref_serialization_spec.rs (#436): direct round-trip via MiscMessageSerializer (ID 24, manifest "a") and nested ActorRef round-trip inside MessageWrappingActorRef via SerializationSetup and DeserializeContext::deserialize_nested.'
   needs:
     testkit: ['actor-test-kit', 'log-capturing']
     premise_flags: ['java-serialization']
@@ -7728,14 +7728,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_ref_serialization_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala-2.13+/org/apache/pekko/actor/typed/ActorSystemScala213PlusSpec.scala
   name: actor-typed-tests:ActorSystemScala213PlusSpec
   kind: test
@@ -10194,10 +10195,10 @@ nodes:
     module: actor-typed-tests
     class: ServiceKeySerializationSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported ServiceKeySerializationSpec in service_key_serialization_spec.rs (#436) backed by ServiceKeySerializer (ID 26, protocol-name manifest, UTF-8 ID bytes).'
   needs:
     testkit: ['actor-test-kit', 'log-capturing']
     premise_flags: []
@@ -10205,14 +10206,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/service_key_serialization_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/SpawnProtocolDocSpec.scala
   name: actor-typed-tests:SpawnProtocolDocSpec
   kind: test
