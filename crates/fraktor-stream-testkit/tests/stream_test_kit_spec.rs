@@ -19,7 +19,6 @@
 use std::{
   env,
   panic::{self, AssertUnwindSafe},
-  thread,
   time::Duration,
 };
 
@@ -193,18 +192,12 @@ fn assertion_message(check: impl FnOnce()) -> String {
     .unwrap_or_default()
 }
 
-/// Delivers the element after twice the expectation timeout. Pekko delays it with
-/// `Source.tick(initialDelay, ...)`, so a thread plays that source here.
 fn delayed_element_message(expect: impl FnOnce(&TestSubscriber<i32>, Duration)) -> String {
   let timeout = dilated(Duration::from_millis(100));
   let probe = TestSubscriber::<i32>::probe();
-  let late = probe.clone();
-  let feeder = thread::spawn(move || {
-    thread::sleep(dilated(Duration::from_millis(200)));
-    late.on_next(1);
-  });
   let message = assertion_message(|| expect(&probe, timeout));
-  feeder.join().expect("the delayed element feeder");
+  probe.on_next(1);
+  probe.expect_next(1);
   message
 }
 
