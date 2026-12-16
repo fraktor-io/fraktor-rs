@@ -36,8 +36,11 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 pub struct StreamTestKit;
 
 impl StreamTestKit {
-  /// Runs `block` and then asserts that every stream materialized by `materializer` has stopped
+  /// Runs `block` and then checks that `materializer` retains no active stream boundaries
   /// within `all-stages-stopped-timeout` (5 seconds), scaled by `FRAKTOR_TEST_TIME_FACTOR`.
+  ///
+  /// This checks [`StreamMaterializer::retained_count`]. Shutdown can drain the registry
+  /// before an actor-hosted interpreter finishes its post-stop cleanup.
   ///
   /// Upstream first stops every stream the materializer's supervisor still runs; this
   /// materializer can only stop them all by shutting down, so streams left running before
@@ -45,7 +48,7 @@ impl StreamTestKit {
   ///
   /// # Panics
   ///
-  /// Panics if a stream is still running when the timeout elapses, or if `block` panics.
+  /// Panics if a boundary is still retained when the timeout elapses, or if `block` panics.
   pub fn assert_all_stages_stopped<R>(materializer: &StreamMaterializer, block: impl FnOnce() -> R) -> R {
     Self::assert_all_stages_stopped_within(materializer, ALL_STAGES_STOPPED_TIMEOUT, block)
   }
@@ -55,7 +58,7 @@ impl StreamTestKit {
   ///
   /// # Panics
   ///
-  /// Panics if a stream is still running when the timeout elapses, or if `block` panics.
+  /// Panics if a boundary is still retained when the timeout elapses, or if `block` panics.
   pub fn assert_all_stages_stopped_within<R>(
     materializer: &StreamMaterializer,
     timeout: Duration,
@@ -67,13 +70,13 @@ impl StreamTestKit {
   }
 
   fn assert_no_running_streams(materializer: &StreamMaterializer, timeout: Duration) {
-    let deadline = Instant::now() + timeout;
+    let start = Instant::now();
     loop {
       let running = materializer.retained_count();
       if running == 0 {
         return;
       }
-      let remaining = deadline.saturating_duration_since(Instant::now());
+      let remaining = timeout.saturating_sub(start.elapsed());
       assert!(!remaining.is_zero(), "expected no running streams after {timeout:?}, but {running} still run");
       thread::sleep(remaining.min(POLL_INTERVAL));
     }

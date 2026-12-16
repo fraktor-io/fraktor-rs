@@ -28,6 +28,12 @@ use fraktor_stream_kernel::kernel::{attributes::StreamAttributes, dsl::Source, m
 use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSink};
 
 #[test]
+fn accepts_the_maximum_timeout_on_an_empty_materializer() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  StreamTestKit::assert_all_stages_stopped_within(&mat, Duration::MAX, || ());
+}
+
+#[test]
 fn returns_the_block_result_when_every_stream_has_stopped() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
   let element = StreamTestKit::assert_all_stages_stopped(&mat, || {
