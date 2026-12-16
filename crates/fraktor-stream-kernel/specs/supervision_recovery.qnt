@@ -7,518 +7,215 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-85,279-352,440-444,627-632,2353-2441,2515-2525
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:902-1158
 module supervision_recovery {
-  // Stage phase: 0 = Running, 1 = Completed, 2 = Failed
-  var phase: int
-  // Accumulated operator state (0 = initial/reset, 1..3 = dirty accumulated)
-  var accState: int
-  // Number of elements emitted downstream
-  var emittedCount: int
-  // Whether upstream has been pulled for next element
-  var pullPending: bool
-  // RecoverWith retry budget: -1 = unlimited, 0..2 = bounded max retries
-  var maxRetries: int
-  // RecoverWith attempts consumed so far
-  var attempts: int
-  // Whether RecoverWith has switched to a fallback source
-  var switchedToFallback: bool
-  // Number of times onErrorContinue invoked errorConsumer
-  var errorConsumerCalls: int
-  // Whether mapError replaced an error without logging
-  var errorMapped: bool
-  // Violation flags for defect detection
-  var emittedAfterStop: bool
-  var resumeDroppedAcc: bool
-  var restartKeptAcc: bool
-  var wireTapFailedStage: bool
+  // A materialization fixes one route. Stop, Resume, Restart and Continue
+  // exercise different deciders within the supervision family.
+  type State = {
+    route: str, phase: int, emittedCount: int, calls: int, maxRetries: int,
+    attempts: int, errorMapped: bool, stoppedAt: int, gateArmed: bool,
+  }
+  var st: State
 
-  action init: bool = any {
-    all {
-      phase' = 0,
-      accState' = 0,
-      emittedCount' = 0,
-      pullPending' = true,
-      maxRetries' = 2,
-      attempts' = 0,
-      switchedToFallback' = false,
-      errorConsumerCalls' = 0,
-      errorMapped' = false,
-      emittedAfterStop' = false,
-      resumeDroppedAcc' = false,
-      restartKeptAcc' = false,
-      wireTapFailedStage' = false,
-    },
-    all {
-      phase' = 0,
-      accState' = 0,
-      emittedCount' = 0,
-      pullPending' = true,
-      maxRetries' = -1,
-      attempts' = 0,
-      switchedToFallback' = false,
-      errorConsumerCalls' = 0,
-      errorMapped' = false,
-      emittedAfterStop' = false,
-      resumeDroppedAcc' = false,
-      restartKeptAcc' = false,
-      wireTapFailedStage' = false,
-    },
+  action start(route: str, limit: int): bool =
+    st' = { route: route, phase: 0, emittedCount: 0, calls: 0,
+      maxRetries: limit, attempts: 0, errorMapped: false, stoppedAt: -1, gateArmed: true }
+
+  action init = any {
+    start("stop", 0), start("resume", 0), start("restart", 0), start("continue", 0),
+    start("recover", 0), start("retry", 2), start("retry", 1), start("retry", -1),
+    start("complete", 0), start("map", 0), start("tap", 0),
   }
 
-  // Normal element processing advances accState and emits one element.
-  action processOkElem: bool = all {
-    phase == 0,
-    pullPending,
-    accState < 3,
-    emittedCount < 4,
-    phase' = 0,
-    accState' = accState + 1,
-    emittedCount' = emittedCount + 1,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action processOkElem = all {
+    st.phase == 0, st.emittedCount < 4,
+    Set("stop", "continue", "recover", "complete", "map").contains(st.route) or (st.route == "tap" and st.calls == 1),
+    st' = { ...st, emittedCount: st.emittedCount + 1 },
   }
 
-  // Supervision.scala:29, Ops.scala:69-80 — Stop fails the stage immediately.
-  action failWithStop: bool = all {
-    phase == 0,
-    phase' = 2,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = false,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action failWithStop = all {
+    st.route == "stop", st.phase == 0,
+    st' = { ...st, phase: 2, stoppedAt: st.emittedCount },
   }
 
-  // Supervision.scala:41, Ops.scala:73-75,627-629 — Resume drops failing element, keeps accState, pulls.
-  action failWithResume: bool = all {
-    phase == 0,
-    phase' = 0,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  // After the first callback throws, a successful element exposes whether
+  // the one-shot handler was consumed or re-armed (FlowDoOnFirstSpec).
+  action failWithResume = all {
+    st.route == "resume", st.calls == 0,
+    st' = { ...st, calls: 1, gateArmed: false },
   }
 
-  // Supervision.scala:55, Ops.scala:440-444,630-632,2515-2525 — Restart resets accState to 0 and pulls.
-  action failWithRestart: bool = all {
-    phase == 0,
-    phase' = 0,
-    accState' = 0,
-    emittedCount' = emittedCount,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action failWithRestart = all {
+    st.route == "restart", st.calls == 0,
+    st' = { ...st, calls: 1, gateArmed: true },
   }
 
-  // Flow.scala:1021-1059 — onErrorContinue invokes errorConsumer once and resumes.
-  action onErrorContinueMatch: bool = all {
-    phase == 0,
-    errorConsumerCalls < 3,
-    phase' = 0,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls + 1,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action probeFirst = all {
+    Set("resume", "restart").contains(st.route), st.calls > 0, st.emittedCount < 3,
+    st' = { ...st, emittedCount: st.emittedCount + 1, gateArmed: false,
+      calls: if (st.gateArmed) st.calls + 1 else st.calls },
   }
 
-  // Ops.scala:279-326 — recover emits one fallback element and completes normally.
-  action recoverMatch: bool = all {
-    phase == 0,
-    emittedCount < 4,
-    phase' = 1,
-    accState' = accState,
-    emittedCount' = emittedCount + 1,
-    pullPending' = false,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = true,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action onErrorContinueMatch = all {
+    st.route == "continue", st.calls < 3,
+    st' = { ...st, calls: st.calls + 1 },
   }
 
-  // Ops.scala:2355-2435 — recoverWithRetries switches to fallback source when budget permits.
-  action recoverWithSwitch: bool = all {
-    phase == 0,
-    (maxRetries < 0 or attempts < maxRetries),
-    attempts < 3,
-    phase' = 0,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts + 1,
-    switchedToFallback' = true,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action recoverMatch = all {
+    st.route == "recover", st.phase == 0,
+    st' = { ...st, phase: 1, emittedCount: st.emittedCount + 1 },
   }
 
-  // Ops.scala:2416-2417 — recoverWithRetries fails stage when maxRetries is exhausted.
-  action recoverWithExhausted: bool = all {
-    phase == 0,
-    maxRetries >= 0,
-    attempts >= maxRetries,
-    phase' = 2,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = false,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action recoverWithSwitch = all {
+    st.route == "retry", st.phase == 0, st.attempts < 3,
+    st.maxRetries < 0 or st.attempts < st.maxRetries,
+    st' = { ...st, attempts: st.attempts + 1 },
   }
 
-  // Flow.scala:973-998 — onErrorComplete turns a matching error into normal completion.
-  action onErrorCompleteMatch: bool = all {
-    phase == 0,
-    phase' = 1,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = false,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action recoverWithExhausted = all {
+    st.route == "retry", st.phase == 0, st.maxRetries >= 0, st.attempts == st.maxRetries,
+    st' = { ...st, phase: 2 },
   }
 
-  // Ops.scala:327-352 — mapError replaces matching upstream failure and fails stage.
-  action mapErrorTransform: bool = all {
-    phase == 0,
-    phase' = 2,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = false,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = true,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action onErrorCompleteMatch = all {
+    st.route == "complete", st.phase == 0,
+    st' = { ...st, phase: 1 },
   }
 
-  // Flow.scala:1139-1155, FlowWireTapSpec.scala:55-59 — wireTap isolates callback error.
-  action wireTapFailIsolated: bool = all {
-    phase == 0,
-    emittedCount < 4,
-    phase' = 0,
-    accState' = accState,
-    emittedCount' = emittedCount + 1,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = false,
+  action mapErrorTransform = all {
+    st.route == "map", st.phase == 0,
+    st' = { ...st, phase: 2, errorMapped: true },
   }
 
-  action idle: bool = all {
-    phase != 0,
-    phase' = phase,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = pullPending,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action wireTapFailIsolated = all {
+    st.route == "tap", st.calls == 0,
+    st' = { ...st, emittedCount: st.emittedCount + 1, calls: 1 },
   }
+
+  action postStopPush = all { st.stoppedAt >= 0, st' = st }
+
+  action idle = st' = st
 
   action step = any {
-    processOkElem,
-    failWithStop,
-    failWithResume,
-    failWithRestart,
-    onErrorContinueMatch,
-    recoverMatch,
-    recoverWithSwitch,
-    recoverWithExhausted,
-    onErrorCompleteMatch,
-    mapErrorTransform,
-    wireTapFailIsolated,
-    idle,
+    processOkElem, failWithStop, postStopPush, failWithResume, failWithRestart, probeFirst,
+    onErrorContinueMatch, recoverMatch, recoverWithSwitch, recoverWithExhausted,
+    onErrorCompleteMatch, mapErrorTransform, wireTapFailIsolated, idle,
   }
 
-  // --- Leaf invariants ---
-
-  val stopTerminatesWithFailure: bool =
-    not(emittedAfterStop) and ((phase == 2) implies not(pullPending))
-
-  val resumePreservesAccState: bool = not(resumeDroppedAcc)
-
-  val restartResetsAccState: bool = not(restartKeptAcc)
-
-  val recoverWithRespectsMaxRetries: bool =
-    (maxRetries >= 0) implies (attempts <= maxRetries)
-
-  val wireTapErrorNeverFailsStage: bool = not(wireTapFailedStage)
-
-  val errorMappedOnlyWhenFailed: bool = errorMapped implies (phase == 2)
+  val stopTerminatesWithFailure =
+    (st.stoppedAt >= 0) implies (st.phase == 2 and st.emittedCount == st.stoppedAt)
+  val resumePreservesAccState =
+    (st.route == "resume" and st.calls > 0) implies (st.calls == 1 and not(st.gateArmed))
+  val restartResetsAccState =
+    (st.route == "restart" and st.calls > 0) implies
+      (if (st.emittedCount == 0) st.gateArmed else st.calls == 2)
+  val recoverWithRespectsMaxRetries = (st.maxRetries >= 0) implies (st.attempts <= st.maxRetries)
+  val wireTapErrorNeverFailsStage = (st.route == "tap") implies (st.phase != 2)
+  val errorMappedOnlyWhenFailed = st.errorMapped implies (st.phase == 2)
 
   val invariant = and {
-    stopTerminatesWithFailure,
-    resumePreservesAccState,
-    restartResetsAccState,
-    recoverWithRespectsMaxRetries,
-    wireTapErrorNeverFailsStage,
-    errorMappedOnlyWhenFailed,
+    stopTerminatesWithFailure, resumePreservesAccState, restartResetsAccState,
+    recoverWithRespectsMaxRetries, wireTapErrorNeverFailsStage, errorMappedOnlyWhenFailed,
   }
 
-  // --- Negative-control defect actions (not in step) ---
-
-  action bugEmitAfterStop: bool = all {
-    phase == 2,
-    phase' = 2,
-    accState' = accState,
-    emittedCount' = emittedCount + 1,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = true,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action bugEmitAfterStop = all {
+    st.stoppedAt >= 0, st' = { ...st, emittedCount: st.emittedCount + 1 },
   }
 
-  action bugResumeResetsAcc: bool = all {
-    phase == 0,
-    accState > 0,
-    phase' = 0,
-    accState' = 0,
-    emittedCount' = emittedCount,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = true,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action bugResumeResetsAcc = all {
+    st.route == "resume", st.calls == 1, st.emittedCount == 0,
+    st' = { ...st, calls: 2, emittedCount: 1 },
   }
 
-  action bugRestartKeepsDirtyAcc: bool = all {
-    phase == 0,
-    accState > 0,
-    phase' = 0,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = true,
-    wireTapFailedStage' = wireTapFailedStage,
+  action bugRestartKeepsDirtyAcc = all {
+    st.route == "restart", st.calls == 1, st.emittedCount == 0,
+    st' = { ...st, gateArmed: false, emittedCount: 1 },
   }
 
-  action bugRecoverWithExceedsBudget: bool = all {
-    phase == 0,
-    maxRetries >= 0,
-    attempts >= maxRetries,
-    phase' = 0,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = true,
-    maxRetries' = maxRetries,
-    attempts' = attempts + 1,
-    switchedToFallback' = true,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action bugRecoverWithExceedsBudget = all {
+    st.route == "retry", st.attempts == st.maxRetries,
+    st' = { ...st, attempts: st.attempts + 1 },
   }
 
-  action bugWireTapFailsStage: bool = all {
-    phase == 0,
-    phase' = 2,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = false,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = errorMapped,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = true,
+  action bugWireTapFailsStage = all {
+    st.route == "tap", st' = { ...st, calls: 1, phase: 2 },
   }
 
-  action bugMapErrorWithoutFailure: bool = all {
-    phase == 0,
-    phase' = 1,
-    accState' = accState,
-    emittedCount' = emittedCount,
-    pullPending' = false,
-    maxRetries' = maxRetries,
-    attempts' = attempts,
-    switchedToFallback' = switchedToFallback,
-    errorConsumerCalls' = errorConsumerCalls,
-    errorMapped' = true,
-    emittedAfterStop' = emittedAfterStop,
-    resumeDroppedAcc' = resumeDroppedAcc,
-    restartKeptAcc' = restartKeptAcc,
-    wireTapFailedStage' = wireTapFailedStage,
+  action bugMapErrorWithoutFailure = all {
+    st.route == "map", st' = { ...st, phase: 1, errorMapped: true },
   }
 
-  // --- Witness runs ---
+  run supervisionDirectivesLifecycleTest = start("stop", 0)
+    .then(processOkElem)
+    .then(failWithStop)
+    .then(postStopPush)
+    .expect(st.phase == 2 and invariant)
 
-  run supervisionDirectivesLifecycleTest =
-    init
-      .then(processOkElem)
-      .then(failWithResume)
-      .expect(accState == 1 and invariant)
-      .then(failWithRestart)
-      .expect(accState == 0 and invariant)
-      .then(onErrorContinueMatch)
-      .expect(errorConsumerCalls == 1 and invariant)
-      .then(failWithStop)
-      .expect(phase == 2 and invariant)
+  run resumeTest = start("resume", 0)
+    .then(failWithResume)
+    .then(probeFirst)
+    .then(probeFirst)
+    .expect(st.calls == 1 and invariant)
 
-  run recoverAndMapErrorTest =
-    init
-      .then(processOkElem)
-      .then(recoverMatch)
-      .expect(phase == 1 and emittedCount == 2 and invariant)
+  run restartTest = start("restart", 0)
+    .then(failWithRestart)
+    .then(probeFirst)
+    .then(probeFirst)
+    .expect(st.calls == 2 and invariant)
 
-  run recoverWithBoundedRetriesTest =
-    all {
-      phase' = 0, accState' = 0, emittedCount' = 0, pullPending' = true,
-      maxRetries' = 2, attempts' = 0, switchedToFallback' = false,
-      errorConsumerCalls' = 0, errorMapped' = false, emittedAfterStop' = false,
-      resumeDroppedAcc' = false, restartKeptAcc' = false, wireTapFailedStage' = false,
-    }
-      .then(recoverWithSwitch)
-      .then(recoverWithSwitch)
-      .then(recoverWithExhausted)
-      .expect(phase == 2 and attempts == 2 and invariant)
+  run continueTest = start("continue", 0)
+    .then(onErrorContinueMatch)
+    .then(processOkElem)
+    .expect(st.calls == 1 and invariant)
 
-  run onErrorCompleteMapErrorAndWireTapTest =
-    init
-      .then(wireTapFailIsolated)
-      .expect(phase == 0 and emittedCount == 1 and invariant)
-      .then(onErrorCompleteMatch)
-      .expect(phase == 1 and invariant)
+  run recoverTest = start("recover", 0)
+    .then(processOkElem)
+    .then(recoverMatch)
+    .expect(st.phase == 1 and st.emittedCount == 2 and invariant)
 
-  run mapErrorFailureTest =
-    init
-      .then(mapErrorTransform)
-      .expect(phase == 2 and errorMapped and invariant)
+  run recoverWithBoundedRetriesTest = start("retry", 2)
+    .then(recoverWithSwitch)
+    .then(recoverWithSwitch)
+    .then(recoverWithExhausted)
+    .expect(st.phase == 2 and st.attempts == 2 and invariant)
 
-  // --- Negative-control runs ---
+  run onErrorCompleteTest = start("complete", 0)
+    .then(processOkElem)
+    .then(onErrorCompleteMatch)
+    .expect(st.phase == 1 and invariant)
 
-  run bugEmitAfterStopTest =
-    init
-      .then(failWithStop)
-      .then(bugEmitAfterStop)
-      .expect(not(stopTerminatesWithFailure))
+  run mapErrorFailureTest = start("map", 0)
+    .then(mapErrorTransform)
+    .expect(st.phase == 2 and st.errorMapped and invariant)
 
-  run bugResumeResetsAccTest =
-    init
-      .then(processOkElem)
-      .then(bugResumeResetsAcc)
-      .expect(not(resumePreservesAccState))
+  run wireTapTest = start("tap", 0)
+    .then(wireTapFailIsolated)
+    .then(processOkElem)
+    .expect(st.emittedCount == 2 and st.calls == 1 and invariant)
 
-  run bugRestartKeepsDirtyAccTest =
-    init
-      .then(processOkElem)
-      .then(bugRestartKeepsDirtyAcc)
-      .expect(not(restartResetsAccState))
+  run bugEmitAfterStopTest = start("stop", 0)
+    .then(failWithStop)
+    .then(bugEmitAfterStop)
+    .expect(not(stopTerminatesWithFailure))
 
-  run bugRecoverWithExceedsBudgetTest =
-    all {
-      phase' = 0, accState' = 0, emittedCount' = 0, pullPending' = true,
-      maxRetries' = 1, attempts' = 0, switchedToFallback' = false,
-      errorConsumerCalls' = 0, errorMapped' = false, emittedAfterStop' = false,
-      resumeDroppedAcc' = false, restartKeptAcc' = false, wireTapFailedStage' = false,
-    }
-      .then(recoverWithSwitch)
-      .then(bugRecoverWithExceedsBudget)
-      .expect(not(recoverWithRespectsMaxRetries))
+  run bugResumeResetsAccTest = start("resume", 0)
+    .then(failWithResume)
+    .then(bugResumeResetsAcc)
+    .expect(not(resumePreservesAccState))
 
-  run bugWireTapFailsStageTest =
-    init
-      .then(bugWireTapFailsStage)
-      .expect(not(wireTapErrorNeverFailsStage))
+  run bugRestartKeepsDirtyAccTest = start("restart", 0)
+    .then(failWithRestart)
+    .then(bugRestartKeepsDirtyAcc)
+    .expect(not(restartResetsAccState))
 
-  run bugMapErrorWithoutFailureTest =
-    init
-      .then(bugMapErrorWithoutFailure)
-      .expect(not(errorMappedOnlyWhenFailed))
+  run bugRecoverWithExceedsBudgetTest = start("retry", 1)
+    .then(recoverWithSwitch)
+    .then(bugRecoverWithExceedsBudget)
+    .expect(not(recoverWithRespectsMaxRetries))
+
+  run bugWireTapFailsStageTest = start("tap", 0)
+    .then(bugWireTapFailsStage)
+    .expect(not(wireTapErrorNeverFailsStage))
+
+  run bugMapErrorWithoutFailureTest = start("map", 0)
+    .then(bugMapErrorWithoutFailure)
+    .expect(not(errorMappedOnlyWhenFailed))
 }

@@ -7,6 +7,7 @@ quint:
   step_action: step
   model_internal:
   - init
+  - start
   - step
   - idle
 pekko:
@@ -25,6 +26,9 @@ scenarios:
   SCN-SSR-001:
     quint_runs:
     - supervisionDirectivesLifecycleTest
+    - resumeTest
+    - restartTest
+    - continueTest
     quint_invariants:
     - stopTerminatesWithFailure
     - resumePreservesAccState
@@ -35,7 +39,10 @@ scenarios:
     - failWithRestart
     - onErrorContinueMatch
     - failWithStop
-    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
+    - postStopPush
+    - probeFirst
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
     - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_excludes_bug_modes
@@ -50,15 +57,17 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1021-1059
   SCN-SSR-002:
     quint_runs:
-    - recoverAndMapErrorTest
-    - onErrorCompleteMapErrorAndWireTapTest
+    - recoverTest
+    - onErrorCompleteTest
+    - wireTapTest
     quint_invariants:
     - wireTapErrorNeverFailsStage
     quint_actions:
     - recoverMatch
     - onErrorCompleteMatch
     - wireTapFailIsolated
-    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/flow_recover_spec.rs::recover_when_there_is_a_handler
@@ -79,7 +88,8 @@ scenarios:
     - recoverWithSwitch
     - recoverWithExhausted
     - mapErrorTransform
-    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/flow_recover_with_spec.rs::terminate_with_exception_after_set_number_of_retries
@@ -95,45 +105,45 @@ negative_control_runs:
     - EARS-SSR-009
     breaks:
     - stopTerminatesWithFailure
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery-mutants.json
   bugResumeResetsAccTest:
     ears_ids:
     - EARS-SSR-002
     - EARS-SSR-004
     breaks:
     - resumePreservesAccState
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery-mutants.json
   bugRestartKeepsDirtyAccTest:
     ears_ids:
     - EARS-SSR-003
     breaks:
     - restartResetsAccState
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery-mutants.json
   bugRecoverWithExceedsBudgetTest:
     ears_ids:
     - EARS-SSR-006
     breaks:
     - recoverWithRespectsMaxRetries
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery-mutants.json
   bugWireTapFailsStageTest:
     ears_ids:
     - EARS-SSR-008
     breaks:
     - wireTapErrorNeverFailsStage
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery-mutants.json
   bugMapErrorWithoutFailureTest:
     ears_ids:
     - EARS-SSR-005
     - EARS-SSR-007
     breaks:
     - errorMappedOnlyWhenFailed
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery-mutants.json
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala
   case: stop and complete stream with failure by default
