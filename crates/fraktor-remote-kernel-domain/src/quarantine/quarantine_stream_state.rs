@@ -27,3 +27,16 @@ pub enum QuarantineStreamState {
   /// The association was removed from the transport registry after the unused deadline.
   Removed,
 }
+
+impl QuarantineStreamState {
+  /// Whether the association parks a new inbound envelope before `InboundQuarantineCheck`: a
+  /// removed association is detached from the registry and parks nothing, and a live one parks
+  /// only into an empty slot.
+  #[must_use]
+  pub const fn admits_inbound(self, slot_occupied: bool) -> bool {
+    match self {
+      | QuarantineStreamState::Active | QuarantineStreamState::Idle => !slot_occupied,
+      | QuarantineStreamState::Removed => false,
+    }
+  }
+}

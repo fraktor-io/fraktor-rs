@@ -522,6 +522,7 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::passes_use
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_armed(self) -> bool	remote-handshake-phase
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
+pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
@@ -1282,7 +1283,6 @@ pub enum fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin	data-v
 pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
-pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState	data-value
 pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
@@ -1293,6 +1293,7 @@ pub enum fraktor_remote_kernel_domain::handshake::CallbackAction	remote-handshak
 pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
+pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
@@ -5712,9 +5713,6 @@ pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ControlSen
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::Dropped	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::OrdinarySent(u64)	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState::Active	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState::Idle	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState::Removed	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
@@ -5763,6 +5761,9 @@ pub fraktor_remote_kernel_domain::handshake::HandshakePhase::TimedOut	data-value
 pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Waiting	data-value
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Deliver	remote-handshake-phase
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-handshake-phase
+pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
+pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
+pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
@@ -6333,6 +6334,7 @@ pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
+pub mod fraktor_remote_kernel_domain::quarantine	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
