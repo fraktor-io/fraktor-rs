@@ -112,10 +112,10 @@ jobs:
     # workflow_dispatch stay on GitHub's `ubuntu-latest`.
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     # About 3x the slowest recent successful run (18.0 minutes in the 25 runs
     # on 2026-12-06; #1543). This bounds the job's run time instead of the
@@ -417,11 +417,11 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && !github.event.pull_request.draft
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     # About 3x the slowest fast gates step seen in check (539 s in run
     # 49062708541) with its setup; the bound stops a runaway (#221).
@@ -591,19 +591,14 @@ jobs:
     # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
-    # The mbt part runs Rust tests and stays on ARM64; the other parts run
-    # quint only, so any self-hosted architecture takes them (#598).
+    # Every part (including mbt) runs on any self-hosted architecture (#598, #845).
     runs-on: >-
       ${{ (github.event_name == 'merge_group'
            || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
-        && (matrix.part == 'mbt'
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
-            || fromJSON('["self-hosted", "linux", "fraktor"]'))
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && (matrix.part == 'mbt'
-                && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
-                || fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]'))
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     strategy:
       fail-fast: false
@@ -836,10 +831,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
@@ -881,10 +876,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 20
@@ -981,10 +976,10 @@ jobs:
     runs-on: >-
       ${{ matrix.os == 'ubuntu-latest'
         && (github.event_name == 'merge_group'
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+            && fromJSON('["self-hosted", "linux", "fraktor"]')
             || (github.event_name == 'pull_request'
                 && github.event.pull_request.head.repo.full_name == github.repository
-                && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+                && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
                 || matrix.os))
         || matrix.os }}
     # The first three runs took at most 1.0 minute; 5 minutes is a floor
@@ -1035,10 +1030,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     # The first three runs, one of them with a cold cache, took at most 1.1
     # minutes; 5 minutes is a floor (#221).
@@ -1065,10 +1060,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     timeout-minutes: 15
     permissions:
@@ -1103,10 +1098,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15

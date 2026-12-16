@@ -70,7 +70,7 @@ flowchart TD
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
 | [`main-pr-ci.yml`](main-pr-ci.yml) (`Main PR CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`） | `gate` は `pull_request` で `ubuntu-latest`、`merge_group` で `[self-hosted, linux, fraktor]`。`ci` は `ci.yml` を呼び出す | `main` 向け PR とマージキューの主ワークフロー。PR の変更、または `merge_group` の `base_sha..head_sha` に対して選んだ `ci.yml` のジョブを実行する | `Fraktor CI Gate` |
-| [`ci.yml`](ci.yml) (`CI`) | `pull_request`（`branches-ignore: [main]`。`opened`, `synchronize`, `reopened`, `ready_for_review`）、`push`（`main`、docs 系 `paths-ignore` と `!**/*.qnt`）、`workflow_call`、`workflow_dispatch` | 同一リポジトリ `pull_request` の主要・重量級 Linux ジョブは `[self-hosted, linux, ARM64, fraktor, fraktor-pr]`。`quint-parts`、`quint` の `specs`・`fixtures`・`mutants` パートは `[self-hosted, linux, fraktor, fraktor-pr]`（`merge_group` では `fraktor-pr` を外す）。フォーク PR と `push: main` は `ubuntu-latest` へフォールバック。`windows` は `windows-latest`、`execution-host-link-check` は Linux・Windows・macOS | Rust 本体、fast-gates、Quint/MBT リプレイ、`no_std`、カバレッジ、Windows、`docs-check` を実行する再利用ワークフロー。`push: main` で `Swatinem/rust-cache@v2` を保存する | 直接はなし（`main-pr-ci.yml` の `Fraktor CI Gate` が集約） |
+| [`ci.yml`](ci.yml) (`CI`) | `pull_request`（`branches-ignore: [main]`。`opened`, `synchronize`, `reopened`, `ready_for_review`）、`push`（`main`、docs 系 `paths-ignore` と `!**/*.qnt`）、`workflow_call`、`workflow_dispatch` | 同一リポジトリ `pull_request` のセルフホスト Linux ジョブは `[self-hosted, linux, fraktor, fraktor-pr]`（`merge_group` では `fraktor-pr` を外す）。フォーク PR と `push: main` は `ubuntu-latest` へフォールバック。`windows` は `windows-latest`、`execution-host-link-check` は Linux・macOS | Rust 本体、fast-gates、Quint/MBT リプレイ、`no_std`、カバレッジ、Windows、`docs-check` を実行する再利用ワークフロー。`push: main` で `Swatinem/rust-cache@v2` を保存する | 直接はなし（`main-pr-ci.yml` の `Fraktor CI Gate` が集約） |
 | [`docs-ci.yml`](docs-ci.yml) (`Docs CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch` | 全ジョブ `ubuntu-latest` | ドキュメントの公開衛生検査、Web サイトのビルドと検証、ドキュメント意味検証を、`pull_request` と `merge_group` では変更に応じて選んで独立実行する | `Docs CI Gate` |
 | [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知・ゲートは `ubuntu-latest`。同一リポジトリ PR のシャードと変更スペックフル検証は `[self-hosted, linux, fraktor, fraktor-pr]`（フォーク PR は `ubuntu-latest`）。`merge_group` のシャードと変更スペックフル検証、および定期フル実行（`max-parallel: 3`）は `[self-hosted, linux, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で、`pull_request` と `merge_group` の両方で実行する | `Quint Verify Gate` |
 | [`quint-result-record.yml`](quint-result-record.yml) (`Quint Result Record`) | `workflow_run`（`Quint Verify`、`completed`） | `ubuntu-latest` | 同一リポジトリの PR で Quint Verify が通した spec を、`refs/heads/main` スコープの Actions キャッシュに記録する（`scripts/quint_result_record.py`）。同じ入力の後続実行はその spec を飛ばす（#597） | なし（実行後の記録係） |
@@ -153,10 +153,10 @@ GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です
 
 ### 6. セルフホストランナーのアーキテクチャ
 
-`fraktor` プールには ARM64 と X64 の枠を混在させられます（#598）。セルフホストのジョブはすべて `scripts/workflow_triggers_test.py` の `SELF_HOSTED_RUNNERS` でどちらかの側に分類します。分類のないセルフホストジョブがあるとこの試験が落ちます。
+`fraktor` プールには ARM64 と X64 の枠を混在させられます（#598、#845）。セルフホストのジョブはすべて `scripts/workflow_triggers_test.py` の `SELF_HOSTED_RUNNERS` でどちらかの側に分類します。分類のないセルフホストジョブがあるとこの試験が落ちます。
 
-- **アーキテクチャ非依存**のジョブは `[self-hosted, linux, fraktor]`（同一リポジトリの `pull_request` では `fraktor-pr` を追加）を求めるので、どちらのアーキテクチャの枠でも動きます。対象は `quint-parts`、`quint` の `specs`・`fixtures`・`mutants` パート、`Fraktor CI Gate` のマージグループ実行、`quint-verify.yml` のセルフホストジョブです。
-- **ARM64 限定**のジョブはネイティブの Rust コードをビルドして実行するため、ラベルに `ARM64` を残します。対象は `check`、`fast-gates`（Python の試験が Rust をビルドし、`check:aislop` が `cargo clippy` を走らせる）、`quint` の `mbt` パート、`no-std-reentry`、`kernel-no-std`、`execution-host-link-check` の Linux 行、`embedded-link-check`、`fsm-timer-scan-coverage`、`condition-one-coverage` です。Lean の `verify` は専用の `fraktor-lean` 枠のままです。
+- **アーキテクチャ非依存**のジョブは `[self-hosted, linux, fraktor]`（同一リポジトリの `pull_request` では `fraktor-pr` を追加）を求めるので、どちらのアーキテクチャの枠でも動きます。`ci.yml`・`main-pr-ci.yml`・`quint-verify.yml` のすべてのセルフホストジョブが対象です。
+- **ARM64 限定**のジョブは、Lean の `verify`（専用の `fraktor-lean` 枠）のみが後続の `lean-verify.yml` 解除 PR まで残ります。
 
 ### 6. Draft PR は GitHub ホストの検査だけを流す
 
