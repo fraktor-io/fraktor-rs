@@ -20,8 +20,11 @@
 //! A Scala partial function is a function that returns
 //! [`PartialReceive::Unhandled`] where the original's is not defined.
 
+use std::{any::Any, sync::mpsc, thread, time::Duration};
+
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
+  actor_ref::ActorRef,
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, SupervisorStrategy},
   context::ActorContext,
 };
@@ -216,5 +219,120 @@ fn interception_must_not_reconstruct_consumed_or_converted_messages() {
     assert_eq!(event.with_message::<usize, _>(|_| ()), None, "converted {mapped} must not carry usize");
   }
 
+  unhandled.expect_no_message();
+}
+
+#[test]
+fn an_unhandled_message_event_must_carry_the_message_declined_on_unsafe_upcast_path() {
+  let kit = ActorTestKit::new("ReceivePartialSpec");
+  let unhandled = kit.create_unhandled_message_probe();
+  let carried: Vec<_> = declining_behaviors()
+    .into_iter()
+    .enumerate()
+    .map(|(index, (name, behavior))| {
+      kit.spawn(behavior).unsafe_upcast::<Request>().tell(Request::Decline(index));
+      let event = unhandled.receive_message();
+      (name, event.with_message::<Request, _>(|request| *request == Request::Decline(index)))
+    })
+    .collect();
+
+  assert!(
+    carried.iter().all(|(_, carried)| *carried == Some(true)),
+    "each declining behavior preserves payload on unsafe_upcast path: {carried:?}"
+  );
+
+  for (_, behavior) in declining_behaviors().into_iter().filter(|(name, _)| *name != "empty") {
+    kit.spawn(behavior).unsafe_upcast::<Request>().tell(Request::Handle);
+  }
+  unhandled.expect_no_message();
+}
+
+#[test]
+fn an_unhandled_message_event_must_carry_the_message_declined_from_message_adapter() {
+  let kit = ActorTestKit::new("ReceivePartialSpec");
+  let unhandled = kit.create_unhandled_message_probe();
+  let carried: Vec<_> = declining_behaviors()
+    .into_iter()
+    .enumerate()
+    .map(|(index, (name, behavior))| {
+      let adapter_probe = kit.create_test_probe::<ActorRef<usize>>();
+      let reply = adapter_probe.actor_ref().clone();
+      let setup = Behaviors::setup(move |ctx| {
+        let adapter = ctx.message_adapter(Request::Decline);
+        reply.tell(adapter);
+        behavior.clone()
+      });
+      let _actor = kit.spawn(setup);
+      let adapter = adapter_probe.receive_message();
+      adapter.tell(index);
+      let event = unhandled.receive_message();
+      (name, event.with_message::<Request, _>(|request| *request == Request::Decline(index)))
+    })
+    .collect();
+
+  assert!(
+    carried.iter().all(|(_, carried)| *carried == Some(true)),
+    "each declining behavior preserves payload delivered via message_adapter: {carried:?}"
+  );
+}
+
+#[test]
+fn an_unhandled_message_event_must_carry_unrelated_payload_sent_to_empty_via_unsafe_upcast() {
+  #[derive(Debug, PartialEq)]
+  struct Unrelated(usize);
+
+  let kit = ActorTestKit::new("ReceivePartialSpec");
+  let unhandled = kit.create_unhandled_message_probe();
+  let actor = kit.spawn(Behaviors::empty::<Request>());
+
+  actor.unsafe_upcast::<Unrelated>().tell(Unrelated(42));
+
+  let event = unhandled.receive_message();
+  assert_eq!(event.with_message::<Unrelated, _>(|msg| *msg == Unrelated(42)), Some(true));
+  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(2));
+  let (start_tx, start_rx) = mpsc::channel();
+  let (tx, rx) = mpsc::channel();
+  let (box_tx, box_rx) = mpsc::channel();
+  let reader = event.clone();
+  let handle = thread::spawn(move || {
+    start_rx.recv_timeout(timeout).unwrap();
+    let unrelated = reader.with_message::<Request, _>(|_| ());
+    tx.send(unrelated).unwrap();
+    let contents =
+      reader.with_message::<Box<dyn Any + Send>, _>(|boxed| boxed.downcast_ref::<Unrelated>() == Some(&Unrelated(42)));
+    box_tx.send(contents).unwrap();
+  });
+  let read = event.with_message::<Unrelated, _>(|msg| {
+    start_tx.send(()).unwrap();
+    assert_eq!(rx.recv_timeout(timeout).unwrap(), None);
+    assert_eq!(box_rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+    msg.0
+  });
+  assert_eq!(read, Some(42));
+  assert_eq!(box_rx.recv_timeout(timeout).unwrap(), Some(true));
+  handle.join().unwrap();
+  assert_eq!(event.with_message::<Unrelated, _>(|msg| msg.0), Some(42));
+}
+
+#[test]
+fn consumed_unhandled_messages_publish_empty_events_on_both_delivery_paths() {
+  let kit = ActorTestKit::new("ConsumedUnhandled");
+  let unhandled = kit.create_unhandled_message_probe();
+  let actor = kit.spawn(Behaviors::receive_message(|request: Request| match request {
+    | Request::Handle => Behaviors::same(),
+    | Request::Decline(_) => Behaviors::unhandled(),
+  }));
+  let erased = actor.clone().unsafe_upcast::<Request>();
+  actor.tell(Request::Handle);
+  erased.tell(Request::Handle);
+  unhandled.expect_no_message();
+  actor.tell(Request::Decline(1));
+  let typed_event = unhandled.receive_message();
+  erased.tell(Request::Decline(2));
+  let erased_event = unhandled.receive_message();
+  for event in [typed_event, erased_event] {
+    assert_eq!(event.with_message::<Request, _>(|_| ()), None);
+    assert_eq!(event.with_message::<Box<dyn Any + Send>, _>(|_| ()), None);
+  }
   unhandled.expect_no_message();
 }

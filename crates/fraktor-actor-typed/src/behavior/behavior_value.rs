@@ -29,7 +29,7 @@ use crate::{
   },
   context::ActorContext,
   internal::{
-    behavior::{ErasedInterceptorBehavior, ReceiveBehavior, TransformMessagesInterceptor},
+    behavior::{ErasedInterceptorBehavior, PartialAnyReceive, ReceiveBehavior, TransformMessagesInterceptor},
     supervision::SupervisorSignal,
   },
 };
@@ -436,23 +436,36 @@ impl<T: 'static> Behavior<T> {
   where
     T: Send + 'static,
   {
+    Ok(self.interpret_any_message_partial(ctx, message)?.into_behavior())
+  }
+
+  /// Lets this behavior handle a type-erased `message`, returning any declined
+  /// payload intact so `ActorAdapter` can publish it in `UnhandledMessage`.
+  pub(crate) fn interpret_any_message_partial(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    message: Box<dyn Any + Send>,
+  ) -> Result<PartialAnyReceive<T>, ActorError>
+  where
+    T: Send + 'static,
+  {
     match &self.kind {
       | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
       | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
-      | Kind::Ignore => Ok(Behavior::same()),
-      | Kind::Stopped(_) | Kind::Failed(_) => Ok(self.clone()),
-      | Kind::Empty => Ok(Behavior::unhandled()),
+      | Kind::Ignore => Ok(PartialAnyReceive::Handled(Behavior::same())),
+      | Kind::Stopped(_) | Kind::Failed(_) => Ok(PartialAnyReceive::Handled(self.clone())),
+      | Kind::Empty => Ok(PartialAnyReceive::Unhandled(message)),
       | Kind::Extensible(behavior) => {
         let next = behavior.receive_any(ctx, message)?;
-        next.start(ctx)
+        Ok(PartialAnyReceive::Handled(next.start(ctx)?))
       },
-      | Kind::Receive(behavior) => {
-        let next = behavior.receive_any(ctx, message)?;
-        next.start(ctx)
+      | Kind::Receive(behavior) => match behavior.receive_any_partial(ctx, message)? {
+        | PartialAnyReceive::Handled(next) => Ok(PartialAnyReceive::Handled(next.start(ctx)?)),
+        | unhandled @ PartialAnyReceive::Unhandled(_) => Ok(unhandled),
       },
       | Kind::Intercepted(behavior) => {
         let next = behavior.receive_any(ctx, message)?;
-        next.start(ctx)
+        Ok(PartialAnyReceive::Handled(next.start(ctx)?))
       },
     }
   }
