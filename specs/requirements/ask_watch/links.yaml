@@ -31,12 +31,14 @@ scenarios:
     - requestDemand
     - pushReady
     - upstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements_simple_ask
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements_when_replies_are_status_success
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_future_elements_in_order
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1458-1492
   SCN-SAW-002:
@@ -52,10 +54,13 @@ scenarios:
     - upstreamPush
     - reply
     - requestDemand
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_ask_timeout_failure
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_ask_failure
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_wrong_type_skips_under_stop_mutant
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1399-1407
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1522-1528
@@ -71,11 +76,13 @@ scenarios:
     - requestDemand
     - pushReady
     - upstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::a_failure_mid_stream_must_skip_element_with_resume_strategy
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::resume_after_ask_failure
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::resume_after_multiple_failures
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1475-1482
   SCN-SAW-004:
@@ -94,9 +101,15 @@ scenarios:
     - targetTerminates
     - handleTermination
     - lateReply
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_failure_when_target_actor_is_terminated
+    - crates/fraktor-stream-kernel/tests/flow_watch_spec.rs::pass_through_elements_while_actor_is_alive
+    - crates/fraktor-stream-kernel/tests/flow_watch_spec.rs::signal_failure_when_target_actor_is_terminated
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_keep_watch_name_in_ask_mutant
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_name_watch_as_ask_mutant
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1617-1630
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1530-1534
@@ -113,9 +126,12 @@ scenarios:
     - upstreamFinish
     - cancelDownstream
     - lateReply
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::should_handle_cancel_properly
+    - crates/fraktor-stream-kernel/tests/flow_watch_spec.rs::should_handle_cancel_properly
+    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660
 negative_control_runs:
@@ -124,51 +140,54 @@ negative_control_runs:
     - EARS-SAW-001
     breaks:
     - noEmissionOvertakesPendingSlot
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Bug action outside the step relation; quint test and the Apalache negative control witness the invariant break. The Rust replay rejects the fixture mutants of the naming and Stop-decider invariants instead (#255).
   bugKeepWatchNameInAskTest:
     ears_ids:
     - EARS-SAW-006
     breaks:
     - terminationFailureNamesOperator
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-ask-watch-keep-watch-name-in-ask-mutants.json
+    - mbt-replays/stream-ask-watch-name-watch-as-ask-mutants.json
   bugTerminationAfterUpstreamFinishTest:
     ears_ids:
     - EARS-SAW-006
     breaks:
     - watchTerminationOnlyBeforeUpstreamFinish
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Bug action outside the step relation; quint test and the Apalache negative control witness the invariant break. The Rust replay rejects the fixture mutants of the naming and Stop-decider invariants instead (#255).
   bugResumeUnderStopDeciderTest:
     ears_ids:
     - EARS-SAW-003
     - EARS-SAW-004
     breaks:
     - stopDeciderNeverSkips
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-ask-watch-wrong-type-skips-under-stop-mutants.json
   bugExceedParallelismTest:
     ears_ids:
     - EARS-SAW-001
     breaks:
     - inFlightWithinParallelism
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Bug action outside the step relation; quint test and the Apalache negative control witness the invariant break. The Rust replay rejects the fixture mutants of the naming and Stop-decider invariants instead (#255).
   bugEmitLateReplyAfterCancelTest:
     ears_ids:
     - EARS-SAW-008
     breaks:
     - noEmissionAfterStop
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Bug action outside the step relation; quint test and the Apalache negative control witness the invariant break. The Rust replay rejects the fixture mutants of the naming and Stop-decider invariants instead (#255).
   bugWatchPushesWithoutDemandTest:
     ears_ids:
     - EARS-SAW-007
     breaks:
     - emittedWithinDemand
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Bug action outside the step relation; quint test and the Apalache negative control witness the invariant break. The Rust replay rejects the fixture mutants of the naming and Stop-decider invariants instead (#255).
   bugEmitFailedReplyTest:
     ears_ids:
     - EARS-SAW-002
     - EARS-SAW-005
     breaks:
     - emittedOnlySuccessfulReplies
-    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Bug action outside the step relation; quint test and the Apalache negative control witness the invariant break. The Rust replay rejects the fixture mutants of the naming and Stop-decider invariants instead (#255).
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
   case: produce asked elements
@@ -218,22 +237,11 @@ source_cases:
   case: pass through elements while actor is alive
   scenarios:
   - SCN-SAW-004
-  gaps:
-  - GAP-SAW-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchSpec.scala
   case: signal failure when target actor is terminated
   scenarios:
   - SCN-SAW-004
-  gaps:
-  - GAP-SAW-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchSpec.scala
   case: should handle cancel properly
   scenarios:
   - SCN-SAW-005
-  gaps:
-  - GAP-SAW-001
-gaps:
-- id: GAP-SAW-001
-  kind: unported-stage9
-  issue: '#255'
-  note: Part 1 ports Flow::ask and FlowAskSpec; Part 2 ports Flow::watch, FlowWatchSpec, and ask_watch 1:1 MBT replay.

@@ -125,7 +125,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 61 | `classic_dispatcher_selection` | `Props::with_dispatcher` で classic の子のディスパッチャーを選び（暗黙の既定、`DEFAULT_DISPATCHER_ID` の明示、名前付き）、処理したワーカーのスレッドを比べる。名前を付けない子は、親が別のディスパッチャーで動いていても既定のディスパッチャーで動く | 初級 | classic | `docs/src/test/scala/docs/dispatcher/DispatcherDocSpec.scala`（`#defining-dispatcher-in-code`） |
 | 62 | `classic_mailbox_selection` | `Props::with_mailbox` で classic の子に名前付きの有界メールボックスを選び、各子が受け取った数を表示する | 初級 | classic | `docs/src/test/scala/docs/dispatcher/DispatcherDocSpec.scala`（`#defining-mailbox-in-code`） |
 | 63 | `classic_logging` | `Props::diagnostic` で渡したログから classic のアクターが DEBUG・INFO・WARNING を出し、`EventFilter` と `FraktorSpec::intercept` で確かめる | 初級 | classic | `docs/src/test/scala/docs/event/LoggingDocSpec.scala`（`#my-actor`） |
-| 64 | `classic_per_session_child` | 依頼ごとに子アクターを起動して鍵と財布を集める。依頼者が待ち時間に上限を設けても、ほかの依頼は独立して完了する。 | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#per-session-child`) |
+| 64 | `classic_aggregator` | ホテルの見積もりを価格順にまとめる。応答しないホテルがあるときは受信タイムアウトで届いた分だけを返す。 | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala` (`#behavior`) |
+| 65 | `classic_per_session_child` | 依頼ごとに子アクターを起動して鍵と財布を集める。依頼者が待ち時間に上限を設けても、ほかの依頼は独立して完了する。 | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#per-session-child`) |
 
 ### テスト例（`examples/tests/`）
 

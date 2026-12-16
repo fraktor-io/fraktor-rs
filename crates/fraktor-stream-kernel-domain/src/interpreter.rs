@@ -17,6 +17,7 @@
 //! Pure execution-budget and chase-limit accounting for `GraphInterpreter` (#1886).
 
 mod chase_budget;
+mod driver_resume_decision;
 mod event_budget;
 
 #[cfg(test)]
@@ -24,4 +25,5 @@ mod event_budget;
 mod tests;
 
 pub use chase_budget::ChaseBudget;
+pub use driver_resume_decision::DriverResumeDecision;
 pub use event_budget::EventBudget;

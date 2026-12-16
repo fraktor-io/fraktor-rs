@@ -1,0 +1,3 @@
+{
+"emptyTest":[{"action":"init","results":[]},{"action":"tick","results":[[]]},{"action":"tick","results":[[]]},{"action":"quote(\"#1\")","results":[[]]}]
+}
