@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/xtask/review_gate.qnt",
+  "main": "review_gate",
+  "invariant": "safe",
+  "max_steps": 5,
+  "timeout_sec": 30,
+  "full_max_steps": 5,
+  "full_timeout_sec": 60
+}
