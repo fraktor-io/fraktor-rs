@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_per_session_child_example
+domain_code: CPS
+requirements:
+- id: EARS-CPS-001
+  parent: SRS-CPS-001
+  pattern: event_driven
+  text: 外出の依頼を受け取ったとき、親は依頼ごとに子を起動し、子は自分の鍵と財布が両方そろってから依頼者に一度だけ返事をして停止しなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:366-459

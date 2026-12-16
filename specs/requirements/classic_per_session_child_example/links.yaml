@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_per_session_child_example
+domain_code: CPS
+quint:
+  specs:
+  - spec: crates/fraktor-actor/specs/classic_per_session_child_example.qnt
+    model_internal:
+    - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-CPS-001:
+    quint_runs:
+    - classic_per_session_child_example::interleavedTest
+    - classic_per_session_child_example::duplicateTest
+    quint_actions:
+    - classic_per_session_child_example::deliver
+    - classic_per_session_child_example::waitForAlice
+    quint_invariants:
+    - classic_per_session_child_example::bothRequired
+    mbt_replays:
+    - mbt-replays/classic-per-session-child-example.json
+    rust_tests:
+    - examples/tests/classic_per_session_child_mbt_test.rs::classic_per_session_child_replays
+    - examples/tests/classic_per_session_child_mbt_test.rs::classic_per_session_child_survives_the_callers_wait_timeout
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:366-459
+negative_control_runs:
+  classic_per_session_child_example::duplicateTest:
+    ears_ids:
+    - EARS-CPS-001
+    breaks:
+    - classic_per_session_child_example::bothRequired
+    mbt_replays:
+    - mbt-replays/classic-per-session-child-example-first-reply.json
+source_cases:
+- node: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala
+  case: contain a sample for per session child
+  line: 366
+  scenarios:
+  - SCN-CPS-001
