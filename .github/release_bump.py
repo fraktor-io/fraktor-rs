@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -171,6 +172,17 @@ class Bump:
         return self.reconcile(sha, self.check_pr(response, sha))
 
 
+def staged_metadata(tree: str) -> dict:
+    """Read Cargo and member declarations from the exact tree submitted for approval."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory) / "checkout"
+        root.mkdir()
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
+        subprocess.run(["git", "read-tree", tree], env=env, check=True)
+        subprocess.run(["git", "checkout-index", "-a", f"--prefix={root}{os.sep}"], env=env, check=True)
+        return capture_version_sources(offline_metadata(root))
+
+
 def main() -> str:
     version = os.environ["TARGET_VERSION"]
     base = oid(os.environ["GITHUB_SHA"])
@@ -184,7 +196,7 @@ def main() -> str:
     if set(paths) not in ({"Cargo.toml"}, {"Cargo.toml", "Cargo.lock"}):
         raise GateError("unexpected staged bump paths")
     original = git("show", f"{base}:Cargo.toml")
-    metadata = capture_version_sources(offline_metadata(Path.cwd()))
+    metadata = staged_metadata(tree)
     members = version_members(metadata, version)
     if git("show", f"{tree}:Cargo.toml") != set_version(original, version, members):
         raise GateError("staged manifest differs from requested version bump")
@@ -196,8 +208,7 @@ def main() -> str:
         members,
     )
     entries = [
-        {"path": path, "mode": "100644", "type": "blob", "content": git("show", f"{tree}:{path}")}
-        for path in paths
+        {"path": path, "mode": "100644", "type": "blob", "content": git("show", f"{tree}:{path}")} for path in paths
     ]
     bump = Bump(version, base, tree, draft == "true")
     return bump.submit(entries, os.environ.get("GITHUB_RUN_ATTEMPT") == "1")

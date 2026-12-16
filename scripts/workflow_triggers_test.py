@@ -89,6 +89,24 @@ def load(name: str) -> dict:
     return parse((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
+def run_release_step(sha, tag, pages):
+    steps = load("lib-release.yml")["jobs"]["github-release"]["steps"]
+    command = next(s["run"] for s in steps if "gh release create" in s.get("run", ""))
+    stub = """
+    gh() {
+      case "$*" in
+        *commits/*) echo "$SHA" ;;
+        "release view "*|*"releases") echo "$PAGES" ;;
+        "release create "*) echo "mock creation" ;;
+        *) return 99 ;;
+      esac
+    }
+    """
+    env = dict(SHA=sha, TAG=tag, GH_REPO="fixture/test", GITHUB_STEP_SUMMARY=os.devnull,
+               PATH=os.environ["PATH"], PAGES=pages, RUNNER_TEMP="/unused")
+    return subprocess.run(["bash", "-c", stub + command], env=env, capture_output=True, text=True)
+
+
 class ReleasePushTests(unittest.TestCase):
     """Exercise the gate step on a local first-parent history without executing the push step."""
 
@@ -229,6 +247,36 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
         result = self.gate([[second]], self.candidate, second)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.outputs["sha"], second)
+
+    def test_release_asset_shape_blocks_both_queues_until_repaired(self):
+        second = self.version("0.1.2")
+        refs = f"{second}\trefs/heads/main\n{self.candidate}\trefs/tags/v0.1.1\n"
+        bot = {"login": "github-actions[bot]"}
+        manifest = dict(name="release-manifest.json", label=self.candidate, state="uploaded", uploader=bot)
+        release = dict(tag_name="v0.1.1", author=bot, draft=False, prerelease=False)
+        invalid = [
+            {"manifest": manifest}, [manifest, {}], [manifest, {"name": None}],
+            [manifest, {"name": 1}], [manifest, "not an asset"],
+        ]
+        for assets in [*invalid, [manifest]]:
+            valid = assets == [manifest]
+            pages = json.dumps([[dict(release, assets=assets)]])
+            with self.subTest(assets=assets, step="github-release"):
+                result = run_release_step(self.candidate, release["tag_name"], pages)
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+                self.assertNotIn("mock creation", result.stdout)
+                if not valid:
+                    self.assertIn("completion checks", result.stdout)
+            (self.root / "completed").write_text(pages)
+            for mode, expected in (("tag", second if valid else ""), ("publish", second if valid else self.candidate)):
+                with self.subTest(assets=assets, mode=mode):
+                    snapshot = refs + (f"{second}\trefs/tags/v0.1.2\n" if mode == "publish" else "")
+                    command = [sys.executable, str(ROOT / ".github/release_queue.py"),
+                               "--before", self.before, "--next", mode]
+                    result = subprocess.run(command, cwd=self.root, env=self.env, input=snapshot,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), expected)
 
     def test_publication_cannot_pass_an_unfinished_predecessor(self):
         second = self.version("0.1.2")
@@ -772,24 +820,14 @@ class ReleaseSwitchTests(unittest.TestCase):
         self.assertEqual(steps[loop]["env"]["TOKEN_DEADLINE"], "${{ steps.precheck.outputs.token_deadline }}")
 
     def test_existing_release_requires_queue_evidence(self):
-        steps = load("lib-release.yml")["jobs"]["github-release"]["steps"]
-        command = next(s["run"] for s in steps if "gh release create" in s.get("run", ""))
         sha = "a" * 40
         bot = {"login": "github-actions[bot]"}
         asset = dict(name="release-manifest.json", label=sha, state="uploaded", uploader=bot)
         release = dict(tag_name="v1.0.0", author=bot, assets=[asset], draft=False, prerelease=False)
-        stub = """
-        gh() {
-          case "$*" in
-            *commits/*) echo "$SHA" ;;
-            "release view "*|*"releases") echo "$PAGES" ;;
-            "release create "*) echo "mock creation" ;;
-            *) return 99 ;;
-          esac
-        }
-        """
         invalid = [
             dict(draft=True), dict(prerelease=True), dict(author={}), dict(assets=[]),
+            dict(assets={"manifest": asset}), dict(assets=[asset, {}]),
+            dict(assets=[asset, {"name": None}]), dict(assets=[asset, {"name": 1}]),
             dict(assets=[asset, asset]), dict(assets=[dict(asset, label="b" * 40)]),
             dict(assets=[dict(asset, state="new")]), dict(assets=[dict(asset, uploader={})]),
         ]
@@ -798,9 +836,7 @@ class ReleaseSwitchTests(unittest.TestCase):
         cases.extend(([[release | changes]], False, False) for changes in invalid)
         for pages, success, create in cases:
             with self.subTest(pages=pages):
-                env = dict(SHA=sha, TAG=release["tag_name"], GH_REPO="fixture/test", GITHUB_STEP_SUMMARY=os.devnull,
-                           PATH=os.environ["PATH"], PAGES=json.dumps(pages), RUNNER_TEMP="/unused")
-                result = subprocess.run(["bash", "-c", stub + command], env=env, capture_output=True, text=True)
+                result = run_release_step(sha, release["tag_name"], json.dumps(pages))
                 self.assertEqual("mock creation" in result.stdout, create, result.stderr)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
 

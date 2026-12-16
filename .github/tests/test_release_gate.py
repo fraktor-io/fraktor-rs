@@ -378,7 +378,8 @@ class CheckCandidateTest(unittest.TestCase):
                 f"import json, sys; sys.path.insert(0, {str(GITHUB)!r}); "
                 f"import importlib.util; "
                 f"spec = importlib.util.spec_from_file_location('rg', {str(GITHUB / 'release-gate.py')!r}); "
-                f"mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+                f"mod = importlib.util.module_from_spec(spec); sys.modules[spec.name] = mod; "
+                f"spec.loader.exec_module(mod); "
                 f"print(json.dumps(mod.load_verified_checkout_metadata({sha!r})))"
             )
             res = subprocess.run([sys.executable, "-c", probe], cwd=repo, capture_output=True, text=True, check=False)
@@ -569,8 +570,7 @@ class BumpResumeTests(unittest.TestCase):
         with (
             mock.patch.dict(bump.os.environ, env, clear=True),
             mock.patch.object(bump, "git", side_effect=lambda *args: files[args]),
-            mock.patch.object(bump, "capture_version_sources", side_effect=lambda data: data),
-            mock.patch.object(bump, "offline_metadata", return_value=workspace_metadata("0.1.1")),
+            mock.patch.object(bump, "staged_metadata", return_value=workspace_metadata("0.1.1")) as metadata,
         ):
             for changes in (dict(GITHUB_REPOSITORY="fork/project"), dict(TARGET_VERSION="0.1.2"),
                             dict(GITHUB_SHA="f" * 40)):
@@ -582,6 +582,7 @@ class BumpResumeTests(unittest.TestCase):
             self.assertFalse(self.writes)
             self.assertTrue(bump.main().endswith("/17"))
             self.assertTrue(bump.main().endswith("/17"))
+            metadata.assert_called_with(self.tree)
             self.assertEqual(self.writes, ["git/trees", "git/commits", "git/refs", "pulls"])
 
     def test_unavailable_or_missing_search_evidence_blocks_creation(self):

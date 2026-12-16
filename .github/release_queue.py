@@ -3,11 +3,11 @@
 
 import argparse
 import json
-from functools import cache
 import os
 import re
 import subprocess
 import sys
+from functools import cache
 
 from release_gate_manifest import VERSION_FILE, GateError, locate_version, parse
 
@@ -15,6 +15,7 @@ from release_gate_manifest import VERSION_FILE, GateError, locate_version, parse
 def _git(*argv: str) -> str:
     result = subprocess.run(
         ["git", "--no-replace-objects", *argv],
+        check=False,
         capture_output=True,
         text=True,
         env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
@@ -76,11 +77,18 @@ def _completed(tag: str, sha: str) -> bool:
     if len(matches) != 1:
         return False
     release = matches[0]
-    assets = [a for a in release["assets"] if a["name"] == "release-manifest.json"]
+    items = release.get("assets")
+    if not isinstance(items, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("name"), str) for item in items
+    ):
+        return False
+    assets = [a for a in items if a["name"] == "release-manifest.json"]
     return (
-        release["draft"] is False and release["prerelease"] is False
+        release["draft"] is False
+        and release["prerelease"] is False
         and release["author"]["login"] == "github-actions[bot]"
-        and len(assets) == 1 and assets[0]["state"] == "uploaded"
+        and len(assets) == 1
+        and assets[0]["state"] == "uploaded"
         and assets[0].get("label") == sha
         and assets[0]["uploader"]["login"] == "github-actions[bot]"
     )

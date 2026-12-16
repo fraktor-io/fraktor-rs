@@ -51,3 +51,46 @@ requirements:
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-588
+  - id: EARS-SBD-007
+    parent: SRS-SBD-003
+    pattern: event_driven
+    text: 次の信号が期待した要素・失敗・完了と一致するとき、TestSink.Probe はその信号を消費して期待を通さなければならない。
+    status: reverse-draft
+    sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:562-574
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:617-617
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:729-740
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:77-79
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:87-89
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:203-208
+  - id: EARS-SBD-008
+    parent: SRS-SBD-003
+    pattern: unwanted
+    text: もし次の信号が期待した要素・失敗・完了と異なる場合、TestSink.Probe は AssertionError で試験を失敗させなければならない。
+    status: reverse-draft
+    sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:729-740
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:800-813
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:81-85
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:91-107
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:124-130
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:168-174
+  - id: EARS-SBD-009
+    parent: SRS-SBD-003
+    pattern: unwanted
+    text: もし時間指定つきの部分関数の期待の時間内に要素が届かない場合、TestSink.Probe は timeout を含む AssertionError で試験を失敗させなければならない。
+    status: reverse-draft
+    sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:808-813
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:833-836
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:132-150
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:176-193
+  - id: EARS-SBD-010
+    parent: SRS-SBD-003
+    pattern: unwanted
+    text: もし toStrict が完了の前に OnError を受けた場合、TestSink.Probe はそれまでに集めた要素を添えた AssertionError で試験を失敗させなければならない。
+    status: reverse-draft
+    sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:919-944
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:36-65

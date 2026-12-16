@@ -422,6 +422,8 @@ jobs:
               length == 1 and (.[0] |
                 .draft == false and .prerelease == false and
                 .author.login == "github-actions[bot]" and
+                (.assets | type) == "array" and
+                all(.assets[]; type == "object" and (.name | type) == "string") and
                 ([.assets[] | select(.name == "release-manifest.json")] |
                   length == 1 and .[0].state == "uploaded" and
                   .[0].label == $sha and .[0].uploader.login == "github-actions[bot]"))

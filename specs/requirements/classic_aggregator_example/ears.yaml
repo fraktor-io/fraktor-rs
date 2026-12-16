@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_aggregator_example
+domain_code: CAG
+requirements:
+- id: EARS-CAG-001
+  parent: SRS-CAG-001
+  pattern: event_driven
+  text: 予定した件数の応答がそろうか受信タイムアウトが発生したとき、アクターはそれまでに届いた見積もりを価格順に一度だけ返して停止しなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala:29-61
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala:86-123

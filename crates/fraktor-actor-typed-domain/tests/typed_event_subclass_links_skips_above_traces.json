@@ -1,0 +1,3 @@
+{
+"declareBelowFirstTest":[{"action":"init","routes":[],"lastChild":-1,"lastParent":-1,"lastAdded":[]},{"action":"declare(1, 0)","routes":[[1,0]],"lastChild":1,"lastParent":0,"lastAdded":[[1,0,false,false]]},{"action":"declare(3, 2)","routes":[[1,0],[3,2]],"lastChild":3,"lastParent":2,"lastAdded":[[3,2,false,false]]},{"action":"declare(2, 1)","routes":[[1,0],[2,1],[3,1],[3,2]],"lastChild":2,"lastParent":1,"lastAdded":[[2,1,false,false],[3,1,true,false]]}]
+}

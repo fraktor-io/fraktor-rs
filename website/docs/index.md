@@ -21,6 +21,13 @@ Start here for project-wide concepts, crate structure, and compatibility policie
 - [Examples](user/examples.md) — Catalog of runnable examples and integration tests in `fraktor-examples`.
 - [API reference](user/api-reference.md) — Workspace crate map, import conventions, and rustdoc generation.
 
+## Developer documentation
+
+- [Contributing to fraktor-rs](dev/contributing.md)
+- [Development setup](dev/development-setup.md)
+- [Testing and verification](dev/testing-and-verification.md)
+- [Documentation policy](dev/documentation-policy.md)
+
 ## Repository
 
 Browse the source code, issue tracker, and release history on [GitHub](https://github.com/fraktor-io/fraktor-rs).

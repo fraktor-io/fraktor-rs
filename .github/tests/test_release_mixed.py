@@ -218,3 +218,21 @@ class MixedWorkspaceTest(unittest.TestCase):
                     with self.assertRaisesRegex(gate.GateError, "inherits_version"):
                         gate.load_cargo_metadata(str(path))
             package["inherits_version"] = inherited
+
+    def test_unstaged_fixed_version_cannot_hide_stale_staged_lock(self):
+        self.workspace(None)
+        self.prepare()
+        lock = self.root / "Cargo.lock"
+        valid = lock.read_text()
+        stale = valid.replace('name = "private"\nversion = "0.1.1"', 'name = "private"\nversion = "0.1.0"')
+        self.assertNotEqual(stale, valid)
+        lock.write_text(stale)
+        self.cmd("git", "add", "Cargo.lock")
+        private = self.root / "crates/private/Cargo.toml"
+        private.write_text(private.read_text().replace("version.workspace = true", 'version = "0.1.0"'))
+        self.assertIn("version.workspace = true", self.cmd("git", "show", ":crates/private/Cargo.toml"))
+        self.submit(reject=True)
+        lock.write_text(valid)
+        self.cmd("git", "add", "Cargo.lock")
+        self.submit()
+        self.assertIn('version = "0.1.0"', private.read_text())

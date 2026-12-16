@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from crates_io_cli import build_parser
 from crates_io_decide import (
     RELEASE,
     RETRYABLE,
@@ -212,7 +213,8 @@ def _continuation(args, manifest: Manifest, digest: str, deadline: Deadline) -> 
         os.environ.get("GITHUB_EVENT_NAME") != "push"
         or not re.fullmatch(r"[1-9][0-9]*", attempt)
         or int(attempt) <= 1
-        or len(approval) != 4 or approval[:3] != [run, attempt, digest]
+        or len(approval) != 4
+        or approval[:3] != [run, attempt, digest]
         or not re.fullmatch(r"0|[1-9][0-9]*", approval[3])
         or int(approval[3]) >= len(manifest.ordered)
         or args.artifact_id
@@ -225,8 +227,10 @@ def _continuation(args, manifest: Manifest, digest: str, deadline: Deadline) -> 
     if (
         not isinstance(source, dict)
         or any(type(row.get("id")) is not int or row["id"] <= 0 for row in (proof, source))
-        or str(source["id"]) != run or source.get("head_sha") != args.sha
-        or proof.get("expired") is not False or proof.get("name") != name
+        or str(source["id"]) != run
+        or source.get("head_sha") != args.sha
+        or proof.get("expired") is not False
+        or proof.get("name") != name
     ):
         raise Stop("missing or invalid unsent suffix proof")
     return start
@@ -267,7 +271,8 @@ def publish_loop(
         if deadline.remaining() <= 0:
             raise Stop(f"publish window expired before checking {crate}; reconcile only, do not resend")
         if (
-            not allow_upload or index < start
+            not allow_upload
+            or index < start
             or precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published"
         ):
             print(f"skipping upload for {crate} {manifest.version}; confirming origin and checksum")
@@ -326,14 +331,24 @@ def _run_upload(manifest, args, deadline, runtime, enabled, start):
             runtime.publisher(crate)
         else:
             cargo_publish(
-                crate, manifest.version, manifest.crates[crate], deadline,
-                manifest_path=runtime.manifest_path, lockfile=runtime.lockfile,
+                crate,
+                manifest.version,
+                manifest.crates[crate],
+                deadline,
+                manifest_path=runtime.manifest_path,
+                lockfile=runtime.lockfile,
             )
 
     try:
         return publish_loop(
-            manifest, args.sha, args.remote, args.interval, deadline, replace(runtime, publisher=send),
-            allow_upload=enabled, start=start,
+            manifest,
+            args.sha,
+            args.remote,
+            args.interval,
+            deadline,
+            replace(runtime, publisher=send),
+            allow_upload=enabled,
+            start=start,
         )
     except Stop:
         if enabled and boundary < len(manifest.ordered):
@@ -405,77 +420,6 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
         "publish-loop": _pub_loop,
     }
     handlers[args.command](args)
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="crates-io.py")
-    sub = parser.add_subparsers(dest="command", required=True)
-    req, flt = {"required": True}, lambda d: {"type": float, "default": d}
-    specs = {
-        "plan": [
-            ("--rehearsal", {"action": "store_true"}),
-            ("--metadata", {}),
-            ("--manifest-path", {"default": "Cargo.toml"}),
-            ("--format", {"choices": ("json", "lines"), "default": "json"}),
-        ],
-        "record-manifest": [
-            ("--version", req),
-            ("--lockfile", {}),
-            ("--crates-dir", req),
-            ("--output", req),
-            ("--metadata", {}),
-            ("--manifest-path", {"default": "Cargo.toml"}),
-        ],
-        "check-crate": [("--crate", req), ("--sha256", req)],
-        "verify-crates": [
-            ("--manifest", req),
-            ("--crates-dir", req),
-            ("--metadata", {}),
-            ("--manifest-path", {"default": "Cargo.toml"}),
-        ],
-        "precheck": [
-            ("--sha", req),
-            ("--remote", {"default": "origin"}),
-            ("--deadline", flt(600)),
-            ("--crate", {}),
-            ("--version", {}),
-            ("--manifest", {}),
-        ],
-        "confirm": [
-            ("--crate", req),
-            ("--version", req),
-            ("--sha256", {}),
-            ("--interval", flt(20)),
-            ("--deadline", flt(1800)),
-        ],
-        "publish-loop": [
-            ("--manifest", req),
-            ("--tag", req),
-            ("--resume", {}),
-            ("--check-resume", {"action": "store_true"}),
-            ("--artifact-id", {"help": "First-attempt receipt. Without a receipt or approved continuation, only reconcile."}),
-            ("--sha", req),
-            ("--remote", {"default": "origin"}),
-            ("--interval", flt(20)),
-            ("--deadline", flt(900)),
-            ("--token-deadline", {"type": int, "help": "Absolute monotonic cutoff on this runner, in seconds"}),
-            ("--metadata", {}),
-            ("--manifest-path", {"default": "Cargo.toml"}),
-            ("--lockfile", {}),
-            ("--crates-dir", {}),
-        ],
-    }
-    for name, opts in specs.items():
-        cmd = sub.add_parser(name)
-        for flag, kw in opts:
-            cmd.add_argument(flag, **kw)
-    lk = sub.add_parser("copy-lock")
-    lk.add_argument("--from", dest="source", required=True)
-    lk.add_argument("--to", required=True)
-    grp = lk.add_mutually_exclusive_group(required=True)
-    for flag in ("--sha256", "--manifest"):
-        grp.add_argument(flag)
-    return parser
 
 
 def main(argv: list[str], runtime: Runtime | None = None) -> int:

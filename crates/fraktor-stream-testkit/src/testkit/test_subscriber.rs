@@ -73,7 +73,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
         return event;
       }
       let remaining = deadline.saturating_duration_since(Instant::now());
-      assert!(!remaining.is_zero(), "expected SubscriberEvent, but timed out after {timeout:?}");
+      assert!(!remaining.is_zero(), "timeout ({timeout:?}) while expecting SubscriberEvent");
       let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
       guard = next_guard;
     }
@@ -156,8 +156,19 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// Panics if no event arrives before the default timeout, the next event is not
   /// `SubscriberEvent::OnNext`, or `pf` returns `None`.
   pub fn expect_next_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> R {
+    self.expect_next_with_timeout_pf(DEFAULT_TIMEOUT, pf)
+  }
+
+  /// Asserts that the next event arrives within `timeout` and is `OnNext` matching `pf`,
+  /// returning its mapped value (`TestSubscriber.Probe#expectNextWithTimeoutPF`).
+  ///
+  /// # Panics
+  ///
+  /// Panics with a message containing `timeout` if no event arrives within `timeout`, or if the
+  /// next event is not `SubscriberEvent::OnNext` or `pf` returns `None`.
+  pub fn expect_next_with_timeout_pf<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R {
     self.consume_head_subscription();
-    match self.expect_event() {
+    match self.expect_event_within(timeout) {
       | SubscriberEvent::OnNext(elem) => {
         pf(&elem).unwrap_or_else(|| panic!("expected message matching partial function"))
       },
@@ -165,6 +176,27 @@ impl<T: Send + 'static> TestSubscriber<T> {
       | SubscriberEvent::OnError(err) => panic!("expected OnNext, got OnError({err})"),
       | SubscriberEvent::OnSubscribe(_) => panic!("expected OnNext, got OnSubscribe"),
     }
+  }
+
+  /// Asserts that the next event is `OnNext` matching `pf` and returns the probe for chaining
+  /// (`TestSubscriber.Probe#expectNextChainingPF`).
+  ///
+  /// # Panics
+  ///
+  /// Panics under the same conditions as [`Self::expect_next_pf`].
+  pub fn expect_next_chaining_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> &Self {
+    self.expect_next_chaining_pf_within(DEFAULT_TIMEOUT, pf)
+  }
+
+  /// Asserts that the next event arrives within `timeout` and is `OnNext` matching `pf`, and
+  /// returns the probe for chaining (`TestSubscriber.Probe#expectNextChainingPF(max, f)`).
+  ///
+  /// # Panics
+  ///
+  /// Panics under the same conditions as [`Self::expect_next_with_timeout_pf`].
+  pub fn expect_next_chaining_pf_within<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self {
+    self.expect_next_with_timeout_pf(timeout, pf);
+    self
   }
 
   /// Asserts no pending events are queued on this probe.
@@ -268,6 +300,20 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
       }
     }
     out
+  }
+
+  /// Asserts that the next events are `OnNext` of `elements`, in order
+  /// (`TestSubscriber.Probe#expectNextN(all)`).
+  ///
+  /// # Panics
+  ///
+  /// Panics at the first event that is not `OnNext` of the corresponding element, or if waiting
+  /// for an event times out.
+  pub fn expect_next_elements(&self, elements: impl IntoIterator<Item = T>) -> &Self {
+    for expected in elements {
+      self.expect_next(expected);
+    }
+    self
   }
 
   /// Asserts the next event is either `OnNext(expected)` or `OnError(expected_error)`.
