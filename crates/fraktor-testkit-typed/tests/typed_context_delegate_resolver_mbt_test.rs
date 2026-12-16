@@ -18,6 +18,10 @@
 //! directly against real `fraktor-actor-typed` `ActorContext::delegate` and
 //! `ActorRefResolver` (#264).
 
+#[path = "support/plain_context.rs"]
+mod plain_context;
+
+use plain_context::PlainContext;
 use std::{
   error::Error,
   fmt,
@@ -34,7 +38,9 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, PartialReceive, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, FishingOutcome};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit, behavior_test_kit::StubbedActorContext, test_probe::TestProbe, FishingOutcome,
+};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -222,6 +228,9 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
   let min_ref1 = system1.classic().downgrade().function_ref("minRef1", |_, _| {}).to_typed::<String>();
   let mut saved_serialized = String::new();
 
+  let mut plain = PlainContext { inner: StubbedActorContext::new("plain"), consumed_unhandled: 0 };
+  let ctx: &mut dyn ActorContext<Command> = &mut plain;
+  assert!(ctx.as_erased_context().is_none());
   let mut unhandled_total: i64 = 0;
   let mut state = observed(&active_behavior(&actor, &events), "None", 0, "None", "None");
 
@@ -250,6 +259,8 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
         state.last_event = String::from("ResponseFromPing");
       },
       | "delegateUnPingableFromPong" => {
+        let ctx: &mut dyn ActorContext<Command> = &mut plain;
+        drop(ctx.delegate(ping(events.actor_ref().clone()), Command::UnPingable));
         actor.tell(Command::UnPingable);
         events.expect_message(Event::ForwardTo(Tag::Ping));
         let fished = unhandled.fish_for_message(unhandled.remaining_or_default(), "unhandled UnPingable", |msg| {
@@ -265,6 +276,8 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
         state.unhandled_count = ItfInt::of(unhandled_total);
       },
       | "delegateConsumedFromPong" => {
+        let ctx: &mut dyn ActorContext<Command> = &mut plain;
+        drop(ctx.delegate(ping(events.actor_ref().clone()), Command::Consumed));
         actor.tell(Command::Consumed);
         events.expect_message(Event::ForwardTo(Tag::Ping));
         let fished = unhandled.fish_for_message(unhandled.remaining_or_default(), "empty unhandled event", |msg| {
@@ -323,6 +336,12 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
       | other => panic!("unknown action in fixture: {other}"),
     }
 
+    let plain_total = plain.inner.unhandled_messages().len() + plain.consumed_unhandled;
+    let plain_count = ItfInt::of(i64::try_from(plain_total).expect("plain count fits i64"));
+    if plain_count != row.state.unhandled_count {
+      result = diverged(&row.action, row.state.clone(), Observed { unhandled_count: plain_count, ..state });
+      break;
+    }
     if state != row.state {
       result = Err(Box::new(Diverged { step: row.action.clone(), model: row.state.clone(), actor: state.clone() }));
       break;

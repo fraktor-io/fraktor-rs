@@ -17,24 +17,17 @@
 // Ported from Pekko v2.0.0,
 // actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextDelegateSpec.scala.
 
-use std::{
-  any::{Any, TypeId},
-  convert::Infallible,
-  error::Error,
-  fmt,
-  sync::Arc,
-  time::Duration,
-};
+#[path = "support/plain_context.rs"]
+mod plain_context;
 
-use fraktor_actor_kernel::kernel::actor::{scheduler::Cancellable, supervision::ActorError};
+use plain_context::PlainContext;
+use std::{error::Error, fmt};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, PartialReceive, SupervisorStrategy},
-  context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
-  internal::supervision::SupervisorSignal,
-  logging::ActorLogger,
-  props::Props,
-  timer::TimerScheduler,
+  context::ActorContext,
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
@@ -405,126 +398,6 @@ fn behavior_test_kit_counts_a_consumed_unhandled_delegation() {
   assert_eq!(kit.context().consumed_unhandled_count(), 1);
   kit.context_mut().clear_unhandled();
   assert_eq!(kit.context().consumed_unhandled_count(), 0);
-}
-
-/// A context that implements only the required methods of `ActorContext`, so
-/// it has no erased view (#510).
-struct PlainContext {
-  inner: StubbedActorContext<PingPongCommand>,
-  consumed_unhandled: usize,
-}
-
-impl ActorContext<PingPongCommand> for PlainContext {
-  fn self_ref(&self) -> ActorRef<PingPongCommand> {
-    self.inner.self_ref()
-  }
-
-  fn current_behavior(&self) -> Behavior<PingPongCommand> {
-    self.inner.current_behavior()
-  }
-
-  fn on_unhandled(&mut self, message: PingPongCommand) {
-    self.inner.on_unhandled(message);
-  }
-
-  fn on_unhandled_empty(&mut self) {
-    self.consumed_unhandled += 1;
-  }
-
-  fn send_to_dead_letters(&mut self, message: PingPongCommand) {
-    self.inner.send_to_dead_letters(message);
-  }
-
-  fn children(&self) -> Vec<ActorRef<Infallible>> {
-    self.inner.children()
-  }
-
-  fn child(&self, name: &str) -> Option<ActorRef<Infallible>> {
-    self.inner.child(name)
-  }
-
-  fn spawn_child(
-    &mut self,
-    behavior: ChildBehavior,
-    name: Option<&str>,
-    props: Props,
-  ) -> ActorRef<Box<dyn Any + Send>> {
-    self.inner.spawn_child(behavior, name, props)
-  }
-
-  fn stop_child(&mut self, child: &ActorRef<Infallible>) {
-    self.inner.stop_child(child);
-  }
-
-  fn watch_ref(&mut self, other: &ActorRef<Infallible>) {
-    self.inner.watch_ref(other);
-  }
-
-  fn unwatch_ref(&mut self, other: &ActorRef<Infallible>) {
-    self.inner.unwatch_ref(other);
-  }
-
-  fn watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: PingPongCommand) {
-    self.inner.watch_ref_with(other, message);
-  }
-
-  fn set_receive_timeout(&mut self, timeout: Duration, message: PingPongCommand) {
-    self.inner.set_receive_timeout(timeout, message);
-  }
-
-  fn cancel_receive_timeout(&mut self) {
-    ActorContext::cancel_receive_timeout(&mut self.inner);
-  }
-
-  fn log(&self) -> &dyn ActorLogger {
-    self.inner.log()
-  }
-
-  fn set_logger_name(&mut self, name: &str) {
-    self.inner.set_logger_name(name);
-  }
-
-  fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {
-    self.inner.schedule_supervisor_signal(delay, signal)
-  }
-
-  fn timer_scheduler(&mut self) -> TimerScheduler<PingPongCommand> {
-    self.inner.timer_scheduler()
-  }
-
-  fn schedule_once_erased(
-    &mut self,
-    delay: Duration,
-    target: &ActorRef<Infallible>,
-    payload: Box<dyn ScheduleOncePayload>,
-  ) -> Arc<dyn Cancellable> {
-    self.inner.schedule_once_erased(delay, target, payload)
-  }
-
-  fn spawn_message_adapter_erased(
-    &mut self,
-    adapt: ErasedMessageAdapter<PingPongCommand>,
-    name: Option<&str>,
-  ) -> ActorRef<Box<dyn Any + Send>> {
-    self.inner.spawn_message_adapter_erased(adapt, name)
-  }
-
-  fn message_adapter_erased(
-    &mut self,
-    message_type: TypeId,
-    message_type_name: &'static str,
-    adapt: ErasedMessageAdapter<PingPongCommand>,
-  ) -> ActorRef<Box<dyn Any + Send>> {
-    self.inner.message_adapter_erased(message_type, message_type_name, adapt)
-  }
-
-  fn ask_erased(&mut self, request: AskRequest<PingPongCommand>) {
-    self.inner.ask_erased(request);
-  }
-
-  fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<PingPongCommand>) {
-    self.inner.pipe_to_self_erased(request);
-  }
 }
 
 #[test]
