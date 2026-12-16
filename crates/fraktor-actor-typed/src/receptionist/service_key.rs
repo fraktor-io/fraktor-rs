@@ -16,7 +16,9 @@
 
 //! A typed key under which actors publish a service.
 
+use alloc::boxed::Box;
 use core::{
+  any::Any,
   fmt,
   hash::{Hash, Hasher},
   marker::PhantomData,
@@ -58,6 +60,20 @@ impl<T> ServiceKey<T> {
   /// Returns the ID and protocol identity of this key.
   pub fn identity(&self) -> &ServiceKeyId {
     &self.identity
+  }
+
+  /// Returns a type-erased view of this key preserving its ID and protocol name.
+  ///
+  /// Mirrors Pekko's `ServiceKey[Any]` representation used by `ServiceKeySerializer`.
+  #[must_use]
+  pub fn to_any(&self) -> ServiceKey<Box<dyn Any + Send>> {
+    ServiceKey { identity: self.identity.clone(), protocol: PhantomData }
+  }
+}
+
+impl ServiceKey<Box<dyn Any + Send>> {
+  pub(crate) fn from_identity(identity: ServiceKeyId) -> Self {
+    Self { identity, protocol: PhantomData }
   }
 }
 

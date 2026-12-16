@@ -18,7 +18,8 @@
 
 //! The typed actor system.
 
-use alloc::sync::Arc;
+use alloc::{boxed::Box, sync::Arc, vec};
+use core::{any::Any, convert::Infallible};
 
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError;
@@ -31,6 +32,8 @@ use fraktor_actor_kernel::kernel::{
     ActorCreationError, ClassicActorSystemProvider, InvalidMessageException,
   },
   executor::ShardBoundary,
+  serialization::{SerializationSetup, Serializer, SerializerDetails},
+  sync::Arc as KernelArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::ThreadFactory;
@@ -40,9 +43,13 @@ use crate::{
   actor_system::{ActorSystemView, Settings},
   adapter::{ClassicSchedulerOps, PropsAdapter},
   behavior::Behavior,
-  internal::adapter::{ActorAdapter, ClassicRef},
+  internal::{
+    adapter::{ActorAdapter, ClassicRef},
+    receptionist::ServiceKeySerializer,
+    MiscMessageSerializer,
+  },
   props::Props,
-  receptionist::{Receptionist, ReceptionistCommand},
+  receptionist::{Receptionist, ReceptionistCommand, ServiceKey, ServiceKeyId},
   scheduler::Scheduler,
 };
 
@@ -134,8 +141,35 @@ impl<T: Send + 'static> ActorSystem<T> {
     guardian_props: impl Into<Props>,
   ) -> Self {
     let setup = Receptionist::preparation().prepend_to(setup);
+    let setup = Self::typed_serialization_setup().prepend_to(setup);
     let guardian = ActorAdapter::props_with(guardian_behavior, &guardian_props.into());
     Self::from_classic(ClassicActorSystem::with_guardian(name, boundary, setup, guardian))
+  }
+
+  fn typed_serialization_setup() -> SerializationSetup {
+    SerializationSetup::new(|cx| {
+      let misc_id = cx.identifier_from_config(MiscMessageSerializer::NAME).unwrap_or(MiscMessageSerializer::DEFAULT_ID);
+      let service_key_id =
+        cx.identifier_from_config(ServiceKeySerializer::NAME).unwrap_or(ServiceKeySerializer::DEFAULT_ID);
+
+      let actor_ref_any = cx.types().register::<ActorRef<Box<dyn Any + Send>>>("org.apache.pekko.actor.typed.ActorRef");
+      let actor_ref_nothing =
+        cx.types().register::<ActorRef<Infallible>>("org.apache.pekko.actor.typed.internal.adapter.ActorRefAdapter");
+      let service_key_any = cx.types().register::<ServiceKey<Box<dyn Any + Send>>>(
+        "org.apache.pekko.actor.typed.internal.receptionist.DefaultServiceKey",
+      );
+      let service_key_id_ty =
+        cx.types().register::<ServiceKeyId>("org.apache.pekko.actor.typed.receptionist.ServiceKey");
+
+      let misc =
+        KernelArc::from(Box::new(MiscMessageSerializer::new(cx.system().downgrade(), misc_id)) as Box<dyn Serializer>);
+      let service_key = KernelArc::from(Box::new(ServiceKeySerializer::new(service_key_id)) as Box<dyn Serializer>);
+
+      vec![
+        SerializerDetails::new("typed-misc", misc, vec![actor_ref_any, actor_ref_nothing]),
+        SerializerDetails::new("service-key", service_key, vec![service_key_any, service_key_id_ty]),
+      ]
+    })
   }
 
   pub(crate) fn from_classic(classic: ClassicActorSystem) -> Self {

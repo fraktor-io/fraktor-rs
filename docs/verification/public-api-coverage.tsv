@@ -2845,6 +2845,8 @@ pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_identifier(mut self, key: &str, id: SerializerId) -> Self	serialization-identifiers
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_serializer(mut self, alias: &str, factory_name: &str) -> Self	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationSetup::new(create: impl Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync + 'static) -> Self	serialization-extension-creation
+pub fn fraktor_actor_kernel::kernel::serialization::SerializationSetup::prepend_to(self, setup: ActorSystemSetup) -> ActorSystemSetup	serialization-config
+pub fn fraktor_actor_kernel::kernel::serialization::SerializationSetup::then(self, later: Self) -> Self	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::SerializationSetup::with_named_factory(mut self, name: &str, create: impl Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Serializer> + Send + Sync + 'static) -> Self	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_async(&self) -> Option<&dyn AsyncSerializer>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_byte_buffer(&self) -> Option<&dyn ByteBufferSerializer>	serialization-byte-arrays
@@ -3480,8 +3482,9 @@ pub fn fraktor_actor_typed::receptionist::Registered::service_instance<T: Send +
 pub fn fraktor_actor_typed::receptionist::ServiceKey::id(&self) -> &str	data-value
 pub fn fraktor_actor_typed::receptionist::ServiceKey::identity(&self) -> &ServiceKeyId	data-value
 pub fn fraktor_actor_typed::receptionist::ServiceKey::new(id: impl AsRef<str>) -> Self	data-value
+pub fn fraktor_actor_typed::receptionist::ServiceKey::to_any(&self) -> ServiceKey<Box<dyn Any + Send>>	data-value
 pub fn fraktor_actor_typed::receptionist::ServiceKeyId::id(&self) -> &str	data-value
-pub fn fraktor_actor_typed::receptionist::ServiceKeyId::protocol_name(&self) -> &'static str	data-value
+pub fn fraktor_actor_typed::receptionist::ServiceKeyId::protocol_name(&self) -> &str	data-value
 pub fn fraktor_actor_typed::routing::GroupRouter::with_consistent_hashing_routing(self, virtual_nodes_factor: u32, mapping: impl Fn(&T) -> String + Send + Sync + 'static) -> Self	typed-consistent-hashing-routing
 pub fn fraktor_actor_typed::routing::GroupRouter::with_random_routing(self) -> Self	typed-random-routing
 pub fn fraktor_actor_typed::routing::GroupRouter::with_random_routing_prefer_local(self, prefer_local_routees: bool) -> Self	typed-group-router

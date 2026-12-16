@@ -17,5 +17,7 @@
 //! The behavior of a local typed receptionist.
 
 mod local_receptionist;
+mod service_key_serializer;
 
 pub use local_receptionist::LocalReceptionist;
+pub(crate) use service_key_serializer::ServiceKeySerializer;

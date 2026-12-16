@@ -19,7 +19,10 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::fmt;
 
-use crate::kernel::{actor::setup::Setup, sync::Arc};
+use crate::kernel::{
+  actor::setup::{ActorSystemSetup, Setup},
+  sync::Arc,
+};
 
 use super::{Serializer, SerializerDetails, SerializerFactoryContext};
 
@@ -49,6 +52,33 @@ impl SerializationSetup {
   ) -> Self {
     self.factories.insert(String::from(name), Arc::from(Box::new(create) as Box<NamedFactory>));
     self
+  }
+
+  /// Combines `self` with `later`, running `self`'s factory before `later`'s
+  /// and letting `later`'s named factories override `self`'s on key collisions.
+  #[must_use]
+  pub fn then(self, later: Self) -> Self {
+    let first = self.create;
+    let second = later.create;
+    let mut factories = self.factories;
+    factories.extend(later.factories);
+    let create = Arc::from(Box::new(move |cx: &mut SerializerFactoryContext<'_>| {
+      let mut details = first(cx);
+      details.extend(second(cx));
+      details
+    }) as Box<DetailsFactory>);
+    Self { create, factories }
+  }
+
+  /// Installs this setup ahead of any [`SerializationSetup`] already in `setup`,
+  /// keeping both sets of serializer details and named factories.
+  #[must_use]
+  pub fn prepend_to(self, setup: ActorSystemSetup) -> ActorSystemSetup {
+    let merged = match setup.get::<Self>().cloned() {
+      | Some(existing) => self.then(existing),
+      | None => self,
+    };
+    setup.with_setup(merged)
   }
 }
 

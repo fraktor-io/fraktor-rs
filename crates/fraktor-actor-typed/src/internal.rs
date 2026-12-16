@@ -22,7 +22,10 @@ pub mod actor_ref;
 pub(crate) mod adapter;
 pub(crate) mod behavior;
 pub mod context;
+mod misc_message_serializer;
 pub mod receptionist;
 pub mod routing;
 pub mod supervision;
 pub mod timer;
+
+pub(crate) use misc_message_serializer::MiscMessageSerializer;

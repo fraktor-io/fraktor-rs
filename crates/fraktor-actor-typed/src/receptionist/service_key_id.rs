@@ -17,23 +17,25 @@
 //! The identity of a service key independent of its static message type.
 
 use alloc::sync::Arc;
-use core::any::{type_name, TypeId};
+use core::any::type_name;
 
 /// A service key's ID and protocol identity.
 ///
-/// Key equality considers both the identifier and the protocol, as
-/// Pekko's `DefaultServiceKey` does. Rust identifies the protocol by its
-/// `TypeId` and retains its type name for diagnostics.
+/// Key equality considers both the identifier and the protocol name, as
+/// Pekko's `DefaultServiceKey` does.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServiceKeyId {
   id: Arc<str>,
-  protocol: TypeId,
-  protocol_name: &'static str,
+  protocol_name: Arc<str>,
 }
 
 impl ServiceKeyId {
   pub(super) fn of<T: 'static>(id: &str) -> Self {
-    Self { id: Arc::from(id), protocol: TypeId::of::<T>(), protocol_name: type_name::<T>() }
+    Self { id: Arc::from(id), protocol_name: Arc::from(type_name::<T>()) }
+  }
+
+  pub(crate) fn from_parts(id: &str, protocol_name: &str) -> Self {
+    Self { id: Arc::from(id), protocol_name: Arc::from(protocol_name) }
   }
 
   /// Returns the caller-chosen service identifier.
@@ -42,7 +44,7 @@ impl ServiceKeyId {
   }
 
   /// Returns the Rust type name of the protocol.
-  pub fn protocol_name(&self) -> &'static str {
-    self.protocol_name
+  pub fn protocol_name(&self) -> &str {
+    &self.protocol_name
   }
 }
