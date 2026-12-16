@@ -314,7 +314,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:665-697
   SCN-MBX-028:
     quint_runs: [mailbox_send_admission::drainWaitsForAnAdmittedSenderTest, mailbox_send_admission::drainTakesTheMessageOfAnAdmittedSenderTest, mailbox_send_admission::aSenderAfterTheCloseIsRefusedUncountedTest, mailbox_send_admission::aClosedMailboxHandsTheRunNothingTest]
-    quint_invariants: [mailbox_send_admission::announcedCounted, mailbox_send_admission::noAdmissionAfterSeal, mailbox_send_admission::nothingQueuedAfterDrain, mailbox_send_admission::noMessageLost, mailbox_send_admission::refusedOnlyWhenClosed]
+    quint_invariants: [mailbox_send_admission::announcedCounted, mailbox_send_admission::noAdmissionAfterSeal, mailbox_send_admission::drainWaitsForRetirement, mailbox_send_admission::nothingQueuedAfterDrain, mailbox_send_admission::noMessageLost, mailbox_send_admission::refusedOnlyWhenClosed]
     quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::seal, mailbox_send_admission::drain, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage]
     mbt_replays: [mbt-replays/mailbox-send-admission.json]
     rust_tests:
@@ -458,6 +458,36 @@ negative_control_runs:
   bounded_push_wait::immediateWaitsBreaksInvariantTest: {ears_ids: [EARS-MBX-018], breaks: [bounded_push_wait::immediateNeverBlocks], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
   bounded_push_wait::infiniteTimesOutBreaksInvariantTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait::infiniteNeverTimesOut], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
   bounded_push_wait::swappedDurationFieldsBreakTheValueTest: {ears_ids: [EARS-MBX-028], breaks: [bounded_push_wait::durationConversionPreservesValue], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust の変換は Lean の定理が縛る}
+  mailbox_send_admission::drainEarlyTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_send_admission::drainWaitsForRetirement]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission::skipCountTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_send_admission::announcedCounted]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission::countRefusalTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_send_admission::noAdmissionAfterSeal]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission::keepQueueTest:
+    ears_ids: [EARS-MBX-011]
+    breaks: [mailbox_send_admission::nothingQueuedAfterDrain]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission::skipRescheduleTest:
+    ears_ids: [EARS-MBX-008]
+    breaks: [mailbox_send_admission::noStrandedMessage]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  mailbox_send_admission::doubleReserveTest:
+    ears_ids: [EARS-MBX-007]
+    breaks: [mailbox_send_admission::oneRunAtATime]
+    mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
+    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
 
 source_cases:
   # ActorMailboxSpec.scala (33 cases)
@@ -610,11 +640,6 @@ gaps:
     kind: missing-in-quint
     issue: "#119"
     note: Dispatcher.scala:161-166 は、実行の登録を 2 回続けて拒まれると予約を外し、拒否を Error として報告したうえで、拒否の例外（RejectedExecutionException）を呼び出し側へ投げる。予約を外すことと報告の件数は mailbox_scheduling.qnt（ghost の rejected、:233-235・:274-276、run aRefusedReservationClearsTheBitTest・theRunsOwnReservationIsRefusedTest）と Rust の再生が見る。例外を呼び出し側へ投げることはどの .qnt にも無い
-  - id: GAP-MBX-009
-    ears_ids: [EARS-MBX-007, EARS-MBX-008, EARS-MBX-011]
-    kind: negative-control-gap
-    issue: "#119"
-    note: mailbox_send_admission.qnt に、壊した版が invariant を破ることを示す負の対照の run が無い。壊した版は Rust の mbt-replays/mailbox-send-admission-mutants.json が退ける
   - id: GAP-MBX-010
     ears_ids: [EARS-MBX-005]
     kind: missing-in-quint
