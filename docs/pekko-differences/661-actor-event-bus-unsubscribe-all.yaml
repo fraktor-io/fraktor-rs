@@ -1,7 +1,0 @@
-category: 一時的
-topic: ActorEventBus lacks one-argument unsubscribe
-pekko_source: 'Apache Pekko v2.0.0 actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364,412-414'
-current_behavior: ActorEventBus exposes only pair removal. Callers cannot dissociate an actor as both a classifier and a subscriber in one call.
-issue: '#661'
-resolution_plan: Add ActorEventBus::unsubscribe_all and replay unsubscribeAll against the real bus with a negative control.
-status: open

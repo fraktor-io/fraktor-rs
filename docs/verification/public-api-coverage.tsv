@@ -2518,6 +2518,7 @@ pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::new<F>(system: WeakAc
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::publish(&mut self, event: &E)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::subscribe(&mut self, subscriber: ActorRef, to: ActorRef) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::unsubscribe(&mut self, subscriber: &ActorRef, from: &ActorRef) -> bool	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::unsubscribe_all(&mut self, subscriber: &ActorRef)	actor-event-bus-notifications
 pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::is_stopped(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::new(settings: DeadLetterSettings, dead_letters: ActorRef) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::on_event(&mut self, event: &AnyDeadLetter<'_>, now: Duration, is_suppressed: &dyn Fn(&Message) -> bool) -> Option<String>	gap-actor-event

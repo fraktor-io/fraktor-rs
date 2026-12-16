@@ -29,6 +29,8 @@
 //! - `unsubscribe(s, c)`, `bugUnsubscribeKeepsWatch(s, c)`, and
 //!   `bugUnsubscribeDefersDebug(s, c)`: `unsubscribe` of subscriber `s` from
 //!   classifier `c`.
+//! - `unsubscribeAll(s)`, `bugUnsubscribeAllKeepsClassifier(s, keepC)`, and
+//!   `bugUnsubscribeAllKeepsWatch(s)`: `unsubscribe_all` of subscriber `s`.
 //! - `stop(s)` and `bugStopKeepsClassifier(s)`: the system stops subscriber `s`
 //!   and runs until idle, so the bus's termination callback sees it.
 //!
@@ -51,6 +53,9 @@
 //! `bugUnsubscribeDefersDebug` defers the `unregistered watch` Debug log until
 //! the last pair goes (#109); the bus emits it on partial unsubscribe, so the
 //! replay stops on `lastUnregisterDebug`.
+//! `bugUnsubscribeAllKeepsClassifier` leaves the subscriber in classifier
+//! `keepC` after the one-argument unsubscribe (#661); the bus removes it from
+//! every classifier, so the replay stops on `members`.
 
 use alloc::{
   collections::{BTreeMap, BTreeSet},
@@ -109,7 +114,7 @@ struct World {
   subscribers: Vec<ActorRef>,
   received: Arc<Mutex<Vec<i64>>>,
   senders: SenderLog,
-  unregister_debug: Arc<Mutex<BTreeSet<i64>>>,
+  debug_log: Arc<Mutex<Vec<String>>>,
 }
 
 impl World {
@@ -117,7 +122,7 @@ impl World {
     let mut system = ActorSystem::new("ActorEventBusOrderMbt", Arc::new(ChannelBoundary::new()));
     let received = Arc::new(Mutex::new(Vec::new()));
     let senders = Arc::new(Mutex::new(Vec::new()));
-    let unregister_debug = Arc::new(Mutex::new(BTreeSet::new()));
+    let debug_log = Arc::new(Mutex::new(Vec::new()));
     let mut subscribers: Vec<ActorRef> = NAMES
       .iter()
       .enumerate()
@@ -134,20 +139,12 @@ impl World {
       })
       .collect();
     subscribers.reverse();
-    let expected_unregister: Vec<(i64, String)> = subscribers
-      .iter()
-      .enumerate()
-      .map(|(rank, subscriber)| (rank as i64, format!("unregistered watch of {} in {BUS_NAME}", subscriber.path())))
-      .collect();
     let debug_listener = {
-      let unregister_debug = Arc::clone(&unregister_debug);
+      let debug_log = Arc::clone(&debug_log);
       system.function_ref("debug_listener", move |_, message: Message| {
-        if let Some(text) = message.downcast_ref::<LoggingDebug>().and_then(LogEvent::message) {
-          for (rank, expected) in &expected_unregister {
-            if text == expected.as_str() {
-              unregister_debug.lock().insert(*rank);
-            }
-          }
+        let text = message.downcast_ref::<LoggingDebug>().and_then(LogEvent::message);
+        if let Some(line) = text.filter(|line| line.ends_with(BUS_NAME)) {
+          debug_log.lock().push(String::from(line));
         }
       })
     };
@@ -158,15 +155,60 @@ impl World {
       let classifiers = classifiers.clone();
       move |event: &i64| classifiers[(*event - 1) as usize].clone()
     });
-    Self { system, bus, classifiers, subscribers, received, senders, unregister_debug }
+    Self { system, bus, classifiers, subscribers, received, senders, debug_log }
   }
 
-  fn clear_unregister_debug(&mut self) {
-    self.unregister_debug.lock().clear();
+  fn clear_debug_log(&mut self) {
+    self.debug_log.lock().clear();
   }
 
+  /// Returns, in the order the bus published them, the Debug lines recorded
+  /// since the last take.
+  fn take_debug_log(&mut self) -> Vec<String> {
+    mem::take(&mut *self.debug_log.lock())
+  }
+
+  /// Returns each subscriber for which the bus published
+  /// `"unregistered watch of <path> in <bus>"` since the last take.
   fn take_unregister_debug(&mut self) -> BTreeSet<i64> {
-    mem::take(&mut *self.unregister_debug.lock())
+    let log = self.take_debug_log();
+    (0..NAMES.len() as i64).filter(|rank| log.contains(&self.unregistered(*rank))).collect()
+  }
+
+  fn unregistered(&self, s: i64) -> String {
+    format!("unregistered watch of {} in {BUS_NAME}", self.subscribers[s as usize].path())
+  }
+
+  fn registered(&self, s: i64) -> String {
+    format!("registered watch for {} in {BUS_NAME}", self.subscribers[s as usize].path())
+  }
+
+  fn terminated(&self, s: i64) -> String {
+    format!("actor {} has terminated, unsubscribing it from {BUS_NAME}", self.subscribers[s as usize].path())
+  }
+
+  fn subscribe(&mut self, s: i64, c: i64) -> bool {
+    let (subscriber, classifier) = self.pair(s, c).expect("pair in range");
+    let added = self.bus.subscribe(subscriber, classifier);
+    self.system.run_until_idle();
+    added
+  }
+
+  fn unsubscribe(&mut self, s: i64, c: i64) -> bool {
+    let (subscriber, classifier) = self.pair(s, c).expect("pair in range");
+    let removed = self.bus.unsubscribe(&subscriber, &classifier);
+    self.system.run_until_idle();
+    removed
+  }
+
+  fn unsubscribe_all(&mut self, s: i64) {
+    let subscriber = self.subscriber(s).expect("subscriber in range");
+    self.bus.unsubscribe_all(&subscriber);
+    self.system.run_until_idle();
+  }
+
+  fn held(&mut self, c: i64) -> Vec<i64> {
+    self.tables().expect("delivery matches the subscription table").remove(&c).expect("known classifier")
   }
 
   /// Publishes one event to classifier `c` and returns each subscriber it
@@ -300,7 +342,7 @@ impl Driver for ActorEventBusOrderDriver {
     self.last_senders.clear();
     self.last_unregister_debug.clear();
     if let Some(world) = self.world.as_mut() {
-      world.clear_unregister_debug();
+      world.clear_debug_log();
     }
     match step.action_taken.as_str() {
       | "init" => {
@@ -318,6 +360,12 @@ impl Driver for ActorEventBusOrderDriver {
         let world = self.world()?;
         let (subscriber, classifier) = world.pair(pick_i64(step, "s")?, pick_i64(step, "c")?)?;
         world.bus.unsubscribe(&subscriber, &classifier);
+        world.system.run_until_idle();
+      },
+      | "unsubscribeAll" | "bugUnsubscribeAllKeepsClassifier" | "bugUnsubscribeAllKeepsWatch" => {
+        let world = self.world()?;
+        let subscriber = world.subscriber(pick_i64(step, "s")?)?;
+        world.bus.unsubscribe_all(&subscriber);
         world.system.run_until_idle();
       },
       | "stop" | "bugStopKeepsClassifier" => self.world()?.stop(pick_i64(step, "s")?)?,
@@ -423,7 +471,7 @@ fn partial_unsubscribe_emits_unregister_debug_and_keeps_remaining_delivery() {
   assert!(world.bus.subscribe(subscriber.clone(), first.clone()));
   assert!(world.bus.subscribe(subscriber.clone(), second.clone()));
   world.system.run_until_idle();
-  world.clear_unregister_debug();
+  world.clear_debug_log();
 
   assert!(world.bus.unsubscribe(&subscriber, &first));
   world.system.run_until_idle();
@@ -439,13 +487,137 @@ fn partial_unsubscribe_emits_unregister_debug_and_keeps_remaining_delivery() {
   world.system.terminate();
 }
 
+// #661, Pekko v2.0.0 event/EventBus.scala:332-364 and :412-414: the
+// one-argument unsubscribe removes the subscriber from every classifier, sends
+// one Unregister per removed pair (ActorClassificationUnsubscriber.scala:55-61),
+// and leaves the other subscribers' deliveries and watches as they are.
+#[test]
+fn unsubscribe_all_removes_every_subscription_and_keeps_other_deliveries() {
+  let mut world = World::new();
+  assert!(world.subscribe(0, 1));
+  assert!(world.subscribe(0, 2));
+  assert!(world.subscribe(2, 1));
+  world.clear_debug_log();
+
+  world.unsubscribe_all(0);
+  let unregistered = world.unregistered(0);
+  assert_eq!(world.take_debug_log(), vec![unregistered.clone(), unregistered], "one Unregister per removed pair");
+  let walks = world.walks();
+  assert_eq!(walks[&1], vec![2]);
+  assert_eq!(walks[&2], Vec::<i64>::new());
+
+  world.stop(0).expect("subscriber 0 stops");
+  assert!(world.take_debug_log().is_empty(), "the bus no longer watches subscriber 0");
+  world.stop(2).expect("subscriber 2 stops");
+  assert_eq!(world.take_debug_log(), vec![world.terminated(2), world.unregistered(2)]);
+  assert_eq!(world.held(1), Vec::<i64>::new(), "subscriber 2 stayed watched and left on its stop");
+  world.system.terminate();
+}
+
+// #661, Pekko v2.0.0 event/EventBus.scala:293-295 and
+// ActorClassificationUnsubscriber.scala:35-64: removing the actor as a
+// classifier takes a sequence number without a notice, so the unsubscriber
+// stashes the Unregister of the same call and every later Register and
+// Unregister. Watches taken before stay, so a watched subscriber still leaves on
+// its stop.
+#[test]
+fn unsubscribe_all_of_an_actor_on_both_sides_drops_both_and_stalls_the_sequence() {
+  let mut world = World::new();
+  assert!(world.subscribe(0, 2));
+  assert!(world.subscribe(3, 1));
+  assert!(world.subscribe(2, 1));
+  world.clear_debug_log();
+
+  world.unsubscribe_all(3);
+  assert!(world.take_debug_log().is_empty(), "the Unregister of subscriber 3 is stashed");
+  assert_eq!(world.held(1), vec![2]);
+  assert_eq!(world.held(2), Vec::<i64>::new());
+
+  world.stop(0).expect("subscriber 0 stops");
+  assert_eq!(world.take_debug_log(), vec![world.terminated(0)], "the stashed Unregister of the stop does not log");
+
+  assert!(world.subscribe(1, 1));
+  assert!(world.take_debug_log().is_empty(), "the Register is stashed");
+  world.stop(1).expect("subscriber 1 stops");
+  assert!(world.take_debug_log().is_empty(), "subscriber 1 was never watched");
+  assert_eq!(world.held(1), vec![1, 2], "the stopped subscriber keeps its pair");
+  assert!(world.unsubscribe(1, 1));
+  assert!(world.take_debug_log().is_empty(), "the Unregister is stashed");
+  world.system.terminate();
+}
+
+// #661: an actor the table names on neither side, and a repeated call, change
+// nothing and log nothing; the sequence stays in order, so later subscriptions
+// are watched again.
+#[test]
+fn unsubscribe_all_of_an_absent_actor_or_a_repeated_call_changes_nothing() {
+  let mut world = World::new();
+  world.unsubscribe_all(0);
+  assert!(world.take_debug_log().is_empty());
+
+  assert!(world.subscribe(0, 1));
+  world.clear_debug_log();
+  world.unsubscribe_all(0);
+  assert_eq!(world.take_debug_log(), vec![world.unregistered(0)]);
+  world.unsubscribe_all(0);
+  assert!(world.take_debug_log().is_empty(), "a repeated call removes nothing");
+  assert!(!world.unsubscribe(0, 1), "the pair is gone");
+  assert!(world.take_debug_log().is_empty());
+
+  assert!(world.subscribe(0, 1));
+  assert_eq!(world.take_debug_log(), vec![world.registered(0)]);
+  world.stop(0).expect("subscriber 0 stops");
+  assert_eq!(world.take_debug_log(), vec![world.terminated(0), world.unregistered(0)]);
+  assert_eq!(world.held(1), Vec::<i64>::new());
+  world.system.terminate();
+}
+
+// #661, Pekko v2.0.0 event/EventBus.scala:288-291: removing the last pair
+// leaves the classifier's empty set, so removing that classifier with the
+// one-argument unsubscribe still stalls the sequence, and neither call logs an
+// Unregister.
+#[test]
+fn removing_only_a_classifier_emits_no_unregister_log() {
+  let mut world = World::new();
+  assert!(world.subscribe(0, 2));
+  world.clear_debug_log();
+  world.unsubscribe_all(3);
+  assert!(world.take_debug_log().is_empty());
+  assert!(world.held(2).is_empty());
+  world.system.terminate();
+
+  let mut world = World::new();
+  assert!(world.subscribe(0, 2));
+  assert!(world.unsubscribe(0, 2));
+  assert!(world.subscribe(1, 1));
+  world.clear_debug_log();
+  world.unsubscribe_all(3);
+  assert!(world.take_debug_log().is_empty(), "the empty set of classifier 2 goes without an Unregister");
+  assert!(world.unsubscribe(1, 1));
+  assert!(world.take_debug_log().is_empty(), "the Unregister after the gap is stashed");
+  world.system.terminate();
+}
+
+#[test]
+fn removing_a_self_subscription_keeps_the_existing_watch() {
+  let mut world = World::new();
+  assert!(world.subscribe(3, 2));
+  world.clear_debug_log();
+  world.unsubscribe_all(3);
+  assert!(world.held(2).is_empty());
+  assert!(world.take_debug_log().is_empty());
+  world.stop(3).expect("subscriber 3 stops");
+  assert_eq!(world.take_debug_log(), vec![world.terminated(3)]);
+  world.system.terminate();
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_event_bus_order_matches_quint_spec() {
   run_mbt_with_step(
     "actor_event_bus_order_matches_quint_spec",
     SPEC,
-    "stepMbt",
+    "step",
     SEED,
     SAMPLES,
     STEPS,
@@ -520,6 +692,30 @@ fn rust_rejects_traces_that_keep_the_watch_until_the_last_pair() {
     "stepBugUnsubscribeKeepsWatch",
     ActorEventBusOrderDriver::default(),
     Some("stop"),
+    |model, rust| model.members != rust.members,
+    |observed| run_test(observed, config),
+  )]);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_that_keep_the_subscriber_in_a_classifier_after_unsubscribe_all() {
+  let config = Config {
+    test_name: String::from("actor_event_bus_order_stepBugUnsubscribeAllKeepsClassifier"),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: None,
+      init: None,
+      step: Some(String::from("stepBugUnsubscribeAllKeepsClassifier")),
+      max_samples: Some(SAMPLES),
+      max_steps: Some(STEPS),
+      seed: String::from(SEED),
+    },
+  };
+  assert_all_rejected([rejected_as_named(
+    "stepBugUnsubscribeAllKeepsClassifier",
+    ActorEventBusOrderDriver::default(),
+    Some("bugUnsubscribeAllKeepsClassifier"),
     |model, rust| model.members != rust.members,
     |observed| run_test(observed, config),
   )]);
