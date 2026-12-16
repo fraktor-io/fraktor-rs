@@ -31,8 +31,9 @@ use std::{
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
-    setup::ActorSystemSetup, supervision::FailureDescriptions, DeadLetter as ClassicDeadLetter,
-    Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
+    setup::ActorSystemSetup,
+    supervision::{ActorError, FailureCause, FailureDescriptions},
+    DeadLetter as ClassicDeadLetter, Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
   },
   event::EventClass,
 };
@@ -42,6 +43,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
   eventstream::{DeadLetter, Dropped, UnhandledMessage},
+  props::Props,
 };
 
 use crate::{
@@ -176,7 +178,22 @@ impl ActorTestKit {
   ///
   /// Panics when the guardian does not answer within the default timeout.
   pub fn spawn<T: Send + 'static>(&self, behavior: Behavior<T>) -> ActorRef<T> {
-    self.spawn_with(move |context| context.spawn_anonymous(behavior))
+    self.spawn_with_props(behavior, Props::empty())
+  }
+
+  /// Spawns an actor that runs `behavior` with `props`, under a name the
+  /// guardian generates, and returns its reference.
+  ///
+  /// Mirrors `ActorTestKit.spawn(behavior, props)`. When the spawn fails,
+  /// such as for a dispatcher that is not configured, the guardian logs the
+  /// error `Spawn failed, props [...]` and answers a stopped actor.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the guardian does not answer within the default timeout.
+  pub fn spawn_with_props<T: Send + 'static>(&self, behavior: Behavior<T>, props: impl Into<Props>) -> ActorRef<T> {
+    let props = props.into();
+    self.spawn_with(props.clone(), move |context| context.spawn_anonymous_with_props(behavior, props))
   }
 
   /// Spawns an actor named `name` that runs `behavior`, and returns its
@@ -188,8 +205,27 @@ impl ActorTestKit {
   ///
   /// Panics when the guardian does not answer within the default timeout.
   pub fn spawn_named<T: Send + 'static>(&self, behavior: Behavior<T>, name: &str) -> ActorRef<T> {
+    self.spawn_named_with_props(behavior, name, Props::empty())
+  }
+
+  /// Spawns an actor named `name` that runs `behavior` with `props`, and
+  /// returns its reference.
+  ///
+  /// Mirrors `ActorTestKit.spawn(behavior, name, props)`. A failed spawn is
+  /// logged and answered as [`Self::spawn_with_props`] does.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the guardian does not answer within the default timeout.
+  pub fn spawn_named_with_props<T: Send + 'static>(
+    &self,
+    behavior: Behavior<T>,
+    name: &str,
+    props: impl Into<Props>,
+  ) -> ActorRef<T> {
     let name = name.to_owned();
-    self.spawn_with(move |context| context.spawn(behavior, &name))
+    let props = props.into();
+    self.spawn_with(props.clone(), move |context| context.spawn_with_props(behavior, &name, props))
   }
 
   /// Stops `actor`, a child of the guardian, and waits for the default
@@ -322,10 +358,12 @@ impl ActorTestKit {
 
   /// Asks the guardian to spawn with `spawn`, and waits for the reference.
   ///
-  /// Mirrors the spawn commands of `ActorTestKitGuardian`: a spawn that
-  /// fails answers with a stopped anonymous actor.
+  /// Mirrors the spawn commands of `ActorTestKitGuardian`: a spawn with
+  /// `props` that fails is logged as an error and answers with a stopped
+  /// anonymous actor.
   fn spawn_with<T: Send + 'static>(
     &self,
+    props: Props,
     spawn: impl FnOnce(&mut dyn ActorContext<TestKitCommand>) -> ActorRef<T> + Send + 'static,
   ) -> ActorRef<T> {
     let spawned: Arc<Mutex<Option<ActorRef<T>>>> = Arc::default();
@@ -333,7 +371,11 @@ impl ActorTestKit {
     self.system.tell(TestKitCommand::new(move |context: &mut dyn ActorContext<TestKitCommand>| {
       let actor = match panic::catch_unwind(AssertUnwindSafe(|| spawn(&mut *context))) {
         | Ok(actor) => actor,
-        | Err(_) => context.spawn_anonymous(Behaviors::stopped()),
+        | Err(payload) => {
+          let cause = FailureCause::from(ActorError::from_panic_payload(payload));
+          context.log().error_with_cause(&format!("Spawn failed, props [{props:?}]"), cause);
+          context.spawn_anonymous(Behaviors::stopped())
+        },
       };
       *answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(actor);
     }));

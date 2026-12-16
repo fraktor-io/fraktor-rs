@@ -2889,5 +2889,9 @@
       "crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt#cancelledHandleHasNoPendingRun"
     ],
     "scope": "SchedulerSetup を入れたシステムで ActorSystem::scheduler・弱い参照・actor の context が工場の作ったスケジューラを返し、システムごとに別の実体になり、入れないシステムは回転式スケジューラのままであることを照合する。dyn Scheduler から具体の型へ戻せることを使い、差し替えた ManualScheduler の Scheduler としての予約・停止・取消を .qnt と MBT で照合する。"
+  },
+  "typed-spawn-props-test-harness": {
+    "exclude": "test-harness",
+    "reason": "ActorTestKit の guardian に props つきの spawn を頼む試験キットの入口。DispatcherSelector と MailboxSelector の選択は dispatcher_selector_spec・mailbox_selector_spec などが実際のスレッド名と mailbox の振る舞いで確かめ、spawn に失敗したときの Spawn failed のログと停止した actor は dispatcher_selector_spec で確かめる。"
   }
 }

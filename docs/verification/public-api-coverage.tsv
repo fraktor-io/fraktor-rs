@@ -4923,6 +4923,8 @@ pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::new(name: &str) -> S
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::shutdown_test_kit(&mut self)	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn<T: Send + 'static>(&self, behavior: Behavior<T>) -> ActorRef<T>	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_named<T: Send + 'static>(&self, behavior: Behavior<T>, name: &str) -> ActorRef<T>	gap-testkit-state
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_named_with_props<T: Send + 'static>(&self, behavior: Behavior<T>, name: &str, props: impl Into<Props>) -> ActorRef<T>	typed-spawn-props-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_with_props<T: Send + 'static>(&self, behavior: Behavior<T>, props: impl Into<Props>) -> ActorRef<T>	typed-spawn-props-test-harness
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop<T: 'static>(&self, actor: &ActorRef<T>)	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop_within<T: 'static>(&self, actor: &ActorRef<T>, max: Duration)	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system(&self) -> &ActorSystem<TestKitCommand>	gap-testkit-state

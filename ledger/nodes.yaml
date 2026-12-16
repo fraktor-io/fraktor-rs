@@ -8376,10 +8376,10 @@ nodes:
     module: actor-typed-tests
     class: DispatcherSelectorSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: '原典の6件を dispatcher_selector_spec.rs に移した（#430）。ping-pong-dispatcher は ActorTestKit の Dispatchers に ChannelBoundary の executor で PinnedDispatcher として登録し、原典どおり返信したスレッド名の前方一致で dispatcher を見分ける。ActorTestKit に spawn(behavior, props) と spawn(behavior, name, props) を足し、spawn に失敗した guardian は原典（TestKitUtils.scala:67）どおり error で Spawn failed, props [...] を出す。SpawnProtocol は未移植（#426）のため、L96 と L109 は SpawnProtocol.Spawn と同じく子を spawn して参照を返すテスト内の Spawn で代える。'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -8387,14 +8387,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/dispatcher_selector_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/DispatcherSelectorTest.java
   name: actor-typed-tests:DispatcherSelectorTest
   kind: test
@@ -8428,10 +8429,10 @@ nodes:
     module: actor-typed-tests
     class: DispatchersDocSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: '原典の1件を dispatchers_doc_spec.rs に移した（#430）。原典が Dispatcher の id を見るところを、子が返信したスレッド名の前方一致で見る（your-dispatcher は throughput 1 の executor として登録する）。SpawnProtocol は未移植（#426）のためテスト内の Spawn で子を spawn し、SpawnProtocol が付ける一意な名前は自分で付ける。'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8440,14 +8441,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/dispatchers_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/DispatchersDocTest.java
   name: actor-typed-tests:DispatchersDocTest
   kind: test
@@ -9365,10 +9367,10 @@ nodes:
     module: actor-typed-tests
     class: MailboxDocSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: '原典の2件を mailbox_doc_spec.rs に移した（#430）。mailbox-config-sample.conf の my-app.my-special-mailbox（SingleConsumerOnlyUnboundedMailbox）は未実装（#60、#139）のため DispatchSettings の unbounded mailbox として定義する。withDispatcherDefault などは Props::from(selector) の Props の口で書く。'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9376,14 +9378,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/mailbox_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/MailboxDocTest.java
   name: actor-typed-tests:MailboxDocTest
   kind: test
@@ -9418,10 +9421,10 @@ nodes:
     module: actor-typed-tests
     class: MailboxSelectorSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: '原典の4件を mailbox_selector_spec.rs に移した（#430）。原典がメッセージキューのクラスと容量を見るところ（L62, L68, L97）は、最初のメッセージで actor を止めて mailbox を埋め、保持した件数と dead letters に回った件数で確かめる。specific-mailbox（NonBlockingBoundedMailbox）は未実装（#60）のため push timeout 0 の bounded mailbox として定義する。'
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -9429,14 +9432,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/mailbox_selector_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/MailboxSelectorSpec.scala
   name: actor-typed-tests:MailboxSelectorSpec
   kind: test
@@ -9444,10 +9448,10 @@ nodes:
     module: actor-typed-tests
     class: MailboxSelectorSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: '原典の4件を scaladsl_mailbox_selector_spec.rs に移した（#430）。原典がメッセージキューのクラスと容量を見るところは、最初のメッセージで actor を止めて mailbox を埋め、保持した件数と dead letters に回った件数で確かめる。L125 の dispatcher id はスレッド名の前方一致で見る。specific-mailbox（NonBlockingBoundedMailbox）は未実装（#60）のため push timeout 0 の bounded mailbox として定義する。'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9455,14 +9459,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/scaladsl_mailbox_selector_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/MailboxSelectorTest.java
   name: actor-typed-tests:MailboxSelectorTest
   kind: test
