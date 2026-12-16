@@ -51,6 +51,7 @@ mod pipe_to_self_poller_id;
 mod poll_piped;
 mod supervision_records;
 mod supervision_registry;
+mod system_actor_logger;
 mod typed_children;
 
 pub(crate) use actor_adapter::ActorAdapter;
@@ -84,4 +85,5 @@ pub(crate) use pipe_to_self_poller_id::PipeToSelfPollerId;
 pub(crate) use poll_piped::PollPiped;
 pub(crate) use supervision_records::SupervisionRecords;
 pub(crate) use supervision_registry::SupervisionRegistry;
+pub(crate) use system_actor_logger::SystemActorLogger;
 pub(crate) use typed_children::TypedChildren;

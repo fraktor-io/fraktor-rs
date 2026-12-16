@@ -336,6 +336,9 @@ pub const fn fraktor_actor_typed::logging::LogLevel::matches_filter(self, filter
 pub const fn fraktor_actor_typed::logging::LogLevel::rank(self) -> u8	typed-log-rank
 pub const fn fraktor_actor_typed::logging::LogLevel::to_classic(self) -> Option<ClassicLogLevel>	gap-actor-event
 pub const fn fraktor_actor_typed::logging::LogLevel::to_classic_code(self) -> Option<u8>	typed-log-to-classic-code
+pub const fn fraktor_actor_typed::logging::LogOptions::enabled(&self) -> bool	data-value
+pub const fn fraktor_actor_typed::logging::LogOptions::level(&self) -> LogLevel	data-value
+pub const fn fraktor_actor_typed::logging::LogOptions::new() -> Self	data-value
 pub const fn fraktor_actor_typed::logging::TraceLogEvent::actor_log_class(&self) -> Option<ActorLogClass>	gap-actor-event
 pub const fn fraktor_actor_typed::logging::TraceLogEvent::cause_type_id(&self) -> Option<TypeId>	gap-actor-event
 pub const fn fraktor_actor_typed::logging::TraceLogEvent::level(&self) -> LogLevel	gap-actor-event
@@ -3088,6 +3091,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::dead_letters<U: Send + 's
 pub fn fraktor_actor_typed::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::guardian(&self) -> &ActorRef<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::ignore_ref<U: 'static>(&self) -> ActorRef<U>	typed-actor-ref-ignore
+pub fn fraktor_actor_typed::actor_system::ActorSystem::log(&self) -> Arc<dyn ActorLogger + Send + Sync>	typed-log-is-enabled-for-classic-level-code
 pub fn fraktor_actor_typed::actor_system::ActorSystem::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::new(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::path(&self) -> &ActorPath	gap-typed-runtime
@@ -3167,6 +3171,8 @@ pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::transform_messages_in
 pub fn fraktor_actor_typed::behavior::Behaviors::empty<T: 'static>() -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::ignore<T: 'static>() -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::intercept<O, I, Int, F>(interceptor: F, behavior: Behavior<I>) -> Behavior<O> where O: Send + 'static, I: Send + 'static, Int: BehaviorInterceptor<O, I> + 'static, F: Fn() -> Int + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::log_messages<T: fmt::Display + Send + 'static>(behavior: Behavior<T>) -> Behavior<T>	typed-transform-messages
+pub fn fraktor_actor_typed::behavior::Behaviors::log_messages_with_options<T: fmt::Display + Send + 'static>(log_options: LogOptions, behavior: Behavior<T>) -> Behavior<T>	typed-transform-messages
 pub fn fraktor_actor_typed::behavior::Behaviors::monitor<T: Clone + Send + 'static>(monitor: ActorRef<T>, behavior: Behavior<T>) -> Behavior<T>	typed-transform-messages
 pub fn fraktor_actor_typed::behavior::Behaviors::receive<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
@@ -3386,6 +3392,20 @@ pub fn fraktor_actor_typed::logging::ActorLogger::set_mdc(&self, _mdc: &BTreeMap
 pub fn fraktor_actor_typed::logging::ActorLogger::trace(&self, message: &str)	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::warn(&self, message: &str)	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::warn_with_cause(&self, message: &str, cause: FailureCause)	gap-actor-event
+pub fn fraktor_actor_typed::logging::LogOptions::logger(&self) -> Option<&Arc<dyn ActorLogger + Send + Sync>>	data-value
+pub fn fraktor_actor_typed::logging::LogOptions::with_enabled(mut self, enabled: bool) -> Self	data-value
+pub fn fraktor_actor_typed::logging::LogOptions::with_level(mut self, level: LogLevel) -> Self	data-value
+pub fn fraktor_actor_typed::logging::LogOptions::with_logger(mut self, logger: Arc<dyn ActorLogger + Send + Sync>) -> Self	data-value
+pub fn fraktor_actor_typed::logging::LoggerOps::debug2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::debug_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::error2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::error_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::info2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::info_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::trace2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::trace_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::warn2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed::logging::LoggerOps::warn_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
 pub fn fraktor_actor_typed::logging::TraceLogEvent::cause_message(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_typed::logging::TraceLogEvent::cause_name(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_typed::logging::TraceLogEvent::log_source(&self) -> &str	gap-actor-event
@@ -6929,6 +6949,7 @@ pub struct fraktor_actor_typed::internal::receptionist::LocalReceptionist	data-v
 pub struct fraktor_actor_typed::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
 pub struct fraktor_actor_typed::internal::routing::RandomLogic<T>	typed-random-routing
 pub struct fraktor_actor_typed::internal::routing::RoundRobinLogic<T>	typed-pool-router
+pub struct fraktor_actor_typed::logging::LogOptions	data-value
 pub struct fraktor_actor_typed::logging::TraceLogEvent	gap-actor-event
 pub struct fraktor_actor_typed::pattern::AskPattern	typed-ask-pattern
 pub struct fraktor_actor_typed::pattern::StatusReply<T>	gap-typed-runtime
@@ -7449,6 +7470,7 @@ pub trait fraktor_actor_typed::internal::context::ErasedActorContext	gap-typed-r
 pub trait fraktor_actor_typed::internal::routing::RoutingLogic<T>: Send	typed-pool-router
 pub trait fraktor_actor_typed::internal::timer::TimerSchedulerImpl<T: 'static>: Send + Sync	gap-typed-runtime
 pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
+pub trait fraktor_actor_typed::logging::LoggerOps: ActorLogger	typed-log-is-enabled-for-classic-level-code
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime

@@ -44,10 +44,11 @@ use crate::{
   adapter::{ClassicSchedulerOps, PropsAdapter},
   behavior::Behavior,
   internal::{
-    adapter::{ActorAdapter, ClassicRef},
+    adapter::{ActorAdapter, ClassicRef, SystemActorLogger},
     receptionist::ServiceKeySerializer,
     MiscMessageSerializer,
   },
+  logging::ActorLogger,
   props::Props,
   receptionist::{Receptionist, ReceptionistCommand, ServiceKey, ServiceKeyId},
   scheduler::Scheduler,
@@ -385,6 +386,16 @@ impl<T: Send + 'static> ActorSystem<T> {
   #[must_use]
   pub fn ignore_ref<U: 'static>(&self) -> ActorRef<U> {
     ActorRef::ignore()
+  }
+
+  /// Returns a system-level [`ActorLogger`] that publishes to this system's
+  /// event stream.
+  ///
+  /// Mirrors `ActorSystem.log` (`ActorSystem.scala:145`,
+  /// `ActorSystemAdapter.scala:62`).
+  #[must_use]
+  pub fn log(&self) -> Arc<dyn ActorLogger + Send + Sync> {
+    Arc::new(SystemActorLogger::from_classic(&self.classic))
   }
 
   /// Returns the kernel system behind this one.
