@@ -75,11 +75,16 @@ fn asker(answered: Arc<AtomicU64>) -> Behavior<Asker> {
 }
 
 fn tell(c: &mut Criterion) {
-  let total = Arc::new(AtomicU64::new(0));
-  let mut system = ActorSystem::new(summer(total.clone()), "CodspeedTypedTell", Arc::new(ChannelBoundary::new()));
+  let mut fixture = None;
   let mut group = c.benchmark_group("typed_actor");
   group.throughput(Throughput::Elements(MESSAGES));
   group.bench_function("tell_100", |b| {
+    let (system, total) = fixture.get_or_insert_with(|| {
+      let total = Arc::new(AtomicU64::new(0));
+      let mut system = ActorSystem::new(summer(total.clone()), "CodspeedTypedTell", Arc::new(ChannelBoundary::new()));
+      system.run_until_idle();
+      (system, total)
+    });
     b.iter(|| {
       let before = total.load(Ordering::Relaxed);
       for value in 0..MESSAGES {
@@ -90,17 +95,24 @@ fn tell(c: &mut Criterion) {
     });
   });
   group.finish();
-  let terminated = system.terminate();
-  system.run_until_idle();
-  terminated.await_result(WAIT).expect("typed tell system terminates");
+  if let Some((mut system, _)) = fixture {
+    let terminated = system.terminate();
+    system.run_until_idle();
+    terminated.await_result(WAIT).expect("typed tell system terminates");
+  }
 }
 
 fn ask(c: &mut Criterion) {
-  let answered = Arc::new(AtomicU64::new(0));
-  let mut system = ActorSystem::new(asker(answered.clone()), "CodspeedTypedAsk", Arc::new(ChannelBoundary::new()));
+  let mut fixture = None;
   let mut group = c.benchmark_group("typed_actor");
   group.throughput(Throughput::Elements(ASKS));
   group.bench_function("ask_10", |b| {
+    let (system, answered) = fixture.get_or_insert_with(|| {
+      let answered = Arc::new(AtomicU64::new(0));
+      let mut system = ActorSystem::new(asker(answered.clone()), "CodspeedTypedAsk", Arc::new(ChannelBoundary::new()));
+      system.run_until_idle();
+      (system, answered)
+    });
     b.iter(|| {
       let before = answered.load(Ordering::Relaxed);
       system.tell(Asker::Start(black_box(0)));
@@ -109,9 +121,11 @@ fn ask(c: &mut Criterion) {
     });
   });
   group.finish();
-  let terminated = system.terminate();
-  system.run_until_idle();
-  terminated.await_result(WAIT).expect("typed ask system terminates");
+  if let Some((mut system, _)) = fixture {
+    let terminated = system.terminate();
+    system.run_until_idle();
+    terminated.await_result(WAIT).expect("typed ask system terminates");
+  }
 }
 
 criterion_group!(benches, tell, ask);
