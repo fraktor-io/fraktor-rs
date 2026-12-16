@@ -53,6 +53,8 @@
 // - `retainOldGeneration`: a task submission retrying after `terminate` retains
 //   the retired generation instead of sampling the new one, stranding the
 //   attached task (`noStranded`).
+// - `leaveDropsTask`: `leave` detaches without requiring an actor attachment,
+//   removing a task submission's own inhabitant (`taskKeepsInhabitant`).
 module dispatcher_creation {
   pure val MAX_INHABITANTS = 2
 
@@ -75,6 +77,8 @@ module dispatcher_creation {
   var stranded: bool
   var first: str
   var second: str
+  // Whether `first` is a task submission still holding its own inhabitant.
+  var taskHeld: bool
   // The factory's call back into the dispatcher.
   var reentry: str
 
@@ -105,6 +109,7 @@ module dispatcher_creation {
     stranded' = false,
     first' = IDLE,
     second' = IDLE,
+    taskHeld' = false,
     reentry' = IDLE,
   }
 
@@ -117,11 +122,13 @@ module dispatcher_creation {
   action initRefuseWithoutWaiting = initWith("refuseWithoutWaiting", false)
   action initReentryWaits = initWith("reentryWaits", true)
   action initRetainOldGeneration = initWith("retainOldGeneration", true)
+  action initLeaveDropsTask = initWith("leaveDropsTask", true)
 
   // The callers' steps change only the callers, the executor and its count.
   action move(f: str, s: str, nowLive: bool, extraShutdowns: int, strand: bool): bool = all {
     first' = f,
     second' = s,
+    taskHeld' = taskHeld,
     reentry' = reentry,
     live' = nowLive,
     shutdowns' = shutdowns + extraShutdowns,
@@ -139,6 +146,7 @@ module dispatcher_creation {
     inhabitants' = inhabitants + 1,
     first' = first,
     second' = second,
+    taskHeld' = taskHeld,
     reentry' = reentry,
     live' = live,
     shutdowns' = shutdowns,
@@ -148,14 +156,16 @@ module dispatcher_creation {
     mode' = mode,
   }
 
-  // An actor detaches. The last one ends the generation.
+  // An actor detaches. Requires an actor attachment (not a task's own
+  // inhabitant). The last inhabitant leaving ends the generation.
   action leave = all {
-    inhabitants > 0,
+    inhabitants > (if (taskHeld and mode != "leaveDropsTask") 1 else 0),
     inhabitants' = inhabitants - 1,
     val ends = inhabitants == 1
     all {
       first' = if (ends) retire(first) else first,
       second' = if (ends) retire(second) else second,
+      taskHeld' = taskHeld,
       reentry' = reentry,
       live' = live,
       shutdowns' = shutdowns,
@@ -173,6 +183,7 @@ module dispatcher_creation {
     terminated' = true,
     first' = retire(first),
     second' = retire(second),
+    taskHeld' = taskHeld,
     reentry' = reentry,
     live' = false,
     shutdowns' = if (live) shutdowns + 1 else shutdowns,
@@ -209,9 +220,11 @@ module dispatcher_creation {
 
   // The factory returns. A current call installs the executor and wakes the
   // waiter, which takes it, or takes the executor a racer installed first and
-  // shuts its own down unused; a stale one shuts its executor down unused.
+  // shuts its own down unused; a stale mailbox lookup shuts its executor down
+  // unused (a stale task submission retries via `firstRetriesAfterTerminate`).
   action factoryReturns(caller: str, other: str, isFirst: bool): bool = all {
     inFactory(caller),
+    not(isFirst and taskHeld and caller == STALE),
     if (caller == STALE) {
       if (isFirst) move(REFUSED, second, live, 1, false) else move(first, REFUSED, live, 1, false)
     } else if (live) {
@@ -224,10 +237,28 @@ module dispatcher_creation {
 
   // The factory panics. A current creation's reservation is released and its
   // waiter woken; finding no executor and no creation, the waiter makes it.
+  // When a task submission's factory panics, unwinding drops the task and
+  // releases its inhabitant; if it was the last inhabitant, the generation
+  // ends and a woken waiter becomes stale.
   action factoryPanics(caller: str, other: str, isFirst: bool): bool = all {
     inFactory(caller),
     val woken = if (caller == CREATING and other == WAITING and mode != "forgetWaiters") CREATING else other
-    if (isFirst) move(PANICKED, woken, live, 0, false) else move(woken, PANICKED, live, 0, false),
+    val releasesTask = isFirst and taskHeld
+    val ends = releasesTask and inhabitants == 1
+    val nextOther = if (ends) retire(woken) else woken
+    all {
+      first' = if (isFirst) PANICKED else nextOther,
+      second' = if (isFirst) nextOther else PANICKED,
+      taskHeld' = if (releasesTask) false else taskHeld,
+      reentry' = reentry,
+      live' = live,
+      shutdowns' = shutdowns,
+      stranded' = stranded,
+      inhabitants' = if (releasesTask) inhabitants - 1 else inhabitants,
+      terminated' = terminated,
+      hostWaits' = hostWaits,
+      mode' = mode,
+    },
   }
 
   // The factory of `first` calls back into the dispatcher while it makes the
@@ -240,6 +271,7 @@ module dispatcher_creation {
     live' = if (mode != "reentryWaits" and not(hostWaits)) true else live,
     first' = first,
     second' = second,
+    taskHeld' = taskHeld,
     inhabitants' = inhabitants,
     terminated' = terminated,
     shutdowns' = shutdowns,
@@ -260,6 +292,7 @@ module dispatcher_creation {
     inhabitants' = inhabitants + 1,
     first' = CREATING,
     second' = second,
+    taskHeld' = true,
     reentry' = reentry,
     live' = live,
     shutdowns' = shutdowns,
@@ -274,6 +307,7 @@ module dispatcher_creation {
   // generation while still holding its inhabitant (`lazy_dispatcher_executor.rs:329-332`).
   action firstRetriesAfterTerminate = all {
     terminated,
+    taskHeld,
     inhabitants > 0,
     first == STALE,
     second != RACING,
@@ -323,6 +357,9 @@ module dispatcher_creation {
   // The factory's call back never waits for the creation it is part of.
   val reentryNeverWaits: bool = reentry != WAITING
 
+  // A task submission that holds its task keeps an inhabitant.
+  val taskKeepsInhabitant: bool = taskHeld implies inhabitants > 0
+
   val invariant: bool = all {
     reentryNeverWaits,
     waitersFollowCreation,
@@ -330,6 +367,7 @@ module dispatcher_creation {
     racingOnlyWithoutWaiting,
     noStranded,
     gotMeansLive,
+    taskKeepsInhabitant,
     inhabitants >= 0,
     inhabitants <= MAX_INHABITANTS,
   }
@@ -446,5 +484,43 @@ module dispatcher_creation {
 
   run retainOldGenerationStrandsRetryTest =
     initRetainOldGeneration.then(firstSubmits).then(terminate).then(firstRetriesAfterTerminate)
+      .expect(not(invariant))
+
+  // A task submission whose factory panics releases its inhabitant during
+  // unwinding.
+  run taskPanicReleasesInhabitantTest =
+    initWaitingHost.then(firstSubmits).then(firstPanics)
+      .expect(not(live) and first == PANICKED and inhabitants == 0 and not(taskHeld) and invariant)
+
+  // With an actor still attached, a task submission's factory panic releases
+  // only the task's inhabitant and wakes the waiter to make the executor.
+  run taskPanicWithActorWakesWaiterTest =
+    initWaitingHost.then(arrive).then(firstSubmits).then(secondJoins).then(firstPanics)
+      .expect(not(live) and first == PANICKED and second == CREATING and inhabitants == 1 and not(taskHeld) and invariant)
+      .then(secondMakes)
+      .expect(live and second == GOT and inhabitants == 1 and shutdowns == 0 and invariant)
+
+  // When a task submission's factory panics and its inhabitant was the last,
+  // the woken waiter's generation ends and its executor is shut down unused.
+  run taskPanicRetiresWokenWaiterTest =
+    initWaitingHost.then(firstSubmits).then(secondJoins).then(firstPanics)
+      .expect(not(live) and first == PANICKED and second == STALE and inhabitants == 0 and not(taskHeld) and invariant)
+      .then(secondMakes)
+      .expect(not(live) and second == REFUSED and shutdowns == 1 and invariant)
+
+  // `leave` requires an actor attachment and cannot drop a task's inhabitant.
+  run leaveRequiresActorAttachmentTest =
+    initWaitingHost.then(firstSubmits).then(leave).fail()
+
+  // A mailbox lookup does not retry after `terminate`.
+  run mailboxLookupCannotRetryTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(terminate).then(firstRetriesAfterTerminate).fail()
+
+  // A stale task submission retries rather than ending refused via `firstMakes`.
+  run staleSubmissionMustRetryTest =
+    initWaitingHost.then(firstSubmits).then(terminate).then(firstMakes).fail()
+
+  run leaveDropsTaskInhabitantTest =
+    initLeaveDropsTask.then(firstSubmits).then(leave)
       .expect(not(invariant))
 }
