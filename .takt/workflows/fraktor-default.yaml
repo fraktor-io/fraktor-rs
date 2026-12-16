@@ -1,0 +1,32 @@
+name: fraktor-default
+description: Develop fraktor-rs changes with task-specific implementation guidance and parallel review.
+max_steps: 51
+subworkflow:
+  callable: true
+initial_step: develop
+facet_pools:
+  fraktor-coding-facets:
+    uses: fraktor-coding-facets
+steps:
+  - name: develop
+    kind: workflow_call
+    call: development-core
+    args:
+      implementation_pool: coding-facets
+      implementation_workflow: development-implement-dynamic
+      remediation_workflow: development-remediation-dynamic
+      implementation_companions:
+        fixed:
+          - ai-antipattern-review-companion
+          - testing-review-companion
+        pool: []
+        moderator: review-companion-moderator
+      reviewer_suite: fraktor-development-review
+      plan_policy: [design-planning, fraktor-enforcement]
+      testing_policy: [coding, testing, fraktor-enforcement]
+      development_policy: [coding, testing, ai-antipattern, fraktor-enforcement]
+    rules:
+      - condition: COMPLETE
+        next: COMPLETE
+      - condition: ABORT
+        next: ABORT
