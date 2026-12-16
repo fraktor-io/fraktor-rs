@@ -165,13 +165,11 @@ fn failure(order: PartitionOrder) {
     order,
     |i: &i32| Ok(i % 8),
     |i, _| {
-      Ok(
-        if i == 23 {
-          DispatchedFuture::failed(StreamError::from_message("Ignore it"))
-        } else {
-          DispatchedFuture::successful(Some(i))
-        },
-      )
+      Ok(if i == 23 {
+        DispatchedFuture::failed(StreamError::from_message("Ignore it"))
+      } else {
+        DispatchedFuture::successful(Some(i))
+      })
     },
   );
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements((0..100).collect(), vec![Arc::new(stage)]);

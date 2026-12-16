@@ -51,9 +51,9 @@ type Map<I, K, O> = dyn Fn(I, K) -> Result<StageFuture<Option<O>>, StreamError> 
 /// after its preceding result has been emitted or dropped.
 pub struct MapAsyncPartitionedStage<I, K, O> {
   parallelism: MapAsyncParallelism,
-  order:       PartitionOrder,
-  partition:   Arc<Partition<I, K>>,
-  map:         Arc<Map<I, K, O>>,
+  order: PartitionOrder,
+  partition: Arc<Partition<I, K>>,
+  map: Arc<Map<I, K, O>>,
 }
 
 impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> MapAsyncPartitionedStage<I, K, O> {
@@ -83,21 +83,21 @@ enum Work<I, O> {
 }
 
 struct Slot<I, K, O> {
-  id:    u64,
-  key:   K,
+  id: u64,
+  key: K,
   waker: Waker,
-  gate:  WakeGate,
-  work:  Work<I, O>,
+  gate: WakeGate,
+  work: Work<I, O>,
 }
 
 struct Buffer<I, K, O> {
-  slots:     VecDeque<Slot<I, K, O>>,
+  slots: VecDeque<Slot<I, K, O>>,
   completed: VecDeque<u64>,
-  budget:    InFlightBudget,
-  next_id:   u64,
-  order:     PartitionOrder,
-  map:       Arc<Map<I, K, O>>,
-  decider:   SupervisionDecider,
+  budget: InFlightBudget,
+  next_id: u64,
+  order: PartitionOrder,
+  map: Arc<Map<I, K, O>>,
+  decider: SupervisionDecider,
 }
 
 impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
@@ -155,7 +155,8 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
 
   fn advance(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError>
   where
-    O: Send + 'static, {
+    O: Send + 'static,
+  {
     while !self.slots.is_empty() {
       let index = match self.order {
         | PartitionOrder::Ordered => 0,
@@ -191,8 +192,8 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
 type Shared<I, K, O> = Arc<LockCell<Option<Buffer<I, K, O>>>>;
 
 struct Ports<I, K, O> {
-  shared:    Shared<I, K, O>,
-  callback:  AsyncCallback<u64>,
+  shared: Shared<I, K, O>,
+  callback: AsyncCallback<u64>,
   partition: Arc<Partition<I, K>>,
 }
 

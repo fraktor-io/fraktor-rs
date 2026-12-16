@@ -36,10 +36,10 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Step {
-  action:  String,
+  action: String,
   ordered: bool,
   started: Vec<usize>,
-  output:  Vec<usize>,
+  output: Vec<usize>,
 }
 
 fn replay(steps: &[Step]) -> Option<(String, Vec<usize>, Vec<usize>)> {
