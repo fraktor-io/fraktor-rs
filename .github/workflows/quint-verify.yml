@@ -348,9 +348,7 @@ jobs:
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A
       # Draft PR passes with the self-hosted jobs skipped and says so (#640).
-      - name: >-
-          PR evidence ${{ github.event.action }} ${{ github.event.pull_request.draft && 'draft' || 'ready' }}
-          ${{ needs.changes.outputs.should_run }} ${{ needs.changes.outputs.full_count }} ${{ needs.changes.outputs.pr_shards }}
+      - name: Require Quint Verify success
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           SHOULD_RUN: ${{ needs.changes.outputs.should_run }}

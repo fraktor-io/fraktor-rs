@@ -25,10 +25,6 @@ on:
       - '!**/*.qnt'
   workflow_call:
     outputs:
-      selected-jobs:
-        description: Selected heavy jobs in the order of the pr-ci-jobs outputs
-        value: >-
-          ${{ jobs.pr-ci-jobs.outputs.no-std-reentry }} ${{ jobs.pr-ci-jobs.outputs.kernel-no-std }} ${{ jobs.pr-ci-jobs.outputs.embedded-link-check }} ${{ jobs.pr-ci-jobs.outputs.execution-host-link-check }} ${{ jobs.pr-ci-jobs.outputs.fsm-timer-scan-coverage }} ${{ jobs.pr-ci-jobs.outputs.condition-one-coverage }}
       check-result:
         description: Outcome of the last required CI step
         value: ${{ jobs.check.outputs.last-step-result }}

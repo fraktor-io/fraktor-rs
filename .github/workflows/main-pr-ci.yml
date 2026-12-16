@@ -65,9 +65,7 @@ jobs:
     # The gate takes seconds; 5 minutes is a floor, not a measured multiple (#221).
     timeout-minutes: 5
     steps:
-      - name: >-
-          PR evidence ${{ github.event.action }} ${{ github.event.pull_request.draft && 'draft' || 'ready' }}
-          ${{ needs.ci.outputs.docs-only }} ${{ needs.ci.outputs.quint-specs || '-' }} ${{ needs.ci.outputs.selected-jobs }}
+      - name: Require CI success
         env:
           CI_RESULT: ${{ needs.ci.result }}
           CHECK_RESULT: ${{ needs.ci.outputs.check-result }}
