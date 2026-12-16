@@ -12,7 +12,7 @@ requirements:
 - id: EARS-CBR-002
   parent: SRS-CBR-002
   pattern: event_driven
-  text: HalfOpen の判定処理がパニックになったとき、遮断器は異常とタイムアウトを通知し、手動で成功を伝えるまで次の試行を拒否しなければならない。
+  text: HalfOpen の判定処理がパニックになったとき、遮断器は異常とタイムアウトを通知し、同じ HalfOpen の試行枠が保持されている間は次の試行を拒否しなければならない。
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:927-994

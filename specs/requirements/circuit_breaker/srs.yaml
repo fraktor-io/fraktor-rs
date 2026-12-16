@@ -19,7 +19,7 @@ requirements:
   parent: SRS-CBR-000
   title: Allow one half-open probe
   description: Keep the timer when a caller drops a probe. Under std a predicate panic produces one report and a timeout notification
-    without a verdict. Reject another probe until manual success closes the breaker.
+    without a verdict. Reject another probe while that half-open probe remains held.
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:927-994
