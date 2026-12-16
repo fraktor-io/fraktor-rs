@@ -22,6 +22,7 @@
 mod erased_interceptor_behavior;
 mod interceptor_behavior;
 mod interceptor_decision;
+mod log_messages_interceptor;
 mod monitor_interceptor;
 mod partial_any_receive;
 mod receive_behavior;
@@ -31,6 +32,7 @@ mod with_mdc_behavior_interceptor;
 pub(crate) use erased_interceptor_behavior::ErasedInterceptorBehavior;
 pub(crate) use interceptor_behavior::InterceptorBehavior;
 pub(crate) use interceptor_decision::InterceptorDecision;
+pub(crate) use log_messages_interceptor::LogMessagesInterceptor;
 pub(crate) use monitor_interceptor::MonitorInterceptor;
 pub(crate) use partial_any_receive::PartialAnyReceive;
 pub(crate) use receive_behavior::ReceiveBehavior;

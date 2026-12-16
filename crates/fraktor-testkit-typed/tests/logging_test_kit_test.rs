@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  logging::{LogLevel, TraceLogEvent},
+  logging::{LogLevel, LogOptions, TraceLogEvent},
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
@@ -448,6 +448,29 @@ fn trace_matches_typed_trace_events_and_rejects_other_levels() {
   assert!(!trace_filter.matches(&LoggingEvent::new(LogLevel::Info, "src", "this is a trace")));
   assert!(!trace_filter.matches(&LoggingEvent::new(LogLevel::Warn, "src", "this is a trace")));
   assert!(!trace_filter.matches(&LoggingEvent::new(LogLevel::Error, "src", "this is a trace")));
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn actor_system_log_returns_same_logger_for_log_options_equality() {
+  let mut kit = ActorTestKit::new("ActorSystemLogIdentity");
+  kit.system().classic().event_stream().set_log_level(KernelLogLevel::Debug);
+
+  let first = LogOptions::new().with_logger(kit.system().log());
+  let second = LogOptions::new().with_logger(kit.system().log());
+  assert_eq!(first, second);
+
+  let actor = kit.spawn(Behaviors::log_messages_with_options(
+    first,
+    Behaviors::log_messages_with_options(second, Behaviors::ignore::<String>()),
+  ));
+  LoggingTestKit::debug(format!("actor [{}] received message: once", actor.path())).with_occurrences(1).expect(
+    kit.system(),
+    || {
+      actor.tell(String::from("once"));
+    },
+  );
 
   kit.shutdown_test_kit();
 }

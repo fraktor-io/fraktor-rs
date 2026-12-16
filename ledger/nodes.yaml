@@ -509,10 +509,10 @@ nodes:
     module: actor-testkit-typed
     class: LoggingEventFilterSpec
     test_cases_approx: 12
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'LoggingTestKit（#1395）で、原典の12件を logging_test_kit_spec.rs に移して成功した（差に触れるケースは無い）。LoggingTestKit そのものに一時的な差が1つ残るので green にしない（docs/pekko-differences.md：trace が無い #1719）。'
+    reason: null
   needs:
     testkit: ['actor-test-kit', 'logging-test-kit', 'log-capturing']
     premise_flags: ['current-time-millis']
@@ -528,6 +528,7 @@ nodes:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/logging_test_kit_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/org/apache/pekko/actor/testkit/typed/javadsl/LoggingTestKitTest.java
   name: actor-testkit-typed:LoggingTestKitTest
   kind: test
@@ -756,10 +757,10 @@ nodes:
     module: actor-testkit-typed
     class: TestAppenderSpec
     test_cases_approx: 7
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'LoggingTestKit（#1395）で、原典の7件を test_appender_spec.rs に移して成功した（差に触れるケースは無い）。LoggingTestKit そのものに一時的な差が1つ残るので green にしない（docs/pekko-differences.md：trace が無い #1719）。'
+    reason: null
   needs:
     testkit: ['actor-test-kit', 'logging-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']
@@ -775,6 +776,7 @@ nodes:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/test_appender_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/TestProbeSpec.scala
   name: actor-testkit-typed:TestProbeSpec
   kind: test
@@ -9343,7 +9345,7 @@ nodes:
     module: actor-typed-tests
     class: LogMessagesSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -9354,14 +9356,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/log_messages_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/LoggerOpsSpec.scala
   name: actor-typed-tests:LoggerOpsSpec
   kind: test
@@ -9369,7 +9372,7 @@ nodes:
     module: actor-typed-tests
     class: LoggerOpsSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -9380,14 +9383,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/logger_ops_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/MailboxDocSpec.scala
   name: actor-typed-tests:MailboxDocSpec
   kind: test

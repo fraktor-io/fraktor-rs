@@ -74,6 +74,8 @@ mod local_pubsub_test;
 mod local_receptionist_dual_role_spec;
 mod local_receptionist_ordering_spec;
 mod local_receptionist_spec;
+mod log_messages_spec;
+mod logger_ops_spec;
 mod logging_event_missing_message_test;
 mod logging_test_kit_spec;
 mod logging_test_kit_test;

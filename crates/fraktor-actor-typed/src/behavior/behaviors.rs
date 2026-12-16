@@ -17,6 +17,7 @@
 //! The constructors of behaviors.
 
 use alloc::{boxed::Box, collections::BTreeMap, string::String, sync::Arc};
+use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
@@ -24,7 +25,10 @@ use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, BehaviorInterceptor, PartialReceive, Signal, Supervise},
   context::ActorContext,
-  internal::behavior::{InterceptorBehavior, MonitorInterceptor, ReceiveBehavior, WithMdcBehaviorInterceptor},
+  internal::behavior::{
+    InterceptorBehavior, LogMessagesInterceptor, MonitorInterceptor, ReceiveBehavior, WithMdcBehaviorInterceptor,
+  },
+  logging::LogOptions,
   stash::StashBuffer,
   timer::TimerScheduler,
 };
@@ -475,5 +479,25 @@ impl Behaviors {
   {
     let mdc_for_message = Arc::new(mdc_for_message);
     Self::intercept(move || WithMdcBehaviorInterceptor::new(static_mdc.clone(), mdc_for_message.clone()), behavior)
+  }
+
+  /// Wraps `behavior` so that every received message and signal is logged at
+  /// [`LogLevel::Debug`](crate::logging::LogLevel::Debug) before invoking
+  /// `behavior`.
+  ///
+  /// Mirrors `Behaviors.logMessages(behavior)`.
+  pub fn log_messages<T: fmt::Display + Send + 'static>(behavior: Behavior<T>) -> Behavior<T> {
+    Self::log_messages_with_options(LogOptions::new(), behavior)
+  }
+
+  /// Wraps `behavior` so that every received message and signal is logged
+  /// according to `log_options` before invoking `behavior`.
+  ///
+  /// Mirrors `Behaviors.logMessages(logOptions, behavior)`.
+  pub fn log_messages_with_options<T: fmt::Display + Send + 'static>(
+    log_options: LogOptions,
+    behavior: Behavior<T>,
+  ) -> Behavior<T> {
+    Self::intercept(move || LogMessagesInterceptor::new(log_options.clone()), behavior)
   }
 }
