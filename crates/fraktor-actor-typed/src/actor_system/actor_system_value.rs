@@ -65,6 +65,7 @@ pub struct ActorSystem<T: 'static> {
   classic: ClassicActorSystem,
   guardian: ActorRef<T>,
   scheduler: Arc<dyn Scheduler>,
+  logger: Arc<dyn ActorLogger + Send + Sync>,
 }
 
 impl<T: Send + 'static> ActorSystem<T> {
@@ -176,7 +177,8 @@ impl<T: Send + 'static> ActorSystem<T> {
   pub(crate) fn from_classic(classic: ClassicActorSystem) -> Self {
     let guardian = ActorRef::new(Arc::new(ClassicRef::new(classic.guardian(), classic.dead_letters())));
     let scheduler = classic.scheduler().to_typed();
-    Self { classic, guardian, scheduler }
+    let logger: Arc<dyn ActorLogger + Send + Sync> = Arc::new(SystemActorLogger::from_classic(&classic));
+    Self { classic, guardian, scheduler, logger }
   }
 
   /// Sends `message` to the user guardian.
@@ -395,7 +397,7 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// `ActorSystemAdapter.scala:62`).
   #[must_use]
   pub fn log(&self) -> Arc<dyn ActorLogger + Send + Sync> {
-    Arc::new(SystemActorLogger::from_classic(&self.classic))
+    Arc::clone(&self.logger)
   }
 
   /// Returns the kernel system behind this one.

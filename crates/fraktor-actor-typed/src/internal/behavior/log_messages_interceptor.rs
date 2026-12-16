@@ -26,7 +26,9 @@ use core::{any::Any, fmt, marker::PhantomData};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, ReceiveTarget, Signal, SignalTarget},
+  behavior::{
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive, ReceiveTarget, Signal, SignalTarget,
+  },
   context::ActorContext,
   internal::context::{ErasedContextView, RewrapBehaviorFn},
   logging::LogOptions,
@@ -117,7 +119,7 @@ impl<T: fmt::Display + Send + 'static> BehaviorInterceptor<T, T> for LogMessages
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     if self.opts.enabled() {
       let text = format!("actor [{}] received message: {message}", ctx.self_ref().path());
       self.log_entry(ctx, &text);

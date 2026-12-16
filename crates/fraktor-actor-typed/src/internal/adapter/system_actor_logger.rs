@@ -57,14 +57,15 @@ impl SystemActorLogger {
   /// Builds a system-level logger bound to `classic`.
   pub(crate) fn from_classic(classic: &ClassicActorSystem) -> Self {
     let dead = classic.dead_letters();
-    let address = dead.path().root().address();
+    let path = dead.path();
+    let address = AddressDisplay::new(path.root().address()).to_string();
     let system_name = classic.name().to_owned();
     let log_source = format!("ActorSystem({system_name})");
     Self {
       event_stream: classic.event_stream(),
       log_source,
       system_name,
-      address: AddressDisplay::new(address).to_string(),
+      address,
       logger_name: DEFAULT_SYSTEM_LOGGER_NAME.to_owned(),
     }
   }
