@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Apache Pekko v2.0.0 ActorFlowSpec.
+
+extern crate fraktor_actor;
+use std::{
+  fmt::Debug,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
+  thread::yield_now,
+  time::{Duration, Instant},
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{ClassicActorSystemProvider, IllegalStateException, Status},
+  timing::timeout::Timeout,
+};
+use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  graph_ops::{GraphDsl, GraphFlow},
+  operators::MapErrorStage,
+  stage::MaterializationEnv,
+  stage_actor::StreamSupervisor,
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
+};
+use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphSourceProbe, GraphVecSource};
+use fraktor_stream_typed::actor_flow::ActorFlow;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+fn dilated(d: Duration) -> Duration {
+  TestTimeFactor::from_env().dilated(d)
+}
+fn timeout() -> Timeout {
+  Timeout::new(dilated(Duration::from_secs(3)))
+}
+
+fn collect<I: Clone + Send + Sync + 'static, O: Clone + Send + Debug + 'static>(
+  kit: &ActorTestKit,
+  inputs: Vec<I>,
+  flow: GraphFlow<I, O, NotUsed>,
+  start: impl FnOnce(),
+) -> Result<Vec<O>, String> {
+  let sup = StreamSupervisor::start(kit.system().classic_system()).unwrap();
+  let mut b = GraphDsl::new();
+  let src = if inputs.is_empty() {
+    b.add(GraphSourceProbe::new("open", Default::default()))
+  } else {
+    b.add(GraphVecSource::new(inputs))
+  };
+  let (shape, mat) = flow.add_to(&mut b).unwrap();
+  b.discard(mat).unwrap();
+  let (sink, result) = b.add_mat(GraphSeqSink::new());
+  b.connect(src, shape.inlet()).unwrap();
+  b.connect(shape.outlet(), sink).unwrap();
+  let (i, seq) =
+    b.build(result).unwrap().materialize(&MaterializationEnv::empty().with_supervisor(sup.clone())).unwrap();
+  let mut i = i.with_supervisor(sup.clone());
+  i.init();
+  i.execute(10000);
+  start();
+  let deadline = Instant::now() + dilated(Duration::from_secs(5));
+  loop {
+    sup.system().run_until_idle();
+    i.run_async_inputs(usize::MAX, 10000);
+    i.execute(10000);
+    if let Some(done) = seq.terminal() {
+      return done.map(|()| seq.elements());
+    }
+    assert!(Instant::now() < deadline, "stream stalled after {:?}", seq.elements());
+    yield_now();
+  }
+}
+
+#[derive(Clone)]
+struct Asking(String, ActorRef<String>);
+
+#[test]
+fn produce_asked_elements_context_and_termination() {
+  let mut kit = ActorTestKit::new("ActorFlowSpec");
+  let replier = kit.spawn(Behaviors::receive_message(|Asking(s, to): Asking| {
+    if s == "TERMINATE" {
+      return Behaviors::stopped();
+    }
+    to.tell(format!("{s}!!!"));
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask(2, &replier, timeout(), Asking).unwrap();
+  assert_eq!(collect(&kit, vec!["hello".to_owned(); 3], flow.clone(), || {}).unwrap(), vec!["hello!!!"; 3]);
+  let ctx = ActorFlow::ask_with_context(2, &replier, timeout(), Asking).unwrap();
+  assert_eq!(
+    collect(&kit, (0..3).map(|n| ("hello".to_owned(), n)).collect(), ctx, || {}).unwrap(),
+    (0..3).map(|n| ("hello!!!".to_owned(), n)).collect::<Vec<_>>()
+  );
+  let err = collect(&kit, vec![], flow, || replier.tell(Asking("TERMINATE".into(), ActorRef::ignore()))).unwrap_err();
+  assert!(err.starts_with("Actor watched by [ask()] has terminated!"), "{err}");
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn produce_asked_elements_in_order() {
+  let mut kit = ActorTestKit::new("ActorFlowOrder");
+  let target = kit.spawn(Behaviors::receive_message(|Asking(s, to): Asking| {
+    to.tell(format!("{s}!!!"));
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask(2, &target, timeout(), Asking).unwrap();
+  let inputs = (1..=50).map(|i| i.to_string()).collect();
+  assert_eq!(collect(&kit, inputs, flow, || {}).unwrap(), (1..=50).map(|i| format!("{i}!!!")).collect::<Vec<_>>());
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn signal_ask_timeout_failure() {
+  let mut kit = ActorTestKit::new("ActorFlowTimeout");
+  let target = kit.spawn(Behaviors::ignore::<Asking>());
+  let flow = ActorFlow::ask(4, &target, Timeout::new(dilated(Duration::from_millis(10))), Asking).unwrap();
+  let err = collect(&kit, (1..=5).map(|i| format!("{i} nope")).collect(), flow, || {}).unwrap_err();
+  assert!(err.starts_with("Ask timed out on [Actor"), "{err}");
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn resume_after_make_message_panic() {
+  let mut kit = ActorTestKit::new("ActorFlowSupervision");
+  let replier = kit.spawn(Behaviors::receive_message(|Asking(s, to): Asking| {
+    to.tell(format!("{s}!!!"));
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask(2, &replier, timeout(), |s: String, to: ActorRef<String>| {
+    assert_ne!(s, "boom", "make_message boom");
+    Asking(s, to)
+  })
+  .unwrap()
+  .add_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
+  let inputs = vec!["ok1".to_owned(), "boom".to_owned(), "ok2".to_owned()];
+  assert_eq!(collect(&kit, inputs, flow, || {}).unwrap(), vec!["ok1!!!".to_owned(), "ok2!!!".to_owned()]);
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn preserve_failed_reply_cause_for_downcast() {
+  let mut kit = ActorTestKit::new("ActorFlowFailedCause");
+  let replier = kit.spawn(Behaviors::receive_message(|Asking(_s, to): Asking| {
+    let reply_to = to.classic_ref().unwrap();
+    reply_to.tell(Status::failure(IllegalStateException::new("boom".into())), reply_to.no_sender());
+    Behaviors::same()
+  }));
+  let saw_cause = Arc::new(AtomicBool::new(false));
+  let flag = saw_cause.clone();
+  let check_cause = GraphFlow::from_flow_stage(MapErrorStage::<String>::new(move |err| {
+    assert!(err.downcast_ref::<IllegalStateException>().is_some(), "{err:?}");
+    flag.store(true, Ordering::SeqCst);
+    None
+  }));
+  let flow = ActorFlow::ask(2, &replier, timeout(), Asking).unwrap().via(check_cause);
+  let err = collect(&kit, vec!["hello".to_owned()], flow, || {}).unwrap_err();
+  assert_eq!(err, "boom");
+  assert!(saw_cause.load(Ordering::SeqCst));
+  kit.shutdown_test_kit();
+}

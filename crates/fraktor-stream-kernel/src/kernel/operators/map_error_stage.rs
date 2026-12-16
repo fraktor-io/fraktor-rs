@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::marker::PhantomData;
 
-use super::{FlowStage, PullUpstreamOutHandler};
+use super::{FlowStage, PullUpstreamOutHandler, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -102,4 +102,9 @@ impl<T: Send + 'static> FlowStage for MapErrorStage<T> {
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
     Ok((logic, NotUsed))
   }
+}
+
+impl<T: Send + 'static> TypedFlowStage for MapErrorStage<T> {
+  type In = T;
+  type Out = T;
 }
