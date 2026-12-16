@@ -828,7 +828,7 @@ class FraktorCiGateTests(unittest.TestCase):
     def setUp(self) -> None:
         gate = _load("main-pr-ci.yml")["jobs"]["gate"]
         self.gate = gate
-        self.script = next(step["run"] for step in gate["steps"] if step.get("name") == "Require CI success")
+        self.script, = (step["run"] for step in gate["steps"] if "CI_RESULT" in step.get("env", {}))
 
     def _exit_code(self, ci_result: str, event: str = "pull_request", quint_specs: str = "false", **extra: str) -> int:
         env = {
