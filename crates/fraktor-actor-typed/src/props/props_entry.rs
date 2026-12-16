@@ -16,7 +16,7 @@
 
 //! A single configuration node in a [`Props`](crate::props::Props) chain.
 
-use crate::props::{DispatcherSelector, MailboxSelector, PropsEntryKind};
+use crate::props::{ActorTags, DispatcherSelector, MailboxSelector, PropsEntryKind};
 
 /// One configuration node stored in a [`Props`](crate::props::Props) chain.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +25,8 @@ pub enum PropsEntry {
   Dispatcher(DispatcherSelector),
   /// A mailbox selector node.
   Mailbox(MailboxSelector),
+  /// An actor tag set.
+  Tags(ActorTags),
 }
 
 impl PropsEntry {
@@ -34,6 +36,7 @@ impl PropsEntry {
     match self {
       | Self::Dispatcher(_) => PropsEntryKind::Dispatcher,
       | Self::Mailbox(_) => PropsEntryKind::Mailbox,
+      | Self::Tags(_) => PropsEntryKind::Tags,
     }
   }
 
@@ -42,7 +45,7 @@ impl PropsEntry {
   pub const fn dispatcher_code(&self) -> u8 {
     match self {
       | Self::Dispatcher(selector) => selector.kind_code(),
-      | Self::Mailbox(_) => 0,
+      | Self::Mailbox(_) | Self::Tags(_) => 0,
     }
   }
 }

@@ -38,11 +38,18 @@ use core::time::Duration;
 
 use std::sync::Arc;
 
+use fraktor_actor_kernel::kernel::actor::scheduler::{
+  Cancellable, RepeatControl, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+};
+
 use registration::Registration;
 use shared_state::SharedState;
 
 /// A callback the scheduler runs when a registration becomes due.
 type Callback = Arc<dyn Fn() + Send + Sync>;
+
+/// One run of a registration, which tells whether a repeat runs again.
+type Round = Arc<dyn Fn() -> RepeatControl + Send + Sync>;
 
 /// Drives scheduled callbacks from a clock that only a test moves.
 ///
@@ -104,6 +111,7 @@ type Callback = Arc<dyn Fn() + Send + Sync>;
 /// re-registers it only after the callback returns normally. An unwinding
 /// `time_passes` releases the advance so the scheduler can be advanced again;
 /// callback effects and the clock at its deadline are not rolled back.
+#[derive(Clone)]
 pub struct ManualScheduler {
   shared: Arc<SharedState>,
 }
@@ -125,7 +133,7 @@ impl ManualScheduler {
   /// Panics when `interval` is zero or a deadline computed during registration
   /// overflows the time range. Neither leaves a registration behind.
   pub fn schedule(&self, initial_delay: Duration, interval: Duration, callback: Callback) -> ManualSchedulerTask {
-    self.register(initial_delay, Registration::repeating(interval, callback))
+    self.register(initial_delay, Registration::repeating(interval, continuing(callback)))
   }
 
   /// Registers `callback` to run once after `delay`.
@@ -139,7 +147,7 @@ impl ManualScheduler {
   /// Panics when the deadline overflows the time range, leaving no
   /// registration behind.
   pub fn schedule_once(&self, delay: Duration, callback: Callback) -> ManualSchedulerTask {
-    self.register(delay, Registration::once(callback))
+    self.register(delay, Registration::once(continuing(callback)))
   }
 
   /// Advances the clock by `amount` and runs every callback that comes due.
@@ -205,6 +213,97 @@ impl Default for ManualScheduler {
   fn default() -> Self {
     Self::new()
   }
+}
+
+impl ManualScheduler {
+  /// Returns why the [`Scheduler`] trait refuses a registration the inherent
+  /// API would panic on, before anything is registered.
+  fn refusal(now: Duration, delay: Duration, interval: Option<Duration>) -> Option<ScheduleError> {
+    if interval.is_some_and(|interval| interval.is_zero()) {
+      return Some(ScheduleError::InvalidPeriod("a repeating schedule needs a non-zero interval".to_owned()));
+    }
+    let Some(deadline) = now.checked_add(delay) else {
+      return Some(ScheduleError::DelayTooLong(
+        "the first deadline of a registration must fit the time range".to_owned(),
+      ));
+    };
+    let next = interval.filter(|_| delay.is_zero()).map(|interval| deadline.checked_add(interval));
+    if next.is_some_and(|next| next.is_none()) {
+      return Some(ScheduleError::DelayTooLong(
+        "the next deadline of a repeating registration must fit the time range".to_owned(),
+      ));
+    }
+    None
+  }
+
+  fn schedule_task(
+    &self,
+    delay: Duration,
+    interval: Option<Duration>,
+    task: Arc<dyn SchedulerTask>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    if let Some(refusal) = Self::refusal(self.shared.now(), delay, interval) {
+      return Err(refusal);
+    }
+    let registration = match interval {
+      | Some(interval) => Registration::repeating(interval, Arc::new(move || task.run_repeating())),
+      | None => Registration::once(Arc::new(move || {
+        task.run();
+        RepeatControl::Continue
+      })),
+    };
+    Ok(Arc::new(self.register(delay, registration)))
+  }
+}
+
+/// Runs a [`SchedulerTask`] on the manual clock, on the thread that calls
+/// `time_passes` or schedules zero-delay work, whatever `executor` it is given,
+/// as `ExplicitlyTriggeredScheduler` runs its jobs on the calling thread.
+///
+/// A repeating task that returns [`RepeatControl::Stop`] is not run again and
+/// its handle is not marked cancelled, as `ExplicitlyTriggeredScheduler` drops
+/// a job whose body throws without touching its `Cancellable`
+/// (`ExplicitlyTriggeredScheduler.scala:98-102`).
+impl Scheduler for ManualScheduler {
+  fn schedule_once(
+    &self,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_task(delay, None, task)
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    initial_delay: Duration,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_task(initial_delay, Some(delay), task)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    initial_delay: Duration,
+    interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_task(initial_delay, Some(interval), task)
+  }
+
+  fn max_frequency(&self) -> f64 {
+    42.0
+  }
+}
+
+fn continuing(callback: Callback) -> Round {
+  Arc::new(move || {
+    callback();
+    RepeatControl::Continue
+  })
 }
 
 fn add(what: &str, now: Duration, amount: Duration) -> Duration {

@@ -24,7 +24,11 @@ use fraktor_actor_port::ExecutionHost;
 
 use super::StdExecutionHost;
 
-use std::thread;
+use std::{
+  sync::mpsc::{self, RecvTimeoutError},
+  thread,
+};
+
 #[test]
 fn the_wait_clock_runs_forward_in_real_time() {
   let before = StdExecutionHost.wait_time().expect("the std host has a wait clock");
@@ -60,4 +64,59 @@ fn std_host_provides_its_own_deadline_timer() {
   let host: &dyn ExecutionHost = &StdExecutionHost;
   let timer = host.deadline_timer().expect("std deadline timer");
   assert!(core::ptr::addr_eq(timer, host));
+}
+
+fn deadline_counts(cancelled: u8) -> [[usize; 2]; 3] {
+  let host: &'static dyn ExecutionHost = &StdExecutionHost;
+  let timer = host.deadline_timer().expect("std host timer");
+  let (send, receive) = mpsc::channel();
+  // The decision thread cannot claim a child until the parent returns.
+  // This makes cancellation deterministic even at a zero delay.
+  let parent = timer.schedule_after(
+    Duration::ZERO,
+    Box::new(move || {
+      for index in 0_usize..3 {
+        let event = send.clone();
+        let stop = timer.schedule_after(
+          Duration::ZERO,
+          Box::new(move || {
+            event.send(Some((index, 0_usize))).unwrap();
+            Some(Box::new(move || event.send(Some((index, 1))).unwrap()))
+          }),
+        );
+        if cancelled & (1 << index) != 0 {
+          stop();
+        }
+      }
+      send.send(None).unwrap();
+      None
+    }),
+  );
+  let mut counts = [[0_usize; 2]; 3];
+  let mut submitted = false;
+  // Each cancelled decision drops its sender when discarded. Every other
+  // sender lives through delivery, so disconnection ends the observation.
+  loop {
+    match receive.recv_timeout(dilated(Duration::from_secs(5))) {
+      | Ok(Some((index, phase))) => counts[index][phase] += 1,
+      | Ok(None) => submitted = true,
+      | Err(RecvTimeoutError::Disconnected) => break,
+      | Err(RecvTimeoutError::Timeout) => panic!("deadline jobs did not finish for mask {cancelled}"),
+    }
+  }
+  assert!(submitted);
+  parent();
+  counts
+}
+
+#[test]
+fn optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries() {
+  for cancelled in 0_u8..8 {
+    let expected = std::array::from_fn(|index| [usize::from(cancelled & (1 << index) == 0); 2]);
+    assert_eq!(deadline_counts(cancelled), expected, "mask {cancelled}");
+    // A missing or extra cancellation of the first job must be observable.
+    let inverted = deadline_counts(cancelled ^ 1);
+    assert_ne!(inverted[0], expected[0], "mutated mask {cancelled}");
+    assert_eq!(inverted[1..], expected[1..]);
+  }
 }

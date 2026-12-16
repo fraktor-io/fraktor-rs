@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{ChaseBudget, EventBudget};
+use super::{ChaseBudget, DriverResumeDecision, EventBudget};
 
 #[test]
 fn zero_event_budget_is_already_exhausted() {
@@ -70,4 +70,21 @@ fn chase_stops_after_the_last_step_or_when_aborted() {
   let aborted = chased.abort();
   assert_eq!((aborted.limit, aborted.remaining), (u32::MAX, 0));
   assert_eq!(aborted.try_consume(), None);
+}
+
+#[test]
+fn driver_resume_decision_clears_when_stopped_and_arms_when_exhausted_with_work() {
+  for limit in [0, 1, u32::MAX] {
+    for pending in [false, true] {
+      for was in [false, true] {
+        assert!(!DriverResumeDecision::evaluate(true, limit, pending, was).is_resume_pending());
+      }
+    }
+  }
+  for was in [false, true] {
+    assert!(DriverResumeDecision::evaluate(false, 0, true, was).is_resume_pending());
+    assert_eq!(DriverResumeDecision::evaluate(false, 0, false, was).is_resume_pending(), was);
+    assert_eq!(DriverResumeDecision::evaluate(false, 1, true, was).is_resume_pending(), was);
+    assert_eq!(DriverResumeDecision::evaluate(false, u32::MAX, false, was).is_resume_pending(), was);
+  }
 }

@@ -53,7 +53,8 @@ jobs:
     needs: ci
     # Runs when CI fails too, but not in a run a newer push cancelled (#1249).
     if: ${{ !cancelled() }}
-    permissions: {}
+    permissions:
+      pull-requests: read
     # Merge groups run on `fraktor` (#1839, #2043); pull_request (and other
     # events) run on `ubuntu-latest` so the gate does not compete for
     # `fraktor-pr` slots (#2081).
@@ -75,6 +76,9 @@ jobs:
           QUINT_RAN: ${{ needs.ci.outputs.quint-ran }}
           DOCS_ONLY: ${{ needs.ci.outputs.docs-only }}
           DOCS_CHECK_RESULT: ${{ needs.ci.outputs.docs-check-result }}
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ format('repos/{0}/pulls/{1}', github.repository, github.event.pull_request.number) }}
+          ATTEMPT: ${{ github.run_attempt }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         # A pull_request and a merge group pass on the same terms (#576).
         # A change that pr-ci-jobs found docs-only needs docs-check. Any other
@@ -90,6 +94,12 @@ jobs:
         # It passes, since a Draft can be neither merged nor enqueued; marking
         # the PR ready starts a newer run on the same head that requires all.
         run: |
+          if [[ "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
+            if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
+              echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2
+              exit 1
+            fi
+          fi
           if [[ "$EVENT" != pull_request && "$EVENT" != merge_group ]]; then
             printf 'Unexpected event for Fraktor CI Gate: %s\n' "${EVENT:-<missing>}" >&2
             exit 1

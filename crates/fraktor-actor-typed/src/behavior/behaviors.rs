@@ -66,6 +66,28 @@ impl Behaviors {
   ///
   /// let _context: &mut dyn ActorContext<()> = None;
   /// ```
+  ///
+  /// The context borrow cannot escape `setup` into an outer binding.
+  ///
+  /// ```compile_fail
+  /// use fraktor_actor_typed::{
+  ///   behavior::{Behavior, Behaviors},
+  ///   context::ActorContext,
+  /// };
+  ///
+  /// fn escape_context_outside() -> Behavior<String> {
+  ///   let mut escaped: Option<&mut dyn ActorContext<String>> = None;
+  ///   let behavior = Behaviors::setup(|ctx: &mut dyn ActorContext<String>| {
+  ///     let _children = ctx.children();
+  ///     escaped = Some(ctx);
+  ///     Behaviors::empty()
+  ///   });
+  ///   if let Some(ctx) = escaped {
+  ///     let _children = ctx.children();
+  ///   }
+  ///   behavior
+  /// }
+  /// ```
   pub fn setup<T, F>(factory: F) -> Behavior<T>
   where
     T: 'static,
@@ -184,6 +206,45 @@ impl Behaviors {
   /// `on_message`.
   ///
   /// Mirrors `Behaviors.receive`.
+  ///
+  /// The context borrow cannot escape into another thread spawned during
+  /// message handling.
+  ///
+  /// ```compile_fail
+  /// use fraktor_actor_typed::{
+  ///   behavior::{Behavior, Behaviors},
+  ///   context::ActorContext,
+  /// };
+  ///
+  /// fn escape_context_to_thread() -> Behavior<String> {
+  ///   Behaviors::receive(|ctx: &mut dyn ActorContext<String>, _msg: String| {
+  ///     std::thread::spawn(move || {
+  ///       let _children = ctx.children();
+  ///     });
+  ///     Behaviors::same()
+  ///   })
+  /// }
+  /// ```
+  ///
+  /// A child behavior's `setup` closure cannot capture the parent actor's
+  /// context borrow.
+  ///
+  /// ```compile_fail
+  /// use fraktor_actor_typed::{
+  ///   behavior::{Behavior, Behaviors},
+  ///   context::ActorContext,
+  /// };
+  ///
+  /// fn capture_parent_context_in_child_setup() -> Behavior<String> {
+  ///   Behaviors::receive(|ctx: &mut dyn ActorContext<String>, _msg: String| {
+  ///     let _child = ctx.spawn_anonymous(Behaviors::setup(move |_child_ctx: &mut dyn ActorContext<String>| {
+  ///       let _children = ctx.children();
+  ///       Behaviors::empty()
+  ///     }));
+  ///     Behaviors::same()
+  ///   })
+  /// }
+  /// ```
   pub fn receive<T, F>(on_message: F) -> Behavior<T>
   where
     T: 'static,

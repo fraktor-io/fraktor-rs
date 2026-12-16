@@ -1,0 +1,5 @@
+{
+"expectCompleteRejectsErrorTest":[{"action":"init","verdict":"none","failure":"","collected":[]},{"action":"emitError","verdict":"none","failure":"","collected":[]},{"action":"expectComplete","verdict":"pass","failure":"","collected":[]}],
+"expectNextWithTimeoutPFTimesOutTest":[{"action":"init","verdict":"none","failure":"","collected":[]},{"action":"expectNextWithTimeoutPF(1)","verdict":"fail","failure":"mismatch","collected":[]}],
+"toStrictFailsOnErrorWithPrefixTest":[{"action":"init","verdict":"none","failure":"","collected":[]},{"action":"emitNext(1)","verdict":"none","failure":"","collected":[]},{"action":"emitNext(2)","verdict":"none","failure":"","collected":[]},{"action":"emitError","verdict":"none","failure":"","collected":[]},{"action":"toStrict","verdict":"fail","failure":"on-error","collected":[]}]
+}

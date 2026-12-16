@@ -16,6 +16,7 @@
 
 //! The props of a typed actor: the choices about its deployment.
 
+mod actor_tags;
 mod dispatcher_selector;
 mod mailbox_selector;
 mod props_entry;
@@ -23,6 +24,7 @@ mod props_entry_kind;
 mod props_lookup;
 mod props_value;
 
+pub use actor_tags::ActorTags;
 pub use dispatcher_selector::DispatcherSelector;
 pub use mailbox_selector::MailboxSelector;
 pub use props_entry::PropsEntry;

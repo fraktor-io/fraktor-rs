@@ -171,7 +171,8 @@ class EmptyShardTests(unittest.TestCase):
         self.assertIsNotNone(pin)
         pr = workflow.split("  quint-verify-pr:", 1)[1].split("  quint-verify-full-changed:", 1)[0]
         self.assertIn(f"uses: j5ik2o/ci/actions/quint-verify@{pin[1]}", pr)
-        self.assertIn(f"shard: {list(range(1, SHARDS + 1))}", pr)
+        self.assertIn("shard: ${{ fromJSON(needs.changes.outputs.pr_shards) }}", pr)
+        self.assertIn(f"pr_shards: ${{{{ steps.cache.outputs.pr_shards || '{list(range(1, SHARDS + 1))}' }}}}", workflow)
         self.assertIn(f"--shards {SHARDS} ", pr)
 
 

@@ -321,6 +321,20 @@ class LocaleConfigTests(unittest.TestCase):
             nav,
         )
 
+    def test_render_locale_config_localizes_development_nav_section(self) -> None:
+        rendered = build_site.render_locale_config(build_site.DEFAULT_CONFIG.read_text(encoding="utf-8"), "ja")
+        self.assertIn(
+            {
+                "開発": [
+                    {"コントリビューション": "dev/contributing.md"},
+                    {"開発環境セットアップ": "dev/development-setup.md"},
+                    {"テストと検証": "dev/testing-and-verification.md"},
+                    {"ドキュメント方針": "dev/documentation-policy.md"},
+                ]
+            },
+            tomllib.loads(rendered)["project"]["nav"],
+        )
+
     def test_render_locale_config_rejects_missing_wip_exclusion(self) -> None:
         bad_config = BASE_CONFIG.replace('exclude_docs = "wip/**"', 'exclude_docs = ""')
         with self.assertRaises(ValueError):

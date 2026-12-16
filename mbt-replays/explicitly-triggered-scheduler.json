@@ -9,7 +9,9 @@
     "explicitly-triggered-scheduler-cancelled-task-fires",
     "explicitly-triggered-scheduler-cancel-one-cancels-all",
     "explicitly-triggered-scheduler-once-repeats",
-    "explicitly-triggered-scheduler-in-flight-cancel-reschedules"
+    "explicitly-triggered-scheduler-in-flight-cancel-reschedules",
+    "explicitly-triggered-scheduler-stop-reschedules",
+    "explicitly-triggered-scheduler-cancel-marks-only-success"
   ],
   "package": "fraktor-testkit",
   "target": "explicitly_triggered_scheduler_mbt_test",

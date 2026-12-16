@@ -3463,10 +3463,10 @@ nodes:
     module: actor-tests
     class: EventBusSpec
     test_cases_approx: 16
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'All 42 cases pass. ActorEventBus still lacks one-argument unsubscribe (#661), which none of these cases exercises.'
+    reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'fish-for-message']
     premise_flags: []
@@ -3482,6 +3482,7 @@ nodes:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/event_bus_spec.rs
   goal: G0f
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
   name: actor-tests:EventStreamSpec
   kind: test
@@ -6248,6 +6249,18 @@ nodes:
     - test: slice_c_actor_system_terminate_closes_scheduler_and_runs_task_run_on_close
       kind: auxiliary
       reason: "#601 Slice C の ActorSystem::terminate による scheduler 閉鎖と TaskRunOnClose 実行を検証する補助統合テスト。"
+    - test: injected_wheel_rejects_a_dispatcher_timeout_only_the_configured_tick_can_fit
+      kind: auxiliary
+      reason: "#573 Reject a dispatcher timeout that exceeds the injected wheel range despite a longer configured tick."
+    - test: injected_wheel_accepts_a_dispatcher_timeout_beyond_the_configured_range
+      kind: auxiliary
+      reason: "#573 Accept and schedule a timeout when the injected wheel has a longer tick than the configured one."
+    - test: injected_wheel_runs_on_manual_ticks_and_mailbox_drains
+      kind: auxiliary
+      reason: "#573 Drive the injected wheel through manual ticks and mailbox drains, then close it on termination."
+    - test: injected_wheel_runs_in_the_background_without_manual_ticks
+      kind: auxiliary
+      reason: "#573 Check that the background driver runs tasks on the injected wheel without manual ticks."
     - test: slice_c_revolver_scheduler_driver_executes_real_time_task_and_stops_cleanly
       kind: auxiliary
       reason: "#601 Slice C の RevolverSchedulerDriver 実時間駆動と停止を検証する補助統合テスト。"
@@ -7446,6 +7459,12 @@ nodes:
     - test: delegate_publishes_empty_unhandled_event_when_delegator_consumes_non_clone_message
       kind: auxiliary
       reason: "Added by #304: verifies ActorContext::delegate publishes an empty UnhandledMessage envelope when a delegator consumes a non-Clone message by value and returns Behaviors::unhandled. Not an upstream case."
+    - test: behavior_test_kit_counts_a_consumed_unhandled_delegation
+      kind: auxiliary
+      reason: "Added by #514: BehaviorTestKit counts a delegation whose delegator consumed the message and returned Behaviors::unhandled, which unhandled_messages cannot hold. Not an upstream case."
+    - test: try_delegate_reports_a_consumed_unhandled_message_to_a_context_without_an_erased_view
+      kind: auxiliary
+      reason: "Added by #510: a custom ActorContext without an erased view still records a consumed-unhandled delegation through ActorContext::on_unhandled_empty. A Rust extension with no upstream case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextPipeToSelfSpec.scala
@@ -7830,10 +7849,11 @@ nodes:
     module: actor-typed-tests
     class: ActorThreadSpec
     test_cases_approx: 9
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: adapt
+    reason: "Option A conditional exclusions approved by owner (2026-12-15) for all 9 cases in #426 (docs/design/actor-typed-plan.md): cases 1-4 prevented at compile time by borrow-checked &mut dyn ActorContext<T> (behaviors.rs:90-96, 234-240); cases 5-6 enforce 'static + Send + Sync closures (actor_context.rs:588, 605); cases 7-9 replaced by ExtensibleBehavior (extensible_behavior.rs:71). All compile_fail doctests and ActorTestKit runtime substitute tests pass."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: ['eventually']
@@ -7841,14 +7861,83 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 9
+    ported: 0
+    passing: 0
+    excluded:
+    - name: detect illegal access to ActorContext from outside
+      reason: "ActorThreadSpec.scala:51-68: Rust borrow checker prevents &mut dyn ActorContext<T> from escaping Behaviors::setup (behaviors.rs:90-96). Substitute: compile_fail doctest on Behaviors::setup (escape_context_outside)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access to ActorContext from other thread when processing message
+      reason: "ActorThreadSpec.scala:70-94: Rust borrow checker prevents &mut dyn ActorContext<T> from escaping Behaviors::receive into another thread (behaviors.rs:234-240). Substitute: compile_fail doctest on Behaviors::receive (escape_context_to_thread)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access to ActorContext from other thread after processing message
+      reason: "ActorThreadSpec.scala:96-122: Rust borrow checker prevents &mut dyn ActorContext<T> from escaping Behaviors::receive into another thread after handling (behaviors.rs:234-240). Substitute: compile_fail doctest on Behaviors::receive (escape_context_to_thread)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access from child
+      reason: "ActorThreadSpec.scala:124-144: Rust borrow checker prevents child Behaviors::setup from capturing parent &mut dyn ActorContext<T> (behaviors.rs:90-96, 234-240). Substitute: compile_fail doctest on Behaviors::receive (capture_parent_context_in_child_setup)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: allow access from message adapter
+      reason: "ActorThreadSpec.scala:146-165: ActorContext::message_adapter requires 'static + Send + Sync mapper (actor_context.rs:588), so capturing &mut dyn ActorContext<T> is impossible at compile time. Substitute: ActorTestKit runtime test message_adapter_runs_mapper_on_target_actor_receive_thread_and_reads_children."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: allow access from ask response mapper
+      reason: "ActorThreadSpec.scala:167-187: ActorContext::ask requires 'static + Send + Sync response mapper (actor_context.rs:605), so capturing &mut dyn ActorContext<T> is impossible at compile time. Substitute: ActorTestKit runtime test ask_response_mapper_runs_on_target_actor_receive_thread_and_reads_children."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect wrong context in construction of AbstractBehavior
+      reason: "ActorThreadSpec.scala:189-216: ExtensibleBehavior replaces AbstractBehavior and receives ActorContext per call instead of storing it (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access from AbstractBehavior constructor
+      reason: "ActorThreadSpec.scala:218-242: ExtensibleBehavior replaces AbstractBehavior and cannot store &mut dyn ActorContext<T> (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect sharing of same AbstractBehavior instance
+      reason: "ActorThreadSpec.scala:244-278: ExtensibleBehavior is stateless with respect to ActorContext, so sharing one instance across actors supplies each actor's own context (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_thread_spec.rs
+    tests_not_counted:
+    - test: message_adapter_runs_mapper_on_target_actor_receive_thread_and_reads_children
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec case 5 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
+    - test: ask_response_mapper_runs_on_target_actor_receive_thread_and_reads_children
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec case 6 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
+    - test: shared_extensible_behavior_receives_distinct_actor_context_self_paths
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec cases 7-9 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
   goal: null
+  conditional_exclusion:
+    bundle: actor-typed-thread-safety
+    decision: "Option A conditional exclusions with compile_fail doctests and ActorTestKit runtime substitute tests (owner, 2026-12-15)"
+    approved_by: "owner (2026-12-15)"
+    approved_at: "2026-12-15"
+    inquiry_doc: "docs/design/actor-typed-plan.md"
+    reason: "Rust's borrow checker, 'static + Send + Sync closure bounds, and ExtensibleBehavior prevent the JVM runtime thread-safety violations tested by ActorThreadSpec.scala at compile time; verified by compile_fail doctests and ActorTestKit runtime substitutes."
+    alternatives:
+    - kind: rust_doc_test
+      target: "crates/fraktor-actor-typed/src/behavior/behaviors.rs"
+      description: "Cases 1-4: compile_fail doctests proving &mut dyn ActorContext<T> cannot escape setup, escape into spawned threads, or be captured by a child setup closure."
+      fulfilled: true
+      evidence: "crates/fraktor-actor-typed/src/behavior/behaviors.rs"
+    - kind: rust_test
+      target: "crates/fraktor-testkit-typed/tests/actor_thread_spec.rs"
+      description: "Cases 5-6: ActorTestKit runtime tests verifying message_adapter and ask mappers execute on the target actor's receive thread and ctx.children() succeeds on delivery."
+      fulfilled: true
+      evidence: "crates/fraktor-testkit-typed/tests/actor_thread_spec.rs"
+    - kind: rust_doc_test
+      target: "crates/fraktor-actor-typed/src/behavior/extensible_behavior.rs"
+      description: "Cases 7-9: compile_fail doctest proving ExtensibleBehavior cannot store &mut dyn ActorContext<T>, paired with shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      fulfilled: true
+      evidence: "crates/fraktor-actor-typed/src/behavior/extensible_behavior.rs"
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/javadsl/AdaptationFailureSpec.scala
   name: actor-typed-tests:AdaptationFailureSpec
   kind: test
@@ -9653,11 +9742,12 @@ nodes:
   pekko:
     module: actor-typed-tests
     class: PropsAdapterSpec
-    test_cases_approx: 1
-  status: unported
+    test_cases_approx: 6
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 6 upstream v2.0.0 cases to crates/fraktor-testkit-typed/tests/props_adapter_spec.rs with ActorTags, Deploy.tags, and typed default mailbox in PropsAdapter (#426)."
   needs:
     testkit: []
     premise_flags: []
@@ -9665,13 +9755,23 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/props_adapter_spec.rs
+    tests_not_counted:
+    - test: tags_alone_are_enumerated
+      kind: auxiliary
+      reason: "Checks the Rust entries slice against the length of a tag-only chain (#754)."
+    - test: tags_preserve_mixed_order_and_filtering
+      kind: auxiliary
+      reason: "Checks Rust equality and filtering when tag and selector nodes are interleaved (#754)."
+    - test: empty_head_tags_shadow_older_tags
+      kind: auxiliary
+      reason: "Covers an empty first tag set beyond the six PropsAdapterSpec examples (#754)."
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/PropsSpec.scala
   name: actor-typed-tests:PropsSpec
@@ -9768,10 +9868,10 @@ nodes:
     module: actor-typed-tests
     class: ReceptionistApiSpec
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 原典はコンパイルだけを確かめる compileOnlySpec の1件で、移植は同じ API の呼び出しを実際の系で走らせる1件である。原典が同じ参照を購読者とサービスの両方にする箇所は、受付が一つの参照の二役を拒むので、サービスを別のアダプタにした
   needs:
     testkit: []
     premise_flags: []
@@ -9779,14 +9879,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/receptionist_api_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/receptionist/ReceptionistApiTest.java
   name: actor-typed-tests:ReceptionistApiTest
   kind: test
@@ -10085,10 +10186,10 @@ nodes:
     module: actor-typed-tests
     class: SpawnProtocolDocSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: 'Ported 1 of 1 case ("be able to spawn actors") with SpawnProtocol as ActorSystem guardian and ctx.ask (#426).'
   needs:
     testkit: ['actor-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']
@@ -10096,14 +10197,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/spawn_protocol_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/SpawnProtocolDocTest.java
   name: actor-typed-tests:SpawnProtocolDocTest
   kind: test
@@ -10138,10 +10240,10 @@ nodes:
     module: actor-typed-tests
     class: SpawnProtocolSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: 'Ported all 6 of 6 cases (4 SpawnProtocolSpec + 2 StubbedSpawnProtocolSpec) with SpawnProtocol, Quint spec, and real-path MBT (#426).'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'receive-message', 'behavior-test-kit', 'test-inbox', 'log-capturing']
     premise_flags: []
@@ -10149,14 +10251,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/spawn_protocol_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/StashBufferInstrumentationPointsSpec.scala
   name: actor-typed-tests:StashBufferInstrumentationPointsSpec
   # v2.0.0 追加（#556）。
@@ -29290,10 +29393,10 @@ nodes:
     module: stream-testkit
     class: ScriptedTest
     test_cases_approx: 0
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "#677 ScriptRunner still uses manual pulls. See docs/pekko-differences/677-scripted-test.yaml."
   needs:
     testkit: ['receive-while', 'stream-testkit']
     premise_flags: []
@@ -29301,13 +29404,59 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 0
+    ported: 0
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/script_runner_test.rs
+    tests_not_counted:
+    - test: script_allows_a_phase_outputs_only_after_its_last_input
+      kind: auxiliary
+      reason: "#677 checks phase output release and completion cursors in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_a_phase_without_input
+      kind: auxiliary
+      reason: "#677 checks a phase without inputs in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_an_output_while_none_is_pending
+      kind: auxiliary
+      reason: "#677 checks output before release in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_an_unexpected_output
+      kind: auxiliary
+      reason: "#677 checks an unexpected output value in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_a_premature_completion
+      kind: auxiliary
+      reason: "#677 checks premature completion in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_input_beyond_the_script
+      kind: auxiliary
+      reason: "#677 checks input after exhaustion in the ScriptedTest helper, which declares no upstream cases."
+    - test: run_script_passes_for_an_operator_that_follows_the_script
+      kind: auxiliary
+      reason: "#677 checks the default runner in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_passes_for_many_random_schedules
+      kind: auxiliary
+      reason: "#677 checks seeded demand schedules in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_fails_when_the_operator_produces_an_unexpected_element
+      kind: auxiliary
+      reason: "#677 checks a mismatched operator in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_fails_when_the_operator_completes_prematurely
+      kind: auxiliary
+      reason: "#677 checks a short output stream in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_transitions_share_elements_but_advance_independent_cursors
+      kind: auxiliary
+      reason: "#677 checks shared phase storage in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_rejects_empty_overrun_ranges
+      kind: auxiliary
+      reason: "#677 checks invalid overrun bounds in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_rejects_zero_request_but_allows_one
+      kind: auxiliary
+      reason: "#677 checks request bounds in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_stops_a_live_stage_before_reporting_a_mismatch
+      kind: auxiliary
+      reason: "#677 checks post-stop on mismatch in the ScriptedTest helper, which declares no upstream cases."
+    - test: input_boundary_prefetches_and_replenishes_while_manual_probe_pulls_one_at_a_time
+      kind: auxiliary
+      reason: "#677 compares Rust boundary demand with manual pulls. ScriptedTest declares no upstream test for this."
   goal: null
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamSpec.scala
   name: stream-testkit:StreamSpec
@@ -29316,10 +29465,10 @@ nodes:
     module: stream-testkit
     class: StreamSpec
     test_cases_approx: 0
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'The helper does not stop existing streams before the block (#677).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-probe', 'receive-while']
     premise_flags: []
@@ -29327,13 +29476,26 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 0
+    ported: 0
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/stream_test_kit_all_stages_stopped_test.rs
+    tests_not_counted:
+    - test: accepts_the_maximum_timeout_on_an_empty_materializer
+      kind: auxiliary
+      reason: 'Rust timeout overflow regression for the helper (#677).'
+    - test: returns_the_block_result_when_every_stream_has_stopped
+      kind: auxiliary
+      reason: 'Checks the helper return value (#677).'
+    - test: waits_for_a_stream_that_stops_after_the_block
+      kind: auxiliary
+      reason: 'Checks delayed stream completion in the helper (#677).'
+    - test: fails_when_a_stream_is_still_running
+      kind: auxiliary
+      reason: 'Negative control for the helper timeout (#677).'
   goal: null
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
   name: stream-testkit:StreamTestKitSpec
@@ -29342,7 +29504,7 @@ nodes:
     module: stream-testkit
     class: StreamTestKitSpec
     test_cases_approx: 22
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29353,14 +29515,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 22
+    ported: 22
+    passing: 22
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs
+    tests_not_counted:
+    - test: to_strict_uses_the_remaining_budget_for_a_missing_subscription
+      kind: auxiliary
+      reason: "#467 adds a regression for the subscription deadline. StreamTestKitSpec has no separate case for it."
   goal: null
+  verified_against: v2.0.0
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
   name: stream-testkit:TestPublisherSubscriberSpec
   kind: test
@@ -29368,7 +29535,7 @@ nodes:
     module: stream-testkit
     class: TestPublisherSubscriberSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29379,14 +29546,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
   name: stream-tests:ActorGraphInterpreterSpec
   kind: test
@@ -32838,10 +33006,10 @@ nodes:
     module: stream-tests
     class: FlowWatchSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: "Stage 9B-2a (#255) ported all 3 upstream cases to WatchStage on GraphInterpreter with ActorStreamProbe."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -32849,14 +33017,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-kernel
+    test_file: crates/fraktor-stream-kernel/tests/flow_watch_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
   name: stream-tests:FlowWatchTerminationSpec
   kind: test
@@ -34654,10 +34823,10 @@ nodes:
     module: stream-tests
     class: JsonFramingTest
     test_cases_approx: 1
-  status: unported
+  status: do_not_port
   triage:
-    kind: pending
-    reason: "条件付き除外登録（2026-12-09 オーナー承認（案 A）・bundle-1-javadsl・代替未完了のため unported 維持）"
+    kind: do_not_port
+    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): stream-tests:JsonFramingSpec is green in crates/fraktor-stream/tests/json_framing_spec.rs"
   needs:
     testkit: ['pekko-spec']
     premise_flags: []
@@ -34674,6 +34843,7 @@ nodes:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
   conditional_exclusion:
     bundle: bundle-1-javadsl
     decision: "2026-12-09 オーナー承認（案 A）"
@@ -34685,7 +34855,8 @@ nodes:
       - kind: scaladsl_port
         target: "scaladsl/JsonFramingSpec.scala"
         description: "対応する scaladsl Spec 移植で 1 ケースを検証"
-        fulfilled: false
+        fulfilled: true
+        evidence: "crates/fraktor-stream/tests/json_framing_spec.rs (stream-tests:JsonFramingSpec green)"
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala
   name: stream-tests:KeepGoingStageSpec
   kind: test
@@ -38625,10 +38796,10 @@ nodes:
     module: stream-typed
     class: ActorSourceSinkCompileTest
     test_cases_approx: 0
-  status: unported
+  status: do_not_port
   triage:
-    kind: pending
-    reason: "条件付き除外登録（2026-12-09 オーナー承認（案 A）・bundle-1-javadsl・代替未完了のため unported 維持）"
+    kind: do_not_port
+    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): the compile-only alternative crates/fraktor-stream-typed/tests/actor_source_sink_compile_test.rs exists"
   needs:
     testkit: []
     premise_flags: []
@@ -38642,9 +38813,10 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: fraktor-stream-typed
-    test_file: crates/fraktor-stream-typed/tests/actor_source_sink_compile_test.rs
+    crate: null
+    test_file: null
   goal: null
+  verified_against: v2.0.0
   conditional_exclusion:
     bundle: bundle-1-javadsl
     decision: "2026-12-09 オーナー承認（案 A）"

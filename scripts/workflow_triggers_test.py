@@ -3512,6 +3512,15 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 self.assertIn(DRAFT_REASON, result.stdout)
                 self.assertIn(DRAFT_REASON, result.summary)
 
+    def test_draft_replay_after_ready_cannot_pass_without_heavy_checks(self):
+        ctx = run_context("pull_request", "opened", draft=True, attempt="2")
+        for response in ("false", "", "true"):
+            with patch.dict(os.environ, {"BASH_FUNC_gh%%": "() { echo '" + response + "'; }"}):
+                for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+                    with self.subTest(name=name, response=response):
+                        result = run_gate(self.workflows[name], ctx, draft_needs(name))
+                        self.assertEqual(result.returncode == 0, response == "true", result.stderr)
+
     def test_a_draft_gate_still_fails_a_failed_light_job(self):
         for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):

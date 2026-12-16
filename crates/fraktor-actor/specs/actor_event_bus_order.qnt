@@ -337,15 +337,6 @@ module actor_event_bus_order {
     any { subscribe(s, c), unsubscribe(s, c), unsubscribeAll(s), stop(s), publish(c) }
   }
 
-  // The full model checks Pekko v2.0.0's one-argument unsubscribe
-  // (event/EventBus.scala:332-364, 412-414). Until ActorEventBus exposes
-  // unsubscribe_all (#661), replay can remove only individual pairs.
-  action stepMbt = {
-    nondet s = SUBSCRIBERS.oneOf()
-    nondet c = CLASSIFIERS.oneOf()
-    any { subscribe(s, c), unsubscribe(s, c), stop(s), publish(c) }
-  }
-
   action stepBugUnsubscribeAllKeepsClassifier = {
     nondet s = SUBSCRIBERS.oneOf()
     nondet c = CLASSIFIERS.oneOf()

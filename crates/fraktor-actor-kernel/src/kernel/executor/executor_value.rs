@@ -101,7 +101,7 @@ use crate::kernel::{
     deploy::Deployer,
     dispatch_settings::{CapacityLimit, DispatchSettings, MailboxKind},
     logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, Info, LogEvent, Warning},
-    scheduler::{LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, TaskExecutor},
+    scheduler::{LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, SystemScheduler, TaskExecutor},
     supervision::{
       run_actor_hook, ActorError, CauseLink, Directive, ErrorCause, FailureCause, FailureDescriptions, FailureKind,
       HookOutcome, SupervisorStrategy,
@@ -109,8 +109,8 @@ use crate::kernel::{
     ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, ActorSelection, ActorSelectionMessage,
     AnyDeadLetter, BehaviorStack, DeadLetter, DeadLetterSettings, DeadLettersShared, DeathPactException, DebugSettings,
     FunctionRef, Identify, IllegalStateException, InvalidActorNameException, Kill, PoisonPill, Props,
-    ReceiveTimeoutState, RegisterTerminationHook, SchedulerSettings, SharedTrampoline, Terminated, TerminationHook,
-    TerminationHookDone, TimerSchedulerImpl, UnhandledMessage, UnsupportedOperationException, WatchNotice,
+    ReceiveTimeoutState, RegisterTerminationHook, SharedTrampoline, Terminated, TerminationHook, TerminationHookDone,
+    TimerSchedulerImpl, UnhandledMessage, UnsupportedOperationException, WatchNotice,
   },
   dispatch::{
     ActorInitializationException, CallingThreadRunner, CauseOrigin, DispatchFailureReporting, DispatcherKind,
@@ -1189,6 +1189,7 @@ pub(crate) struct SharedTables {
   dead_letters: Arc<ActorRef>,
   dead_letters_shared: Arc<DeadLettersShared>,
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
+  custom_scheduler: Option<Arc<dyn Scheduler>>,
   default_task_executor: Arc<dyn TaskExecutor>,
   dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
   pub(super) dispatcher_execution_context: Arc<DispatcherExecutionContext>,
@@ -1279,7 +1280,7 @@ impl Executor {
   pub(crate) fn new_for_system(
     root: ActorPath,
     boundary: Arc<dyn ShardBoundary>,
-    scheduler_settings: SchedulerSettings,
+    system_scheduler: SystemScheduler,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
     fatal_error_settings: FatalErrorSettings,
     setup: &ActorSystemSetup,
@@ -1288,7 +1289,7 @@ impl Executor {
     extensions: Option<Weak<dyn ExtensionRegistry>>,
   ) -> Self {
     let user_guardian_provided = guardian.is_some();
-    let (scheduler_settings, _tick_nanos, tick_duration_warning) = scheduler_settings.verified();
+    let SystemScheduler { wheel: scheduler, custom: custom_scheduler, tick_duration_warning } = system_scheduler;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
     dead_letters_shared.set_dead_letter_trampoline(Arc::new(SharedTrampoline::new()));
     let owner: Arc<spin::Once<Weak<SharedTables>>> = Arc::new(spin::Once::new());
@@ -1345,11 +1346,6 @@ impl Executor {
     let manual = Arc::new(manual);
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
     let function_refs = vec![dead_letters.as_ref().clone()];
-    let scheduler = Arc::new(LightArrayRevolverScheduler::new_with_catcher(
-      scheduler_settings,
-      Arc::clone(&boundary),
-      failure_catcher.clone(),
-    ));
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
     let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
     let default_task_executor: Arc<dyn TaskExecutor> = dispatcher_task_executor.clone();
@@ -1391,7 +1387,7 @@ impl Executor {
       clock_generation: ClockGeneration::initial(),
       dispatch_settings: DispatchSettings::default(),
       deployer: Deployer::default(),
-      scheduler_tick_duration: scheduler_settings.tick_duration(),
+      scheduler_tick_duration: scheduler.tick_duration(),
       tick_duration_warning,
       debug: DebugSettings::defaults(),
       function_parents: Vec::new(),
@@ -1491,6 +1487,7 @@ impl Executor {
         dead_letters,
         dead_letters_shared,
         scheduler,
+        custom_scheduler,
         default_task_executor,
         dispatcher_task_executor,
         dispatcher_execution_context,
@@ -2191,6 +2188,7 @@ impl SharedTables {
       self.scheduler_weak(),
       self.default_task_executor_weak(),
     )
+    .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
   }
 
   fn create_dead_letters(
@@ -2918,7 +2916,12 @@ impl SharedTables {
 
   /// Returns the system's scheduler trait object.
   pub(crate) fn scheduler(&self) -> Arc<dyn Scheduler> {
-    Arc::clone(&self.scheduler) as Arc<dyn Scheduler>
+    self.custom_scheduler.as_ref().map(Arc::clone).unwrap_or_else(|| Arc::clone(&self.scheduler) as Arc<dyn Scheduler>)
+  }
+
+  /// Returns the custom scheduler when it differs from the driven wheel.
+  pub(crate) fn custom_scheduler(&self) -> Option<Arc<dyn Scheduler>> {
+    self.custom_scheduler.as_ref().map(Arc::clone)
   }
 
   /// Returns the system's concrete revolving-wheel scheduler.
@@ -7923,6 +7926,9 @@ impl SharedTables {
     let mut unsent = Vec::with_capacity(lanes.len());
     for lane in &mut lanes {
       unsent.push(lane.recipients.with(|recipients| mem::replace(recipients, vec::Vec::new().into_iter())));
+    }
+    if let Some(scheduler) = &self.custom_scheduler {
+      scheduler.close();
     }
     self.scheduler.close();
     for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {

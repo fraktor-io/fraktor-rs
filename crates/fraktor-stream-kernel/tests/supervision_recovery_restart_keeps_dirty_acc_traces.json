@@ -1,0 +1,3 @@
+{
+"bugRestartKeepsDirtyAccTest":[{"action":"start(\"restart\", 0)","st":{"attempts":0,"calls":0,"emittedCount":0,"errorMapped":false,"maxRetries":0,"phase":0,"route":"restart"}},{"action":"failWithRestart","st":{"attempts":0,"calls":1,"emittedCount":0,"errorMapped":false,"maxRetries":0,"phase":0,"route":"restart"}},{"action":"bugRestartKeepsDirtyAcc","st":{"attempts":0,"calls":1,"emittedCount":1,"errorMapped":false,"maxRetries":0,"phase":0,"route":"restart"}}]
+}

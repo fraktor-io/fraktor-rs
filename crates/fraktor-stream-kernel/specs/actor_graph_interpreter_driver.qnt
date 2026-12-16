@@ -416,3 +416,62 @@ module actor_graph_interpreter_driver {
   run shortCircuitTimerOnResumeTest = init.then(scheduleStageTimer).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(startDriver).then(clockAdvanceDue).then(handleResume).then(handleResume).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and shortCircuit == 0 and not(timerArmed) and not(resumePending) and not(starvedDueTimer) and postStopCount == 1)
   run abruptShutdownAbortsLiveGraphTest = init.then(startDriver).then(scheduleStageTimer).then(abortDriver).expect(driverState == "Stopped" and aborted and postStopCount == 1 and not(timerArmed))
 }
+
+// Refine the synchronous boundary and shell callbacks hidden by the hosted driver turns.
+// The subscriber can reenter request before the materializer installs either hook.
+// post_stop schedules a timer before the shell returns, without waiting for Drop.
+module driver_lifecycle_replay {
+  var cancelled: bool
+  var errors: int
+  var hooksInstalled: bool
+  var notifications: int
+  var stopping: bool
+  var aborted: bool
+  var queued: int
+  var stopped: bool
+
+  action init = all {
+    cancelled' = false, errors' = 0, hooksInstalled' = false, notifications' = 0,
+    stopping' = false, aborted' = false, queued' = 0, stopped' = false,
+  }
+
+  action keepShell = all {
+    stopping' = stopping, aborted' = aborted, queued' = queued, stopped' = stopped,
+  }
+  action keepBoundary = all {
+    cancelled' = cancelled, errors' = errors, hooksInstalled' = hooksInstalled, notifications' = notifications,
+  }
+
+  action requestZeroOnSubscribe = all {
+    not(hooksInstalled), not(cancelled), not(stopping), not(stopped),
+    cancelled' = true, errors' = errors + 1, hooksInstalled' = false, notifications' = notifications, keepShell,
+  }
+  action installHooks = all {
+    cancelled, not(hooksInstalled), hooksInstalled' = true, cancelled' = cancelled, errors' = errors,
+    notifications' = if (cancelled) notifications + 1 else notifications, keepShell,
+  }
+
+  action postStop(abort: bool): bool = all {
+    not(cancelled), not(stopping), not(stopped), keepBoundary,
+    stopping' = true, aborted' = abort, queued' = queued + 1, stopped' = false,
+  }
+  action shutdown = all {
+    stopping, keepBoundary, stopping' = false, aborted' = aborted, stopped' = true,
+    queued' = 0,
+  }
+
+  action step = any {
+    requestZeroOnSubscribe, installHooks, postStop(false), postStop(true), shutdown,
+    all { hooksInstalled or stopped, keepBoundary, keepShell },
+  }
+  val lateCancelDelivered = (hooksInstalled and cancelled) implies notifications == 1
+  val noTimerAfterShutdown = stopped implies queued == 0
+  val invariant = lateCancelDelivered and noTimerAfterShutdown
+
+  run lateCancelTest = init.then(requestZeroOnSubscribe).then(installHooks)
+    .expect(errors == 1 and cancelled and hooksInstalled and lateCancelDelivered)
+  run completeTimerTest = init.then(postStop(false)).then(shutdown)
+    .expect(stopped and not(aborted) and noTimerAfterShutdown)
+  run abortTimerTest = init.then(postStop(true)).then(shutdown)
+    .expect(stopped and aborted and noTimerAfterShutdown)
+}

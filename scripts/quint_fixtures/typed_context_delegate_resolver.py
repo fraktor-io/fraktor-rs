@@ -12,6 +12,7 @@ FIXTURE = Fixture(
         "delegateSameImmediateTest",
         "delegateSameSwitchTest",
         "delegateUnhandledSwitchTest",
+        "delegateConsumedUnhandledSwitchTest",
         "delegateFailureResumeTest",
         "resolverOriginAndMinimalTest",
     ),
@@ -28,6 +29,14 @@ FIXTURE = Fixture(
             "unhandled_skips_event",
             (("    val unhandledDelta = 1", "    val unhandledDelta = 0"),),
             runs=("delegateUnhandledSwitchTest",),
+        ),
+        # Bug: `delegate` skips the empty `UnhandledMessage` when the delegator consumes the message and
+        # returns `Behaviors::unhandled()`, as it did for a context without an erased view (#510, #514).
+        Mutant(
+            "consumed_unhandled_skips_event",
+            (("    val consumedUnhandledDelta = 1", "    val consumedUnhandledDelta = 0"),),
+            runs=("delegateConsumedUnhandledSwitchTest",),
+            violates=("delegateUnhandledPublishesAndSwitches", "delegateConsumedFromPong"),
         ),
         # Bug: `delegate` keeps the caller behavior when the delegator returns `Behaviors::unhandled()`.
         Mutant(

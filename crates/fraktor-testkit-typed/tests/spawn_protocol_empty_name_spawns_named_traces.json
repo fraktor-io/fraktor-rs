@@ -1,0 +1,3 @@
+{
+"anonymousAndNamedSpawnTest":[{"action":"init","children":[],"anonSeq":0,"lastReplyName":"","lastSpawnKind":"none","spawnCount":0},{"action":"spawnAnonymous","children":["$a"],"anonSeq":1,"lastReplyName":"$a","lastSpawnKind":"named","spawnCount":1},{"action":"spawnNamed(\"child\")","children":["$a","child"],"anonSeq":1,"lastReplyName":"child","lastSpawnKind":"named","spawnCount":2},{"action":"spawnAnonymous","children":["$a","$b","child"],"anonSeq":2,"lastReplyName":"$b","lastSpawnKind":"named","spawnCount":3}]
+}

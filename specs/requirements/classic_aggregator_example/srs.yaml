@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_aggregator_example
+domain_code: CAG
+requirements:
+- id: SRS-CAG-000
+  parent: null
+  title: Classic reply aggregation
+  description: Aggregate replies once and stop the collector.
+  status: reverse-draft
+- id: SRS-CAG-001
+  parent: SRS-CAG-000
+  title: Complete and partial hotel quotes
+  description: Return quotes in price order when both arrive or when the receive timeout expires. Each reply restarts the idle interval.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala:29-61
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala:86-123

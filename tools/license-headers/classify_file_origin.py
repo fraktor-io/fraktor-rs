@@ -21,12 +21,9 @@
 ファイルは、自作も含めて、まず `Apache-2.0` とする（運用規則、2026-11-26）。
 そのため、前の一覧に無い crates のファイルには「要確認」の印を付け、決定 2 の
 一括の決定で `Apache-2.0` と出す。印は次回以降の作り直しでも引き継ぐ。
-履歴（前の一覧）は、出力先（`--out-tsv`）ではなく、決まった場所の一覧
-（`docs/design/issue-206-file-origin.tsv`）から読む。出力先を変えただけで
-既存の行の扱いが変わらないようにするためである。
-
-crates の Pekko 由来の行には、ヘッダーへ表示を写す元の `原典ファイル` と、原典のファイル先頭
-にある第三者の表示（`第三者の表示`）も出す。
+履歴は出力先にかかわらず docs/design/issue-206-file-origin.tsv から読む。
+Pekko 由来の crates 行には原典ファイルと第三者の表示を記録する。
+original-apache.tsv は証跡として検証し、出典一覧には転記しない。
 
 使い方（リポジトリのルートで実行する。引数はすべて省略できる）:
     uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py
@@ -39,9 +36,7 @@ crates の Pekko 由来の行には、ヘッダーへ表示を写す元の `原�
     --out-summary 指定したときだけ集計の JSON を書く
     --check       一覧を書かずに作り直し、コミットされた一覧とバイト単位で比べる（違えば 1 で終わる）
 
-対象の集合は `git ls-files` で決める（追跡していないファイルと、シンボリックリンクは入らない）。出力の TSV は、
-このスクリプトと決定のファイルから作り直せる。ライセンス作業のためのファイル
-（SELF_EXCLUDE_FILES、SELF_EXCLUDE_DIRS）は走査しない。
+走査対象は `git ls-files` で取得し、シンボリックリンクと SELF_EXCLUDE_FILES、SELF_EXCLUDE_DIRS を除く。
 """
 
 import argparse
@@ -52,12 +47,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from header_core import SPDX_APACHE, notice_hash, strip_header_for_scan
+from header_core import SPDX_APACHE, HeaderError, notice_hash, strip_header_for_scan
 from notice_render import render_pekko_notice_lines
 from origin_decisions import DECISIONS_DEFAULT, apply_decisions, load_decisions
 from origin_evidence import H1_KINDS, classify, evidence_path
 from origin_inherit import keep_header_notices, keep_pekko_verdicts
 from origin_pekko import open_pekko, source_files, third_party_evidence
+from original_apache import LEDGER, read_evidence
 
 RELOCATE_TABLE = Path("docs") / "baseline" / "v2.0.0-port-targets.tsv"
 MANIFEST_DEFAULT = Path("docs") / "design" / "issue-206-file-origin.tsv"
@@ -222,7 +218,7 @@ def mark_new_files(rows, previous):
     return marked
 
 
-def build_rows(repo, ledger, pekko):
+def build_rows(repo, ledger, pekko, decisions):
     """判定の行と、crates のファイルの本文を返す。"""
     crates, others = target_files(repo)
     rows = []
@@ -231,6 +227,9 @@ def build_rows(repo, ledger, pekko):
         texts[rel] = strip_header_for_scan(read_text(repo / rel))
         rows.append((rel, "crates") + classify(rel, texts[rel], "crates", ledger, pekko))
     for rel in others:
+        if rel == LEDGER.as_posix():
+            read_evidence(repo, decisions)
+            continue
         verdict = classify(rel, read_text(repo / rel), "other", ledger, pekko)
         if verdict[1] != "なし":
             rows.append((rel, "other") + verdict)
@@ -403,11 +402,15 @@ def main(argv=None):
     decisions_path = args.decisions if args.decisions.is_absolute() else repo / args.decisions
     with open_pekko(args.pekko.resolve(), args.pekko_tree) as pekko:
         ledger = ledger_index(repo)
-        rows, texts = build_rows(repo, ledger, pekko)
+        decisions = load_decisions(decisions_path)
+        try:
+            rows, texts = build_rows(repo, ledger, pekko, decisions)
+        except HeaderError as exc:
+            raise SystemExit(f"{exc.code}: {exc}") from exc
         previous = previous_cells(repo / MANIFEST_DEFAULT)
         rows = keep_pekko_verdicts(rows, previous)
         rows = mark_new_files(rows, previous_rows(repo / MANIFEST_DEFAULT))
-        decided = apply_decisions(rows, load_decisions(decisions_path), decisions_path.name)
+        decided = apply_decisions(rows, decisions, decisions_path.name)
         origins = build_origins(rows, texts, ledger, pekko)
         render = notice_renderer(pekko)
         hashes = build_notice_hashes(rows, decided, origins, render)

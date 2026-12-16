@@ -61,7 +61,7 @@ jobs:
           cargo llvm-cov clean --workspace
           cat > "$RUNNER_TEMP/package-runner" <<'EOF'
           #!/usr/bin/env bash
-          printf 'coverage-binary=%s\n' "$1"
+          printf 'coverage-binary=%s\n' "$1" >&2
           exec "$@"
           EOF
           chmod +x "$RUNNER_TEMP/package-runner"

@@ -18,7 +18,7 @@
 
 //! A recipe that creates one actor.
 
-use alloc::{boxed::Box, string::String};
+use alloc::{boxed::Box, collections::BTreeSet, string::String};
 
 use crate::kernel::actor::dispatch_settings::MailboxRequirement;
 use crate::kernel::actor::logging::ActorLogClass;
@@ -64,6 +64,7 @@ pub struct Props {
   deploy_path: Option<Arc<str>>,
   scope: DeploySetting<Scope>,
   section: Option<Arc<DeploymentSection>>,
+  tags: BTreeSet<String>,
 }
 
 /// The actor that [`Props::empty`] builds.
@@ -265,6 +266,7 @@ impl Props {
       deploy_path: None,
       scope: DeploySetting::NotGiven,
       section: None,
+      tags: BTreeSet::new(),
     }
   }
 
@@ -331,6 +333,21 @@ impl Props {
   /// Mirrors `Props.mailbox`, narrowed to the name record this port keeps.
   pub fn mailbox(&self) -> Option<&str> {
     self.mailbox.as_deref()
+  }
+
+  /// Records the actor tags attached to this recipe's deployment.
+  ///
+  /// Mirrors `Props.withActorTags(tags)`.
+  #[must_use]
+  pub fn with_tags(mut self, tags: BTreeSet<String>) -> Self {
+    self.tags = tags;
+    self
+  }
+
+  /// Returns the actor tags recorded on this recipe's deployment.
+  #[must_use]
+  pub fn tags(&self) -> &BTreeSet<String> {
+    &self.tags
   }
 
   pub(crate) fn mailbox_requirement(&self) -> Option<&MailboxRequirement> {
@@ -431,6 +448,7 @@ impl Props {
       scope: self.scope.clone(),
       dispatcher: self.dispatcher_setting().name(),
       mailbox: self.mailbox_setting().name(),
+      tags: self.tags.clone(),
     }
   }
 
@@ -472,6 +490,7 @@ impl Props {
   ///   unset from this recipe's pool or `FromConfig` (a balancing pool only
   ///   the strategy); a consistent-hashing router takes the hash mapping of
   ///   the same kind; `FromConfig`, a group and a user's router replace it.
+  /// - The resulting deployment has no tags, even if either input had tags.
   /// - The path is `deploy`'s, the scope is `deploy`'s unless it gives none,
   ///   and the configuration takes each key from `deploy` when it holds it
   ///   ([`DeploymentSection::with_fallback`]).
@@ -512,6 +531,7 @@ impl Props {
     head.deploy_path.clone_from(&self.deploy_path);
     head.scope.clone_from(&self.scope);
     head.section.clone_from(&self.section);
+    head.tags.clone_from(&self.tags);
     head
   }
 
@@ -545,6 +565,7 @@ impl Props {
       deploy_path: self.deploy_path.clone(),
       scope: self.scope.clone(),
       section: self.section.clone(),
+      tags: self.tags.clone(),
     }
   }
 
@@ -569,6 +590,7 @@ impl Clone for Props {
       deploy_path: self.deploy_path.clone(),
       scope: self.scope.clone(),
       section: self.section.clone(),
+      tags: self.tags.clone(),
     }
   }
 }

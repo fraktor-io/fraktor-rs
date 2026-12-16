@@ -1,0 +1,3 @@
+{
+"bugWireTapFailsStageTest":[{"action":"start(\"tap\", 0)","st":{"attempts":0,"calls":0,"emittedCount":0,"errorMapped":false,"maxRetries":0,"phase":0,"route":"tap"}},{"action":"bugWireTapFailsStage","st":{"attempts":0,"calls":1,"emittedCount":0,"errorMapped":false,"maxRetries":0,"phase":2,"route":"tap"}}]
+}

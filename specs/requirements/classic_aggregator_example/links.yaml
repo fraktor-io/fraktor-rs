@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_aggregator_example
+domain_code: CAG
+quint:
+  specs:
+  - spec: crates/fraktor-actor/specs/classic_aggregator_example.qnt
+    model_internal:
+    - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-CAG-001:
+    quint_runs:
+    - classic_aggregator_example::completeTest
+    - classic_aggregator_example::partialTest
+    - classic_aggregator_example::emptyTest
+    quint_actions:
+    - classic_aggregator_example::tick
+    - classic_aggregator_example::quote
+    quint_invariants:
+    - classic_aggregator_example::onlyOnce
+    - classic_aggregator_example::completeOrIdle
+    mbt_replays:
+    - mbt-replays/classic-aggregator-example.json
+    rust_tests:
+    - examples/tests/classic_aggregator_mbt_test.rs::classic_aggregator_replays
+    - examples/tests/classic_aggregator_mbt_test.rs::classic_aggregator_preserves_arrival_order_until_the_count_or_timeout
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala:29-61
+    - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala:86-123
+negative_control_runs:
+  classic_aggregator_example::emptyTest:
+    ears_ids:
+    - EARS-CAG-001
+    breaks:
+    - classic_aggregator_example::completeOrIdle
+    mbt_replays:
+    - mbt-replays/classic-aggregator-example-mutant.json
+source_cases:
+- node: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala
+  case: collect replies
+  line: 86
+  scenarios: [SCN-CAG-001]
+- node: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala
+  case: timeout if not all replies received
+  line: 97
+  scenarios: [SCN-CAG-001]
+- node: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala
+  case: test usage example
+  line: 108
+  scenarios: [SCN-CAG-001]

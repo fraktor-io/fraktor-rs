@@ -1,0 +1,5 @@
+import StreamDriverResume
+#print axioms StreamDriverResume.Proofs.stopped_clears_resume_pending
+#print axioms StreamDriverResume.Proofs.exhausted_budget_with_pending_work_arms_resume
+#print axioms StreamDriverResume.Proofs.positive_budget_preserves_resume_pending
+#print axioms StreamDriverResume.Proofs.no_pending_work_preserves_resume_pending

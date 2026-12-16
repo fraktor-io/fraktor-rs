@@ -1,0 +1,3 @@
+{
+"timeoutTest":[{"action":"init","seen":["primary"],"stopped":false},{"action":"tick","seen":["primary","backup"],"stopped":false},{"action":"tick","seen":["primary","backup"],"stopped":false},{"action":"tick","seen":["primary","backup"],"stopped":false},{"action":"tick","seen":["primary","backup"],"stopped":false},{"action":"tick","seen":["primary","backup","timeout"],"stopped":true},{"action":"reply(\"primary\")","seen":["primary","backup","timeout"],"stopped":true},{"action":"reply(\"backup\")","seen":["primary","backup","timeout"],"stopped":true}]
+}

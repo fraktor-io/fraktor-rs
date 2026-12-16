@@ -38,5 +38,6 @@ pub mod props;
 pub mod receptionist;
 pub mod routing;
 pub mod scheduler;
+pub mod spawn_protocol;
 pub mod stash;
 pub mod timer;

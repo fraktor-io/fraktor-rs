@@ -31,6 +31,43 @@ use crate::{
 /// Mirrors `org.apache.pekko.actor.typed.ExtensibleBehavior`. Wrap one with
 /// [`Behavior::from_extensible`]. The returned behavior may be `same`,
 /// `unhandled` or a deferred one; the interpreter resolves it.
+///
+/// Unlike Pekko's `AbstractBehavior`, an `ExtensibleBehavior` receives the
+/// actor's [`ActorContext`] per call rather than storing it as a field; a
+/// behavior that tries to store `&mut dyn ActorContext<T>` cannot satisfy the
+/// `'static` bound of [`Behavior::from_extensible`].
+///
+/// ```compile_fail
+/// use std::sync::Arc;
+///
+/// use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+/// use fraktor_actor_typed::{
+///   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
+///   context::ActorContext,
+/// };
+///
+/// struct StoredContext<'a> {
+///   context: &'a mut dyn ActorContext<String>,
+/// }
+///
+/// impl<'a> ExtensibleBehavior<String> for StoredContext<'a> {
+///   fn receive(&self, _ctx: &mut dyn ActorContext<String>, _msg: String) -> Result<Behavior<String>, ActorError> {
+///     Ok(Behaviors::same())
+///   }
+///
+///   fn receive_signal(
+///     &self,
+///     _ctx: &mut dyn ActorContext<String>,
+///     _signal: &Signal,
+///   ) -> Result<Behavior<String>, ActorError> {
+///     Ok(Behaviors::same())
+///   }
+/// }
+///
+/// fn store_context_in_extensible_behavior(ctx: &mut dyn ActorContext<String>) -> Behavior<String> {
+///   Behavior::from_extensible(Arc::new(StoredContext { context: ctx }))
+/// }
+/// ```
 pub trait ExtensibleBehavior<T: 'static>: Send + Sync {
   /// Handles `message`, and returns the next behavior.
   ///

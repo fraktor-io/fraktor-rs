@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
-  props::{DispatcherSelector, MailboxSelector, Props, PropsEntry, PropsLookup},
+  props::{ActorTags, DispatcherSelector, MailboxSelector, Props, PropsEntry, PropsLookup},
 };
 use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, Effect};
 use serde::Deserialize;
@@ -73,6 +73,7 @@ fn encode_props(props: &Props) -> Vec<u8> {
       | PropsEntry::Dispatcher(DispatcherSelector::FromConfig(_)) => 3,
       | PropsEntry::Mailbox(MailboxSelector::Bounded(_)) => 4,
       | PropsEntry::Mailbox(MailboxSelector::FromConfig(_)) => 5,
+      | PropsEntry::Tags(_) => 6,
     })
     .collect()
 }
@@ -222,4 +223,12 @@ fn typed_props_spawn_rejects_ignoring_props() {
     assert!(expected_last.2.is_empty(), "mutant trace must record empty props [], got {:?}", expected_last.2);
     assert!(!actual_last.2.is_empty(), "real implementation must preserve non-empty props");
   }
+}
+
+#[test]
+fn tags_have_a_distinct_entry_code_and_do_not_select_a_dispatcher() {
+  let props = Props::empty().with_dispatcher_same_as_parent().with_tags(ActorTags::create("a"));
+  assert_eq!(encode_props(&props), vec![6, 2]);
+  assert_eq!(props.entries()[0].dispatcher_code(), 0);
+  assert_eq!(resolve_dispatcher_code(&props), 2);
 }

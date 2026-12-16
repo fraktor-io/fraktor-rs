@@ -192,17 +192,41 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
     if !self.subscriptions.remove(from, subscriber) {
       return false;
     }
+    let (sequence, removed_watch) = borrow(&self.shared, |shared| shared.unregister(subscriber));
+    drop(removed_watch);
+    self.publish_unregister_debug(subscriber, sequence, 1);
+    true
+  }
+
+  /// Removes this actor both as a classifier and as a subscriber of every classifier.
+  ///
+  /// Pekko removes the classifier first (`EventBus.scala:332-364,412-414`).
+  /// Even an empty classifier consumes a sequence number without notifying the
+  /// unsubscriber. It then stashes this call's unregister notifications and all
+  /// later watch changes. Otherwise each removed pair produces one unregister
+  /// notification, and unrelated subscriptions keep their watches.
+  pub fn unsubscribe_all(&mut self, subscriber: &ActorRef) {
+    self.apply_pending_removals();
+    let removed = self.subscriptions.dissociate(subscriber);
     let (sequence, removed_watch) = borrow(&self.shared, |shared| {
-      let sequence = shared.sequence;
-      let watch = if sequence.processes_notifications() { shared.unwatch(subscriber) } else { None };
-      (sequence, watch)
+      shared.advance_after_dissociation(subscriber);
+      if removed == 0 {
+        return (shared.sequence, None);
+      }
+      shared.unregister(subscriber)
     });
     drop(removed_watch);
-    if sequence.emits_unregister_debug(self.debug) {
-      let unregistered = format!("unregistered watch of {} in {}", subscriber.path(), self.name);
+    self.publish_unregister_debug(subscriber, sequence, removed);
+  }
+
+  fn publish_unregister_debug(&self, subscriber: &ActorRef, sequence: NotificationSequence, count: usize) {
+    if count == 0 || !sequence.emits_unregister_debug(self.debug) {
+      return;
+    }
+    let unregistered = format!("unregistered watch of {} in {}", subscriber.path(), self.name);
+    for _ in 0..count {
       self.event_stream.publish(Debug::new(self.name.clone(), DEBUG_LOG_CLASS, &unregistered));
     }
-    true
   }
 
   /// Publishes `event` to every subscriber of its classifier actor.
@@ -339,14 +363,18 @@ impl Subscriptions {
   /// set of `actor` as a classifier, then `dissociateAsMonitor` drops `actor`
   /// from every set. Dropping the classifier's set leaves the watch of its
   /// subscribers as it is, as the original sends no `Unregister` for them.
-  fn dissociate(&mut self, actor: &ActorRef) {
+  /// Returns how many other classifiers lost this subscriber.
+  fn dissociate(&mut self, actor: &ActorRef) -> usize {
+    let mut removed = 0;
     self.entries.retain(|(to, _)| to != actor);
     for (_, subscribers) in &mut self.entries {
       if let Ok(at) = subscribers.binary_search_by(|existing| existing.compare_to(actor)) {
         subscribers.remove(at);
+        removed += 1;
       }
     }
     self.entries.retain(|(_, subscribers)| !subscribers.is_empty());
+    removed
   }
 
   /// Returns the subscribers that `classifier` holds, in the order of
@@ -391,11 +419,20 @@ impl SharedSubscriptions {
   fn terminate(&mut self, target: &ActorRef) -> Option<NotificationSequence> {
     let watched = self.unwatch(target)?;
     self.pending_removals.push(watched);
+    self.advance_after_dissociation(target);
+    Some(self.sequence)
+  }
+
+  fn advance_after_dissociation(&mut self, target: &ActorRef) {
     self.sequence = self.sequence.after_dissociation(self.classifier_keys.contains(&target.key()));
     if !self.sequence.processes_notifications() {
       self.classifier_keys.clear();
     }
-    Some(self.sequence)
+  }
+
+  fn unregister(&mut self, subscriber: &ActorRef) -> (NotificationSequence, Option<ActorRef>) {
+    let watch = if self.sequence.processes_notifications() { self.unwatch(subscriber) } else { None };
+    (self.sequence, watch)
   }
 
   fn unwatch(&mut self, subscriber: &ActorRef) -> Option<ActorRef> {

@@ -21,12 +21,13 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed
 
 /-- [fraktor_actor_typed::props::props_entry_kind::PropsEntryKind]
-    Source: 'crates/fraktor-actor-typed/src/props/props_entry_kind.rs', lines 21:0-26:1
+    Source: 'crates/fraktor-actor-typed/src/props/props_entry_kind.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive props.props_entry_kind.PropsEntryKind where
 | Dispatcher : props.props_entry_kind.PropsEntryKind
 | Mailbox : props.props_entry_kind.PropsEntryKind
+| Tags : props.props_entry_kind.PropsEntryKind
 
 /-- [fraktor_actor_typed::props::props_entry_kind::{impl core::cmp::PartialEq<fraktor_actor_typed::props::props_entry_kind::PropsEntryKind> for fraktor_actor_typed::props::props_entry_kind::PropsEntryKind}::eq]:
     Source: 'crates/fraktor-actor-typed/src/props/props_entry_kind.rs', lines 20:29-20:38

@@ -10,6 +10,8 @@ extern crate alloc;
 #[cfg(feature = "std")]
 pub mod adaptor_greeter;
 #[cfg(feature = "std")]
+pub mod classic_aggregator;
+#[cfg(feature = "std")]
 pub mod classic_backoff_supervisor;
 #[cfg(feature = "std")]
 pub mod classic_consistent_hashing_router;
@@ -22,7 +24,11 @@ pub mod classic_logging;
 #[cfg(feature = "std")]
 pub mod classic_mailbox_selection;
 #[cfg(feature = "std")]
+pub mod classic_per_session_child;
+#[cfg(feature = "std")]
 pub mod classic_pipe_to;
+#[cfg(feature = "std")]
+pub mod classic_tail_chopping;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
 pub mod typed_aggregator;

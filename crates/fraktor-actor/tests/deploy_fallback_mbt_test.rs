@@ -254,6 +254,7 @@ impl World {
       scope: if deployment.scope == "local" { Scope::Local.into() } else { Default::default() },
       dispatcher: name(&deployment.dispatcher),
       mailbox: name(&deployment.mailbox),
+      ..Deploy::default()
     }
   }
 }

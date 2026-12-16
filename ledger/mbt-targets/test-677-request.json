@@ -1,0 +1,17 @@
+{
+  "issue": 677,
+  "behavior": "Consume one unit of outstanding demand per delivery.",
+  "spec": "crates/fraktor-stream-testkit/specs/script_runner.qnt",
+  "module": "script_runner",
+  "run": "requestFirstTest",
+  "replay": "stream-script-runner",
+  "evidence": {
+    "operation": "Request twice, feed one input and deliver one output.",
+    "observation": "One request remains at step 4 (deliver). The keep-demand mutant retains both requests.",
+    "pending": {
+      "reach": "The CI job for requestFirstTest in script_runner_runs_replay has not been linked.",
+      "quint": "The CI job for the requestFirstTest trace has not been linked.",
+      "rust": "The CI job for the replay and rejects_keep_demand has not been linked."
+    }
+  }
+}

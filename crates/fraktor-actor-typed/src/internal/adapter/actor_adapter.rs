@@ -138,27 +138,34 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Returns the kernel recipe of an actor that runs `behavior` as `props`
   /// choose.
   ///
-  /// Mirrors `PropsAdapter.apply` (`PropsAdapter.scala:34-50`): a bounded
+  /// Mirrors `PropsAdapter.apply` (`PropsAdapter.scala:34-61`): an unset
+  /// mailbox defaults to `pekko.actor.typed.default-mailbox`, a bounded
   /// mailbox selector becomes `bounded-capacity:<N>`, a mailbox selector from
-  /// configuration names its id, and the first [`DispatcherSelector`] selects
-  /// the default dispatcher, a configured dispatcher path, or
-  /// `DISPATCHER_SAME_AS_PARENT`.
+  /// configuration names its id, the first [`DispatcherSelector`] selects the
+  /// default dispatcher, a configured dispatcher path, or
+  /// `DISPATCHER_SAME_AS_PARENT`, and the first
+  /// [`ActorTags`](crate::props::ActorTags) sets `Deploy.tags` if nonempty.
+  /// An empty first set shadows later sets.
   pub(crate) fn props_with(behavior: Behavior<T>, props: &TypedProps) -> Props {
     Self::apply_typed_props(Self::props(behavior), props)
   }
 
   fn apply_typed_props(classic: Props, props: &TypedProps) -> Props {
     let classic = match props.mailbox() {
-      | None => classic,
+      | None => classic.with_mailbox(MailboxSelector::DEFAULT_MAILBOX_ID),
       | Some(MailboxSelector::Bounded(capacity)) => {
         classic.with_mailbox(&format!("{}{capacity}", DispatchSettings::BOUNDED_CAPACITY_PREFIX))
       },
       | Some(MailboxSelector::FromConfig(path)) => classic.with_mailbox(path),
     };
-    match props.first_dispatcher() {
+    let classic = match props.first_dispatcher() {
       | None | Some(DispatcherSelector::Default) => classic,
       | Some(DispatcherSelector::FromConfig(path)) => classic.with_dispatcher(path),
       | Some(DispatcherSelector::SameAsParent) => classic.with_dispatcher(DISPATCHER_SAME_AS_PARENT),
+    };
+    match props.first_tags() {
+      | Some(actor_tags) if !actor_tags.is_empty() => classic.with_tags(actor_tags.tags().clone()),
+      | _ => classic,
     }
   }
 

@@ -16,7 +16,12 @@
 
 //! The cancel handle a scheduling call returns.
 
-use std::sync::Weak;
+use std::sync::{
+  atomic::{AtomicBool, Ordering},
+  Weak,
+};
+
+use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 
 use super::registration_id::RegistrationId;
 use super::shared_state::SharedState;
@@ -33,12 +38,13 @@ use super::shared_state::SharedState;
 pub struct ManualSchedulerTask {
   shared: Weak<SharedState>,
   id: RegistrationId,
+  cancelled: AtomicBool,
 }
 
 impl ManualSchedulerTask {
   /// Creates a task that cancels registration `id` in `shared`.
   pub(crate) fn new(shared: Weak<SharedState>, id: RegistrationId) -> Self {
-    Self { shared, id }
+    Self { shared, id, cancelled: AtomicBool::new(false) }
   }
 
   /// Cancels the registration and returns whether it had any work left to cancel.
@@ -46,10 +52,25 @@ impl ManualSchedulerTask {
   /// A pending registration can be cancelled. Cancelling a running repeat
   /// stops subsequent executions. Cancelling a completed or already cancelled
   /// registration, or cancelling after the scheduler is dropped, returns false.
+  /// Either way the task reports itself cancelled afterwards, as the
+  /// `Cancellable` of `ExplicitlyTriggeredScheduler` does
+  /// (`ExplicitlyTriggeredScheduler.scala:124-132`).
   pub fn cancel(&self) -> bool {
-    match self.shared.upgrade() {
+    let removed = match self.shared.upgrade() {
       | Some(shared) => shared.remove(self.id),
       | None => false,
-    }
+    };
+    self.cancelled.store(true, Ordering::Release);
+    removed
+  }
+}
+
+impl Cancellable for ManualSchedulerTask {
+  fn cancel(&self) -> bool {
+    Self::cancel(self)
+  }
+
+  fn is_cancelled(&self) -> bool {
+    self.cancelled.load(Ordering::Acquire)
   }
 }

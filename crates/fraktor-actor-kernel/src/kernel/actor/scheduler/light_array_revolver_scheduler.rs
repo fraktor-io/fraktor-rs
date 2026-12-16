@@ -20,6 +20,7 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::string::String;
+use core::mem;
 use core::time::Duration;
 use fraktor_actor_port::scheduler::SchedulerTick;
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -705,6 +706,12 @@ impl LightArrayRevolverScheduler {
     }));
   }
 
+  /// Installs the system's failure catcher on a wheel created by the scheduler factory.
+  pub(crate) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
+    let replaced = self.inner.failure_catcher.with(|slot| mem::replace(slot, catcher));
+    drop(replaced);
+  }
+
   /// Removes the [`FailureCatcher`] used to catch repeating task panics.
   #[cfg(feature = "test-support")]
   pub(crate) fn clear_failure_catcher(&self) {
@@ -904,6 +911,10 @@ impl Scheduler for LightArrayRevolverScheduler {
     let first = self.inner.schedule_raw(rounded_initial, repeating, executor)?;
     handle.swap_if_unswapped(first);
     Ok(handle)
+  }
+
+  fn close(&self) {
+    LightArrayRevolverScheduler::close(self);
   }
 
   fn max_frequency(&self) -> f64 {

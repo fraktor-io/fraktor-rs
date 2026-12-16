@@ -38,11 +38,11 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, ScheduleError, Scheduler,
   SchedulerTask, TaskExecutor,
 };
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{RestartWindow, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, DeadLetter, Props, SchedulerSettings};
-use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::scheduler::TickOutcome;
@@ -650,6 +650,98 @@ fn terminate_logs_a_failing_task_run_on_close_to_the_system_log_and_runs_the_res
     errors.iter().map(|error| (error.source.as_str(), error.message.as_str(), error.cause.as_deref())).collect();
   let expected = (root.as_str(), "exception while executing timer task", Some(any::type_name::<&'static str>()));
   assert_eq!(logged, vec![expected, expected]);
+}
+
+const LONG_SHUTDOWN: Duration = Duration::from_secs(30_000_000);
+
+fn dispatcher_on_injected_wheel(configured: Duration, actual: Duration, calls: Arc<AtomicUsize>) -> ActorSystemSetup {
+  let dispatchers = Dispatchers::with_defaults().with_shutdown_timeout(DEFAULT_DISPATCHER_ID, LONG_SHUTDOWN);
+  ActorSystemSetup::empty().with_setup(dispatchers).with_setup(SchedulerSettings::new(configured)).with_setup(
+    SchedulerSetup::new(move || {
+      calls.fetch_add(1, Ordering::SeqCst);
+      Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(actual), Arc::new(SystemClock::new())))
+        as Arc<dyn Scheduler>
+    }),
+  )
+}
+
+#[test]
+fn injected_wheel_rejects_a_dispatcher_timeout_only_the_configured_tick_can_fit() {
+  let calls = Arc::new(AtomicUsize::new(0));
+  let setup = dispatcher_on_injected_wheel(TICK * 2, TICK, Arc::clone(&calls));
+  let error = ActorSystem::try_with_setup("ShortWheel", Arc::new(ChannelBoundary::new()), setup)
+    .expect_err("three billion ticks exceed the injected wheel's range");
+  assert!(error.to_string().contains(DEFAULT_DISPATCHER_ID));
+  assert!(error.to_string().contains("maximum delay"));
+  assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn injected_wheel_accepts_a_dispatcher_timeout_beyond_the_configured_range() {
+  let calls = Arc::new(AtomicUsize::new(0));
+  let setup = dispatcher_on_injected_wheel(TICK, TICK * 2, Arc::clone(&calls));
+  let mut system = ActorSystem::try_with_setup("LongWheel", Arc::new(ChannelBoundary::new()), setup)
+    .expect("the injected wheel can schedule 1.5 billion ticks");
+  let handle = system
+    .scheduler()
+    .schedule_once(LONG_SHUTDOWN, Arc::new(FnSchedulerTask::new(|| {})), Arc::new(InlineTaskExecutor::new()))
+    .expect("the wheel accepts the validated delay");
+  assert!(handle.cancel());
+  system.terminate_and_run();
+  assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+fn injected_wheel_system(clock: Arc<dyn Clock>) -> (ActorSystem, Arc<LightArrayRevolverScheduler>) {
+  let wheel = Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), clock));
+  let injected = Arc::clone(&wheel);
+  let setup =
+    ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&injected) as Arc<dyn Scheduler>));
+  let system = ActorSystem::with_setup("InjectedWheel", Arc::new(ChannelBoundary::new()), setup);
+  assert!(Arc::ptr_eq(&system.scheduler(), &(Arc::clone(&wheel) as Arc<dyn Scheduler>)));
+  (system, wheel)
+}
+
+fn scheduled_signal(system: &ActorSystem) -> mpsc::Receiver<()> {
+  let (sent, received) = mpsc::channel();
+  system
+    .scheduler()
+    .schedule_once(
+      TICK * 2,
+      Arc::new(FnSchedulerTask::new(move || sent.send(()).unwrap())),
+      Arc::new(InlineTaskExecutor::new()),
+    )
+    .unwrap();
+  received
+}
+
+#[test]
+fn injected_wheel_runs_on_manual_ticks_and_mailbox_drains() {
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let (mut system, wheel) = injected_wheel_system(clock.clone());
+  system.set_clock(clock.clone());
+  let first = scheduled_signal(&system);
+  drain_ticks_at_current_time(&system);
+  assert!(first.try_recv().is_err());
+  clock.advance(TICK * 3);
+  drain_ticks_at_current_time(&system);
+  assert_eq!(first.try_recv(), Ok(()));
+
+  let second = scheduled_signal(&system);
+  system.run_until_idle();
+  clock.advance(TICK * 3);
+  system.run_until_idle();
+  assert_eq!(second.try_recv(), Ok(()));
+  system.terminate_and_run();
+  assert!(wheel.is_closed());
+}
+
+#[test]
+fn injected_wheel_runs_in_the_background_without_manual_ticks() {
+  let (mut system, wheel) = injected_wheel_system(Arc::new(SystemClock::new()));
+  let fired = scheduled_signal(&system).recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(2)));
+  system.terminate_and_run();
+  assert!(wheel.is_closed());
+  assert_eq!(fired, Ok(()));
 }
 
 #[test]

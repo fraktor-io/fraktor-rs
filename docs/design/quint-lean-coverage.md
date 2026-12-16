@@ -80,6 +80,13 @@
 | `crates/fraktor-remote-kernel/specs/remote_system_message.qnt` | `def` | `clearQueues` | L | `tools/lean/RemoteDomain/Proofs.lean::clear_resets_window_and_counts_discarded` | Aeneas extraction and proof of window clear and discarded count (Part of #441) |
 | `crates/fraktor-remote-kernel/specs/remote_system_message.qnt` | `def` | `admittedFromPeer` | L | `tools/lean/RemoteDomain/Proofs.lean::clear_incarnation_and_uid_guards` | Aeneas extraction and proof of peer UID admission and incarnation clear guard (Part of #441) |
 | `crates/fraktor-remote-kernel/specs/remote_system_message.qnt` | `action` | `upstreamFinished` | L | `tools/lean/RemoteDomain/Proofs.lean::delivery_phase_draining_and_stopped` | Aeneas extraction and proof of `DeliveryPhase` draining and terminal stop transitions (Part of #441) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `def` | `added` | L | `tools/lean/EventSubclassLinks/Proofs.lean::mem_added` | Characterizes the routes a declaration adds. (#431) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `action` | `declare` | L | `tools/lean/EventSubclassLinks/Proofs.lean::mem_declare`, `tools/lean/EventSubclassLinks/Proofs.lean::declare_invariant`, `tools/lean/EventSubclassLinks/Proofs.lean::declare_refines` | Proves that the Aeneas extraction refines the model and that declarations preserve its invariants. (#431) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `noSelfRoute` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_noSelfRoute` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `directRouted` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_directRouted` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `transitive` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_transitive` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `witnessed` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_witnessed` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `recipesValid` | L | `tools/lean/EventSubclassLinks/Proofs.lean::added_recipesValid` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
 
 ## Quint 外の Lean 証明モジュール
 

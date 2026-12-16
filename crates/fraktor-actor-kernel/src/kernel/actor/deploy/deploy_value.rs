@@ -16,7 +16,7 @@
 
 //! The deployment of one actor path, as a value.
 
-use alloc::string::String;
+use alloc::{collections::BTreeSet, string::String};
 
 use fraktor_actor_kernel_domain::{
   actor::DeploySetting,
@@ -46,12 +46,10 @@ pub(crate) fn classify_dispatcher_ref(id: Option<&str>) -> DispatcherRef {
 }
 
 /// A deployment: the section that was read for a path, the router it
-/// was interpreted into, and the scope, dispatcher and mailbox it
+/// was interpreted into, and the scope, dispatcher, mailbox and tags it
 /// assigns.
 ///
-/// Mirrors `org.apache.pekko.actor.Deploy`. The original's `tags` are
-/// not held: no case of this port reads them, and the stage that needs
-/// them adds them then.
+/// Mirrors `org.apache.pekko.actor.Deploy` (`Deployer.scala:62-119`).
 #[derive(Clone, Debug)]
 pub struct Deploy {
   /// The key of the section, wildcards included, as written.
@@ -68,6 +66,8 @@ pub struct Deploy {
   /// The mailbox name; unset is `NoMailboxGiven`, and so is a given empty
   /// name.
   pub mailbox: DeploySetting<String>,
+  /// Actor tags attached to this deployment.
+  pub tags: BTreeSet<String>,
 }
 
 impl PartialEq for Deploy {
@@ -81,12 +81,14 @@ impl PartialEq for Deploy {
       && self.scope == other.scope
       && self.dispatcher.clone().name() == other.dispatcher.clone().name()
       && self.mailbox.clone().name() == other.mailbox.clone().name()
+      && self.tags == other.tags
   }
 }
 
 impl Default for Deploy {
   /// The deployment `Deploy()` builds (`Deployer.scala:38-45`): no path, an
-  /// empty configuration, no router, no scope, no dispatcher and no mailbox.
+  /// empty configuration, no router, no scope, no dispatcher, no mailbox and
+  /// no tags.
   fn default() -> Self {
     Self {
       path: String::new(),
@@ -95,11 +97,20 @@ impl Default for Deploy {
       scope: DeploySetting::NotGiven,
       dispatcher: DeploySetting::NotGiven,
       mailbox: DeploySetting::NotGiven,
+      tags: BTreeSet::new(),
     }
   }
 }
 
 impl Deploy {
+  /// Returns a copy of this deployment with `tags` replacing its tags.
+  ///
+  /// Mirrors `Deploy.withTags` (`Deployer.scala:116-117`).
+  #[must_use]
+  pub fn with_tags(mut self, tags: BTreeSet<String>) -> Self {
+    self.tags = tags;
+    self
+  }
   /// Returns `props` with this deployment layered over their deployment, as
   /// `Props.withDeploy` does with `d.withFallback(props.deploy)`
   /// (`Props.scala:203`, `Deployer.scala:109-117`). A `..` dispatcher is kept
@@ -115,10 +126,12 @@ impl Deploy {
       | Some(name) => props.with_dispatcher(name),
       | None => props,
     };
-    match mailbox.given() {
+    let props = match mailbox.given() {
       | Some(name) => props.with_mailbox(name),
       | None => props,
-    }
+    };
+    // Deploy.withFallback builds a six-argument Deploy with empty tags.
+    props.with_tags(BTreeSet::new())
   }
 
   /// Returns `props` with the dispatcher and mailbox this deployment

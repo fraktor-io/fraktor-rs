@@ -1,0 +1,19 @@
+category: 環境の違い
+topic: 'typed StashBuffer の exists が読んでいる先頭を、同じバッファの exists で再読する'
+pekko_source: >-
+  Pekko v2.0.0 の actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:132-157。
+  原典は単一スレッド上でノードの値をそのまま共有参照でき、先頭を読む exists の述語から同じバッファの exists を再入呼び出しできる。
+current_behavior: >-
+  fraktor-actor-typed は #![no_std] かつ unsafe なしで、T: Send（!Sync、例: Cell<u32>）のまま
+  StashBuffer<T>: Send + Sync を保ち、exists に T: Sync や T: Clone の境界を付けない。
+  要素を読む間はロック外で述語を呼ぶため Option::take で先頭を貸し出しており、貸し出し中の先頭を内側の exists で再読すると
+  位置 0 で panic し、配送は 0 件となる。巻き戻し可能な構成で panic を捕捉して外側の述語が戻ると [1, 2] が順序どおり残り、
+  後続の通常の exists や unstash(1) は正常に動作する（unstash(1) は 1 を 1 回配送して [2] を残す）。
+  panic を捕捉できない場合はその呼び出しから処理を継続できず、panic = "abort" の構成では実行が停止する。
+issue: '#128'
+resolution_plan: >-
+  オーナー承認済み（#128）。Pekko と一致するケースの件数から除外する。
+  crates/fraktor-testkit-typed/tests/stash_buffer_lending_mbt_test.rs の stash_buffer_lending_replays_the_selected_runs が、
+  実 ActorSystem で lendAgainTest の各段階（位置 0 での panic、配送 0 件、復帰後の [1, 2] 保存、後続の通常の exists と unstash(1)）を照合し、
+  stash_buffer_lending_rejects_a_read_that_does_not_mark_the_message が負の対照を退ける。
+status: —

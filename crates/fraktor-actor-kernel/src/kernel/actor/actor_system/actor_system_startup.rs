@@ -38,11 +38,11 @@ use crate::kernel::{
     },
     extension::{ExtensionCreationTimeout, ExtensionPreparation, LibraryExtension},
     logging::LoggersSetup,
-    scheduler::LightArrayRevolverScheduler,
+    scheduler::{LightArrayRevolverScheduler, SystemScheduler},
     setup::ActorSystemSetup,
     supervision::{DescribingCatcher, ErrorCause, FailureDescriptions},
     AllDeadLetters, ConfigurationException, DeadLetter, DeadLetterLogLimit, DeadLetterSettings, DebugSettings, Dropped,
-    LoggingSettings, Props, SchedulerSettings, SuppressedDeadLetter, UnhandledMessage,
+    LoggingSettings, Props, SuppressedDeadLetter, UnhandledMessage,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers},
   event::EventStream,
@@ -184,10 +184,9 @@ impl ActorSystem {
     let failure_catcher =
       failure_catcher.or_else(|| boundary.failure_catcher()).map(|catcher| Self::described(catcher, &setup));
     let boundary_weak = Arc::downgrade(&boundary);
-    let scheduler_settings = setup.get::<SchedulerSettings>().copied().unwrap_or_else(SchedulerSettings::defaults);
+    let scheduler = SystemScheduler::new(&setup, &boundary, failure_catcher.clone());
     if let Some(dispatchers) = setup.get::<Dispatchers>() {
-      let (verified, _, _) = scheduler_settings.verified();
-      dispatchers.validate_shutdown_timeouts(verified.tick_duration())?;
+      dispatchers.validate_shutdown_timeouts(scheduler.wheel.tick_duration())?;
       dispatchers.validate_interceptors()?;
     }
     let creation_timeout = setup.get::<ExtensionCreationTimeout>().copied().unwrap_or_default();
@@ -196,7 +195,7 @@ impl ActorSystem {
       Executor::new_for_system(
         Self::root_path(name),
         boundary,
-        scheduler_settings,
+        scheduler,
         failure_catcher,
         fatal_error_settings,
         &setup,
@@ -208,6 +207,7 @@ impl ActorSystem {
     let when_terminated = Executor::lend(&executor, |executor| executor.termination_future());
     let dead_letters = Executor::lend(&executor, |executor| executor.dead_letters_weak());
     let scheduler = Executor::lend(&executor, |executor| executor.revolver_scheduler());
+    let custom_scheduler = Executor::lend(&executor, |executor| executor.custom_scheduler());
     let default_task_executor = Executor::lend(&executor, |executor| executor.default_task_executor());
     let execution_context = Executor::lend(&executor, |executor| executor.execution_context());
     let system = WeakActorSystem::new(
@@ -217,7 +217,8 @@ impl ActorSystem {
       dead_letters.clone(),
       Arc::downgrade(&scheduler),
       Arc::downgrade(&default_task_executor),
-    );
+    )
+    .with_custom_scheduler(custom_scheduler.as_ref().map(Arc::downgrade));
     let debug = setup.get::<DebugSettings>().copied().unwrap_or_else(DebugSettings::defaults);
     let logging = setup.get::<LoggingSettings>().copied().unwrap_or_else(LoggingSettings::defaults);
     // Pekko ActorSystem.scala:984-985 makes the stream and starts its stdout
@@ -243,6 +244,7 @@ impl ActorSystem {
       boundary: boundary_weak,
       dead_letters,
       scheduler,
+      custom_scheduler,
       default_task_executor,
       execution_context,
       event_stream,
