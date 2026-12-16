@@ -16,7 +16,6 @@ pekko:
 ledger:
   nodes:
   - stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
-  - stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
 scenarios:
   SCN-TAF-001:
     quint_runs:
@@ -178,7 +177,7 @@ gaps:
 - id: GAP-TAF-001
   kind: unported-stage12
   issue: '#81'
-  note: 段 12A は順方向仕様鎖と Quint のみ。fraktor-stream-typed 実装と Spec 移植は段 12B で実施（MapAsyncPartitionedSpec の AnyFlatSpec 22 ケース数え直しは #1846）
+  note: 段 12A は順方向仕様鎖と Quint のみ。fraktor-stream-typed 実装と Spec 移植は段 12B で実施
 - id: GAP-TAF-002
   kind: unported-stage12
   issue: '#81'

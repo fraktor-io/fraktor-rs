@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: map_async_partitioned
+domain_code: MAP
+requirements:
+- id: SRS-MAP-000
+  parent: null
+  title: Partitioned asynchronous mapping
+  description: Bound outstanding elements by positive parallelism, serialize each key and preserve global order when requested.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1373-1445

@@ -1,0 +1,5 @@
+{
+"earlyTest":[{"action":"initWith(true)","ordered":true,"started":[],"output":[]},{"action":"submit","ordered":true,"started":[1,2],"output":[]},{"action":"earlyStart","ordered":true,"started":[1,2,3],"output":[]}],
+"bypassTest":[{"action":"initWith(true)","ordered":true,"started":[],"output":[]},{"action":"submit","ordered":true,"started":[1,2],"output":[]},{"action":"bypass","ordered":true,"started":[1,2,3],"output":[2]}],
+"lateTest":[{"action":"initWith(false)","ordered":false,"started":[],"output":[]},{"action":"submit","ordered":false,"started":[1,2],"output":[]},{"action":"cancel","ordered":false,"started":[1,2],"output":[]},{"action":"emitAfterCancel","ordered":false,"started":[1,2],"output":[2]}]
+}

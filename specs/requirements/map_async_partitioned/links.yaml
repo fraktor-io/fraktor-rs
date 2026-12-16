@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: map_async_partitioned
+domain_code: MAP
+quint:
+  spec: crates/fraktor-stream-kernel/specs/map_async_partitioned.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, initWith, step, idle]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+scenarios:
+  SCN-MAP-001:
+    quint_runs: [orderedTest, unorderedTest]
+    quint_invariants: [releaseAfterEmission, orderedHead]
+    quint_actions: [submit, finishA, finishB, finishLast]
+    mbt_replays: [mbt-replays/stream-map-async-partitioned.json]
+    rust_tests:
+    - crates/fraktor-stream-typed/tests/map_async_partitioned_mbt_test.rs::partitioned_runs_replay_on_interpreter
+    - crates/fraktor-stream-typed/tests/map_async_partitioned_mbt_test.rs::partitioned_rejects_early_release_bypass_and_late_output
+    - crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_parallel_by_partition
+    - crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_parallel_by_partition
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1373-1445
+  SCN-MAP-002:
+    quint_runs: [cancelTest]
+    quint_invariants: [silentAfterCancel]
+    quint_actions: [submit, cancel, lateWake]
+    mbt_replays: [mbt-replays/stream-map-async-partitioned.json]
+    rust_tests:
+    - crates/fraktor-stream-typed/tests/map_async_partitioned_mbt_test.rs::partitioned_runs_replay_on_interpreter
+    - crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_kill_switch
+    - crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_kill_switch
+    pekko_sources:
+    - stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala:214-238
+negative_control_runs:
+  lateTest:
+    ears_ids: [EARS-MAP-002]
+    breaks: [silentAfterCancel]
+    mbt_replays: [mbt-replays/stream-map-async-partitioned-mutants.json]
+  earlyTest:
+    ears_ids: [EARS-MAP-001]
+    breaks: [releaseAfterEmission]
+    mbt_replays: [mbt-replays/stream-map-async-partitioned-mutants.json]
+  bypassTest:
+    ears_ids: [EARS-MAP-001]
+    breaks: [orderedHead]
+    mbt_replays: [mbt-replays/stream-map-async-partitioned-mutants.json]
+source_cases:
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in parallel by partition
+  line: 149
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_parallel_by_partition]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in parallel preserving order in partition
+  line: 167
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_async_partition_order]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in sequence preserving order in partition
+  line: 182
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_sequential_partition_order]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in parallel preserving order in partition with blocking operation
+  line: 198
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_blocked_partition_order]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: stop the stream via a KillSwitch
+  line: 214
+  scenarios: [SCN-MAP-002]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_kill_switch]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: stop the stream if any operation fails
+  line: 240
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_failed_operation]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: handle nulls
+  line: 255
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_nulls]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: fail to create an operator if parallelism is less than 1
+  line: 273
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_invalid_parallelism]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in parallel by partition
+  line: 287
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_parallel_by_partition]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in parallel preserving order in partition
+  line: 319
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_async_partition_order]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in sequence preserving order in partition
+  line: 334
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_sequential_partition_order]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: process elements in parallel preserving order in partition with blocking operation
+  line: 350
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_blocked_partition_order]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: stop the stream via a KillSwitch
+  line: 366
+  scenarios: [SCN-MAP-002]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_kill_switch]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: stop the stream if any operation fails
+  line: 392
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_failed_operation]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: handle nulls
+  line: 407
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_nulls]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: fail to create an operator if parallelism is less than 1
+  line: 425
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_invalid_parallelism]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: be applicable to a source
+  line: 439
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::applicable_to_source]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: be applicable to a source with context
+  line: 447
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::applicable_to_source_with_context]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: be applicable to a flow
+  line: 455
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::applicable_to_flow]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: be applicable to a flow with context
+  line: 463
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::applicable_to_flow_with_context]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: support junction output ports with mapAsyncPartitioned
+  line: 475
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::ordered_junction_outlet]
+- node: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+  case: support junction output ports with mapAsyncPartitionedUnordered
+  line: 498
+  scenarios: [SCN-MAP-001]
+  rust_tests: [crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs::unordered_junction_outlet]
+gaps: []

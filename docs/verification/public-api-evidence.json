@@ -2105,6 +2105,17 @@
     ],
     "scope": "mapAsync は入力順に放出し（MBT は放出した値を照合）、mapAsyncUnordered はステージが完了を観測した順に放出し（MBT は各放出が 1 件でその値が最初に完了した要素であることを照合）、保持数を parallelism 以下に保ち、失敗した要素ごとに decider を 1 回だけ問う。"
   },
+  "stream-map-async-partitioned": {
+    "mbt": [
+      "stream-map-async-partitioned"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/map_async_partitioned.qnt#releaseAfterEmission",
+      "crates/fraktor-stream-kernel/specs/map_async_partitioned.qnt#orderedHead",
+      "crates/fraktor-stream-kernel/specs/map_async_partitioned.qnt#silentAfterCancel"
+    ],
+    "scope": "MapAsyncPartitionedStage::new holds each key until emission. PartitionOrder::Ordered waits for the input head, while PartitionOrder::Unordered emits a ready key on demand. Cancellation prevents late output and queued starts."
+  },
   "stream-materializer-supervisor": {
     "mbt": [
       "stream-actor-ref-materializer-supervisor"

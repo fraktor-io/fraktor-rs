@@ -39016,11 +39016,12 @@ nodes:
   pekko:
     module: stream-typed-tests
     class: MapAsyncPartitionedSpec
-    test_cases_approx: 0
-  status: unported
+    test_cases_approx: 22
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported 22 AnyFlatSpec cases (#261). Controlled futures replace sleeps. Concat provides the tuple junction outlet because Zip and Unzip are unavailable."
   needs:
     testkit: ['stream-testkit']
     premise_flags: ['thread-sleep', 'random']
@@ -39028,13 +39029,35 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 22
+    ported: 22
+    passing: 22
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/map_async_partitioned_spec.rs
+    tests_not_counted:
+    - test: unordered_none_behind_buffered_some_releases_partition_without_demand
+      kind: auxiliary
+      reason: "Verify unordered mode releases a completed None partition behind a buffered Some without downstream demand (#261)."
+    - test: only_unordered_accepts_a_cross_key_swap
+      kind: auxiliary
+      reason: "Verify the ordered sequence comparison catches a cross-key swap that preserves both key sequences (#261)."
+    - test: ordered_only_busy_key_waits
+      kind: auxiliary
+      reason: "Check mapper starts with spare capacity and a queued same-key input in ordered mode (#261)."
+    - test: unordered_only_busy_key_waits
+      kind: auxiliary
+      reason: "Check mapper starts with spare capacity and a queued same-key input in unordered mode (#261)."
+    - test: one_request_drains_two_pairs_with_parallelism_one
+      kind: auxiliary
+      reason: "Exercise the single request for two pairs separately from the junction probes, which pull once per pair (#261)."
+    - test: cancellation_releases_running_and_queued_elements
+      kind: auxiliary
+      reason: "Rust ownership regression for #261. Cancelling frees both elements before interpreter destruction."
+    - test: resume_drops_failed_partition_mapper_and_future
+      kind: auxiliary
+      reason: "Additional supervision paths from the Flow contract for #261."
   goal: null
 - id: testkit/src/test/scala/org/apache/pekko/testkit/AbstractSpec.scala
   name: testkit:AbstractSpec
