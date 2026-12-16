@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Linux line coverage
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      FRAKTOR_TEST_TIME_FACTOR: "3"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_STRIP: none
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Record measurement scope
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Linux line coverage at \`$GITHUB_SHA\`
+
+          [Run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) on standard ubuntu-24.04, $(nproc) CPUs.
+          [GitHub runner pricing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) gives this public repository free standard compute. Storage is separate.
+
+          Cargo runs locked workspace unit and integration tests with unified default features on Linux.
+          This includes no_std libraries in the host build. It skips embedded targets, separate no-default-features and optional feature runs,
+          doctests, ignored tests and the separate actor kernel unit suite in tools/kernel-source-tests.
+          Counts cover instrumented Rust sources under crate src directories.
+          Exclusions include tests, test_support, examples, benches, build scripts, generated files and target output.
+          EOF
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install coverage tools
+        run: |
+          rustup component add llvm-tools-preview
+          archive=cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL --retry 3 "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" cargo-llvm-cov
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          cargo metadata --locked --no-deps --format-version 1 > metadata.json
+          echo "Toolchain: $(rustc --version), $(cargo --version), cargo-llvm-cov 0.9.4." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run instrumented tests
+        id: tests
+        run: |
+          cargo llvm-cov show-env --sh > "$RUNNER_TEMP/coverage.env"
+          source "$RUNNER_TEMP/coverage.env"
+          cargo llvm-cov clean --workspace
+          cat > "$RUNNER_TEMP/package-runner" <<'EOF'
+          #!/usr/bin/env bash
+          printf 'coverage-binary=%s\n' "$1"
+          exec "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/package-runner"
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$RUNNER_TEMP/package-runner"
+          selection=(--locked --workspace --tests)
+          touch tests.log
+          /usr/bin/time -f 'Build took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
+            -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" --no-run --message-format=json-render-diagnostics > binaries.jsonl
+          /usr/bin/time -f 'Tests took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
+            -a -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" 2>&1 | tee tests.log
+
+      - name: Generate LCOV and HTML from the same profiles
+        run: |
+          source "$RUNNER_TEMP/coverage.env"
+          exclude=$(python3 scripts/linux_coverage.py --exclude)
+          cargo llvm-cov report --ignore-filename-regex "$exclude" --lcov --output-path coverage.info
+          cargo llvm-cov report --ignore-filename-regex "$exclude" --html
+          test -s target/llvm-cov/html/index.html
+
+      - name: Reconcile LCOV with completed tests
+        if: always() && steps.tests.outcome != 'skipped'
+        env:
+          STATUS: ${{ job.status }}
+        run: |
+          args=()
+          if [[ "$STATUS" != success ]]; then args+=(--failed); fi
+          python3 scripts/linux_coverage.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: html
+        with:
+          name: linux-coverage-html
+          path: target/llvm-cov/html/
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: lcov
+        with:
+          name: linux-coverage-lcov
+          path: coverage.info
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Record run evidence
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+          HTML: ${{ steps.html.outputs.artifact-url }}
+          LCOV: ${{ steps.lcov.outputs.artifact-url }}
+        run: |
+          {
+            echo
+            echo "Job status: $STATUS. Elapsed through artifact steps: $(($(date +%s) - STARTED)) s."
+            if [[ -f "$RUNNER_TEMP/usage" ]]; then cat "$RUNNER_TEMP/usage"; fi
+            if [[ "$STATUS" == success ]]; then
+              echo "[HTML with uncovered lines]($HTML) and [LCOV]($LCOV) expire after 14 days. Extract HTML and open index.html."
+              echo "Uncompressed sizes in bytes: $(du -sb target/llvm-cov/html | cut -f1) HTML and $(stat -c %s coverage.info) LCOV."
+            else
+              echo "No verified baseline. Check the failed step in the run log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -291,6 +291,7 @@ mod startup_stdout_logger_test;
 mod stash_java_api_test;
 mod status_reply_spec;
 mod status_reply_test;
+mod std_shutdown_hooks_test;
 mod supervision_all_for_one_regression;
 mod supervision_error_cause_spec;
 mod supervision_resume_spec;

@@ -52,6 +52,8 @@ use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::executor::{NoOpBoundary, ShardBoundary};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::tests::dilated;
 use alloc::collections::VecDeque;
 use core::future;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
@@ -63,6 +65,8 @@ use std::panic;
 use std::sync::mpsc;
 use std::sync::MutexGuard;
 use std::thread;
+#[cfg(feature = "blocking-api")]
+use std::time::Instant;
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId;
 type TaskResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -1161,4 +1165,42 @@ fn timeout_exit_waiter_does_not_exit_on_a_host_without_a_wait_clock() {
   };
   exit.spawn_timeout_exit_waiter(&TerminationFuture::new(), None);
   assert!(exit_recorder.codes().is_empty(), "a limit the host cannot measure is not a phase timeout");
+}
+
+#[cfg(feature = "blocking-api")]
+#[test]
+fn await_jvm_hook_run_waits_for_completion_and_bounds_timeout() {
+  let scheduler = Arc::new(TestScheduler::default());
+  let (shutdown, lines) = shutdown_with(settings(true, true, Duration::from_secs(1)), &scheduler);
+
+  let completion = super::CoordinatedShutdownFuture::new(&SpinLockFactory);
+  let finisher = completion.clone();
+  let completed = Arc::new(AtomicBool::new(false));
+  let completed_clone = Arc::clone(&completed);
+  let sleep_for = dilated(Duration::from_millis(20));
+  let thread = thread::spawn(move || {
+    thread::sleep(sleep_for);
+    completed_clone.store(true, Ordering::Release);
+    finisher.complete(Ok(()));
+  });
+
+  shutdown.shared.await_jvm_hook_run(completion, dilated(Duration::from_secs(3)));
+  assert!(completed.load(Ordering::Acquire), "await_jvm_hook_run must wait until future completes");
+  thread.join().unwrap();
+  assert!(
+    !lines.lock().unwrap().iter().any(|(_, msg)| msg.contains("timed out")),
+    "completed run must not log timeout warning"
+  );
+
+  let pending = super::CoordinatedShutdownFuture::new(&SpinLockFactory);
+  let bound = dilated(Duration::from_millis(30));
+  let started = Instant::now();
+  shutdown.shared.await_jvm_hook_run(pending, bound);
+  assert!(started.elapsed() >= bound, "uncompleted run must wait for the whole bound, waited {:?}", started.elapsed());
+  assert!(
+    lines.lock().unwrap().iter().any(
+      |(level, msg)| *level == LogLevel::Warning && msg.contains("CoordinatedShutdown from JVM shutdown timed out")
+    ),
+    "uncompleted run must log timeout warning after bound"
+  );
 }

@@ -16,6 +16,8 @@ pub mod classic_consistent_hashing_router;
 #[cfg(feature = "std")]
 pub mod classic_graceful_stop;
 #[cfg(feature = "std")]
+pub mod classic_pipe_to;
+#[cfg(feature = "std")]
 pub mod classic_tail_chopping;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]

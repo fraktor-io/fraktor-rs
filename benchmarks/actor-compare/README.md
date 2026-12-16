@@ -10,7 +10,7 @@ In the initial baseline run (43 default cases at the time, including Bastion, Ri
 
 ## Running
 
-Ensure `heavy-queue` is on `PATH` and run from the repository root:
+Run from the repository root, on a machine with no other heavy work running:
 
 ```sh
 scripts/bench_actor_compare.sh --locked -- --test

@@ -31,8 +31,7 @@ scenarios:
     - requestDemand
     - pushReady
     - upstreamFinish
-    mbt_replays:
-    - mbt-replays/stream-ask-watch.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements_simple_ask
@@ -53,8 +52,7 @@ scenarios:
     - upstreamPush
     - reply
     - requestDemand
-    mbt_replays:
-    - mbt-replays/stream-ask-watch.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_ask_timeout_failure
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_ask_failure
@@ -73,8 +71,7 @@ scenarios:
     - requestDemand
     - pushReady
     - upstreamFinish
-    mbt_replays:
-    - mbt-replays/stream-ask-watch.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::a_failure_mid_stream_must_skip_element_with_resume_strategy
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::resume_after_ask_failure
@@ -97,8 +94,7 @@ scenarios:
     - targetTerminates
     - handleTermination
     - lateReply
-    mbt_replays:
-    - mbt-replays/stream-ask-watch.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_failure_when_target_actor_is_terminated
     pekko_sources:
@@ -117,8 +113,7 @@ scenarios:
     - upstreamFinish
     - cancelDownstream
     - lateReply
-    mbt_replays:
-    - mbt-replays/stream-ask-watch.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests:
     - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::should_handle_cancel_properly
     pekko_sources:
