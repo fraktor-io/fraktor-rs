@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Shared selector core: `#![no_std]` with zero dependencies.
+# Must never depend on `xtask` or Tool-only target crates/modules (`release`, `merge_line`).
+
+[package]
+name = "xtask-domain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{
+  env,
+  io::{self, Read},
+  process::{Command, ExitCode},
+};
+mod envelope;
+use xtask_domain::selection::{select, Change};
+
+fn oid(s: &str) -> bool {
+  s.len() == 40 && s.bytes().all(|x| x.is_ascii_hexdigit()) && !s.bytes().all(|x| x == b'0')
+}
+
+fn read_diff(event: &str, base: &str, head: &str, source: Option<&str>) -> Option<Vec<u8>> {
+  if !oid(base) || !oid(head) || base == head {
+    return None;
+  }
+  if event == "pull_request" {
+    let p = Command::new("git").args(["--no-replace-objects", "rev-list", "--parents", "-1", head]).output().ok()?;
+    let fields: Vec<_> = std::str::from_utf8(&p.stdout).ok()?.split_whitespace().collect();
+    if !p.status.success()
+      || fields.len() != 3
+      || fields[1] != base
+      || fields[0] != head
+      || Some(fields[2]) != source
+      || fields[2] == base
+    {
+      return None;
+    }
+  } else {
+    if source.is_some() {
+      return None;
+    }
+    let history = Command::new("git")
+      .args(["--no-replace-objects", "rev-list", "--first-parent", "--skip=1", head])
+      .output()
+      .ok()?;
+    if !history.status.success() || !std::str::from_utf8(&history.stdout).ok()?.lines().any(|s| s == base) {
+      return None;
+    }
+  }
+  let out = Command::new("git")
+    .args([
+      "--no-replace-objects",
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--ignore-submodules=none",
+      "--raw",
+      "--no-abbrev",
+      "-z",
+      "--no-renames",
+      base,
+      head,
+      "--",
+    ])
+    .output()
+    .ok()?;
+  out.status.success().then_some(out.stdout)
+}
+
+fn parse(raw: &str) -> Option<Vec<Change<'_>>> {
+  let mut fields = raw.strip_suffix('\0')?.split('\0');
+  let mut changes = vec![];
+  while let Some(header) = fields.next() {
+    let cols: Vec<_> = header.strip_prefix(':')?.split(' ').collect();
+    let [old, new, before, blob, op] = cols.as_slice() else {
+      return None;
+    };
+    let zero = "0000000000000000000000000000000000000000";
+    let valid = match *op {
+      | "A" => *old == "000000" && *before == zero && oid(blob),
+      | "D" => *new == "000000" && *blob == zero && oid(before),
+      | "M" | "T" => oid(before) && oid(blob),
+      | _ => false,
+    };
+    if !valid {
+      return None;
+    }
+    if ![old, new].iter().all(|m| matches!(**m, "000000" | "100644" | "100755" | "120000" | "160000")) {
+      return None;
+    }
+    if (*op != "A" && *old == "000000") || (*op != "D" && *new == "000000") {
+      return None;
+    }
+    let file = |m: &str| matches!(m, "100644" | "100755");
+    let regular = file(new) && (*op == "A" || (*op == "M" && file(old)));
+    changes.push(Change { path: fields.next()?, blob, regular, added: *op == "A", before });
+  }
+  Some(changes)
+}
+
+fn run() -> Option<()> {
+  let args: Vec<_> = env::args().skip(1).collect();
+  if let [mode, rev] = args.as_slice() {
+    if mode == "inventory" {
+      return envelope::snapshot(rev);
+    }
+  }
+  let [mode, event, rest @ ..] = args.as_slice() else {
+    return None;
+  };
+  if !matches!(event.as_str(), "pull_request" | "merge_group") {
+    return None;
+  }
+  let summary = match (mode.as_str(), rest) {
+    | ("shadow", []) => {
+      let mut raw = vec![];
+      io::stdin().read_to_end(&mut raw).ok()?;
+      let p = select(&parse(std::str::from_utf8(&raw).ok()?)?)?;
+      format!("{} {}", p.route, p.summary())
+    },
+    | ("trees" | "compare", [base, head]) => envelope::evaluate(mode, event, base, head)?,
+    | _ => return None,
+  };
+  println!("{summary}");
+  Some(())
+}
+
+fn main() -> ExitCode {
+  if run().is_some() {
+    ExitCode::SUCCESS
+  } else {
+    eprintln!("invalid diff or incomplete verification");
+    ExitCode::FAILURE
+  }
+}
