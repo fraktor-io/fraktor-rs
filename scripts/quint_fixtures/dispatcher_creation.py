@@ -23,6 +23,8 @@ FIXTURE = actor_fixture(
         "newCreationBesideStaleCallTest",
         "terminateRetiresCreationTest",
         "taskRetriesAfterTerminateTest",
+        "taskPanicReleasesInhabitantTest",
+        "taskPanicWithActorWakesWaiterTest",
         "racingCallersShareOneExecutorTest",
         "racerInstallsFirstTest",
         "racerSurvivesReserverPanicTest",
@@ -61,6 +63,12 @@ FIXTURE = actor_fixture(
             _starts_at("initRetainOldGeneration"),
             ("retainOldGenerationStrandsRetryTest",),
             violates=("noStranded", "firstRetriesAfterTerminate"),
+        ),
+        Mutant(
+            "leave_drops_task",
+            _starts_at("initLeaveDropsTask"),
+            ("leaveDropsTaskInhabitantTest",),
+            violates=("taskKeepsInhabitant", "leave"),
         ),
     ),
 )

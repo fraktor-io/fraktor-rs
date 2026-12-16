@@ -19,7 +19,8 @@
     "crates/fraktor-actor/tests/dispatcher_creation_forget_waiters_traces.json",
     "crates/fraktor-actor/tests/dispatcher_creation_racing_create_traces.json",
     "crates/fraktor-actor/tests/dispatcher_creation_reentry_waits_traces.json",
-    "crates/fraktor-actor/tests/dispatcher_creation_retain_old_generation_traces.json"
+    "crates/fraktor-actor/tests/dispatcher_creation_retain_old_generation_traces.json",
+    "crates/fraktor-actor/tests/dispatcher_creation_leave_drops_task_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

@@ -284,11 +284,13 @@ struct Traces {
   new_creation_beside_stale_call_test: Vec<State>,
   terminate_retires_creation_test: Vec<State>,
   task_retries_after_terminate_test: Vec<State>,
+  task_panic_releases_inhabitant_test: Vec<State>,
+  task_panic_with_actor_wakes_waiter_test: Vec<State>,
   reentry_is_refused_test: Vec<State>,
 }
 
 impl Traces {
-  fn runs(self) -> [(&'static str, Vec<State>); 8] {
+  fn runs(self) -> [(&'static str, Vec<State>); 10] {
     [
       ("concurrentCallerWaitsForCreationTest", self.concurrent_caller_waits_for_creation_test),
       ("waiterCreatesAfterFactoryPanicTest", self.waiter_creates_after_factory_panic_test),
@@ -297,6 +299,8 @@ impl Traces {
       ("newCreationBesideStaleCallTest", self.new_creation_beside_stale_call_test),
       ("terminateRetiresCreationTest", self.terminate_retires_creation_test),
       ("taskRetriesAfterTerminateTest", self.task_retries_after_terminate_test),
+      ("taskPanicReleasesInhabitantTest", self.task_panic_releases_inhabitant_test),
+      ("taskPanicWithActorWakesWaiterTest", self.task_panic_with_actor_wakes_waiter_test),
       ("reentryIsRefusedTest", self.reentry_is_refused_test),
     ]
   }
@@ -324,6 +328,12 @@ struct ReentryWaits {
 #[serde(rename_all = "camelCase")]
 struct RetainOldGeneration {
   retain_old_generation_strands_retry_test: Vec<State>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LeaveDropsTask {
+  leave_drops_task_inhabitant_test: Vec<State>,
 }
 
 /// A caller holding an inhabitant is never refused in its generation, so
@@ -356,9 +366,20 @@ fn divergence(states: &[State]) -> Option<Divergence> {
       | "initForgetWaiters"
       | "initRacingCreate"
       | "initReentryWaits"
-      | "initRetainOldGeneration" => {},
+      | "initRetainOldGeneration"
+      | "initLeaveDropsTask" => {},
       | "arrive" => inhabitants.push(PoolAttachment::shared(&rig.dispatcher)),
-      | "leave" => drop(inhabitants.pop().expect("an inhabitant to leave")),
+      | "leave" => {
+        let Some(attachment) = inhabitants.pop() else {
+          found = Some(Divergence {
+            action: state.action.clone(),
+            expected: state.expected(),
+            seen: see(&rig, &mut callers),
+          });
+          break;
+        };
+        drop(attachment);
+      },
       | "terminate" => rig.dispatcher.terminate(),
       | "firstSubmits" => callers.submit(&rig, 0),
       | "firstCreates" => callers.ask(&rig, 0),
@@ -420,6 +441,10 @@ fn dispatcher_creation_replay_rejects_each_broken_mode() {
     "../../../../fraktor-actor/tests/dispatcher_creation_retain_old_generation_traces.json"
   ))
   .expect("decode the retainOldGeneration traces");
+  let leave_drops_task = itf::from_str::<LeaveDropsTask>(include_str!(
+    "../../../../fraktor-actor/tests/dispatcher_creation_leave_drops_task_traces.json"
+  ))
+  .expect("decode the leaveDropsTask traces");
 
   // The panicking factory leaves its waiter asleep; the real dispatcher
   // wakes it, and it makes the executor.
@@ -445,5 +470,13 @@ fn dispatcher_creation_replay_rejects_each_broken_mode() {
   assert_eq!(parted.action, "firstRetriesAfterTerminate", "{parted:?}");
   assert_eq!((parted.expected.first, parted.seen.first), ("refused", IN_FACTORY), "{parted:?}");
   assert_eq!((parted.expected.stranded, parted.seen.stranded), (true, false), "{parted:?}");
+  assert_eq!((parted.expected.reserved, parted.seen.reserved), (false, true), "{parted:?}");
+
+  // Detaching without an actor attachment removes the task's own inhabitant;
+  // the real dispatcher has no attachment to detach, so the task keeps its
+  // inhabitant and reservation.
+  let parted = divergence(&leave_drops_task.leave_drops_task_inhabitant_test).expect("leaveDropsTask parts");
+  assert_eq!(parted.action, "leave", "{parted:?}");
+  assert_eq!((parted.expected.inhabitants, parted.seen.inhabitants), (0, 1), "{parted:?}");
   assert_eq!((parted.expected.reserved, parted.seen.reserved), (false, true), "{parted:?}");
 }
