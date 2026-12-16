@@ -2106,6 +2106,21 @@ class PushToMainRunsTheNewestCommit(unittest.TestCase):
         self.assertNotEqual(rerun, ci_group(self.ci, ci_context("merge_group", 1)))
 
 
+class WorkflowTokenPermissions(unittest.TestCase):
+    def test_main_pr_ci_grants_only_the_reads_used_by_ci_and_the_gate(self):
+        workflow = load("main-pr-ci.yml")
+        self.assertEqual(workflow["permissions"], {})
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["ci"]["permissions"], {"contents": "read", "issues": "read", "pull-requests": "read"})
+        self.assertEqual(jobs["gate"]["permissions"], {"pull-requests": "read"})
+
+    def test_only_spec_port_gaps_publish_can_write_the_refresh_branch(self):
+        workflow = load("spec-port-gaps.yml")
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        overrides = {name: job["permissions"] for name, job in workflow["jobs"].items() if "permissions" in job}
+        self.assertEqual(overrides, {"publish": {"contents": "write"}})
+
+
 class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
     def setUp(self):
         self.runs_on = {

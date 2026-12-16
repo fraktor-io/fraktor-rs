@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      # Cancel or force-cancel runs after their merge group branch disappears.
       actions: write
       contents: read
     steps:

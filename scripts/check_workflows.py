@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Lint the trigger, concurrency and shell shapes of .github/workflows that broke CI before.
 
+- token-permissions: every workflow declares an empty or read-only default.
+  Only individual jobs can request writes (#840).
 - edited: a workflow that subscribes `pull_request` `edited` runs on every
   body or title edit, which review bots make many times. Every job gates on
   `github.event.changes.base`, so an edit starts no job (#697, #728, #1154).
@@ -85,6 +87,15 @@ def triggers(workflow: dict) -> dict:
 
 def types_of(trigger) -> list:
     return list((trigger or {}).get("types") or []) if isinstance(trigger, dict) else []
+
+
+def token_permissions_violations(path: str, workflow: dict) -> list[Violation]:
+    permissions = workflow.get("permissions")
+    if permissions == "read-all" or (
+        isinstance(permissions, dict) and all(level in ("read", "none") for level in permissions.values())
+    ):
+        return []
+    return [Violation(path, "token-permissions", "Declare empty or read-only top-level permissions. Grant writes per job.")]
 
 
 def edited_violations(path: str, workflow: dict) -> list[Violation]:
@@ -268,6 +279,7 @@ def check_pr_violations(path: str, workflow: dict) -> list[Violation]:
 
 
 RULES = (
+    token_permissions_violations,
     edited_violations,
     bot_event_violations,
     windows_shell_violations,
