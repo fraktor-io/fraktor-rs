@@ -27,8 +27,8 @@ as the negative control.
 
 A push to main runs one CI at a time and a newer push replaces the waiting
 one; a call from main-pr-ci.yml and every other event take a group of their
-own (#1839). In a merge group, Fraktor CI Gate and quint-parts take a
-self-hosted runner (#1839).
+own (#1839). In a merge group, quint-parts takes a self-hosted
+runner (#1839). Gates use ubuntu-latest on every event (#852).
 
 Every self-hosted job, or matrix row of one, is classified as
 architecture-independent or ARM64-only in SELF_HOSTED_RUNNERS (#598). An
@@ -1564,12 +1564,6 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), COMMON_LABELS)
         self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
 
-        # Gate runs on ubuntu-latest for all PRs (same-repo, fork, deleted fork) (#2081).
-        gate_runs_on = self.main_pr_ci["jobs"]["gate"]["runs-on"]
-        self.assertEqual(evaluate(gate_runs_on, same_pr), "ubuntu-latest")
-        self.assertEqual(evaluate(gate_runs_on, fork_pr), "ubuntu-latest")
-        self.assertEqual(evaluate(gate_runs_on, deleted_fork_pr), "ubuntu-latest")
-
         # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
         unguarded = self.ci["jobs"]["check"]["runs-on"].replace(
             "&& github.event.pull_request.head.repo.full_name == github.repository", ""
@@ -2238,27 +2232,15 @@ class WorkflowTokenPermissions(unittest.TestCase):
         self.assertEqual(overrides, {"publish": {"contents": "write"}})
 
 
-class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
-    def setUp(self):
-        self.runs_on = {
-            "gate": load("main-pr-ci.yml")["jobs"]["gate"]["runs-on"],
-            "quint-parts": load("ci.yml")["jobs"]["quint-parts"]["runs-on"],
-        }
+class MergeGroupRunners(unittest.TestCase):
+    def test_gates_use_ubuntu_latest_unconditionally(self):
+        for name in ("main-pr-ci.yml", "docs-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
 
-    def test_a_merge_group_runs_them_self_hosted(self):
-        for job, runs_on in self.runs_on.items():
-            self.assertEqual(evaluate(runs_on, ci_context("merge_group")), COMMON_LABELS, job)
-
-    def test_gate_uses_ubuntu_latest_for_pr_and_other_non_merge_group_events(self):
-        runs_on = self.runs_on["gate"]
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request")), "ubuntu-latest")
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo=None)), "ubuntu-latest")
-        for event in ("push", "workflow_dispatch"):
-            self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
-
-    def test_quint_parts_uses_fraktor_pr_for_same_repo_pr_and_github_otherwise(self):
-        runs_on = self.runs_on["quint-parts"]
+    def test_quint_parts_uses_fraktor_on_merge_group_and_fraktor_pr_on_same_repo_pr(self):
+        runs_on = load("ci.yml")["jobs"]["quint-parts"]["runs-on"]
+        self.assertEqual(evaluate(runs_on, ci_context("merge_group")), COMMON_LABELS)
         self.assertEqual(evaluate(runs_on, ci_context("pull_request")), COMMON_PR_LABELS)
         self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
         for event in ("push", "workflow_dispatch"):
@@ -2319,7 +2301,6 @@ SELF_HOSTED_RUNNERS = {
     ("ci.yml", "embedded-link-check", ""): (INDEPENDENT, "cross-links thumbv7em via rust-lld on ARM64 and X64 (#845)"),
     ("ci.yml", "fsm-timer-scan-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
     ("ci.yml", "condition-one-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
-    ("main-pr-ci.yml", "gate", ""): (INDEPENDENT, "a shell step reads the job results"),
     ("quint-verify.yml", "quint-verify-pr", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
@@ -2407,9 +2388,8 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
             expected_pr = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_PR_LABELS
             with self.subTest(workflow=workflow, job=job_id, row=row):
                 self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), expected_merge)
-                if workflow != "main-pr-ci.yml":
-                    pr = {**ci_context("pull_request"), "matrix": matrix}
-                    self.assertEqual(evaluate(runs_on, pr), expected_pr)
+                pr = {**ci_context("pull_request"), "matrix": matrix}
+                self.assertEqual(evaluate(runs_on, pr), expected_pr)
 
     def test_every_quint_part_picks_a_side(self):
         parts = {row for workflow, job_id, row in SELF_HOSTED_RUNNERS if job_id == "quint"}
@@ -2444,10 +2424,10 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
             ' && fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor"]\')'
             " || 'ubuntu-latest' }}"
         )
-        self.workflows["main-pr-ci.yml"]["jobs"]["gate"]["runs-on"] = before
+        self.workflows["ci.yml"]["jobs"]["quint-parts"]["runs-on"] = before
         self.assertEqual(
             runner_label_gaps(self.workflows),
-            ["main-pr-ci.yml gate on merge_group: architecture-independent job asks for ARM64"],
+            ["ci.yml quint-parts on merge_group: architecture-independent job asks for ARM64"],
         )
 
     def test_a_fork_pr_on_a_self_hosted_runner_is_caught(self):

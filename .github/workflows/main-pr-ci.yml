@@ -57,13 +57,8 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       pull-requests: read
-    # Merge groups run on `fraktor` (#1839, #2043); pull_request (and other
-    # events) run on `ubuntu-latest` so the gate does not compete for
-    # `fraktor-pr` slots (#2081).
-    runs-on: >-
-      ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
-        || 'ubuntu-latest' }}
+    # Keep the gate out of the queue behind later merge groups' builds (#852).
+    runs-on: ubuntu-latest
     # The gate takes seconds; 5 minutes is a floor, not a measured multiple (#221).
     timeout-minutes: 5
     steps:
