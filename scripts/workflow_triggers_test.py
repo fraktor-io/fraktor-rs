@@ -3326,7 +3326,7 @@ DRAFT_REASON = "skipped because the PR is a Draft"
 
 
 def codspeed_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 7000, head_repo: str = REPOSITORY) -> dict:
-    payload = {"action": action, "pull_request": {"number": number, "head": {"repo": {"full_name": head_repo}}}}
+    payload = {"action": action, "pull_request": {"number": number, "draft": False, "head": {"repo": {"full_name": head_repo}}}}
     github = {
         "event_name": "pull_request",
         "event": payload,
@@ -3367,7 +3367,7 @@ class CodspeedWorkflowTests(unittest.TestCase):
         self.assertNotIn("paths", on["push"])
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
-        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened"])
+        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
         self.assertIn("workflow_dispatch", on)
         self.assertNotIn("merge_group", on)
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
@@ -3389,15 +3389,28 @@ class CodspeedWorkflowTests(unittest.TestCase):
         paths = self.workflow["on"]["pull_request"]["paths"]
         for active in (
             "crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs",
+            "crates/fraktor-actor-kernel/build.rs",
+            "crates/fraktor-actor/Cargo.toml",
             "benchmarks/codspeed/benches/typed_actor.rs",
+            "benchmarks/codspeed/src/lib.rs",
+            "benchmarks/codspeed/Cargo.toml",
             "benchmarks/codspeed/Cargo.lock",
             "Cargo.toml",
+            "Cargo.lock",
+            ".cargo/config.toml",
             "rust-toolchain.toml",
             ".github/workflows/codspeed.yml",
         ):
             with self.subTest(path=active):
                 self.assertTrue(_paths_triggered(paths, [active]))
         for skipped in (
+            ["crates/fraktor-actor/README.md"],
+            ["crates/fraktor-actor/specs/actor.qnt"],
+            ["crates/fraktor-actor/tests/integration.rs"],
+            ["crates/fraktor-actor-kernel/src/kernel/tests/deadline.rs"],
+            ["crates/fraktor-actor/examples/demo.rs"],
+            ["benchmarks/codspeed/README.md"],
+            ["benchmarks/codspeed/benches/README.md"],
             ["docs/guides/coding-rules.md"],
             ["README.md", "website/docs/en/index.md"],
             ["benchmarks/actor-compare/Cargo.toml"],
@@ -3406,6 +3419,13 @@ class CodspeedWorkflowTests(unittest.TestCase):
         ):
             with self.subTest(skipped=skipped):
                 self.assertFalse(_paths_triggered(paths, skipped))
+
+    def test_draft_waits_until_ready_for_review(self):
+        condition = str(self.job["if"])
+        draft = codspeed_run("synchronize")
+        draft["github"]["event"]["pull_request"]["draft"] = True
+        self.assertFalse(evaluate(condition, draft))
+        self.assertTrue(evaluate(condition, codspeed_run("ready_for_review")))
 
     def test_a_fork_pr_starts_no_job(self):
         condition = str(self.job["if"])
