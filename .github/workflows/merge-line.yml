@@ -55,6 +55,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/merge_line.py
+            scripts/merge_line_checks.py
             scripts/merge_line_github.py
           sparse-checkout-cone-mode: false
       - name: Create the merge line App token

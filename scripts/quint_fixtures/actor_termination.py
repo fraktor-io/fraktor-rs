@@ -41,6 +41,7 @@ RUNS = (
     "postStopFailureLogsErrorAndCompletesTerminateTest",
 )
 INIT = "action initWith(md: Mode, afo: bool): bool = initWithRoot(md, afo, false)"
+SIM_INIT = "    initWithRoot(Fixed, afo, fnRoot)\n  }"
 ACTOR_FIELDS = (
     "phase",
     "inc",
@@ -78,12 +79,21 @@ FIXTURE = Fixture(
     fields=("w",),
     project=lambda field, value: project_world(value),
     mutants=tuple(
-        Mutant(name, ((INIT, INIT.replace("initWithRoot(md,", f"initWithRoot({mode},")),), runs)
-        for name, mode, runs in (
+        Mutant(
+            name,
+            (
+                (INIT, INIT.replace("initWithRoot(md,", f"initWithRoot({mode},")),
+                (SIM_INIT, SIM_INIT.replace("Fixed", mode)),
+            ),
+            runs,
+            violates=violates,
+        )
+        for name, mode, runs, violates in (
             (
                 "notify_before_post_stop",
                 "NotifyBeforePostStop",
                 ("aWatchingParentLearnsOfItsChildFirstTest", "aFailingGuardianDeciderStopsTheGuardianTest"),
+                ("noticesOnce", "tellRestMode"),
             ),
             (
                 "notify_twice",
@@ -93,11 +103,13 @@ FIXTURE = Fixture(
                     "aKilledGuardianStopsEveryActorTest",
                     "aFailingGuardianDeciderStopsTheGuardianTest",
                 ),
+                ("noticesOnce", "tellRestMode"),
             ),
             (
                 "ignore_undecided_recreate",
                 "IgnoreUndecidedRecreate",
                 ("anEscalatedStartFailureIsRetriedAfterTheParentRestartTest",),
+                ("settledMeansResumed", "runSysMode"),
             ),
             (
                 "no_survivor_recreate",
@@ -107,70 +119,131 @@ FIXTURE = Fixture(
                     "anEscalatedStartFailureIsRetriedAfterTheParentRestartTest",
                     "threeLevelMiddleKillRestartsChildChainTest",
                 ),
+                ("settledMeansResumed", "runSysMode"),
             ),
-            ("guardian_keeps_spawning", "GuardianKeepsSpawning", ("noTopLevelActorStartsUnderADownGuardianTest",)),
-            ("guardian_ignores_failure", "GuardianIgnoresFailure", ("aFailingGuardianDeciderStopsTheGuardianTest",)),
-            ("pre_restart_panic_aborts", "PreRestartPanicAborts", ("aPanickingPreRestartStillRestartsTest",)),
+            (
+                "guardian_keeps_spawning",
+                "GuardianKeepsSpawning",
+                ("noTopLevelActorStartsUnderADownGuardianTest",),
+                ("aDownGuardianLeavesNoActor", "runSysMode"),
+            ),
+            (
+                "guardian_ignores_failure",
+                "GuardianIgnoresFailure",
+                ("aFailingGuardianDeciderStopsTheGuardianTest",),
+                ("aDownGuardianLeavesNoActor", "runSysMode"),
+            ),
+            (
+                "pre_restart_panic_aborts",
+                "PreRestartPanicAborts",
+                ("aPanickingPreRestartStillRestartsTest",),
+                ("settledMeansResumed", "runSysMode"),
+            ),
             (
                 "pre_restart_panic_fatal",
                 "PreRestartPanicFatal",
                 ("aPanickingPreRestartDoesNotSkipTheNextPreRestartTest",),
+                ("preRestartPanicIsNotFatal", "runSysMode"),
             ),
-            ("untold_escalation", "UntoldEscalation", ("untoldEscalationLeavesTheParentSuspendedTest",)),
-            ("stash_while_terminating", "StashWhileTerminating", ("aFailedStartStoppedFromOutsideIsCreatedAgainTest",)),
-            ("mark_any_stop", "MarkAnyStop", ("markAnyStopWaitsForAChildStoppedFromOutsideTest",)),
+            (
+                "untold_escalation",
+                "UntoldEscalation",
+                ("untoldEscalationLeavesTheParentSuspendedTest",),
+                ("settledMeansResumed", "runSysMode"),
+            ),
+            (
+                "stash_while_terminating",
+                "StashWhileTerminating",
+                ("aFailedStartStoppedFromOutsideIsCreatedAgainTest",),
+                ("terminationKeepsOnlyFailed", "runSysMode"),
+            ),
+            (
+                "mark_any_stop",
+                "MarkAnyStop",
+                ("markAnyStopWaitsForAChildStoppedFromOutsideTest",),
+                ("restartWaitsForWhatTheParentStopped", "stopMode"),
+            ),
             (
                 "unmarked_stop_decision",
                 "UnmarkedStopDecision",
                 ("unmarkedStopDecisionRestartsBeforeTheStoppedChildHasGoneTest",),
+                ("restartWaitsForWhatTheParentStopped", "runSysMode"),
             ),
             (
                 "restart_while_terminating",
                 "RestartWhileTerminating",
                 ("restartWhileTerminatingRestartsAStoppingChildTest",),
+                ("noRestartWhileTerminating", "runSysMode"),
             ),
+            # No violation within 20 steps / 10,000 samples (seed 0x739);
+            # covered by quint test and Rust MBT negative-control replay.
             (
                 "no_restop_while_terminating",
                 "NoRestopWhileTerminating",
                 ("noRestopWhileTerminatingLeavesTheStuckParentTest",),
+                None,
             ),
+            # No violation within 20 steps / 10,000 samples (seed 0x739);
+            # covered by quint test and Rust MBT negative-control replay.
             (
                 "ignore_stale_failed_envelope",
                 "IgnoreStaleFailedEnvelope",
                 ("aStaleFailedEnvelopeSkipsTheOldChildsSuspendTest",),
+                None,
             ),
-            ("no_set_failed_on_terminate", "NoSetFailedOnTerminate", ("noSetFailedOnTerminateLeavesFailedUnsetTest",)),
-            ("resume_siblings", "ResumeSiblings", ("resumeSiblingsWakesASiblingThatWaitsForItsDecisionTest",)),
-            ("creation_order_children", "CreationOrderChildren", ("childSuspendAndRecreateGoByNameTest",)),
+            (
+                "no_set_failed_on_terminate",
+                "NoSetFailedOnTerminate",
+                ("noSetFailedOnTerminateLeavesFailedUnsetTest",),
+                ("terminatingMarksSelfFailed", "runSysMode"),
+            ),
+            # No violation within 20 steps / 10,000 samples (seed 0x739);
+            # covered by quint test and Rust MBT negative-control replay.
+            ("resume_siblings", "ResumeSiblings", ("resumeSiblingsWakesASiblingThatWaitsForItsDecisionTest",), None),
+            (
+                "creation_order_children",
+                "CreationOrderChildren",
+                ("childSuspendAndRecreateGoByNameTest",),
+                ("childSendsGoByName", "runSysMode"),
+            ),
             (
                 "creation_order_terminate",
                 "CreationOrderTerminate",
                 ("childTerminateGoesByNameTest", "childTerminateOfARetriedStartGoesByNameTest"),
+                ("childSendsGoByName", "runSysMode"),
             ),
-            # #1542 (SupervisorMiscSpec L143): a terminating parent spawns a child.
+            # runChildTermWithRespawn is outside `step` by design; covered by
+            # quint test and Rust MBT negative-control replay.
             (
                 "release_name_after_child_term_hook",
                 "ReleaseNameAfterChildTermHook",
                 ("respawnSameNameDuringChildTerminatedTest",),
+                None,
             ),
-            ("spawn_while_terminating", "SpawnWhileTerminating", ("spawnWhileTerminatingViolatesInvariantTest",)),
-            # #1542 (ActorLifeCycleSpec L132): a postStop that throws is not
-            # logged, or leaves the actor open.
+            (
+                "spawn_while_terminating",
+                "SpawnWhileTerminating",
+                ("spawnWhileTerminatingViolatesInvariantTest",),
+                ("noSpawnWhileTerminating", "spawnMode"),
+            ),
+            # A postStop that throws is not logged, or leaves the actor open.
             (
                 "post_stop_failure_unlogged",
                 "PostStopFailureUnlogged",
                 ("postStopFailureLogsErrorAndCompletesTerminateTest",),
+                ("postStopFailuresAreLogged", "runSysPostStopFailMode"),
             ),
             (
                 "post_stop_failure_aborts_terminate",
                 "PostStopFailureAbortsTerminate",
                 ("postStopFailureLogsErrorAndCompletesTerminateTest",),
+                ("postStopFailureStillTerminates", "runSysPostStopFailMode"),
             ),
         )
     )
     + (
-        # fraktor before #1150 (#1278): the bug actions that `step` does not
-        # take, after c1's run throws at the assert of faultRecreate.
+        # Bug actions are outside `step` by design; covered by quint test and
+        # Rust MBT negative-control replay in actor_termination_mbt_test.rs.
         Mutant("assert_bug_goes_on_restarting", (), ("assertBugGoesOnRestartingTest",)),
         Mutant("unwind_bug_ends_the_process", (), ("unwindBugEndsTheProcessTest",)),
     ),

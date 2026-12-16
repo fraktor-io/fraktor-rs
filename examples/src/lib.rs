@@ -14,7 +14,13 @@ pub mod classic_backoff_supervisor;
 #[cfg(feature = "std")]
 pub mod classic_consistent_hashing_router;
 #[cfg(feature = "std")]
+pub mod classic_dispatcher_selection;
+#[cfg(feature = "std")]
 pub mod classic_graceful_stop;
+#[cfg(feature = "std")]
+pub mod classic_logging;
+#[cfg(feature = "std")]
+pub mod classic_mailbox_selection;
 #[cfg(feature = "std")]
 pub mod classic_per_session_child;
 #[cfg(feature = "std")]
