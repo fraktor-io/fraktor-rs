@@ -28,7 +28,7 @@
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
@@ -42,8 +42,9 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, FromConfig, PoolKind, Props, RouterConfig, Terminated,
   },
   message::Message,
-  routing::{AdjustPoolSize, GetRoutees, Resizer, Routee, Routees},
+  routing::{AddRoutee, AdjustPoolSize, GetRoutees, RemoveRoutee, Resizer, Routee, Routees},
 };
+use fraktor_actor_port::supervision::RunOutcome;
 use serde::Deserialize;
 
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;
@@ -360,6 +361,22 @@ fn apply(system: &mut ActorSystem, router: &ActorRef, action: &str) -> bool {
   true
 }
 
+// A mailbox request would process the pending resize first. Read the real head directly
+// and collect its synchronous reply without advancing the original queue.
+fn routee_counter(system: &mut ActorSystem) -> impl Fn(&ActorRef) -> usize + use<> {
+  let (tx, rx) = mpsc::channel();
+  let reply = system.function_ref("routee-count", move |_, message| {
+    let roster = message.downcast_ref::<Routees>().expect("router replied with Routees");
+    tx.send(roster.routees().len()).expect("counter is listening");
+  });
+  let weak = system.downgrade();
+  move |router| {
+    let outcome = weak.receive_directly(router, Message::new(GetRoutees), reply.clone());
+    assert!(!matches!(outcome, RunOutcome::Failed { .. }));
+    rx.try_recv().expect("GetRoutees must reply synchronously")
+  }
+}
+
 fn replay(steps: &[Step]) -> Result<(), Difference> {
   let delivered = Arc::new(AtomicUsize::new(0));
   let (mut system, router) = build_pool(steps, &delivered);
@@ -371,17 +388,12 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
   }));
   system.run_until_idle();
 
-  // GetRoutees would drain queued sends. Between drains we can observe departures from the
-  // last roster, but a new member only becomes visible at the next drain.
-  let mut members = Vec::new();
+  let count = routee_counter(&mut system);
   for (index, step) in steps.iter().enumerate() {
     let drained = apply(&mut system, &router, &step.action);
     let head_alive = !*terminated.lock().unwrap() && !system.is_actor_terminated(&router);
-    if drained {
-      members = if head_alive { routees(&mut system, &router) } else { Vec::new() };
-    }
     let actual = Pool {
-      routees: members.iter().filter(|member| !system.is_actor_terminated(member)).count(),
+      routees: if head_alive { count(&router) } else { 0 },
       head_alive,
       delivered: if drained { delivered.load(Ordering::Acquire) } else { prefix_deliveries(steps, index) },
     };
@@ -507,4 +519,28 @@ fn resizable_pool_rejects_a_pool_that_routes_while_starting() {
   let difference = replay(&traces.held_message_at_start_reaches_routee_test).unwrap_err();
   assert_eq!(difference.action, "initSendingAtStart");
   assert_eq!((difference.model.delivered, difference.actual.delivered), (0, 1));
+}
+
+#[test]
+fn resizable_pool_observes_a_routee_added_and_removed_between_drains() {
+  for action in ["send", "sendWhileHeadFull", "sendManagement"] {
+    let delivered = Arc::new(AtomicUsize::new(0));
+    let (mut system, router) = bounded_pool(&delivered);
+    let extra = system.actor_of(routee_props(&delivered));
+    system.run_until_idle();
+    let count = routee_counter(&mut system);
+    assert_eq!(count(&router), 2);
+    assert!(!apply(&mut system, &router, action));
+    let routee = Routee::ActorRef(extra);
+    let weak = system.downgrade();
+    let added = weak.receive_directly(&router, Message::new(AddRoutee::new(routee.clone())), system.dead_letters());
+    assert!(!matches!(added, RunOutcome::Failed { .. }));
+    assert_eq!(count(&router), 3, "{action}");
+    let removed = weak.receive_directly(&router, Message::new(RemoveRoutee::new(routee)), system.dead_letters());
+    assert!(!matches!(removed, RunOutcome::Failed { .. }));
+    assert_eq!(count(&router), 2, "{action}");
+    assert_eq!(delivered.load(Ordering::Acquire), 0);
+    system.run_until_idle();
+    assert_eq!(delivered.load(Ordering::Acquire), usize::from(action != "sendManagement"));
+  }
 }

@@ -1069,11 +1069,12 @@ fn supervisor_misc_lifecycle_runs_replay_on_the_system() {
   }
 }
 
-fn assert_mutant_diverges(mutant: &str, target: &str, steps: &[Step], check: fn(&Difference) -> bool) {
-  assert!(!steps.is_empty(), "mutant {mutant} must not be empty");
-  let diff = first_difference(steps).unwrap_or_else(|| panic!("mutant {mutant} matched the system"));
-  assert_eq!(diff.action, target, "mutant {mutant}: {diff:?}");
-  assert!(check(&diff), "mutant {mutant} field mismatch at {target}: {diff:?}");
+fn is_suspended_ping_difference(diff: &Difference) -> bool {
+  let model = &diff.model.stress;
+  let actual = &diff.actual.stress;
+  (model.processed_while_suspended_or_failed, actual.processed_while_suspended_or_failed) == (true, false)
+    && (model.pongs_received, actual.pongs_received) == (1, 0)
+    && (model.pending_pings, actual.pending_pings) == (0, 1)
 }
 
 #[test]
@@ -1090,9 +1091,8 @@ fn supervisor_misc_lifecycle_reports_an_earlier_difference_before_stress_ping() 
 #[test]
 fn supervisor_misc_lifecycle_replay_rejects_each_broken_mode() {
   type Check = fn(&Difference) -> bool;
-  let cases: [(&str, &str, Vec<Step>, Check); 7] = [
+  let cases: [(&str, Vec<Step>, Check); 7] = [
     (
-      "top_level_logs_config",
       "attemptFailingPreCreation(TopLevel, NormalActor)",
       load_traces(include_str!("supervisor_misc_lifecycle_top_level_logs_config_traces.json"))
         .top_level_logs_config_instead_of_init_breaks_invariant_test,
@@ -1102,25 +1102,18 @@ fn supervisor_misc_lifecycle_replay_rejects_each_broken_mode() {
       },
     ),
     (
-      "child_leaks_reserved_name",
       "attemptFailingPreCreation(Child, NormalActor)",
       load_traces(include_str!("supervisor_misc_lifecycle_child_leaks_reserved_name_traces.json"))
         .child_leaks_reserved_name_breaks_invariant_test,
       |d| d.actual.pre_creation.name_reserved_leaked != d.model.pre_creation.name_reserved_leaked,
     ),
     (
-      "stress_processes_while_suspended",
       "stressPing",
       load_traces(include_str!("supervisor_misc_lifecycle_stress_processes_while_suspended_traces.json"))
         .stress_processes_while_suspended_breaks_invariant_test,
-      |d| {
-        d.actual.stress.processed_while_suspended_or_failed != d.model.stress.processed_while_suspended_or_failed
-          && d.actual.stress.pongs_received != d.model.stress.pongs_received
-          && d.actual.stress.pending_pings != d.model.stress.pending_pings
-      },
+      is_suspended_ping_difference,
     ),
     (
-      "stress_stops_while_suspended",
       "stressPingOfDeath",
       load_traces(include_str!("supervisor_misc_lifecycle_stress_stops_while_suspended_traces.json"))
         .stress_stops_while_suspended_breaks_invariant_test,
@@ -1131,7 +1124,6 @@ fn supervisor_misc_lifecycle_replay_rejects_each_broken_mode() {
       },
     ),
     (
-      "pinned_detaches_on_restart",
       "killAndRestartOnDispatcher(Pinned)",
       load_traces(include_str!("supervisor_misc_lifecycle_pinned_detaches_on_restart_traces.json"))
         .pinned_detaches_on_restart_breaks_invariant_test,
@@ -1141,21 +1133,34 @@ fn supervisor_misc_lifecycle_replay_rejects_each_broken_mode() {
       },
     ),
     (
-      "hook_reuses_old_uid",
       "stopChildAndRecreateInHook",
       load_traces(include_str!("supervisor_misc_lifecycle_hook_reuses_old_uid_traces.json"))
         .hook_reuses_old_uid_breaks_invariant_test,
       |d| d.actual.child_term.recreated_fresh_uid != d.model.child_term.recreated_fresh_uid,
     ),
     (
-      "hook_allows_create_while_terminating",
       "stopParentTriggeringHookFailure",
       load_traces(include_str!("supervisor_misc_lifecycle_hook_allows_create_while_terminating_traces.json"))
         .hook_allows_create_while_terminating_breaks_invariant_test,
       |d| d.actual.child_term.child_created_while_terminating != d.model.child_term.child_created_while_terminating,
     ),
   ];
-  for (mutant, target, steps, check) in cases {
-    assert_mutant_diverges(mutant, target, &steps, check);
+  for (target, steps, check) in cases {
+    assert!(!steps.is_empty(), "empty supervisor mutant");
+    let diff = first_difference(&steps).expect("supervisor mutant matched the system");
+    assert!(diff.action == target, "unexpected first divergent action");
+    assert!(check(&diff), "unexpected first divergent state");
   }
+}
+
+#[test]
+fn stress_ping_rejects_a_different_pong_count_at_the_same_action() {
+  let mut steps = load_traces(include_str!("supervisor_misc_lifecycle_stress_processes_while_suspended_traces.json"))
+    .stress_processes_while_suspended_breaks_invariant_test;
+  assert_eq!(steps[2].action, "stressPing");
+  steps[2].w.stress.pongs_received = 2;
+  let diff = first_difference(&steps).expect("the suspended child has not replied");
+  assert_eq!(diff.action, "stressPing");
+  assert_eq!((diff.model.stress.pongs_received, diff.actual.stress.pongs_received), (2, 0));
+  assert!(!is_suspended_ping_difference(&diff));
 }
