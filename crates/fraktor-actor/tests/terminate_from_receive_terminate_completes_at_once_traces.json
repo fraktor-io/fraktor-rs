@@ -1,3 +1,3 @@
 {
-"terminateFromReceiveTest":[{"log":[]},{"log":["receive"]},{"log":["receive","terminate:completed"]},{"log":["receive","terminate:completed","receiveReturns"]},{"log":["receive","terminate:completed","receiveReturns","postStop"]},{"log":["receive","terminate:completed","receiveReturns","postStop","terminated"]}]
+"terminateFromReceiveTest":[{"action":"init","log":[]},{"action":"deliver","log":["receive"]},{"action":"callTerminate","log":["receive","terminate:completed"]},{"action":"returnFromReceive","log":["receive","terminate:completed","receiveReturns"]},{"action":"stopActor","log":["receive","terminate:completed","receiveReturns","postStop"]},{"action":"complete","log":["receive","terminate:completed","receiveReturns","postStop","terminated"]}]
 }
