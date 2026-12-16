@@ -68,6 +68,7 @@ import ci_quint_parts  # noqa: E402
 import quint_net_report  # noqa: E402
 from ci_quint_parts import SPEC_PARTS, choose, specs_output  # noqa: E402
 from gha_expr import evaluate  # noqa: E402
+from merge_line_checks import SUCCESS, required_checks  # noqa: E402
 from merge_group_sweep import GitHub, PollConfig, Run, runs_to_cancel, sweep  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -2970,7 +2971,7 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertEqual(on["push"]["branches"], ["main"])
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
-        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened"])
+        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
         self.assertTrue(on["schedule"])
         self.assertIn("workflow_dispatch", on)
         self.assertNotIn("merge_group", on)
@@ -2982,21 +2983,17 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertEqual(self.job["runs-on"], "ubuntu-latest")
         self.assertEqual(self.job["timeout-minutes"], 60)
         self.assertIs(self.job["strategy"]["fail-fast"], False)
-        entries = self.job["strategy"]["matrix"]["include"]
-        self.assertEqual(
-            entries,
-            [
-                {"language": "rust", "build-mode": "none"},
-                {"language": "python", "build-mode": "none"},
-                {"language": "actions", "build-mode": "none"},
-                {"language": "javascript-typescript", "build-mode": "none"},
-            ],
-        )
+        self.assertNotIn("paths-ignore", pr)
+        self.assertEqual(self.job["needs"], "select")
+        self.assertIn("!cancelled()", self.job["if"])
+        self.assertNotIn("permissions", self.workflow["jobs"]["select"])
+        self.assertEqual(self.job["steps"][1]["with"], {"languages": "${{ matrix.language }}", "build-mode": "none"})
+        self.assertEqual(self.job["steps"][2]["with"]["category"], "/language:${{ matrix.language }}")
 
     def test_actions_are_40_char_sha_pinned_and_checkout_disables_credentials(self):
         sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
-        uses_steps = [step for step in self.job["steps"] if "uses" in step]
-        self.assertEqual(len(uses_steps), 3)
+        uses_steps = [step for job in self.workflow["jobs"].values() for step in job["steps"] if "uses" in step]
+        self.assertEqual(len(uses_steps), 5)
         for step in uses_steps:
             self.assertRegex(step["uses"], sha_pin)
             if step["uses"].startswith("actions/checkout@"):
@@ -3011,31 +3008,83 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertFalse(_paths_triggered(ordered, ["website/docs/en/index.md"]))
         self.assertFalse(_paths_triggered(["**", "website/docs/assets/**/*.js", "!website/docs/**"], ["website/docs/assets/lang-switch.js"]))
 
-    def test_pure_docs_only_prs_are_skipped_while_code_and_js_trigger_codeql(self):
-        pr = self.workflow["on"]["pull_request"]
-        self.assertNotIn("paths-ignore", pr)
-        paths = pr["paths"]
-        self.assertEqual(paths[0], "**")
-        for skipped in (
-            ["docs/foo.md"],
-            ["website/docs/foo.md"],
-            ["docs/guides/coding-rules.md", "README.md", "website/docs/en/index.md"],
-            ["docs/pekko-differences/1282.yaml"],
+    def test_pr_paths_equal_the_union_of_all_codeql_filters(self):
+        match = self.workflow["jobs"]["select"]["steps"][1]
+        filters = yaml.safe_load(match["with"]["filters"])
+        self.assertEqual(set(filters), {"all", "rust", "python", "actions", "javascript-typescript"})
+        expected = {glob for globs in filters.values() for glob in globs}
+        self.assertCountEqual(self.workflow["on"]["pull_request"]["paths"], expected)
+
+    def test_unmatched_pr_paths_do_not_start_the_codeql_workflow(self):
+        paths = self.workflow["on"]["pull_request"]["paths"]
+        for changes in (
+            ["README.md", "docs/guide.md", "website/docs/en/index.md"],
+            ["model.qnt"],
+            ["tools/lean/Proof.lean"],
+            ["specs/requirements/a.feature", "specs/a.yaml"],
         ):
-            with self.subTest(skipped=skipped):
-                self.assertFalse(_paths_triggered(paths, skipped))
-        for active in (
-            "crates/foo/src/lib.rs",
-            "crates/fraktor-actor/src/lib.rs",
-            "scripts/check_workflows.py",
-            "scripts/aislop-check-bootstrap.mjs",
-            "website/scripts/build_site.py",
-            "website/docs/assets/lang-switch.js",
-            ".github/workflows/codeql.yml",
-        ):
-            with self.subTest(path=active):
-                self.assertTrue(_paths_triggered(paths, [active]))
-        self.assertTrue(_paths_triggered(paths, ["docs/foo.md", "website/docs/assets/lang-switch.js"]))
+            with self.subTest(changes=changes):
+                self.assertFalse(_paths_triggered(paths, changes))
+        self.assertTrue(_paths_triggered(paths, ["README.md", "website/docs/assets/lang-switch.js"]))
+
+    def test_merge_line_accepts_missing_or_neutral_codeql_with_green_required_gates(self):
+        required = frozenset({"Fraktor CI Gate", "Quint Verify Gate", "Lean Verify Gate"})
+        green = [{"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": "SUCCESS"}
+                 for name in required]
+        self.assertEqual(required_checks(green, required), SUCCESS)
+        neutral = dict(green[0], name="CodeQL", conclusion="NEUTRAL")
+        self.assertEqual(required_checks([*green, neutral], required), SUCCESS)
+        self.assertNotEqual(required_checks([*green[1:], neutral], required), SUCCESS)
+
+    def languages(self, ctx, *paths):
+        select = self.workflow["jobs"]["select"]
+        outputs = {}
+        github = ctx["github"]
+        selected = evaluate(select["if"], ctx)
+        self.assertEqual(selected, github["event_name"] == "pull_request" and not github["event"]["pull_request"]["draft"])
+        if selected:
+            checkout, match = select["steps"]
+            self.assertEqual(checkout["with"]["fetch-depth"], 2)
+            self.assertTrue(match["uses"].startswith("dorny/paths-filter@"))
+            self.assertEqual(match["with"]["token"], "")
+            filters = yaml.safe_load(match["with"]["filters"])
+            changes = [key for key, globs in filters.items() if _paths_triggered(globs, paths)]
+            values = {"changes": json.dumps(changes), "all": str("all" in changes).lower()}
+            ctx["steps"] = {match["id"]: {"outputs": values}}
+            outputs = {key: evaluate(expr, ctx) for key, expr in select["outputs"].items()}
+        return self.matrix(ctx, outputs)
+
+    def matrix(self, ctx, outputs):
+        ctx["needs"] = {"select": {"outputs": outputs}}
+        if not evaluate(self.job["if"].replace("cancelled()", "false"), ctx):
+            return []
+        return evaluate(self.job["strategy"]["matrix"]["language"], ctx)
+
+    def test_ready_pr_selects_only_changed_languages(self):
+        cases = {
+            "rust": ["src/lib.rs", "Cargo.toml", "tools/x/Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml"],
+            "python": ["scripts/check.py", "pyproject.toml", "uv.lock", "website/requirements.txt"],
+            "actions": [".github/workflows/ci.yml", ".github/actions/x/action.yml"],
+            "javascript-typescript": ["website/docs/assets/lang-switch.js", "scripts/check.mjs", "a.cjs", "a.ts",
+                                      "a.tsx", "package.json", "package-lock.json", "pnpm-lock.yaml",
+                                      "tsconfig.json", "patches/quint.patch"],
+        }
+        for language, paths in cases.items():
+            for path in paths:
+                with self.subTest(path=path):
+                    self.assertEqual(self.languages(run_context("pull_request", "ready_for_review", False), path), [language])
+        ready = run_context("pull_request", "synchronize", False)
+        self.assertCountEqual(self.languages(ready, "x.rs", "x.py", "y.rs"), ["rust", "python"])
+        self.assertEqual(self.languages(ready, "docs/a.md", "a.qnt", "a.lean", "specs/a.feature", "specs/a.yaml"), [])
+
+    def test_draft_skips_and_full_scans_cover_all_languages(self):
+        languages = ["rust", "python", "actions", "javascript-typescript"]
+        self.assertEqual(self.matrix(run_context("pull_request", "synchronize", False), {}), languages)
+        for event in ("push", "schedule", "workflow_dispatch"):
+            self.assertEqual(self.languages(codeql_main_run(event)), languages)
+        for path in (".github/workflows/codeql.yml", ".github/codeql/config.yml", "codeql-config.yaml"):
+            self.assertEqual(self.languages(run_context("pull_request", "opened", True), path), [])
+            self.assertEqual(self.languages(run_context("pull_request", "reopened", False), path), languages)
 
     def test_concurrency_is_rerun_safe_and_cancels_only_older_pr_head(self):
         older = codeql_run("synchronize", run_id=5000)

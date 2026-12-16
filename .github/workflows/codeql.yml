@@ -6,14 +6,44 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
-    # Ordered `paths`: GitHub re-includes `!`-excluded files only in `paths`, not `paths-ignore`.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
-      - '**'
-      - '!docs/**'
-      - '!**/*.md'
-      - '!website/docs/**'
-      - 'website/docs/assets/**/*.js'
+      - '.github/workflows/codeql.yml'
+      - '.github/codeql/**'
+      - '**/codeql*.yml'
+      - '**/codeql*.yaml'
+      - '**/*.ql'
+      - '**/*.qls'
+      - '**/*.rs'
+      - '**/*.inc'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - '**/rust-toolchain*'
+      - '**/.cargo/**'
+      - '**/rustfmt.toml'
+      - 'deny.toml'
+      - '**/*.py'
+      - '**/*.pyi'
+      - '**/pyproject.toml'
+      - '**/requirements*.txt'
+      - '**/uv.lock'
+      - '**/ruff.toml'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '**/*.js'
+      - '**/*.jsx'
+      - '**/*.cjs'
+      - '**/*.mjs'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.cts'
+      - '**/*.mts'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '**/pnpm-lock.yaml'
+      - '**/yarn.lock'
+      - '**/tsconfig*.json'
+      - 'patches/**'
   schedule:
     - cron: '29 5 * * 1'
   workflow_dispatch:
@@ -35,7 +65,71 @@ concurrency:
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 jobs:
+  select:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.paths.outputs.all == 'false' && steps.paths.outputs.changes || '' }}
+    steps:
+      # Compare the event's merge commit with its base parent, even on reruns.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: paths
+        with:
+          token: ''
+          filters: |
+            all:
+              - '.github/workflows/codeql.yml'
+              - '.github/codeql/**'
+              - '**/codeql*.yml'
+              - '**/codeql*.yaml'
+              - '**/*.ql'
+              - '**/*.qls'
+            rust:
+              - '**/*.rs'
+              - '**/*.inc'
+              - '**/Cargo.toml'
+              - '**/Cargo.lock'
+              - '**/rust-toolchain*'
+              - '**/.cargo/**'
+              - '**/rustfmt.toml'
+              - 'deny.toml'
+            python:
+              - '**/*.py'
+              - '**/*.pyi'
+              - '**/pyproject.toml'
+              - '**/requirements*.txt'
+              - '**/uv.lock'
+              - '**/ruff.toml'
+            actions:
+              - '.github/workflows/**'
+              - '.github/actions/**'
+            javascript-typescript:
+              - '**/*.js'
+              - '**/*.jsx'
+              - '**/*.cjs'
+              - '**/*.mjs'
+              - '**/*.ts'
+              - '**/*.tsx'
+              - '**/*.cts'
+              - '**/*.mts'
+              - '**/package.json'
+              - '**/package-lock.json'
+              - '**/pnpm-lock.yaml'
+              - '**/yarn.lock'
+              - '**/tsconfig*.json'
+              - 'patches/**'
+
   analyze:
+    needs: select
+    # Only an explicit empty selection skips a Ready PR. Missing output runs all languages.
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+        (github.event.pull_request.draft == false && needs.select.outputs.languages != '[]')) }}
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -46,15 +140,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: rust
-            build-mode: none
-          - language: python
-            build-mode: none
-          - language: actions
-            build-mode: none
-          - language: javascript-typescript
-            build-mode: none
+        language: >-
+          ${{ fromJSON(needs.select.outputs.languages || '["rust","python","actions","javascript-typescript"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -64,7 +151,7 @@ jobs:
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          build-mode: none
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
