@@ -1,0 +1,17 @@
+{
+  "issue": 677,
+  "behavior": "Record completion after the final output.",
+  "spec": "crates/fraktor-stream-testkit/specs/script_runner.qnt",
+  "module": "script_runner",
+  "run": "inputFirstTest",
+  "replay": "stream-script-runner",
+  "evidence": {
+    "operation": "Run the input-first schedule through the final delivery and completion.",
+    "observation": "The output cursor reaches -1 at step 9 (finish). The clamp-completion mutant leaves it at zero.",
+    "pending": {
+      "reach": "The CI job for inputFirstTest in script_runner_runs_replay has not been linked.",
+      "quint": "The CI job for the inputFirstTest trace has not been linked.",
+      "rust": "The CI job for the replay and rejects_clamp_completion has not been linked."
+    }
+  }
+}

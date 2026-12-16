@@ -28,7 +28,7 @@
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
@@ -42,8 +42,9 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, FromConfig, PoolKind, Props, RouterConfig, Terminated,
   },
   message::Message,
-  routing::{AdjustPoolSize, GetRoutees, Resizer, Routee, Routees},
+  routing::{AddRoutee, AdjustPoolSize, GetRoutees, RemoveRoutee, Resizer, Routee, Routees},
 };
+use fraktor_actor_port::supervision::RunOutcome;
 use serde::Deserialize;
 
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;
@@ -317,6 +318,65 @@ fn build_pool(steps: &[Step], delivered: &Arc<AtomicUsize>) -> (ActorSystem, Act
   }
 }
 
+// Quint counts routed messages at send time. Drain a fresh copy of the prefix to observe
+// those deliveries without running a pending resize between sends in the original run.
+fn prefix_deliveries(steps: &[Step], end: usize) -> usize {
+  let delivered = Arc::new(AtomicUsize::new(0));
+  let (mut system, router) = build_pool(steps, &delivered);
+  system.run_until_idle();
+  for step in &steps[..=end] {
+    apply(&mut system, &router, &step.action);
+  }
+  system.run_until_idle();
+  delivered.load(Ordering::Acquire)
+}
+
+fn apply(system: &mut ActorSystem, router: &ActorRef, action: &str) -> bool {
+  let dead_letters = system.dead_letters();
+  match action {
+    | "send" => {
+      router.tell(1_u32, dead_letters);
+      return false;
+    },
+    | "sendWhileHeadFull" => {
+      router.tell(GetRoutees, dead_letters.clone());
+      router.tell(1_u32, dead_letters);
+      return false;
+    },
+    | "sendManagement" => {
+      router.tell(GetRoutees, dead_letters);
+      return false;
+    },
+    | "init" | "initFromSection" | "initRefusedAtStart" | "initThrowingResizer" | "initSendingAtStart" | "drain" => {},
+    | "adjustUp" => router.tell(AdjustPoolSize::new(3), dead_letters),
+    | "adjustDown" => router.tell(AdjustPoolSize::new(-3), dead_letters),
+    | "stopAll" => {
+      for routee in routees(system, router) {
+        system.stop(&routee);
+      }
+    },
+    | other => panic!("unrecognized pool action {other}"),
+  }
+  system.run_until_idle();
+  true
+}
+
+// A mailbox request would process the pending resize first. Read the real head directly
+// and collect its synchronous reply without advancing the original queue.
+fn routee_counter(system: &mut ActorSystem) -> impl Fn(&ActorRef) -> usize + use<> {
+  let (tx, rx) = mpsc::channel();
+  let reply = system.function_ref("routee-count", move |_, message| {
+    let roster = message.downcast_ref::<Routees>().expect("router replied with Routees");
+    tx.send(roster.routees().len()).expect("counter is listening");
+  });
+  let weak = system.downgrade();
+  move |router| {
+    let outcome = weak.receive_directly(router, Message::new(GetRoutees), reply.clone());
+    assert!(!matches!(outcome, RunOutcome::Failed { .. }));
+    rx.try_recv().expect("GetRoutees must reply synchronously")
+  }
+}
+
 fn replay(steps: &[Step]) -> Result<(), Difference> {
   let delivered = Arc::new(AtomicUsize::new(0));
   let (mut system, router) = build_pool(steps, &delivered);
@@ -326,49 +386,18 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
     let terminated = Arc::clone(&terminated);
     move || Watcher { target: target.clone(), terminated: Arc::clone(&terminated) }
   }));
+  // A refused initial resize can terminate the system during the first drain.
+  let count = routee_counter(&mut system);
   system.run_until_idle();
 
-  for step in steps {
-    let dead_letters = system.dead_letters();
-    let observed = match step.action.as_str() {
-      | "init" | "initFromSection" | "initRefusedAtStart" | "initThrowingResizer" | "initSendingAtStart" => true,
-      | "send" => {
-        router.tell(1_u32, dead_letters);
-        false
-      },
-      | "sendWhileHeadFull" => {
-        router.tell(GetRoutees, dead_letters.clone());
-        router.tell(1_u32, dead_letters);
-        false
-      },
-      | "sendManagement" => {
-        router.tell(GetRoutees, dead_letters);
-        false
-      },
-      | "drain" => true,
-      | "adjustUp" => {
-        router.tell(AdjustPoolSize::new(3), dead_letters);
-        true
-      },
-      | "adjustDown" => {
-        router.tell(AdjustPoolSize::new(-3), dead_letters);
-        true
-      },
-      | "stopAll" => {
-        for routee in routees(&mut system, &router) {
-          system.stop(&routee);
-        }
-        true
-      },
-      | action => panic!("unrecognized pool action {action}"),
-    };
-    if !observed {
-      continue;
-    }
-    system.run_until_idle();
+  for (index, step) in steps.iter().enumerate() {
+    let drained = apply(&mut system, &router, &step.action);
     let head_alive = !*terminated.lock().unwrap() && !system.is_actor_terminated(&router);
-    let routees = if head_alive { routees(&mut system, &router).len() } else { 0 };
-    let actual = Pool { routees, head_alive, delivered: delivered.load(Ordering::Acquire) };
+    let actual = Pool {
+      routees: if head_alive { count(&router) } else { 0 },
+      head_alive,
+      delivered: if drained { delivered.load(Ordering::Acquire) } else { prefix_deliveries(steps, index) },
+    };
     let model = Pool { routees: step.pool.routees, head_alive: step.pool.head_alive, delivered: step.pool.delivered };
     if actual != model {
       return Err(Difference { action: step.action.clone(), model, actual });
@@ -398,6 +427,23 @@ fn resizable_pool_replays_the_runs() {
   ] {
     assert!(!run.is_empty());
     replay(run).unwrap();
+  }
+}
+
+#[test]
+fn resizable_pool_rejects_a_transient_send_mismatch_before_drain() {
+  let traces = traces(include_str!("resizable_pool_traces.json"));
+  for (mut steps, action) in [
+    (traces.coalesced_resizes_test, "send"),
+    (traces.refused_resize_leaves_the_flag_test, "sendWhileHeadFull"),
+    (traces.all_actions_reachable_test, "sendManagement"),
+  ] {
+    let step = steps.iter_mut().find(|step| step.action == action).unwrap();
+    let delivered = step.pool.delivered;
+    step.pool.delivered += 1;
+    let difference = replay(&steps).unwrap_err();
+    assert_eq!(difference.action, action);
+    assert_eq!((difference.model.delivered, difference.actual.delivered), (delivered + 1, delivered));
   }
 }
 
@@ -474,4 +520,28 @@ fn resizable_pool_rejects_a_pool_that_routes_while_starting() {
   let difference = replay(&traces.held_message_at_start_reaches_routee_test).unwrap_err();
   assert_eq!(difference.action, "initSendingAtStart");
   assert_eq!((difference.model.delivered, difference.actual.delivered), (0, 1));
+}
+
+#[test]
+fn resizable_pool_observes_a_routee_added_and_removed_between_drains() {
+  for action in ["send", "sendWhileHeadFull", "sendManagement"] {
+    let delivered = Arc::new(AtomicUsize::new(0));
+    let (mut system, router) = bounded_pool(&delivered);
+    let extra = system.actor_of(routee_props(&delivered));
+    system.run_until_idle();
+    let count = routee_counter(&mut system);
+    assert_eq!(count(&router), 2);
+    assert!(!apply(&mut system, &router, action));
+    let routee = Routee::ActorRef(extra);
+    let weak = system.downgrade();
+    let added = weak.receive_directly(&router, Message::new(AddRoutee::new(routee.clone())), system.dead_letters());
+    assert!(!matches!(added, RunOutcome::Failed { .. }));
+    assert_eq!(count(&router), 3, "{action}");
+    let removed = weak.receive_directly(&router, Message::new(RemoveRoutee::new(routee)), system.dead_letters());
+    assert!(!matches!(removed, RunOutcome::Failed { .. }));
+    assert_eq!(count(&router), 2, "{action}");
+    assert_eq!(delivered.load(Ordering::Acquire), 0);
+    system.run_until_idle();
+    assert_eq!(delivered.load(Ordering::Acquire), usize::from(action != "sendManagement"));
+  }
 }

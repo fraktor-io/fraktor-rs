@@ -31,48 +31,6 @@
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/parallel_executor_lifecycle.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/pipe_to_and_forward.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/repeating_message_scheduler.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/resizable_pool.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/system_replay_tail.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/system_scheduler_drive.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/system_termination.qnt",
     "issue": "#2175",
     "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"

@@ -1,0 +1,17 @@
+{
+  "issue": 677,
+  "behavior": "Release phase outputs only after the last input.",
+  "spec": "crates/fraktor-stream-testkit/specs/script_runner.qnt",
+  "module": "script_runner",
+  "run": "phaseTest",
+  "replay": "stream-script-runner",
+  "evidence": {
+    "operation": "Feed both inputs of a two-input phase in order.",
+    "observation": "The first input releases no outputs. The early-release mutant exposes one output at step 1 (first).",
+    "pending": {
+      "reach": "The CI job for phaseTest in script_runner_runs_replay has not been linked.",
+      "quint": "The CI job for the phaseTest trace has not been linked.",
+      "rust": "The CI job for the replay and rejects_early_release has not been linked."
+    }
+  }
+}

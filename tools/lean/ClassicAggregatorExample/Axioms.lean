@@ -1,0 +1,8 @@
+import ClassicAggregatorExample
+
+#print axioms ClassicAggregatorExample.waitForMore
+#print axioms ClassicAggregatorExample.zeroExpected
+#print axioms ClassicAggregatorExample.stoppedSilent
+#print axioms ClassicAggregatorExample.completeOnce
+#print axioms ClassicAggregatorExample.timeoutOnce
+#print axioms ClassicAggregatorExample.onlyOnce

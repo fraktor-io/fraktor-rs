@@ -28,6 +28,9 @@ use fraktor_stream_kernel::kernel::{attributes::Attributes, operators::FlowStage
 
 use super::{LinearStreamProbe, ProbeSignal, Script, UpstreamSignal};
 
+#[cfg(test)]
+mod script_runner_mbt_test;
+
 /// `runScript`'s default `maximumOverrun`, `maximumRequest` and `maximumBuffer`.
 const DEFAULT_MAXIMUM: usize = 3;
 /// `doRun` fails after this many rounds without any signal.
@@ -255,6 +258,3 @@ const fn initial_random_state(seed: u64) -> u64 {
     | state => state,
   }
 }
-
-#[cfg(test)]
-mod script_runner_mbt_test;

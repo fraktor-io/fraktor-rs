@@ -97,6 +97,22 @@ pub trait ActorContext<T: 'static> {
   /// Mirrors `ActorContextImpl.onUnhandled`.
   fn on_unhandled(&mut self, message: T);
 
+  /// Records that a behavior left a message unhandled after consuming it by
+  /// value, so the context has no payload to record.
+  ///
+  /// Mirrors `ActorContextImpl.onUnhandled` as `delegate` calls it when the
+  /// delegator returns `Behaviors.unhandled`
+  /// (`ActorContextImpl.scala:217-228`). Pekko still holds the message there;
+  /// a delegator in fraktor takes it by value, so the actor publishes an
+  /// `UnhandledMessage` with an empty typed envelope, as `ActorAdapter`
+  /// does (#548).
+  ///
+  /// To keep the payload, return the message unconsumed instead: a
+  /// `receive_partial` handler that answers `PartialReceive::Unhandled(msg)`,
+  /// or `Behaviors::empty()`, has it recorded through
+  /// [`on_unhandled`](ActorContext::on_unhandled).
+  fn on_unhandled_empty(&mut self);
+
   /// Sends `message`, which the actor will not handle, to the dead letters of
   /// its system.
   ///
@@ -410,6 +426,13 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// `ActorContextImpl.scala:217-228`), and handles `msg` as
   /// [`try_delegate`](#method.try_delegate) does.
   ///
+  /// Pekko publishes the original message when the delegator returns
+  /// `Behaviors.unhandled`. A delegator here takes `msg` by value, so when it
+  /// consumes `msg` and then returns `Behaviors::unhandled()`, the
+  /// `UnhandledMessage` carries no payload (#548). To keep the payload,
+  /// return the message unconsumed: answer `PartialReceive::Unhandled(msg)`
+  /// from a `receive_partial` handler, or use `Behaviors::empty()`.
+  ///
   /// # Panics
   ///
   /// Raises the [`ActorError`] that starting `delegator` or interpreting
@@ -438,7 +461,8 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// `Behaviors::empty`, or a declining partial handler), it is recorded with
   /// its payload via [`on_unhandled`](ActorContext::on_unhandled); when the
   /// delegator consumed `msg` by value before returning `Behaviors::unhandled`,
-  /// an empty typed envelope is published as `ActorAdapter` does. Any other
+  /// it is recorded without its payload via
+  /// [`on_unhandled_empty`](ActorContext::on_unhandled_empty). Any other
   /// resulting behavior is returned as-is.
   ///
   /// # Errors
@@ -461,10 +485,9 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
       },
       | PartialReceive::Handled(next) if next.is_same() => started,
       | PartialReceive::Handled(next) if next.is_unhandled() => {
-        if let Some(msg) = unconsumed.take() {
-          self.on_unhandled(msg);
-        } else if let Some(erased) = self.as_erased_context() {
-          erased.on_unhandled_empty();
+        match unconsumed.take() {
+          | Some(msg) => self.on_unhandled(msg),
+          | None => self.on_unhandled_empty(),
         }
         started
       },

@@ -1,0 +1,5 @@
+{
+"lateCancelTest":[{"action":"init","cancelled":false,"errors":0,"notifications":0,"queued":0,"aborted":false,"stopped":false},{"action":"requestZeroOnSubscribe","cancelled":true,"errors":1,"notifications":0,"queued":0,"aborted":false,"stopped":false},{"action":"installHooks","cancelled":true,"errors":1,"notifications":1,"queued":0,"aborted":false,"stopped":false}],
+"completeTimerTest":[{"action":"init","cancelled":false,"errors":0,"notifications":0,"queued":0,"aborted":false,"stopped":false},{"action":"postStop(false)","cancelled":false,"errors":0,"notifications":0,"queued":1,"aborted":false,"stopped":false},{"action":"shutdown","cancelled":false,"errors":0,"notifications":0,"queued":0,"aborted":false,"stopped":true}],
+"abortTimerTest":[{"action":"init","cancelled":false,"errors":0,"notifications":0,"queued":0,"aborted":false,"stopped":false},{"action":"postStop(true)","cancelled":false,"errors":0,"notifications":0,"queued":1,"aborted":true,"stopped":false},{"action":"shutdown","cancelled":false,"errors":0,"notifications":0,"queued":0,"aborted":true,"stopped":true}]
+}

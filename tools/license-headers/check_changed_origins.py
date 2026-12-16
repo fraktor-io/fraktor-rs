@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 from header_check import _check_c6
-from header_core import EXTERNAL_EXPRESSIONS, HeaderError, header_notice_lines, parse_header
+from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header
 
 ZERO_SHA = "0" * 40
 MANIFEST = "docs/design/issue-206-file-origin.tsv"
@@ -177,6 +177,9 @@ def third_party_errors(repo, new_files, pekko_repo):
             try:
                 parsed = parse_header((repo / rel).read_text(encoding="utf-8"), allowed_external=EXTERNAL_EXPRESSIONS)
             except HeaderError:
+                continue
+            if parsed.state == "UNRECOGNIZED" and parsed.spdx == SPDX_APACHE:
+                errors.append(f"origin-conflict {rel}: original-apache requires {', '.join(labels)}")
                 continue
             if parsed.state not in ("APACHE", "EXTERNAL"):
                 continue

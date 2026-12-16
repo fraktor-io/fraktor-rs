@@ -293,12 +293,12 @@ class DecisionFile(unittest.TestCase):
                 self.load(f"crates/a.rs\t{d.SPDX_APACHE}\tオーナー\t{date}\tx")
 
     def test_a_proposal_cannot_become_a_decision_by_dropping_the_hash(self):
-        proposal = f"crates/a.rs\tApache-2.0 AND Unlicense\t\t\t提案"
+        proposal = "crates/a.rs\tApache-2.0 AND Unlicense\t\t\t提案"
         self.assertEqual(self.load("# " + proposal), [])
         with self.assertRaises(SystemExit):
             self.load(proposal)
         with self.assertRaises(SystemExit):
-            self.load(f"# crates/a.rs\tApache-2.0 AND Unlicense\tオーナー\tYYYY-MM-DD\t提案")
+            self.load("# crates/a.rs\tApache-2.0 AND Unlicense\tオーナー\tYYYY-MM-DD\t提案")
 
     def test_the_committed_file_loads(self):
         root = Path(__file__).resolve().parents[2]
@@ -522,6 +522,28 @@ class Regeneration(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
         return repo
+
+    def test_original_apache_ledger_is_validated_as_evidence(self):
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self.git_repo(tmp)
+            design = repo / "docs/design"
+            design.mkdir(parents=True)
+            (design / "issue-206-file-origin.tsv").write_text("path\n")
+            (design / "issue-206-origin-decisions.tsv").write_text("\t".join(d.DECISION_HEADER) + "\n")
+            evidence = design / "original-apache.tsv"
+            evidence.write_bytes((Path(__file__).resolve().parents[2] / "docs/design/original-apache.tsv").read_bytes())
+            other = design / "other.tsv"
+            other.write_text("Pekko v2.0.0 ScriptedTest.scala\n")
+            subprocess.run(["git", "-C", str(repo), "add", "docs"], check=True)
+            self.assertIn("docs/design/original-apache.tsv", c.target_files(repo)[1])
+            rows, _ = c.build_rows(repo, {}, PEKKO, [])
+            self.assertEqual([r[0] for r in rows], ["crates/a/src/lib.rs", "docs/design/other.tsv"])
+            evidence.write_text("Pekko\tmissing columns\n")
+            with self.assertRaisesRegex(ValueError, "ledger columns"):
+                c.build_rows(repo, {}, PEKKO, [])
 
     def test_a_tracked_symlink_to_a_directory_is_skipped(self):
         import tempfile

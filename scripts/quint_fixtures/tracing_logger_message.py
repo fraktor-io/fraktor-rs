@@ -25,7 +25,7 @@ FIXTURE = actor_fixture(
             "missing_message_logged_empty",
             (("    | Missing => LoggedNull", "    | Missing => LoggedEmpty"),),
             runs=("errorTakesTheRealCauseMessageTest",),
-            violates=("errorTakesRealCauseMessage", "step"),
+            violates=("infoAndDebugWriteNull", "step"),
         ),
         # An error without a message is logged without its cause's message.
         Mutant(

@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 domain: boundary_demand
 domain_code: SBD
+# 複数の .qnt を持つため、シンボル名は <spec stem>::<symbol> で修飾する。
 quint:
-  spec: crates/fraktor-stream-kernel/specs/boundary_demand.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal: [init, step, idle]
+  specs:
+    - spec: crates/fraktor-stream-kernel/specs/boundary_demand.qnt
+      model_internal: [init, step, idle]
+    - spec: crates/fraktor-stream-testkit/specs/test_sink_probe.qnt
+      model_internal: [init, step, idle]
 pekko:
   ref: v2.0.0
+  case_wrappers: [assertAllStagesStopped]
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
 ledger:
   nodes:
@@ -16,24 +19,26 @@ ledger:
 
 scenarios:
   SCN-SBD-001:
-    quint_runs: [singleSourceRequestOneDeliverAndCompleteTest]
-    quint_invariants: [outputNoDeliveryWithoutDemand]
-    quint_actions: [outRequestAny, outDeliverNext, outCompleteUpstream]
+    quint_runs: [boundary_demand::singleSourceRequestOneDeliverAndCompleteTest]
+    quint_invariants: [boundary_demand::outputNoDeliveryWithoutDemand]
+    quint_actions: [boundary_demand::outRequestAny, boundary_demand::outDeliverNext, boundary_demand::outCompleteUpstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
       - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::have_all_events_accessible_from_manual_probes
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-525
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-594
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:33-55
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82
   SCN-SBD-002:
-    quint_runs: [inputBoundaryPrefetchAndBatchReplenishTest]
-    quint_invariants: [inputBufferNeverOverruns, inputRequestedMatchesBufferBudget]
-    quint_actions: [inReceiveSubscribe, inReceiveNext, inDequeueToStage, inCompleteUpstream, inCancelDownstream]
+    quint_runs: [boundary_demand::inputBoundaryPrefetchAndBatchReplenishTest]
+    quint_invariants: [boundary_demand::inputBufferNeverOverruns, boundary_demand::inputRequestedMatchesBufferBudget]
+    quint_actions: [boundary_demand::inReceiveSubscribe, boundary_demand::inReceiveNext, boundary_demand::inDequeueToStage, boundary_demand::inCompleteUpstream, boundary_demand::inCancelDownstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
@@ -44,9 +49,9 @@ scenarios:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:209-248
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:279-299
   SCN-SBD-003:
-    quint_runs: [outputDemandSaturatesAndDecrementsOnDeliveryTest]
-    quint_invariants: [outputDemandWithinBounds, outputNoDeliveryAfterCancel]
-    quint_actions: [outRequestAny, outDeliverNext, outCancelDownstream]
+    quint_runs: [boundary_demand::outputDemandSaturatesAndDecrementsOnDeliveryTest]
+    quint_invariants: [boundary_demand::outputDemandWithinBounds, boundary_demand::outputNoDeliveryAfterCancel]
+    quint_actions: [boundary_demand::outRequestAny, boundary_demand::outDeliverNext, boundary_demand::outCancelDownstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
@@ -56,9 +61,9 @@ scenarios:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:589-603
   SCN-SBD-004:
-    quint_runs: [nonPositiveRequestCancelsAndFailsTest]
-    quint_invariants: [outputNonPositiveRequestFailsAndCancels]
-    quint_actions: [outRequestNonPositive, inCancelDownstream]
+    quint_runs: [boundary_demand::nonPositiveRequestCancelsAndFailsTest]
+    quint_invariants: [boundary_demand::outputNonPositiveRequestFailsAndCancels]
+    quint_actions: [boundary_demand::outRequestNonPositive, boundary_demand::inCancelDownstream]
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
@@ -67,36 +72,153 @@ scenarios:
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-588
 
+  SCN-SBD-005:
+    quint_runs:
+      - test_sink_probe::expectNextElementsThenCompleteTest
+      - test_sink_probe::expectNextOrErrorAcceptsErrorTest
+      - test_sink_probe::expectErrorAcceptsErrorTest
+    quint_invariants: [test_sink_probe::probeVerdictFollowsSignal]
+    quint_actions:
+      - test_sink_probe::emitNext
+      - test_sink_probe::emitError
+      - test_sink_probe::emitComplete
+      - test_sink_probe::expectNextElements
+      - test_sink_probe::expectNextOrError
+      - test_sink_probe::expectError
+      - test_sink_probe::expectComplete
+    mbt_replays: [mbt-replays/stream-test-sink-probe.json]
+    rust_tests:
+      - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_or_error_with_right_element_and_error
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_error_returns_same_error_instance
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_elements_given_specific_elements_then_complete
+    pekko_sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:562-574
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:729-740
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:77-79
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:87-89
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:203-208
+  SCN-SBD-006:
+    quint_runs:
+      - test_sink_probe::expectNextOrErrorRejectsWrongElementTest
+      - test_sink_probe::expectErrorRejectsNextTest
+      - test_sink_probe::expectCompleteRejectsErrorTest
+      - test_sink_probe::expectCompleteRejectsNextTest
+      - test_sink_probe::expectNextPFRejectsUnmatchedTest
+      - test_sink_probe::expectNextChainingPFRejectsUnmatchedTest
+    quint_invariants: [test_sink_probe::probeVerdictFollowsSignal]
+    quint_actions:
+      - test_sink_probe::emitNext
+      - test_sink_probe::emitError
+      - test_sink_probe::expectNextOrError
+      - test_sink_probe::expectError
+      - test_sink_probe::expectComplete
+      - test_sink_probe::expectNextPF
+      - test_sink_probe::expectNextChainingPF
+    mbt_replays: [mbt-replays/stream-test-sink-probe.json]
+    rust_tests:
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
+      - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_or_error_fails_if_the_next_element_is_not_the_expected_one
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_error_fails_if_no_error_signalled
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_complete_fails_if_error_signalled
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_complete_fails_if_next_element_signalled
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_pf_fails_with_wrong_element
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_chaining_pf_fails_with_wrong_element
+    pekko_sources:
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:67
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:729-740
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:800-813
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:856-860
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:81-85
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:91-107
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:124-130
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:168-174
+  SCN-SBD-007:
+    quint_runs:
+      - test_sink_probe::expectNextWithTimeoutPFTimesOutTest
+      - test_sink_probe::expectNextChainingPFWithinTimesOutTest
+    quint_invariants: [test_sink_probe::probeTimesOutOnEmptyWindow]
+    quint_actions: [test_sink_probe::expectNextWithTimeoutPF, test_sink_probe::expectNextChainingPFWithin]
+    mbt_replays: [mbt-replays/stream-test-sink-probe.json]
+    # Source.tick は未移植のため、Rust の試験では遅れて届く要素をスレッドが Probe へ渡す。
+    rust_tests:
+      - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_with_timeout_pf_fails_after_timeout_when_element_delayed
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_chaining_pf_fails_after_timeout_when_element_delayed
+    pekko_sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:808-813
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:833-836
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:859-860
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:132-150
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:176-193
+  SCN-SBD-008:
+    quint_runs: [test_sink_probe::toStrictFailsOnErrorWithPrefixTest]
+    quint_invariants: [test_sink_probe::toStrictReportsCollectedPrefix]
+    quint_actions: [test_sink_probe::emitNext, test_sink_probe::emitError, test_sink_probe::toStrict]
+    mbt_replays: [mbt-replays/stream-test-sink-probe.json]
+    rust_tests:
+      - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_with_failing_source_panics
+    pekko_sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:919-944
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:36-65
+
 negative_control_runs:
-  bugInputBufferOverrunTest:
+  boundary_demand::bugInputBufferOverrunTest:
     ears_ids: [EARS-SBD-001]
-    breaks: [inputBufferNeverOverruns]
+    breaks: [boundary_demand::inputBufferNeverOverruns]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  bugOverRequestBeyondBufferTest:
+  boundary_demand::bugOverRequestBeyondBufferTest:
     ears_ids: [EARS-SBD-002]
-    breaks: [inputRequestedMatchesBufferBudget]
+    breaks: [boundary_demand::inputRequestedMatchesBufferBudget]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  bugDeliverWithoutDemandTest:
+  boundary_demand::bugDeliverWithoutDemandTest:
     ears_ids: [EARS-SBD-003]
-    breaks: [outputNoDeliveryWithoutDemand]
+    breaks: [boundary_demand::outputNoDeliveryWithoutDemand]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test と Apalache mutantStep が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  bugDemandOverflowWrapsNegativeTest:
+  boundary_demand::bugDemandOverflowWrapsNegativeTest:
     ears_ids: [EARS-SBD-004]
-    breaks: [outputDemandWithinBounds]
+    breaks: [boundary_demand::outputDemandWithinBounds]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  bugDeliverAfterCancelTest:
+  boundary_demand::bugDeliverAfterCancelTest:
     ears_ids: [EARS-SBD-005]
-    breaks: [outputNoDeliveryAfterCancel]
+    breaks: [boundary_demand::outputNoDeliveryAfterCancel]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
-  bugNonPositiveRequestLeavesOpenTest:
+  boundary_demand::bugNonPositiveRequestLeavesOpenTest:
     ears_ids: [EARS-SBD-006]
-    breaks: [outputNonPositiveRequestFailsAndCancels]
+    breaks: [boundary_demand::outputNonPositiveRequestFailsAndCancels]
     mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  test_sink_probe::bugExpectCompleteAcceptsErrorTest:
+    ears_ids: [EARS-SBD-008]
+    breaks: [test_sink_probe::probeVerdictFollowsSignal]
+    mbt_replays: [mbt-replays/stream-test-sink-probe-mutants.json]
+  test_sink_probe::bugExpectErrorRejectsErrorTest:
+    ears_ids: [EARS-SBD-007]
+    breaks: [test_sink_probe::probeVerdictFollowsSignal]
+    mbt_excluded_reason: 壊れたモード。quint test が不変条件破綻を検証する。Rust 側の負の対照は lenient の変異の fixture が受け持つ
+  test_sink_probe::bugTimedPFPassesOnEmptyWindowTest:
+    ears_ids: [EARS-SBD-009]
+    breaks: [test_sink_probe::probeTimesOutOnEmptyWindow]
+    mbt_replays: [mbt-replays/stream-test-sink-probe-mutants.json]
+  test_sink_probe::bugToStrictDropsPrefixTest:
+    ears_ids: [EARS-SBD-010]
+    breaks: [test_sink_probe::toStrictReportsCollectedPrefix]
+    mbt_replays: [mbt-replays/stream-test-sink-probe-mutants.json]
 
 source_cases:
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
     case: produce element
     scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+    case: have all events accessible from manual probes
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+    case: handle gracefully partial function that is not suitable
+    scenarios: [SCN-SBD-006]
+    gaps: [GAP-SBD-002]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
     case: properly update pendingRequest in expectRequest
     scenarios: [SCN-SBD-001]
@@ -105,7 +227,7 @@ source_cases:
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#toStrict with failing source"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-008]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#toStrict when subscription was already obtained"
     scenarios: [SCN-SBD-001]
@@ -114,22 +236,22 @@ source_cases:
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextOrError with right exception"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-005]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextOrError fail if the next element is not the expected one"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-006]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectError"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-005]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectError fail if no error signalled"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-006]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectComplete should fail if error signalled"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-006]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectComplete should fail if next element signalled"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-006]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextOrComplete with right element"
     scenarios: [SCN-SBD-001]
@@ -141,10 +263,10 @@ source_cases:
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextPF should fail with wrong element"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-006]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextWithTimeoutPF should fail after timeout when element delayed"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-007]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextChainingPF should pass with right element"
     scenarios: [SCN-SBD-001]
@@ -153,26 +275,27 @@ source_cases:
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextChainingPF should fail with wrong element"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-006]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextChainingPF should fail after timeout when element delayed"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-007]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextN given a number of elements"
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextN given specific elements"
     scenarios: [SCN-SBD-001]
+  # Scala の Seq と Java の List を取る expectNextN の多重定義は、Rust では IntoIterator を取る
+  # expect_next_elements 1 つにまとまる。
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextN given specific elements for java list"
-    gaps: [GAP-SBD-001]
+    scenarios: [SCN-SBD-005]
 
 gaps:
-  - id: GAP-SBD-001
+  - id: GAP-SBD-002
     kind: missing-in-quint
-    issue: "#484"
+    issue: "#677"
     note: >-
-      stream_test_kit_spec.rs の probe_to_strict_with_failing_source_panics、
-      probe_expect_next_or_error_with_right_element_and_error、probe_expect_error_returns_same_error_instance
-      で 3 ケースを試験済み。boundary_demand.qnt の対象は境界の要求数で、Probe のアサーションはモデル化されていない。
-      誤った要素・終端信号の拒否、指定時間での失敗、Java List ヘルパの扱いも未解決。
+      TestPublisherSubscriberSpec.scala:66 checks rejection of an unmatched publisher
+      event by expectEventPF. The Rust test checks both probes, but SCN-SBD-006
+      models only the subscriber rejection at line 67.

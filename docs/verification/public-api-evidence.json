@@ -104,6 +104,26 @@
     ],
     "scope": "既知の結果から始める ask の初期状態は、指定された結果を持ち、pipe の配送先は空である。"
   },
+  "ask-start": {
+    "lean": [
+      "tools/lean/AskStart/Proofs.lean#terminated_before_timeout",
+      "tools/lean/AskStart/Proofs.lean#live_zero",
+      "tools/lean/AskStart/Proofs.lean#live_positive",
+      "tools/lean/AskStart/Proofs.lean#decide_refines_ask"
+    ],
+    "mbt": [
+      "actor-context-adapter-real-system"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/ask_start.qnt#askZero",
+      "crates/fraktor-actor/specs/ask_start.qnt#askPositive",
+      "crates/fraktor-actor/specs/ask_start.qnt#invariant",
+      "crates/fraktor-actor-typed/specs/actor_context_adapter_real_system.qnt#askRemoteTerminated",
+      "crates/fraktor-actor-typed/specs/actor_context_adapter_real_system.qnt#askRemoteLive",
+      "crates/fraktor-actor-typed/specs/actor_context_adapter_real_system.qnt#zeroTimeoutStillSends"
+    ],
+    "scope": "AskStart checks recipient termination before a zero timeout. A live target with a positive timeout starts a pending ask. At zero timeout classic ask skips delivery and typed context ask sends once with a dead-letter reply address."
+  },
   "ask-with-sender-ref": {
     "quint": [
       "crates/fraktor-actor/specs/ask_start.qnt#nameSender",
@@ -1512,6 +1532,12 @@
     "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"
   },
   "stream-actor-graph-interpreter-driver": {
+    "lean": [
+      "tools/lean/StreamDriverResume/Proofs.lean#stopped_clears_resume_pending",
+      "tools/lean/StreamDriverResume/Proofs.lean#exhausted_budget_with_pending_work_arms_resume",
+      "tools/lean/StreamDriverResume/Proofs.lean#positive_budget_preserves_resume_pending",
+      "tools/lean/StreamDriverResume/Proofs.lean#no_pending_work_preserves_resume_pending"
+    ],
     "mbt": [
       "stream-actor-graph-interpreter-driver"
     ],
@@ -1541,10 +1567,13 @@
       "tools/lean/StreamStage9/Proofs.lean#ask_reply_stop_never_skips",
       "tools/lean/StreamStage9/Proofs.lean#watched_stage_renamed_for_ask_is_ask"
     ],
+    "mbt": [
+      "stream-ask-watch"
+    ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/ask_watch.qnt#invariant"
     ],
-    "scope": "Flow.ask keeps at most parallelism in-flight asks in upstream order, checks reply types at head of line, respects supervision directives, and renames watched termination failures to ask()."
+    "scope": "Flow.ask keeps at most parallelism in-flight asks in upstream order, checks reply types at head of line, respects supervision directives, and renames watched termination failures to ask(); Flow.watch passes elements through until the watched actor terminates and then fails the stream naming Watch."
   },
   "stream-actor-ref-sink": {
     "lean": [
@@ -2143,6 +2172,19 @@
     "exclude": "test-harness",
     "reason": "試験用の線形グラフを組み立て、グラフが静止するまで駆動するテストキットの入口。実行した stage の公開経路は個別に記録する。"
   },
+  "stream-all-stages-stopped-test-harness": {
+    "exclude": "test-harness",
+    "reason": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: runs a test block, then waits until the materializer retains no running stream. stream_test_kit_all_stages_stopped_test.rs covers the pass path, a stream that stops after the block, and a negative control with a stream left running (#677)."
+  },
+  "stream-test-sink-probe": {
+    "mbt": [
+      "stream-test-sink-probe"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/test_sink_probe.qnt#invariant"
+    ],
+    "scope": "TestSink.Probe の期待が届いた信号を消費して通るか、要素や終端の不一致、時間切れ、toStrict の失敗で AssertionError を出すかを再生する。"
+  },
   "stream-request": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#non_positive_request_rejected",
@@ -2432,6 +2474,10 @@
     ],
     "scope": "Refuse a virtual nodes factor below 1 and select the routee owning the hash key of a message on the classic consistent hash ring the typed logic routes with."
   },
+  "typed-consumed-unhandled-test-harness": {
+    "exclude": "test-harness",
+    "reason": "BehaviorTestKit's count of messages a behavior left unhandled after consuming them by value (#514). actor_context_delegate_spec checks the recording path; typed-context-delegate covers the real system's empty UnhandledMessage."
+  },
   "typed-context-delegate": {
     "mbt": [
       "typed-context-delegate-resolver"
@@ -2441,7 +2487,28 @@
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateUnhandledPublishesAndSwitches",
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateFailureResumesTypedSupervisor"
     ],
-    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled, and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
+    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled (with an empty typed envelope when the delegator consumed the message, on every ActorContext implementation), and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
+  },
+  "typed-event-subclass-links": {
+    "lean": [
+      "tools/lean/EventSubclassLinks/Proofs.lean#mem_declare",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_noSelfRoute",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_directRouted",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_transitive",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_witnessed",
+      "tools/lean/EventSubclassLinks/Proofs.lean#added_recipesValid",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_invariant",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_refines",
+      "tools/lean/EventSubclassLinks/Proofs.lean#reaches_refines"
+    ],
+    "mbt": [
+      "typed-event-subclass-links"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt#declare",
+      "crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt#invariant"
+    ],
+    "scope": "Declare subclass links, keep the routes closed under transitivity, report the recipe of each added route, and answer whether a class reaches another."
   },
   "typed-partial-receive": {
     "pbt": [

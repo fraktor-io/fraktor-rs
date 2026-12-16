@@ -1,5 +1,9 @@
 {
   "source": "crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "pool_routee_supervision_mbt_test",
   "test": "pool_routee_supervision_rejects_a_grown_routee_restarted_alone",

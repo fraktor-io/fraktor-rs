@@ -109,7 +109,16 @@ class Context:
 QUINT_SPECS = re.compile(r"crates/[^/]+/specs/[^/]+\.qnt")
 
 
+def case_wrapper_error(ctx: Context) -> str | None:
+    wrappers = (ctx.domain.links.get("pekko") or {}).get("case_wrappers", [])
+    if not isinstance(wrappers, list) or not all(isinstance(w, str) and w.isidentifier() for w in wrappers):
+        return "links.yaml の pekko.case_wrappers はラッパー名の一覧で指定してください"
+    return None
+
+
 def check_load(ctx: Context) -> Iterator[Finding]:
+    if error := case_wrapper_error(ctx):
+        yield ctx.finding("load", "pekko.case_wrappers", error)
     for error in ctx.domain.load_errors:
         yield ctx.finding("load", error.split(" ")[0], error)
     for idx in ctx.invalid_spec_entries:

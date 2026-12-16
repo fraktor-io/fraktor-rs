@@ -1,0 +1,5 @@
+{
+"completeTest":[{"action":"init","results":[]},{"action":"quote(\"#1\")","results":[]},{"action":"quote(\"#2\")","results":[["#2","#1"]]},{"action":"tick","results":[["#2","#1"]]},{"action":"tick","results":[["#2","#1"]]},{"action":"quote(\"#1\")","results":[["#2","#1"]]}],
+"partialTest":[{"action":"init","results":[]},{"action":"tick","results":[]},{"action":"quote(\"#1\")","results":[]},{"action":"tick","results":[]},{"action":"tick","results":[["#1"]]},{"action":"quote(\"#2\")","results":[["#1"]]}],
+"emptyTest":[{"action":"init","results":[]},{"action":"tick","results":[]},{"action":"tick","results":[[]]},{"action":"quote(\"#1\")","results":[[]]}]
+}

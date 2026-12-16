@@ -17,6 +17,9 @@
 // Ported from Pekko v2.0.0,
 // actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextDelegateSpec.scala.
 
+mod plain_context;
+
+use plain_context::PlainContext;
 use std::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -25,7 +28,11 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, PartialReceive, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, FishingOutcome};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit,
+  behavior_test_kit::{BehaviorTestKit, StubbedActorContext},
+  FishingOutcome,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PingPongCommand {
@@ -372,4 +379,37 @@ fn delegate_publishes_empty_unhandled_event_when_delegator_consumes_non_clone_me
   );
 
   kit.shutdown_test_kit();
+}
+
+fn consuming_delegator() -> Behavior<NonCloneCommand> {
+  Behaviors::receive(|_ctx, _msg| Behaviors::unhandled())
+}
+
+#[test]
+fn behavior_test_kit_counts_a_consumed_unhandled_delegation() {
+  let mut kit = BehaviorTestKit::new(Behaviors::receive(|ctx: &mut dyn ActorContext<NonCloneCommand>, msg| {
+    ctx.delegate(consuming_delegator(), msg)
+  }));
+
+  kit.run(NonCloneCommand::ConsumedUnhandled(1));
+
+  assert!(kit.context().unhandled_messages().is_empty());
+  assert_eq!(kit.context().consumed_unhandled_count(), 1);
+  kit.context_mut().clear_unhandled();
+  assert_eq!(kit.context().consumed_unhandled_count(), 0);
+}
+
+#[test]
+fn try_delegate_reports_a_consumed_unhandled_message_to_a_context_without_an_erased_view() {
+  let mut plain = PlainContext { inner: StubbedActorContext::new("plain"), consumed_unhandled: 0 };
+  let ctx: &mut dyn ActorContext<PingPongCommand> = &mut plain;
+  assert!(ctx.as_erased_context().is_none());
+
+  let next = ctx
+    .try_delegate(Behaviors::receive(|_ctx, _msg| Behaviors::unhandled()), PingPongCommand::UnPingable)
+    .expect("delegator runs");
+
+  assert!(!next.is_unhandled());
+  assert!(plain.inner.unhandled_messages().is_empty());
+  assert_eq!(plain.consumed_unhandled, 1);
 }

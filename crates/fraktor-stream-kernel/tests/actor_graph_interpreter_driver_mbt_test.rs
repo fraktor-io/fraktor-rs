@@ -122,6 +122,7 @@ struct State {
 #[derive(Default)]
 struct Metrics {
   delivered: AtomicUsize,
+  pulls: AtomicUsize,
   timer_fires: AtomicUsize,
   async_ran: AtomicUsize,
   boundary_signals: AtomicUsize,
@@ -145,6 +146,7 @@ struct TestOut(Option<i32>, Arc<Metrics>);
 impl OutHandler for TestOut {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.1.ran_events.fetch_add(1, SeqCst);
+    self.1.pulls.fetch_add(1, SeqCst);
     if let Some(n) = &mut self.0 {
       self.1.queued_events.fetch_add(1, SeqCst);
       cx.push(OUT0, *n).map_err(StreamError::from_protocol)?;
@@ -907,16 +909,13 @@ fn runtime_driver_progresses_automatically_without_tick() {
 
   for (name, limit, count) in [("RuntimeAsync", 16, 3), ("RuntimeSyncLimit", 2, 8)] {
     let (_sys, _sup, _mat, m, aref, cb, sub, rx, _bnd) = spawn(name, limit, None);
-    sub.request(count as i64 + 1);
-    let t = thread::spawn(move || {
-      for v in 0..count {
-        cb.invoke(Some(v));
-        thread::sleep(TestTime::dilated(Duration::from_millis(2)));
-      }
-      cb.invoke(None);
-    });
-    assert_eq!((0..count).map(|_| recv(&rx).unwrap()).collect::<Vec<_>>(), (0..count).collect::<Vec<_>>());
-    t.join().unwrap();
+    sub.request(i64::from(count) + 1);
+    for v in 0..count {
+      wait_until(|| m.pulls.load(SeqCst) > v as usize, "outlet pulled before async send");
+      cb.invoke(Some(v));
+      assert_eq!(recv(&rx).unwrap(), v);
+    }
+    cb.invoke(None);
     wait_done(&aref, &m);
   }
 

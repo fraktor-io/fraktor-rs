@@ -34,6 +34,7 @@ use fraktor_actor_kernel::kernel::{
     ReceiveTimeoutSetting,
   },
   message::Message,
+  pattern::AskStart,
   routing::TimeoutException,
 };
 use fraktor_actor_port::execution_host;
@@ -49,9 +50,8 @@ use crate::{
   },
   internal::{
     adapter::{
-      ActorAdapterState, AdaptMessage, AdaptWithRegisteredMessageAdapter, AskSlot, AskTimeoutTask, CarriedMessage,
-      ClassicRef, ErasedClassicRef, ErasedWatchMessage, KernelActorLogger, KernelActorSystemView, ParkedRun,
-      PipePollActor, PipeToSelfPoller,
+      ActorAdapterState, AdaptMessage, AdaptWithRegisteredMessageAdapter, CarriedMessage, ClassicRef, ErasedClassicRef,
+      ErasedWatchMessage, KernelActorLogger, KernelActorSystemView, ParkedRun, PipePollActor, PipeToSelfPoller,
     },
     context::{ErasedActorContext, ErasedTimerSchedulerView},
     supervision::SupervisorSignal,
@@ -62,6 +62,7 @@ use crate::{
   timer::TimerScheduler,
 };
 
+use crate::internal::adapter::{AskSlot, AskTimeoutTask};
 use crate::internal::context::ErasedContextView;
 fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>, no_sender: ClassicActorRef) {
   target.tell(CarriedMessage::new(message).into_message(), no_sender);
@@ -83,6 +84,92 @@ pub(crate) struct ActorContextAdapter<'a, 'k, T: 'static> {
 }
 
 impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
+  /// Asks `request`'s target through a function reference of this actor and a
+  /// timeout task on its scheduler, which needs no blocking wait. A late reply
+  /// goes to dead letters, which name themselves as its recipient rather than
+  /// the reply reference.
+  fn ask_and_pipe_reply(&mut self, request: AskRequest<Box<dyn Any + Send>>, timeout: Duration) {
+    let self_classic = self.classic.self_ref();
+    let no_sender = self.classic.dead_letters();
+    let target = request.target().clone();
+    let slot = Arc::new(Mutex::new(AskSlot::new()));
+    let slot_for_reply = Arc::downgrade(&slot);
+    let self_for_reply = self_classic.clone();
+    let no_sender_reply = no_sender.clone();
+    let mapper = Arc::clone(request.map_response());
+    let mapper_for_reply = Arc::clone(&mapper);
+
+    let reply_func = self.classic.add_function_ref(move |_sender, msg| {
+      let Some(payload) = msg.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>().and_then(|carried| carried.take())
+      else {
+        return;
+      };
+      // The slot lives while the ask waits; a reply after it is gone, or one
+      // that loses the completion, goes to dead letters as Pekko's completed
+      // `PromiseActorRef` sends it.
+      let completion = slot_for_reply.upgrade().map(|slot| slot.lock().complete());
+      match completion {
+        | Some(completion) if completion.won => {
+          if let Some(c) = completion.cancellable {
+            let _cancelled = c.cancel();
+          }
+          let mapper = Arc::clone(&mapper_for_reply);
+          self_for_reply
+            .tell(AdaptMessage::completing_ask(move || mapper(Ok(payload)), completion.reply), no_sender_reply.clone());
+        },
+        | _ => no_sender_reply.tell(CarriedMessage::new(payload).into_message(), no_sender_reply.clone()),
+      }
+    });
+    slot.lock().set_reply(reply_func.clone());
+
+    let reply_ref =
+      ActorRef::new(Arc::new(ErasedClassicRef::new(reply_func.as_actor_ref(), no_sender.clone(), tell_erased)));
+
+    let target_path = request.target().path().clone();
+    let req_type = request.request_type_name();
+    let timeout_ms = timeout.as_millis();
+    let self_for_timeout = self_classic.clone();
+    let no_sender_timeout = no_sender.clone();
+    let mapper_for_timeout = Arc::clone(&mapper);
+    let timeout_task = Arc::new(AskTimeoutTask::new(Arc::clone(&slot), move |reply| {
+      let msg = format!(
+        "Ask timed out on [{target_path}] after [{timeout_ms} ms]. Message of type [{req_type}]. \
+         A typical reason for `AskTimeoutException` is that the recipient actor didn't send a reply."
+      );
+      self_for_timeout.tell(
+        AdaptMessage::completing_ask(move || mapper_for_timeout(Err(TimeoutException::new(msg))), reply),
+        no_sender_timeout,
+      );
+    }));
+
+    let scheduler = self.classic.scheduler();
+    let executor = self.classic.default_task_executor();
+    match scheduler.schedule_once(timeout, timeout_task, executor) {
+      | Ok(cancellable) => {
+        let cancel_now = slot.lock().set_cancellable(cancellable);
+        if let Some(c) = cancel_now {
+          let _cancelled = c.cancel();
+        }
+      },
+      | Err(err) => {
+        let completion = slot.lock().complete();
+        drop(completion.cancellable);
+        if completion.won {
+          let msg = format!("Ask could not be scheduled on [{target:?}]: {err}");
+          self_classic.tell(
+            AdaptMessage::completing_ask(move || mapper(Err(TimeoutException::new(msg))), completion.reply),
+            no_sender,
+          );
+        }
+        return;
+      },
+    }
+    // Pekko's `PromiseActorRef` starts the timeout before `createRequest` runs,
+    // so the time to make the request counts, and a request that panics still
+    // completes by the timeout, which removes the reply reference.
+    drop(request.send(reply_ref));
+  }
+
   /// Wraps `classic` for an actor that runs `current`, keeps the behavior of a
   /// failed unstash in `on_failure`, owns the registered message adapters, and
   /// borrows the slot of the actor's logger, which is made the first time
@@ -248,6 +335,10 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
   fn on_unhandled(&mut self, message: T) {
     self.classic.unhandled(CarriedMessage::new(message).into_message());
+  }
+
+  fn on_unhandled_empty(&mut self) {
+    ErasedActorContext::on_unhandled_empty(self);
   }
 
   fn send_to_dead_letters(&mut self, message: T) {
@@ -723,108 +814,32 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   }
 
   fn ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>) {
-    let self_classic = self.classic.self_ref();
-    let no_sender = self.classic.dead_letters();
     let target = request.target().clone();
     let target_terminated = target.classic_ref().is_some_and(|c| c.is_terminated());
-    if target_terminated {
-      let msg = format!("Recipient[{target:?}] had already been terminated.");
-      let mapper = request.into_map_response();
-      self_classic.tell(AdaptMessage::new(move || mapper(Err(TimeoutException::new(msg)))), no_sender);
-      return;
-    }
     let timeout = request.response_timeout();
-    if timeout.is_zero() {
-      let msg = format!("Timeout length must be positive, question not sent to [{target:?}]");
-      // AskPattern.scala:144-183 sends even when the future has already failed.
-      // Function references can supply a no-sender placeholder instead of dead letters.
-      let dead = target
-        .classic_ref()
-        .map(|recipient| recipient.no_sender())
-        .filter(ClassicActorRef::is_terminated)
-        .unwrap_or_else(|| no_sender.clone());
-      let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
-      let mapper = Arc::clone(request.send(reply_to).map_response());
-      self_classic.tell(AdaptMessage::new(move || mapper(Err(TimeoutException::new(msg)))), no_sender);
-      return;
-    }
-
-    let slot = Arc::new(Mutex::new(AskSlot::new()));
-    let slot_for_reply = Arc::downgrade(&slot);
-    let self_for_reply = self_classic.clone();
-    let no_sender_reply = no_sender.clone();
-    let mapper = Arc::clone(request.map_response());
-    let mapper_for_reply = Arc::clone(&mapper);
-
-    let reply_func = self.classic.add_function_ref(move |_sender, msg| {
-      let Some(payload) = msg.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>().and_then(|carried| carried.take())
-      else {
-        return;
-      };
-      // The slot lives while the ask waits; a reply after it is gone, or one
-      // that loses the completion, goes to dead letters as Pekko's completed
-      // `PromiseActorRef` sends it.
-      let completion = slot_for_reply.upgrade().map(|slot| slot.lock().complete());
-      match completion {
-        | Some(completion) if completion.won => {
-          if let Some(c) = completion.cancellable {
-            let _cancelled = c.cancel();
-          }
-          let mapper = Arc::clone(&mapper_for_reply);
-          self_for_reply
-            .tell(AdaptMessage::completing_ask(move || mapper(Ok(payload)), completion.reply), no_sender_reply.clone());
-        },
-        | _ => no_sender_reply.tell(CarriedMessage::new(payload).into_message(), no_sender_reply.clone()),
-      }
-    });
-    slot.lock().set_reply(reply_func.clone());
-
-    let reply_ref =
-      ActorRef::new(Arc::new(ErasedClassicRef::new(reply_func.as_actor_ref(), no_sender.clone(), tell_erased)));
-
-    let target_path = request.target().path().clone();
-    let req_type = request.request_type_name();
-    let timeout_ms = timeout.as_millis();
-    let self_for_timeout = self_classic.clone();
-    let no_sender_timeout = no_sender.clone();
-    let mapper_for_timeout = Arc::clone(&mapper);
-    let timeout_task = Arc::new(AskTimeoutTask::new(Arc::clone(&slot), move |reply| {
-      let msg = format!(
-        "Ask timed out on [{target_path}] after [{timeout_ms} ms]. Message of type [{req_type}]. \
-         A typical reason for `AskTimeoutException` is that the recipient actor didn't send a reply."
-      );
-      self_for_timeout.tell(
-        AdaptMessage::completing_ask(move || mapper_for_timeout(Err(TimeoutException::new(msg))), reply),
-        no_sender_timeout,
-      );
-    }));
-
-    let scheduler = self.classic.scheduler();
-    let executor = self.classic.default_task_executor();
-    match scheduler.schedule_once(timeout, timeout_task, executor) {
-      | Ok(cancellable) => {
-        let cancel_now = slot.lock().set_cancellable(cancellable);
-        if let Some(c) = cancel_now {
-          let _cancelled = c.cancel();
-        }
+    let no_sender = self.classic.dead_letters();
+    let (msg, mapper) = match AskStart::decide(target_terminated, timeout.is_zero()) {
+      | AskStart::RecipientTerminated => {
+        (format!("Recipient[{target:?}] had already been terminated."), request.into_map_response())
       },
-      | Err(err) => {
-        let completion = slot.lock().complete();
-        drop(completion.cancellable);
-        if completion.won {
-          let msg = format!("Ask could not be scheduled on [{target:?}]: {err}");
-          self_classic.tell(
-            AdaptMessage::completing_ask(move || mapper(Err(TimeoutException::new(msg))), completion.reply),
-            no_sender,
-          );
-        }
+      | AskStart::NonPositiveTimeout => {
+        let msg = format!("Timeout length must be positive, question not sent to [{target:?}]");
+        // AskPattern.scala:144-183 sends even when the future has already failed.
+        // Function references can supply a no-sender placeholder instead of dead letters.
+        let dead = target
+          .classic_ref()
+          .map(|recipient| recipient.no_sender())
+          .filter(ClassicActorRef::is_terminated)
+          .unwrap_or_else(|| no_sender.clone());
+        let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
+        (msg, Arc::clone(request.send(reply_to).map_response()))
+      },
+      | AskStart::Send => {
+        self.ask_and_pipe_reply(request, timeout);
         return;
       },
-    }
-    // Pekko's `PromiseActorRef` starts the timeout before `createRequest` runs,
-    // so the time to make the request counts, and a request that panics still
-    // completes by the timeout, which removes the reply reference.
-    drop(request.send(reply_ref));
+    };
+    self.classic.self_ref().tell(AdaptMessage::new(move || mapper(Err(TimeoutException::new(msg)))), no_sender);
   }
 
   fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>) {

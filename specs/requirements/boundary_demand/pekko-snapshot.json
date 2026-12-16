@@ -1,6 +1,9 @@
 {
   "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
   "files": {
+    "stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala": {
+      "lines": 1153
+    },
     "stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala": {
       "cases": [
         {
@@ -96,6 +99,14 @@
     },
     "stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala": {
       "cases": [
+        {
+          "line": 33,
+          "name": "have all events accessible from manual probes"
+        },
+        {
+          "line": 57,
+          "name": "handle gracefully partial function that is not suitable"
+        },
         {
           "line": 72,
           "name": "properly update pendingRequest in expectRequest"
