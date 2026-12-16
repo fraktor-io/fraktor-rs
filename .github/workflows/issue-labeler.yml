@@ -53,22 +53,37 @@ jobs:
               documentation: ['documentation', 'docs', 'ドキュメント']
             };
 
-            function markers(words) {
-              const areas = new Set(), types = new Set();
+            function prose(words) {
+              const [title, ...body] = words.split(/\r?\n/);
+              const lines = [], references = new Set();
               let fence = '';
-              for (const line of words.split(/\r?\n/)) {
+              for (let i = 0; i < body.length; i++) {
+                const line = body[i];
                 const value = line.trim();
                 if (fence) {
                   if (value.startsWith(fence) && [...value].every(c => c === fence[0])) fence = '';
                   continue;
                 }
                 if (/^(?: {4}| *\t)/.test(line)) continue;
-                const opening = value.match(/^`{3,}|^~{3,}/);
+                const item = value.replace(/^(?:[-+*]|\d{1,9}[.)])\s+/, '');
+                const opening = item.match(/^`{3,}|^~{3,}/);
                 if (opening) {
                   fence = opening[0];
                   continue;
                 }
-                if (/^\[[^\]]+\](?:\(|\[|:)/.test(value)) continue;
+                const definition = value.match(/^\[([^\]]+)\]:\s*(.*)$/);
+                if (definition && (definition[2] || /^\s*\S+\s*$/.test(body[i + 1] || ''))) {
+                  references.add(definition[1]);
+                  if (!definition[2]) i++;
+                } else lines.push(value);
+              }
+              return [title.trim(), ...lines.filter(line => !references.has(line.match(/^\[([^\]]+)\]/)?.[1]))];
+            }
+
+            function markers(words) {
+              const areas = new Set(), types = new Set();
+              for (const value of prose(words)) {
+                if (/^\[[^\]]+\](?:\(|\[)/.test(value)) continue;
                 const field = value.match(/^(type|種類|種別|area|module|対象|モジュール)\s*[:：]\s*(.+)$/);
                 if (field) {
                   const tags = ['type', '種類', '種別'].includes(field[1]) ? types : areas;
@@ -86,9 +101,14 @@ jobs:
             }
 
             function missing(issue) {
-              const content = issue.title + '\n' + (issue.body || '');
+              const body = (issue.body || '').replace(
+                /^- Check to add at that stage \(categories 1–3 .*?\):/gm, ''
+              );
+              const content = issue.title + '\n' + body;
               const files = [];
-              const local = content.replace(/\b[a-z][\w+.-]{0,31}:\/\/[^\s<>)`]+/gi, '/');
+              const local = content
+                .replace(/\b[a-z][\w+.-]{0,31}:\/\/[^\s<>)`]+/gi, '/')
+                .replace(/(?<![\w./-])(?:[a-z\d-]+\.)+[a-z]{2,63}(?::\d+)?\/[^\s<>)`]*/gi, '/');
               const words = local.replace(/`([^`\n]+)`|[a-zA-Z0-9_./:+@#-]+/g, (match, code) => {
                 const token = code || match;
                 const path = token.replace(/^\.\//, '').replace(/(?:#L\d+(?:-L\d+)?|:\d+(?::\d+)?)?:?\.?$/, '');

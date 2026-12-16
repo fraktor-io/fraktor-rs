@@ -3808,7 +3808,7 @@ def run_issue_labeler(current, *, pages=None, actions=("opened",)):
     context.payload = {action, issue: {number: 1, title: 'bug: stale', body: 'docs/stale.md'}};
     await label();
   }
-  process.stdout.write(JSON.stringify({writes, reads}));
+  process.stdout.write(JSON.stringify({writes, reads, current}));
 })();
 """
     result = subprocess.run(["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True)
@@ -3892,6 +3892,56 @@ class IssueLabeler(unittest.TestCase):
         labels = ["area:actor-typed", "area:release", "bug", "ci"]
         self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], [[1, labels]])
 
+    def test_bug_template_examples_are_not_reported_paths(self):
+        template = (ROOT / ".github/ISSUE_TEMPLATE/bug_report.md").read_text().split("---", 2)[2]
+        for pages in (None, [[issue(body=template)]]):
+            with self.subTest(scheduled=bool(pages)):
+                current = issue(body=template, labels=[{"name": "bug"}])
+                self.assertEqual(run_issue_labeler({1: current}, pages=pages)["writes"], [])
+        path = "crates/fraktor-actor-typed/src/lib.rs"
+        body = template.rstrip() + " " + path
+        self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], [[1, run_labeler([path])["labels"]]])
+
+    def test_bracketed_title_with_colon_is_explicit(self):
+        for title, label in [("[Bug]: crash", "bug"), ("[remote]: timeout", "area:remote")]:
+            with self.subTest(title=title):
+                self.assertEqual(run_issue_labeler({1: issue(title)})["writes"], [[1, [label]]])
+
+    def test_host_paths_are_not_repository_paths(self):
+        for url in ["example.com/docs/setup.md", "example.com/specs/model.qnt", "www.example.org/a?q=docs/x.md"]:
+            with self.subTest(url=url):
+                self.assertEqual(run_issue_labeler({1: issue(body=url)})["writes"], [])
+        for path in [".github/quint/release_path.qnt", "docs/example.com/index.md", "docs/design/bug-shift-left.md",
+                     "./example.com/local.qnt"]:
+            with self.subTest(path=path):
+                labels = run_labeler([path])["labels"]
+                current = issue(body=f"example.com/page.md and `{path}`", labels=[{"name": "manual"}])
+                self.assertEqual(run_issue_labeler({1: current})["writes"], [[1, labels]])
+
+    def test_list_fences_keep_paths_but_not_types(self):
+        path = "scripts/check_crate_packaging.py"
+        labels = sorted(run_labeler([path])["labels"] + ["enhancement"])
+        for prefix, fence in [("- ", "```"), ("1. ", "~~~")]:
+            with self.subTest(prefix=prefix):
+                body = f"{prefix}{fence}yaml\n  bug: false\n  {path}\n  {fence}\nType: enhancement"
+                self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], [[1, labels]])
+        body = "- ```yaml\n  bug: false\n  ```"
+        self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], [])
+
+    def test_split_reference_definition(self):
+        for prefix in ("", "[bug]\n\n"):
+            for suffix, expected in [("", []), ("\n\nType: enhancement", [[1, ["enhancement"]]])]:
+                with self.subTest(prefix=prefix, suffix=suffix):
+                    body = prefix + "[bug]:\n/guide" + suffix
+                    self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], expected)
+
+    def test_shortcut_references_are_not_markers(self):
+        for body in ["[bug]\n\n[bug]: /guide", "[Bug]: /guide\n\n[BUG] regression"]:
+            with self.subTest(body=body):
+                self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], [])
+        for body in ["[bug] regression", "[bug] regression\n```\n[bug]: /guide\n```"]:
+            self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], [[1, ["bug"]]])
+
     def test_only_prose_declares_types(self):
         cases = [
             ("[bug](https://example.org)", []),
@@ -3912,6 +3962,7 @@ class IssueLabeler(unittest.TestCase):
         current = issue("changed", "対象は `.github/release-gate.py`。", labels=existing)
         result = run_issue_labeler({1: current}, actions=["edited", "reopened", "edited"])
         self.assertEqual(result["writes"], [[1, ["area:release"]]])
+        self.assertEqual(result["current"]["1"]["labels"], existing + [{"name": "area:release"}])
 
     def test_hourly_pages_skip_prs_and_recheck_before_adding(self):
         first = [issue("docs/a.md", number=n) for n in range(1, 101)]
