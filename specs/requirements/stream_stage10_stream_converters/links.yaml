@@ -42,7 +42,7 @@ scenarios:
     - sinkUpstreamFinish
     - sinkUpstreamFails
     - readerSeeMarker
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:70-111
@@ -59,7 +59,7 @@ scenarios:
     - readerSeeMarker
     - sinkOnPush
     - readerClose
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
@@ -77,7 +77,7 @@ scenarios:
     - stageEmitSend
     - writerClose
     - outStageStops
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-121
@@ -97,8 +97,10 @@ scenarios:
     - issAbruptStop
     - ossFails
     - ossPostStop
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters.json
     rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_replay_resource_lifecycles
     - crates/fraktor-stream/tests/input_stream_source_spec.rs::record_number_of_bytes_read
     - crates/fraktor-stream/tests/input_stream_source_spec.rs::return_fail_if_close_fails
     - crates/fraktor-stream/tests/input_stream_source_spec.rs::close_the_input_stream_on_actor_materializer_shutdown
@@ -156,15 +158,19 @@ negative_control_runs:
     - EARS-SSC-007
     breaks:
     - resourceStreamsClosedOnce
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
   bugPostStopOverridesFailureTest:
     ears_ids:
     - EARS-SSC-008
     breaks:
     - firstIoResultWins
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: read bytes from InputStream
