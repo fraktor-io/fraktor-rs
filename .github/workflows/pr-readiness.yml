@@ -2,37 +2,81 @@ name: PR Readiness
 
 on:
   pull_request_target:
-    branches: [main]
     types: [opened, reopened, synchronize, ready_for_review, closed]
   workflow_run:
     workflows: [PR Review Signal]
     types: [completed]
   push:
     branches: [main]
-  # Thread resolution and reopening have no dedicated Actions trigger.
+  # Base edits do not trigger a run. Sweep all open PRs for retargeting and thread changes.
   schedule:
     - cron: "*/5 * * * *"
 
-permissions:
-  contents: read
-  pull-requests: read
-  statuses: write
+permissions: {}
 
-# Each run reconciles every open PR, including events displaced in the queue.
 concurrency:
   group: pr-readiness
   cancel-in-progress: false
 
 jobs:
-  reconcile:
+  trusted-build:
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact-id }}
+      attempt: ${{ steps.identity.outputs.attempt }}
+      main: ${{ steps.source.outputs.main }}
+      digest: ${{ steps.hash.outputs.digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - name: Publish current PR readiness from trusted main
+      - id: identity
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - id: source
+        run: gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '"main=" + .sha' >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GITHUB_REPOSITORY/contents/scripts/pr_readiness.py?ref=refs/heads/main" \
-            > "$RUNNER_TEMP/pr_readiness.py"
-          python3 -I "$RUNNER_TEMP/pr_readiness.py"
+      - run: gh api "repos/$GITHUB_REPOSITORY/tarball/$SOURCE" > main.tar.gz
+        env:
+          SOURCE: ${{ steps.source.outputs.main }}
+          GH_TOKEN: ${{ github.token }}
+      - run: tar -xzf main.tar.gz --strip-components=1 --wildcards '*/tools/xtask/*'
+      - run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin pr-readiness
+      - id: hash
+        run: echo "digest=$(sha256sum tools/xtask/target/debug/pr-readiness | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - run: mv tools/xtask/target/debug/pr-readiness "pr-readiness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SOURCE"
+        env:
+          SOURCE: ${{ steps.source.outputs.main }}
+      - id: package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trusted-readiness-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.source.outputs.main }}
+          path: pr-readiness-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.source.outputs.main }}
+          if-no-files-found: error
+          retention-days: 1
+
+  reconcile:
+    env:
+      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}
+    needs: trusted-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - run: test -n "$ARTIFACT_ID"
+        env:
+          ARTIFACT_ID: ${{ needs.trusted-build.outputs.artifact }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.trusted-build.outputs.artifact }}
+          merge-multiple: true
+      - run: echo "$DIGEST  $BINARY" | sha256sum --check --strict -
+        env:
+          DIGEST: ${{ needs.trusted-build.outputs.digest }}
+      - run: chmod +x "./$BINARY"
+      - run: '"./$BINARY" reconcile'
+        env:
+          GH_TOKEN: ${{ github.token }}

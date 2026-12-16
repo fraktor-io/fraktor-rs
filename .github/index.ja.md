@@ -6,13 +6,13 @@
 マージキューの事前条件として、CI はチェックアウトしたコミットが `merge_group.head_sha` と一致し、第 1 親をたどって `merge_group.base_sha` に到達できることを確認します。この 2 つのコミットの差分から検査を選び、マージグループのツリーで実行します。
 リリースゲートと公開スクリプトは、ルートの `cargo metadata` から公開対象の全クレートを取得します。`crates/` 配下のライブラリを対象とし、サンプルとツールは除きます。公開を有効にする前でも、オフラインで依存順序とバージョンの一致を検証できます。
 
-全 24 ワークフローの一覧、全体構成図、設計の詳細は [GitHub Actions ワークフロー設計](workflows/README.ja.md) を参照してください。
+全 25 ワークフローの一覧、全体構成図、設計の詳細は [GitHub Actions ワークフロー設計](workflows/README.ja.md) を参照してください。
 
 ## ディレクトリとファイル一覧
 
 | パス | 種別 | 役割 |
 |---|---|---|
-| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン（Trivy と `cargo-audit`）、OpenSSF Scorecard 分析、PR のパスラベル付け、CodSpeed ベンチマーク、[Linux の行カバレッジ測定](workflows/linux-coverage.yml)（`main` ブランチで手動実行）、可観測性、定期監査を扱う 24 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
+| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン（Trivy と `cargo-audit`）、OpenSSF Scorecard 分析、PR のパスラベル付け、CodSpeed ベンチマーク、[Linux の行カバレッジ測定](workflows/linux-coverage.yml)（`main` ブランチで手動実行）、可観測性、定期監査を扱う 25 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | ディレクトリ | Linux `X64`・`ARM64` 向けに固定バージョンの `quint_evaluator` バイナリをキャッシュ・取得する複合アクション。アーカイブと実行ファイルの両方を SHA-256 で照合する。 |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | ディレクトリ | Issue 作成用のテンプレート（`bug_report.md`、`enhancement_request.md`）と `config.yml`（`blank_issues_enabled: false`）。 |
 | [`tests/`](tests/) | ディレクトリ | リリース用スクリプトのオフライン単体テストと回帰テスト。`release_test_support.py`、`test_crates_io.py`、`test_crates_io_hardening.py`、`test_release_gate.py` を置く。 |
@@ -35,7 +35,7 @@
 
 ## 関連ドキュメントと検証スクリプト
 
-- [GitHub Actions ワークフロー設計](workflows/README.ja.md)（[English](workflows/README.md)）: 3 層の実行モデル、24 ワークフロー一覧表、5 つの設計解説。
+- [GitHub Actions ワークフロー設計](workflows/README.ja.md)（[English](workflows/README.md)）: 3 層の実行モデル、25 ワークフロー一覧表、5 つの設計解説。
 - [GitHub 運用ガイド](../docs/guides/github-workflow.ja.md)（[English](../docs/guides/github-workflow.md)）: Issue、PR、レビュースレッド、マージキューの共通ルール。
 - [PR 前検証と強制ルール](../docs/guides/enforcement.ja.md)（[English](../docs/guides/enforcement.md)）: CI の fast gates と同等のローカル検証手順。
 - [`scripts/check_workflows.py`](../scripts/check_workflows.py): トリガー、並列実行制御、Windows シェル指定、`needs` のスキップ伝播、`rust-cache` 保存方針、`check_pr.sh` との整合を検査する静的リンター。

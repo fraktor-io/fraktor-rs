@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{env, fs, io::Write};
+fn main() {
+  let args: Vec<_> = env::args().skip(1).collect();
+  assert_eq!(args[0], "api");
+  let kind = if args.iter().any(|s| s.contains("/statuses/")) {
+    "post"
+  } else if args[1] == "graphql" {
+    "graph"
+  } else {
+    assert!(args.iter().any(|s| s.contains("/pulls?base=main&state=open&per_page=100")));
+    "list"
+  };
+  let page = args.iter().find_map(|s| s.split_once("&page=").map(|(_, v)| v.parse::<usize>().unwrap())).unwrap_or(1);
+  let count = fs::read_to_string(kind).unwrap_or_default().lines().count();
+  if kind == "list" && page > 1 {
+    let key = format!("list{}", count - 1);
+    let base = if std::path::Path::new(&key).exists() { key } else { "list-default".into() };
+    println!("{}", fs::read_to_string(format!("{base}-page{page}")).unwrap());
+    return;
+  }
+  writeln!(
+    fs::OpenOptions::new().append(true).create(true).open(kind).unwrap(),
+    "{}",
+    args.join(" ").replace('\n', " ")
+  )
+  .unwrap();
+  let response = fs::read_to_string(format!("{kind}{count}"))
+    .or_else(|_| fs::read_to_string(format!("{kind}-default")))
+    .expect("unexpected request");
+  // Model a server committing a queued write after the client was killed and the correction
+  // arrived.
+  if kind == "list" && std::path::Path::new("queued").exists() && std::path::Path::new("corrected").exists() {
+    let pending = fs::read_to_string("queued").unwrap();
+    writeln!(fs::OpenOptions::new().append(true).open("accepted").unwrap(), "{pending}").unwrap();
+    fs::remove_file("queued").unwrap();
+  }
+  if kind == "post" && response == "late" {
+    fs::write("queued", args.join(" ")).unwrap();
+    loop {
+      std::thread::park();
+    }
+  }
+  if kind == "post" && count == 1 && std::path::Path::new("queued").exists() {
+    fs::write("corrected", "").unwrap();
+  }
+  if kind == "post" && response != "fail" {
+    writeln!(fs::OpenOptions::new().append(true).create(true).open("accepted").unwrap(), "{}", args.join(" ")).unwrap();
+  }
+  if response == "delay" {
+    loop {
+      std::thread::park();
+    }
+  }
+  if response == "lost" {
+    std::process::exit(1)
+  }
+  if response == "fail" {
+    std::process::exit(1)
+  }
+  if kind == "post" && response == "{}" {
+    let field = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)).unwrap();
+    println!(
+      "{{\"state\":{:?},\"context\":{:?},\"description\":{:?}}}",
+      field("state="),
+      field("context="),
+      field("description=")
+    );
+    return;
+  }
+  if kind == "list" {
+    let key = format!("list{count}");
+    let base = if std::path::Path::new(&key).exists() { key } else { "list-default".into() };
+    println!("{}", fs::read_to_string(format!("{base}-page1")).unwrap());
+    return;
+  }
+  println!("{response}");
+}
