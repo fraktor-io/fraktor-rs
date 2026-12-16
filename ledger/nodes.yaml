@@ -29351,6 +29351,9 @@ nodes:
     - test: script_runner_stops_a_live_stage_before_reporting_a_mismatch
       kind: auxiliary
       reason: "#677 checks post-stop on mismatch in the ScriptedTest helper, which declares no upstream cases."
+    - test: input_boundary_prefetches_and_replenishes_while_manual_probe_pulls_one_at_a_time
+      kind: auxiliary
+      reason: "#677 compares Rust boundary demand with manual pulls. ScriptedTest declares no upstream test for this."
   goal: null
   verified_against: v2.0.0
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamSpec.scala

@@ -22,17 +22,19 @@ use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
   },
 };
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  boundary::{BatchingActorInputBoundary, Subscription},
   error::StreamError,
   operators::{FlowStage, MapStage},
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{Script, ScriptRunner};
+use fraktor_stream_testkit::testkit::{LinearStreamProbe, Script, ScriptRunner, UpstreamSignal};
 
 fn plus(n: i32) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
   vec![Arc::new(MapStage::new(move |x: i32| x + n)) as Arc<dyn FlowStage<Mat = NotUsed>>]
@@ -189,4 +191,52 @@ fn script_runner_stops_a_live_stage_before_reporting_a_mismatch() {
   let message = panic_message(|| ScriptRunner::with_seed(increment_script(3), vec![stage], 3, 3, 3, 7).run());
   assert!(message.contains("unexpected output"), "{message}");
   assert!(stopped.load(Ordering::SeqCst));
+}
+
+#[derive(Default)]
+struct RequestLog(Mutex<Vec<i64>>);
+
+impl Subscription for RequestLog {
+  fn request(&self, n: i64) {
+    self.0.lock().unwrap().push(n);
+  }
+
+  fn cancel(&self) {}
+}
+
+/// ScriptedTest.scala:179-187 accepts a batch in RequestMore. The manual probe records
+/// individual pulls. Exercise Rust's input boundary separately from the runner's manual path.
+#[test]
+fn input_boundary_prefetches_and_replenishes_while_manual_probe_pulls_one_at_a_time() {
+  let requests = Arc::new(RequestLog::default());
+  let mut boundary = BatchingActorInputBoundary::<i32>::try_new(4).unwrap();
+  boundary.receive_subscribe(requests.clone());
+  let mut buffered = LinearStreamProbe::<i32, i32>::manual(plus(1), &Attributes::none());
+  let mut manual = LinearStreamProbe::<i32, i32>::manual(plus(1), &Attributes::none());
+  assert_eq!(*requests.0.lock().unwrap(), [4], "prefetch on subscription");
+  assert_eq!(boundary.total_requested(), 4);
+  assert!(manual.poll_upstream_signal().is_none());
+
+  buffered.request(4);
+  manual.request(4);
+  let mut pulls = 0;
+  for (input, expected, total) in [(1, 2, 4), (2, 3, 6), (3, 4, 6), (4, 5, 8)] {
+    while let Some(signal) = manual.poll_upstream_signal() {
+      assert!(matches!(signal, UpstreamSignal::Request));
+      pulls += 1;
+    }
+    assert_eq!(pulls, input);
+    manual.send_next(input).expect_next(expected);
+
+    boundary.receive_next(input).unwrap();
+    buffered.expect_request().send_next(boundary.dequeue().unwrap()).expect_next(expected);
+    assert_eq!(requests.0.lock().unwrap().iter().sum::<i64>(), total, "after input {input}");
+  }
+  assert_eq!(*requests.0.lock().unwrap(), [4, 2, 2]);
+  assert_eq!(boundary.total_requested(), 8);
+  assert_eq!(pulls, 4);
+  assert!(manual.poll_upstream_signal().is_none());
+  boundary.receive_complete();
+  buffered.send_complete().expect_complete();
+  manual.send_complete().expect_complete();
 }
