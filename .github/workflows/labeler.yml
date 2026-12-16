@@ -1,28 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Labeler
 
-# pull_request_target runs in the base repository with a write token, so the
-# job never checks out or runs PR code: the script reads the changed
-# paths and .github/labeler.yml of the base branch through the API (#501).
+# Security requests a run for every opened, synchronized or reopened PR.
+# Use only the event metadata, never the triggering run's code or artifacts.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [Security]
+    types: [requested]
 
-permissions:
-  contents: read
+permissions: {}
 
-# The runs of one PR share a group, and a push cancels the run of the head it
-# replaces. A re-run takes a group of its own and never cancels the run of the
-# current head; a reopen waits instead of cancelling (as in security.yml).
 concurrency:
-  group: >-
-    ${{ github.run_attempt != '1' && format('labeler-rerun-{0}', github.run_id)
-      || format('labeler-{0}', github.event.pull_request.number) }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+  group: labeler-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
 
 jobs:
   label:
     name: Label PR
+    if: ${{ github.event.workflow_run.event == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -32,18 +27,28 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const pr = context.payload.pull_request;
+            const run = context.payload.workflow_run;
+            if (!run.head_repository || !run.head_branch || !run.head_sha) return;
+
+            // Fork runs can have an empty pull_requests array.
+            const [owner] = run.head_repository.full_name.split('/');
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', head: owner + ':' + run.head_branch, per_page: 100
+            });
+            function sameHead(pr) {
+              return pr.state === 'open' && pr.head.repo?.id === run.head_repository.id &&
+                pr.head.ref === run.head_branch && pr.head.sha === run.head_sha;
+            }
+            const targets = pulls.filter(sameHead);
+            if (!targets.length) return;
+
             const {data} = await github.rest.repos.getContent({
-              ...context.repo, path: '.github/labeler.yml', ref: pr.base.sha
+              ...context.repo, path: '.github/labeler.yml', ref: context.sha
             });
             const text = Buffer.from(data.content, 'base64').toString('utf8');
             const config = JSON.parse(text.replace(/^#.*$/gm, ''));
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              ...context.repo, pull_number: pr.number, per_page: 100
-            });
-
             // The config uses literal paths, single-component stars and recursive globstars.
-            function matches(pattern) {
+            function matches(files, pattern) {
               const stars = {'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*'};
               const source = pattern.split(/(\*\*\/|\*\*|\*)/).map((part, i) =>
                 i % 2 ? stars[part] : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -52,11 +57,23 @@ jobs:
               return files.some(file => regex.test(file.filename));
             }
 
-            const labels = Object.keys(config).filter(label =>
-              config[label].some(rule => rule['changed-files'].some(match =>
-                match['any-glob-to-any-file'].some(matches)
-              ))
-            );
-            if (labels.length) {
-              await github.rest.issues.addLabels({...context.repo, issue_number: pr.number, labels});
+            for (const {number} of targets) {
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                ...context.repo, pull_number: number, per_page: 100
+              });
+
+              const labels = Object.keys(config).filter(label =>
+                config[label].some(rule => rule['changed-files'].some(match =>
+                  match['any-glob-to-any-file'].some(pattern => matches(files, pattern))
+                ))
+              );
+              if (!labels.length) continue;
+
+              const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: number});
+              if (!sameHead(pr)) continue;
+              const existing = new Set(pr.labels.map(label => label.name));
+              const missing = labels.filter(label => !existing.has(label));
+              if (missing.length) {
+                await github.rest.issues.addLabels({...context.repo, issue_number: number, labels: missing});
+              }
             }
