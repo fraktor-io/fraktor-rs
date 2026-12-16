@@ -54,3 +54,10 @@ fn each_wait_gets_a_signal_of_its_own() {
   assert!(!second.wait(dilated(Duration::from_millis(1))), "a raise of one wait's signal does not wake another");
   assert!(first.wait(dilated(Duration::from_millis(1))));
 }
+
+#[test]
+fn std_host_provides_its_own_deadline_timer() {
+  let host: &dyn ExecutionHost = &StdExecutionHost;
+  let timer = host.deadline_timer().expect("std deadline timer");
+  assert!(core::ptr::addr_eq(timer, host));
+}

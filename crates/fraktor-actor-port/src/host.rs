@@ -27,7 +27,7 @@ use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
 
-use crate::{CompletionSignal, WakeSignal};
+use crate::{CompletionSignal, DeadlineTimer, WakeSignal};
 
 #[cfg(test)]
 #[path = "host_test.rs"]
@@ -59,6 +59,12 @@ pub trait ExecutionHost: Send + Sync {
   /// hold a permit, and `usize::MAX` names no context. `None` when the host
   /// cannot tell contexts apart.
   fn context_id(&self) -> Option<usize>;
+
+  /// Returns the host's real-time timer when available. Unlike the required
+  /// [linked timer](crate::deadline_timer), this also works on hosts without a timer.
+  fn deadline_timer(&self) -> Option<&dyn DeadlineTimer> {
+    None
+  }
 
   /// Reads a clock that runs in real time, never stops, and never goes back.
   /// The kernel measures a blocking wait's limit with it, and nothing else:
