@@ -88,6 +88,12 @@
     "scope": "既知の結果から始める ask の初期状態は、指定された結果を持ち、pipe の配送先は空である。"
   },
   "ask-start": {
+    "lean": [
+      "tools/lean/AskStart/Proofs.lean#terminated_before_timeout",
+      "tools/lean/AskStart/Proofs.lean#live_zero",
+      "tools/lean/AskStart/Proofs.lean#live_positive",
+      "tools/lean/AskStart/Proofs.lean#decide_refines_ask"
+    ],
     "mbt": [
       "actor-context-adapter-real-system"
     ],
