@@ -68,6 +68,7 @@ STEPS = {
     "actor source dependency directions (#930)": (LOCAL, "[rust 3/7] crate dependencies and tools tests"),
     "execution host definers carry links (#999)": (LOCAL, "[rust 3/7] crate dependencies and tools tests"),
     "kernel source tests manifest (#1021)": (LOCAL, "[rust 3/7] crate dependencies and tools tests"),
+    "Replay draft decisions": (LOCAL, "[rust 3/7] cargo test"),
     "cargo test": (LOCAL, "[rust 3/7] cargo test"),
     "cargo test (port contracts with tokio)": (LOCAL, "[rust 3/7] cargo test"),
     "cargo test (tracing logger)": (LOCAL, "[rust 3/7] cargo test"),

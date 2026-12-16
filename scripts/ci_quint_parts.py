@@ -45,6 +45,7 @@ SPEC_INPUTS = re.compile(
     r"|^scripts/(quint|mbt_|fsm_timing_)"
     r"|^scripts/[^/]+_(traces|fixtures|sections)\.py$"
     r"|^(mbt-replays|quint-verify|ledger/mbt-targets)(\.json$|/)"
+    r"|^tools/xtask/draft-ready/(generate\.sh|tests/decisions\.json)$"
     r"|^package(-lock)?\.json$"
     r"|^patches/@informalsystems\+quint\+"
     r"|^\.github/actions/quint-evaluator/"

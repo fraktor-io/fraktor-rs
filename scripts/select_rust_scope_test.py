@@ -80,6 +80,8 @@ class SelectRustScopeTest(unittest.TestCase):
             "Cargo.lock",
             "rust-toolchain.toml",
             "tools/syn-check/src/main.rs",
+            "tools/xtask/draft-ready/src/lib.rs",
+            "tools/xtask/draft-ready/tests/decisions.json",
             "tools/actor-architecture/tests/dependency_directions/main.rs",
             "tools/no-std-reentry-verify/src/lib.rs",
             "tools/no-test-support-verify/src/lib.rs",

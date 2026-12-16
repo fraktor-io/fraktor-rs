@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/draft_ready.qnt",
+  "source": "tools/xtask/draft-ready/tests/draft_ready_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "draft-ready",
+  "mode": "fixture",
+  "role": "positive",
+  "manifest": "tools/xtask/draft-ready/Cargo.toml",
+  "target": "draft_ready_mbt",
+  "test": "draft_ready_replays",
+  "job": "check",
+  "step": "Replay draft decisions",
+  "fixture": "tools/xtask/draft-ready/tests/decisions.json",
+  "generator": "tools/xtask/draft-ready/generate.sh",
+  "negative_controls": [
+    "workflow-draft-ready-negative"
+  ],
+  "target_files": [
+    "tools/xtask/draft-ready/src/lib.rs",
+    "tools/xtask/draft-ready/src/main.rs"
+  ]
+}

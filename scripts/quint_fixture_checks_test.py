@@ -37,6 +37,7 @@ REQUIRED = (
     "scripts/test_fsm_ref_decision_fixtures.py --check",
     "scripts/test_fsm_ref_receive_traces.py --check",
     "scripts/fsm_timing_traces.py --check",
+    "tools/xtask/draft-ready/generate.sh --check",
     "scripts/fsm_timer_boundary_traces.py --check",
     "scripts/test_fsm_ref_traces.py --check",
 )

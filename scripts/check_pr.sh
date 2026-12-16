@@ -609,6 +609,9 @@ else
 fi
 
 stage "[rust 3/7] cargo test"
+cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
+cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
+mbt_run check "Replay draft decisions" cargo test -j "$jobs" --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
 mbt_run check "cargo test" cargo test -j "$jobs" --locked "${packages[@]}"
 if in_scope fraktor-actor; then
   mbt_run check "cargo test (port contracts with tokio)" cargo test -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract

@@ -1,0 +1,15 @@
+{
+  "spec": "tools/xtask/specs/draft_ready.qnt",
+  "source": "tools/xtask/draft-ready/tests/draft_ready_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "draft-ready",
+  "mode": "fixture",
+  "role": "negative",
+  "manifest": "tools/xtask/draft-ready/Cargo.toml",
+  "target": "draft_ready_mbt",
+  "test": "rejects_ignored_hold_and_retry_after_timeout",
+  "job": "check",
+  "step": "Replay draft decisions",
+  "fixture": "tools/xtask/draft-ready/tests/decisions.json",
+  "generator": "tools/xtask/draft-ready/generate.sh"
+}

@@ -1,0 +1,54 @@
+name: Draft Ready
+on:
+  workflow_run:
+    workflows: [Main PR CI, Docs CI, Quint Verify, Lean Verify, Bug PR MBT]
+    types: [completed]
+  check_suite:
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: draft-ready
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main' && github.repository == 'fraktor-io/fraktor-rs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    defaults:
+      run:
+        working-directory: tools/xtask/draft-ready
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: tools/xtask/draft-ready
+      - name: Build from main
+        run: cargo build --locked
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        if: ${{ vars.AUTO_READY_MODE == 'act' }}
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-checks: read
+          permission-actions: read
+          permission-contents: read
+      - name: Reconcile drafts
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          AUTO_READY_MODE: ${{ vars.AUTO_READY_MODE }}
+        run: ./target/debug/draft-ready

@@ -62,6 +62,7 @@ NON_RUST_INPUTS = (
 )
 # Checked before NON_RUST_INPUTS: check_pr.sh runs these tools and scripts in every non-empty scope.
 FULL_RUN_INPUTS = (
+    "tools/xtask/draft-ready/*",
     "tools/actor-architecture/*",
     "tools/no-std-reentry-verify/*",
     "tools/no-test-support-verify/*",
