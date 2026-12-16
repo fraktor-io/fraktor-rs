@@ -10,7 +10,7 @@ def observable(field: str, value: object) -> object:
     # The kernel exposes the deferred timer and the outstanding inlet pull through their
     # subsequent effects on the timer port, the outlet and the lane phase.
     if field == "association" and isinstance(value, dict):
-        internal = {"deferredDeadline", "inputAfterProbe", "heldDuringProbe", "originWasKnown"}
+        internal = {"deferredDeadline", "inputAfterProbe", "heldDuringProbe", "originWasKnown", "completionDropped"}
         value = {key: item for key, item in value.items() if key not in internal}
         # The Rust replay uses the same unit-variant representation for all five lane phases.
         value["phase"] = {"tag": value["phase"], "value": {"#tup": []}}
@@ -25,7 +25,8 @@ FIXTURE = Fixture(
         "waitAndRetryTest",
         "firstPullDuringCallbackTest",
         "requestCompletesAndRespondsTest",
-        "lateResponseCannotRestoreOldUidTest",
+        "quarantinedRequestRepliesTest",
+        "quarantinedHandshakeCompletesTest",
         "requestTimestampsTest",
         "requestAfterQuarantineRenewsTest",
         "responseFromLocalUidTouchesTest",
@@ -53,22 +54,22 @@ FIXTURE = Fixture(
             violates=("beginsWithRequest", "firstPull"),
         ),
         Mutant(
-            name="restore_retired_uid",
+            name="reject_retired_uid",
             edits=(
                 (
-                    "action completeHandshake = completeWith(true, true)",
                     "action completeHandshake = completeWith(false, true)",
+                    "action completeHandshake = completeWith(true, true)",
                 ),
             ),
-            runs=("lateResponseCannotRestoreOldUidTest",),
-            violates=("retiredUidNotCompleted", "completeHandshake"),
+            runs=("quarantinedRequestRepliesTest",),
+            violates=("retiredHandshakeCompletes", "completeHandshake"),
         ),
         Mutant(
             name="keep_deadline",
             edits=(
                 (
-                    "action completeHandshake = completeWith(true, true)",
-                    "action completeHandshake = completeWith(true, false)",
+                    "action completeHandshake = completeWith(false, true)",
+                    "action completeHandshake = completeWith(false, false)",
                 ),
             ),
             runs=("waitAndRetryTest",),
@@ -84,8 +85,8 @@ FIXTURE = Fixture(
             name="renew_every_registration",
             edits=(
                 (
-                    "action completeHandshake = completeWith(true, true)",
-                    "action completeHandshake = completeRenewing(true, true, true)",
+                    "action completeHandshake = completeWith(false, true)",
+                    "action completeHandshake = completeRenewing(false, true, true)",
                 ),
             ),
             runs=("requestTimestampsTest",),
@@ -134,11 +135,13 @@ FIXTURE = Fixture(
             edits=(
                 (
                     "action receiveHandshake(message: Handshake, controlLane: bool): bool = receiveWith(message, controlLane, true)",
-                    "action receiveHandshake(message: Handshake, controlLane: bool): bool =\n"
-                    "    receiveTouching(message, controlLane, true, false)",
+                    (
+                        "action receiveHandshake(message: Handshake, controlLane: bool): bool =\n"
+                        "    receiveTouching(message, controlLane, true, false)"
+                    ),
                 ),
             ),
-            runs=("lateResponseCannotRestoreOldUidTest",),
+            runs=("quarantinedHandshakeCompletesTest",),
             violates=("responseRenews", "receiveHandshake"),
         ),
     ),

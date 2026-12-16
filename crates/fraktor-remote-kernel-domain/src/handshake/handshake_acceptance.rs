@@ -49,21 +49,14 @@ impl HandshakeAcceptance {
     matches!(kind, HandshakeKind::Response) && control_stream && from_peer_address
   }
 
-  /// Whether a completion may register `uid`: a UID retired by quarantine stays retired.
-  #[must_use]
-  pub const fn registers(uid_retired: bool) -> bool {
-    !uid_retired
-  }
-
   /// Whether completing a handshake with `uid` renews the association's timestamp
-  /// (`newIncarnation`, `Association.scala:295-309`, `ArteryTransport.scala:203-209`): only a
-  /// different UID replacing a registered one, a quarantined one included, as `newQuarantined`
-  /// keeps the old address.
+  /// (`newIncarnation`, `Association.scala:295-309`, `ArteryTransport.scala:203-221`): only a
+  /// different UID replacing a registered one (`newQuarantined` keeps the old address).
   #[must_use]
-  pub const fn renews(registered_uid: Option<u64>, any_retired: bool, uid: u64) -> bool {
+  pub const fn renews(registered_uid: Option<u64>, uid: u64) -> bool {
     match registered_uid {
       | Some(registered) => registered != uid,
-      | None => any_retired,
+      | None => false,
     }
   }
 

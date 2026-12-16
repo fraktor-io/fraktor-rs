@@ -468,12 +468,12 @@ fn remote_handshake_rejects_each_mutant() {
   assert_eq!(expected, with(&actual, json!({ "requests": 0, "output": unit("NothingSent") })));
 
   let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_restore_retired_uid_traces.json"), "lateResponseCannotRestoreOldUidTest");
-  assert_eq!((step, action.as_str(), actual["peerUid"].clone()), (8, "completeHandshake", json!(REPLACEMENT_UID)));
+    divergence(include_str!("remote_handshake_reject_retired_uid_traces.json"), "quarantinedRequestRepliesTest");
+  assert_eq!((step, action.as_str(), actual["replies"].clone()), (4, "completeHandshake", json!(1)));
   assert_eq!(
-    (actual["inCallback"].clone(), expected["peerUid"].clone(), expected["inCallback"].clone()),
-    (json!(false), json!(REMOTE_UID), json!(true)),
-    "the retired UID is registered and runs the listener only in the mutant"
+    (actual["inCallback"].clone(), expected["replies"].clone(), expected["inCallback"].clone()),
+    (json!(true), json!(0), json!(false)),
+    "the quarantined UID handshake is rejected only in the mutant"
   );
 
   let (step, action, actual, expected) =
@@ -499,10 +499,10 @@ fn remote_handshake_rejects_each_mutant() {
   assert_eq!(expected, with(&actual, json!({ "injectionDue": false })));
 
   let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_skip_response_touch_traces.json"), "lateResponseCannotRestoreOldUidTest");
+    divergence(include_str!("remote_handshake_skip_response_touch_traces.json"), "quarantinedHandshakeCompletesTest");
   assert_eq!(
     (step, action.as_str(), actual["idleLongEnough"].clone()),
-    (7, "receiveHandshake(ResponseFrom(remote), true)", json!(false))
+    (12, "receiveHandshake(ResponseFrom(remote), true)", json!(false))
   );
   assert_eq!(expected, with(&actual, json!({ "idleLongEnough": true })));
 }

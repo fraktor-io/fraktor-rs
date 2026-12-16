@@ -65,25 +65,22 @@ impl AssociationState {
     self.last_used_nanos = now_nanos;
   }
 
-  /// Registers `uid` as the peer; a retired UID is refused.
-  pub fn register(&mut self, uid: u64) -> bool {
-    let registers = HandshakeAcceptance::registers(self.retired.contains(&uid));
-    if registers {
-      self.peer_uid = Some(uid);
-    }
-    registers
+  /// Registers `uid` as the peer (`completeHandshake`, `Association.scala:289-330`).
+  pub const fn register(&mut self, uid: u64) {
+    self.peer_uid = Some(uid);
   }
 
   /// Whether registering `uid` replaces an earlier peer, retired or not, and so renews the
   /// timestamp.
   #[must_use]
-  pub fn is_replaced_by(&self, uid: u64) -> bool {
-    HandshakeAcceptance::renews(self.peer_uid, !self.retired.is_empty(), uid)
+  pub const fn is_replaced_by(&self, uid: u64) -> bool {
+    HandshakeAcceptance::renews(self.peer_uid, uid)
   }
 
-  /// Quarantines the current peer: its UID is retired and the next handshake must find a new one.
+  /// Quarantines the current peer: its UID is marked retired while `peer_uid` stays set
+  /// (`newQuarantined`, `ArteryTransport.scala:211-221`).
   pub fn retire_peer(&mut self) {
-    if let Some(uid) = self.peer_uid.take() {
+    if let Some(uid) = self.peer_uid {
       self.retired.insert(uid);
     }
   }

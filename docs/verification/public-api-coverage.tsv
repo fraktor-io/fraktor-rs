@@ -444,9 +444,11 @@ pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::outlet
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::phase(&self) -> HandshakePhase	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::state(&self) -> &AssociationState	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::timers(&self) -> &T	stored-value
+pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_replaced_by(&self, uid: u64) -> bool	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::last_used_nanos(&self) -> u64	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::new() -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::peer_uid(&self) -> Option<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::register(&mut self, uid: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::retired(&self) -> &BTreeSet<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&mut self, now_nanos: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
@@ -520,8 +522,7 @@ pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::new(bytes: [u8; 4]
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::delivers(origin_uid: u64, peer_uid: Option<u64>, origin_retired: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::records_use(kind: HandshakeKind, control_stream: bool, from_peer_address: bool) -> bool	remote-handshake-admission
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::registers(uid_retired: bool) -> bool	remote-handshake-admission
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::renews(registered_uid: Option<u64>, any_retired: bool, uid: u64) -> bool	remote-handshake-admission
+pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::renews(registered_uid: Option<u64>, uid: u64) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::callback_action(self, demand: bool, deferred_deadline: bool) -> CallbackAction	remote-handshake-phase
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::callback_deadline(self, demand: bool, deferred_deadline: bool) -> bool	remote-handshake-phase
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::deadline_armed(self) -> bool	remote-handshake-phase
@@ -3650,8 +3651,6 @@ pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::quarantine_p
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::receive_handshake(&mut self, message: HandshakeMessage, control_stream: bool) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::restart_lane(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_known_origin(&self, origin_uid: u64) -> bool	remote-handshake-runtime
-pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_replaced_by(&self, uid: u64) -> bool	remote-handshake-runtime
-pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::register(&mut self, uid: u64) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::retire_peer(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_control(&mut self, reply: HandshakeReply)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeOutlet::push(&mut self, item: OutboundItem<M>)	remote-handshake-runtime

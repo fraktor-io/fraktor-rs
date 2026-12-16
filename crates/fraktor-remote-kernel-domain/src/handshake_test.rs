@@ -72,9 +72,7 @@ fn inbound_admission() {
   assert!(!HandshakeAcceptance::delivers(21, Some(21), true));
   assert!(!HandshakeAcceptance::delivers(21, None, false));
   assert!(HandshakeAcceptance::delivers(0, Some(0), false));
-  assert!(HandshakeAcceptance::renews(None, true, 0));
-  assert!(!HandshakeAcceptance::renews(None, false, 7));
-  assert!(HandshakeAcceptance::renews(Some(0), false, 7));
-  assert!(!HandshakeAcceptance::renews(Some(7), false, 7));
-  assert!(!HandshakeAcceptance::registers(true));
+  assert!(!HandshakeAcceptance::renews(None, 7));
+  assert!(HandshakeAcceptance::renews(Some(0), 7));
+  assert!(!HandshakeAcceptance::renews(Some(7), 7));
 }

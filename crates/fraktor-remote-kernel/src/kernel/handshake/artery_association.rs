@@ -211,9 +211,12 @@ where
   }
 
   /// Completes the admitted handshake (`completeHandshake`) and, while the lane runs, enters its
-  /// `uniqueRemoteAddress` callback. A retired UID is not registered. Replacing an existing UID
-  /// records use for the new incarnation. Returns the reply to a request, which the caller sends
-  /// on the control stream before the lane pulls again (`Handshake.scala:278-285`).
+  /// `uniqueRemoteAddress` callback. Quarantined UIDs are not rejected here: `completeHandshake`
+  /// registers any admitted peer UID and answers requests, while `admit_user` still drops user
+  /// messages from retired UIDs (`Association.scala:289-330`, `Handshake.scala:282-289`,
+  /// `InboundQuarantineCheck.scala:43-76`). Replacing an existing UID records use for the new
+  /// incarnation. Returns the reply to a request, which the caller sends on the control stream
+  /// before the lane pulls again (`Handshake.scala:278-285`).
   #[must_use]
   pub fn complete_handshake(&mut self) -> Option<HandshakeReply> {
     let message = self.deferred.take()?;
@@ -223,10 +226,7 @@ where
       | HandshakeMessage::Response(response) => (response.from(), false),
     };
     let renews = self.state.is_replaced_by(from.uid());
-    if !self.state.register(from.uid()) {
-      return None;
-    }
-    // ArteryTransport.scala:174-183: the listener runs only for a registered UID.
+    self.state.register(from.uid());
     self.in_callback = lane_running;
     if renews {
       self.state.touch(self.clock.now_nanos());
@@ -272,8 +272,8 @@ where
     }
   }
 
-  /// Quarantines the peer: its UID is retired and a new lane must handshake with the next
-  /// incarnation.
+  /// Quarantines the peer: its UID is marked retired while `peer_uid` stays set
+  /// (`newQuarantined`, `ArteryTransport.scala:211-221`), and the lane resets.
   pub fn quarantine_peer(&mut self) {
     if self.in_callback || !self.phase.is_running() || self.state.peer_uid().is_none() {
       return;

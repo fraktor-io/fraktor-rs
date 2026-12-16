@@ -32,8 +32,7 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `user_input_disposition` | `remote_handshake.qnt` | `sendUser`, `acceptProbedInput`, `probedInputWaitsForPull` |
 | `stopped_lane_ends` | `remote_handshake.qnt` | `cancelLane`, `terminalLaneClean` |
 | `completion_requires_peer_and_destination` | `remote_handshake.qnt` | `receiveWith(_, _, true)`, `canonicalDestination` |
-| `retired_uid_never_registered` | `remote_handshake.qnt` | `publishCompletion(_, _, true, _)`, `retiredUidNotCompleted` |
-| `retired_uid_never_delivered` | `remote_handshake.qnt` | `receiveUser`, `retiredUidNotCompleted` |
+| `retired_uid_never_delivered` | `remote_handshake.qnt` | `receiveUser`, `retiredUidNeverDelivered` |
 | `unregistered_peer_never_delivered`, `delivers_exact_peer` | `remote_handshake.qnt` | `receiveUser`, `deliveredFromPeer` |
 | `liveness_probe_interval_max`, `liveness_probe_only_on_control` | `remote_handshake.qnt` | `livenessInterval`, `livenessEnabled`, `livenessSettingsTest` |
 | `renews_only_on_replacement` | `remote_handshake.qnt` | `replacesPeer`, `renewsOnlyOnReplacement` |
@@ -886,11 +885,6 @@ theorem completion_requires_peer_and_destination (kind : HandshakeKind) (control
   cases kind <;> cases control <;> cases targets <;> cases fromPeer <;>
     simp [handshake.handshake_acceptance.HandshakeAcceptance.completes] at h ⊢
 
-/- Informal: `registers` negates the retired flag. -/
-theorem retired_uid_never_registered :
-    handshake.handshake_acceptance.HandshakeAcceptance.registers true = ok false := by
-  simp [handshake.handshake_acceptance.HandshakeAcceptance.registers]
-
 /- Informal: only a control-stream response from the peer's address records use on receipt. -/
 theorem response_records_use (kind : HandshakeKind) (control fromPeer : Bool) :
     handshake.handshake_acceptance.HandshakeAcceptance.records_use kind control fromPeer = ok true ↔
@@ -899,12 +893,12 @@ theorem response_records_use (kind : HandshakeKind) (control fromPeer : Bool) :
     simp [handshake.handshake_acceptance.HandshakeAcceptance.records_use]
 
 /- Informal: a completion renews the timestamp exactly when a different UID replaces a registered
-or quarantined one. -/
-theorem renews_only_on_replacement (registered : Option U64) (anyRetired : Bool) (uid : U64) :
-    handshake.handshake_acceptance.HandshakeAcceptance.renews registered anyRetired uid = ok true ↔
-      ((∃ r, registered = some r ∧ r ≠ uid) ∨ (registered = none ∧ anyRetired = true)) := by
+one (`newQuarantined` keeps the old address). -/
+theorem renews_only_on_replacement (registered : Option U64) (uid : U64) :
+    handshake.handshake_acceptance.HandshakeAcceptance.renews registered uid = ok true ↔
+      ∃ r, registered = some r ∧ r ≠ uid := by
   cases registered with
-  | none => cases anyRetired <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.renews]
+  | none => simp [handshake.handshake_acceptance.HandshakeAcceptance.renews]
   | some r =>
     by_cases h : r = uid <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.renews, h]
     exact fun equal => h (UScalar.val_eq_imp r uid equal)

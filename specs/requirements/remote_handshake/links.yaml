@@ -100,7 +100,7 @@ scenarios:
     quint_runs:
     - remote_handshake::requestCompletesAndRespondsTest
     quint_invariants:
-    - remote_handshake::retiredUidNotCompleted
+    - remote_handshake::retiredUidNeverDelivered
     quint_actions:
     - remote_handshake::receiveUser
     mbt_replays:
@@ -129,24 +129,30 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-219
   SCN-RHS-006:
     quint_runs:
-    - remote_handshake::lateResponseCannotRestoreOldUidTest
+    - remote_handshake::quarantinedRequestRepliesTest
+    - remote_handshake::quarantinedHandshakeCompletesTest
     quint_invariants:
-    - remote_handshake::retiredUidNotCompleted
+    - remote_handshake::retiredHandshakeCompletes
+    - remote_handshake::retiredUidNeverDelivered
     - remote_handshake::responseRenews
     quint_actions:
     - remote_handshake::retirePeer
     - remote_handshake::idleElapsed
     - remote_handshake::receiveHandshake
     - remote_handshake::completeHandshake
+    - remote_handshake::finishCallback
+    - remote_handshake::firstPull
     - remote_handshake::receiveUser
     mbt_replays:
     - mbt-replays/remote-handshake.json
+    - mbt-replays/remote-handshake-mutants.json
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
-    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-219
-    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:961-989
-    - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-263
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-221
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
   SCN-RHS-015:
     quint_runs:
@@ -550,16 +556,17 @@ negative_control_runs:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-302
-  remote_handshake::bugRestoreRetiredUidTest:
+  remote_handshake::bugRejectRetiredUidTest:
     ears_ids:
     - EARS-RHS-007
     breaks:
-    - remote_handshake::retiredUidNotCompleted
+    - remote_handshake::retiredHandshakeCompletes
     mbt_replays:
     - mbt-replays/remote-handshake-mutants.json
     pekko_sources:
-    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-219
-    - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-221
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289
   remote_handshake::bugKeepLaneStateAtTimeoutTest:
     ears_ids:
     - EARS-RHS-005
@@ -632,11 +639,6 @@ source_cases:
   scenarios:
   - SCN-RHS-008
 gaps:
-- id: GAP-RHS-003
-  issue: '#121'
-  reason: 隔離済みの相手が HandshakeReq を再送した場合の登録と応答は段 1B の一時差で、段 2 で Pekko を実行して照合する。
-  ears_ids:
-  - EARS-RHS-007
 - id: GAP-RHS-001
   issue: '#1'
   reason: OutboundHandshakeSpec と InboundHandshakeSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-handshake*.json に登録した。これらの EARS を破る Quint の負の対照 run は段 1A の仕様に無く、追加と隔離台帳・多ノード経路の接続を段 2 と

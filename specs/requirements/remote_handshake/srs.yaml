@@ -34,9 +34,11 @@ requirements:
 - id: SRS-RHS-003
   parent: SRS-RHS-000
   title: 完了後の通信と停止
-  description: 制御フレームの挿入と生存確認を扱う。段 1B では、隔離によって失効した UID をハンドシェイクで再登録せず、その UID からの要求に応答しない。受信側は隔離した相手からの通常メッセージを破棄する。
+  description: 制御フレームの挿入と生存確認を扱う。隔離済みの UID からのハンドシェイクでも登録と応答を行い、隔離の記録を保ったまま隔離済みの相手からの通常メッセージを破棄する。
   status: reverse-draft
   sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-221
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
   - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:111-144
   - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-204
   - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289

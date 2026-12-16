@@ -33,10 +33,10 @@
     ならば タイムアウトは失敗になり、両方とも保留状態と再送を残さない
 
   @SCN-RHS-006 @EARS-RHS-007 @EARS-RHS-008 @EARS-RHS-013 @status:reverse-draft
-  シナリオ: 隔離済み UID の遅延応答と通常メッセージを受け取る
-    前提 古い相手の UID を隔離し、新 UID とハンドシェイクを完了した
-    もし 旧 UID の遅延 HandshakeRsp と通常メッセージが届く
-    ならば 応答の UID を確かめる前に最終利用時刻を更新し、確定済みの新 UID を保持して旧 UID の通常メッセージを破棄する
+  シナリオ: 隔離済み UID の要求・遅延応答と通常メッセージを受け取る
+    前提 古い相手の UID を隔離し、その後に新 UID とハンドシェイクを完了する
+    もし 隔離済みの旧 UID から HandshakeReq、新 UID の完了後に旧 UID の遅延 HandshakeRsp、そして旧 UID の通常メッセージが届く
+    ならば 隔離済みの旧 UID の HandshakeReq には HandshakeRsp を返し、遅延 HandshakeRsp では応答の UID を確かめる前に最終利用時刻を更新したうえで旧 UID を新世代として登録し、隔離の記録を保って旧 UID の通常メッセージを破棄する
 
   @SCN-RHS-015 @EARS-RHS-018 @EARS-RHS-013 @status:reverse-draft
   シナリオ: 別アドレスの相手の UID が自分と一致する

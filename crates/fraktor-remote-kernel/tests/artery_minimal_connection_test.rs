@@ -408,18 +408,39 @@ fn association(
 }
 
 #[test]
-fn a_retired_uid_does_not_enter_the_lane_callback() {
-  // After explicit quarantine, the stage 1B association returns no reply and starts no callback.
-  // The peer's handshake after quarantine is tracked in #2569.
+fn a_retired_uid_handshake_completes_and_replies_while_dropping_user_messages() {
+  // Pekko v2.0.0 ArteryTransport.scala:211-221, Association.scala:289-330, Handshake.scala:282-289,
+  // InboundQuarantineCheck.scala:43-76: quarantine keeps uniqueRemoteAddress, completeHandshake
+  // does not reject quarantined UIDs (so HandshakeReq still gets HandshakeRsp and a late
+  // HandshakeRsp replaces peer_uid via newIncarnation), while user messages from retired UIDs
+  // remain dropped.
   let old = UniqueAddress::new(Address::with_host_port("pekko", "sysA", "hostA", 1001), 1);
+  let replacement = UniqueAddress::new(Address::with_host_port("pekko", "sysA", "hostA", 1001), 3);
   let local = UniqueAddress::new(Address::with_host_port("pekko", "sysB", "hostB", 1002), 2);
   let mut association = association(&local, &old, AssociationState::with_peer(old.uid()));
   association.quarantine_peer();
-  assert!(
-    association.receive_handshake(HandshakeMessage::Request(HandshakeReq::new(old, local.address().clone())), true)
-  );
+  assert_eq!(association.state().peer_uid(), Some(old.uid()));
+  assert!(association.state().retired().contains(&old.uid()));
+
+  assert!(association
+    .receive_handshake(HandshakeMessage::Request(HandshakeReq::new(old.clone(), local.address().clone())), true));
+  assert!(association.complete_handshake().is_some(), "quarantined UID HandshakeReq still receives HandshakeRsp");
+  assert!(association.in_callback());
+  association.finish_callback();
+  assert!(!association.admit_user(old.uid()), "user messages from quarantined UID remain dropped");
+
+  assert!(association.receive_handshake(HandshakeMessage::Response(HandshakeRsp::new(replacement.clone())), true));
   assert_eq!(association.complete_handshake(), None);
-  assert!(!association.in_callback(), "a refused UID runs no listener");
+  association.finish_callback();
+  assert_eq!(association.state().peer_uid(), Some(replacement.uid()));
+  assert!(association.admit_user(replacement.uid()));
+
+  assert!(association.receive_handshake(HandshakeMessage::Response(HandshakeRsp::new(old.clone())), true));
+  assert_eq!(association.complete_handshake(), None);
+  association.finish_callback();
+  assert_eq!(association.state().peer_uid(), Some(old.uid()), "late HandshakeRsp registers old UID as new incarnation");
+  assert!(association.state().retired().contains(&old.uid()), "quarantine record is preserved");
+  assert!(!association.admit_user(old.uid()), "user messages from quarantined UID remain dropped");
 }
 
 #[test]

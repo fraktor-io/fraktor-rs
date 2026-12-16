@@ -26,7 +26,7 @@ module remote_handshake {
     deferred: Deferred, inCallback: bool, requestsAtCallback: int,
     replies: int, reply: Peer, incoming: Incoming,
     idleAtCallback: bool, peerAtCallback: int, renewedAtCallback: bool, respondedSinceIdle: bool, injectTicked: bool,
-    admissibleReceipt: bool,
+    admissibleReceipt: bool, completionDropped: bool,
   }
 
   var association: Association
@@ -54,7 +54,7 @@ module remote_handshake {
     requestsAtCallback: 0, replies: 0, reply: noPeer, incoming: NoIncoming,
     idleAtCallback: false, peerAtCallback: unregistered, renewedAtCallback: false, respondedSinceIdle: false,
     injectTicked: false,
-    admissibleReceipt: false,
+    admissibleReceipt: false, completionDropped: false,
   }
 
   pure def running(a: Association): bool = a.phase != TimedOut and a.phase != Stopped
@@ -211,14 +211,15 @@ module remote_handshake {
 
   action receiveHandshake(message: Handshake, controlLane: bool): bool = receiveWith(message, controlLane, true)
 
-  // Association.scala:295-309 and ArteryTransport.scala:203-209: newIncarnation renews the
-  // timestamp only when a different UID replaces one, quarantined ones included (`newQuarantined`
-  // keeps uniqueRemoteAddress).
-  pure def replacesPeer(previous: int, uid: int, retired: Set[int]): bool =
-    uid != previous and (previous != unregistered or retired != Set())
+  // Association.scala:295-309 and ArteryTransport.scala:203-221: newIncarnation renews the
+  // timestamp only when a different UID replaces a registered one (`newQuarantined` keeps
+  // uniqueRemoteAddress).
+  pure def replacesPeer(previous: int, uid: int): bool =
+    previous != unregistered and uid != previous
 
   // A running lane's listener runs the completion's callback (Handshake.scala:82-88); a stopped
   // lane removed it (Handshake.scala:106-108). `notifyStopped` is the mutant that still runs it.
+  // `rejectRetired` is the mutant that refuses a quarantined UID instead of completing.
   pure def publishCompletion(
     a: Association, message: Handshake, rejectRetired: bool, cancelDeadline: bool, renewAlways: bool,
     notifyStopped: bool
@@ -229,10 +230,10 @@ module remote_handshake {
       admissibleReceipt: false,
       idleAtCallback: a.idleLongEnough, peerAtCallback: a.peerUid,
     }
-    // ArteryTransport.scala:174-183: a UID that is not registered runs no listener.
-    if (rejectRetired and a.retired.contains(peer.uid)) { ...a, deferred: NoCompletion, admissibleReceipt: false }
+    if (rejectRetired and a.retired.contains(peer.uid))
+      { ...a, deferred: NoCompletion, admissibleReceipt: false, completionDropped: true }
     else {
-      val renews = renewAlways or replacesPeer(a.peerUid, peer.uid, a.retired)
+      val renews = renewAlways or replacesPeer(a.peerUid, peer.uid)
       val registered = {
         ...callback, peerUid: peer.uid,
         idleLongEnough: a.idleLongEnough and not(renews),
@@ -263,7 +264,7 @@ module remote_handshake {
   action completeKeepingDeferred = all {
     association.deferred != NoCompletion,
     association' = match association.deferred {
-      | Completing(message) => { ...publishCompletion(association, message, true, true, false, false), deferred: association.deferred }
+      | Completing(message) => { ...publishCompletion(association, message, false, true, false, false), deferred: association.deferred }
       | NoCompletion => association
     },
   }
@@ -274,7 +275,7 @@ module remote_handshake {
   action completeWith(rejectRetired: bool, cancelDeadline: bool): bool =
     completeRenewing(rejectRetired, cancelDeadline, false)
 
-  action completeHandshake = completeWith(true, true)
+  action completeHandshake = completeWith(false, true)
 
   action reenterWith(deferPull: bool): bool = all {
     association.inCallback,
@@ -339,10 +340,12 @@ module remote_handshake {
     },
   }
 
+  // ArteryTransport.scala:211-221: newQuarantined records the UID in quarantined while keeping
+  // uniqueRemoteAddress.
   action retirePeer = all {
     available(association) and association.peerUid != unregistered,
     association' = {
-      ...fresh(unregistered, association.retired.union(Set(association.peerUid))),
+      ...fresh(association.peerUid, association.retired.union(Set(association.peerUid))),
       deferred: association.deferred, admissibleReceipt: association.admissibleReceipt,
     },
   }
@@ -375,12 +378,13 @@ module remote_handshake {
       | NoCompletion => true
     }
 
-  val retiredUidNotCompleted =
-    not(association.retired.contains(association.peerUid)) and
-      match association.incoming {
-        | Delivered(uid) => not(association.retired.contains(uid))
-        | _ => true
-      }
+  val retiredUidNeverDelivered =
+    match association.incoming {
+      | Delivered(uid) => not(association.retired.contains(uid))
+      | _ => true
+    }
+
+  val retiredHandshakeCompletes = not(association.completionDropped)
 
   // The lane side of a stopped lane: no timers, nothing waiting, and no completion callback.
   // Handshakes still waiting for completion belong to the inbound side (receiptDeferred).
@@ -411,7 +415,7 @@ module remote_handshake {
   // The completion that entered the callback renewed the timestamp exactly when it replaced a UID.
   val renewsOnlyOnReplacement =
     association.inCallback implies association.renewedAtCallback == (
-      association.idleAtCallback and replacesPeer(association.peerAtCallback, association.peerUid, association.retired)
+      association.idleAtCallback and replacesPeer(association.peerAtCallback, association.peerUid)
     )
 
   val responseRenews = association.respondedSinceIdle implies not(association.idleLongEnough)
@@ -428,7 +432,7 @@ module remote_handshake {
 
   val invariant = and {
     beginsWithRequest, userAfterCompletion, canonicalDestination,
-    retiredUidNotCompleted, terminalLaneClean, callbackDoesNotSend, timersMatchLanePhase,
+    retiredUidNeverDelivered, retiredHandshakeCompletes, terminalLaneClean, callbackDoesNotSend, timersMatchLanePhase,
     renewsOnlyOnReplacement, responseRenews, tickMarksInjection, receiptDeferred, deliveredFromPeer,
     probedInputWaitsForPull, deadlineSettlesAtReturn, admissionFollowsOrigin,
   }
@@ -438,11 +442,11 @@ module remote_handshake {
   action mutantDestinationStep = any {
     step, receiveWith(RequestFrom({ ...inboundRequest, to: "wrong" }), true, false),
   }
-  action mutantStaleResponseStep = any { step, completeWith(false, true) }
+  action mutantRejectRetiredStep = any { step, completeWith(true, true) }
   action mutantTimeoutStep = any { step, timeoutWith(false) }
   action mutantCallbackStep = any { step, reenterWith(false) }
-  action mutantCompletedDeadlineStep = any { step, completeWith(true, false) }
-  action mutantRenewEveryRegistrationStep = any { step, completeRenewing(true, true, true) }
+  action mutantCompletedDeadlineStep = any { step, completeWith(false, false) }
+  action mutantRenewEveryRegistrationStep = any { step, completeRenewing(false, true, true) }
   action mutantDropEarlyInjectStep = any { step, injectTickWith(false) }
   action mutantKeepDeferredStep = any { step, completeKeepingDeferred }
   action mutantZeroAsUnregisteredStep = any { step, receiveUserWith(0, true) }
@@ -456,7 +460,7 @@ module remote_handshake {
   action mutantRejectLocalUidStep = any {
     step, rejectLocalUid(ResponseFrom({ ...remote, uid: local.uid }), true),
   }
-  action mutantNotifyStoppedLaneStep = any { step, completeNotifying(true, true, false, true) }
+  action mutantNotifyStoppedLaneStep = any { step, completeNotifying(false, true, false, true) }
   action mutantSkipResponseTouchStep = any { step, receiveTouching(ResponseFrom(remote), true, true, false) }
   action mutantProbedInputStep = any { step, acceptProbedInputWith(false) }
   action mutantCallbackDeadlineStep = any { step, finishCallbackWith(false) }
@@ -495,13 +499,30 @@ module remote_handshake {
       .expect(association.reply == local and association.replies == 1 and association.peerUid == remote.uid)
       .then(finishCallback).then(receiveUser(remote.uid)).expect(association.incoming == Delivered(remote.uid))
 
-  run lateResponseCannotRestoreOldUidTest =
-    initKnown.then(retirePeer).then(firstPull)
+  run quarantinedRequestRepliesTest =
+    initKnown.then(retirePeer).then(idleElapsed)
+      .then(receiveHandshake(RequestFrom(inboundRequest), true)).then(completeHandshake)
+      .expect(and {
+        association.peerUid == remote.uid, association.replies == 1, association.reply == local,
+        association.idleLongEnough, association.inCallback, association.retired.contains(remote.uid),
+      })
+
+  run quarantinedHandshakeCompletesTest =
+    initKnown.then(retirePeer).then(idleElapsed)
+      .then(receiveHandshake(RequestFrom(inboundRequest), true)).then(completeHandshake)
+      .expect(and {
+        association.peerUid == remote.uid, association.replies == 1, association.reply == local,
+        association.idleLongEnough, association.inCallback, association.retired.contains(remote.uid),
+      })
+      .then(finishCallback).then(receiveUser(remote.uid)).expect(association.incoming == Dropped)
+      .then(firstPull).expect(association.phase == Completed)
       .then(receiveHandshake(ResponseFrom(replacement), true)).then(completeHandshake).then(finishCallback)
+      .expect(association.peerUid == replacement.uid and association.retired.contains(remote.uid))
       .then(idleElapsed).then(receiveHandshake(ResponseFrom(remote), true))
       .expect(not(association.idleLongEnough) and association.peerUid == replacement.uid)
-      .then(completeHandshake).expect(association.peerUid == replacement.uid and not(association.inCallback))
-      .then(receiveUser(remote.uid)).expect(association.incoming == Dropped)
+      .then(completeHandshake)
+      .expect(association.peerUid == remote.uid and association.inCallback and association.retired.contains(remote.uid))
+      .then(finishCallback).then(receiveUser(remote.uid)).expect(association.incoming == Dropped)
 
   run requestTimestampsTest =
     init.then(idleElapsed)
@@ -520,7 +541,7 @@ module remote_handshake {
   run requestAfterQuarantineRenewsTest =
     initKnown.then(retirePeer).then(idleElapsed)
       .then(receiveHandshake(RequestFrom({ ...inboundRequest, from: replacement }), true))
-      .expect(association.idleLongEnough and association.peerUid == unregistered)
+      .expect(association.idleLongEnough and association.peerUid == remote.uid)
       .then(completeHandshake)
       .expect(not(association.idleLongEnough) and association.peerUid == replacement.uid)
       .then(finishCallback)
@@ -666,9 +687,9 @@ module remote_handshake {
     init.then(receiveWith(RequestFrom({ ...inboundRequest, to: "wrong" }), true, false))
       .expect(not(canonicalDestination))
 
-  run bugRestoreRetiredUidTest =
-    initKnown.then(retirePeer).then(receiveHandshake(ResponseFrom(remote), true))
-      .then(completeWith(false, true)).expect(not(retiredUidNotCompleted))
+  run bugRejectRetiredUidTest =
+    initKnown.then(retirePeer).then(receiveHandshake(RequestFrom(inboundRequest), true))
+      .then(completeWith(true, true)).expect(not(retiredHandshakeCompletes))
 
   run bugKeepLaneStateAtTimeoutTest =
     init.then(firstPull).then(receiveHandshake(ResponseFrom(remote), true))
@@ -679,13 +700,13 @@ module remote_handshake {
       .then(reenterWith(false)).expect(not(callbackDoesNotSend))
 
   run bugKeepDeadlineAfterLaneCompletesTest =
-    init.then(firstPull).then(receiveHandshake(ResponseFrom(remote), true)).then(completeWith(true, false))
+    init.then(firstPull).then(receiveHandshake(ResponseFrom(remote), true)).then(completeWith(false, false))
       .expect(association.phase == Completed and not(timersMatchLanePhase))
       .then(finishCallback).then(timeout).expect(association.phase == TimedOut)
 
   run bugRenewEveryRegistrationTest =
     init.then(idleElapsed).then(receiveHandshake(RequestFrom(inboundRequest), true))
-      .then(completeRenewing(true, true, true)).expect(not(renewsOnlyOnReplacement))
+      .then(completeRenewing(false, true, true)).expect(not(renewsOnlyOnReplacement))
 
   run bugSkipResponseTouchTest =
     init.then(firstPull).then(idleElapsed).then(receiveTouching(ResponseFrom(remote), true, true, false))
@@ -704,7 +725,7 @@ module remote_handshake {
 
   run bugNotifyStoppedLaneTest =
     init.then(firstPull).then(timeout).then(receiveHandshake(RequestFrom(inboundRequest), false))
-      .then(completeNotifying(true, true, false, true)).expect(not(terminalLaneClean))
+      .then(completeNotifying(false, true, false, true)).expect(not(terminalLaneClean))
 
   run bugDeliverToUnregisteredZeroTest =
     init.then(receiveUserWith(0, true)).expect(not(deliveredFromPeer))

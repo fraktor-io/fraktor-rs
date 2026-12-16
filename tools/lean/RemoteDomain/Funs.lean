@@ -1511,26 +1511,17 @@ def handshake.handshake_acceptance.HandshakeAcceptance.records_use
        else ok false
   else ok false
 
-/-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::registers]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 54:2-56:3
-    Visibility: public -/
-def handshake.handshake_acceptance.HandshakeAcceptance.registers
-  (uid_retired : Bool) : Result Bool := do
-  ok (¬ uid_retired)
-
 /-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::renews]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 63:2-68:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 56:2-61:3
     Visibility: public -/
 def handshake.handshake_acceptance.HandshakeAcceptance.renews
-  (registered_uid : Option Std.U64) (any_retired : Bool) (uid : Std.U64) :
-  Result Bool
-  := do
+  (registered_uid : Option Std.U64) (uid : Std.U64) : Result Bool := do
   match registered_uid with
-  | none => ok any_retired
+  | none => ok false
   | some registered => ok (registered != uid)
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::delivers]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 73:2-78:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 66:2-71:3
     Visibility: public -/
 def handshake.handshake_acceptance.HandshakeAcceptance.delivers
   (origin_uid : Std.U64) (peer_uid : Option Std.U64) (origin_retired : Bool) :
