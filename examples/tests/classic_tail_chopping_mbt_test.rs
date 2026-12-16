@@ -27,8 +27,8 @@ const TICK: Duration = Duration::from_millis(10);
 
 #[derive(Deserialize)]
 struct Step {
-  action:  String,
-  seen:    Vec<String>,
+  action: String,
+  seen: Vec<String>,
   stopped: bool,
 }
 
@@ -40,7 +40,7 @@ fn replica(system: &mut ActorSystem, name: &'static str, events: Sender<(ActorRe
 }
 
 struct Observation {
-  seen:    Vec<&'static str>,
+  seen: Vec<&'static str>,
   stopped: bool,
 }
 
