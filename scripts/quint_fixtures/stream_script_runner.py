@@ -10,10 +10,14 @@ FIXTURE = Fixture(
     fields=("s",),
     project=project_stream_value,
     mutants=(
-        Mutant("early_release", (('with("ins", 1).with("outs", 0)', 'with("ins", 1).with("outs", 1)'),),
-               runs=("phaseTest",)),
-        Mutant("keep_demand", (('with("demand", s.demand - 1)', 'with("demand", s.demand)'),),
-               runs=("requestFirstTest",)),
+        Mutant(
+            "early_release",
+            (('with("ins", 1).with("outs", 0)', 'with("ins", 1).with("outs", 1)'),),
+            runs=("phaseTest",),
+        ),
+        Mutant(
+            "keep_demand", (('with("demand", s.demand - 1)', 'with("demand", s.demand)'),), runs=("requestFirstTest",)
+        ),
         Mutant("clamp_completion", (('with("outs", -1)', 'with("outs", 0)'),), runs=("inputFirstTest",)),
     ),
 )
