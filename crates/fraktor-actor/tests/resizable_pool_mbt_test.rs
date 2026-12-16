@@ -386,9 +386,10 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
     let terminated = Arc::clone(&terminated);
     move || Watcher { target: target.clone(), terminated: Arc::clone(&terminated) }
   }));
+  // A refused initial resize can terminate the system during the first drain.
+  let count = routee_counter(&mut system);
   system.run_until_idle();
 
-  let count = routee_counter(&mut system);
   for (index, step) in steps.iter().enumerate() {
     let drained = apply(&mut system, &router, &step.action);
     let head_alive = !*terminated.lock().unwrap() && !system.is_actor_terminated(&router);
