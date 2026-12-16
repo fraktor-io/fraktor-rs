@@ -283,12 +283,6 @@
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/stream_log.qnt",
-    "issue": "#1898",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-stream-kernel/specs/stream_ref_pairing.qnt",
     "issue": "#1901",
     "reason": "stream spec pre-registered without any replay, so without a negative control"
@@ -459,12 +453,6 @@
     "code": "TRACE_NOT_LOADED",
     "path": "mbt-replays/stream-linear-transform-fold.json",
     "issue": "#1889",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-log.json",
-    "issue": "#1898",
     "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
   },
   {

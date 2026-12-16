@@ -30,12 +30,14 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
-    rust_tests: []
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1704
   SCN-SLG-002:
     quint_runs:
     - disabledElementLoggingSkipsExtractTest
+    - plainLogDisabledElementTest
     quint_invariants:
     - offLevelProducesNoRecord
     - extractNotEvaluatedWhenElementLoggingOff
@@ -45,13 +47,17 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
-    rust_tests: []
+    - mbt-replays/stream-log-extract-when-off.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_extract_when_off
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1671
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1718
   SCN-SLG-003:
     quint_runs:
     - attributeLevelsAndMarkerTest
+    - plainLogAttributeLevelsTest
     quint_invariants:
     - markerOnlyOnElementRecordsWithMarker
     - recordLevelMatchesConfiguredLevel
@@ -61,7 +67,8 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
-    rust_tests: []
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1791
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1820-1825
@@ -74,7 +81,8 @@ scenarios:
     - upstreamFail
     mbt_replays:
     - mbt-replays/stream-log.json
-    rust_tests: []
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1683-1697
   SCN-SLG-005:
@@ -88,7 +96,8 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
-    rust_tests: []
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1655-1662
   SCN-SLG-006:
@@ -103,7 +112,8 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
-    rust_tests: []
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1672-1678
   SCN-SLG-007:
@@ -117,7 +127,8 @@ scenarios:
     - downstreamCancel
     mbt_replays:
     - mbt-replays/stream-log.json
-    rust_tests: []
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1706-1716
 negative_control_runs:
@@ -260,7 +271,7 @@ gaps:
 - id: GAP-SLG-001
   kind: unported-stage9
   issue: '#78'
-  note: 段 9A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 9B 以降で実施
+  note: The Rust replay covers unmarked Flow and Source logs. Marker records and marker extraction remain open.
 - id: GAP-SLG-002
   kind: log-format
   issue: '#78'

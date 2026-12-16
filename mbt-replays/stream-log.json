@@ -5,5 +5,14 @@
   "job": "check",
   "step": "cargo test",
   "test": "stream_log_runs_replay_on_interpreter",
-  "selection_tracking_issue": 1898
+  "source": "crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs",
+  "target_crate": "fraktor-stream-kernel",
+  "layer": "runtime",
+  "role": "positive",
+  "mode": "fixture",
+  "generator": "scripts/quint_run_fixtures.py",
+  "fixture": "crates/fraktor-stream-kernel/tests/stream_log_traces.json",
+  "negative_controls": [
+    "stream-log-extract-when-off"
+  ]
 }
