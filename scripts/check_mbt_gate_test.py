@@ -224,6 +224,10 @@ class MbtGateTests(unittest.TestCase):
         rc, err = run_cli(self.root)
         self.assertEqual(rc, 0, f"expected clean pass, got stderr:\n{err}")
 
+    def test_nested_xtask_is_a_standalone_replay_target(self) -> None:
+        write_text(self.root, "tools/xtask/sample/Cargo.toml", '[package]\nname = "sample-tool"\n[workspace]\n')
+        self.assertIn("sample-tool", gate.discover_crates(self.root))
+
     def test_01_invalid_layer(self) -> None:
         p = self.root / "mbt-replays/sample.json"
         data = json.loads(p.read_text(encoding="utf-8"))

@@ -233,6 +233,11 @@ jobs:
           python3 scripts/check_kernel_source_tests_manifest.py
       # The wrapper lists the tests the command selects before it runs it,
       # for the check of the replays at the end of the job (#922).
+      - name: Replay draft decisions
+        run: |
+          cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
+          cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
       - name: cargo test
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test" -- cargo test --locked --workspace
       - name: cargo test (port contracts with tokio)

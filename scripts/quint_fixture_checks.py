@@ -52,6 +52,7 @@ CHECKS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (1, ("scripts/test_fsm_ref_decision_fixtures.py", "--check")),
     (1, ("scripts/test_fsm_ref_receive_traces.py", "--check")),
     (3, ("scripts/fsm_timing_traces.py", "--check")),
+    (3, ("tools/xtask/draft-ready/generate.sh", "--check")),
     (2, ("scripts/fsm_timer_boundary_traces.py", "--check")),
     (2, ("scripts/test_fsm_ref_traces.py", "--check")),
 )
@@ -77,7 +78,8 @@ def main() -> int:
         line = " ".join(command)
         print(f"::group::{line}", flush=True)
         started = time.monotonic()
-        status = subprocess.run([sys.executable, *command], cwd=ROOT, check=False).returncode
+        runner = "bash" if command[0].endswith(".sh") else sys.executable
+        status = subprocess.run([runner, *command], cwd=ROOT, check=False).returncode
         print(f"{line} took {time.monotonic() - started:.0f}s", flush=True)
         print("::endgroup::", flush=True)
         if status != 0:

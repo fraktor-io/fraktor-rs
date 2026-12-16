@@ -109,6 +109,40 @@ def context(event_name: str, payload: dict, run_id: int) -> dict:
     return {"github": github, "inputs": {}}
 
 
+class DraftReadyTriggers(unittest.TestCase):
+    def test_only_main_code_can_promote(self):
+        workflow = load("draft-ready.yml")
+        events = workflow["on"]
+        self.assertEqual(set(events), {"workflow_run", "check_suite", "push", "schedule", "workflow_dispatch"})
+        self.assertEqual(events["workflow_run"]["workflows"],
+                         ["Main PR CI", "Docs CI", "Quint Verify", "Lean Verify", "Bug PR MBT"])
+        for event in ("check_suite", "workflow_run"):
+            self.assertEqual(events[event]["types"], ["completed"])
+        self.assertEqual(events["push"]["branches"], ["main"])
+        self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
+        self.assertEqual(workflow["concurrency"], {"group": "draft-ready", "cancel-in-progress": False})
+        self.assertEqual(workflow["permissions"], {})
+        job = workflow["jobs"]["promote"]
+        self.assertEqual(job["permissions"], {
+            "contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read", "actions": "read",
+        })
+        self.assertIn("github.ref == 'refs/heads/main'", job["if"])
+        checkout, token = [step for step in job["steps"] if "uses" in step]
+        for step in (checkout, token):
+            self.assertRegex(step["uses"], r"@[a-f0-9]{40}$")
+        self.assertEqual(checkout["with"]["ref"], "refs/heads/main")
+        self.assertFalse(checkout["with"]["persist-credentials"])
+        self.assertEqual(token["if"], "${{ vars.AUTO_READY_MODE == 'act' }}")
+        permissions = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
+        self.assertEqual(permissions, {
+            "permission-pull-requests": "write",
+        })
+        env = job["steps"][-1]["env"]
+        self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
+        self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
+        self.assertEqual(env["AUTO_READY_MODE"], "${{ vars.AUTO_READY_MODE }}")
+
+
 class BugPrMbtTriggers(unittest.TestCase):
     def setUp(self):
         self.workflow = load("bug-pr-mbt.yml")
@@ -736,6 +770,8 @@ SPEC_INPUT_PATHS = [
     "scripts/fsm_timing_clock_plan.py",
     "scripts/boundary_close_traces.py",
     "scripts/mailbox_selection_fixtures.py",
+    "tools/xtask/draft-ready/generate.sh",
+    "tools/xtask/draft-ready/tests/decisions.json",
     "scripts/condition_one_clones_sections.py",
     "scripts/mbt_registry.py",
     "mbt-replays.json",

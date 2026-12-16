@@ -1,0 +1,11 @@
+{
+  "rust_paths": [
+    "tools/xtask/draft-ready/src/*",
+    "tools/xtask/specs/draft_ready.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/DraftReady.lean",
+    "tools/lean/DraftReady/*"
+  ],
+  "axioms_file": "DraftReady/Axioms.lean"
+}

@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: Apache-2.0
+use draft_ready::{reconcile, Failure, Nodes, Snapshot};
+use serde_json::{json, Value};
+
+fn job(name: &str, workflow: &str) -> Value {
+  json!({"__typename":"CheckRun","name":name,"status":"COMPLETED","conclusion":"SUCCESS",
+        "checkSuite":{"app":{"slug":"github-actions"},"workflowRun":{
+            "event":"pull_request","workflow":{"name":workflow}}}})
+}
+
+fn snapshot(v: &Value) -> Snapshot {
+  let mut s = Snapshot {
+    pr: json!({"state":if v["open"]==true {"OPEN"} else {"CLOSED"}, "isDraft":v["draft"],
+            "baseRefName":if v["main"]==true {"main"} else {"release"},
+            "headRepository":{"nameWithOwner":if v["local"]==true {"fraktor-io/fraktor-rs"} else {"fork/repo"}},
+            "headRefOid":"live", "commits":{"nodes":[{"commit":{"oid":"live"}}]},
+            "timelineItems":{"nodes":[]}}),
+    labels: Nodes::new(),
+    checks: Nodes::new(),
+  };
+  if v["merge"] != "MISSING" {
+    s.pr["mergeable"] = v["merge"].clone();
+  }
+  if v["held"] == true {
+    s.labels.insert("hold".into(), json!({"name":"Merge-Hold"}));
+  }
+  if v["returned"] == true {
+    s.pr["timelineItems"]["nodes"] = json!([{"__typename":"ConvertToDraftEvent"}]);
+  }
+  if v["current"] == false {
+    s.pr["headRefOid"] = json!("new");
+  }
+  for (key, name, wf) in [
+    ("fraktor", "Fraktor CI Gate", "Main PR CI"),
+    ("quint", "Quint Verify Gate", "Quint Verify"),
+    ("lean", "Lean Verify Gate", "Lean Verify"),
+    ("docs", "Docs CI Gate", "Docs CI"),
+    ("bug", "Bug PR MBT evidence", "Bug PR MBT"),
+    ("select", "Run CI / pr-ci-jobs", "Main PR CI"),
+    ("detect", "Detect Lean Changes", "Lean Verify"),
+    ("spec", "Detect Quint Changes", "Quint Verify"),
+    ("doc", "Detect doc changes", "Docs CI"),
+    ("fast", "Run CI / fast-gates", "Main PR CI"),
+    ("windows", "Run CI / windows", "Main PR CI"),
+    ("id", "Run CI / id-allocator", "Main PR CI"),
+  ] {
+    if v[key] != false {
+      s.checks.insert(key.into(), job(name, wf));
+    }
+  }
+  if v["optional"] != "ABSENT" {
+    let mut scan = job("Trivy", "Security");
+    scan["conclusion"] = v["optional"].clone();
+    s.checks.insert("scan".into(), scan);
+  }
+  if v["external"] != "ABSENT" {
+    s.checks.insert("status".into(), json!({"__typename":"StatusContext","context":"external","state":v["external"]}));
+  }
+  if v["prior"] == false || v["latest"] == false {
+    let current = s.checks.get_mut("fraktor").unwrap();
+    let mut prior = current.clone();
+    prior["databaseId"] = json!(1);
+    current["databaseId"] = json!(if v["tied"] == true { 1 } else { 2 });
+    if v["prior"] == false {
+      prior["conclusion"] = json!("FAILURE");
+    }
+    if v["latest"] == false {
+      current["conclusion"] = json!("FAILURE");
+    }
+    s.checks.insert("prior".into(), prior);
+  }
+  if v["light"] == false {
+    s.checks.get_mut("fast").unwrap()["conclusion"] = json!("FAILURE");
+  }
+  s
+}
+
+fn trace(input: &str) -> Vec<Value> {
+  serde_json::from_str(input).unwrap()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Step {
+  reads: usize,
+  writes: usize,
+  stopped: bool,
+}
+
+fn replay(rows: &[Value]) -> Vec<Step> {
+  let mut reads = vec![0; rows.len()];
+  let mut writes = vec![0; rows.len()];
+  let mut stopped_at = None;
+  let mut offset = 0;
+  for batch in rows.chunk_by(|a, b| a["view"]["act"] == b["view"]["act"]) {
+    let mut last = None;
+    let outcome = reconcile(
+      (offset..offset + batch.len()).map(|i| i.to_string()),
+      batch[0]["view"]["act"].as_bool().unwrap(),
+      |id| {
+        let i = id.parse::<usize>().unwrap();
+        last = Some(i);
+        reads[i] += 1;
+        let v = &rows[i]["view"];
+        if v["fatal"] == true {
+          return Err(Failure::Stop);
+        }
+        if v["readable"] == false || v["complete"] == false {
+          return Err(Failure::Skip);
+        }
+        let mut s = snapshot(v);
+        if v["unchanged"] == false && reads[i] == 2 {
+          s.pr["headRefOid"] = json!("fresh");
+          s.pr["commits"]["nodes"][0]["commit"]["oid"] = json!("fresh");
+        }
+        Ok(s)
+      },
+      |id| {
+        let i = id.parse::<usize>().unwrap();
+        writes[i] += 1;
+        if rows[i]["view"]["ambiguous"] == true {
+          return Err(Failure::Skip);
+        }
+        Ok(())
+      },
+    );
+    if outcome == Err(Failure::Stop) {
+      stopped_at = Some(last.unwrap());
+      break;
+    }
+    outcome.unwrap();
+    offset += batch.len();
+  }
+  (0..rows.len())
+    .map(|i| Step { reads: reads[i], writes: writes[i], stopped: stopped_at.is_some_and(|stop| i >= stop) })
+    .collect()
+}
+
+fn expected(rows: &[Value], i: usize) -> Step {
+  let row = &rows[i];
+  let write = row["write"].as_bool().unwrap();
+  let reads = if i > 0 && rows[i - 1]["stopped"] == true {
+    0
+  } else if write || row["view"]["unchanged"] == false || row["view"]["act"] == false {
+    2
+  } else {
+    1
+  };
+  Step { reads, writes: usize::from(write), stopped: row["stopped"].as_bool().unwrap() }
+}
+
+#[test]
+fn draft_ready_replays() {
+  let rows = trace(include_str!("decisions.json"));
+  assert_eq!(rows.len(), 34);
+  for run in [&rows[..], &rows[32..]] {
+    let observed = replay(run);
+    for (i, step) in observed.iter().enumerate() {
+      if i > 0 && run[i - 1]["stopped"] == true {
+        assert_eq!(step.reads, 0, "read after Stop at row {i}");
+      }
+      assert_eq!(*step, expected(run, i), "row {i}");
+    }
+  }
+}
+
+#[test]
+fn rejects_ignored_hold_and_retry_after_timeout() {
+  let rows = trace(include_str!("decisions.json"));
+  let mut without_hold = rows.clone();
+  without_hold[4]["view"]["held"] = json!(false);
+  let divergence = replay(&without_hold).into_iter().enumerate().find_map(|(i, actual)| {
+    let model = expected(&rows, i);
+    (actual != model).then_some((i, model, actual))
+  });
+  assert_eq!(
+    divergence,
+    Some((4, Step { reads: 1, writes: 0, stopped: false }, Step { reads: 2, writes: 1, stopped: false },))
+  );
+  let observed = replay(&rows);
+  assert_eq!(observed[30], Step { reads: 2, writes: 1, stopped: true });
+  assert_eq!(observed[31], Step { reads: 0, writes: 0, stopped: true });
+}
+
+#[test]
+fn only_completed_trusted_gates_and_successful_light_jobs_pass() {
+  let rows = trace(include_str!("decisions.json"));
+  let clean = snapshot(&rows[5]["view"]);
+  assert!(clean.eligible());
+  for key in clean.checks.keys() {
+    for (field, bad) in [
+      ("status", "QUEUED"),
+      ("conclusion", "CANCELLED"),
+      ("conclusion", "TIMED_OUT"),
+      ("conclusion", "FAILURE"),
+      ("conclusion", "SKIPPED"),
+      ("conclusion", "NEUTRAL"),
+    ] {
+      let mut s = snapshot(&rows[5]["view"]);
+      s.checks.get_mut(key).unwrap()[field] = json!(bad);
+      assert!(!s.eligible(), "{key} {bad}");
+    }
+  }
+  let mut s = clean;
+  s.checks.get_mut("lean").unwrap()["checkSuite"]["app"]["slug"] = json!("other");
+  assert!(!s.eligible());
+}
+
+#[test]
+fn docs_and_expected_skips_still_require_successful_statuses() {
+  let rows = trace(include_str!("decisions.json"));
+  let mut s = snapshot(&rows[5]["view"]);
+  for k in ["fast", "windows", "id"] {
+    s.checks.get_mut(k).unwrap()["conclusion"] = json!("SKIPPED");
+  }
+  assert!(!s.eligible());
+  s.checks.insert("docs-check".into(), job("Run CI / docs-check", "Main PR CI"));
+  for (name, result) in [("Lean proofs", "SKIPPED"), ("CodeQL", "NEUTRAL")] {
+    let mut c = job(name, "optional");
+    c["conclusion"] = json!(result);
+    s.checks.insert(name.into(), c);
+  }
+  assert!(s.eligible());
+  s.checks.insert("commit".into(), json!({"__typename":"StatusContext","state":"PENDING"}));
+  assert!(!s.eligible());
+}
+
+#[test]
+fn changed_second_read_never_writes_and_auth_failure_stops() {
+  let rows = trace(include_str!("decisions.json"));
+  for key in ["held", "returned", "draft", "fraktor", "light", "merge"] {
+    let mut reads = 0;
+    reconcile(
+      ["a".into()],
+      true,
+      |_| {
+        reads += 1;
+        let mut v = rows[5]["view"].clone();
+        if reads == 2 {
+          v[key] = if key == "merge" { json!("CONFLICTING") } else { json!(v[key] == false) };
+        }
+        Ok(snapshot(&v))
+      },
+      |_| panic!("changed {key}"),
+    )
+    .unwrap();
+    assert_eq!(reads, 2);
+  }
+  let result = reconcile(
+    ["a".into(), "b".into()],
+    true,
+    |id| {
+      assert_eq!(id, "a");
+      Err(Failure::Stop)
+    },
+    |_| panic!(),
+  );
+  assert_eq!(result, Err(Failure::Stop));
+}
+
+fn clean() -> Snapshot {
+  snapshot(&trace(include_str!("decisions.json"))[5]["view"])
+}
+
+#[test]
+fn draft_only_skips_are_optional_but_unsuccessful_runs_block() {
+  assert!(clean().eligible());
+  for name in
+    ["Trivy", "cargo-audit", "CodSpeed benchmarks", "select", "Analyze (rust)", "Analyze (${{ matrix.language }})"]
+  {
+    let mut s = clean();
+    for result in ["SKIPPED", "SUCCESS", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
+      let mut c = job(name, "optional");
+      c["conclusion"] = json!(result);
+      s.checks.insert("optional".into(), c);
+      assert_eq!(s.eligible(), matches!(result, "SKIPPED" | "SUCCESS"), "{name} {result}");
+    }
+    s.checks.get_mut("optional").unwrap()["status"] = json!("IN_PROGRESS");
+    assert!(!s.eligible());
+  }
+}
+
+#[test]
+fn latest_run_wins_even_when_an_older_tie_disagrees() {
+  let mut s = clean();
+  let mut old = s.checks["lean"].clone();
+  old["databaseId"] = json!(1);
+  old["conclusion"] = json!("FAILURE");
+  s.checks.insert("old".into(), old.clone());
+  let current = s.checks.get_mut("lean").unwrap();
+  current["databaseId"] = json!(2);
+  assert!(s.eligible());
+  old["databaseId"] = json!(2);
+  s.checks.insert("tie".into(), old.clone());
+  assert!(!s.eligible());
+  old["databaseId"] = json!(3);
+  s.checks.insert("latest".into(), old);
+  assert!(!s.eligible());
+  let latest = s.checks.get_mut("latest").unwrap();
+  latest["conclusion"] = json!("SUCCESS");
+  assert!(s.eligible());
+  s.checks.get_mut("latest").unwrap()["status"] = json!("QUEUED");
+  assert!(!s.eligible());
+}
+
+#[test]
+fn tied_ids_use_run_and_suite_times() {
+  for path in ["/startedAt", "/completedAt", "/checkSuite/createdAt"] {
+    let mut s = clean();
+    let mut bad = s.checks["lean"].clone();
+    bad["conclusion"] = json!("FAILURE");
+    let mut good = s.checks["lean"].clone();
+    for (c, t) in [(&mut bad, "2026-01-01T00:00:00Z"), (&mut good, "2026-01-02T00:00:00Z")] {
+      if path.starts_with("/checkSuite") {
+        c["checkSuite"]["createdAt"] = json!(t);
+      } else {
+        c[&path[1..]] = json!(t);
+      }
+    }
+    s.checks.insert("lean".into(), good);
+    s.checks.insert("old".into(), bad);
+    assert!(s.eligible(), "{path}");
+  }
+}
+
+#[test]
+fn status_context_and_mergeability_are_independent_vetoes() {
+  for state in ["SUCCESS", "FAILURE", "ERROR", "PENDING"] {
+    let mut s = clean();
+    s.checks.insert("external".into(), json!({"__typename":"StatusContext","context":"external","state":state}));
+    assert_eq!(s.eligible(), state == "SUCCESS");
+  }
+  let mut s = clean();
+  for state in ["CONFLICTING", "UNKNOWN", "MERGEABLE"] {
+    s.pr["mergeable"] = json!(state);
+    assert_eq!(s.eligible(), state == "MERGEABLE");
+  }
+  s.pr.as_object_mut().unwrap().remove("mergeable");
+  assert!(!s.eligible());
+}

@@ -56,7 +56,7 @@ def discover_crates(root: Path) -> set[str]:
                     crates.add(pkg["name"])
     tools_dir = root / "tools"
     if tools_dir.is_dir():
-        for toml_path in tools_dir.glob("*/Cargo.toml"):
+        for toml_path in (*tools_dir.glob("*/Cargo.toml"), *tools_dir.glob("xtask/*/Cargo.toml")):
             pkg = tomllib.loads(toml_path.read_text(encoding="utf-8")).get("package")
             if isinstance(pkg, dict) and isinstance(pkg.get("name"), str):
                 crates.add(pkg["name"])
