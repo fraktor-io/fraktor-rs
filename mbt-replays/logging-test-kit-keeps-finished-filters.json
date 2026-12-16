@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-testkit-typed/specs/logging_test_kit.qnt",
   "source": "crates/fraktor-testkit-typed/tests/logging_test_kit_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-testkit-typed",
   "target": "logging_test_kit_mbt_test",
   "test": "logging_test_kit_rejects_keeping_a_finished_filter",

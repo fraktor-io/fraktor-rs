@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor/specs/top_level_attach.qnt",
   "source": "crates/fraktor-actor/tests/top_level_attach_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "top_level_attach_mbt_test",
   "job": "check",

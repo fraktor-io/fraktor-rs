@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-testkit/specs/console_reporter.qnt",
   "source": "crates/fraktor-testkit/tests/console_reporter_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-testkit",
   "target": "console_reporter_mbt_test",
   "test": "console_reporter_rejects_each_mutant",
