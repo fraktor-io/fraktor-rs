@@ -110,9 +110,9 @@ impl InHandler for Collector {
 /// `manual upstream -> operators -> unbounded collector` on one real `GraphInterpreter`.
 struct Pipeline {
   interpreter: GraphInterpreter,
-  signals:     Log<Signal>,
-  cancels:     Log<Option<String>>,
-  collector:   usize,
+  signals: Log<Signal>,
+  cancels: Log<Option<String>>,
+  collector: usize,
 }
 
 impl Pipeline {
@@ -334,27 +334,38 @@ fn completion_sink(callbacks: &Log<bool>) -> GraphInterpreter {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Step {
-  action:               String,
-  operator_id:          usize,
-  effective_strategy:   usize,
-  use_after_delay:      bool,
-  cancel_cause:         usize,
-  delay_pending:        bool,
+  action: String,
+  operator_id: usize,
+  effective_strategy: usize,
+  use_after_delay: bool,
+  cancel_cause: usize,
+  delay_pending: bool,
   upstream_cancel_sent: bool,
-  outcome:              usize,
-  do_on_cancel_calls:   usize,
-  do_on_cancel_normal:  bool,
-  do_on_first_calls:    usize,
+  outcome: usize,
+  do_on_cancel_calls: usize,
+  do_on_cancel_normal: bool,
+  do_on_first_calls: usize,
   do_on_first_restarts: usize,
-  elements_seen:        usize,
-  on_complete_calls:    usize,
+  elements_seen: usize,
+  on_complete_calls: usize,
 }
 
 fn traces() -> BTreeMap<String, Vec<Step>> {
   serde_json::from_str(include_str!("cancellation_lifecycle_traces.json")).unwrap()
 }
 
-fn strategy_trace(steps: &[Step]) -> Option<usize> {
+#[derive(Debug, PartialEq, Eq)]
+enum Difference {
+  Outcome { expected: usize, actual: usize },
+  UpstreamCancelSent { expected: bool, actual: bool },
+  DoOnCancelNormal { expected: bool, actual: bool },
+  DoOnFirstCalls { expected: usize, actual: usize },
+  OnCompleteCalls { expected: usize, actual: usize },
+}
+
+type Divergence = (usize, Vec<Difference>);
+
+fn strategy_trace(steps: &[Step]) -> Option<Divergence> {
   let delayed = steps[0].use_after_delay;
   let mut pipe = if delayed {
     Pipeline::new(vec![], after_delay(CancellationStrategyKind::PropagateFailure))
@@ -391,15 +402,24 @@ fn strategy_trace(steps: &[Step]) -> Option<usize> {
     // A queued expiry may still arrive after the collector has discarded the timer.
     let pending = step.delay_pending && step.outcome == 0;
     assert_eq!(timers.len(), usize::from(pending), "{}", step.action);
-    if outcome != step.outcome || cancels.len() != usize::from(step.upstream_cancel_sent) {
-      return Some(index);
-    }
+    assert!(cancels.len() <= 1);
     assert!(cancels.iter().all(|cause| cause.as_deref() == Some("failure")));
+    let mut differences = Vec::new();
+    if outcome != step.outcome {
+      differences.push(Difference::Outcome { expected: step.outcome, actual: outcome });
+    }
+    let sent = !cancels.is_empty();
+    if sent != step.upstream_cancel_sent {
+      differences.push(Difference::UpstreamCancelSent { expected: step.upstream_cancel_sent, actual: sent });
+    }
+    if !differences.is_empty() {
+      return Some((index, differences));
+    }
   }
   None
 }
 
-fn cancel_trace(steps: &[Step]) -> Option<usize> {
+fn cancel_trace(steps: &[Step]) -> Option<Divergence> {
   let normal = Arc::new(Mutex::new(Vec::new()));
   let log = normal.clone();
   let strategy = match steps[0].effective_strategy {
@@ -422,14 +442,16 @@ fn cancel_trace(steps: &[Step]) -> Option<usize> {
     let cancels = pipe.cancels();
     assert_eq!(cancels.len(), usize::from(step.upstream_cancel_sent));
     assert_eq!(cancels.first().is_some_and(Option::is_some), step.outcome == 2);
-    if calls.len() != step.do_on_cancel_calls || calls.first().copied().unwrap_or(false) != step.do_on_cancel_normal {
-      return Some(index);
+    assert_eq!(calls.len(), step.do_on_cancel_calls);
+    let actual = calls.first().copied().unwrap_or(false);
+    if actual != step.do_on_cancel_normal {
+      return Some((index, vec![Difference::DoOnCancelNormal { expected: step.do_on_cancel_normal, actual }]));
     }
   }
   None
 }
 
-fn first_trace(steps: &[Step]) -> Option<usize> {
+fn first_trace(steps: &[Step]) -> Option<Divergence> {
   let calls = Arc::new(AtomicUsize::new(0));
   let counter = calls.clone();
   let hook = DoOnFirstStage::try_new(move |value: &i32| {
@@ -449,15 +471,17 @@ fn first_trace(steps: &[Step]) -> Option<usize> {
       | "doOnFirstElem" | "bugDoOnFirstFiresTwiceWithoutRestart" => pipe.send(1),
       | action => panic!("unexpected first action {action}"),
     }
+    assert_eq!(pipe.cancels().len(), usize::from(step.upstream_cancel_sent));
     assert_eq!(pipe.signals(), vec![Signal::Next(1); step.elements_seen - step.do_on_first_restarts]);
-    if calls.load(Ordering::SeqCst) != step.do_on_first_calls {
-      return Some(index);
+    let actual = calls.load(Ordering::SeqCst);
+    if actual != step.do_on_first_calls {
+      return Some((index, vec![Difference::DoOnFirstCalls { expected: step.do_on_first_calls, actual }]));
     }
   }
   None
 }
 
-fn completion_trace(steps: &[Step]) -> Option<usize> {
+fn completion_trace(steps: &[Step]) -> Option<Divergence> {
   let callbacks = Arc::new(Mutex::new(Vec::new()));
   let mut interpreter = completion_sink(&callbacks);
   for (index, step) in steps.iter().enumerate() {
@@ -474,14 +498,17 @@ fn completion_trace(steps: &[Step]) -> Option<usize> {
       | "idle" | "bugOnCompleteFiresTwice" => interpreter.finish(),
       | action => panic!("unexpected completion action {action}"),
     }
-    if *callbacks.lock().unwrap() != vec![step.outcome == 1; step.on_complete_calls] {
-      return Some(index);
+    let results = callbacks.lock().unwrap();
+    assert!(results.iter().all(|success| *success == (step.outcome == 1)));
+    let actual = results.len();
+    if actual != step.on_complete_calls {
+      return Some((index, vec![Difference::OnCompleteCalls { expected: step.on_complete_calls, actual }]));
     }
   }
   None
 }
 
-fn first_divergence(steps: &[Step]) -> Option<usize> {
+fn first_divergence(steps: &[Step]) -> Option<Divergence> {
   let operator = steps[0].operator_id;
   assert!(steps.iter().all(|step| step.operator_id == operator));
   match operator {
@@ -507,14 +534,26 @@ fn cancellation_operators_replay_quint_steps() {
 
 #[test]
 fn cancellation_operators_reject_mutants() {
-  let mut count = 0;
-  for (name, steps) in traces() {
-    if name.starts_with("bug") {
-      let index = first_divergence(&steps).expect("mutant must diverge");
-      assert_eq!(index, steps.len() - 1, "{name}");
-      assert_eq!(name, format!("{}Test", steps[index].action));
-      count += 1;
-    }
+  let cases = [
+    ("bugPropagateFailureCompletesOnError", 1, vec![Difference::Outcome { expected: 1, actual: 2 }]),
+    (
+      "bugDelayOverridesTerminal",
+      3,
+      vec![
+        Difference::Outcome { expected: 2, actual: 1 },
+        Difference::UpstreamCancelSent { expected: true, actual: false },
+      ],
+    ),
+    ("bugDoOnCancelMisclassifiesFailure", 1, vec![Difference::DoOnCancelNormal { expected: true, actual: false }]),
+    ("bugDoOnFirstFiresTwiceWithoutRestart", 2, vec![Difference::DoOnFirstCalls { expected: 2, actual: 1 }]),
+    ("bugOnCompleteFiresTwice", 2, vec![Difference::OnCompleteCalls { expected: 2, actual: 1 }]),
+  ];
+  let traces = traces();
+  assert_eq!(traces.keys().filter(|name| name.starts_with("bug")).count(), cases.len());
+  for (action, index, expected) in cases {
+    let steps = &traces[&format!("{action}Test")];
+    assert_eq!(steps.len(), index + 1, "{action}");
+    assert_eq!(steps[index].action, action);
+    assert_eq!(first_divergence(steps), Some((index, expected)), "{action}");
   }
-  assert_eq!(count, 5);
 }
