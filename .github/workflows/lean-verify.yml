@@ -278,7 +278,8 @@ jobs:
     name: Lean Verify Gate
     needs: [changes, verify]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-    permissions: {}
+    permissions:
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -289,8 +290,17 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           SHOULD_RUN: ${{ needs.changes.outputs.should_run }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ format('repos/{0}/pulls/{1}', github.repository, github.event.pull_request.number) }}
+          ATTEMPT: ${{ github.run_attempt }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
+          if [[ "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
+            if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
+              echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2
+              exit 1
+            fi
+          fi
           if [[ "$CHANGES_RESULT" != success ]]; then
             printf 'Lean change detection returned %s\n' "${CHANGES_RESULT:-<missing>}" >&2
             exit 1
