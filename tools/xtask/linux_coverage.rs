@@ -138,27 +138,29 @@ fn reconcile(raw: &str, summary: &str, read_view: impl Fn(&str) -> io::Result<(S
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Group {
   Single(usize),
-  Instantiations(Vec<usize>, String),
+  Instantiations(Vec<usize>, String, Option<usize>),
 }
 
-fn parent_path(name: &str) -> String {
+fn parent_path(name: &str, source: &str) -> (String, Option<usize>) {
   // LLVM also groups plain names generated at the same macro definition.
   if !name.contains('<') && !name.contains("::{closure#") {
-    return String::new();
+    return (String::new(), None);
   }
   // The leading '<' is retained, so depth zero inside it is the outer Self/trait boundary.
   const AS: &str = " as ";
   let mut outer = name.starts_with('<');
   let mut trait_start = None;
+  let mut column = None;
   let mut path = String::new();
   let mut depth = 0;
   let mut previous = None;
   for (i, ch) in name.char_indices() {
     if outer && depth == 0 {
       if name[i..].starts_with(AS) {
-        trait_start = Some(path.len() + AS.len());
+        trait_start = Some((path.len() + AS.len(), i));
       } else if ch == '>' && previous != Some('-') {
-        if let Some(start) = trait_start.filter(|_| name[i..].starts_with(">::")) {
+        if let Some((start, split)) = trait_start.filter(|_| name[i..].starts_with(">::")) {
+          column = method_column(source, &name[1..split], &name[split + AS.len()..i], &name[i + 3..]);
           path.replace_range(1..start, "");
         }
         outer = false;
@@ -172,7 +174,42 @@ fn parent_path(name: &str) -> String {
     }
     previous = Some(ch);
   }
-  path
+  (path, column)
+}
+
+// LLVM groups by definition position. The text view omits columns, but for
+// adjacent impls we can recover the method offset from their literal headers.
+// A repeated expansion of a single macro body still has only one definition.
+fn method_column(source: &str, receiver: &str, trait_name: &str, tail: &str) -> Option<usize> {
+  // Stop at possible comments or strings instead of treating examples as declarations.
+  let source = source.split(['/', '"']).next()?;
+  source.matches("fn ").nth(1)?;
+  let method = tail.split("::").next()?;
+  let mut matches = source.match_indices("fn ").filter_map(|(offset, _)| {
+    let declared = source[offset + 3..].split(['(', '<', ' ']).next()?;
+    let (header, modifiers) = source[..offset].rsplit_once('{')?;
+    if declared != method || !modifiers.trim().is_empty() {
+      return None;
+    }
+    let (prefix, target) = header.rsplit_once(" for ")?;
+    let (_, implementation) = prefix.rsplit_once("impl")?;
+    let implementation = implementation.trim();
+    let target = target.trim();
+    let (tr, target, ty) = if implementation.starts_with('<') {
+      // Match named type constructors only. A bare parameter is a blanket impl.
+      let (_, tr) = implementation.split_once('>')?;
+      (tr.trim(), target.split_once('<')?.0, receiver.split_once('<')?.0)
+    } else {
+      (implementation, target, receiver)
+    };
+    (path_matches(ty, target) && path_matches(trait_name, tr)).then_some(offset)
+  });
+  let offset = matches.next()?;
+  matches.next().is_none().then_some(offset)
+}
+
+fn path_matches(path: &str, written: &str) -> bool {
+  path.strip_suffix(written).is_some_and(|prefix| prefix.is_empty() || prefix.ends_with("::"))
 }
 
 fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) -> (usize, usize) {
@@ -207,7 +244,13 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
     let key = match instances.get_mut(name) {
       | Some(count) if *count > 0 => {
         *count -= 1;
-        Group::Instantiations(lines.keys().copied().collect(), parent_path(name))
+        let source = body.lines().find_map(|row| {
+          let (_, rest) = row.split_once('|')?;
+          let (count, source) = rest.split_once('|')?;
+          (!count.trim().is_empty()).then_some(source)
+        });
+        let (path, column) = parent_path(name, source.unwrap_or_default());
+        Group::Instantiations(lines.keys().copied().collect(), path, column)
       },
       | _ => Group::Single(index),
     };
@@ -510,6 +553,66 @@ mod tests {
     verify(&raw.replace("FNF:2", "FNF:6"), &view, &functions, (6, 6));
   }
 
+  fn check_trait_bodies(source: &str, receivers: [&str; 2], groups: usize) {
+    let raw = format!("SF:a.rs\nFN:1,a\nFN:1,b\nFN:1,c\nFN:1,d\nFNF:{groups}\nDA:1,1\nLF:{groups}\nLH:1\n");
+    let mut view = format!("1|1|{source}\n");
+    let mut functions = String::new();
+    for (receiver, hit) in receivers.into_iter().zip([1, 0]) {
+      for ty in ["u8", "u16"] {
+        let name = format!("<{receiver} as x::Tr>::m::<{ty}>");
+        view.push_str(&format!("  | {name}:\n"));
+        functions.push_str(&format!("{name}:\n1|{hit}|{source}\n"));
+      }
+    }
+    assert_eq!(verify(&raw, &view, &functions, (groups, 1)), (1, 1));
+  }
+
+  #[test]
+  fn separate_trait_definitions_on_one_line_keep_both_groups() {
+    check_trait_bodies("impl Tr for A {fn m<T>() {}} impl Tr for B {fn m<T>() {}}", ["x::A", "x::B"], 2);
+  }
+
+  #[test]
+  fn generic_impls_on_one_line_keep_their_own_method_columns() {
+    check_trait_bodies(
+      "impl<S> Tr for A<S> {fn m<T>() {}} impl<S> Tr for B<S> {fn m<T>() {}}",
+      ["x::A<u8>", "x::B<u8>"],
+      2,
+    );
+    check_trait_bodies(
+      "impl Tr for A<u8> {fn m<T>() {}} impl Tr for A<u16> {fn m<T>() {}}",
+      ["x::A<u8>", "x::A<u16>"],
+      2,
+    );
+  }
+
+  #[test]
+  #[should_panic(expected = "FNF:1")]
+  fn rejects_collapsing_separate_trait_definitions() {
+    check_trait_bodies("impl Tr for A {fn m<T>() {}} impl Tr for B {fn m<T>() {}}", ["x::A", "x::B"], 1);
+  }
+
+  #[test]
+  fn one_macro_definition_shares_a_start_column() {
+    check_trait_bodies(
+      "macro_rules! gen {($t:ty)=>{impl Tr for $t {fn m<T>() {}}}} gen!(A); gen!(B);",
+      ["x::A", "x::B"],
+      1,
+    );
+  }
+
+  #[test]
+  fn commented_out_impl_does_not_split_a_blanket_method() {
+    check_trait_bodies("impl<S> Tr for S {fn m<T>() {}} // impl Tr for A {fn m<T>() {}}", ["x::A", "x::B"], 1);
+  }
+
+  #[test]
+  fn blanket_method_keeps_different_receiver_shapes_together() {
+    for receivers in [["x::A", "x::B"], ["&(A, B)", "[C; 4]"], ["<A as B>::C", "Pair<A, B>"]] {
+      check_trait_bodies("impl<S> Tr for S {fn m<T>() {}}", receivers, 1);
+    }
+  }
+
   #[test]
   fn trait_and_method_distinguish_same_line_closures() {
     let raw = "SF:a.rs\nFN:1,a\nFN:1,b\nFN:1,c\nFN:1,d\nFNF:2\nDA:1,1\nLF:2\nLH:1\n";
@@ -530,8 +633,8 @@ mod tests {
   #[test]
   fn nested_qualifications_and_function_arrows_do_not_split_the_outer_trait() {
     let key = "<Baz>::method";
-    assert_eq!(parent_path("<<Foo<A> as Bar>::Assoc as Baz<Q>>::method"), key);
-    assert_eq!(parent_path("<fn() -> Result<A, B> as Baz<fn() -> T>>::method"), key);
+    assert_eq!(parent_path("<<Foo<A> as Bar>::Assoc as Baz<Q>>::method", "").0, key);
+    assert_eq!(parent_path("<fn() -> Result<A, B> as Baz<fn() -> T>>::method", "").0, key);
   }
 
   #[test]
