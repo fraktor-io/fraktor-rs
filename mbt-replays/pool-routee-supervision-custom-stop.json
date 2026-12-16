@@ -1,5 +1,18 @@
 {
   "source": "crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "pool-routee-supervision-custom-restart-escalates",
+    "pool-routee-supervision-custom-stop-keeps-routee",
+    "pool-routee-supervision-custom-stop-keeps-router-alive",
+    "pool-routee-supervision-grown-restarts-alone",
+    "pool-routee-supervision-restart-in-pool",
+    "pool-routee-supervision-supplied-default",
+    "pool-routee-supervision-supplied-swallowed"
+  ],
   "package": "fraktor-actor",
   "target": "pool_routee_supervision_mbt_test",
   "test": "pool_custom_stop_removes_routees_and_stops_router_when_empty",
