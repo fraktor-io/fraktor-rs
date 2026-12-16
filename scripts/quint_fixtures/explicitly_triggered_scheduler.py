@@ -40,12 +40,7 @@ FIXTURE = Fixture(
         # Negative control 1: cancelled task still fires when time advances.
         Mutant(
             "cancelled_task_fires",
-            (
-                (
-                    "      setSlot(id, { ...slot, active: false, flagged: slot.hasHandle }),",
-                    "      setSlot(id, slot),",
-                ),
-            ),
+            (("      setSlot(id, { ...slot, active: false, flagged: slot.hasHandle }),", "      setSlot(id, slot),"),),
             runs=("cancelScheduledTaskTest", "notExecuteTaskIfCancelledImmediatelyTest"),
         ),
         # Negative control 2: cancelling one of many identical tasks cancels all of them.
