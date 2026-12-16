@@ -25,12 +25,13 @@ use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc,
+    Arc, OnceLock,
   },
   time::Duration,
 };
 
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, ManualTime};
 use serde::Deserialize;
 use serde_json::from_str;
@@ -40,6 +41,8 @@ use serde_json::from_str;
 struct Observed {
   delivered: usize,
   last_no_message: bool,
+  ping_pending: bool,
+  stop_queued: bool,
 }
 
 #[derive(Deserialize)]
@@ -66,11 +69,26 @@ enum Command {
   Advance(Duration),
 }
 
+// Stop resending even if a regression drains the entire mailbox before advancing.
+const PING_LIMIT: usize = 2048;
+
+#[derive(Clone, Debug)]
+enum BusyMessage {
+  Ping,
+  Stop,
+}
+
+struct Pinger {
+  actor: ActorRef<BusyMessage>,
+  at_deadline: Arc<OnceLock<usize>>,
+}
+
 struct Replay {
   kit: ActorTestKit,
   manual_time: ManualTime,
   probe: TestProbe<Tock>,
   ticker: Option<ActorRef<Command>>,
+  pinger: Option<Pinger>,
   delivered: Arc<AtomicUsize>,
   taken: usize,
   last_no_message: bool,
@@ -86,6 +104,7 @@ impl Replay {
       manual_time,
       probe,
       ticker: None,
+      pinger: None,
       delivered: Arc::new(AtomicUsize::new(0)),
       taken: 0,
       last_no_message: true,
@@ -119,18 +138,68 @@ impl Replay {
     self.ticker = Some(ticker);
   }
 
+  fn spawn_pinger(&mut self, delay: Duration) {
+    let scheduler = self.kit.system().scheduler();
+    let executor = self.kit.system().execution_context();
+    let probe = self.probe.actor_ref().clone();
+    let delivered = Arc::clone(&self.delivered);
+    let at_deadline = Arc::new(OnceLock::new());
+    let snapshot = Arc::clone(&at_deadline);
+    let actor = self.kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<BusyMessage>| {
+      let pings = Arc::new(AtomicUsize::new(0));
+      let count = Arc::clone(&pings);
+      let snapshot = Arc::clone(&snapshot);
+      let target = ctx.self_ref();
+      let task = Arc::new(FnSchedulerTask::new(move || {
+        snapshot.set(count.load(Ordering::SeqCst)).expect("Stop fires once");
+        target.tell(BusyMessage::Stop);
+      }));
+      let _scheduled = scheduler.schedule_once(delay, task, Arc::clone(&executor)).expect("schedule Stop");
+      let probe = probe.clone();
+      let delivered = Arc::clone(&delivered);
+      Behaviors::receive(move |ctx: &mut dyn ActorContext<BusyMessage>, message| match message {
+        | BusyMessage::Ping => {
+          if pings.fetch_add(1, Ordering::SeqCst) + 1 < PING_LIMIT {
+            ctx.self_ref().tell(BusyMessage::Ping);
+          }
+          Behaviors::same()
+        },
+        | BusyMessage::Stop => {
+          delivered.fetch_add(1, Ordering::SeqCst);
+          probe.tell(Tock);
+          Behaviors::stopped()
+        },
+      })
+    }));
+    actor.tell(BusyMessage::Ping);
+    self.pinger = Some(Pinger { actor, at_deadline });
+  }
+
   fn step(&mut self, action: &str) {
     let (name, args) = action.split_once('(').map_or((action, ""), |(name, args)| (name, args.trim_end_matches(')')));
     let args: Vec<&str> = args.split(',').map(str::trim).filter(|arg| !arg.is_empty()).collect();
     let millis = |index: usize| Duration::from_millis(args[index].parse().expect("a Quint amount is an integer"));
     match name {
       | "init" => {},
+      | "spawnPinger" => {
+        self.spawn_pinger(millis(0));
+        return;
+      },
       | "spawnTicker" => {
         // The start stays waiting in the system until the clock next moves.
         self.spawn_ticker(millis(0), args[1] == "true");
         return;
       },
-      | "timePasses" => self.manual_time.time_passes(millis(0)),
+      | "timePasses" => {
+        self.manual_time.time_passes(millis(0));
+        if self.pinger.is_some() {
+          return;
+        }
+      },
+      | "deliverStop" => {
+        let pinger = self.pinger.take().expect("Stop targets the self-sending actor");
+        self.probe.expect_terminated(&pinger.actor);
+      },
       | "expectNoMessageFor" => {
         let manual_time = &self.manual_time;
         let probe = &self.probe;
@@ -152,7 +221,16 @@ impl Replay {
   }
 
   fn observe(&self) -> Observed {
-    Observed { delivered: self.delivered.load(Ordering::SeqCst), last_no_message: self.last_no_message }
+    Observed {
+      delivered: self.delivered.load(Ordering::SeqCst),
+      last_no_message: self.last_no_message,
+      ping_pending: self.pinger.as_ref().is_some_and(|pinger| {
+        // Before the deadline the initial Ping is queued. At the deadline
+        // the actor must have processed a resend and queued another.
+        pinger.at_deadline.get().is_none_or(|count| (2..PING_LIMIT).contains(count))
+      }),
+      stop_queued: self.pinger.as_ref().is_some_and(|pinger| pinger.at_deadline.get().is_some()),
+    }
   }
 }
 
@@ -216,7 +294,7 @@ fn manual_time_rejects_advancing_before_the_drain() {
   assert_rejected(
     include_str!("manual_time_advance_before_drain_traces.json"),
     include_str!("manual_time_traces.json"),
-    &["timePasses(2)", "timePasses(1)"],
+    &["timePasses(2)", "timePasses(1)", "timePasses(10)"],
   );
 }
 

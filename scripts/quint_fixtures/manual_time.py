@@ -7,8 +7,14 @@ from quint_fixtures import Fixture, Mutant, project_stream_value
 FIXTURE = Fixture(
     spec="crates/fraktor-testkit-typed/specs/manual_time.qnt",
     out="crates/fraktor-testkit-typed/tests/manual_time_traces.json",
-    runs=("nonRepeatedTicksTest", "repeatedTicksTest", "delayedMessageIsDetectedTest", "timePassesFromActorTest"),
-    fields=("delivered", "lastNoMessage"),
+    runs=(
+        "nonRepeatedTicksTest",
+        "repeatedTicksTest",
+        "delayedMessageIsDetectedTest",
+        "timePassesFromActorTest",
+        "selfPingUntilStopTest",
+    ),
+    fields=("delivered", "lastNoMessage", "pingPending", "stopQueued"),
     project=project_stream_value,
     mutants=(
         Mutant(
@@ -25,7 +31,7 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "single_fires_twice",
-            (("delivered' = delivered + fires,", "delivered' = delivered + (if (checksNoMessage) 2 * fires else fires),"),),
+            (("(if (pingPending) 0 else fires)", "(if (pingPending) 0 else if (checksNoMessage) 2 * fires else fires)"),),
             runs=("delayedMessageIsDetectedTest",),
             violates=("singleFiresOnce", "expectNoMessageFor"),
         ),
@@ -39,7 +45,7 @@ FIXTURE = Fixture(
                     "    val due = if (pending) now + amount + delay else deadline",
                 ),
             ),
-            runs=("nonRepeatedTicksTest", "repeatedTicksTest"),
+            runs=("nonRepeatedTicksTest", "repeatedTicksTest", "selfPingUntilStopTest"),
         ),
         # expectNoMessageFor checks the probe before the tick the advance
         # enqueued is delivered.

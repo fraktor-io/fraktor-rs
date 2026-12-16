@@ -45,6 +45,9 @@ module manual_time {
   var delay: int
   var repeating: bool
   var spawned: bool
+  // Each Ping replaces itself until the one-shot Stop reaches the actor.
+  var pingPending: bool
+  var stopQueued: bool
   var delivered: int
   // Whether the last expectNoMessageFor saw no message.
   var lastNoMessage: bool
@@ -63,6 +66,8 @@ module manual_time {
     delay' = delay,
     repeating' = repeating,
     spawned' = spawned,
+    pingPending' = pingPending,
+    stopQueued' = stopQueued,
     delivered' = delivered,
     lastNoMessage' = lastNoMessage,
     ops' = nextOps,
@@ -76,12 +81,14 @@ module manual_time {
     delay' = 0,
     repeating' = false,
     spawned' = false,
+    pingPending' = false,
+    stopQueued' = false,
     delivered' = 0,
     lastNoMessage' = true,
     ops' = 0,
   }
 
-  action spawnTicker(after: int, repeats: bool): bool = all {
+  action spawnTimer(after: int, repeats: bool, selfPing: bool): bool = all {
     not(spawned),
     after > 0,
     ops < MaxOps,
@@ -91,16 +98,24 @@ module manual_time {
     deadline' = deadline,
     delay' = after,
     repeating' = repeats,
+    pingPending' = selfPing,
+    stopQueued' = false,
     spawned' = true,
     delivered' = delivered,
     lastNoMessage' = lastNoMessage,
     ops' = ops + 1,
   }
 
-  // The drain, then the advance: the start registers the timer at the time
-  // before the clock moves, and every firing up to the new time is delivered.
+  action spawnTicker(after: int, repeats: bool): bool = spawnTimer(after, repeats, false)
+
+  action spawnPinger(after: int): bool = spawnTimer(after, false, true)
+
+  // Startup registers the timer before the clock moves. A self-sending
+  // actor still has a Ping waiting when the callback enqueues Stop.
   action advance(amount: int, checksNoMessage: bool): bool = all {
     amount >= 0,
+    not(stopQueued),
+    not(pingPending and checksNoMessage),
     ops < MaxOps,
     val isRegistered = registered or pending
     val due = if (pending) now + delay else deadline
@@ -114,10 +129,32 @@ module manual_time {
       delay' = delay,
       repeating' = repeating,
       spawned' = spawned,
-      delivered' = delivered + fires,
+      pingPending' = pingPending,
+      stopQueued' = (pingPending and fires > 0),
+      delivered' = delivered + (if (pingPending) 0 else fires),
       lastNoMessage' = (if (checksNoMessage) fires == 0 else lastNoMessage),
       ops' = ops + 1,
     }
+  }
+
+  // The Ping ahead of Stop sends its replacement to the back of the queue.
+  // Stop terminates the actor and acknowledges once, discarding that Ping.
+  action deliverStop = all {
+    pingPending,
+    stopQueued,
+    ops < MaxOps,
+    now' = now,
+    pending' = pending,
+    registered' = registered,
+    deadline' = deadline,
+    delay' = delay,
+    repeating' = repeating,
+    spawned' = spawned,
+    pingPending' = false,
+    stopQueued' = false,
+    delivered' = delivered + 1,
+    lastNoMessage' = lastNoMessage,
+    ops' = ops + 1,
   }
 
   action timePasses(amount: int): bool = advance(amount, false)
@@ -129,6 +166,7 @@ module manual_time {
   action timePassesFromActor(amount: int): bool = all {
     spawned,
     not(pending),
+    not(pingPending),
     advance(amount, false),
   }
 
@@ -140,6 +178,9 @@ module manual_time {
   action step = any {
     spawnTicker(10, false),
     spawnTicker(10, true),
+    spawnPinger(10),
+    deliverStop,
+    timePasses(10),
     timePasses(1),
     timePasses(2),
     timePasses(9),
@@ -161,6 +202,13 @@ module manual_time {
 
   val invariant =
     firingsNotAhead and pendingRegistersNothing and singleFiresOnce
+
+  run selfPingUntilStopTest =
+    init
+      .then(spawnPinger(10))
+      .then(timePasses(10))
+      .then(deliverStop)
+      .expect(now == 10 and not(pingPending) and delivered == 1 and invariant)
 
   // ManualTimerExampleSpec "schedule non-repeated ticks".
   run nonRepeatedTicksTest =
