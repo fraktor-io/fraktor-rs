@@ -1,0 +1,38 @@
+name: PR Readiness
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+  workflow_run:
+    workflows: [PR Review Signal]
+    types: [completed]
+  push:
+    branches: [main]
+  # Thread resolution and reopening have no dedicated Actions trigger.
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+# Each run reconciles every open PR, including events displaced in the queue.
+concurrency:
+  group: pr-readiness
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Publish current PR readiness from trusted main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/pr_readiness.py?ref=refs/heads/main" \
+            > "$RUNNER_TEMP/pr_readiness.py"
+          python3 -I "$RUNNER_TEMP/pr_readiness.py"
