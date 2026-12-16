@@ -6248,6 +6248,18 @@ nodes:
     - test: slice_c_actor_system_terminate_closes_scheduler_and_runs_task_run_on_close
       kind: auxiliary
       reason: "#601 Slice C の ActorSystem::terminate による scheduler 閉鎖と TaskRunOnClose 実行を検証する補助統合テスト。"
+    - test: injected_wheel_rejects_a_dispatcher_timeout_only_the_configured_tick_can_fit
+      kind: auxiliary
+      reason: "#573 Reject a dispatcher timeout that exceeds the injected wheel range despite a longer configured tick."
+    - test: injected_wheel_accepts_a_dispatcher_timeout_beyond_the_configured_range
+      kind: auxiliary
+      reason: "#573 Accept and schedule a timeout when the injected wheel has a longer tick than the configured one."
+    - test: injected_wheel_runs_on_manual_ticks_and_mailbox_drains
+      kind: auxiliary
+      reason: "#573 Drive the injected wheel through manual ticks and mailbox drains, then close it on termination."
+    - test: injected_wheel_runs_in_the_background_without_manual_ticks
+      kind: auxiliary
+      reason: "#573 Check that the background driver runs tasks on the injected wheel without manual ticks."
     - test: slice_c_revolver_scheduler_driver_executes_real_time_task_and_stops_cleanly
       kind: auxiliary
       reason: "#601 Slice C の RevolverSchedulerDriver 実時間駆動と停止を検証する補助統合テスト。"

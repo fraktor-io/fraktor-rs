@@ -89,6 +89,7 @@ pub struct WeakActorSystem {
   boundary: Weak<dyn ShardBoundary>,
   dead_letters: Weak<ActorRef>,
   scheduler: Weak<LightArrayRevolverScheduler>,
+  custom_scheduler: Option<Weak<dyn Scheduler>>,
   default_task_executor: Weak<dyn TaskExecutor>,
 }
 
@@ -101,7 +102,12 @@ impl WeakActorSystem {
     scheduler: Weak<LightArrayRevolverScheduler>,
     default_task_executor: Weak<dyn TaskExecutor>,
   ) -> Self {
-    Self { name, executor, boundary, dead_letters, scheduler, default_task_executor }
+    Self { name, executor, boundary, dead_letters, scheduler, custom_scheduler: None, default_task_executor }
+  }
+
+  pub(crate) fn with_custom_scheduler(mut self, custom_scheduler: Option<Weak<dyn Scheduler>>) -> Self {
+    self.custom_scheduler = custom_scheduler;
+    self
   }
 
   pub(super) fn same_system(&self, other: &Self) -> bool {
@@ -475,6 +481,9 @@ impl WeakActorSystem {
   /// the execution permit and cannot be refused as a concurrent use.
   pub fn scheduler(&self) -> Arc<dyn Scheduler> {
     let _executor = self.upgrade();
+    if let Some(custom) = &self.custom_scheduler {
+      return custom.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
+    }
     self.scheduler.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
   }
 
@@ -901,6 +910,7 @@ impl Clone for WeakActorSystem {
       boundary: self.boundary.clone(),
       dead_letters: self.dead_letters.clone(),
       scheduler: self.scheduler.clone(),
+      custom_scheduler: self.custom_scheduler.clone(),
       default_task_executor: self.default_task_executor.clone(),
     }
   }

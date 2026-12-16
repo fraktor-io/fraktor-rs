@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use super::Callback;
+use super::Round;
 
 /// A single registration's callback and, for a repeating one, its interval.
 ///
@@ -27,18 +27,18 @@ use super::Callback;
 /// next deadline after the callback returns.
 pub(crate) struct Registration {
   interval: Option<Duration>,
-  callback: Callback,
+  callback: Round,
 }
 
 impl Registration {
   /// Makes a registration that repeats every `interval`.
-  pub(crate) fn repeating(interval: Duration, callback: Callback) -> Self {
+  pub(crate) fn repeating(interval: Duration, callback: Round) -> Self {
     assert!(!interval.is_zero(), "a repeating schedule needs a non-zero interval");
     Self { interval: Some(interval), callback }
   }
 
   /// Makes a registration that runs once and then is gone.
-  pub(crate) fn once(callback: Callback) -> Self {
+  pub(crate) fn once(callback: Round) -> Self {
     Self { interval: None, callback }
   }
 
@@ -48,7 +48,7 @@ impl Registration {
   }
 
   /// Returns the callback this registration runs.
-  pub(crate) fn callback(&self) -> Callback {
+  pub(crate) fn callback(&self) -> Round {
     self.callback.clone()
   }
 }

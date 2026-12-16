@@ -31,6 +31,7 @@ use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, RepeatControl, ScheduleError, Scheduler,
   SchedulerLogEvent, SchedulerTask, TaskExecutor,
 };
+use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use crate::kernel::actor::{Actor, ActorContext, DeadLetter, Props, SchedulerSettings};
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
@@ -55,12 +56,6 @@ impl super::SchedulerInner {
   pub(super) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
     let replaced = self.failure_catcher.with(|slot| mem::replace(slot, catcher));
     drop(replaced);
-  }
-}
-
-impl LightArrayRevolverScheduler {
-  pub(crate) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
-    self.inner.set_failure_catcher(catcher);
   }
 }
 
@@ -635,6 +630,44 @@ fn tick_wrap_around_executes_scheduled_tasks() {
   }
   let expected_all: Vec<u32> = (0u32..12).collect();
   assert_eq!(*order.lock(), expected_all);
+}
+
+#[test]
+fn terminating_the_system_closes_its_injected_scheduler() {
+  let setup = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|| {
+    Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::defaults(), Arc::new(ManualClock::new(0))))
+      as Arc<dyn Scheduler>
+  }));
+  for delay in [Duration::from_millis(10), Duration::from_secs(1), Duration::from_secs(60)] {
+    for pending in [1, 3, 8] {
+      let mut system = ActorSystem::with_setup("InjectedClose", Arc::new(ChannelBoundary::new()), setup.clone());
+      let scheduler = system.scheduler();
+      let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+      let mut counters = Vec::new();
+      for index in 0..=pending {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&runs);
+        let task = Arc::new(FnSchedulerTask::run_on_close(move || {
+          observed.fetch_add(1, Ordering::SeqCst);
+        }));
+        let handle = scheduler.schedule_once(delay, task, Arc::clone(&executor)).unwrap();
+        if index == 0 {
+          assert!(handle.cancel());
+        }
+        counters.push(runs);
+      }
+      assert!(counters.iter().all(|runs| runs.load(Ordering::SeqCst) == 0));
+
+      system.terminate_and_run();
+
+      assert_eq!(counters[0].load(Ordering::SeqCst), 0);
+      for runs in &counters[1..] {
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+      }
+      let extra = Arc::new(FnSchedulerTask::new(|| {}));
+      assert!(matches!(scheduler.schedule_once(delay, extra, executor), Err(ScheduleError::SchedulerShutDown(_))));
+    }
+  }
 }
 
 #[test]

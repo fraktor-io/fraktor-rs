@@ -95,6 +95,7 @@ pub struct ActorSystem {
   pub(super) boundary: Weak<dyn ShardBoundary>,
   pub(super) dead_letters: Weak<ActorRef>,
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
+  pub(super) custom_scheduler: Option<Arc<dyn Scheduler>>,
   pub(super) default_task_executor: Arc<dyn TaskExecutor>,
   pub(super) execution_context: Arc<dyn TaskExecutor>,
   pub(super) event_stream: EventStream,
@@ -347,6 +348,7 @@ impl ActorSystem {
       Arc::downgrade(&self.scheduler),
       Arc::downgrade(&self.default_task_executor),
     )
+    .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
   }
 
   pub(super) fn adapter_view(&self, extensions: ExtensionAccess) -> Self {
@@ -357,6 +359,7 @@ impl ActorSystem {
       boundary: self.boundary.clone(),
       dead_letters: self.dead_letters.clone(),
       scheduler: Arc::clone(&self.scheduler),
+      custom_scheduler: self.custom_scheduler.as_ref().map(Arc::clone),
       default_task_executor: Arc::clone(&self.default_task_executor),
       execution_context: Arc::clone(&self.execution_context),
       event_stream: self.event_stream.clone(),
@@ -370,7 +373,7 @@ impl ActorSystem {
   ///
   /// Mirrors `ActorSystem.scheduler`.
   pub fn scheduler(&self) -> Arc<dyn Scheduler> {
-    Arc::clone(&self.scheduler) as Arc<dyn Scheduler>
+    self.custom_scheduler.as_ref().map(Arc::clone).unwrap_or_else(|| Arc::clone(&self.scheduler) as Arc<dyn Scheduler>)
   }
 
   pub(crate) fn scheduler_clock(&self) -> Option<Arc<dyn Clock>> {

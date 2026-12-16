@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::*;
+use crate::kernel::actor::SchedulerSettings;
 use crate::kernel::tests::dilated;
 use alloc::{format, vec};
 use core::time::Duration;
@@ -1961,13 +1962,15 @@ impl Executor {
     fatal_error_settings: FatalErrorSettings,
     _user_guardian_provided: bool,
   ) -> Self {
+    let setup = setup::ActorSystemSetup::empty().with_setup(scheduler_settings);
+    let scheduler = SystemScheduler::new(&setup, &boundary, failure_catcher.clone());
     Self::new_for_system(
       root,
       boundary,
-      scheduler_settings,
+      scheduler,
       failure_catcher,
       fatal_error_settings,
-      &setup::ActorSystemSetup::empty(),
+      &setup,
       None,
       Weak::new(),
       None,
@@ -10773,10 +10776,12 @@ mod active_runs_termination_c7_tests {
       .with_setup(DispatcherPrerequisites::new(Arc::new(NoOpSignalFactory)))
       .with_setup(dispatchers);
     let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "DelayedBoundary")));
+    let shard = Arc::clone(&boundary) as Arc<dyn ShardBoundary>;
+    let scheduler = SystemScheduler::new(&setup, &shard, None);
     let executor = Executor::new_for_system(
       root,
-      Arc::clone(&boundary) as Arc<dyn ShardBoundary>,
-      SchedulerSettings::defaults(),
+      shard,
+      scheduler,
       None,
       FatalErrorSettings::defaults(),
       &setup,
@@ -10996,10 +11001,12 @@ mod active_runs_termination_c7_tests {
       .with_setup(DispatcherPrerequisites::new(Arc::new(NoOpSignalFactory)))
       .with_setup(dispatchers);
     let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "BoundedBatch")));
+    let shard = Arc::clone(&boundary) as Arc<dyn ShardBoundary>;
+    let scheduler = SystemScheduler::new(&setup, &shard, None);
     let executor = Executor::new_for_system(
       root,
-      Arc::clone(&boundary) as Arc<dyn ShardBoundary>,
-      SchedulerSettings::defaults(),
+      shard,
+      scheduler,
       None,
       FatalErrorSettings::defaults(),
       &setup,

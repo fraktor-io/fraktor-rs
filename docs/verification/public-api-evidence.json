@@ -2869,5 +2869,19 @@
       "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#rejectionNamesTheFirstShortSetting"
     ],
     "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
+  },
+  "scheduler-setup-injection": {
+    "mbt": [
+      "explicitly-triggered-scheduler"
+    ],
+    "pbt": [
+      "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler_test.rs#terminating_the_system_closes_its_injected_scheduler",
+      "crates/fraktor-actor-kernel/src/kernel/actor/setup/scheduler_setup_test.rs#every_system_started_from_one_scheduler_setup_runs_on_its_own_scheduler",
+      "crates/fraktor-actor-kernel/src/kernel/actor/setup/scheduler_setup_test.rs#a_system_without_a_scheduler_setup_runs_on_its_revolver_scheduler"
+    ],
+    "quint": [
+      "crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt#cancelledHandleHasNoPendingRun"
+    ],
+    "scope": "SchedulerSetup を入れたシステムで ActorSystem::scheduler・弱い参照・actor の context が工場の作ったスケジューラを返し、システムごとに別の実体になり、入れないシステムは回転式スケジューラのままであることを照合する。dyn Scheduler から具体の型へ戻せることを使い、差し替えた ManualScheduler の Scheduler としての予約・停止・取消を .qnt と MBT で照合する。"
   }
 }

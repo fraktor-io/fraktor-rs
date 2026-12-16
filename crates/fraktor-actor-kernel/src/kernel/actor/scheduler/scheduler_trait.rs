@@ -16,6 +16,7 @@
 
 //! Platform-independent [`Scheduler`] trait.
 
+use core::any::Any;
 use core::time::Duration;
 
 use super::{Cancellable, FnSchedulerTask, RepeatingMessageTask, ScheduleError, SchedulerTask, TaskExecutor};
@@ -32,7 +33,12 @@ mod tests;
 /// Mirrors `org.apache.pekko.actor.Scheduler`. Repeating message helpers stop
 /// automatically once `receiver`'s mailbox is closed, matching Pekko's
 /// `receiver.isTerminated` check.
-pub trait Scheduler: Send + Sync {
+///
+/// A `dyn Scheduler` upcasts to `dyn Any`, so a caller can recover the concrete
+/// scheduler a system runs on, as Pekko's typed `ManualTime.apply` matches
+/// `system.scheduler` against `ExplicitlyTriggeredScheduler`
+/// (`ManualTime.scala:45-48`).
+pub trait Scheduler: Any + Send + Sync {
   /// Schedules `task` to run once after `delay`.
   fn schedule_once(
     &self,
@@ -113,6 +119,10 @@ pub trait Scheduler: Send + Sync {
     let task = Arc::new(RepeatingMessageTask::new(receiver, message, sender));
     self.schedule_at_fixed_rate(initial_delay, interval, task, executor)
   }
+
+  /// Releases scheduler resources when the owning actor system terminates.
+  /// Schedulers without a shutdown lifecycle need no action.
+  fn close(&self) {}
 
   /// Returns the maximum scheduling frequency in Hz (`1.0 / tick_duration`).
   fn max_frequency(&self) -> f64;
