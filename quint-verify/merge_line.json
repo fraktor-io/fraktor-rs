@@ -1,5 +1,5 @@
 {
-  "spec": "tools/xtask/xtask/merge_line.qnt",
+  "spec": "tools/xtask/specs/merge_line.qnt",
   "main": "merge_line",
   "invariant": "safe",
   "max_steps": 5,

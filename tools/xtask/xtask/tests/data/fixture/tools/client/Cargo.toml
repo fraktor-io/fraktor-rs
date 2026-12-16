@@ -1,0 +1,8 @@
+[package]
+name="client"
+version.workspace=true
+publish=false
+edition="2021"
+[dependencies]
+local={path="../../crates/core",package="cfg-if"}
+registry={version="=1.0.4",package="cfg-if"}

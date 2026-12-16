@@ -1,0 +1,5 @@
+[workspace]
+members=["crates/core","tools/client","examples"]
+resolver="2"
+[workspace.package]
+version = "1.0.5"

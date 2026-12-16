@@ -1,0 +1,5 @@
+[package]
+name="cfg-if"
+version.workspace=true
+edition="2021"
+license="MIT"
