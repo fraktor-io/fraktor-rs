@@ -48,9 +48,7 @@ fn spawn_and_join<T: Send + Sync + 'static>(
       })
     })
     .collect();
-  for handle in handles {
-    handle.join().expect("producer join");
-  }
+  handles.into_iter().for_each(|handle| handle.join().expect("producer join"));
 }
 
 fn assert_drained(send_queue: &mut SendQueue<Msg>, producers: usize, demand: usize, expected: Range<usize>) {
@@ -70,9 +68,7 @@ fn deliver_all_messages() {
   let mut send_queue = SendQueue::new();
   send_queue.request(10);
   send_queue.inject(SendQueueBuffer::new(128)).expect("inject");
-  for msg in ["a", "b", "c"] {
-    assert_eq!(send_queue.offer(msg), Ok(()));
-  }
+  assert_eq!((send_queue.offer("a"), send_queue.offer("b"), send_queue.offer("c")), (Ok(()), Ok(()), Ok(())));
   assert_eq!(
     [send_queue.poll_next(), send_queue.poll_next(), send_queue.poll_next()],
     [Some("a"), Some("b"), Some("c")]
@@ -83,8 +79,7 @@ fn deliver_all_messages() {
 #[test]
 fn deliver_messages_enqueued_before_materialization() {
   let mut queue = SendQueueBuffer::new(128);
-  assert_eq!(queue.offer("a"), Ok(()));
-  assert_eq!(queue.offer("b"), Ok(()));
+  assert_eq!((queue.offer("a"), queue.offer("b")), (Ok(()), Ok(())));
   let mut send_queue = SendQueue::new();
   send_queue.request(10);
   assert_eq!(send_queue.poll_next(), None);

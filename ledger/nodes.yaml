@@ -27238,6 +27238,10 @@ nodes:
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/fraktor-remote-kernel/tests/send_queue_spec.rs
+    tests_not_counted:
+    - test: return_rejected_messages_to_caller
+      kind: auxiliary
+      reason: 'Rust ownership regression test for rejected SendQueue and SendQueueBuffer offers (#440).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/SerializationErrorSpec.scala
