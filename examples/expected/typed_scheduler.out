@@ -1,0 +1,10 @@
+t=50ms: received foo
+t=100ms: thunk executed
+t=100ms: received from-thunk
+t=100ms: received tick
+t=150ms: received tick
+t=200ms: received tick
+t=200ms: cancelled fixed-delay returned=true is_cancelled=true
+t=350ms: received rate-tick
+t=400ms: received rate-tick
+t=400ms: cancelled fixed-rate returned=true is_cancelled=true

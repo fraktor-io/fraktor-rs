@@ -128,6 +128,10 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 64 | `classic_aggregator` | ホテルの見積もりを価格順にまとめる。応答しないホテルがあるときは受信タイムアウトで届いた分だけを返す。 | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala` (`#behavior`) |
 | 65 | `classic_per_session_child` | 依頼ごとに子アクターを起動して鍵と財布を集める。依頼者が待ち時間に上限を設けても、ほかの依頼は独立して完了する。 | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#per-session-child`) |
 | 66 | `classic_tail_chopping` | 主系の応答が遅ければ予備にも問い合わせ、先に届いた結果を返す。両方から応答がなければタイムアウトを通知する。 | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala` (`#behavior`) |
+| 67 | `typed_coordinated_shutdown` | 型付き `CoordinatedShutdown`（フェーズ実行・`add_task`・`add_cancellable_task`・`TypedActorRefOps::to_classic` 経由の `add_actor_termination_task`・カスタム `Reason`・`ActorSystem::terminate`） | 中級 | typed | `docs/src/test/scala/docs/actor/typed/CoordinatedActorShutdownSpec.scala`, `docs/src/test/scala/docs/actor/ActorDocSpec.scala` |
+| 68 | `typed_scheduler` | 型付き `ActorSystem::scheduler()` と `ActorContext::schedule_once`（単発メッセージ・クロージャ・固定遅延/固定レート周期・キャンセル） | 中級 | typed | `docs/src/test/scala/docs/actor/SchedulerDocSpec.scala`（`#schedule-one-off-message`・`#schedule-one-off-thunk`・`#schedule-recurring`） |
+| 69 | `typed_graceful_stop` | `graceful_stop_with` と `CoordinatorCommand::Shutdown` で型付きコーディネーターを止める。コーディネーターはワーカーを `watch` して `ActorContext::stop` で止め、停止中の振る舞いで新しい仕事を断り、`Signal::Terminated` で `Behaviors::stopped` を返す | 中級 | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#gracefulStop-actor`, `#gracefulStop`） |
+| 70 | `typed_receive_timeout` | 型付き `ActorContext::set_receive_timeout` と `ActorContext::cancel_receive_timeout`（初期タイムアウト・更新・メッセージによるリセット・キャンセル） | 基本 | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#receive-timeout`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -149,6 +153,10 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `classic_dispatcher_selection` は実行例と同じ親子をディスパッチャーごとに 1 スレッドのプールで動かし、暗黙と明示の既定の子がシステム既定のワーカーで、`my-dispatcher` の子が親のワーカーで動くことを確かめる（`cargo test -p fraktor-examples --test integration classic_dispatcher_selection`）。
 - `classic_mailbox_selection` は実行例と同じ親を起動し、どちらの子も動く前に 3 件ずつ送り、既定のメールボックスの子が `[1, 2, 3]`、名前付きの容量 1 のメールボックスの子が `[1]` を受け取ることを確かめる（`cargo test -p fraktor-examples --test integration classic_mailbox_selection`）。
 - `classic_logging` は同じアクターを `FraktorSpec` 上で作り、DEBUG の `Starting`、INFO の `Received test`、WARNING の `Received unknown message: <text>` を `EventFilter` で捕まえる（`cargo test -p fraktor-examples --test integration classic_logging`）。
+- `typed_coordinated_shutdown` はフェーズ実行、キャンセル済みタスクのスキップ、`add_actor_termination_task` による型付きワーカー停止、カスタム `Reason` と `ActorSystem::terminate`、および不明フェーズ・空タスク名の拒否を確かめる（`cargo test -p fraktor-examples --test integration typed_coordinated_shutdown`）。
+- `typed_scheduler` は `ActorContext::schedule_once`・`Scheduler::schedule_with_fixed_delay`・`Scheduler::schedule_at_fixed_rate`・キャンセル、および 0 周期・終了後スケジュールの拒否を確かめる（`cargo test -p fraktor-examples --test integration typed_scheduler`）。
+- `typed_graceful_stop` は `Shutdown` 前の仕事転送、停止中の仕事拒否、ワーカー終了後のコーディネーター停止、および `Shutdown` を無視するアクターでの `AskError::AskTimedOut` を確かめる（`cargo test -p fraktor-examples --test integration typed_graceful_stop`）。
+- `typed_receive_timeout` は初期タイムアウト設定、`Hello` での更新、`Ping` でのリセット、`IdleTimeout` 発火とキャンセル、および `cancel_receive_timeout` 後の古い `ReceiveTimeout` 破棄を確かめる（`cargo test -p fraktor-examples --test integration typed_receive_timeout`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

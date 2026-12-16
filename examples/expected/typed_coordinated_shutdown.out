@@ -1,0 +1,13 @@
+[custom_reason_shutdown]
+  cancelled_ok=true
+  before-service-unbind:flush-state
+  service-unbind:worker:received_stop
+  service-unbind:worker:post_stop
+  service-requests-done:after-worker-stopped
+  reason=UserInitiatedShutdown
+  run_ok=true
+  system_terminated=true
+[system_terminate_shutdown]
+  before-service-unbind:on-system-terminate
+  reason=ActorSystemTerminateReason
+  system_terminated=true
