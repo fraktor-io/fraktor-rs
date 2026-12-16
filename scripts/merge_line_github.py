@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from merge_line import (  # noqa: E402
+    ACT,
     CONFLICTING,
     EJECTED_LABEL,
     FAILURE,
@@ -35,6 +36,7 @@ from merge_line import (  # noqa: E402
     PARALLEL,
     PENDING,
     SERIAL,
+    SHADOW,
     SUCCESS,
     Action,
     Decision,
@@ -42,9 +44,10 @@ from merge_line import (  # noqa: E402
     base_candidates,
     decide,
     overlaps,
+    review_gate,
+    summary,
 )
 
-SHADOW, ACT = "shadow", "act"
 BUG_LABEL = "bug"
 OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 NOT_EJECTED = {"merged", "manual"}
@@ -56,13 +59,16 @@ LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(ow
 
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
+ ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
+ lastForcePush:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}
+ reviews(last:100){nodes{author{login} commit{oid} submittedAt}}
  labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
  timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{
   __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
   ... on PullRequestCommit{commit{oid}}}}
- commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId}
-  ... on StatusContext{context state createdAt}}}}}}}"""
+ commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){totalCount nodes{__typename
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt app{slug}}}
+  ... on StatusContext{context state createdAt description creator{login}}}}}}}}"""
 
 ARM = (
     "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge("
@@ -95,13 +101,17 @@ def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[fl
     return call
 
 
-def required_checks(contexts: list[dict], required: frozenset[str]) -> str:
+def required_checks(contexts: list[dict], required: frozenset[str], ready_since: str = "") -> str:
     """success, pending or failure over the required checks; a required check not reported yet
     is pending (its gate job is created only when the jobs it needs finish). Only the newest
-    context of each name counts, so a failed run that was rerun no longer decides."""
+    context of each name counts, so a failed run that was rerun no longer decides. A context
+    that started before the PR last became ready (`ready_since`) is not counted: a Draft run
+    passes the gates with the heavy checks skipped (#640, #646)."""
     newest: dict[str, dict] = {}
     for c in contexts:
         name = c.get("name") or c.get("context")
+        if ready_since and _started(c) and _started(c) < ready_since:
+            continue
         if name in required and (name not in newest or _age(c) > _age(newest[name])):
             newest[name] = c
     if len(newest) < len(required):
@@ -119,6 +129,23 @@ def _age(c: dict) -> tuple[int, str]:
     if c["__typename"] == "CheckRun":
         return (c.get("databaseId") or 0, c.get("startedAt") or c.get("completedAt") or "")
     return (0, c.get("createdAt") or "")
+
+
+def _started(c: dict) -> str:
+    """When the run behind a context started. A check run takes its suite's creation, the event
+    that started the workflow run: a Draft run still going when the PR becomes ready creates its
+    gate after the ready event, yet its suite is older (#646). Without a suite, its own start;
+    "" for a queued check run, which is newer than any event."""
+    if c["__typename"] == "CheckRun":
+        suite = (c.get("checkSuite") or {}).get("createdAt")
+        return suite or c.get("startedAt") or c.get("completedAt") or ""
+    return c.get("createdAt") or ""
+
+
+def ready_since(events: list[dict]) -> str:
+    """When the PR last became ready for review, or "" for a PR that was never a Draft. The
+    events come from a connection of their own, so no other timeline event pushes them out."""
+    return max((e["createdAt"] for e in events), default="")
 
 
 def _state(c: dict) -> str:
@@ -176,7 +203,8 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}"
     raw = graphql(run, query, owner=owner, name=name)["repository"]
     required = required_names(run, repo)
-    pulls = [to_pull(raw[f"p{n}"], required) for n in numbers]
+    now = dt.datetime.now(dt.timezone.utc)
+    pulls = [to_pull(raw[f"p{n}"], required, now) for n in numbers]
     candidates = base_candidates(pulls, outside, stage)
     if candidates:
         main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
@@ -232,9 +260,62 @@ def conflict_noted(run: Runner, repo: str, number: int, head: str) -> bool:
     return bool(out.strip())
 
 
-def to_pull(r: dict, required: frozenset[str]) -> Pull:
+def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
+    """Approximate the push with the first suite, bounded by the latest force push and ready event."""
+    suites = [(c.get("checkSuite") or {}).get("createdAt") for c in contexts]
+    pushed = min((at for at in suites if at), default=commit.get("committedDate") or r["createdAt"])
+    ready = ready_since(r["ready"]["nodes"]) or r["createdAt"]
+    force_push = max((e["createdAt"] for e in r["lastForcePush"]["nodes"]), default="")
+    return max(pushed, ready, force_push)
+
+
+def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
+    checks = [
+        c
+        for c in contexts
+        if c.get("name") == name and ((c.get("checkSuite") or {}).get("app") or {}).get("slug") == app
+    ]
+    return max(checks, key=_age, default=None)
+
+
+def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
+    check = latest_check(contexts, "CodeRabbit", "coderabbitai")
+    statuses = [
+        c
+        for c in contexts
+        if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
+    ]
+    status = max(statuses, key=_age, default=None)
+    if (check and check["status"] != "COMPLETED") or (status and status["state"] == "PENDING"):
+        return PENDING
+    if any(
+        (review.get("author") or {}).get("login") == "coderabbitai"
+        and (review.get("commit") or {}).get("oid") == r["headRefOid"]
+        and review["submittedAt"]
+        for review in r["reviews"]["nodes"]
+    ):
+        return SUCCESS
+    if check:
+        if check["conclusion"] in {"SUCCESS", "SKIPPED"}:
+            return SUCCESS
+        message = check.get("title")
+    else:
+        if not status:
+            return None
+        if status["state"] == "SUCCESS":
+            return SUCCESS
+        message = status.get("description")
+    text = (message or "").lower()
+    if "rate limit" in text or "skipped" in text:
+        return SUCCESS
+    return FAILURE
+
+
+def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
     head_commits = r["commits"]["nodes"]
     head_commit = head_commits[0]["commit"] if head_commits else {}
+    if head_commit.get("oid") != r["headRefOid"]:
+        raise RuntimeError(f"#{r['number']} head changed while reading checks")
     rollup = head_commit.get("statusCheckRollup") or {}
     contexts = rollup.get("contexts") or {"totalCount": 0, "nodes": []}
     for what, connection in (
@@ -245,6 +326,7 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         if connection["totalCount"] > len(connection["nodes"]):
             raise RuntimeError(f"#{r['number']} has {connection['totalCount']} {what}; only the first 100 were read")
     labels = {label["name"] for label in r["labels"]["nodes"]}
+    bugbot = latest_check(contexts["nodes"], "Cursor Bugbot", "cursor")
     return Pull(
         number=r["number"],
         head=r["headRefOid"],
@@ -252,7 +334,13 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         bug=BUG_LABEL in labels,
         lines=r["additions"] + r["deletions"],
         hold=HOLD_LABEL in labels,
-        checks=required_checks(contexts["nodes"], required),
+        review=review_gate(
+            review_start(r, head_commit, contexts["nodes"]),
+            now,
+            coderabbit_state(r, contexts["nodes"]),
+            bugbot_running=bugbot is not None and bugbot["status"] != "COMPLETED",
+        ),
+        checks=required_checks(contexts["nodes"], required, ready_since(r["ready"]["nodes"])),
         unresolved=sum(1 for t in r["reviewThreads"]["nodes"] if not t["isResolved"]),
         mergeable=r["mergeable"],
         merge_state=r["mergeStateStatus"],
@@ -316,49 +404,6 @@ def armed_files(run: Runner, repo: str, pulls: list[Pull], decision: Decision) -
         n: run(["api", "--paginate", f"repos/{repo}/pulls/{n}/files?per_page=100", "--jq", ".[].filename"]).splitlines()
         for n in sorted(armed)
     }
-
-
-def summary(
-    mode: str,
-    stage: int,
-    now: str,
-    pulls: list[Pull],
-    decision: Decision,
-    shared: list[tuple[int, int, tuple[str, ...]]],
-) -> str:
-    """The line, the decisions and the waits; `auto-merge since` shows when each armed PR was armed."""
-    by_number = {p.number: p for p in pulls}
-    rows = [
-        f"## Merge line ({mode}, stage {stage}, {now})",
-        "",
-        "| # | PR | head | bug | lines | checks | contains main | unresolved | auto-merge since | in queue |",
-    ]
-    rows.append("|---|---|---|---|---|---|---|---|---|---|")
-    for i, n in enumerate(decision.order, 1):
-        p = by_number[n]
-        cells = [
-            str(i),
-            f"#{n}",
-            f"`{p.head[:8]}`",
-            _yes(p.bug),
-            str(p.lines),
-            p.checks,
-            _yes(p.current),
-            str(p.unresolved),
-            p.armed_at if p.auto_merge else "",
-            _yes(p.in_queue),
-        ]
-        rows.append("| " + " | ".join(cells) + " |")
-    verb = "Applied" if mode == ACT else "Would apply"
-    rows += ["", f"### {verb} at {now}", ""] + [f"- {a.kind} #{a.pr} at `{a.head[:8]}`" for a in decision.actions]
-    rows += ["", "### Waiting", ""] + [f"- {w}" for w in decision.waits]
-    rows += ["", "### Armed PRs touching the same files", ""]
-    rows += [f"- #{a} and #{b}: " + ", ".join(f"`{path}`" for path in paths) for a, b, paths in shared] or ["- none"]
-    return "\n".join(rows) + "\n"
-
-
-def _yes(flag: bool) -> str:
-    return "yes" if flag else ""
 
 
 def main(argv: list[str] | None = None) -> int:

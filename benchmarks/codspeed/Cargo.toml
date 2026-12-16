@@ -1,0 +1,38 @@
+[package]
+name = "fraktor-codspeed"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+autobenches = false
+
+[workspace]
+
+[dev-dependencies]
+codspeed-criterion-compat = { version = "6.1.0", default-features = false }
+fraktor-actor = { path = "../../crates/fraktor-actor" }
+fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
+fraktor-actor-typed = { path = "../../crates/fraktor-actor-typed" }
+fraktor-remote-kernel = { path = "../../crates/fraktor-remote-kernel" }
+fraktor-remote-kernel-domain = { path = "../../crates/fraktor-remote-kernel-domain" }
+fraktor-remote-port = { path = "../../crates/fraktor-remote-port" }
+fraktor-stream-kernel = { path = "../../crates/fraktor-stream-kernel" }
+
+[[bench]]
+name = "classic_actor"
+harness = false
+
+[[bench]]
+name = "typed_actor"
+harness = false
+
+[[bench]]
+name = "stream_pipeline"
+harness = false
+
+[[bench]]
+name = "remote_codec"
+harness = false
+
+[profile.bench]
+debug = "line-tables-only"

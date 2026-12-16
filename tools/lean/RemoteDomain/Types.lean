@@ -192,6 +192,15 @@ inductive handshake.input_disposition.InputDisposition where
 | Deliver : handshake.input_disposition.InputDisposition
 | Retain : handshake.input_disposition.InputDisposition
 
+/-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState]
+    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quarantine.quarantine_stream_state.QuarantineStreamState where
+| Active : quarantine.quarantine_stream_state.QuarantineStreamState
+| Idle : quarantine.quarantine_stream_state.QuarantineStreamState
+| Removed : quarantine.quarantine_stream_state.QuarantineStreamState
+
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase]
     Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 22:0-29:1
     Visibility: public -/

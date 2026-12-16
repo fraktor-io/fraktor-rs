@@ -39,8 +39,7 @@ scenarios:
     - drainFinished
     - flushCloseNotify
     - completeStage
-    mbt_replays:
-    - mbt-replays/stream-io-tls.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-379
@@ -67,8 +66,7 @@ scenarios:
     - peerCloseNotify
     - flushCloseNotify
     - completeStage
-    mbt_replays:
-    - mbt-replays/stream-io-tls.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
@@ -87,8 +85,7 @@ scenarios:
     - deliverTruncation
     - cancelWhileTruncationPending
     - completeStage
-    mbt_replays:
-    - mbt-replays/stream-io-tls.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:235-240
@@ -105,8 +102,7 @@ scenarios:
     - flushToUser
     - handshakeFinished
     - failTls
-    mbt_replays:
-    - mbt-replays/stream-io-tls.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-525
@@ -118,8 +114,7 @@ scenarios:
     - buffersReleasedOnce
     quint_actions:
     - failTls
-    mbt_replays:
-    - mbt-replays/stream-io-tls.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-107

@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor/specs/calling_thread_dispatch.qnt",
   "source": "crates/fraktor-actor/tests/calling_thread_dispatch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "calling_thread_dispatch_mbt_test",
   "test": "calling_thread_dispatch_rejects_the_nested_run",

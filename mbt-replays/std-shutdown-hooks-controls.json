@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-std/specs/std_shutdown_hooks.qnt",
+  "source": "crates/fraktor-actor-adaptor-std/src/shutdown_hooks/shutdown_hook_registry_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-adaptor-std/src/shutdown_hooks/shutdown_hook_registry.rs"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "fraktor_actor_adaptor_std",
+  "test": "shutdown_hooks::shutdown_hook_registry::tests::shutdown_hook_registry_mbt_test::std_shutdown_hooks_rejects_negative_control_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-std/tests/std_shutdown_hooks_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -41,6 +41,11 @@ and that were created before it (#1815). It leaves alone a run whose branch
 exists, a later run, a run of another event and a finished run, cancels
 nothing when the branches cannot be read, and reads each branch again before
 cancelling.
+
+A Docs CI merge group verifies its parents, diffs its head against
+`merge_group.base_sha`, runs the docs checks that diff selects, and Docs CI
+Gate judges their results (#637). The gate before #637, which judged only a
+fingerprint precondition, is replayed as the negative control.
 """
 
 from __future__ import annotations
@@ -244,13 +249,79 @@ class SecurityRuns(unittest.TestCase):
             cancels(BEFORE_SECURITY_GROUP, "true", current, security_run("synchronize", attempt="2", run_id=4000))
         )
 
-    def test_one_runner_job_per_run_and_the_secrets_scan_runs_after_a_failed_scan(self):
-        self.assertEqual(runner_jobs(self.workflow), 1)
+    def test_one_trivy_runner_job_per_run_and_the_secrets_scan_runs_after_a_failed_scan(self):
+        self.assertEqual(runner_jobs({"jobs": {"trivy": self.workflow["jobs"]["trivy"]}}), 1)
         steps = {step.get("id"): step for step in self.workflow["jobs"]["trivy"]["steps"]}
         self.assertIn("!cancelled()", steps["secrets"]["if"])
         before = load("security.yml")
         before["jobs"]["trivy"]["strategy"] = {"matrix": BEFORE_SECURITY_MATRIX}
-        self.assertEqual(runner_jobs(before), 2)
+        self.assertEqual(runner_jobs({"jobs": {"trivy": before["jobs"]["trivy"]}}), 2)
+
+
+PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+SHA256_CHECK = re.compile(r'echo "\$CARGO_AUDIT_SHA256  \$archive" \| sha256sum --check --strict\n(?:.*\n)*tar ')
+
+
+def cargo_audit_violations(workflow: dict) -> list[str]:
+    """Supply-chain shape of the Security workflow's cargo-audit job (#505)."""
+    job = workflow["jobs"].get("cargo-audit")
+    if job is None:
+        return ["no cargo-audit job"]
+    found = []
+    if job.get("runs-on") != "ubuntu-latest":
+        found.append("runs-on is not ubuntu-latest")
+    if job.get("permissions") != {"contents": "read"}:
+        found.append("permissions are not contents: read")
+    if "merge_group" in workflow["on"]:
+        found.append("merge_group trigger")
+    steps = job["steps"]
+    for step in steps:
+        uses = step.get("uses")
+        if uses and not PINNED_ACTION.match(uses):
+            found.append(f"action not pinned to a commit SHA: {uses}")
+        if uses and uses.startswith("actions/checkout@") and (step.get("with") or {}).get("persist-credentials") is not False:
+            found.append("checkout persists credentials")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(job.get("env", {}).get("CARGO_AUDIT_SHA256", ""))):
+        found.append("no SHA-256 digest for cargo-audit")
+    install = "\n".join(str(step.get("run", "")) for step in steps)
+    if not SHA256_CHECK.search(install):
+        found.append("archive is not checked against the digest before extraction")
+    if "python3 scripts/check_cargo_audit.py" not in install:
+        found.append("does not run scripts/check_cargo_audit.py")
+    return found
+
+
+class SecurityCargoAudit(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("security.yml")
+
+    def test_the_cargo_audit_job_is_pinned_and_least_privilege(self):
+        self.assertEqual(cargo_audit_violations(self.workflow), [])
+        self.assertEqual(self.workflow["jobs"]["cargo-audit"]["timeout-minutes"], 15)
+
+    def test_the_trivy_job_is_kept(self):
+        self.assertIn("trivy", self.workflow["jobs"])
+
+    def test_each_weakened_job_is_caught(self):
+        mutants = {
+            "runs-on is not ubuntu-latest": lambda job, wf: job.update({"runs-on": "self-hosted"}),
+            "permissions are not contents: read": lambda job, wf: job.update({"permissions": {"contents": "write"}}),
+            "merge_group trigger": lambda job, wf: wf["on"].update({"merge_group": None}),
+            "action not pinned to a commit SHA: actions/checkout@v4": lambda job, wf: job["steps"][0].update(
+                {"uses": "actions/checkout@v4"}
+            ),
+            "checkout persists credentials": lambda job, wf: job["steps"][0].pop("with"),
+            "no SHA-256 digest for cargo-audit": lambda job, wf: job["env"].pop("CARGO_AUDIT_SHA256"),
+            "archive is not checked against the digest before extraction": lambda job, wf: job["steps"][1].update(
+                {"run": job["steps"][1]["run"].replace("sha256sum --check --strict", "true")}
+            ),
+            "does not run scripts/check_cargo_audit.py": lambda job, wf: job["steps"][2].update({"run": "true"}),
+        }
+        for expected, mutate in mutants.items():
+            with self.subTest(expected):
+                workflow = load("security.yml")
+                mutate(workflow["jobs"]["cargo-audit"], workflow)
+                self.assertIn(expected, cargo_audit_violations(workflow))
 
 
 DEFAULT_PR_TYPES = ["opened", "synchronize", "reopened"]
@@ -322,7 +393,12 @@ def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
 
 # The job of each required workflow that checks the merge group's checkout and
 # base before its checks run on the group's tree (#576).
-PARENTS_CHECKED_JOBS = (("ci.yml", "check"), ("quint-verify.yml", "changes"), ("lean-verify.yml", "changes"))
+PARENTS_CHECKED_JOBS = (
+    ("ci.yml", "check"),
+    ("quint-verify.yml", "changes"),
+    ("lean-verify.yml", "changes"),
+    ("docs-ci.yml", "detect-doc-changes"),
+)
 
 
 def parents_step_script(workflow: str, job_id: str) -> str:
@@ -422,6 +498,151 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
     def test_a_gate_under_another_name_is_caught(self):
         self.workflows["lean-verify.yml"]["jobs"]["gate"]["name"] = "Renamed Gate"
         self.assertEqual(merge_group_gaps(self.workflows), ["Lean Verify Gate: job gate does not produce it"])
+
+
+# The docs-ci jobs that run the checks a change selects, and the outputs of
+# detect-doc-changes that select them (#637).
+DOCS_CI_CHECKS = {
+    "docs-hygiene": "run_docs_hygiene",
+    "website-check": "run-website",
+    "doc-semantic-verify": "run-semantic-verify",
+}
+DOCS_CI_GATE_ENV = {
+    "DETECT_RESULT": "success",
+    "RUN_HYGIENE": "true",
+    "HYGIENE_RESULT": "success",
+    "RUN_WEBSITE": "false",
+    "WEBSITE_RESULT": "skipped",
+    "RUN_SEMANTIC_VERIFY": "false",
+    "SEMANTIC_RESULT": "skipped",
+}
+# The merge_group branch of Docs CI Gate before #637, which judged only the
+# fingerprint precondition and ran no docs check.
+DOCS_CI_GATE_BEFORE_637 = r"""if [[ "$EVENT" == merge_group ]]; then
+  if [[ "$PRECONDITION_RESULT" != success ]]; then
+    exit 1
+  fi
+  exit 0
+fi
+exit 1"""
+
+
+def docs_ci_skipped_in_merge_group(workflow: dict) -> list[str]:
+    """docs-ci jobs a merge group skips although its change selects every docs check."""
+    outputs = {output: "true" for output in DOCS_CI_CHECKS.values()}
+    ctx = {**MERGE_GROUP, "needs": {"detect-doc-changes": {"result": "success", "outputs": outputs}}}
+    skipped = []
+    for job_id in ("detect-doc-changes", *DOCS_CI_CHECKS, "gate"):
+        condition = workflow["jobs"][job_id].get("if")
+        text = str(condition)
+        for call, value in STATUS_FUNCTIONS:
+            text = text.replace(call, value)
+        if condition is not None and not evaluate(text, ctx):
+            skipped.append(job_id)
+    return skipped
+
+
+def docs_ci_gate_passes(script: str, event: str, **env: str) -> bool:
+    full_env = {**os.environ, **DOCS_CI_GATE_ENV, "EVENT": event, **env}
+    return subprocess.run(["bash", "-e", "-c", script], env=full_env, capture_output=True).returncode == 0
+
+
+class DocsCiRunsItsChecksInTheMergeGroup(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("docs-ci.yml")
+        self.gate = next(step["run"] for step in self.workflow["jobs"]["gate"]["steps"])
+
+    def test_a_merge_group_runs_every_docs_check_its_change_selects(self):
+        self.assertEqual(docs_ci_skipped_in_merge_group(self.workflow), [])
+
+    def test_each_check_runs_only_when_its_output_selects_it(self):
+        for job_id, output in DOCS_CI_CHECKS.items():
+            with self.subTest(job=job_id):
+                condition = self.workflow["jobs"][job_id]["if"].replace("!cancelled()", "true")
+                ctx = {
+                    **MERGE_GROUP,
+                    "needs": {"detect-doc-changes": {"result": "success", "outputs": {output: "false"}}},
+                }
+                self.assertFalse(evaluate(condition, ctx))
+
+    def test_skipping_a_check_on_merge_group_is_caught(self):
+        job = self.workflow["jobs"]["website-check"]
+        job["if"] = "${{ github.event_name != 'merge_group' && " + job["if"].removeprefix("${{ ")
+        self.assertEqual(docs_ci_skipped_in_merge_group(self.workflow), ["website-check"])
+
+    def test_the_gate_judges_a_merge_group_on_its_docs_checks(self):
+        self.assertTrue(docs_ci_gate_passes(self.gate, "merge_group"))
+        self.assertTrue(docs_ci_gate_passes(self.gate, "merge_group", RUN_HYGIENE="false", HYGIENE_RESULT="skipped"))
+        for env in (
+            {"HYGIENE_RESULT": "failure"},
+            {"HYGIENE_RESULT": "skipped"},
+            {"DETECT_RESULT": "failure"},
+            {"RUN_WEBSITE": "true"},
+            {"RUN_SEMANTIC_VERIFY": ""},
+        ):
+            with self.subTest(env=env):
+                self.assertFalse(docs_ci_gate_passes(self.gate, "merge_group", **env))
+
+    def test_the_gate_before_passed_a_merge_group_whose_docs_check_failed(self):
+        self.assertTrue(
+            docs_ci_gate_passes(
+                DOCS_CI_GATE_BEFORE_637, "merge_group", PRECONDITION_RESULT="success", HYGIENE_RESULT="failure"
+            )
+        )
+
+    def test_detection_diffs_the_merge_group_against_its_base(self):
+        step = next(
+            step
+            for step in self.workflow["jobs"]["detect-doc-changes"]["steps"]
+            if step.get("name") == "Detect docs CI target changes"
+        )
+        self.assertEqual(step["env"]["MERGE_GROUP_BASE"], "${{ github.event.merge_group.base_sha }}")
+        location = subprocess.run(["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True)
+        clean_env = {name: value for name, value in os.environ.items() if name not in location.stdout.split()}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    env=clean_env,
+                ).stdout.strip()
+
+            (repo / "scripts").mkdir()
+            (repo / "scripts" / "detect_docs_ci_changes.py").write_bytes(
+                (ROOT / "scripts" / "detect_docs_ci_changes.py").read_bytes()
+            )
+            git("init", "-q", "-b", "main")
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            base = git("rev-parse", "HEAD")
+
+            def hygiene_selected(*paths: str, script: str = step["run"]) -> str:
+                git("reset", "-q", "--hard", base)
+                for path in paths:
+                    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                    (repo / path).write_text("change\n", encoding="utf-8")
+                    git("add", path)
+                    git("commit", "-q", "-m", f"change {path}")
+                output = repo / "output"
+                env = {**clean_env, "EVENT": "merge_group", "MERGE_GROUP_BASE": base, "PUSH_BEFORE": "", "PUSH_SHA": ""}
+                env["GITHUB_OUTPUT"] = str(output)
+                output.write_text("", encoding="utf-8")
+                subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True, capture_output=True)
+                return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())[
+                    "run_docs_hygiene"
+                ]
+
+            self.assertEqual(hygiene_selected("docs/guide.md"), "true")
+            self.assertEqual(hygiene_selected("crates/a/src/lib.rs"), "false")
+            # A group whose docs commit is not its last one: only a diff from the base sees it.
+            self.assertEqual(hygiene_selected("docs/guide.md", "crates/a/src/lib.rs"), "true")
+            last_commit_only = step["run"].replace('base="$MERGE_GROUP_BASE"', 'base="HEAD^1"')
+            self.assertNotEqual(last_commit_only, step["run"])
+            self.assertEqual(hygiene_selected("docs/guide.md", "crates/a/src/lib.rs", script=last_commit_only), "false")
 
 
 # One path of each kind of Quint input, and paths that are not one.
@@ -1150,11 +1371,19 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
 
     def test_the_fast_gates_job_runs_where_check_runs(self):
         # The halves of the check before #2704 run together: the same needs,
-        # if and runner, so neither runs without the other.
+        # if and runner, so neither runs without the other. A Draft PR alone
+        # skips check and runs the fast gates on GitHub's runner (#640).
         check, fast_gates = self.ci["jobs"]["check"], self.ci["jobs"]["fast-gates"]
-        for key in ("needs", "if", "runs-on"):
-            with self.subTest(key=key):
-                self.assertEqual(fast_gates[key], check[key])
+        self.assertEqual(fast_gates["needs"], check["needs"])
+        guard = " && !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
+        self.assertEqual(fast_gates["if"], check["if"].replace(guard, ""))
+        fork = ci_context("pull_request", head_repo="attacker/fraktor-rs")
+        for ctx in (ci_context("pull_request"), fork, ci_context("merge_group"), ci_context("push")):
+            with self.subTest(event=ctx["github"]["event_name"]):
+                self.assertEqual(evaluate(fast_gates["runs-on"], ctx), evaluate(check["runs-on"], ctx))
+        draft = ci_context("pull_request")
+        draft["github"]["event"]["pull_request"]["draft"] = True
+        self.assertEqual(evaluate(fast_gates["runs-on"], draft), "ubuntu-latest")
 
     def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
         # Negative control (#2477, #249): without `!cancelled()` the job is skipped
@@ -2832,6 +3061,862 @@ class CodeqlWorkflowTests(unittest.TestCase):
         # Negative control: a cancelled Rust analysis uploads a failed SARIF and
         # leaves main's tool status as "unsuccessful execution".
         self.assertTrue(cancels(self.group, BEFORE_CODEQL_CANCEL, running, codeql_main_run("push", run_id=6001)))
+
+
+class ScorecardWorkflowTests(unittest.TestCase):
+    """OpenSSF Scorecard publishes from main only, with pinned allowlisted actions and least privilege (#504)."""
+
+    SHA_PIN = re.compile(r"^(?P<action>[^@]+)@[0-9a-f]{40}$")
+    # The Scorecard API rejects published results from a job using any other action.
+    PUBLISH_ALLOWLIST = {
+        "actions/checkout",
+        "actions/upload-artifact",
+        "github/codeql-action/upload-sarif",
+        "ossf/scorecard-action",
+    }
+
+    def setUp(self):
+        self.workflow = load("scorecard.yml")
+        self.job = self.workflow["jobs"]["analysis"]
+
+    def step(self, action: str) -> dict:
+        return next(s for s in self.job["steps"] if s["uses"].split("@")[0] == action)
+
+    def test_triggers_never_run_for_pull_requests_or_merge_groups(self):
+        on = self.workflow["on"]
+        self.assertEqual(set(on), {"branch_protection_rule", "schedule", "push", "workflow_dispatch"})
+        self.assertEqual(on["push"], {"branches": ["main"]})
+        self.assertEqual(len(on["schedule"]), 1)
+
+    def test_publishing_runs_only_on_the_default_branch(self):
+        condition = self.job["if"]
+        self.assertTrue(evaluate(condition, {"github": {"ref_name": "main", "event": {"repository": {"default_branch": "main"}}}}))
+        self.assertFalse(evaluate(condition, {"github": {"ref_name": "topic", "event": {"repository": {"default_branch": "main"}}}}))
+
+    def test_permissions_are_least_privilege(self):
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(
+            self.job["permissions"],
+            {"security-events": "write", "id-token": "write", "contents": "read", "actions": "read"},
+        )
+
+    def test_job_meets_the_scorecard_publish_restrictions(self):
+        for scope in (self.workflow, self.job):
+            self.assertNotIn("env", scope)
+            self.assertNotIn("defaults", scope)
+        self.assertNotIn("container", self.job)
+        self.assertNotIn("services", self.job)
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+        self.assertIsInstance(self.job["timeout-minutes"], int)
+        for step in self.job["steps"]:
+            self.assertNotIn("run", step)
+            match = self.SHA_PIN.match(step["uses"])
+            self.assertIsNotNone(match, step["uses"])
+            self.assertIn(match["action"], self.PUBLISH_ALLOWLIST)
+
+    def test_checkout_drops_credentials_and_results_are_published_as_sarif(self):
+        self.assertIs(self.step("actions/checkout")["with"]["persist-credentials"], False)
+        analysis = self.step("ossf/scorecard-action")["with"]
+        self.assertEqual(analysis["results_file"], "results.sarif")
+        self.assertEqual(analysis["results_format"], "sarif")
+        self.assertIs(analysis["publish_results"], True)
+        artifact = self.step("actions/upload-artifact")["with"]
+        self.assertEqual(artifact["path"], "results.sarif")
+        self.assertEqual(artifact["retention-days"], 5)
+        self.assertEqual(self.step("github/codeql-action/upload-sarif")["with"]["sarif_file"], "results.sarif")
+
+    def test_a_newer_run_never_cancels_one_in_progress(self):
+        concurrency = self.workflow["concurrency"]
+        self.assertIs(concurrency["cancel-in-progress"], False)
+        self.assertIn("github.ref", concurrency["group"])
+
+
+
+# A Draft PR runs only the jobs on GitHub's runners; marking it ready runs the
+# heavy jobs on the self-hosted runners (#640).
+PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "quint-verify.yml", "lean-verify.yml")
+HEAVY_WORKFLOWS = ("ci.yml", "quint-verify.yml", "lean-verify.yml")
+# Needs outputs of a change that touches every input: every heavy job is chosen.
+EVERY_INPUT_CHANGED = {
+    "pr-ci-jobs": {
+        "docs-only": "false",
+        **{job: "true" for job in HEAVY_SELECTED_CI_JOBS},
+    },
+    "quint-parts": {"specs": "true", "matrix": "[]"},
+    "changes": {"should_run": "true", "full_count": "1", "full_minutes": "30"},
+    "quint-full-specs": {},
+}
+LEAN_LABELS = ["self-hosted", "linux", "ARM64", "fraktor-lean"]
+HEAVY_PR_RUNNERS = {
+    "ci.yml": {
+        "check": [ARM64_PR_LABELS],
+        "fast-gates": [ARM64_PR_LABELS],
+        # The specs, fixtures and mutants parts of quint ask for no CPU label
+        # (#600); its mbt part, pinned by MergeGroupGateTakesASelfHostedRunner, stays on ARM64.
+        "quint-parts": [COMMON_PR_LABELS],
+        "quint": [COMMON_PR_LABELS],
+        "no-std-reentry": [ARM64_PR_LABELS],
+        "kernel-no-std": [ARM64_PR_LABELS],
+        "execution-host-link-check": [ARM64_PR_LABELS, "macos-15-intel"],
+        "embedded-link-check": [ARM64_PR_LABELS],
+        "fsm-timer-scan-coverage": [ARM64_PR_LABELS],
+        "condition-one-coverage": [ARM64_PR_LABELS],
+        "pr-ci-jobs": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "quint-verify.yml": {
+        "changes": ["ubuntu-latest"],
+        "quint-verify-pr": [COMMON_PR_LABELS],
+        "quint-verify-full-changed": [COMMON_PR_LABELS],
+        "quint-time-margin": [COMMON_PR_LABELS],
+        "gate": ["ubuntu-latest"],
+    },
+    "lean-verify.yml": {
+        "changes": ["ubuntu-latest"],
+        "verify": [LEAN_LABELS],
+        "gate": ["ubuntu-latest"],
+    },
+}
+DRAFT_RUNNERS = {
+    "ci.yml": {
+        "fast-gates": ["ubuntu-latest"],
+        "pr-ci-jobs": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "quint-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
+    "lean-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
+}
+MERGE_GROUP_RUNNERS = {
+    "ci.yml": {
+        **{
+            job: [ARM64_LABELS]
+            for job in HEAVY_PR_RUNNERS["ci.yml"]
+            if job not in ("pr-ci-jobs", "id-allocator", "windows", "quint-parts", "quint")
+        },
+        "quint-parts": [COMMON_LABELS],
+        "quint": [COMMON_LABELS],
+        "execution-host-link-check": [ARM64_LABELS, "macos-15-intel"],
+        "pr-ci-jobs": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "quint-verify.yml": {
+        "changes": ["ubuntu-latest"],
+        "quint-verify-pr": [COMMON_LABELS],
+        "quint-verify-full-changed": [COMMON_LABELS],
+        "quint-time-margin": [COMMON_LABELS],
+        "gate": ["ubuntu-latest"],
+    },
+    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},
+}
+PUSH_MAIN_RUNNERS = {
+    "ci.yml": {
+        **{job: ["ubuntu-latest"] for job in ("check", "fast-gates", "quint-parts", "quint", "no-std-reentry")},
+        **{job: ["ubuntu-latest"] for job in ("kernel-no-std", "embedded-link-check", "fsm-timer-scan-coverage")},
+        "execution-host-link-check": ["ubuntu-latest", "macos-15-intel"],
+        "condition-one-coverage": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS]},
+}
+
+
+def run_context(event: str, action: str = "", draft: bool | None = None, attempt: str = "1") -> dict:
+    ctx = ci_context(event, attempt=int(attempt))
+    ctx["github"]["base_ref"] = "main" if event == "pull_request" else ""
+    ctx["github"]["event"]["action"] = action
+    if draft is not None:
+        ctx["github"]["event"]["pull_request"]["draft"] = draft
+    ctx["inputs"] = {}
+    return ctx
+
+
+def started_jobs(workflow: dict, ctx: dict) -> dict[str, list]:
+    """The jobs a run starts, with the runner of each matrix row, for a change touching every input.
+
+    A job whose `if` holds no `always()` or `cancelled()` is skipped when a need
+    was skipped, as GitHub skips it.
+    """
+    jobs = workflow["jobs"]
+    ran: dict[str, bool] = {}
+
+    def runs(name: str) -> bool:
+        if name not in ran:
+            job = jobs[name]
+            needs = job.get("needs") or []
+            direct = [needs] if isinstance(needs, str) else list(needs)
+            condition = str(job.get("if", "success()"))
+            if not re.search(r"\b(?:always|cancelled)\s*\(", condition) and not all(map(runs, direct)):
+                ran[name] = False
+                return False
+            results = {
+                need: {"result": "success" if runs(need) else "skipped", "outputs": EVERY_INPUT_CHANGED.get(need, {})}
+                for need in direct
+            }
+            for call, value in STATUS_FUNCTIONS:
+                condition = condition.replace(call, value)
+            ran[name] = bool(evaluate(condition, {**ctx, "needs": results}))
+        return ran[name]
+
+    started = {}
+    for name, job in jobs.items():
+        if "runs-on" not in job or not runs(name):
+            continue
+        rows = (job.get("strategy") or {}).get("matrix", {}).get("os") or [None]
+        runs_on = job["runs-on"]
+        started[name] = [
+            evaluate(runs_on, {**ctx, "matrix": {"os": row}}) if "${{" in str(runs_on) else runs_on for row in rows
+        ]
+    return started
+
+
+def self_hosted(started: dict[str, list]) -> list[str]:
+    return sorted(name for name, runners in started.items() if any(isinstance(r, list) and "self-hosted" in r for r in runners))
+
+
+def gate_env(workflow: dict, ctx: dict, needs: dict) -> dict[str, str]:
+    """The env of the gate step, each expression evaluated as GitHub turns it into a string."""
+    env = {}
+    for key, expression in workflow["jobs"]["gate"]["steps"][0]["env"].items():
+        value = evaluate(str(expression), {**ctx, "needs": needs})
+        env[key] = "" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+    return env
+
+
+def run_gate(workflow: dict, ctx: dict, needs: dict) -> subprocess.CompletedProcess:
+    with tempfile.NamedTemporaryFile("r", suffix=".md") as summary:
+        env = {**os.environ, **gate_env(workflow, ctx, needs), "GITHUB_STEP_SUMMARY": summary.name}
+        result = subprocess.run(
+            ["bash", "-c", workflow["jobs"]["gate"]["steps"][0]["run"]], env=env, capture_output=True, text=True
+        )
+        result.summary = Path(summary.name).read_text(encoding="utf-8")
+    return result
+
+
+def draft_needs(
+    name: str, light: str = "success", fast_gates: str | None = None, heavy: str = "skipped", due: bool = True
+) -> dict:
+    """The needs of each gate for a run whose light jobs ended `light` and heavy jobs ended `heavy`.
+
+    `due` says whether the change selected any heavy job of Quint or Lean.
+    """
+    if name == "main-pr-ci.yml":
+        outputs = {
+            "fast-gates-result": light if fast_gates is None else fast_gates,
+            "docs-only": "false",
+            "check-result": "" if heavy == "skipped" else heavy,
+            "full-check": "",
+        }
+        return {"ci": {"result": light, "outputs": outputs}}
+    selected = {"should_run": "true", "full_count": "1"} if due else {"should_run": "false", "full_count": "0"}
+    changes = {"result": light, "outputs": selected}
+    if name == "quint-verify.yml":
+        return {
+            "changes": changes,
+            "quint-verify-pr": {"result": heavy, "outputs": {}},
+            "quint-verify-full-changed": {"result": heavy, "outputs": {}},
+        }
+    return {"changes": changes, "verify": {"result": heavy, "outputs": {}}}
+
+
+DRAFT_REASON = "skipped because the PR is a Draft"
+
+
+def codspeed_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 7000, head_repo: str = REPOSITORY) -> dict:
+    payload = {"action": action, "pull_request": {"number": number, "head": {"repo": {"full_name": head_repo}}}}
+    github = {
+        "event_name": "pull_request",
+        "event": payload,
+        "ref": f"refs/pull/{number}/merge",
+        "repository": REPOSITORY,
+        "workflow": "CodSpeed",
+        "run_id": str(run_id),
+        "run_attempt": attempt,
+    }
+    return {"github": github, "inputs": {}}
+
+
+def codspeed_main_run(event: str = "push", run_id: int = 8000) -> dict:
+    github = {
+        "event_name": event,
+        "event": {},
+        "ref": "refs/heads/main",
+        "repository": REPOSITORY,
+        "workflow": "CodSpeed",
+        "run_id": str(run_id),
+        "run_attempt": "1",
+    }
+    return {"github": github, "inputs": {}}
+
+
+class CodspeedWorkflowTests(unittest.TestCase):
+    """CodSpeed stays SHA-pinned, least-privilege, rerun-safe, path-filtered, same-repo only, and off merge_group (#499)."""
+
+    def setUp(self):
+        self.workflow = load("codspeed.yml")
+        self.job = self.workflow["jobs"]["benchmarks"]
+        self.group = self.workflow["concurrency"]["group"]
+        self.cancel = self.workflow["concurrency"]["cancel-in-progress"]
+
+    def test_triggers_runner_and_permissions_match_issue_499(self):
+        on = self.workflow["on"]
+        self.assertEqual(on["push"]["branches"], ["main"])
+        self.assertNotIn("paths", on["push"])
+        pr = on["pull_request"]
+        self.assertEqual(pr["branches"], ["main"])
+        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened"])
+        self.assertIn("workflow_dispatch", on)
+        self.assertNotIn("merge_group", on)
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(self.job["permissions"], {"contents": "read", "id-token": "write"})
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+        run_step = next(step for step in self.job["steps"] if step.get("uses", "").startswith("CodSpeedHQ/action@"))
+        self.assertEqual(run_step["with"]["mode"], "simulation")
+
+    def test_actions_are_40_char_sha_pinned_and_checkout_disables_credentials(self):
+        sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+        uses_steps = [step for step in self.job["steps"] if "uses" in step]
+        self.assertEqual(len(uses_steps), 3)
+        for step in uses_steps:
+            self.assertRegex(step["uses"], sha_pin)
+            if step["uses"].startswith("actions/checkout@"):
+                self.assertIs(step.get("with", {}).get("persist-credentials"), False)
+
+    def test_only_benchmark_inputs_start_a_pr_run(self):
+        paths = self.workflow["on"]["pull_request"]["paths"]
+        for active in (
+            "crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs",
+            "benchmarks/codspeed/benches/typed_actor.rs",
+            "benchmarks/codspeed/Cargo.lock",
+            "Cargo.toml",
+            "rust-toolchain.toml",
+            ".github/workflows/codspeed.yml",
+        ):
+            with self.subTest(path=active):
+                self.assertTrue(_paths_triggered(paths, [active]))
+        for skipped in (
+            ["docs/guides/coding-rules.md"],
+            ["README.md", "website/docs/en/index.md"],
+            ["benchmarks/actor-compare/Cargo.toml"],
+            ["scripts/check_workflows.py"],
+            [".github/workflows/security.yml"],
+        ):
+            with self.subTest(skipped=skipped):
+                self.assertFalse(_paths_triggered(paths, skipped))
+
+    def test_a_fork_pr_starts_no_job(self):
+        condition = str(self.job["if"])
+        self.assertTrue(evaluate(condition, codspeed_run("opened")))
+        self.assertFalse(evaluate(condition, codspeed_run("opened", head_repo="someone/fraktor-rs")))
+        for event in ("push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertTrue(evaluate(condition, codspeed_main_run(event)))
+
+    def test_concurrency_is_rerun_safe_and_cancels_only_older_pr_head(self):
+        older = codspeed_run("synchronize", run_id=7000)
+        self.assertTrue(cancels(self.group, self.cancel, older, codspeed_run("synchronize", run_id=7001)))
+        self.assertFalse(
+            cancels(self.group, self.cancel, older, codspeed_run("synchronize", number=PR + 1, run_id=7001))
+        )
+        current = codspeed_run("synchronize", run_id=7001)
+        self.assertFalse(
+            cancels(self.group, self.cancel, current, codspeed_run("synchronize", attempt="2", run_id=7000))
+        )
+        self.assertFalse(cancels(self.group, self.cancel, current, codspeed_run("reopened", run_id=7002)))
+        # Negative control: naive workflow-ref concurrency cancels the current head on rerun.
+        self.assertTrue(
+            cancels(BEFORE_SECURITY_GROUP, "true", current, codspeed_run("synchronize", attempt="2", run_id=7000))
+        )
+
+    def test_a_push_to_main_never_cancels_the_baseline_run_of_main(self):
+        running = codspeed_main_run("push", run_id=8000)
+        for newer in (codspeed_main_run("push", run_id=8001), codspeed_main_run("workflow_dispatch", run_id=8001)):
+            with self.subTest(event=newer["github"]["event_name"]):
+                self.assertFalse(evaluate(self.cancel, newer))
+                self.assertFalse(cancels(self.group, self.cancel, running, newer))
+        shared = "${{ format('codspeed-{0}', github.ref) }}"
+        self.assertTrue(cancels(shared, BEFORE_CODEQL_CANCEL, running, codspeed_main_run(run_id=8001)))
+
+    def test_later_push_or_backfill_cannot_replace_a_pending_main_baseline(self):
+        # GitHub replaces the pending run in a shared group even with cancel-in-progress disabled.
+        running = codspeed_main_run(run_id=8000)
+        pending = codspeed_main_run(run_id=8001)
+        for event in ("push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                incoming = codspeed_main_run(event, run_id=8002)
+                groups = {evaluate(self.group, run) for run in (running, pending, incoming)}
+                self.assertEqual(len(groups), 3)
+
+
+class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
+    """A Draft PR takes no self-hosted runner; ready_for_review and later pushes run the heavy jobs (#640)."""
+
+    def setUp(self):
+        self.workflows = {name: load(name) for name in PR_WORKFLOWS}
+
+    def test_a_draft_pr_takes_no_self_hosted_runner(self):
+        for action in ("opened", "synchronize", "reopened"):
+            for name in HEAVY_WORKFLOWS:
+                with self.subTest(action=action, workflow=name):
+                    started = started_jobs(self.workflows[name], run_context("pull_request", action, draft=True))
+                    self.assertEqual(self_hosted(started), [])
+                    self.assertEqual({job: started[job] for job in started if job != "gate"}, {
+                        job: runners for job, runners in DRAFT_RUNNERS[name].items() if job != "gate"
+                    })
+
+    def test_marking_ready_and_pushing_after_run_the_heavy_jobs(self):
+        for action in ("ready_for_review", "synchronize", "opened", "reopened"):
+            for name in HEAVY_WORKFLOWS:
+                with self.subTest(action=action, workflow=name):
+                    started = started_jobs(self.workflows[name], run_context("pull_request", action, draft=False))
+                    self.assertEqual(started, HEAVY_PR_RUNNERS[name])
+
+    def test_marking_a_pr_ready_starts_a_run_of_every_pr_workflow(self):
+        for name in PR_WORKFLOWS:
+            with self.subTest(workflow=name):
+                types = (self.workflows[name]["on"]["pull_request"] or {}).get("types", DEFAULT_PR_TYPES)
+                self.assertEqual(sorted(types), sorted([*DEFAULT_PR_TYPES, "ready_for_review"]))
+
+    def test_merge_group_and_push_to_main_run_the_same_jobs_on_the_same_runners(self):
+        for name, expected in MERGE_GROUP_RUNNERS.items():
+            with self.subTest(event="merge_group", workflow=name):
+                self.assertEqual(started_jobs(self.workflows[name], run_context("merge_group")), expected)
+        for name, expected in PUSH_MAIN_RUNNERS.items():
+            with self.subTest(event="push", workflow=name):
+                self.assertEqual(started_jobs(self.workflows[name], run_context("push")), expected)
+        self.assertNotIn("push", self.workflows["quint-verify.yml"]["on"])
+        self.assertNotIn("push", self.workflows["main-pr-ci.yml"]["on"])
+
+    def test_the_ready_run_waits_for_the_draft_run_instead_of_cancelling_it(self):
+        # Both runs share the PR's group, so the ready run's suite is the
+        # newest on the head and holds the required check; the Draft run is
+        # short and is not cancelled midway.
+        for name in PR_WORKFLOWS:
+            if name == "ci.yml":
+                continue
+            with self.subTest(workflow=name):
+                concurrency = self.workflows[name]["concurrency"]
+                draft = run_context("pull_request", "synchronize", draft=True)
+                ready = run_context("pull_request", "ready_for_review", draft=False)
+                self.assertEqual(evaluate(concurrency["group"], ready), evaluate(concurrency["group"], draft))
+                self.assertFalse(evaluate(str(concurrency["cancel-in-progress"]), ready))
+
+    def test_each_gate_passes_a_draft_and_says_why_the_heavy_checks_were_skipped(self):
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                result = run_gate(self.workflows[name], run_context("pull_request", "opened", draft=True), draft_needs(name))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(DRAFT_REASON, result.stdout)
+                self.assertIn(DRAFT_REASON, result.summary)
+
+    def test_a_draft_gate_still_fails_a_failed_light_job(self):
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                ctx = run_context("pull_request", "opened", draft=True)
+                self.assertNotEqual(run_gate(self.workflows[name], ctx, draft_needs(name, light="failure")).returncode, 0)
+
+    def test_a_draft_gate_fails_a_fast_gates_job_that_did_not_pass(self):
+        # ci.result counts a skipped job as a pass (#2477), so the gate reads
+        # the fast gates' own result on a Draft too.
+        ctx = run_context("pull_request", "opened", draft=True)
+        for result in ("skipped", "cancelled", "failure", ""):
+            with self.subTest(fast_gates=result):
+                needs = draft_needs("main-pr-ci.yml", fast_gates=result)
+                self.assertNotEqual(run_gate(self.workflows["main-pr-ci.yml"], ctx, needs).returncode, 0)
+
+    def test_a_draft_gate_fails_a_heavy_job_that_ran(self):
+        ctx = run_context("pull_request", "opened", draft=True)
+        for name in ("quint-verify.yml", "lean-verify.yml"):
+            for heavy in ("success", "failure", "cancelled"):
+                with self.subTest(workflow=name, heavy=heavy):
+                    result = run_gate(self.workflows[name], ctx, draft_needs(name, heavy=heavy))
+                    self.assertNotEqual(result.returncode, 0)
+
+    def test_a_draft_with_no_heavy_job_due_passes_without_the_draft_notice(self):
+        ctx = run_context("pull_request", "opened", draft=True)
+        for name in ("quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                result = run_gate(self.workflows[name], ctx, draft_needs(name, due=False))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
+
+    def test_a_draft_runs_cargo_fmt_in_the_fast_gates_job(self):
+        # check runs cargo fmt and a Draft skips check, so fast-gates runs it
+        # on a Draft only and each run formats once.
+        steps = self.workflows["ci.yml"]["jobs"]["fast-gates"]["steps"]
+        fmt = next(step for step in steps if step.get("name") == "cargo fmt")
+        self.assertEqual(fmt["run"], "cargo fmt --check")
+        for draft, expected in ((True, True), (False, False)):
+            with self.subTest(draft=draft):
+                self.assertEqual(bool(evaluate(fmt["if"], run_context("pull_request", "opened", draft=draft))), expected)
+        for event in ("merge_group", "push"):
+            with self.subTest(event=event):
+                self.assertFalse(evaluate(fmt["if"], run_context(event)))
+
+    def test_a_ready_pr_does_not_pass_with_the_heavy_jobs_skipped(self):
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            for action in ("ready_for_review", "synchronize"):
+                with self.subTest(workflow=name, action=action):
+                    ctx = run_context("pull_request", action, draft=False)
+                    result = run_gate(self.workflows[name], ctx, draft_needs(name))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
+
+    def test_a_merge_group_never_takes_the_draft_branch(self):
+        # A merge_group payload carries no pull_request, so a gate given a
+        # skipped heavy job fails it however the run came to be.
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                ctx = run_context("merge_group")
+                ctx["github"]["event"]["pull_request"]["draft"] = True
+                self.assertNotEqual(run_gate(self.workflows[name], ctx, draft_needs(name)).returncode, 0)
+
+    def test_dropping_the_draft_guard_puts_a_draft_back_on_the_self_hosted_runners(self):
+        # Negative control: the guard each heavy job carries is what keeps a
+        # Draft off the self-hosted runners.
+        guard = "&& !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
+        for name in HEAVY_WORKFLOWS:
+            with self.subTest(workflow=name):
+                text = (WORKFLOWS / name).read_text(encoding="utf-8")
+                self.assertIn(guard, text)
+                unguarded = parse(text.replace(guard, "").replace("!github.event.pull_request.draft && ", ""))
+                started = started_jobs(unguarded, run_context("pull_request", "opened", draft=True))
+                self.assertNotEqual(self_hosted(started), [])
+
+
+LABELER_CONFIG = ROOT / ".github" / "labeler.yml"
+LABELER_PIN = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3"
+LABELER_GLOBS = {
+    "area:actor-classic": [
+        "crates/fraktor-actor/**",
+        "crates/fraktor-actor-kernel/**",
+        "crates/fraktor-actor-kernel-domain/**",
+        "crates/fraktor-actor-port/**",
+        "crates/fraktor-actor-adaptor-*/**",
+        "crates/fraktor-testkit/**",
+    ],
+    "area:actor-typed": [
+        "crates/fraktor-actor-typed/**",
+        "crates/fraktor-actor-typed-domain/**",
+        "crates/fraktor-testkit-typed/**",
+    ],
+    "area:stream": ["crates/fraktor-stream*/**"],
+    "area:remote": ["crates/fraktor-remote*/**"],
+    "area:examples": ["examples/**"],
+    "area:formal-verification": [
+        "**/*.qnt",
+        "quint-verify/**",
+        "tools/lean/**",
+        "specs/**",
+        "mbt-replays/**",
+        "ledger/**",
+    ],
+    "area:benchmarks": ["benchmarks/**"],
+    "area:release": [
+        ".github/release-gate.py",
+        ".github/release_gate_*.py",
+        ".github/crates-io.py",
+        ".github/crates_io_*.py",
+        ".github/workflows/lib-*.yml",
+        ".github/quint/release_path.qnt",
+        "scripts/check_crate_packaging.py",
+    ],
+    "ci": [".github/**", "scripts/**", "renovate.json", "deny.toml"],
+    "documentation": ["docs/**", "website/**", "**/*.md"],
+}
+# The pre-v5 schema: a bare glob list per label. v5 and later read it as no match at all.
+LABELER_V4_CONFIG = """
+area:stream:
+  - 'crates/fraktor-stream*/**'
+"""
+
+
+def labeler_globs(config: object) -> tuple[dict[str, list[str]], list[str]]:
+    """The globs of each label of a v5+ `changed-files` / `any-glob-to-any-file` config, and its shape errors."""
+    if not isinstance(config, dict):
+        return {}, ["the config is not a mapping of labels"]
+    globs, errors = {}, []
+    for label, rules in config.items():
+        found = []
+        for rule in rules if isinstance(rules, list) else [rules]:
+            changed = rule.get("changed-files") if isinstance(rule, dict) else None
+            if not isinstance(changed, list):
+                errors.append(f"{label}: a rule is not `changed-files`")
+                continue
+            for matcher in changed:
+                patterns = matcher.get("any-glob-to-any-file") if isinstance(matcher, dict) else None
+                if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+                    errors.append(f"{label}: a `changed-files` entry is not `any-glob-to-any-file`")
+                    continue
+                found.extend(patterns)
+        globs[label] = found
+    return globs, errors
+
+
+# Run the workflow's own script with a local Octokit double. No credentials or network are needed.
+LABELER_API = r"""
+const assert = require('node:assert/strict');
+const {config, paths, existing, concurrent, runs, override, current,
+       numbers, scheduled, sibling, base} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const run = {head_repository: {id: 7, full_name: 'fork/repo'}, head_branch: 'topic', head_sha: 'abc',
+             pull_requests: numbers.map(number => ({number, base: {ref: 'main'}}))};
+const context = {repo: {owner: 'org', repo: 'repo'}, sha: 'default',
+                 eventName: scheduled ? 'schedule' : 'workflow_run', payload: scheduled ? {} : {workflow_run: run}};
+const head = {repo: {id: 7}, ref: 'topic', sha: 'abc'};
+const labels = new Set(existing);
+function pr(changes, ref = 'main', number = 42) {
+  return {number, state: 'open', base: {ref, sha: 'base'}, head: {...head, ...changes}, labels: [...labels].map(name => ({name}))};
+}
+const writes = [];
+const github = {
+  rest: {
+    repos: {getContent: async args => {
+      assert.deepEqual(args, {...context.repo, path: '.github/labeler.yml', ref: 'default'});
+      return {data: {content: Buffer.from(config).toString('base64')}};
+    }},
+    pulls: {
+      list: Symbol('list'), listFiles: Symbol('listFiles'),
+      get: async args => {
+        assert.deepEqual(args, {...context.repo, pull_number: 42});
+        return {data: pr(current, base)};
+      }
+    },
+    issues: {addLabels: async args => {
+      assert.deepEqual(args, {...context.repo, issue_number: 42, labels: args.labels});
+      assert.ok(args.labels.length);
+      concurrent.forEach(label => labels.add(label));
+      writes.push(args.labels);
+      args.labels.forEach(label => labels.add(label));
+    }}
+  },
+  paginate: async (endpoint, args) => {
+    if (endpoint === github.rest.pulls.list) {
+      const filter = scheduled ? {} : {head: 'fork:topic'};
+      assert.deepEqual(args, {...context.repo, state: 'open', ...filter, per_page: 100});
+      const pulls = [pr(override)];
+      if (sibling) pulls.unshift(pr({}, 'release', 43));
+      return pulls;
+    }
+    assert.equal(endpoint, github.rest.pulls.listFiles);
+    assert.deepEqual(args, {...context.repo, pull_number: 42, per_page: 100});
+    return paths.map(filename => ({filename}));
+  }
+};
+async function label() {
+"""
+
+
+def run_labeler(paths, *, existing=(), concurrent=(), runs=1, override=None, current=None,
+                numbers=(42,), scheduled=False, sibling=False, base="main"):
+    workflow = parse((WORKFLOWS / "labeler.yml").read_text(encoding="utf-8"))
+    script = workflow["jobs"]["label"]["steps"][0]["with"]["script"]
+    inputs = dict(config=LABELER_CONFIG.read_text(), paths=paths, existing=existing, concurrent=concurrent, runs=runs,
+                  override=override, current=current, numbers=numbers, scheduled=scheduled, sibling=sibling, base=base)
+    program = LABELER_API + script + """
+}
+(async () => {
+  for (let i = 0; i < runs; i++) await label();
+  process.stdout.write(JSON.stringify({labels: [...labels].sort(), writes}));
+})();
+"""
+    result = subprocess.run(["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True)
+    return json.loads(result.stdout)
+
+
+def labeler_workflow_errors(workflow: dict) -> list[str]:
+    """Only the default branch workflow may grant the label job write access (#735)."""
+    errors = []
+    on = workflow["on"] or {}
+    if on != {
+        "workflow_run": {"workflows": ["Security"], "types": ["requested"]},
+        "schedule": [{"cron": "37 * * * *"}],
+    }:
+        errors.append(f"unexpected triggers {on}")
+    if workflow.get("permissions") != {}:
+        errors.append("workflow permissions are not empty")
+    jobs = workflow.get("jobs") or {}
+    if len(jobs) != 1:
+        errors.append(f"{len(jobs)} jobs, not one")
+    for name, job in jobs.items():
+        if job.get("if") != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}":
+            errors.append(f"{name}: missing PR guard")
+        if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:
+            errors.append(f"{name}: permissions are not contents: read and pull-requests: write")
+        if job.get("runs-on") != "ubuntu-latest":
+            errors.append(f"{name}: runs on {job.get('runs-on')!r}, not ubuntu-latest")
+        if not isinstance(job.get("timeout-minutes"), int) or job["timeout-minutes"] > 10:
+            errors.append(f"{name}: timeout-minutes is not at most 10")
+        steps = job.get("steps") or []
+        for step in steps:
+            uses = str(step.get("uses", ""))
+            if uses.lower().startswith("actions/checkout"):
+                errors.append(f"{name}: checks out code on workflow_run")
+            if "run" in step:
+                errors.append(f"{name}: runs a shell step on workflow_run")
+            if uses and not re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses):
+                errors.append(f"{name}: {uses} is not pinned to a 40-character SHA")
+        if len(steps) != 1 or steps[0].get("uses") != LABELER_PIN:
+            errors.append(f"{name}: expected only {LABELER_PIN}")
+        elif "${{" in steps[0]["with"]["script"]:
+            errors.append(f"{name}: interpolates expressions into executable code")
+    return errors
+
+
+class LabelerConfig(unittest.TestCase):
+    """`.github/labeler.yml` maps every #501 label through the v5+ `changed-files` schema."""
+
+    def setUp(self):
+        self.text = LABELER_CONFIG.read_text(encoding="utf-8")
+        self.globs, self.errors = labeler_globs(yaml.safe_load(self.text))
+
+    def test_the_config_uses_changed_files_any_glob_to_any_file(self):
+        self.assertEqual(self.errors, [])
+
+    def test_every_label_maps_exactly_the_issue_globs(self):
+        self.assertEqual(self.globs, LABELER_GLOBS)
+
+    def test_paths_take_their_area_labels(self):
+        cases = {
+            "crates/fraktor-actor-kernel/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-adaptor-tokio/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-typed/src/lib.rs": {"area:actor-typed"},
+            "crates/fraktor-stream-typed/src/lib.rs": {"area:stream"},
+            "crates/fraktor-remote-kernel/src/lib.rs": {"area:remote"},
+            "crates/fraktor-actor-kernel/specs/lifecycle.qnt": {"area:actor-classic", "area:formal-verification"},
+            "specs/actor/mailbox.qnt": {"area:formal-verification"},
+            ".github/release-gate.py": {"area:release", "ci"},
+            ".github/workflows/labeler.yml": {"ci"},
+            "README.md": {"documentation"},
+            "crates/fraktor-remote/README.md": {"area:remote", "documentation"},
+            ".hidden/.notes.md": {"documentation"},
+            ".github/quint/release_path.qnt": {"area:formal-verification", "area:release", "ci"},
+            "crates/fraktor-actor-adaptor-a/b/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-typed-other/lib.rs": set(),
+            "Cargo.lock": set(),
+        }
+        for path, labels in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(set(run_labeler([path])["labels"]), labels)
+
+    def test_manual_addition_at_write_time_survives(self):
+        result = run_labeler(["scripts/ci.py"], existing=["enhancement"], concurrent=["bug"])
+        self.assertEqual(result["labels"], ["bug", "ci", "enhancement"])
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_no_matches_send_no_write(self):
+        result = run_labeler(["Cargo.lock"], existing=["bug", "ci"])
+        self.assertEqual(result, {"labels": ["bug", "ci"], "writes": []})
+
+    def test_already_labeled_pr_and_repeated_runs(self):
+        result = run_labeler(["scripts/a", "scripts/b"], existing=["ci", "points:3"], runs=2)
+        self.assertEqual(result["labels"], ["ci", "points:3"])
+        self.assertEqual(result["writes"], [])
+        result = run_labeler(["scripts/a", "scripts/b"], runs=2)
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_an_unrelated_or_stale_fork_head_never_gets_labels(self):
+        for change in ({"repo": {"id": 8}}, {"repo": None}, {"ref": "other"}, {"sha": "old"}):
+            with self.subTest(change=change):
+                self.assertEqual(run_labeler(["scripts/a"], override=change)["writes"], [])
+        self.assertEqual(run_labeler(["scripts/a"], current={"sha": "new"})["writes"], [])
+
+    def test_only_the_originating_pr_gets_labels_for_a_shared_head(self):
+        self.assertEqual(run_labeler(["scripts/a"], sibling=True)["writes"], [["ci"]])
+        for numbers in ((), (99,), (42, 43)):
+            with self.subTest(numbers=numbers):
+                self.assertEqual(run_labeler(["scripts/a"], numbers=numbers, sibling=True)["writes"], [])
+
+    def test_an_unassociated_fork_waits_for_reconciliation(self):
+        self.assertEqual(run_labeler(["scripts/a"], numbers=())["writes"], [])
+
+    def test_retargeting_before_write_skips_both_paths(self):
+        for scheduled in (False, True):
+            with self.subTest(scheduled=scheduled):
+                self.assertEqual(run_labeler(["scripts/a"], scheduled=scheduled, base="release")["writes"], [])
+
+    def test_schedule_recovers_without_a_security_request(self):
+        result = run_labeler(["scripts/a"], scheduled=True, numbers=(), existing=["bug"])
+        self.assertEqual(result, {"labels": ["bug", "ci"], "writes": [["ci"]]})
+
+    def test_security_rerun_needs_no_new_request_to_recover(self):
+        source = load("labeler.yml")["on"]["workflow_run"]
+        self.assertEqual(source["types"], ["requested"])
+        result = run_labeler(["scripts/a"], scheduled=True, numbers=(), runs=2)
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_the_v4_schema_does_not_pass(self):
+        _, errors = labeler_globs(yaml.safe_load(LABELER_V4_CONFIG))
+        self.assertEqual(errors, ["area:stream: a rule is not `changed-files`"])
+
+    def test_an_unquoted_leading_star_glob_is_not_yaml(self):
+        with self.assertRaises(yaml.YAMLError):
+            yaml.safe_load("documentation:\n  - changed-files:\n      - any-glob-to-any-file:\n          - **/*.md\n")
+
+
+class LabelerWorkflowSafety(unittest.TestCase):
+    """labeler.yml runs no PR code on workflow_run and never removes a manual label (#501)."""
+
+    def setUp(self):
+        self.text = (WORKFLOWS / "labeler.yml").read_text(encoding="utf-8")
+        self.workflow = parse(self.text)
+
+    def mutated(self, edit) -> list[str]:
+        workflow = parse(self.text)
+        edit(workflow, next(iter(workflow["jobs"].values())))
+        return labeler_workflow_errors(workflow)
+
+    def test_the_workflow_keeps_every_safety_invariant(self):
+        self.assertEqual(labeler_workflow_errors(self.workflow), [])
+        self.assertIn(f"{LABELER_PIN} # v9.0.0", self.text)
+
+    def test_a_checkout_step_does_not_pass(self):
+        for uses in ("actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "Actions/Checkout@v4"):
+            with self.subTest(uses=uses):
+                errors = self.mutated(lambda _, job: job["steps"].insert(0, {"uses": uses}))
+                self.assertIn("label: checks out code on workflow_run", errors)
+
+    def test_pr_data_cannot_be_interpolated_into_the_script(self):
+        script = "const title = '${{ github.event.pull_request.title }}'"
+        errors = self.mutated(lambda _, job: job["steps"][0]["with"].update(script=script))
+        self.assertIn("label: interpolates expressions into executable code", errors)
+
+    def test_a_merge_group_or_pull_request_trigger_does_not_pass(self):
+        for trigger in ("merge_group", "pull_request", "pull_request_target"):
+            with self.subTest(trigger=trigger):
+                errors = self.mutated(lambda workflow, _: workflow["on"].update({trigger: None}))
+                self.assertEqual(len(errors), 1)
+                self.assertIn(trigger, errors[0])
+
+    def test_wider_permissions_do_not_pass(self):
+        self.assertEqual(
+            self.mutated(lambda workflow, _: workflow.update({"permissions": {"pull-requests": "write"}})),
+            ["workflow permissions are not empty"],
+        )
+        self.assertEqual(
+            self.mutated(lambda _, job: job["permissions"].update({"issues": "write"})),
+            ["label: permissions are not contents: read and pull-requests: write"],
+        )
+
+    def test_a_tag_pin_or_a_self_hosted_runner_does_not_pass(self):
+        self.assertIn(
+            "label: actions/github-script@v9 is not pinned to a 40-character SHA",
+            self.mutated(lambda _, job: job["steps"][0].update({"uses": "actions/github-script@v9"})),
+        )
+        self.assertEqual(
+            self.mutated(lambda _, job: job.update({"runs-on": "self-hosted"})),
+            ["label: runs on 'self-hosted', not ubuntu-latest"],
+        )
+
+    def test_non_pr_runs_cannot_start_the_label_job(self):
+        self.assertIn("label: missing PR guard", self.mutated(lambda _, job: job.pop("if", None)))
+
+    def test_source_covers_all_pr_heads(self):
+        source = load("security.yml")
+        self.assertEqual(source["name"], "Security")
+        self.assertEqual(source["on"]["pull_request"], {"types": DEFAULT_PR_TYPES})
 
 
 if __name__ == "__main__":

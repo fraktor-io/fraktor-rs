@@ -10,6 +10,9 @@ English | [日本語](README.ja.md)
 [![no_std](https://img.shields.io/badge/no__std-kernel-lightgrey.svg)](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://renovatebot.com)
 [![Dependabot Alerts](https://img.shields.io/badge/dependabot-alerts-025e8c.svg)](https://github.com/fraktor-io/fraktor-rs/security/dependabot)
+[![Lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
+[![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
 
 > **Development in progress.** The crates are not on crates.io yet (every crate has `publish = false`). The actor kernel and typed crates build without `std` (checked against `thumbv7em-none-eabihf` in CI), and the stream kernel crates are also `no_std`. Behavior aligns with [Apache Pekko](https://pekko.apache.org/) v2.0.0 with remaining differences tracked in [docs/pekko-differences/](docs/pekko-differences/README.md).
 
@@ -133,8 +136,14 @@ fn main() {
 
 The bundle `fraktor-actor` enables the `std` feature by default and also offers `tokio`. Convenience re-exports for users will be settled before the first release, so import types from their defining crates as shown above.
 
+### Migrating to the split actor kernel
+
+- If you match type names in logs or `Message::payload_type_name()`, update the prefix for kernel and ask types to `fraktor_actor_kernel::kernel::`. Import kernel types from `fraktor_actor_kernel`, for example `use fraktor_actor_kernel::kernel::pattern::AskFuture;`.
+- The `fraktor-actor` bundle registers the execution host for you. If you [provide your own host](website/docs/common/architecture.md) and enable `fraktor-actor-kernel/blocking-api`, implement `DeadlineTimer` and register the host once with `define_execution_host!(Host, deadlines)`. Without that feature, `define_execution_host!(Host)` still works.
+
 ## Documentation
 
+- See [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases) for automatically generated notes on each version.
 - Developer guides (porting, testing, Quint/MBT, Lean 4/Aeneas, GitHub workflow): [docs/guides/README.md](docs/guides/README.md)
 - Runnable examples: [examples/README.md](examples/README.md)
 - Design decisions: [docs/decisions/](docs/decisions/)

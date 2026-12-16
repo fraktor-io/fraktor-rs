@@ -337,6 +337,7 @@ impl Drop for World {
 }
 
 /// Where the actor first differs from the run.
+#[derive(Debug, PartialEq, Eq)]
 enum Departure {
   /// At the step of this index and action, the actor shows another state than
   /// the run expects.
@@ -444,6 +445,28 @@ fn hot_swap_replays_the_runs() {
   }
 }
 
+fn expected_departure(mutant: &str, run: &str) -> Departure {
+  let begin = "beginReceiveWith(\"none\")";
+  let (index, action, incarnation, model, actor) = match (mutant, run) {
+    | ("discard_drops_all", "replaceKeepsLowerFramesTest") => (13, "finishReceive", 0, 0, 1),
+    | ("push_replaces_top", "becomeWithStackingMultipleTimesInConstructorTest") => (11, "finishReceive", 0, 0, 3),
+    | ("ctor_always_pushes_init", "becomeInConstructorTest") => (3, begin, 0, 0, 1),
+    | ("ctor_always_pushes_init", "becomeMultipleTimesInConstructorTest") => (6, begin, 0, 0, 4),
+    | ("restart_keeps_stack", "revertToInitialOnRestartTest" | "clearStackedBehaviorOnRestartTest") => {
+      (8, begin, 1, 1, 0)
+    },
+    | ("dispatch_uses_init", "hotswapWithBecomeTest") => (5, begin, 0, 0, 1),
+    | ("resume_resets_stack", "resumePreservesStackTest") => (7, begin, 0, 0, 1),
+    | _ => panic!("unexpected mutant run: {mutant} {run}"),
+  };
+  Departure::State {
+    index,
+    action: action.to_string(),
+    expected: Observed { stopped: false, incarnation, last_dispatched: model },
+    observed: Observed { stopped: false, incarnation, last_dispatched: actor },
+  }
+}
+
 #[test]
 fn hot_swap_rejects_each_mutant() {
   for (mutant, json) in [
@@ -457,15 +480,7 @@ fn hot_swap_rejects_each_mutant() {
     let runs = runs(json);
     assert!(!runs.is_empty(), "{mutant}: the fixture holds runs of the mutant");
     for (run, rows) in runs {
-      // Each mutant departs in the behaviour that handles a message; the
-      // restarts and the stop follow the run.
-      match replay(&rows) {
-        | Err(Departure::State { expected, observed, .. })
-          if expected.last_dispatched != observed.last_dispatched
-            && (expected.incarnation, expected.stopped) == (observed.incarnation, observed.stopped) => {},
-        | Err(departure) => panic!("{mutant} {run}: departs elsewhere: {departure}"),
-        | Ok(()) => panic!("{mutant} {run}: the actor follows the mutant"),
-      }
+      assert_eq!(replay(&rows), Err(expected_departure(mutant, run)), "{mutant} {run}");
     }
   }
 }

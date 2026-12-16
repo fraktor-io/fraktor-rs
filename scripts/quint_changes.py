@@ -39,12 +39,7 @@ REGISTRY = (
     "scripts/quint_result_cache.py",
     "scripts/quint_result_record.py",
 )
-QUINT = (
-    "*.qnt",
-    ".github/workflows/quint-verify.yml",
-    "scripts/check_merge_group_precondition.py",
-    "scripts/merge_group_precondition_hash.py",
-)
+QUINT = ("*.qnt", ".github/workflows/quint-verify.yml")
 
 
 def git(root: Path, *args: str) -> str:

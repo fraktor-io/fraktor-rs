@@ -18,13 +18,15 @@
 
 use alloc::{
   borrow::ToOwned,
+  collections::BTreeMap,
   string::{String, ToString},
 };
-use fraktor_actor_kernel::kernel::actor::address::AddressDisplay;
+use core::cell::RefCell;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::WeakActorSystem,
+    address::AddressDisplay,
     logging::{ActorLogClass, Debug, Error, Info, LogMarker, Mdc, MdcValue, Warning},
     supervision::{ActorError, FailureCause},
     ActorContext as ClassicActorContext,
@@ -56,6 +58,7 @@ pub(crate) struct KernelActorLogger {
   system_name: String,
   address: String,
   logger_name: Option<String>,
+  extra_mdc: RefCell<BTreeMap<String, String>>,
 }
 
 impl KernelActorLogger {
@@ -72,6 +75,7 @@ impl KernelActorLogger {
       system_name: address.system().to_owned(),
       address: AddressDisplay::new(address).to_string(),
       logger_name: None,
+      extra_mdc: RefCell::new(BTreeMap::new()),
     }
   }
 
@@ -85,6 +89,9 @@ impl KernelActorLogger {
     mdc.insert(PEKKO_SOURCE_KEY.to_owned(), MdcValue::from(self.log_source.clone()));
     mdc.insert(SOURCE_ACTOR_SYSTEM_KEY.to_owned(), MdcValue::from(self.system_name.clone()));
     mdc.insert(PEKKO_ADDRESS_KEY.to_owned(), MdcValue::from(self.address.clone()));
+    for (key, value) in self.extra_mdc.borrow().iter() {
+      mdc.insert(key.clone(), MdcValue::from(value.clone()));
+    }
     mdc
   }
 
@@ -200,6 +207,17 @@ impl ActorLogger for KernelActorLogger {
 
   fn describe_failure(&self, error: &ActorError) -> Option<ActorError> {
     self.system.describe_failure(error)
+  }
+
+  fn set_mdc(&self, mdc: &BTreeMap<String, String>) {
+    // Mirrors `MDC.put` in `WithMdcBehaviorInterceptor.setMdcValues`: the
+    // entries are added to the ones already set, and a repeated key takes the
+    // new value.
+    self.extra_mdc.borrow_mut().extend(mdc.iter().map(|(key, value)| (key.clone(), value.clone())));
+  }
+
+  fn clear_mdc(&self) {
+    self.extra_mdc.borrow_mut().clear();
   }
 
   fn is_enabled(&self, level: LogLevel) -> bool {

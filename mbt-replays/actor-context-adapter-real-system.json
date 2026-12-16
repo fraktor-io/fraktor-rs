@@ -8,6 +8,7 @@
   "negative_controls": [
     "actor-context-adapter-real-system-delivers-late-completion",
     "actor-context-adapter-real-system-keeps-first-adapter",
+    "actor-context-adapter-real-system-omits-zero-request",
     "actor-context-adapter-real-system-remote-ask-fails-immediately",
     "actor-context-adapter-real-system-stop-adapter-keeps-adapting"
   ],

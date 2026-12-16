@@ -3470,6 +3470,68 @@ def event.logger_init_verdict.LoggerInitVerdict.should_warn
   | event.logger_init_verdict.LoggerInitVerdict.FailUnexpected => ok false
   | event.logger_init_verdict.LoggerInitVerdict.FailAsk => ok false
 
+/-- [fraktor_actor_kernel_domain::event::notification_sequence::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 27:9-27:14
+    Visibility: public -/
+def event.notification_sequence.NotificationSequence.Insts.CoreCloneClone.clone
+  (self : event.notification_sequence.NotificationSequence) :
+  Result event.notification_sequence.NotificationSequence
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::notification_sequence::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 27:9-27:14 -/
+@[reducible]
+def event.notification_sequence.NotificationSequence.Insts.CoreCloneClone :
+  core.clone.Clone event.notification_sequence.NotificationSequence := {
+  clone :=
+    event.notification_sequence.NotificationSequence.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::notification_sequence::{impl core::marker::Copy for fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 27:16-27:20 -/
+@[reducible]
+def event.notification_sequence.NotificationSequence.Insts.CoreMarkerCopy :
+  core.marker.Copy event.notification_sequence.NotificationSequence := {
+  cloneInst :=
+    event.notification_sequence.NotificationSequence.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::event::notification_sequence::{fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence}::after_dissociation]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 37:2-43:3
+    Visibility: public -/
+def event.notification_sequence.NotificationSequence.after_dissociation
+  (self : event.notification_sequence.NotificationSequence)
+  (removed_classifier : Bool) :
+  Result event.notification_sequence.NotificationSequence
+  := do
+  if removed_classifier
+  then ok event.notification_sequence.NotificationSequence.Blocked
+  else ok self
+
+/-- [fraktor_actor_kernel_domain::event::notification_sequence::{fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence}::processes_notifications]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 46:2-48:3
+    Visibility: public -/
+def event.notification_sequence.NotificationSequence.processes_notifications
+  (self : event.notification_sequence.NotificationSequence) : Result Bool := do
+  match self with
+  | event.notification_sequence.NotificationSequence.InOrder => ok true
+  | event.notification_sequence.NotificationSequence.Blocked => ok false
+
+/-- [fraktor_actor_kernel_domain::event::notification_sequence::{fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence}::emits_unregister_debug]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 51:2-53:3
+    Visibility: public -/
+def event.notification_sequence.NotificationSequence.emits_unregister_debug
+  (self : event.notification_sequence.NotificationSequence)
+  (debug_enabled : Bool) :
+  Result Bool
+  := do
+  if debug_enabled
+  then
+    event.notification_sequence.NotificationSequence.processes_notifications
+      self
+  else ok false
+
 /-- [fraktor_actor_kernel_domain::event::utc_time_of_day::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::utc_time_of_day::UtcTimeOfDay}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/event/utc_time_of_day.rs', lines 33:9-33:14
     Visibility: public -/

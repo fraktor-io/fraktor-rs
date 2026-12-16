@@ -11,6 +11,13 @@
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CancellationStrategySpec.scala:25-287
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala:31-105
 module cancellation_lifecycle {
+  // Each trace drives one operator. Its choice stays fixed until termination.
+  var operatorId: int
+  pure val strategy = 0
+  pure val cancelHook = 1
+  pure val firstHook = 2
+  pure val completionSink = 3
+
   // Strategy: 0 = CompleteStage, 1 = FailStage, 2 = PropagateFailure
   var effectiveStrategy: int
   // Whether AfterDelay wrapper delays upstream cancel(in, cause)
@@ -42,26 +49,30 @@ module cancellation_lifecycle {
     else 2
 
   action init: bool =
+    nondet op = oneOf(Set(strategy, cancelHook, firstHook, completionSink))
     nondet strat = oneOf(Set(0, 1, 2))
     nondet delayed = oneOf(Set(false, true))
     nondet cause = oneOf(Set(0, 1, 2))
-    all {
-      effectiveStrategy' = strat,
-      useAfterDelay' = delayed,
-      cancelCause' = cause,
-      delayPending' = false,
-      upstreamCancelSent' = false,
-      cancelStageInvoked' = false,
-      outcome' = 0,
-      firstTerminalOutcome' = 0,
-      doOnCancelCalls' = 0,
-      doOnCancelNormal' = false,
-      doOnFirstArmed' = true,
-      doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0,
-      elementsSeen' = 0,
-      onCompleteCalls' = 0,
-    }
+    start(op, strat, delayed and op == strategy, cause)
+
+  action start(op: int, strat: int, delayed: bool, cause: int): bool = all {
+    operatorId' = op,
+    effectiveStrategy' = strat,
+    useAfterDelay' = delayed,
+    cancelCause' = cause,
+    delayPending' = false,
+    upstreamCancelSent' = false,
+    cancelStageInvoked' = false,
+    outcome' = 0,
+    firstTerminalOutcome' = 0,
+    doOnCancelCalls' = 0,
+    doOnCancelNormal' = false,
+    doOnFirstArmed' = true,
+    doOnFirstCalls' = 0,
+    doOnFirstRestarts' = 0,
+    elementsSeen' = 0,
+    onCompleteCalls' = 0,
+  }
 
   // GraphStage.scala:932-951 — cancelStage resolves stage outcome immediately via inner strategy.
   // When AfterDelay is active, upstream cancel(in, cause) is deferred until timer expires.
@@ -70,7 +81,7 @@ module cancellation_lifecycle {
     not(useAfterDelay),
     val res = resolveOutcome(effectiveStrategy, cancelCause)
     all {
-      effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+      operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
       cancelCause' = cancelCause, delayPending' = false, upstreamCancelSent' = true,
       cancelStageInvoked' = true, outcome' = res, firstTerminalOutcome' = res,
       doOnCancelCalls' = doOnCancelCalls, doOnCancelNormal' = doOnCancelNormal,
@@ -85,7 +96,7 @@ module cancellation_lifecycle {
     outcome == 0,
     useAfterDelay,
     not(delayPending),
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = true, upstreamCancelSent' = false,
     cancelStageInvoked' = false, outcome' = 0, firstTerminalOutcome' = 0,
     doOnCancelCalls' = doOnCancelCalls, doOnCancelNormal' = doOnCancelNormal,
@@ -99,7 +110,7 @@ module cancellation_lifecycle {
     delayPending,
     val res = if (outcome == 0) resolveOutcome(effectiveStrategy, cancelCause) else outcome
     all {
-      effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+      operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
       cancelCause' = cancelCause, delayPending' = false,
       upstreamCancelSent' = if (outcome == 0) true else upstreamCancelSent,
       cancelStageInvoked' = if (outcome == 0) true else cancelStageInvoked,
@@ -115,7 +126,7 @@ module cancellation_lifecycle {
   // Normal upstream completion (including before AfterDelay expires).
   action upstreamComplete: bool = all {
     outcome == 0,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = delayPending,
     upstreamCancelSent' = upstreamCancelSent, cancelStageInvoked' = false,
     outcome' = 1, firstTerminalOutcome' = 1,
@@ -126,16 +137,16 @@ module cancellation_lifecycle {
   }
 
   // DoOnCancel.scala:46-55 — classifies normal vs error cancel, invokes callback once,
-  // and preserves delayPending when AfterDelay is active.
+  // independently of the delayed-cancellation timer model.
   action doOnCancelTrigger: bool = all {
     outcome == 0,
     doOnCancelCalls == 0,
     val res = resolveOutcome(effectiveStrategy, cancelCause)
     all {
-      effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+      operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
       cancelCause' = cancelCause,
-      delayPending' = useAfterDelay,
-      upstreamCancelSent' = not(useAfterDelay),
+      delayPending' = false,
+      upstreamCancelSent' = true,
       cancelStageInvoked' = true,
       outcome' = res, firstTerminalOutcome' = res,
       doOnCancelCalls' = 1,
@@ -150,7 +161,7 @@ module cancellation_lifecycle {
   action doOnFirstElem: bool = all {
     outcome == 0,
     elementsSeen < 3,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = delayPending,
     upstreamCancelSent' = upstreamCancelSent, cancelStageInvoked' = cancelStageInvoked,
     outcome' = outcome, firstTerminalOutcome' = firstTerminalOutcome,
@@ -168,7 +179,7 @@ module cancellation_lifecycle {
     doOnFirstArmed,
     doOnFirstRestarts < 1,
     elementsSeen < 3,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = delayPending,
     upstreamCancelSent' = upstreamCancelSent, cancelStageInvoked' = cancelStageInvoked,
     outcome' = outcome, firstTerminalOutcome' = firstTerminalOutcome,
@@ -181,13 +192,12 @@ module cancellation_lifecycle {
   }
 
   // FlowOnCompleteSpec.scala:33-105 — Sink.onComplete notifies once on terminal signal.
-  action onCompleteSignal: bool = all {
-    outcome != 0,
-    onCompleteCalls == 0,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+  action onCompleteSignal(result: int): bool = all {
+    outcome == 0,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = delayPending,
     upstreamCancelSent' = upstreamCancelSent, cancelStageInvoked' = cancelStageInvoked,
-    outcome' = outcome, firstTerminalOutcome' = firstTerminalOutcome,
+    outcome' = result, firstTerminalOutcome' = result,
     doOnCancelCalls' = doOnCancelCalls, doOnCancelNormal' = doOnCancelNormal,
     doOnFirstArmed' = doOnFirstArmed, doOnFirstCalls' = doOnFirstCalls,
     doOnFirstRestarts' = doOnFirstRestarts, elementsSeen' = elementsSeen,
@@ -195,10 +205,9 @@ module cancellation_lifecycle {
   }
 
   action idle: bool = all {
-    outcome != 0,
+    outcome != 0 or (operatorId == firstHook and elementsSeen == 3),
     not(delayPending),
-    onCompleteCalls == 1,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = delayPending,
     upstreamCancelSent' = upstreamCancelSent, cancelStageInvoked' = cancelStageInvoked,
     outcome' = outcome, firstTerminalOutcome' = firstTerminalOutcome,
@@ -209,14 +218,10 @@ module cancellation_lifecycle {
   }
 
   action step = any {
-    cancelImmediate,
-    cancelScheduleDelay,
-    delayTimerExpire,
-    upstreamComplete,
-    doOnCancelTrigger,
-    doOnFirstElem,
-    doOnFirstRestart,
-    onCompleteSignal,
+    all { operatorId == strategy, any { cancelImmediate, cancelScheduleDelay, delayTimerExpire, upstreamComplete } },
+    all { operatorId == cancelHook, doOnCancelTrigger },
+    all { operatorId == firstHook, any { doOnFirstElem, doOnFirstRestart } },
+    all { operatorId == completionSink, any { onCompleteSignal(1), onCompleteSignal(2) } },
     idle,
   }
 
@@ -253,7 +258,7 @@ module cancellation_lifecycle {
     outcome == 0,
     effectiveStrategy == 2,
     cancelCause == 2,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = false, upstreamCancelSent' = true,
     cancelStageInvoked' = true, outcome' = 1, firstTerminalOutcome' = 1,
     doOnCancelCalls' = doOnCancelCalls, doOnCancelNormal' = doOnCancelNormal,
@@ -265,7 +270,7 @@ module cancellation_lifecycle {
   action bugDelayOverridesTerminal: bool = all {
     outcome == 1,
     delayPending,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = false, upstreamCancelSent' = true,
     cancelStageInvoked' = false, outcome' = 2, firstTerminalOutcome' = firstTerminalOutcome,
     doOnCancelCalls' = doOnCancelCalls, doOnCancelNormal' = doOnCancelNormal,
@@ -277,7 +282,7 @@ module cancellation_lifecycle {
   action bugDoOnCancelMisclassifiesFailure: bool = all {
     outcome == 0,
     cancelCause == 2,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = false, upstreamCancelSent' = true,
     cancelStageInvoked' = true, outcome' = 2, firstTerminalOutcome' = 2,
     doOnCancelCalls' = 1, doOnCancelNormal' = true,
@@ -289,7 +294,7 @@ module cancellation_lifecycle {
   action bugDoOnFirstFiresTwiceWithoutRestart: bool = all {
     outcome == 0,
     not(doOnFirstArmed),
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = delayPending,
     upstreamCancelSent' = upstreamCancelSent, cancelStageInvoked' = cancelStageInvoked,
     outcome' = outcome, firstTerminalOutcome' = firstTerminalOutcome,
@@ -302,7 +307,7 @@ module cancellation_lifecycle {
   action bugOnCompleteFiresTwice: bool = all {
     outcome != 0,
     onCompleteCalls == 1,
-    effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
+    operatorId' = operatorId, effectiveStrategy' = effectiveStrategy, useAfterDelay' = useAfterDelay,
     cancelCause' = cancelCause, delayPending' = delayPending,
     upstreamCancelSent' = upstreamCancelSent, cancelStageInvoked' = cancelStageInvoked,
     outcome' = outcome, firstTerminalOutcome' = firstTerminalOutcome,
@@ -312,107 +317,66 @@ module cancellation_lifecycle {
     onCompleteCalls' = 2,
   }
 
-  // --- Witness runs ---
+  run immediatePropagateFailureTest = start(strategy, 2, false, 2)
+    .then(cancelImmediate)
+    .expect(outcome == 2 and invariant)
 
-  run immediatePropagateFailureTest =
-    all {
-      effectiveStrategy' = 2, useAfterDelay' = false, cancelCause' = 2,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(cancelImmediate)
-      .then(onCompleteSignal)
-      .expect(outcome == 2 and onCompleteCalls == 1 and invariant)
+  run afterDelaySuppressedByCompleteTest = start(strategy, 2, true, 2)
+    .then(cancelScheduleDelay)
+    .then(upstreamComplete)
+    .then(delayTimerExpire)
+    .expect(outcome == 1 and not(delayPending) and not(upstreamCancelSent) and invariant)
 
-  run afterDelaySuppressedByCompleteTest =
-    all {
-      effectiveStrategy' = 2, useAfterDelay' = true, cancelCause' = 2,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(cancelScheduleDelay)
-      .then(upstreamComplete)
-      .then(delayTimerExpire)
-      .then(onCompleteSignal)
-      .expect(outcome == 1 and not(delayPending) and onCompleteCalls == 1 and invariant)
+  run afterDelayExpiresTest = start(strategy, 2, true, 2)
+    .then(cancelScheduleDelay)
+    .then(delayTimerExpire)
+    .expect(upstreamCancelSent and outcome == 2 and invariant)
 
-  run doOnFirstRestartAndDoOnCancelTest =
-    all {
-      effectiveStrategy' = 0, useAfterDelay' = false, cancelCause' = 0,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(doOnFirstRestart)
-      .then(doOnFirstElem)
-      .then(doOnFirstElem)
-      .then(doOnCancelTrigger)
-      .expect(doOnFirstCalls == 2 and doOnFirstRestarts == 1 and doOnCancelCalls == 1 and doOnCancelNormal and outcome == 1 and invariant)
+  run doOnFirstRestartTest = start(firstHook, 0, false, 0)
+    .then(doOnFirstRestart)
+    .then(doOnFirstElem)
+    .then(doOnFirstElem)
+    .expect(doOnFirstCalls == 2 and doOnFirstRestarts == 1 and invariant)
 
-  // --- Negative-control runs ---
+  run doOnCancelNormalTest = start(cancelHook, 0, false, 0)
+    .then(doOnCancelTrigger)
+    .expect(doOnCancelCalls == 1 and doOnCancelNormal and outcome == 1 and invariant)
 
-  run bugPropagateFailureCompletesOnErrorTest =
-    all {
-      effectiveStrategy' = 2, useAfterDelay' = false, cancelCause' = 2,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(bugPropagateFailureCompletesOnError)
-      .expect(not(strategyOutcomeMatchesPekko))
+  run doOnCancelFailureTest = start(cancelHook, 2, false, 2)
+    .then(doOnCancelTrigger)
+    .expect(doOnCancelCalls == 1 and not(doOnCancelNormal) and outcome == 2 and invariant)
 
-  run bugDelayOverridesTerminalTest =
-    all {
-      effectiveStrategy' = 2, useAfterDelay' = true, cancelCause' = 2,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(cancelScheduleDelay)
-      .then(upstreamComplete)
-      .then(bugDelayOverridesTerminal)
-      .expect(not(alternateTerminalSuppressesDelay))
+  run onCompleteOnceTest = start(completionSink, 0, false, 0)
+    .then(onCompleteSignal(1))
+    .then(idle)
+    .expect(onCompleteCalls == 1 and invariant)
 
-  run bugDoOnCancelMisclassifiesFailureTest =
-    all {
-      effectiveStrategy' = 2, useAfterDelay' = false, cancelCause' = 2,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(bugDoOnCancelMisclassifiesFailure)
-      .expect(not(doOnCancelClassifiesNormalCause))
+  run onCompleteFailureTest = start(completionSink, 0, false, 0)
+    .then(onCompleteSignal(2))
+    .then(idle)
+    .expect(outcome == 2 and onCompleteCalls == 1 and invariant)
 
-  run bugDoOnFirstFiresTwiceWithoutRestartTest =
-    all {
-      effectiveStrategy' = 0, useAfterDelay' = false, cancelCause' = 0,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(doOnFirstElem)
-      .then(bugDoOnFirstFiresTwiceWithoutRestart)
-      .expect(not(doOnFirstBoundedByRestarts))
+  run bugPropagateFailureCompletesOnErrorTest = start(strategy, 2, false, 2)
+    .then(bugPropagateFailureCompletesOnError)
+    .expect(not(strategyOutcomeMatchesPekko))
 
-  run bugOnCompleteFiresTwiceTest =
-    all {
-      effectiveStrategy' = 0, useAfterDelay' = false, cancelCause' = 0,
-      delayPending' = false, upstreamCancelSent' = false, cancelStageInvoked' = false,
-      outcome' = 0, firstTerminalOutcome' = 0, doOnCancelCalls' = 0,
-      doOnCancelNormal' = false, doOnFirstArmed' = true, doOnFirstCalls' = 0,
-      doOnFirstRestarts' = 0, elementsSeen' = 0, onCompleteCalls' = 0,
-    }
-      .then(upstreamComplete)
-      .then(onCompleteSignal)
-      .then(bugOnCompleteFiresTwice)
-      .expect(not(onCompleteAtMostOnce))
+  run bugDelayOverridesTerminalTest = start(strategy, 2, true, 2)
+    .then(cancelScheduleDelay)
+    .then(upstreamComplete)
+    .then(bugDelayOverridesTerminal)
+    .expect(not(alternateTerminalSuppressesDelay))
+
+  run bugDoOnCancelMisclassifiesFailureTest = start(cancelHook, 2, false, 2)
+    .then(bugDoOnCancelMisclassifiesFailure)
+    .expect(not(doOnCancelClassifiesNormalCause))
+
+  run bugDoOnFirstFiresTwiceWithoutRestartTest = start(firstHook, 0, false, 0)
+    .then(doOnFirstElem)
+    .then(bugDoOnFirstFiresTwiceWithoutRestart)
+    .expect(not(doOnFirstBoundedByRestarts))
+
+  run bugOnCompleteFiresTwiceTest = start(completionSink, 0, false, 0)
+    .then(onCompleteSignal(1))
+    .then(bugOnCompleteFiresTwice)
+    .expect(not(onCompleteAtMostOnce))
 }

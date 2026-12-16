@@ -1,0 +1,118 @@
+# Examples
+
+English | [日本語](examples.ja.md)
+
+The `fraktor-examples` workspace crate (`examples/`) provides runnable examples covering typed actors, classic actors, reactive streams, execution adaptors, custom ports, `no_std` builds, and testkits.
+
+## How to run examples
+
+Run any binary example by name:
+
+```sh
+cargo run -p fraktor-examples --example <example-name>
+```
+
+Run Tokio adaptor examples with the `tokio` feature enabled:
+
+```sh
+cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio
+```
+
+Filter a module in the shared integration harness or run a standalone test target:
+
+```sh
+cargo test -p fraktor-examples --test integration typed_sync_testing::
+cargo test -p fraktor-examples --test typed_aggregator_test
+```
+
+Verify all example outputs against their recorded `examples/expected/*.out` baselines:
+
+```sh
+cargo test -p fraktor-examples
+```
+
+## Typed actor examples
+
+| Example | Topic | Level |
+| :--- | :--- | :--- |
+| `typed_intro_hello_world` | `HelloWorld`, `HelloWorldBot`, and `HelloWorldMain` with `Behaviors::setup` and `ActorSystem` | Intro |
+| `typed_request_response` | Fire-and-forget and `reply_to` request-response with `message_adapter` | Intro |
+| `typed_style_guide` | Enum protocols, public vs private messages, factories, functional style | Beginner |
+| `typed_logging` | Verifying `ActorContext::log().info` output with `LoggingTestKit` | Beginner |
+| `typed_mailbox_selection` | Selecting child mailboxes by capacity or config name via `spawn_with_props` | Beginner |
+| `typed_dispatcher_selection` | Selecting child dispatchers (default, same as parent, named config) | Beginner |
+| `typed_adapted_response` | Adapting start, progress, and completion messages with `message_adapter` | Intermediate |
+| `typed_actor_ask` | Adapting responses into self-messages with `ActorContext::ask` | Intermediate |
+| `typed_actor_ask_with_status` | Handling `StatusReply` results via `ActorContext::ask_with_status` | Intermediate |
+| `typed_lifecycle_watch` | `Behaviors::stopped`, `stop`, `watch`, `watch_with`, `Terminated`, `PostStop` | Intermediate |
+| `typed_supervision_strategies` | `restart` vs `resume`, per-error-type strategies, restart limits | Intermediate |
+| `typed_supervision_lifecycle` | Stop-children vs keep-children on restart, `PreRestart` and `PostStop` | Intermediate |
+| `typed_supervision_backoff` | Exponential restart delays with `restart_with_backoff` | Intermediate |
+| `typed_supervision_bubbling` | Unhandled `Terminated` bubbling `DeathPactException` up the hierarchy | Intermediate |
+| `typed_fsm_buncher` | Behavior-switching FSM with explicit `Flush` | Intermediate |
+| `typed_stash_buffer` | Bounded `StashBuffer` with `Behaviors::with_stash` and `unstash_all` | Intermediate |
+| `typed_timer_buncher` | Single-shot timer flushing a batch on timeout or max size | Intermediate |
+| `typed_mini_rate_limiter` | Token replenishment on a fixed-delay timer with FIFO waiting | Intermediate |
+| `typed_mini_chatroom` | Multi-actor chat room (`ChatRoom`, `Session`, `Gabbler`, `Main`) | Intermediate |
+| `typed_mini_bank_account` | In-memory bank account with open, deposit, withdraw, query, and close | Intermediate |
+| `typed_behavior_interceptor` | Partial handler composition with `Behaviors::intercept` and `BehaviorInterceptor` | Applied |
+| `typed_tail_chopping` | Querying fallback targets on delay and returning the first reply or timeout | Applied |
+| `typed_aggregator` | Collect replies until a deadline | Applied |
+| `typed_event_stream` | Subscribe to dead letters | Applied |
+| `typed_per_session_child` | Spawn a child for each request | Applied |
+| `typed_pipe_to_self` | Handle future results as messages | Applied |
+| `typed_receptionist` | Register services and subscribe to listings | Applied |
+| `typed_routers` | Route messages through pools and groups | Applied |
+| `typed_iot_tutorial` | Multi-level IoT hierarchy (`IotSupervisor`, `Device`, `DeviceGroup`, `DeviceManager`, `DeviceGroupQuery`) | Applied |
+
+## Classic actor examples
+
+| Example | Topic | Level |
+| :--- | :--- | :--- |
+| `smoke_hello` | Minimal classic `ActorSystem` start, send/receive, and shutdown | Intro |
+| `classic_01_hello` | Actor creation, `Props`, `actor_of`, and `tell` | Intro |
+| `classic_02_request_response_ask` | `sender` reply, `forward`, `ask_with_timeout`, `pipe_to`, `StatusReply` | Beginner |
+| `classic_03_selection_identify` | `ActorSelection`, wildcards, `Identify` and `ActorIdentity` | Beginner |
+| `classic_lifecycle_stop_watch` | Lifecycle hooks, `stop`, `PoisonPill`, `Kill`, `watch` and `Terminated` | Basic |
+| `classic_hotswap_become` | HotSwap (`change_behavior`, `push_behavior`, `pop_behavior`) | Basic |
+| `classic_stash_protocol` | `stash` and `unstash_all` with a behavior stack | Basic |
+| `classic_receive_timeout` | `ReceiveTimeout` and `NotInfluenceReceiveTimeout` | Basic |
+| `classic_supervision_strategies` | `OneForOneStrategy` and `AllForOneStrategy`, directives, escalation | Intermediate |
+| `classic_coordinated_shutdown` | `CoordinatedShutdown` phases, tasks, actor termination tasks | Intermediate |
+| `classic_event_bus` | `EventBus` classifiers (`LookupEventBus`, `SubchannelClassification`, `ScanningEventBus`, `ActorEventBus`) | Intermediate |
+| `classic_event_stream_dead_letter` | `EventStream`, `DeadLetter` subscription, `DeadLetterSuppression` | Intermediate |
+| `classic_timers` | Actor `Timers` (single-shot, key replacement, fixed-delay periodic, cancel) | Intermediate |
+| `classic_scheduler` | `ActorSystem::scheduler()` one-off and recurring tasks | Intermediate |
+| `classic_fsm_buncher` | Classic `Fsm` with `StateTimeout`, transitions, and termination hooks | Intermediate |
+| `classic_router_pool_group` | RoundRobin, Random, Broadcast, ScatterGatherFirstCompleted, SmallestMailbox | Intermediate |
+| `classic_consistent_hashing_router` | Cache sharding with `ConsistentHashable` and `ConsistentHashableEnvelope` | Intermediate |
+| `classic_worker_pool` | Master with embedded `Router` replacing terminated workers | Intermediate |
+| `classic_graceful_stop` | `graceful_stop_with` and custom `Shutdown` draining | Intermediate |
+| `classic_backoff_supervisor` | Exponential backoff with `BackoffSupervisor` and `BackoffOpts` | Intermediate |
+| `classic_fault_handling_sample` | End-to-end fault-handling sample (`Listener`, `Worker`, `CounterService`, `Counter`, `Storage`) | Practical |
+| `classic_mini_rate_limiter` | Rate limiter actor with token replenishment and rejection | Applied |
+| `classic_custom_routing_logic` | Custom `RoutingLogic` (`RedundancyRoutingLogic`) | Advanced |
+
+## Stream examples
+
+| Example | Topic | Level |
+| :--- | :--- | :--- |
+| `stream_quickstart_sample` | `Source`, `Flow`, `Sink`, `RunnableGraph`, demand-driven delivery, `StreamMaterializer::shutdown` | Intro |
+| `stream_materializer_attributes_sample` | `StreamMaterializer`, `Attributes`, materialized value composition, fusing and async boundaries | Beginner |
+| `stream_custom_graph_stage_sample` | Custom `StageLogic` (`InHandler` and `OutHandler`), `GraphInterpreter`, `DetacherLogic` | Intermediate |
+
+## Adaptors, ports, and `no_std`
+
+| Example | Topic | Command |
+| :--- | :--- | :--- |
+| `adaptor_std_hello` | Standard-library adaptor (`fraktor-actor-adaptor-std`) with `tell` and synchronous `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
+| `adaptor_tokio_hello` | Tokio adaptor (`fraktor-actor-adaptor-tokio`) with `spawn_system` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
+| `custom_port_minimal` | Custom `fraktor-actor-port` virtual clock and manual drive loop | `cargo run -p fraktor-examples --example custom_port_minimal` |
+| `no_std_minimal` | `no_std` + `alloc` embedded library check and host test | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf`<br>`cargo test -p fraktor-examples --test integration no_std_minimal_test::` |
+
+## Integration test examples (`examples/tests/`)
+
+- `typed_sync_testing`: Synchronous testing with `BehaviorTestKit` and `TestInbox`.
+- `typed_async_testing`: Asynchronous testing with `ActorTestKit` and `TestProbe`.
+- `classic_testkit_guide`: Classic TestKit (`FraktorSpec`, `TestProbe`, `within`, `TestActorRef`, `TestFsmRef`, `EventFilter`).
+- `typed_timer_patterns`, `typed_logging`, `typed_mailbox_selection`, `typed_dispatcher_selection`, `classic_consistent_hashing_router`, `classic_graceful_stop`, `classic_backoff_supervisor`: Executable test suites verifying the corresponding examples end to end.

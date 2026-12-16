@@ -81,6 +81,7 @@ struct Observed {
   ask_count: u32,
   delivered_replies: u32,
   delivered_timeouts: u32,
+  zero_requests: u32,
   immediate_failures: u32,
   ignored_late_completions: u32,
 }
@@ -97,7 +98,7 @@ struct Row {
 
 #[derive(Debug)]
 struct Diverged {
-  step: String,
+  step: usize,
   action: String,
   model: Observed,
   actual: Observed,
@@ -126,6 +127,7 @@ struct Harness {
   ask_count: u32,
   delivered_replies: u32,
   delivered_timeouts: u32,
+  zero_requests: u32,
   immediate_failures: u32,
   ignored_late_completions: u32,
 }
@@ -251,6 +253,7 @@ impl Harness {
       ask_count: 0,
       delivered_replies: 0,
       delivered_timeouts: 0,
+      zero_requests: 0,
       immediate_failures: 0,
       ignored_late_completions: 0,
     }
@@ -290,6 +293,7 @@ impl Harness {
       ask_count: self.ask_count,
       delivered_replies: self.delivered_replies,
       delivered_timeouts: self.delivered_timeouts,
+      zero_requests: self.zero_requests,
       immediate_failures: self.immediate_failures,
       ignored_late_completions: self.ignored_late_completions,
     }
@@ -370,6 +374,12 @@ impl Harness {
       self.actor.tell(Command::AskZero { target });
       self.ask_event_probe.expect_message(AskEvent::ImmediateFailure);
       self.immediate_failures += 1;
+      let request = self.ask_target_probe.receive_message();
+      assert_eq!(request.reply_to, self.kit.system().dead_letters::<u32>());
+      self.zero_requests += 1;
+      request.reply_to.tell(42);
+      self.ask_target_probe.expect_no_message();
+      self.ask_event_probe.expect_no_message();
     } else if row.action == "askTerminated" {
       let dead = self.kit.system().dead_letters::<String>();
       self.actor.tell(Command::AskDead { target: dead });
@@ -428,12 +438,7 @@ fn replay(rows: &[Row]) -> Result<(), Diverged> {
     harness.step(row, next);
     let actual = harness.observe();
     if actual != row.state {
-      return Err(Diverged {
-        step: format!("step {index} ({})", row.action),
-        action: row.action.clone(),
-        model: row.state.clone(),
-        actual,
-      });
+      return Err(Diverged { step: index, action: row.action.clone(), model: row.state.clone(), actual });
     }
   }
   Ok(())
@@ -449,7 +454,10 @@ fn actor_context_adapter_real_system_replays_the_selected_runs() {
   assert!(!runs.is_empty());
   for (name, rows) in runs {
     if let Err(diverged) = replay(&rows) {
-      panic!("run {name} diverged at {}: model={:?}, actual={:?}", diverged.step, diverged.model, diverged.actual);
+      panic!(
+        "run {name} diverged at step {} ({}): model={:?}, actual={:?}",
+        diverged.step, diverged.action, diverged.model, diverged.actual
+      );
     }
   }
 }
@@ -494,4 +502,14 @@ fn actor_context_adapter_real_system_rejects_remote_ask_fails_immediately() {
     ));
     assert_eq!(diverged.action, "askRemoteLive");
   }
+}
+
+#[test]
+fn actor_context_adapter_real_system_rejects_omits_zero_request() {
+  let runs = runs(include_str!("actor_context_adapter_real_system_omits_zero_request_traces.json"));
+  let divergence = replay(&runs["askReplyTimeoutAndImmediateFailuresTest"]).expect_err("missing zero-timeout request");
+  assert_eq!(divergence.action, "askZeroTimeout");
+  assert_eq!(divergence.model.zero_requests, 0);
+  assert_eq!(divergence.actual.zero_requests, 1);
+  assert_eq!(divergence.actual.immediate_failures, 1);
 }

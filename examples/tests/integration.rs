@@ -4,9 +4,14 @@
 
 mod classic_backoff_supervisor;
 mod classic_consistent_hashing_router;
+mod classic_dispatcher_selection;
 mod classic_graceful_stop;
 mod classic_graceful_stop_mbt_test;
+mod classic_logging;
+mod classic_mailbox_selection;
 mod classic_mini_rate_limiter_test;
+mod classic_pipe_to_mbt_test;
+mod classic_pipe_to_restart_test;
 mod classic_testkit_guide;
 mod examples_output;
 mod no_std_minimal_test;

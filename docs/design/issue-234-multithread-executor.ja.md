@@ -4569,7 +4569,7 @@ muse の本番と段 2 は、同じ PR の続きのコミットにするか、�
 | `ActorSystem::without_failure_catcher`（test-support） | 追加（test-support だけ） |
 | `pre_restart` の panic の `Error` が `PreRestartException` になり、cause の文が付く | 振る舞いが変わる |
 
-PR の本文に入れる文（repo に CHANGELOG は無い）：
+PR の本文に入れる文：
 
 ```text
 破れる変更：
@@ -4946,7 +4946,7 @@ impl Setup for GuardianSupervisorStrategy {}
 原典の `LocalActorRefProvider` の `protected def guardianStrategy` を上書きする道（`:531-534`）は写さない（fraktor に provider の型が
 無い）。公開の振る舞いで変わるのは、上の表の入口（`/user` の失敗で系が終わること、ガーディアン宛の `Kill` と `PoisonPill` が
 unhandled でなくなること、`/user` が止まる途中の生成を断ること、止まる途中の `/user` 宛のメッセージが dead letters に行くこと）
-である。repo に CHANGELOG のファイルは無い。
+である。
 
 **直す関数と枝**（本番は muse が直す。行は #336 が入ったあとの main 4e56e0a の `executor_value.rs`。上の「#335 実装前の fraktor」は 379a2df の
 行のまま残した。#336 で行はずれたが、ここに挙げた関数の中身は変わっていない。変わったのは `Kill` の照らし方（文字列から公開の型へ）
@@ -5835,7 +5835,7 @@ root の戦略は Stop。`ActorRefProvider.scala:331-332`・`:525-529`・`:548`�
 
 **公開 API**：変わらない。`ActorContext::stop`、`ActorSystem::stop`、`WeakActorSystem::stop`、
 `ActorContext::stop_and_reply_after_termination` の型は同じで、変わるのは doc だけである。`Executor::stop_from_context` は
-`pub(crate)`。振る舞いの変わり方（PR の本文に入れる文。repo に CHANGELOG は無い）：
+`pub(crate)`。振る舞いの変わり方（PR の本文に入れる文）：
 
 ```text
 - 子を残す pre_restart で再起動するアクターは、親でない呼び手（ActorSystem::stop、WeakActorSystem::stop、子が自分を止める
@@ -6407,7 +6407,7 @@ Stop でないとき（fraktor では Restart）だけである。Restart なら
 入れた形）：R1 は原典どおり、R2 は c1 が止まる（g0 が c1 を待つので、生き残りにならない）。R1 は #347 と関係なく書け、R2 は #347 の
 本番を要する。
 
-**公開 API**：変わらない。変わるのは振る舞いだけである。PR の本文に入れる文（repo に CHANGELOG は無い）：
+**公開 API**：変わらない。変わるのは振る舞いだけである。PR の本文に入れる文：
 
 ```text
 - 止まる途中（子の終わりを待っている）のアクターは、Recreate・Suspend・Resume を取っておかず、その場で処理するようになった
