@@ -29,7 +29,8 @@ jobs:
   # scan runs even when the vulnerability scan fails.
   trivy:
     name: Trivy
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # A retry retains the original draft flag even after the PR becomes ready.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt != '1'
     outputs:
       skip_audit: ${{ steps.scope.outputs.skip_audit }}
     runs-on: ubuntu-latest
@@ -39,10 +40,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && '0' || '1' }}
       - name: Select scans for the PR
         id: scope
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
         shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -50,13 +51,17 @@ jobs:
         run: |
           # Only a clean diff can skip a scan. Count both sides of renames.
           if git diff --quiet --no-renames "$BASE...$HEAD_SHA" -- \
-            ':(glob)**/Cargo.lock' .github/workflows/security.yml scripts/check_cargo_audit.py; then
+            ':(glob)**/Cargo.lock' .github/workflows/security.yml \
+            scripts/check_cargo_audit.py scripts/check_cargo_deny_licenses.py; then
             echo "skip_audit=true" >> "$GITHUB_OUTPUT"
           fi
+          # Unknown formats must scan. Container recipes can also have source-like suffixes.
           if git diff --quiet --no-renames "$BASE...$HEAD_SHA" -- \
-            '*.lock' ':(glob)**/requirements*.txt' \
-            '*.toml' '*.yml' '*.yaml' '*.json' '*.tf' '*.tfvars' \
-            ':(glob)**/Dockerfile*' 'docker*' .github/workflows .github/actions .trivy '.trivyignore*'; then
+            ':(exclude)*.md' ':(exclude)*.rs' ':(exclude)*.qnt' \
+            ':(exclude)scripts/check_cargo_audit.py' ':(exclude)scripts/check_cargo_deny_licenses.py' &&
+            git diff --quiet --no-renames "$BASE...$HEAD_SHA" -- \
+            ':(icase,glob)**/Dockerfile*' ':(icase,glob)**/Containerfile*' \
+            'docker*' .github/workflows .github/actions .trivy '.trivyignore*'; then
             echo "skip_vulnerabilities=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Scan vulnerabilities
@@ -152,7 +157,8 @@ jobs:
     needs: trivy
     if: >-
       ${{ !cancelled() && (github.event_name != 'pull_request' ||
-          (!github.event.pull_request.draft && needs.trivy.outputs.skip_audit != 'true')) }}
+          ((!github.event.pull_request.draft || github.run_attempt != '1') &&
+           needs.trivy.outputs.skip_audit != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
