@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/xtask/review_scan.qnt",
+  "main": "review_scan",
+  "invariant": "safe",
+  "max_steps": 9,
+  "timeout_sec": 30,
+  "full_max_steps": 9,
+  "full_timeout_sec": 60
+}
