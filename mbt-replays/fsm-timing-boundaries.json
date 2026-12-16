@@ -1,6 +1,14 @@
 {
   "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
   "source": "crates/fraktor-actor/tests/fsm_timing_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "fsm-timing-before-fixes",
+    "fsm-timing-boundary-mutants"
+  ],
   "package": "fraktor-actor",
   "target": "fsm_timing_mbt_test",
   "test": "fsm_timing_replays_timer_boundaries",

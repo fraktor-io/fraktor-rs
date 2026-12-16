@@ -5,7 +5,10 @@
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
   "mode": "fixture",
-  "fixture": "crates/fraktor-stream-kernel/tests/traversal_builder_keep_left_selects_right_traces.json",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/traversal_builder_keep_left_selects_right_traces.json",
+    "crates/fraktor-stream-kernel/tests/traversal_builder_nonempty_tuple_transform_traces.json"
+  ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-stream-kernel",
   "target": "traversal_builder_mbt_test",

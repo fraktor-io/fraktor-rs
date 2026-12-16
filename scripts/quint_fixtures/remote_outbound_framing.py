@@ -9,6 +9,7 @@ FIXTURE = Fixture(
     runs=("outboundLimitAndContinuationTest", "chunkLimitsAndContinuationTest"),
     fields=("outbound",),
     mutants=(
+        Mutant(name="wrong_magic", edits=(), runs=("bugWriteWrongMagicTest",)),
         Mutant(name="write_oversize", edits=(), runs=("bugWriteOversizeFrameTest",)),
         Mutant(name="revive_rejected", edits=(), runs=("bugReviveRejectedChunkTest",)),
     ),

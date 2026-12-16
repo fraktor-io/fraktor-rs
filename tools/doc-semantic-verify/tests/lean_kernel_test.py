@@ -395,8 +395,7 @@ def ensure_lean_kernel_binary(
     active_env = os.environ if env is None else env
     require_kernel = active_env.get("FRAKTOR_REQUIRE_LEAN_KERNEL") == "1"
     if shutil.which("lake", path=active_env.get("PATH")) is not None:
-        cmd = check_lean_proofs._build_lean_command(["lake", "build"])
-        proc = subprocess.run(cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
+        proc = subprocess.run(["lake", "build"], cwd=str(lean_dir), capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"lake build failed: {proc.stderr or proc.stdout}")
         if not binary_path.is_file():

@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import sys
 import threading
+from graphlib import TopologicalSorter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,90 +19,36 @@ REPOSITORY = "fraktor-io/fraktor-rs"
 VERSION_FILE = "Cargo.toml"
 LOOPBACK = "127.0.0.1,localhost"
 
-EXPECTED_LAYERS: tuple[tuple[str, ...], ...] = (
-    (
-        "fraktor-actor-kernel-domain",
-        "fraktor-actor-port",
-        "fraktor-actor-typed-domain",
-        "fraktor-remote-kernel-domain",
-        "fraktor-remote-port",
-        "fraktor-stream-kernel-domain",
-        "fraktor-stream-port",
-    ),
-    (
-        "fraktor-actor-adaptor-std",
-        "fraktor-actor-adaptor-tokio",
-        "fraktor-actor-kernel",
-        "fraktor-remote-kernel",
-        "fraktor-stream-adaptor-deflate",
-        "fraktor-stream-adaptor-std",
-        "fraktor-stream-adaptor-zstd",
-    ),
-    ("fraktor-actor", "fraktor-actor-typed", "fraktor-stream-kernel"),
-    ("fraktor-stream", "fraktor-stream-testkit", "fraktor-stream-typed", "fraktor-testkit"),
-    ("fraktor-testkit-typed",),
-)
+sys.path.insert(0, str(GITHUB))
+from release_workspace import library_packages, offline_metadata
 
-ALL_CRATES: tuple[str, ...] = tuple(crate for layer in EXPECTED_LAYERS for crate in layer)
 
-WORKSPACE_DEPS: dict[str, tuple[str, ...]] = {
-    "fraktor-actor-kernel-domain": (),
-    "fraktor-actor-port": (),
-    "fraktor-actor-typed-domain": (),
-    "fraktor-remote-kernel-domain": (),
-    "fraktor-remote-port": (),
-    "fraktor-stream-kernel-domain": (),
-    "fraktor-stream-port": (),
-    "fraktor-actor-adaptor-std": ("fraktor-actor-port",),
-    "fraktor-actor-adaptor-tokio": ("fraktor-actor-port",),
-    "fraktor-actor-kernel": ("fraktor-actor-kernel-domain", "fraktor-actor-port"),
-    "fraktor-remote-kernel": ("fraktor-actor-kernel-domain", "fraktor-remote-kernel-domain", "fraktor-remote-port"),
-    "fraktor-stream-adaptor-deflate": ("fraktor-stream-port",),
-    "fraktor-stream-adaptor-std": ("fraktor-stream-port",),
-    "fraktor-stream-adaptor-zstd": ("fraktor-stream-port",),
-    "fraktor-actor": (
-        "fraktor-actor-adaptor-std",
-        "fraktor-actor-adaptor-tokio",
-        "fraktor-actor-kernel",
-        "fraktor-actor-port",
-    ),
-    "fraktor-actor-typed": (
-        "fraktor-actor-kernel",
-        "fraktor-actor-kernel-domain",
-        "fraktor-actor-port",
-        "fraktor-actor-typed-domain",
-    ),
-    "fraktor-stream-kernel": (
-        "fraktor-actor-kernel",
-        "fraktor-actor-port",
-        "fraktor-stream-kernel-domain",
-        "fraktor-stream-port",
-    ),
-    "fraktor-stream": (
-        "fraktor-actor-kernel",
-        "fraktor-stream-adaptor-deflate",
-        "fraktor-stream-adaptor-std",
-        "fraktor-stream-adaptor-zstd",
-        "fraktor-stream-kernel",
-        "fraktor-stream-kernel-domain",
-        "fraktor-stream-port",
-    ),
-    "fraktor-stream-testkit": ("fraktor-actor", "fraktor-stream-kernel"),
-    "fraktor-stream-typed": ("fraktor-actor-kernel", "fraktor-actor-typed", "fraktor-stream-kernel"),
-    "fraktor-testkit": ("fraktor-actor", "fraktor-actor-adaptor-std", "fraktor-actor-kernel", "fraktor-actor-port"),
-    "fraktor-testkit-typed": (
-        "fraktor-actor",
-        "fraktor-actor-kernel",
-        "fraktor-actor-kernel-domain",
-        "fraktor-actor-typed",
-        "fraktor-testkit",
-    ),
-}
+def dependency_graph(metadata: dict) -> dict[str, set[str]]:
+    packages = library_packages(metadata)
+    return {
+        name: {dep["name"] for dep in pkg["dependencies"] if dep["kind"] in (None, "build") and dep["name"] in packages}
+        for name, pkg in packages.items()
+    }
+
+
+def expected_layers(dag: dict[str, set[str]]) -> tuple[tuple[str, ...], ...]:
+    sorter = TopologicalSorter(dag)
+    sorter.prepare()
+    layers = []
+    while sorter.is_active():
+        ready = sorter.get_ready()
+        layers.append(tuple(sorted(ready)))
+        sorter.done(*ready)
+    return tuple(layers)
+
+
+WORKSPACE = offline_metadata(ROOT)
+WORKSPACE_DEPS = dependency_graph(WORKSPACE)
+EXPECTED_LAYERS = expected_layers(WORKSPACE_DEPS)
+ALL_CRATES = tuple(crate for layer in EXPECTED_LAYERS for crate in layer)
 
 
 def load_module(name: str, path: Path):
-    if str(GITHUB) not in sys.path:
-        sys.path.insert(0, str(GITHUB))
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -143,45 +91,18 @@ def workspace_metadata(
     version_overrides: dict[str, str] | None = None,
     extra_deps: dict[str, list[tuple[str, str | None]]] | None = None,
     drop_crates: set[str] | None = None,
-    include_examples: bool = True,
 ) -> dict:
-    """Build an offline cargo metadata --no-deps fixture matching fraktor-rs."""
-    overrides = version_overrides or {}
-    extra = extra_deps or {}
-    dropped = drop_crates or set()
-    packages = []
-    member_ids = []
-
-    for crate in sorted(ALL_CRATES):
-        if crate in dropped:
-            continue
-        crate_ver = overrides.get(crate, version)
-        pkg_id = f"path+file:///workspace/crates/{crate}#{crate_ver}"
-        deps = [{"name": dep, "kind": None} for dep in WORKSPACE_DEPS[crate] if dep not in dropped]
-        # Mirror real dev-dependency cycle: fraktor-actor <-> fraktor-testkit.
-        if crate == "fraktor-actor" and "fraktor-testkit" not in dropped:
-            deps.append({"name": "fraktor-testkit", "kind": "dev"})
-        for dep_name, dep_kind in extra.get(crate, []):
-            deps.append({"name": dep_name, "kind": dep_kind})
-        packages.append({"id": pkg_id, "name": crate, "version": crate_ver, "dependencies": deps})
-        member_ids.append(pkg_id)
-
-    if include_examples:
-        ex_id = f"path+file:///workspace/examples#{version}"
-        packages.append(
-            {
-                "id": ex_id,
-                "name": "fraktor-examples",
-                "version": version,
-                "dependencies": [
-                    {"name": "fraktor-actor-kernel", "kind": None},
-                    {"name": "fraktor-actor-port", "kind": None},
-                ],
-            }
-        )
-        member_ids.append(ex_id)
-
-    return {"packages": packages, "workspace_members": member_ids}
+    """Preserve Cargo member IDs when simulating missing package rows."""
+    metadata = copy.deepcopy(WORKSPACE)
+    packages = metadata["packages"]
+    packages[:] = [p for p in packages if p["name"] not in (drop_crates or set())]
+    for pkg in packages:
+        name = pkg["name"]
+        if name in WORKSPACE_DEPS:
+            pkg["version"] = (version_overrides or {}).get(name, version)
+        for dep, kind in (extra_deps or {}).get(name, []):
+            pkg["dependencies"].append({"name": dep, "kind": kind})
+    return metadata
 
 
 def pull(
@@ -220,15 +141,14 @@ def _semver_key(version: str) -> tuple:
 
 
 def workspace_cargo_lock(version: str = "0.1.0", ext_version: str = "1.0.0", ext_checksum: str = "a" * 64) -> str:
+    local = ""
+    for name in ALL_CRATES:
+        local += f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+        deps = sorted(WORKSPACE_DEPS[name])
+        if deps:
+            local += "dependencies = " + json.dumps([f"{dep} {version}" for dep in deps]) + "\n"
     return (
-        "version = 4\n\n"
-        "[[package]]\n"
-        'name = "fraktor-actor-port"\n'
-        f'version = "{version}"\n\n'
-        "[[package]]\n"
-        'name = "fraktor-actor"\n'
-        f'version = "{version}"\n'
-        f'dependencies = [\n "fraktor-actor-port {version}",\n "spin",\n]\n\n'
+        f"version = 4\n\n{local}\n"
         "[[package]]\n"
         'name = "spin"\n'
         f'version = "{ext_version}"\n'

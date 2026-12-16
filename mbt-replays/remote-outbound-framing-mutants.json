@@ -6,6 +6,7 @@
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_outbound_framing_wrong_magic_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_outbound_framing_write_oversize_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_outbound_framing_revive_rejected_traces.json"
   ],

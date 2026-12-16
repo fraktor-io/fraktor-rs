@@ -759,6 +759,17 @@ class ParallelRunnerTest(unittest.TestCase):
         ]
         self.assertEqual(parallel_runner.run_tasks(tasks, jobs=2), 1)
 
+    def test_release_metadata_tasks_share_the_cargo_resource(self) -> None:
+        labels = (
+            ".github/tests/test_release_workflow_shape.py",
+            "scripts/check_crate_packaging.py",
+            "scripts/check_crate_packaging_test.py",
+        )
+        for label in labels:
+            with self.subTest(label=label):
+                (task,) = parallel_runner.parse_tasks(f"python\t{label}\tpython3\t{label}")
+                self.assertEqual(task.resource, "cargo")
+
     def test_parse_tasks_assigns_cargo_resource_to_public_api_verif_coverage_test(self) -> None:
         manifest = "\n".join(
             [

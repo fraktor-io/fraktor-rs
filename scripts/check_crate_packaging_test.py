@@ -32,7 +32,9 @@ def _write_repo(root: Path, crate_rel: str = "crates/fraktor-sample", cargo_toml
     crate_dir.mkdir(parents=True, exist_ok=True)
     (crate_dir / "LICENSE-APACHE").write_bytes(SAMPLE_LICENSE)
     (crate_dir / "NOTICE").write_bytes(SAMPLE_NOTICE)
-    (crate_dir / "Cargo.toml").write_text(cargo_toml, encoding="utf-8")
+    (crate_dir / "src").mkdir(exist_ok=True)
+    (crate_dir / "src/lib.rs").touch()
+    (crate_dir / "Cargo.toml").write_text(cargo_toml.replace("fraktor-sample", crate_dir.name), encoding="utf-8")
     return crate_dir
 
 
@@ -199,8 +201,8 @@ members = [
             root = Path(tmp)
             _write_repo(root, crate_rel="crates/fraktor-alpha")
             _write_repo(root, crate_rel="crates/fraktor-beta")
-            (root / "examples").mkdir()
-            (root / "tools" / "helper").mkdir(parents=True)
+            _write_repo(root, crate_rel="examples")
+            _write_repo(root, crate_rel="tools/helper")
             (root / "Cargo.toml").write_text(workspace_toml, encoding="utf-8")
 
             discovered = check_crate_packaging.discover_workspace_crates(root)
@@ -226,7 +228,8 @@ publish = false
             root = Path(tmp)
             _write_repo(root, crate_rel="crates/fraktor-existing")
             new_crate = root / "crates" / "fraktor-stream-typed"
-            new_crate.mkdir(parents=True)
+            (new_crate / "src").mkdir(parents=True)
+            (new_crate / "src/lib.rs").touch()
             (new_crate / "Cargo.toml").write_text(new_crate_toml, encoding="utf-8")
             (root / "Cargo.toml").write_text(workspace_toml, encoding="utf-8")
 

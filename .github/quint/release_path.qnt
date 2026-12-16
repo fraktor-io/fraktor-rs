@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Formal state-machine model of the 22-crate lockstep topological release
+// Formal state-machine model of the lockstep topological release
 // pipeline for fraktor-rs (Issue #280, Part of #241).
 //
 // Models the five-stage pipeline:
 //   precheck -> package -> sha256_manifest -> publish_no_verify -> confirm
-// across the 22 library crates partitioned into 5 dependency layers (7/7/3/4/1),
+// across all publishable crates,
 // including partial-failure idempotent resume, tag/version lockstep guard,
 // SHA-256 manifest tamper guard, and the PUSH_RELEASE_TAG kill switch.
 //
@@ -37,112 +37,16 @@ module release_path {
     | SkipManifestVerify
     | RepublishConfirmed
 
-  pure val LAYER_0: Set[str] = Set(
-    "fraktor-actor-kernel-domain",
-    "fraktor-actor-port",
-    "fraktor-actor-typed-domain",
-    "fraktor-remote-kernel-domain",
-    "fraktor-remote-port",
-    "fraktor-stream-kernel-domain",
-    "fraktor-stream-port"
+  // Standalone runs model independent prerequisites and a dependent.
+  // The workflow shape test instantiates this graph with Cargo metadata.
+  pure val dependencies: str -> Set[str] = Map(
+    "left" -> Set(),
+    "right" -> Set(),
+    "dependent" -> Set("left", "right")
   )
+  pure val ALL_CRATES: Set[str] = dependencies.keys()
 
-  pure val LAYER_1: Set[str] = Set(
-    "fraktor-actor-adaptor-std",
-    "fraktor-actor-adaptor-tokio",
-    "fraktor-actor-kernel",
-    "fraktor-remote-kernel",
-    "fraktor-stream-adaptor-deflate",
-    "fraktor-stream-adaptor-std",
-    "fraktor-stream-adaptor-zstd"
-  )
-
-  pure val LAYER_2: Set[str] = Set(
-    "fraktor-actor",
-    "fraktor-actor-typed",
-    "fraktor-stream-kernel"
-  )
-
-  pure val LAYER_3: Set[str] = Set(
-    "fraktor-stream",
-    "fraktor-stream-testkit",
-    "fraktor-stream-typed",
-    "fraktor-testkit"
-  )
-
-  pure val LAYER_4: Set[str] = Set(
-    "fraktor-testkit-typed"
-  )
-
-  pure val ALL_CRATES: Set[str] =
-    LAYER_0.union(LAYER_1).union(LAYER_2).union(LAYER_3).union(LAYER_4)
-
-  pure def layerOf(c: str): int =
-    if (LAYER_0.contains(c)) 0
-    else if (LAYER_1.contains(c)) 1
-    else if (LAYER_2.contains(c)) 2
-    else if (LAYER_3.contains(c)) 3
-    else 4
-
-  pure def depsOf(c: str): Set[str] =
-    if (c == "fraktor-actor-adaptor-std") Set("fraktor-actor-port")
-    else if (c == "fraktor-actor-adaptor-tokio") Set("fraktor-actor-port")
-    else if (c == "fraktor-actor-kernel") Set("fraktor-actor-kernel-domain", "fraktor-actor-port")
-    else if (c == "fraktor-remote-kernel") Set(
-      "fraktor-actor-kernel-domain",
-      "fraktor-remote-kernel-domain",
-      "fraktor-remote-port"
-    )
-    else if (c == "fraktor-stream-adaptor-deflate") Set("fraktor-stream-port")
-    else if (c == "fraktor-stream-adaptor-std") Set("fraktor-stream-port")
-    else if (c == "fraktor-stream-adaptor-zstd") Set("fraktor-stream-port")
-    else if (c == "fraktor-actor") Set(
-      "fraktor-actor-adaptor-std",
-      "fraktor-actor-adaptor-tokio",
-      "fraktor-actor-kernel",
-      "fraktor-actor-port"
-    )
-    else if (c == "fraktor-actor-typed") Set(
-      "fraktor-actor-kernel",
-      "fraktor-actor-kernel-domain",
-      "fraktor-actor-port",
-      "fraktor-actor-typed-domain"
-    )
-    else if (c == "fraktor-stream-kernel") Set(
-      "fraktor-actor-kernel",
-      "fraktor-actor-port",
-      "fraktor-stream-kernel-domain",
-      "fraktor-stream-port"
-    )
-    else if (c == "fraktor-stream") Set(
-      "fraktor-actor-kernel",
-      "fraktor-stream-adaptor-deflate",
-      "fraktor-stream-adaptor-std",
-      "fraktor-stream-adaptor-zstd",
-      "fraktor-stream-kernel",
-      "fraktor-stream-kernel-domain",
-      "fraktor-stream-port"
-    )
-    else if (c == "fraktor-stream-testkit") Set("fraktor-actor", "fraktor-stream-kernel")
-    else if (c == "fraktor-stream-typed") Set(
-      "fraktor-actor-kernel",
-      "fraktor-actor-typed",
-      "fraktor-stream-kernel"
-    )
-    else if (c == "fraktor-testkit") Set(
-      "fraktor-actor",
-      "fraktor-actor-adaptor-std",
-      "fraktor-actor-kernel",
-      "fraktor-actor-port"
-    )
-    else if (c == "fraktor-testkit-typed") Set(
-      "fraktor-actor",
-      "fraktor-actor-kernel",
-      "fraktor-actor-kernel-domain",
-      "fraktor-actor-typed",
-      "fraktor-testkit"
-    )
-    else Set()
+  pure def depsOf(c: str): Set[str] = dependencies.get(c)
 
   pure def depsConfirmed(c: str, st: str -> CrateStatus): bool =
     depsOf(c).forall(d => st.get(d) == Confirmed)
@@ -211,14 +115,14 @@ module release_path {
     s' = { ...s, stage: Aborted, runActive: false },
   }
 
-  // Stage 2: unprivileged package job builds .crate tarballs for all 22 crates.
+  // Stage 2: unprivileged package job builds .crate tarballs for all publishable crates.
   action packageCrates: bool = all {
     s.runActive,
     s.stage == Prechecked,
     s' = { ...s, stage: Packaged },
   }
 
-  // Stage 3: sha256_manifest seals digests of all 22 packaged tarballs before OIDC publish.
+  // Stage 3: sha256_manifest seals digests of all packaged tarballs before OIDC publish.
   action sealManifest: bool = all {
     s.runActive,
     s.stage == Packaged,
@@ -258,7 +162,7 @@ module release_path {
     s' = { ...s, status: s.status.put(c, Confirmed) },
   }
 
-  // Complete release once all 22 crates are confirmed in the sparse index.
+  // Complete release once all publishable crates are confirmed in the sparse index.
   action completeRelease: bool = all {
     s.runActive,
     s.stage == Publishing,
@@ -368,53 +272,22 @@ module release_path {
   action publishAndConfirm(c: str): bool =
     publishCrate(c).then(confirmCrate(c))
 
-  // Structural sanity test: 22 crates across 5 layers (7/7/3/4/1) with strictly lower-layer deps.
   run dagTopologySanityTest =
     initWith(Fixed, true, true, false)
       .expect(
-        ALL_CRATES.size() == 22
-        and LAYER_0.size() == 7
-        and LAYER_1.size() == 7
-        and LAYER_2.size() == 3
-        and LAYER_3.size() == 4
-        and LAYER_4.size() == 1
-        and ALL_CRATES.forall(c => depsOf(c).forall(d => ALL_CRATES.contains(d) and layerOf(d) < layerOf(c)))
+        ALL_CRATES.size() > 0 and
+        ALL_CRATES.forall(c => depsOf(c).forall(d => ALL_CRATES.contains(d) and d != c))
       )
 
-  // Happy path: full 22-crate lockstep release across Layers 0 -> 4.
-  run full22CrateLockstepReleaseTest =
+  run fullLockstepReleaseTest =
     initWith(Fixed, true, true, false)
       .then(precheck)
       .then(packageCrates)
       .then(sealManifest)
       .then(beginPublish)
-      // Layer 0 (7 crates)
-      .then(publishAndConfirm("fraktor-actor-kernel-domain"))
-      .then(publishAndConfirm("fraktor-actor-port"))
-      .then(publishAndConfirm("fraktor-actor-typed-domain"))
-      .then(publishAndConfirm("fraktor-remote-kernel-domain"))
-      .then(publishAndConfirm("fraktor-remote-port"))
-      .then(publishAndConfirm("fraktor-stream-kernel-domain"))
-      .then(publishAndConfirm("fraktor-stream-port"))
-      // Layer 1 (7 crates)
-      .then(publishAndConfirm("fraktor-actor-adaptor-std"))
-      .then(publishAndConfirm("fraktor-actor-adaptor-tokio"))
-      .then(publishAndConfirm("fraktor-actor-kernel"))
-      .then(publishAndConfirm("fraktor-remote-kernel"))
-      .then(publishAndConfirm("fraktor-stream-adaptor-deflate"))
-      .then(publishAndConfirm("fraktor-stream-adaptor-std"))
-      .then(publishAndConfirm("fraktor-stream-adaptor-zstd"))
-      // Layer 2 (3 crates)
-      .then(publishAndConfirm("fraktor-actor"))
-      .then(publishAndConfirm("fraktor-actor-typed"))
-      .then(publishAndConfirm("fraktor-stream-kernel"))
-      // Layer 3 (4 crates)
-      .then(publishAndConfirm("fraktor-stream"))
-      .then(publishAndConfirm("fraktor-stream-testkit"))
-      .then(publishAndConfirm("fraktor-stream-typed"))
-      .then(publishAndConfirm("fraktor-testkit"))
-      // Layer 4 (1 crate)
-      .then(publishAndConfirm("fraktor-testkit-typed"))
+      .then(publishAndConfirm("left"))
+      .then(publishAndConfirm("right"))
+      .then(publishAndConfirm("dependent"))
       .then(completeRelease)
       .expect(
         s.stage == ReleaseConfirmed
@@ -430,18 +303,18 @@ module release_path {
       .then(packageCrates)
       .then(sealManifest)
       .then(beginPublish)
-      .then(publishAndConfirm("fraktor-actor-kernel-domain"))
-      .then(publishCrate("fraktor-actor-port"))
+      .then(publishAndConfirm("left"))
+      .then(publishCrate("right"))
       .then(crashDuringPublish)
-      .expect(not(s.runActive) and s.status.get("fraktor-actor-port") == Published and allInvariants)
+      .expect(not(s.runActive) and s.status.get("right") == Published and allInvariants)
       .then(resumeRelease)
       .expect(s.runActive and s.resumeCount == 1 and allInvariants)
-      .then(confirmCrate("fraktor-actor-port"))
-      .then(publishAndConfirm("fraktor-actor-kernel"))
+      .then(confirmCrate("right"))
+      .then(publishAndConfirm("dependent"))
       .expect(
-        s.status.get("fraktor-actor-kernel") == Confirmed
-        and s.publishCount.get("fraktor-actor-port") == 1
-        and s.publishCount.get("fraktor-actor-kernel") == 1
+        s.status.get("dependent") == Confirmed
+        and s.publishCount.get("right") == 1
+        and s.publishCount.get("dependent") == 1
         and allInvariants
       )
 
@@ -480,7 +353,7 @@ module release_path {
       .then(packageCrates)
       .then(sealManifest)
       .then(beginPublish)
-      .then(publishCrate("fraktor-testkit-typed"))
+      .then(publishCrate("dependent"))
       .expect(not(topologicalOrderRespected) and not(allInvariants))
 
   run negUnsealedManifestPublishViolatesInvariantTest =
@@ -489,7 +362,7 @@ module release_path {
       .then(packageCrates)
       .then(sealManifest)
       .then(beginPublish)
-      .then(publishCrate("fraktor-actor-port"))
+      .then(publishCrate("right"))
       .expect(not(manifestSealedBeforePublish) and not(allInvariants))
 
   run negDuplicatePublishOnResumeViolatesInvariantTest =
@@ -498,9 +371,9 @@ module release_path {
       .then(packageCrates)
       .then(sealManifest)
       .then(beginPublish)
-      .then(publishAndConfirm("fraktor-actor-port"))
+      .then(publishAndConfirm("right"))
       .then(crashDuringPublish)
       .then(resumeRelease)
-      .then(publishCrate("fraktor-actor-port"))
+      .then(publishCrate("right"))
       .expect(not(idempotentNoDuplicatePublish) and not(allInvariants))
 }

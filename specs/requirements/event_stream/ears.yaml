@@ -125,11 +125,12 @@ requirements:
   - id: EARS-ES-016
     parent: SRS-ES-005
     pattern: event_driven
-    text: 監視中の購読者が停止したときまたは停止済みのアクターが新規購読したとき、ManagedActorClassification はそのアクターを購読者側と分類子側の両方から解除しなければならない。
+    text: 監視中の購読者が停止したときまたは停止済みのアクターの Register を処理したとき、ManagedActorClassification はそのアクターを購読者側と分類子側の両方から外し、分類子の削除で通番が欠けた場合は以降の Register と Unregister を保留しなければならない。
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
-      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:69-75
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:201-246
   - id: EARS-ES-017
     parent: SRS-ES-005
@@ -247,11 +248,13 @@ requirements:
   - id: EARS-ES-031
     parent: SRS-ES-005
     pattern: event_driven
-    text: ManagedActorClassification のイベントバスに対して 1 引数 unsubscribe(subscriber) が呼ばれたとき、イベントバスは該当購読者を全分類子（および分類子としての自身の登録）から外し監視を解除しなければならない。
+    text: ManagedActorClassification で 1 引数 unsubscribe(subscriber) が呼ばれたとき、イベントバスは対象を購読者と分類子の両方から外し、通番の欠落で保留された通知では監視を変えず、Unregister を処理した場合だけ監視を解除し、デバッグが有効なら解除のログを出力しなければならない。
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:412-414
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-64
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
   - id: EARS-ES-032
     parent: SRS-ES-008
