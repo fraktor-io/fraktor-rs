@@ -20,9 +20,15 @@ pub mod classic_dispatcher_selection;
 #[cfg(feature = "std")]
 pub mod classic_graceful_stop;
 #[cfg(feature = "std")]
+pub mod classic_iot_tutorial;
+#[cfg(feature = "std")]
 pub mod classic_logging;
 #[cfg(feature = "std")]
 pub mod classic_mailbox_selection;
+#[cfg(feature = "std")]
+pub mod classic_mini_bank_account;
+#[cfg(feature = "std")]
+pub mod classic_mini_chatroom;
 #[cfg(feature = "std")]
 pub mod classic_per_session_child;
 #[cfg(feature = "std")]
