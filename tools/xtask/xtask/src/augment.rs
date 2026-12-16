@@ -46,8 +46,8 @@ pub(super) fn scan(files: &BTreeMap<String, String>) -> Option<Edges> {
     .stdout(Stdio::piped())
     .spawn()
     .ok()?;
-  let mut stdin = child.stdin.take().unwrap();
-  let mut out = BufReader::new(child.stdout.take().unwrap());
+  let mut stdin = child.stdin.take()?;
+  let mut out = BufReader::new(child.stdout.take()?);
   let result = (|| {
     let mut edges = Edges::new();
     let mut manifests = syntax::Manifests::new();
