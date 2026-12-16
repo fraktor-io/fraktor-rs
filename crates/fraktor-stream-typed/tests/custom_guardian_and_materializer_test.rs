@@ -120,21 +120,28 @@ impl Subscriber<String> for PanickingOnErrorSubscriber {
   fn on_complete(&self) {}
 }
 
-// Regression for #387: `shutdown` enqueues `PoisonPill` to the lifecycle child before invoking
-// `StreamMaterializer::shutdown` callbacks, so a panicking `on_error` still stops the child.
+// Regression for #387 / #497 / #512: `shutdown` enqueues `PoisonPill` to the lifecycle child before
+// invoking `StreamMaterializer::shutdown` callbacks, so a panicking `on_error` still stops the child.
+// The panic is discarded as Pekko's `tryAbort` discards a throwing abort
+// (`ActorGraphInterpreter.scala:906-909`): the other stream is still aborted and `shutdown` returns.
 #[test]
 fn shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics() {
   let mut kit = ActorTestKit::new("CustomGuardianShutdownPanicStopsChild");
   let child_probe = kit.create_test_probe::<ActorRef<Infallible>>();
   let child_ref = child_probe.actor_ref().clone();
+  let abrupt_probe = kit.create_test_probe::<bool>();
+  let abrupt_ref = abrupt_probe.actor_ref().clone();
   let mat_slot: Arc<Mutex<Option<TypedMaterializer>>> = Arc::new(Mutex::new(None));
   let mat_store = mat_slot.clone();
 
   let _actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
     let mat = TypedMaterializer::from_context(context).expect("actor-level materializer");
-    let boundary = ActorOutputBoundary::<String>::new();
-    let subscriber = Arc::new(PanickingOnErrorSubscriber);
-    let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(subscriber), mat.stream_materializer());
+    let panicking = Arc::new(PanickingOnErrorSubscriber);
+    let () = Source::from_publisher(ActorOutputBoundary::<String>::new())
+      .run_with(&Sink::from_subscriber(panicking), mat.stream_materializer());
+    let notifying = Arc::new(AbruptNotifySubscriber { target: abrupt_ref.clone() });
+    let () = Source::from_publisher(ActorOutputBoundary::<String>::new())
+      .run_with(&Sink::from_subscriber(notifying), mat.stream_materializer());
     *mat_store.lock().expect("mat_store lock") = Some(mat);
     let mut children = context.children();
     assert_eq!(children.len(), 1, "the lifecycle actor is the only child");
@@ -145,11 +152,12 @@ fn shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics() {
   let lifecycle_child = child_probe.receive_message_within(Duration::from_secs(3));
   let mat = mat_slot.lock().expect("mat_slot lock").clone().expect("bound materializer");
 
-  let panic_result = catch_unwind(AssertUnwindSafe(|| {
+  let shutdown_result = catch_unwind(AssertUnwindSafe(|| {
     mat.shutdown();
   }));
-  assert!(panic_result.is_err(), "panicking on_error must unwind out of shutdown");
+  assert!(shutdown_result.is_ok(), "a panicking on_error must not unwind out of shutdown");
   assert!(mat.is_shutdown());
+  abrupt_probe.expect_message_within(Duration::from_secs(3), true);
   child_probe.expect_terminated_within(&lifecycle_child, Duration::from_secs(3));
 
   kit.shutdown_test_kit();

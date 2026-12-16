@@ -38,3 +38,11 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:147-152
   - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-448
+- id: EARS-TMP-006
+  parent: SRS-TMP-001
+  pattern: unwanted
+  text: もしアクター束縛 Materializer の shutdown 中に下流の on_error が panic した場合、Materializer はほかの実行中ストリームもすべて強制終了し、寿命管理用の子アクターを停止し、その panic を呼び手へ返さずに捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:887-912
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1080

@@ -43,6 +43,9 @@
     },
     "stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala": {
       "lines": 1037
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala": {
+      "lines": 1082
     }
   },
   "ref": "v2.0.0"
