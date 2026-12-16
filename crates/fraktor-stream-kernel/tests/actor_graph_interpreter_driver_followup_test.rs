@@ -19,6 +19,7 @@
 extern crate fraktor_actor;
 
 mod support {
+  pub(super) mod stream_mbt;
   mod test_time;
   pub(super) use test_time::TestTime;
 }
@@ -43,10 +44,11 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::Clock;
 use fraktor_stream_kernel::{
-  async_time::SharedClock,
+  async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
     boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
     error::{SpecViolationError, StreamError},
+    fusing::GraphInterpreterShell,
     graph_ops::{GraphDsl, GraphStage},
     interpreter::{Connection, GraphInterpreter},
     materializer::StreamMaterializer,
@@ -56,7 +58,11 @@ use fraktor_stream_kernel::{
     traversal::NotUsed,
   },
 };
-use support::TestTime;
+use serde::Deserialize;
+use support::{
+  stream_mbt::{load, mismatch, Mismatch, Row},
+  TestTime,
+};
 
 const WAIT: Duration = Duration::from_secs(3);
 const IN0: InletId = InletId::new(0);
@@ -432,4 +438,101 @@ fn hosted_materializer_drives_loopback_tcp_bind_and_connect_to_completion_withou
   wait_until(|| server_post_stop.load(SeqCst) == 1, "server stage must run post_stop");
   wait_until(|| client_post_stop.load(SeqCst) == 1, "client stage must run post_stop");
   wait_until(|| mat.retained_count() == 0, "completed TCP islands must release retention");
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum LifecycleAction {
+  Init,
+  RequestZeroOnSubscribe,
+  InstallHooks,
+  #[serde(rename = "postStop(false)")]
+  Complete,
+  #[serde(rename = "postStop(true)")]
+  Abort,
+  Shutdown,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct LifecycleState {
+  cancelled: bool,
+  errors: usize,
+  notifications: usize,
+  queued: usize,
+  aborted: bool,
+  stopped: bool,
+}
+
+fn replay_lifecycle(
+  rows: &[Row<LifecycleAction, LifecycleState>],
+) -> Option<Mismatch<LifecycleAction, LifecycleState>> {
+  let boundary = ActorOutputBoundary::<i32>::new();
+  let errors = Arc::new(AtomicUsize::new(0));
+  let notifications = Arc::new(AtomicUsize::new(0));
+  let timers = StageTimerRegistry::new(SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO))));
+  let mut stage = StageLogic::new(vec![], vec![]);
+  stage.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  let registry = timers.clone();
+  let (tx, rx) = mpsc::channel();
+  stage.set_post_stop(move || {
+    registry.stage_timers(0).schedule_once(TimerKey::new(2), Duration::from_millis(10));
+    tx.send(registry.queued()).unwrap();
+  });
+  let mut shell = GraphInterpreterShell::with_interpreter(1, "timer", GraphInterpreter::new(vec![stage], vec![]))
+    .with_timers(timers.clone());
+  mismatch(rows, |action| {
+    match action {
+      | LifecycleAction::Init => shell.init(),
+      | LifecycleAction::RequestZeroOnSubscribe => {
+        boundary.subscribe(Arc::new(ZeroRequestSubscriber { errors: errors.clone() }))
+      },
+      | LifecycleAction::InstallHooks => {
+        let calls = notifications.clone();
+        boundary
+          .set_signal_hooks(Arc::new(|_| panic!("invalid demand")), Arc::new(move || _ = calls.fetch_add(1, SeqCst)));
+      },
+      | LifecycleAction::Complete => shell.complete(),
+      | LifecycleAction::Abort => shell.try_abort(StreamError::from_message("abort")),
+      | LifecycleAction::Shutdown => {},
+    }
+    // The hook and the cleanup execute synchronously in a single shell call.
+    let inside_hook = matches!(action, LifecycleAction::Complete | LifecycleAction::Abort);
+    LifecycleState {
+      cancelled: boundary.is_downstream_cancelled(),
+      errors: errors.load(SeqCst),
+      notifications: notifications.load(SeqCst),
+      queued: if inside_hook { rx.try_recv().expect("post_stop snapshot") } else { timers.queued() },
+      aborted: shell.aborted_with().is_some(),
+      stopped: !inside_hook && shell.is_completed(),
+    }
+  })
+}
+
+#[test]
+fn driver_lifecycle_replays_boundary_and_shell_callbacks() {
+  let runs = load(include_str!("driver_lifecycle_traces.json"));
+  let results = ["lateCancelTest", "completeTimerTest", "abortTimerTest"].map(|name| replay_lifecycle(&runs[name]));
+  assert_eq!(results, [None, None, None]);
+}
+
+#[test]
+fn driver_lifecycle_detects_skipped_terminal_cancel_at_installation() {
+  let runs = load(include_str!("driver_lifecycle_skip_terminal_cancel_traces.json"));
+  let diff = replay_lifecycle(&runs["lateCancelTest"]).expect("old guard must lose cancellation");
+  assert_eq!((diff.step, diff.action), (2, LifecycleAction::InstallHooks));
+  assert_eq!((diff.actual.notifications, diff.expected.notifications), (1, 0));
+}
+
+#[test]
+fn driver_lifecycle_detects_early_timer_cleanup_at_shutdown() {
+  let runs = load(include_str!("driver_lifecycle_clear_before_stop_traces.json"));
+  for name in ["completeTimerTest", "abortTimerTest"] {
+    let diff = replay_lifecycle(&runs[name]).expect("old cleanup order must leak a timer");
+    assert_eq!((diff.step, diff.action), (2, LifecycleAction::Shutdown));
+    assert_eq!((diff.actual.queued, diff.expected.queued), (0, 1));
+  }
 }
