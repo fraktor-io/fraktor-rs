@@ -24,6 +24,8 @@ pub mod classic_logging;
 #[cfg(feature = "std")]
 pub mod classic_mailbox_selection;
 #[cfg(feature = "std")]
+pub mod classic_per_session_child;
+#[cfg(feature = "std")]
 pub mod classic_pipe_to;
 #[cfg(feature = "std")]
 pub mod classic_tail_chopping;

@@ -76,6 +76,10 @@ name = "message_adaption_failure_mbt_test"
 path = "tests/message_adaption_failure_mbt_test.rs"
 
 [[test]]
+name = "spawn_protocol_mbt_test"
+path = "tests/spawn_protocol_mbt_test.rs"
+
+[[test]]
 name = "stash_buffer_lending_mbt_test"
 path = "tests/stash_buffer_lending_mbt_test.rs"
 

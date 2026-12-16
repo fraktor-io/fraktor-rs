@@ -68,6 +68,8 @@ mod receive_partial_spec;
 mod receptionist_api_spec;
 mod routers_spec;
 mod routing_logic_spec;
+mod spawn_protocol_doc_spec;
+mod spawn_protocol_spec;
 mod stash_buffer_lock_test;
 mod stash_buffer_spec;
 mod stash_doc_spec;

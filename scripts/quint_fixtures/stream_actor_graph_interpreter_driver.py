@@ -140,7 +140,7 @@ FIXTURE = stream_fixture(
             ),
             runs=("syncLimitResumeTest",),
             skips=(("syncLimitResumeTest", ("handleResume", "completeGraph")),),
-            violates=("noLostAsyncWake", "deliverAsyncWake"),
+            violates=("suspendedRequiresResume", "deliverAsyncWake"),
         ),
         Mutant(
             name="undercharged_timer_budget",

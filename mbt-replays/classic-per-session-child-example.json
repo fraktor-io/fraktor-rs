@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/classic_per_session_child_example.qnt",
+  "source": "examples/tests/classic_per_session_child_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "mode": "fixture",
+  "package": "fraktor-examples",
+  "target": "integration",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "classic_per_session_child_mbt_test::classic_per_session_child_replays",
+  "fixture": "examples/tests/fixtures/classic_per_session_child_example_traces.json",
+  "negative_controls": [
+    "classic-per-session-child-example-first-reply"
+  ],
+  "target_files": [
+    "examples/src/classic_per_session_child/home.rs",
+    "examples/src/classic_per_session_child/session.rs"
+  ]
+}

@@ -1,5 +1,20 @@
 {
   "source": "crates/fraktor-actor/tests/resizable_pool_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "resizable-pool-clears-refused-flag",
+    "resizable-pool-flag-never-cleared",
+    "resizable-pool-keeps-refused-pool",
+    "resizable-pool-management-counts",
+    "resizable-pool-no-clamp",
+    "resizable-pool-no-initial-resize",
+    "resizable-pool-routes-while-starting",
+    "resizable-pool-section-resizer-dropped",
+    "resizable-pool-stops-when-empty"
+  ],
   "package": "fraktor-actor",
   "target": "resizable_pool_mbt_test",
   "job": "check",

@@ -10,6 +10,9 @@
 //      message and the delegator returns `Behaviors::unhandled()`, an
 //      `UnhandledMessage` event is published and the active behavior switches
 //      to the started delegator, so the actor that forwarded to Ping is Ping.
+//      This holds as well when the delegator consumed the message by value
+//      before returning `Behaviors::unhandled()`: the event then carries an
+//      empty typed envelope (#514).
 //   3. `foreignCellSerializationRejected`: `ActorRefResolver` rejects
 //      serializing an `ActorRef` backed by a foreign system's actor cell,
 //      while allowing a cell-less `MinimalActorRef`.
@@ -90,6 +93,21 @@ module typed_context_delegate_resolver {
       lastResolved' = lastResolved,
       delegateSameBroken' = delegateSameBroken,
       unhandledSkipped' = (unhandledDelta == 0),
+      foreignCellAccepted' = foreignCellAccepted,
+    },
+  }
+
+  action delegateConsumedFromPong = all {
+    activeBehavior == "Pong",
+    val consumedUnhandledDelta = 1
+    all {
+      activeBehavior' = "Ping",
+      lastEvent' = "ConsumedByPing",
+      unhandledCount' = unhandledCount + consumedUnhandledDelta,
+      lastSerialized' = lastSerialized,
+      lastResolved' = lastResolved,
+      delegateSameBroken' = delegateSameBroken,
+      unhandledSkipped' = (consumedUnhandledDelta == 0),
       foreignCellAccepted' = foreignCellAccepted,
     },
   }
@@ -186,6 +204,7 @@ module typed_context_delegate_resolver {
     handlePongInPong,
     delegatePingFromPong,
     delegateUnPingableFromPong,
+    delegateConsumedFromPong,
     delegateFailingFromPing,
     handlePingInPing,
     serializeSameSystemRef,
@@ -224,6 +243,13 @@ module typed_context_delegate_resolver {
     init
       .then(delegatePongFromPing)
       .then(delegateUnPingableFromPong)
+      .then(handlePingInPing)
+      .expect(activeBehavior == "Ping" and lastEvent == "ResponseFromPing" and unhandledCount == 1 and invariant)
+
+  run delegateConsumedUnhandledSwitchTest =
+    init
+      .then(delegatePongFromPing)
+      .then(delegateConsumedFromPong)
       .then(handlePingInPing)
       .expect(activeBehavior == "Ping" and lastEvent == "ResponseFromPing" and unhandledCount == 1 and invariant)
 

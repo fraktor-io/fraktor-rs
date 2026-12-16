@@ -11,6 +11,7 @@ mod classic_graceful_stop_mbt_test;
 mod classic_logging;
 mod classic_mailbox_selection;
 mod classic_mini_rate_limiter_test;
+mod classic_per_session_child_mbt_test;
 mod classic_pipe_to_mbt_test;
 mod classic_pipe_to_restart_test;
 mod classic_tail_chopping_mbt_test;

@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -53,6 +54,15 @@ class CoverageTest(unittest.TestCase):
         if not success:
             self.assertNotIn("| Total |", result.stdout)
         return result.stdout
+
+    def test_runner_keeps_registration_out_of_stdout(self):
+        workflow = SCRIPT.parents[1] / ".github/workflows/linux-coverage.yml"
+        body = workflow.read_text().split("package-runner\" <<'EOF'", 1)[1].split("EOF", 1)[0]
+        runner = ["bash", "-c", textwrap.dedent(body), "package-runner"]
+        output = "example output\n"
+        result = subprocess.run([*runner, "cat"], input=output, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, output)
+        self.assertEqual(result.stderr, "coverage-binary=cat\n")
 
     def test_weighted_total_and_uncovered_files(self):
         summary = self.report(A.replace("SF:", f"SF:{self.root}/") + B, success=True)

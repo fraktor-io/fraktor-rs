@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_per_session_child_example
+domain_code: CPS
+requirements:
+- id: SRS-CPS-000
+  parent: null
+  title: Classic per-session child
+  description: Keep each request's replies in a separate short-lived actor.
+  status: reverse-draft
+- id: SRS-CPS-001
+  parent: SRS-CPS-000
+  title: Collect keys and wallet for one requester
+  description: A new child asks both collaborators and stops after returning both items to its caller. A caller can bound its wait without changing the session.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:366-459

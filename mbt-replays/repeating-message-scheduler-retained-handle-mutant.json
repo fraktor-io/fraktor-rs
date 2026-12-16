@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor/specs/repeating_message_scheduler.qnt",
   "source": "crates/fraktor-actor/tests/repeating_message_scheduler_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "repeating_message_scheduler_mbt_test",
   "test": "repeating_message_scheduler_rejects_a_second_dead_letter",
