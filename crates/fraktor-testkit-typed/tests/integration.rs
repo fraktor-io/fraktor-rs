@@ -67,6 +67,8 @@ mod group_router_test;
 mod interaction_patterns_spec;
 mod interaction_patterns_test;
 mod intercept_spec;
+mod local_pubsub_spec;
+mod local_pubsub_test;
 mod local_receptionist_dual_role_spec;
 mod local_receptionist_ordering_spec;
 mod local_receptionist_spec;

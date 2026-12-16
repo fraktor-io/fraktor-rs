@@ -1,0 +1,3 @@
+{
+"duplicateSubscribeIsIdempotentTest":[{"action":"init","localSubscribers":[],"registered":false,"topicInstances":0,"deliveredSub1":0,"deliveredSub2":0,"droppedCount":0,"publishCount":0},{"action":"subscribe(\"sub1\")","localSubscribers":["sub1"],"registered":true,"topicInstances":1,"deliveredSub1":0,"deliveredSub2":0,"droppedCount":0,"publishCount":0},{"action":"subscribe(\"sub1\")","localSubscribers":["sub1"],"registered":true,"topicInstances":1,"deliveredSub1":0,"deliveredSub2":0,"droppedCount":0,"publishCount":0},{"action":"publish","localSubscribers":["sub1"],"registered":true,"topicInstances":1,"deliveredSub1":2,"deliveredSub2":0,"droppedCount":0,"publishCount":1}]
+}

@@ -2782,6 +2782,19 @@
     ],
     "scope": "空の列では該当位置がなく、先頭が指定した種類なら位置ゼロを返す。"
   },
+  "typed-pubsub-topic": {
+    "mbt": [
+      "local-pubsub-topic"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/local_pubsub_topic.qnt#subscribe",
+      "crates/fraktor-actor-typed/specs/local_pubsub_topic.qnt#unsubscribe",
+      "crates/fraktor-actor-typed/specs/local_pubsub_topic.qnt#terminateSubscriber",
+      "crates/fraktor-actor-typed/specs/local_pubsub_topic.qnt#publish",
+      "crates/fraktor-actor-typed/specs/local_pubsub_topic.qnt#invariant"
+    ],
+    "scope": "Verify local typed PubSub Topic subscription, duplicate-subscribe idempotency, unsubscription, subscriber Terminated cleanup, receptionist registration/deregistration, and empty-topic Dropped events on a real ActorTestKit."
+  },
   "typed-random-routing": {
     "pbt": [
       "crates/fraktor-actor/tests/random_routing_index_property_test.rs#select_index_stays_below_the_routee_count_for_seeded_inputs",

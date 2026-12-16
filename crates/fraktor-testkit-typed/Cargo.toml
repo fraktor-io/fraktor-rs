@@ -60,6 +60,10 @@ name = "failure_description_mbt_test"
 path = "tests/failure_description_mbt_test.rs"
 
 [[test]]
+name = "local_pubsub_mbt_test"
+path = "tests/local_pubsub_mbt_test.rs"
+
+[[test]]
 name = "local_receptionist_mbt_test"
 path = "tests/local_receptionist_mbt_test.rs"
 
