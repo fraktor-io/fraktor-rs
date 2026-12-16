@@ -246,6 +246,7 @@ fn remote_quarantine_rejects_each_mutant() {
       &f,
       &tr,
     ),
+    ("bugDropPreHandshakeInboundTest", 2, "checkInboundWith(RequireKnownOrigin)", "/outcome/value/delivered", &tr, &f),
   ];
   for (run, exp_step, exp_act, ptr, exp_actual, exp_mutant) in cases {
     let mut h = Harness::new();

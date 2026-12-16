@@ -60,6 +60,14 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:961-991
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:472-480
+- id: EARS-RQU-011
+  parent: SRS-RQU-002
+  pattern: event_driven
+  text: 受信検査で封筒を取り出したとき、封筒が association を持たない（ハンドシェイク未完了）か送信元 UID が検疫済みでなければ、受信側はレーンを問わず、検疫の通知を返さずにその封筒を転送しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-47
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:72-77
 - id: EARS-RQU-007
   parent: SRS-RQU-001
   pattern: state_driven
