@@ -17,6 +17,7 @@
 //! The behavior that `Behaviors::receive` builds.
 
 use alloc::boxed::Box;
+use core::any::{self, Any, TypeId};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
@@ -56,6 +57,30 @@ impl<T: 'static> ReceiveBehavior<T> {
     message: T,
   ) -> Result<PartialReceive<T>, ActorError> {
     (self.on_message)(ctx, message)
+  }
+
+  /// Downcasts a type-erased `message` to `T` and hands it to the function,
+  /// returning any declined payload without collapsing it to `unhandled`.
+  pub(crate) fn receive_any_partial(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    message: Box<dyn Any + Send>,
+  ) -> Result<PartialReceive<T>, ActorError>
+  where
+    T: Send + 'static,
+  {
+    let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let wrapped: Box<dyn Any + Send> = Box::new(message);
+      *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")
+    } else {
+      match message.downcast::<T>() {
+        | Ok(typed) => *typed,
+        | Err(_) => {
+          panic!("a typed behavior expecting {} received a message of an incompatible type", any::type_name::<T>())
+        },
+      }
+    };
+    self.receive_partial(ctx, typed)
   }
 }
 

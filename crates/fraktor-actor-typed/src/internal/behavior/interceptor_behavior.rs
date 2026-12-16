@@ -168,11 +168,10 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     &self,
     ctx: &mut dyn ActorContext<O>,
     message: Box<dyn Any + Send>,
-  ) -> Result<Behavior<O>, ActorError> {
-    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+  ) -> Result<PartialReceive<O>, ActorError> {
     let accepts_any = TypeId::of::<O>() == TypeId::of::<Box<dyn Any + Send>>();
     let type_matches = (*message).type_id() == TypeId::of::<O>();
-    let result = match InterceptorDecision::decide_message_routing(accepts_any, type_matches) {
+    match InterceptorDecision::decide_message_routing(accepts_any, type_matches) {
       | InterceptorDecision::Intercept => {
         let typed_message = if accepts_any {
           let wrapped: Box<dyn Any + Send> = Box::new(message);
@@ -180,14 +179,14 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
         } else {
           *message.downcast::<O>().expect("message type matched O")
         };
-        self
-          .interceptor
-          .around_receive(ctx, typed_message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))?
-          .into_behavior()
+        self.receive(ctx, typed_message)
       },
-      | _ => self.interceptor.around_bypassed_message(ctx, message, &self.nested, Some(&rewrap))?,
-    };
-    self.deduplicate(result, ctx)
+      | _ => {
+        let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+        let result = self.interceptor.around_bypassed_message(ctx, message, &self.nested, Some(&rewrap))?;
+        self.deduplicate(result, ctx).map(PartialReceive::Handled)
+      },
+    }
   }
 
   fn receive_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal) -> Result<Behavior<O>, ActorError> {

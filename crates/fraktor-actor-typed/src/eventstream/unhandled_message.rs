@@ -16,7 +16,8 @@
 
 //! An unhandled message event carrying a typed or classic message.
 
-use core::fmt;
+use alloc::boxed::Box;
+use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef, actor::UnhandledMessage as ClassicUnhandledMessage,
@@ -55,21 +56,29 @@ impl UnhandledMessage {
     self.classic.recipient()
   }
 
-  /// Borrows the payload as `&T` — whether stored directly as `T` or wrapped in
-  /// a typed actor's envelope — and invokes `f` with no lock held.
+  /// Borrows the payload as `&T` — whether stored directly as `T`, wrapped in
+  /// a typed actor's envelope, or boxed in that envelope on a type-erased
+  /// delivery path — and invokes `f` with no lock held.
   ///
   /// When a regular typed actor or
   /// [`ActorContext::delegate`](crate::context::ActorContext::delegate)
-  /// consumes a message by value and returns `Behaviors::unhandled()`, an empty
+  /// consumes a message by value and returns `Behaviors::unhandled()`, or an
+  /// interceptor declines without returning the message, an empty
   /// `CarriedMessage` is published, so this returns `None` even when `T`
   /// matches. Unhandled messages returned unconsumed from `StashBuffer`,
-  /// `Behaviors::empty()`, declining partial handlers, or `Signal` delegation
+  /// `Behaviors::empty()`, partial handlers that decline on either the typed
+  /// or type-erased delivery path, or `Signal` delegation
   /// still carry the value and return `Some`.
   ///
   /// Every subscriber of the same event reads the message, as in Pekko, even
   /// at once from several threads: a typed message only has to be `Send`, so
   /// the readers of one event take turns, and a reader waits with no lock
-  /// held while another one runs `f`.
+  /// held while another one runs `f`. When an erased delivery keeps the
+  /// payload in a `Box<dyn Any + Send>`, both the concrete payload type
+  /// and the box type can read it. A request for the box returns the
+  /// whole protocol value, including any nested boxes. Concrete lookup
+  /// examines only the immediate contents. Either read waits while the other has
+  /// the value. An unrelated type returns `None` even during that loan.
   /// While `f` runs, the event counts as locked: waiting inside `f` for
   /// another reading of the same event to end never returns. That covers
   /// calling `with_message` again on the same event from inside `f`, waiting
@@ -81,9 +90,13 @@ impl UnhandledMessage {
     if let Some(direct) = raw.downcast_ref::<T>() {
       return Some(f(direct));
     }
-    let carried = raw.downcast_ref::<CarriedMessage<T>>()?;
-    let lent = LentMessage::lend(carried);
-    lent.message().map(f)
+    if let Some(carried) = raw.downcast_ref::<CarriedMessage<T>>() {
+      let lent = LentMessage::lend(carried);
+      return lent.message().map(f);
+    }
+    let boxed = raw.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()?;
+    let lent = LentMessage::lend_carrying::<T>(boxed)?;
+    lent.message().and_then(|message| message.downcast_ref::<T>()).map(f)
   }
 }
 

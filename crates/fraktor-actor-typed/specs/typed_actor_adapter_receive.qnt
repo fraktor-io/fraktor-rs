@@ -25,6 +25,10 @@
 // - `setLoggerName` / `logInfo`: the logger is made on first use and keeps a
 //   name set before that use. Whether the logger exists is not observable
 //   through the public API, so only the name it reports is checked.
+// - The partial receiver shares the event stream. Each delivery ends at
+//   publication or successful handling. The adapter runs synchronously,
+//   publication does not depend on Drop, and the replay reads the event
+//   after publication without nesting a second borrow.
 // - `tellChild`: a message sent to a spawned child reaches the child.
 //
 // Rust-specific abnormal transitions checked for this model (#2254):
@@ -49,6 +53,8 @@ module typed_actor_adapter_receive {
   // The order the last `signalBehindMessage` handled its inputs in.
   var lastOrder: str
   var unhandledCount: int
+  var delivery: str
+  var payload: str
   var loggerName: str
   // The logger name of the last log event published since the last
   // `setLoggerName` ("" = none yet).
@@ -115,6 +121,8 @@ module typed_actor_adapter_receive {
     lastResult' = "",
     lastOrder' = "",
     unhandledCount' = 0,
+    delivery' = "",
+    payload' = "none",
     loggerName' = "default",
     lastLogger' = "",
     loggerMade' = false,
@@ -129,6 +137,8 @@ module typed_actor_adapter_receive {
     lastResult' = result,
     lastOrder' = lastOrder,
     unhandledCount' = if (result == "unhandled") unhandledCount + 1 else unhandledCount,
+    delivery' = if (result == "unhandled") "consumed" else "handled",
+    payload' = if (result == "unhandled") "empty" else "none",
     loggerName' = loggerName,
     lastLogger' = lastLogger,
     loggerMade' = loggerMade,
@@ -155,6 +165,8 @@ module typed_actor_adapter_receive {
       lastResult' = "same",
       lastOrder' = if (drainsBeforeMessage) "signal,message" else "message,signal",
       unhandledCount' = unhandledCount,
+      delivery' = delivery,
+      payload' = payload,
       loggerName' = loggerName,
       lastLogger' = lastLogger,
       loggerMade' = loggerMade,
@@ -172,6 +184,8 @@ module typed_actor_adapter_receive {
       lastResult' = lastResult,
       lastOrder' = lastOrder,
       unhandledCount' = unhandledCount,
+      delivery' = delivery,
+      payload' = payload,
       loggerName' = if (loggerMade or keepsNameOnFirstUse) "custom" else loggerName,
       lastLogger' = "",
       loggerMade' = true,
@@ -187,6 +201,8 @@ module typed_actor_adapter_receive {
     lastResult' = lastResult,
     lastOrder' = lastOrder,
     unhandledCount' = unhandledCount,
+    delivery' = delivery,
+    payload' = payload,
     loggerName' = loggerName,
     lastLogger' = loggerName,
     loggerMade' = true,
@@ -203,6 +219,8 @@ module typed_actor_adapter_receive {
       lastResult' = lastResult,
       lastOrder' = lastOrder,
       unhandledCount' = unhandledCount,
+      delivery' = delivery,
+      payload' = payload,
       loggerName' = loggerName,
       lastLogger' = lastLogger,
       loggerMade' = loggerMade,
@@ -212,7 +230,37 @@ module typed_actor_adapter_receive {
     },
   }
 
+  action deliver(kind: str, value: str): bool = all {
+    val preserveDecline = true
+    all {
+      delivery' = kind,
+      payload' = if (kind == "handled") "none"
+        else if (kind == "consumed" or not(preserveDecline)) "empty"
+        else value,
+      unhandledCount' = if (kind == "handled") unhandledCount else unhandledCount + 1,
+      behaviorVersion' = behaviorVersion,
+      lastHandledBy' = lastHandledBy,
+      lastResult' = lastResult,
+      lastOrder' = lastOrder,
+      loggerName' = loggerName,
+      lastLogger' = lastLogger,
+      loggerMade' = loggerMade,
+      customNameSet' = customNameSet,
+      childSent' = childSent,
+      childDelivered' = childDelivered,
+    },
+  }
+
+  action handleErased = deliver("handled", "handle")
+  action consumeErased = deliver("consumed", "consume")
+  action declineUpcast = deliver("upcast", "upcast:41")
+  action declineAdapter = deliver("adapter", "adapted:42")
+
   action step = any {
+    handleErased,
+    consumeErased,
+    declineUpcast,
+    declineAdapter,
     messageSame,
     messageUnhandled,
     messageReplace,
@@ -252,12 +300,33 @@ module typed_actor_adapter_receive {
     (nextStep(tag) == "fail") iff (tag == "failed"),
   })
 
+  val declinedPayloadPreserved = all {
+    (delivery == "handled") implies payload == "none",
+    (delivery == "consumed") implies payload == "empty",
+    (delivery == "upcast") implies payload == "upcast:41",
+    (delivery == "adapter") implies payload == "adapted:42",
+  }
+
   val invariant =
-    sameAndUnhandledKeepBehavior
+    declinedPayloadPreserved
+      and sameAndUnhandledKeepBehavior
       and signalsBeforeTheNextMessage
       and loggerNameSurvivesFirstUse
       and childReceivesEveryMessage
       and nextStepAgreesWithCanonicalize
+
+  run erasedPayloadTest =
+    init
+      .then(handleErased)
+      .expect(unhandledCount == 0 and invariant)
+      .then(consumeErased)
+      .expect(unhandledCount == 1 and invariant)
+      .then(declineUpcast)
+      .expect(unhandledCount == 2 and invariant)
+      .then(declineAdapter)
+      .expect(unhandledCount == 3 and invariant)
+      .then(handleErased)
+      .expect(unhandledCount == 3 and invariant)
 
   run sameKeepsTheBehaviorTest =
     init

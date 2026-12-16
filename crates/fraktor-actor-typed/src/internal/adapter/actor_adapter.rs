@@ -44,6 +44,7 @@ use crate::{
       ActorAdapterState, ActorContextAdapter, AdaptMessage, AdaptWithRegisteredMessageAdapter, CarriedMessage,
       ClassicRef, ErasedWatchMessage, KernelActorLogger, SupervisionRegistry,
     },
+    behavior::PartialAnyReceive,
     supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},
     timer::{ActorTimersHandle, TimerMsg},
   },
@@ -176,9 +177,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
       self.behavior.interpret_message(&mut context, message)?
     };
     match interpreted {
-      | PartialReceive::Handled(next) => self.next(classic, next, Some(CarriedMessage::empty())),
+      | PartialReceive::Handled(next) => self.next(classic, next, || Some(CarriedMessage::<T>::empty().into_message())),
       | PartialReceive::Unhandled(message) => {
-        self.next(classic, Behavior::unhandled(), Some(CarriedMessage::new(message)))
+        self.next(classic, Behavior::unhandled(), || Some(CarriedMessage::new(message).into_message()))
       },
     }
   }
@@ -188,12 +189,27 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     message: Box<dyn Any + Send>,
   ) -> Result<(), ActorError> {
-    let next = {
+    let interpreted = {
       let mut context =
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
-      self.behavior.interpret_any_message(&mut context, message)?
+      self.behavior.interpret_any_message_partial(&mut context, message)?
     };
-    self.next(classic, next, Some(CarriedMessage::empty()))
+    match interpreted {
+      | PartialAnyReceive::Handled(next) => {
+        self.next(classic, next, || Some(CarriedMessage::<T>::empty().into_message()))
+      },
+      | PartialAnyReceive::Unhandled(declined) => {
+        let envelope = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+          CarriedMessage::new(declined).into_message()
+        } else {
+          match declined.downcast::<T>() {
+            | Ok(typed) => CarriedMessage::new(*typed).into_message(),
+            | Err(erased) => CarriedMessage::new(erased).into_message(),
+          }
+        };
+        self.next(classic, Behavior::unhandled(), || Some(envelope))
+      },
+    }
   }
 
   fn adapt_and_handle(
@@ -250,7 +266,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
       self.behavior.interpret_signal(&mut context, signal)?
     };
-    self.next(classic, next, None)
+    self.next(classic, next, || None)
   }
 
   fn handle_supervisor_signal(
@@ -263,11 +279,11 @@ impl<T: Send + 'static> ActorAdapter<T> {
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
       self.behavior.interpret_supervisor_signal(&mut context, signal)?
     };
-    self.next(classic, next, None)
+    self.next(classic, next, || None)
   }
 
   /// Moves on to `next`, the behavior the current behavior returned for an
-  /// input, and publishes `unhandled`, the envelope of a message, when the
+  /// input, and builds the message envelope only when the
   /// behavior left it unhandled.
   ///
   /// The envelope holds the message a behavior gave back, and is empty when
@@ -280,14 +296,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
     &mut self,
     classic: &mut ClassicActorContext<'_>,
     next: Behavior<T>,
-    unhandled: Option<CarriedMessage<T>>,
+    unhandled: impl FnOnce() -> Option<Message>,
   ) -> Result<(), ActorError> {
     match NextBehaviorStep::of(next.tag()) {
       | NextBehaviorStep::KeepCurrent => {},
       | NextBehaviorStep::Unhandled => {
         self.clear_behavior_on_failure();
-        if let Some(carried) = unhandled {
-          classic.unhandled(carried.into_message());
+        if let Some(message) = unhandled() {
+          classic.unhandled(message);
         }
         return Ok(());
       },

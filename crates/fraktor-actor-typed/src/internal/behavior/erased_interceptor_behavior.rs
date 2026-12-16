@@ -40,8 +40,11 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
 
   /// Delivers a type-erased message, routing through `around_receive` when it
   /// matches `O` or bypassing directly to the nested behavior otherwise.
-  fn receive_any(&self, ctx: &mut dyn ActorContext<O>, message: Box<dyn Any + Send>)
-    -> Result<Behavior<O>, ActorError>;
+  fn receive_any(
+    &self,
+    ctx: &mut dyn ActorContext<O>,
+    message: Box<dyn Any + Send>,
+  ) -> Result<PartialReceive<O>, ActorError>;
 
   /// Delivers a signal through `around_signal`.
   fn receive_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal) -> Result<Behavior<O>, ActorError>;

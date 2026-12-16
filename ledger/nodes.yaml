@@ -9894,6 +9894,24 @@ nodes:
     - test: a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back
       kind: auxiliary
       reason: "Added in #400: BehaviorTestKit sees the unhandled behavior when each of the five gives a message back through Behavior::interpret_message. Not an upstream case."
+    - test: an_unhandled_message_event_must_carry_the_message_declined_on_unsafe_upcast_path
+      kind: auxiliary
+      reason: "Added in #474: Behaviors::empty and the four receive_partial constructors preserve declined payloads delivered via unsafe_upcast (handle_any_message / interpret_any_message). Not an upstream case."
+    - test: an_unhandled_message_event_must_carry_the_message_declined_from_message_adapter
+      kind: auxiliary
+      reason: "Added in #474: Behaviors::empty and the four receive_partial constructors preserve declined payloads delivered via context.message_adapter (handle_any_message). Not an upstream case."
+    - test: an_unhandled_message_event_must_carry_unrelated_payload_sent_to_empty_via_unsafe_upcast
+      kind: auxiliary
+      reason: "Added in #474: Behaviors::empty preserves an unrelated payload delivered via unsafe_upcast and UnhandledMessage::with_message unwraps the boxed envelope. Not an upstream case."
+    - test: a_registered_adapter_preserves_nested_erased_boxes_like_direct_delivery
+      kind: auxiliary
+      reason: "Added in #474: direct and registered adapter delivery preserve both protocol boxes for empty and partial behaviors."
+    - test: an_intercepted_decline_publishes_only_once_per_delivery
+      kind: auxiliary
+      reason: "Added in #474: typed and erased deliveries through a monitor each publish the declined payload exactly once."
+    - test: consumed_unhandled_messages_publish_empty_events_on_both_delivery_paths
+      kind: auxiliary
+      reason: "Added in #474: ordinary handling emits no event and a consumed message leaves an empty event on both delivery paths."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/receptionist/ReceptionistApiSpec.scala
