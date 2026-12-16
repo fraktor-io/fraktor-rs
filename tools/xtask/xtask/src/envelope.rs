@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, io, process::Command};
 
 use serde::Deserialize;
 use xtask_domain::{
-  evidence::{bound, Identity},
+  evidence::{bound, RunBinding},
   graph::{combined, Inventory, Node},
 };
 
@@ -26,8 +26,8 @@ struct Event {
 }
 
 impl Event {
-  fn identity(&self) -> Identity<'_> {
-    Identity {
+  fn run_binding(&self) -> RunBinding<'_> {
+    RunBinding {
       event:   &self.event,
       base:    &self.base,
       head:    &self.head,
@@ -113,11 +113,14 @@ fn inventory<'a>(g: &'a Graph, map: &'a BTreeMap<String, String>) -> Inventory<'
 
 pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<String> {
   let mut input: Input = serde_json::from_reader(io::stdin().lock()).ok()?;
-  let id = input.trusted.identity();
-  if !bound(id, Identity { event, base, head, ..id }) || input.old.revision != base || input.new.revision != head {
+  let binding = input.trusted.run_binding();
+  if !bound(binding, RunBinding { event, base, head, ..binding })
+    || input.old.revision != base
+    || input.new.revision != head
+  {
     return None;
   }
-  let raw = read_diff(event, base, head, id.source)?;
+  let raw = read_diff(event, base, head, binding.source)?;
   let changes = parse(std::str::from_utf8(&raw).ok()?)?;
   let a = blobs(base)?;
   let b = blobs(head)?;
@@ -125,7 +128,7 @@ pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<Strin
   augment::augment(&mut input.new, &b);
   let (mut plan, _complete) = combined(&changes, &inventory(&input.old, &a), &inventory(&input.new, &b))?;
   plan.apply_stage(
-    id.stage,
+    binding.stage,
     b.contains_key("website/scripts/build_site.py"),
     b.contains_key("tools/doc-semantic-verify/scripts/run_tests.sh"),
   );
@@ -134,9 +137,9 @@ pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<Strin
     event,
     base,
     head,
-    id.stage,
-    id.run,
-    format_args!("{}:{}:{}:{}", id.attempt, id.parts, id.shards, id.source.unwrap_or("-")),
+    binding.stage,
+    binding.run,
+    format_args!("{}:{}:{}:{}", binding.attempt, binding.parts, binding.shards, binding.source.unwrap_or("-")),
     plan.route,
     plan.summary()
   );

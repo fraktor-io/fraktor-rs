@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 use xtask_domain::{
   derive::{self, Edges, Kind},
-  evidence::{bound, Identity},
+  evidence::{bound, RunBinding},
   graph::{combined, Inventory, Node},
   selection::{select, Change},
 };
@@ -152,8 +152,101 @@ fn derive_resolve_and_generated_edges() {
 }
 
 #[test]
-fn evidence_identity_binding_and_stage_filtering() {
-  let id = Identity {
+fn pinned_model_consumer_preserves_tool_routing() {
+  let model = "tools/xtask/xtask/merge_line.qnt";
+  let model_blob = "03fb5b489b0e21e7d50ec6ef983913acbcd8b2dc";
+  let reg = "quint-verify/merge_line.json";
+  let reg_blob = "d349ba6c37ae8ca4b8651cfa9de3931472e17643";
+
+  let addition = Change {
+    path:    model,
+    blob:    model_blob,
+    regular: true,
+    added:   true,
+    before:  "0000000000000000000000000000000000000000",
+  };
+  let base = Inventory {
+    revision: "base",
+    nodes:    vec![Node {
+      path:          reg,
+      blob:          reg_blob,
+      dependencies:  vec![],
+      generated:     vec![],
+      registrations: vec![],
+    }],
+    complete: true,
+  };
+  let head_pinned = Inventory {
+    revision: "head",
+    nodes:    vec![
+      Node {
+        path:          model,
+        blob:          model_blob,
+        dependencies:  vec![],
+        generated:     vec![],
+        registrations: vec![reg],
+      },
+      Node {
+        path:          reg,
+        blob:          reg_blob,
+        dependencies:  vec![],
+        generated:     vec![],
+        registrations: vec![model],
+      },
+    ],
+    complete: true,
+  };
+  let (plan, complete) = combined(&[addition], &base, &head_pinned).unwrap();
+  assert!(complete);
+  assert_eq!(plan.route, "tools");
+
+  let head_unpinned_consumer = Inventory {
+    revision: "head",
+    nodes:    vec![
+      Node {
+        path:          model,
+        blob:          model_blob,
+        dependencies:  vec![],
+        generated:     vec![],
+        registrations: vec![reg],
+      },
+      Node {
+        path:          reg,
+        blob:          "ffffffffffffffffffffffffffffffffffffffff",
+        dependencies:  vec![],
+        generated:     vec![],
+        registrations: vec![model],
+      },
+    ],
+    complete: true,
+  };
+  let (plan, _) = combined(
+    &[Change {
+      path:    model,
+      blob:    model_blob,
+      regular: true,
+      added:   true,
+      before:  "0000000000000000000000000000000000000000",
+    }],
+    &Inventory { revision: "base", nodes: vec![], complete: true },
+    &head_unpinned_consumer,
+  )
+  .unwrap();
+  assert_eq!(plan.route, "both");
+
+  let modified_direct = Change {
+    path:    model,
+    blob:    model_blob,
+    regular: true,
+    added:   false,
+    before:  "1111111111111111111111111111111111111111",
+  };
+  assert_eq!(select(&[modified_direct]).unwrap().route, "both");
+}
+
+#[test]
+fn evidence_run_binding_and_stage_filtering() {
+  let binding = RunBinding {
     event:   "pull_request",
     base:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     head:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -164,9 +257,9 @@ fn evidence_identity_binding_and_stage_filtering() {
     attempt: 1,
     stage:   "draft",
   };
-  assert!(bound(id, id));
-  assert!(!bound(id, Identity { run: 0, ..id }));
-  assert!(!bound(id, Identity { stage: "group", ..id }));
+  assert!(bound(binding, binding));
+  assert!(!bound(binding, RunBinding { run: 0, ..binding }));
+  assert!(!bound(binding, RunBinding { stage: "group", ..binding }));
 
   let mut plan = select(&[added("tools/xtask/xtask-domain/src/release.rs")]).unwrap();
   plan.apply_stage("draft", false, false);

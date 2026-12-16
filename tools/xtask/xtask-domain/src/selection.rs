@@ -117,7 +117,7 @@ fn impact(c: &Change<'_>, consumer: bool) -> Impact {
   if docs_path(p) {
     return Docs;
   }
-  if c.added && pinned(p, c.blob) {
+  if (c.added || consumer) && pinned(p, c.blob) {
     return Tool;
   }
   match p {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Identity<'a> {
+pub struct RunBinding<'a> {
   pub event:   &'a str,
   pub base:    &'a str,
   pub head:    &'a str,
@@ -12,7 +12,7 @@ pub struct Identity<'a> {
   pub stage:   &'a str,
 }
 
-pub fn bound(a: Identity<'_>, b: Identity<'_>) -> bool {
+pub fn bound(a: RunBinding<'_>, b: RunBinding<'_>) -> bool {
   a == b
     && a.run != 0
     && a.attempt != 0
