@@ -42,7 +42,7 @@
 - `ambiguous-suffix`: 型・モジュール・ファイル名に `Manager`、`Util`、`Facade`、`Service`、`Runtime`、`Engine` の接尾辞を使いません。
 - `rustdoc`: `///` と `//!` のドキュメントコメントは英語で書き、コードフェンスに `ignore` を付けません。
 - `tell-self-sender`: `tell` や `send_message` では受信者自身を送信者に指定しません。受信者がデッドレター宛先の場合と、テスト、ベンチマーク、サンプルの各ファイルは対象外です。
-- `lock-callback`: ロックを保持したまま外部オブジェクトを drop したり、コールバックを実行したりしません。
+- `lock-callback`: ロックを保持したまま外部オブジェクトを drop したり、コールバックを実行したりしません。検査ではトレイトオブジェクト経由のコールバックや、暗黙の drop の多くを検出できません。ロック中の `self.handler.on_event()` などの呼び出しや、`clear()` に伴う値の破棄は手動で確認してください。
 
 ## コミットと Pull Request
 

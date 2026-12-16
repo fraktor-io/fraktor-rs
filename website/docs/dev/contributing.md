@@ -42,7 +42,7 @@ Enforce strict boundaries between crate layers:
 - `ambiguous-suffix`: Avoid type, module, or file names ending in `Manager`, `Util`, `Facade`, `Service`, `Runtime`, or `Engine`.
 - `rustdoc`: Write all `///` and `//!` doc comments in English and never mark doc code fences with `ignore`.
 - `tell-self-sender`: Do not pass the recipient as the sender in `tell` or `send_message`. This rule exempts dead-letter recipients and files for tests, benchmarks and examples.
-- `lock-callback`: Never drop external objects or invoke callbacks while holding a lock.
+- `lock-callback`: Never drop external objects or invoke callbacks while holding a lock. The checker misses trait-object callbacks and most implicit drops. Manually review calls such as `self.handler.on_event()` and operations such as `clear()` that drop values under the lock.
 
 ## Commits and pull requests
 

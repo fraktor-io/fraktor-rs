@@ -6,7 +6,7 @@ English | [日本語](testing-and-verification.ja.md)
 
 For documentation-only changes, run `bash scripts/check_fast_gates.sh` from the repository root. For site changes, also [build and verify both languages](development-setup.md).
 
-For Rust changes, check formatting, run Clippy and run the tests you changed locally. Run `npx quint test` and Apalache for changed `.qnt` files. Regenerate the Lean extraction when you change Rust code covered by a Lean target.
+For Rust changes, check formatting, run Clippy and run the tests you changed locally. Run `npx quint test <path-to-spec.qnt>` and Apalache for changed `.qnt` files. Regenerate the Lean extraction when you change Rust code covered by a Lean target.
 
 Leave the full `scripts/check_pr.sh` run and Lean proof checks to PR CI. CI uses the diff to select changed crates, their dependents and affected Quint and Lean targets.
 
@@ -29,7 +29,7 @@ Behavioral changes involving state transitions, ordering, locking, retries, reen
 
 ## Bug shift-left analysis
 
-Every pull request that closes a `bug` issue must include a `## Shift-Left Analysis` section validated by `scripts/bug_pr_shift_left.py`:
+Every pull request that closes a `bug` issue must include a `## Shift-Left Analysis` section validated by `scripts/bug_pr_shift_left.py`. For each bug the pull request closes, use its issue number as `N` in `Stage`, `Added check` and `Reason not added`. For example, use `Stage #1282:` for issue #1282.
 
 - Write `Stage #<N>:` naming the earliest catching stage (`Design`, `Spec`, `Quint`, `Static Analysis`, `Test Strength`, `Review`, or `CI/Ops`).
 - For `Added check #<N>:`, give the check file’s path enclosed in backticks or cite a follow-up issue number. The path must appear in the PR diff. If no check applies, explain why under `Reason not added #<N>:`.
