@@ -31,8 +31,6 @@ SHARDS = 3
 
 # (shard, command) in the order each shard runs them.
 CHECKS: tuple[tuple[int, tuple[str, ...]], ...] = (
-    # The fixture that tools/no-std-reentry-verify replays (#689) is the output of execution_permit.qnt's runs.
-    (1, ("scripts/execution_permit_traces.py", "--check")),
     # The bounds that condition-one-coverage measures against (#1158).
     (1, ("scripts/condition_one_clones_sections.py", "--check")),
     # The integration tests replay named runs from fixtures these write (#739).

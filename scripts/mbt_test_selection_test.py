@@ -25,7 +25,8 @@ from mbt_registry_fixture import write_registry  # noqa: E402
 SCRIPT = Path(__file__).resolve().parent / "mbt_test_selection.py"
 RECEIVE = "crates/fraktor-actor/specs/terminate_from_receive.qnt"
 STASH = "crates/fraktor-actor/specs/bounded_stash.qnt"
-PERMIT = "crates/fraktor-actor/specs/execution_permit.qnt"
+DISPATCHER_CREATION = "crates/fraktor-actor/specs/dispatcher_creation.qnt"
+DISPATCHER_TEST = "dispatcher_creation_racing_host_replays_on_the_execution_context"
 STASH_TEST = "kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec"
 
 REPLAYS = {
@@ -49,12 +50,12 @@ REPLAYS = {
             "step": "quint-connect MBT",
         }
     },
-    PERMIT: {
-        "execution-permit-no-std": {
-            "source": "tools/no-std-reentry-verify/tests/execution_permit_mbt.rs",
+    DISPATCHER_CREATION: {
+        "dispatcher-creation-racing-host": {
+            "source": "tools/no-std-reentry-verify/tests/dispatcher_creation_racing_mbt.rs",
             "manifest": "tools/no-std-reentry-verify/Cargo.toml",
-            "target": "execution_permit_mbt",
-            "test": "same_thread_reentry_is_reused",
+            "target": "dispatcher_creation_racing_mbt",
+            "test": DISPATCHER_TEST,
             "job": "no-std-reentry",
             "step": "no-std reentry verify (#689)",
         }
@@ -215,12 +216,12 @@ class CheckTests(unittest.TestCase):
         default = record(
             "no-std-reentry",
             step,
-            [binary("execution_permit_mbt", compiled=["same_thread_reentry_is_reused"], **manifest)],
+            [binary("dispatcher_creation_racing_mbt", compiled=[DISPATCHER_TEST], **manifest)],
         )
         with_std = record(
             "no-std-reentry",
             step,
-            [binary("execution_permit_mbt", compiled=[], **manifest)],
+            [binary("dispatcher_creation_racing_mbt", compiled=[], **manifest)],
             command=("cargo", "test", "--features", "std"),
         )
         self.write(default, with_std)
@@ -280,7 +281,7 @@ class CheckTests(unittest.TestCase):
         self.write()
         failures, _, _ = selection.check(self.root, "no-std-reentry", self.lists, ["fraktor-testkit"])
         self.assertEqual(len(failures), 1)
-        self.assertIn("`execution-permit-no-std`", failures[0])
+        self.assertIn("`dispatcher-creation-racing-host`", failures[0])
 
     def test_the_command_takes_the_packages_to_check(self):
         self.write()

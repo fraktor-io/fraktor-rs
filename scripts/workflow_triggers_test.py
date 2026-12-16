@@ -652,7 +652,7 @@ SPEC_INPUT_PATHS = [
     "crates/fraktor-actor/tests/fsm_timing_traces.json",
     "crates/fraktor-actor/tests/fixtures/test_actor_ref/handle_traces.json",
     "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt",
-    "tools/no-std-reentry-verify/tests/execution_permit_traces.json",
+    "tools/no-std-reentry-verify/tests/typed_pipe_to_self_deferred_traces.json",
     "scripts/quint-check-specs.sh",
     "scripts/quint_fixtures/death_watch.py",
     "scripts/fsm_timing_clock_plan.py",

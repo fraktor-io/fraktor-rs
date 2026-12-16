@@ -19,7 +19,6 @@ import quint_fixture_checks  # noqa: E402
 import quint_run_fixtures  # noqa: E402
 
 REQUIRED = (
-    "scripts/execution_permit_traces.py --check",
     "scripts/condition_one_clones_sections.py --check",
     "scripts/child_terminated_siblings_traces.py --check",
     "scripts/guardian_delivery_traces.py --check",
@@ -86,7 +85,7 @@ class FixtureShards(unittest.TestCase):
         twice = (*checks, (2, ("scripts/quint_run_fixtures.py", "--check", "--shard=1/3")))
         self.assertEqual(coverage(twice, shards), ([], ["scripts/quint_run_fixtures.py --check"]))
         outside = tuple((shards + 1 if i == 0 else shard, command) for i, (shard, command) in enumerate(checks))
-        self.assertEqual(coverage(outside, shards), (["scripts/execution_permit_traces.py --check"], []))
+        self.assertEqual(coverage(outside, shards), ([" ".join(checks[0][1])], []))
 
     def test_every_shard_has_a_check_and_the_matrix_names_every_shard(self):
         shards = quint_fixture_checks.SHARDS
