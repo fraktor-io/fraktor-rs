@@ -374,11 +374,11 @@ struct WasmReplay {
 }
 
 impl WasmReplay {
-  fn entry_number(entry: &&LibraryExtension) -> u8 {
-    if ptr::eq(*entry, &FIRST) {
+  fn entry_number(entry: &LibraryExtension) -> u8 {
+    if ptr::eq(entry, &FIRST) {
       1
     } else {
-      assert!(ptr::eq(*entry, &SECOND));
+      assert!(ptr::eq(entry, &SECOND));
       2
     }
   }
@@ -402,9 +402,10 @@ impl WasmReplay {
       },
       | _ => panic!("unknown Wasm action {name}"),
     }
-    self.state.collected = self.manifest.collected().iter().map(Self::entry_number).collect();
+    self.state.collected = self.manifest.collected().iter().copied().map(Self::entry_number).collect();
     self.state.declared = self.manifest.expected().is_some();
-    self.state.expected = self.manifest.expected().unwrap_or_default().iter().map(Self::entry_number).collect();
+    self.state.expected =
+      self.manifest.expected().unwrap_or_default().iter().copied().map(Self::entry_number).collect();
   }
 }
 
