@@ -332,8 +332,10 @@
     "scope": "CoordinatedShutdown actor-system-terminate process exit decision (#144)."
   },
   "coordinated-shutdown-process-exit-std": {
-    "exclude": "pending-issue:#549",
-    "reason": "StdProcessExit ends the calling process, so its evidence is a child-process test tracked in #549."
+    "pbt": [
+      "crates/fraktor-actor-adaptor-std/tests/std_process_exit_test.rs#std_process_exit_exits_child_with_requested_status_code"
+    ],
+    "scope": "StdProcessExit::exit terminates a child process with the requested exit status code across representative codes (#549)."
   },
   "coordinated-shutdown-process-exit-port": {
     "mbt": [
