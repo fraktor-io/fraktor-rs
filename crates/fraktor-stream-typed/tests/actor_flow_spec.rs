@@ -19,16 +19,26 @@
 extern crate fraktor_actor;
 use std::{
   fmt::Debug,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
   thread::yield_now,
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::{actor::ClassicActorSystemProvider, timing::timeout::Timeout};
+use fraktor_actor_kernel::kernel::{
+  actor::{ClassicActorSystemProvider, IllegalStateException, Status},
+  timing::timeout::Timeout,
+};
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   graph_ops::{GraphDsl, GraphFlow},
+  operators::MapErrorStage,
   stage::MaterializationEnv,
   stage_actor::StreamSupervisor,
+  supervision::SupervisionDecider,
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphSourceProbe, GraphVecSource};
@@ -125,5 +135,45 @@ fn signal_ask_timeout_failure() {
   let flow = ActorFlow::ask(4, &target, Timeout::new(dilated(Duration::from_millis(10))), Asking).unwrap();
   let err = collect(&kit, (1..=5).map(|i| format!("{i} nope")).collect(), flow, || {}).unwrap_err();
   assert!(err.starts_with("Ask timed out on [Actor"), "{err}");
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn resume_after_make_message_panic() {
+  let mut kit = ActorTestKit::new("ActorFlowSupervision");
+  let replier = kit.spawn(Behaviors::receive_message(|Asking(s, to): Asking| {
+    to.tell(format!("{s}!!!"));
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask(2, &replier, timeout(), |s: String, to: ActorRef<String>| {
+    assert_ne!(s, "boom", "make_message boom");
+    Asking(s, to)
+  })
+  .unwrap()
+  .add_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
+  let inputs = vec!["ok1".to_owned(), "boom".to_owned(), "ok2".to_owned()];
+  assert_eq!(collect(&kit, inputs, flow, || {}).unwrap(), vec!["ok1!!!".to_owned(), "ok2!!!".to_owned()]);
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn preserve_failed_reply_cause_for_downcast() {
+  let mut kit = ActorTestKit::new("ActorFlowFailedCause");
+  let replier = kit.spawn(Behaviors::receive_message(|Asking(_s, to): Asking| {
+    let reply_to = to.classic_ref().unwrap();
+    reply_to.tell(Status::failure(IllegalStateException::new("boom".into())), reply_to.no_sender());
+    Behaviors::same()
+  }));
+  let saw_cause = Arc::new(AtomicBool::new(false));
+  let flag = saw_cause.clone();
+  let check_cause = GraphFlow::from_flow_stage(MapErrorStage::<String>::new(move |err| {
+    assert!(err.downcast_ref::<IllegalStateException>().is_some(), "{err:?}");
+    flag.store(true, Ordering::SeqCst);
+    None
+  }));
+  let flow = ActorFlow::ask(2, &replier, timeout(), Asking).unwrap().via(check_cause);
+  let err = collect(&kit, vec!["hello".to_owned()], flow, || {}).unwrap_err();
+  assert_eq!(err, "boom");
+  assert!(saw_cause.load(Ordering::SeqCst));
   kit.shutdown_test_kit();
 }

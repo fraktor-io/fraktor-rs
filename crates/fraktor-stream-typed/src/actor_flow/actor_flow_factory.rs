@@ -93,10 +93,11 @@ impl ActorFlow {
     let watch = WatchStage::<T>::new(actor.clone());
     let ask = MapAsyncStage::new(parallelism, move |input| {
       let (element, context) = split(input);
-      let future = actor.ask_with_reply_to(|to| make(element, to.to_typed()), timeout);
+      let future = StreamError::catching(|| actor.ask_with_reply_to(|to| make(element, to.to_typed()), timeout))?;
       Ok(async move {
         let reply = future.await.map_err(|error| match error {
           | AskError::AskTimedOut(cause) => StreamError::from_error(TimeoutException::new(cause.to_string())),
+          | AskError::Failed(cause) => StreamError::from_shared(cause),
           | other => StreamError::from_error(other),
         })?;
         let answer = reply.try_into_inner::<A>().or_else(|shared| {

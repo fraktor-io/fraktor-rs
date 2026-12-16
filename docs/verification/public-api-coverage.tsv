@@ -4039,6 +4039,7 @@ pub fn fraktor_stream_kernel::kernel::error::StreamError::from_failure_cause(cau
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_message(message: impl Into<String>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_panic_payload(payload: Box<dyn Any + Send>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_protocol(error: PortProtocolError) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::error::StreamError::from_shared(error: Arc<dyn error::Error + Send + Sync + 'static>) -> Self	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_kernel::kernel::error::StreamError::same_instance(&self, other: &Self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::simple_type_name(&self) -> &'static str	stream-log
 pub fn fraktor_stream_kernel::kernel::error::SubscriptionTimeoutError::new(message: impl Into<String>) -> Self	gap-stream-runtime
