@@ -723,16 +723,35 @@ class AdaptorReadLine(unittest.TestCase):
         calls = [args[1] for args in fake.calls if "/check-runs/" in args[1]]
         self.assertCountEqual(calls, [f"repos/{REPO}/check-runs/{n}" for n in (13, 14, 15, 16)])
 
+    def test_foreign_review_run_neither_blocks_nor_clears_a_real_review(self):
+        for name in ("CodeRabbit", "Cursor Bugbot"):
+            other = [dict(run_check(name="CodeRabbit"), databaseId=11)] if name == "Cursor Bugbot" else []
+            for foreign_id in (14, 16):
+                for running in (True, False):
+                    with self.subTest(name=name, foreign_id=foreign_id, running=running):
+                        pending = run_check(None, "QUEUED", name)
+                        done = run_check(name=name)
+                        real = dict(pending if running else done, databaseId=15)
+                        foreign = dict(done if running else pending, databaseId=foreign_id)
+                        fake = self.bot_line(foreign, real, *other)
+                        fake.routes[f"repos/{REPO}/check-runs/{foreign_id}"]["app"] = {"slug": "other-app"}
+                        result = decide(io.read_line(fake, REPO).pulls[:1])
+                        if running:
+                            self.assertFalse(result.actions)
+                            self.assertIn(name, result.waits[0])
+                        else:
+                            self.assertEqual(result.actions[0].kind, "arm")
+
     def test_missing_or_mismatched_identity_stops_the_whole_line(self):
         for change in (
             {"id": 13}, {"head_sha": pr(2).head}, {"name": "CI Gate"}, {"app": None},
-            {"app": {"slug": ""}}, {"app": {"slug": "other"}}, {"message": "Forbidden"},
+            {"app": {}}, {"app": {"slug": ""}}, {"app": {"slug": " "}}, {"app": {"slug": 3}},
+            {"message": "Forbidden"}, {"app": {"slug": "other-app"}, "head_sha": pr(2).head},
         ):
             with self.subTest(change=change):
                 fake = self.bot_line(dict(run_check(name="Cursor Bugbot"), databaseId=12))
                 fake.routes["repos/o/r/check-runs/12"].update(change)
-                with self.assertRaises(RuntimeError):
-                    io.read_line(fake, REPO)
+                self.assert_stops_before_apply(fake)
 
     def test_missing_run_id_or_suite_time_is_not_absence(self):
         for change in ({"databaseId": None}, {"checkSuite": {}}, {"status": "UNKNOWN"}, {"conclusion": "UNKNOWN"}):
