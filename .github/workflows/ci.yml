@@ -320,6 +320,10 @@ jobs:
         run: |
           cargo test -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
           cargo check -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
+      - name: Workflow replays
+        run: |
+          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)

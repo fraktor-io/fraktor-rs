@@ -41,11 +41,12 @@
     ".github/crates-io.py",
     ".github/crates_io_*.py",
     ".github/workflows/lib-*.yml",
-    ".github/quint/release_path.qnt",
+    "tools/xtask/specs/release_path.qnt",
     "scripts/check_crate_packaging.py"
   ]}]}],
   "ci": [{"changed-files": [{"any-glob-to-any-file": [
     ".github/**",
+    "tools/xtask/**",
     "scripts/**",
     "renovate.json",
     "deny.toml"

@@ -20,7 +20,7 @@ from release_test_support import WORKSPACE, WORKSPACE_DEPS, load_crates_io
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_QUINT = ROOT / "node_modules" / ".bin" / "quint"
 QUINT = str(LOCAL_QUINT) if LOCAL_QUINT.is_file() else shutil.which("quint")
-QUINT_SPEC_PATH = ROOT / ".github" / "quint" / "release_path.qnt"
+QUINT_SPEC_PATH = ROOT / "tools" / "xtask" / "specs" / "release_path.qnt"
 BUMP_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "lib-bump-version.yml"
 RELEASE_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "lib-release.yml"
 

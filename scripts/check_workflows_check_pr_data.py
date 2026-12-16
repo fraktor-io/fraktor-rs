@@ -79,6 +79,7 @@ STEPS = {
     "cargo check (no_std, thumbv7em, blocking waits)": (LOCAL, "[rust 4/7] cargo check (no_std, thumbv7em)"),
     "no-test-support verify (#440)": (LOCAL, "[rust 4/7] no-test-support verify (#440)"),
     "lock discipline trial (#1286,": (LOCAL, "[rust 3/7] crate dependencies and tools tests"),
+    "Workflow replays": (LOCAL, "[rust 3/7] cargo test"),
     "quint shards domain (#2620)": (LOCAL, "[rust 3/7] cargo test の mbt_run と、tools tests の差分試験"),
     "syn-check tests": (LOCAL, "[rust 6/7] syn-check tests"),
     "No syn-check suppression comments": (LOCAL, "[rust 3/7] crate dependencies and tools tests"),

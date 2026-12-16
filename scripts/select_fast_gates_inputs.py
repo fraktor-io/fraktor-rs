@@ -63,7 +63,7 @@ GATE_INPUTS = {
         ".github/tests/release_test_support.py",
         ".github/release_workspace.py",
         ".github/crates*.py",
-        ".github/quint/release_path.qnt",
+        "tools/xtask/specs/release_path.qnt",
         "scripts/check_fast_gates_test.py",
         "scripts/run_fast_gates_parallel.py",
         "scripts/select_fast_gates*.py",

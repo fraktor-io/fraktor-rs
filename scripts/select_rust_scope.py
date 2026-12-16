@@ -69,6 +69,7 @@ FULL_RUN_INPUTS = (
     "scripts/check_crate_dependencies*.py",
     "scripts/check_execution_host_definers*.py",
     "scripts/check_kernel_source_tests_manifest*.py",
+    "tools/xtask/*",
     # The replays of quint_shards.qnt and the comparison with the planners (#2620).
     "tools/quint-shards-domain/*",
     "scripts/quint_pr_shards.py",
