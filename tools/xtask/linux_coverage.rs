@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Cross-check LLVM's function summaries and physical source lines separately.
-use std::{collections::BTreeMap, env, fs, path::Path};
+use std::{collections::BTreeMap, env, fs, io, path::Path};
 
 type Lines = BTreeMap<usize, bool>;
 
@@ -59,16 +59,16 @@ fn physical_lines(file: &str, view: &str) -> Lines {
       continue;
     }
     let mut cells = row.splitn(3, '|');
-    let label = cells.next().unwrap().trim();
+    let (Some(label), Some(count), Some(_)) = (cells.next(), cells.next(), cells.next()) else {
+      panic!("{file}: {row:.120} (truncated source row)");
+    };
+    let label = label.trim();
     let number = label
       .parse::<usize>()
       .ok()
       .filter(|&n| n > previous && label.bytes().all(|b| b.is_ascii_digit()))
       .unwrap_or_else(|| panic!("{file}: {row:.120} (invalid or unordered line)"));
     previous = number;
-    let (Some(count), Some(_)) = (cells.next(), cells.next()) else {
-      panic!("{file}: {row:.120} (truncated source row)");
-    };
     let covered = match count.trim() {
       | "" => continue,
       | "0" => false,
@@ -115,13 +115,13 @@ fn verify(record: &str, view: &str, functions: &str, summary: (usize, usize)) ->
   (found, hit)
 }
 
-fn reconcile(raw: &str, summary: &str, read_view: impl Fn(&str) -> (String, String)) -> String {
+fn reconcile(raw: &str, summary: &str, read_view: impl Fn(&str) -> io::Result<(String, String)>) -> io::Result<String> {
   let mut remaining = summaries(summary);
   let mut output = String::new();
   for record in records(raw) {
     let file = source(record);
     let expected = remaining.remove(file).unwrap_or_else(|| panic!("duplicate or unexpected SF: {file}"));
-    let (view, functions) = read_view(file);
+    let (view, functions) = read_view(file)?;
     let (found, hit) = verify(record, &view, &functions, expected);
     for line in record.lines() {
       if !line.starts_with("LF:") && !line.starts_with("LH:") {
@@ -132,7 +132,7 @@ fn reconcile(raw: &str, summary: &str, read_view: impl Fn(&str) -> (String, Stri
     output.push_str(&format!("LF:{found}\nLH:{hit}\nend_of_record\n"));
   }
   assert!(remaining.is_empty(), "missing SF: {:?}", remaining.keys().next());
-  output
+  Ok(output)
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -226,46 +226,49 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
   totals
 }
 
-fn view_files(root: &Path) -> BTreeMap<String, std::path::PathBuf> {
+fn view_files(root: &Path) -> io::Result<BTreeMap<String, std::path::PathBuf>> {
   let mut folders = vec![root.to_owned()];
   let mut files = BTreeMap::new();
   while let Some(dir) = folders.pop() {
-    for entry in fs::read_dir(dir).unwrap() {
-      let entry = entry.unwrap();
+    for entry in fs::read_dir(dir)? {
+      let entry = entry?;
       let path = entry.path();
-      let kind = entry.file_type().unwrap();
+      let kind = entry.file_type()?;
       if kind.is_dir() {
         folders.push(path);
         continue;
       }
       assert!(kind.is_file(), "unexpected view: {}", path.display());
-      let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
+      let relative =
+        path.strip_prefix(root).ok().and_then(Path::to_str).ok_or_else(|| {
+          io::Error::new(io::ErrorKind::InvalidData, format!("invalid view path: {}", path.display()))
+        })?;
       let file = format!("/{}", relative.strip_suffix(".txt").expect("unexpected view extension"));
       assert!(files.insert(file, path).is_none(), "duplicate view");
     }
   }
-  files
+  Ok(files)
 }
 
-fn run(raw: &str, summary: &str, root: &Path) -> String {
-  let views = view_files(&root.join("views/text/coverage"));
-  let functions = view_files(&root.join("functions/text/coverage"));
+fn run(raw: &str, summary: &str, root: &Path) -> io::Result<String> {
+  let views = view_files(&root.join("views/text/coverage"))?;
+  let functions = view_files(&root.join("functions/text/coverage"))?;
   let sources = summaries(summary);
   assert!(views.keys().eq(sources.keys()), "file view inventory differs from LCOV");
   assert!(functions.keys().eq(sources.keys()), "function view inventory differs from LCOV");
   reconcile(raw, summary, |file| {
     let path = Path::new(file);
-    assert!(path.starts_with(root) && path.canonicalize().unwrap() == path, "unexpected path {file}");
-    (fs::read_to_string(&views[file]).unwrap(), fs::read_to_string(&functions[file]).unwrap())
+    assert!(path.starts_with(root) && path.canonicalize()? == path, "unexpected path {file}");
+    Ok((fs::read_to_string(&views[file])?, fs::read_to_string(&functions[file])?))
   })
 }
 
-fn main() {
-  let root = env::current_dir().unwrap();
-  let raw = fs::read_to_string("llvm.info").unwrap();
-  let summary = fs::read_to_string("summary.info").unwrap();
-  let output = run(&raw, &summary, &root);
-  fs::write("coverage.info", output).unwrap();
+fn main() -> io::Result<()> {
+  let root = env::current_dir()?;
+  let raw = fs::read_to_string("llvm.info")?;
+  let summary = fs::read_to_string("summary.info")?;
+  let output = run(&raw, &summary, &root)?;
+  fs::write("coverage.info", output)
 }
 
 #[cfg(test)]
@@ -279,15 +282,24 @@ mod tests {
 
   #[test]
   fn overlapping_function_lines_count_once_and_keep_zero_hits() {
-    let output = reconcile(RAW, SUMMARY, |_| (VIEW.into(), FUNCTIONS.into()));
+    let output = reconcile(RAW, SUMMARY, |_| Ok((VIEW.into(), FUNCTIONS.into()))).expect("valid coverage");
     assert_eq!(output, RAW.replace("LF:3", "LF:2"));
+  }
+
+  #[test]
+  fn propagates_view_read_errors() {
+    let error = reconcile(RAW, SUMMARY, |_| Err(io::ErrorKind::NotFound.into())).expect_err("missing view");
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
   }
 
   #[test]
   fn different_sources_are_independent_of_record_order() {
     let raw = format!("{RAW}{}", RAW.replace("a.rs", "b.rs"));
     let summary = format!("{}{SUMMARY}", SUMMARY.replace("a.rs", "b.rs"));
-    assert_eq!(reconcile(&raw, &summary, |_| (VIEW.into(), FUNCTIONS.into())), raw.replace("LF:3", "LF:2"));
+    assert_eq!(
+      reconcile(&raw, &summary, |_| Ok((VIEW.into(), FUNCTIONS.into()))).expect("valid coverage"),
+      raw.replace("LF:3", "LF:2")
+    );
   }
 
   #[test]
@@ -305,7 +317,7 @@ mod tests {
       format!("{RAW}{RAW}"),
     ] {
       assert!(
-        std::panic::catch_unwind(|| reconcile(&bad, SUMMARY, |_| (VIEW.into(), FUNCTIONS.into()))).is_err(),
+        std::panic::catch_unwind(|| reconcile(&bad, SUMMARY, |_| Ok((VIEW.into(), FUNCTIONS.into())))).is_err(),
         "{bad}"
       );
     }
@@ -318,10 +330,10 @@ mod tests {
       SUMMARY.replace("a.rs", "b.rs"),
       format!("{SUMMARY}{}", SUMMARY.replace("a.rs", "b.rs")),
     ] {
-      assert!(std::panic::catch_unwind(|| reconcile(RAW, &summary, |_| (VIEW.into(), FUNCTIONS.into()))).is_err());
+      assert!(std::panic::catch_unwind(|| reconcile(RAW, &summary, |_| Ok((VIEW.into(), FUNCTIONS.into())))).is_err());
     }
     for view in [VIEW.replace("5|0", "5|1"), VIEW.replace("5|0", "5| "), format!("{VIEW}  3|1|duplicate\n")] {
-      assert!(std::panic::catch_unwind(|| reconcile(RAW, SUMMARY, |_| (view.clone(), FUNCTIONS.into()))).is_err());
+      assert!(std::panic::catch_unwind(|| reconcile(RAW, SUMMARY, |_| Ok((view.clone(), FUNCTIONS.into())))).is_err());
     }
   }
 
@@ -372,7 +384,7 @@ mod tests {
     for (lf, lh) in [(0, 0), (2, 1), (4, 1), (3, 2)] {
       let change = |s: &str| s.replace("LF:3", &format!("LF:{lf}")).replace("LH:1", &format!("LH:{lh}"));
       assert!(
-        std::panic::catch_unwind(|| reconcile(&change(RAW), &change(SUMMARY), |_| (VIEW.into(), FUNCTIONS.into())))
+        std::panic::catch_unwind(|| reconcile(&change(RAW), &change(SUMMARY), |_| Ok((VIEW.into(), FUNCTIONS.into()))))
           .is_err(),
         "{lf}/{lh}"
       );
@@ -384,7 +396,7 @@ mod tests {
     for row in ["3|1", "3", "3|", "3x|1|a", "0| |a", "3| |duplicate", "+3|1|a"] {
       let bad = if row == "3|1" { VIEW.replace("3|1|lock()", row) } else { format!("{VIEW}{row}\n") };
       assert!(
-        std::panic::catch_unwind(|| reconcile(RAW, SUMMARY, |_| (bad.clone(), FUNCTIONS.into()))).is_err(),
+        std::panic::catch_unwind(|| reconcile(RAW, SUMMARY, |_| Ok((bad.clone(), FUNCTIONS.into())))).is_err(),
         "{row}"
       );
     }
@@ -395,7 +407,7 @@ mod tests {
     for row in ["DA:3,9,", "DA:3,9,extra", "DA:3,9,x,y", "DA:3,+9", "DA:+3,9"] {
       let bad = RAW.replace("DA:3,9", row);
       assert!(
-        std::panic::catch_unwind(|| reconcile(&bad, SUMMARY, |_| (VIEW.into(), FUNCTIONS.into()))).is_err(),
+        std::panic::catch_unwind(|| reconcile(&bad, SUMMARY, |_| Ok((VIEW.into(), FUNCTIONS.into())))).is_err(),
         "{row}"
       );
     }
