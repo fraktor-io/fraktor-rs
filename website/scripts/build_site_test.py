@@ -303,6 +303,24 @@ class LocaleConfigTests(unittest.TestCase):
         untranslated = set(labels(en_nav)) & set(labels(ja_nav))
         self.assertEqual(untranslated, set())
 
+    def test_render_locale_config_localizes_user_nav_section(self) -> None:
+        rendered = build_site.render_locale_config(build_site.DEFAULT_CONFIG.read_text(encoding="utf-8"), "ja")
+        parsed = tomllib.loads(rendered)
+        nav = parsed["project"]["nav"]
+        self.assertIn({"ホーム": "index.md"}, nav)
+        self.assertIn(
+            {
+                "ユーザー": [
+                    {"はじめに": "user/getting-started.md"},
+                    {"ガイド": "user/guides.md"},
+                    {"コンセプト": "user/concepts.md"},
+                    {"サンプル": "user/examples.md"},
+                    {"API リファレンス": "user/api-reference.md"},
+                ]
+            },
+            nav,
+        )
+
     def test_render_locale_config_rejects_missing_wip_exclusion(self) -> None:
         bad_config = BASE_CONFIG.replace('exclude_docs = "wip/**"', 'exclude_docs = ""')
         with self.assertRaises(ValueError):
