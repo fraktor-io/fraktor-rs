@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: TestPublisher.expectEventPF rejection coverage
+pekko_source: 'stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:66'
+current_behavior: >-
+  The Rust test checks that the publisher rejects a partial function that does
+  not match the next event. The Quint model covers subscriber rejection only.
+  GAP-SBD-002 tracks missing verification of the publisher, not a known runtime mismatch.
+issue: '#677'
+resolution_plan: >-
+  Model publisher event rejection, replay the trace through TestPublisher.expect_event_pf,
+  and confirm that accepting an unmatched event fails the replay at the expected step.
+  Link the case to that scenario, then remove GAP-SBD-002 and this entry.
+status: open

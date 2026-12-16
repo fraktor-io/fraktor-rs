@@ -1,0 +1,2 @@
+default-mailbox-child received [1, 2, 3]
+from-config-mailbox-child received [1]

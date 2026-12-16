@@ -1,6 +1,9 @@
 {
   "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
   "files": {
+    "stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala": {
+      "lines": 1153
+    },
     "stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala": {
       "cases": [
         {

@@ -17,6 +17,13 @@ nav = [
     { "Pekko Differences" = "common/pekko-differences.md" },
     { "Glossary" = "common/glossary.md" },
   ] },
+  { "User" = [
+    { "Getting started" = "user/getting-started.md" },
+    { "Guides" = "user/guides.md" },
+    { "Concepts" = "user/concepts.md" },
+    { "Examples" = "user/examples.md" },
+    { "API reference" = "user/api-reference.md" },
+  ] },
 ]
 
 [project.theme]

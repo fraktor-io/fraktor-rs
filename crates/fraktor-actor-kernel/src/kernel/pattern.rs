@@ -31,6 +31,7 @@ mod ask_future;
 mod ask_message_part;
 #[cfg(feature = "blocking-api")]
 mod ask_protocol;
+mod ask_start;
 mod backoff_core;
 mod backoff_on_failure_options;
 mod backoff_on_restart_supervisor;
@@ -84,6 +85,7 @@ pub use ask_future::AskFuture;
 pub(crate) use ask_message_part::AskMessagePart;
 #[cfg(feature = "blocking-api")]
 pub(crate) use ask_protocol::{AskDeadline, AskFailure, AskHandle, AskTimer};
+pub use ask_start::AskStart;
 pub(crate) use backoff_core::BackoffCore;
 pub use backoff_on_failure_options::BackoffOnFailureOptions;
 pub(crate) use backoff_on_restart_supervisor::BackoffOnRestartSupervisor;

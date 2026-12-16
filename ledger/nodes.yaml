@@ -9768,10 +9768,10 @@ nodes:
     module: actor-typed-tests
     class: ReceptionistApiSpec
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 原典はコンパイルだけを確かめる compileOnlySpec の1件で、移植は同じ API の呼び出しを実際の系で走らせる1件である。原典が同じ参照を購読者とサービスの両方にする箇所は、受付が一つの参照の二役を拒むので、サービスを別のアダプタにした
   needs:
     testkit: []
     premise_flags: []
@@ -9779,14 +9779,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/receptionist_api_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/receptionist/ReceptionistApiTest.java
   name: actor-typed-tests:ReceptionistApiTest
   kind: test

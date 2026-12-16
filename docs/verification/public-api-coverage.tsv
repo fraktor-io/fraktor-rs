@@ -117,6 +117,7 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::ttl(&self) -
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::new(message: &'a [u8]) -> Self	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::position(&self) -> usize	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(message: &'a [u8], position: usize) -> Self	gap-host-sync
+pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_failed(&self) -> Option<&E>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_open(&self) -> Option<&CircuitBreakerOpenException>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::is_timeout(&self) -> bool	data-value
@@ -351,6 +352,11 @@ pub const fn fraktor_actor_typed_domain::context::PipePollState::on_poll_start(s
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_run_dropped(self) -> (Self, bool)	pipe-poll-state
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_system_stop(self) -> (Self, bool)	pipe-poll-state
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_wake(self) -> (Self, bool)	pipe-poll-state
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassLinks::new() -> Self	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_above(&self) -> bool	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_below(&self) -> bool	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::from(&self) -> K	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::to(&self) -> K	typed-event-subclass-links
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::apply(self, action: ReceptionistAction) -> ReceptionistTransition	typed-receptionist-membership
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::ends_service_watch(self) -> bool	typed-receptionist-membership
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::holds_a_role(self) -> bool	typed-receptionist-membership
@@ -936,6 +942,8 @@ pub const fn fraktor_stream_kernel_domain::graph_ops::WireTapBranch::controls_up
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::evaluate(actor_stopped: bool, current_limit: u32, has_pending_work: bool, was_resume_pending: bool) -> Self	stream-actor-graph-interpreter-driver
+pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::is_resume_pending(self) -> bool	stream-actor-graph-interpreter-driver
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::consume_one(self) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::new(limit: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::remaining(self) -> u32	gap-stream-domain
@@ -1193,6 +1201,7 @@ pub enum fraktor_actor_kernel::kernel::io::dns::SearchDomainsSetting	gap-host-sy
 pub enum fraktor_actor_kernel::kernel::io::dns::TtlSetting	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::pattern::AskError	gap-actor-time
+pub enum fraktor_actor_kernel::kernel::pattern::AskStart	ask-start
 pub enum fraktor_actor_kernel::kernel::pattern::BackoffOptions	backoff-supervisor
 pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError<E>	data-value
@@ -3459,6 +3468,8 @@ pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate(&se
 pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, interval: Duration)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay(&self, key: impl Into<TimerKey>, msg: T, delay: Duration)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, delay: Duration)	gap-typed-runtime
+pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::declare(&mut self, child: K, parent: K) -> Vec<SubclassRoute<K>>	typed-event-subclass-links
+pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::reaches(&self, from: K, to: K) -> bool	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::receptionist::Registry::deregister(&mut self, key: &K, actor: &A) -> Option<bool>	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::register(&mut self, key: &K, actor: A, instance: S) -> bool	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::service_terminated(&mut self, actor: &A) -> Vec<K>	typed-receptionist
@@ -4590,10 +4601,14 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_error(&self) -> S
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event(&self) -> SubscriberEvent<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next(&self, expected: T) -> &Self	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-test-sink-probe
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_pf_within<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-test-sink-probe
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_elements(&self, elements: impl IntoIterator<Item = T>) -> &Self	stream-test-sink-probe
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_n(&self, count: usize) -> Vec<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_or_complete(&self, expected: T) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_or_error(&self, expected: T, expected_error: &StreamError) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> R	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_with_timeout_pf<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R	stream-test-sink-probe
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_no_message(&self)	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_subscription(&self) -> Arc<dyn Subscription>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Self>	gap-testkit-state
@@ -5322,6 +5337,9 @@ pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordType(u1
 pub fraktor_actor_kernel::kernel::pattern::AskError::AskTimedOut(AskTimeoutException)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::Failed(Arc<dyn Error + Send + Sync>)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::WaitTimedOut	gap-actor-time
+pub fraktor_actor_kernel::kernel::pattern::AskStart::NonPositiveTimeout	ask-start
+pub fraktor_actor_kernel::kernel::pattern::AskStart::RecipientTerminated	ask-start
+pub fraktor_actor_kernel::kernel::pattern::AskStart::Send	ask-start
 pub fraktor_actor_kernel::kernel::pattern::BackoffOptions::OnFailure(BackoffOnFailureOptions)	backoff-supervisor
 pub fraktor_actor_kernel::kernel::pattern::BackoffOptions::OnStop(BackoffOnStopOptions)	backoff-supervisor
 pub fraktor_actor_kernel::kernel::pattern::StatusAskError::Ask(AskError)	gap-actor-time
@@ -6320,6 +6338,7 @@ pub mod fraktor_actor_typed::stash	namespace
 pub mod fraktor_actor_typed::timer	namespace
 pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::context	namespace
+pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
@@ -6793,6 +6812,8 @@ pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_domain::eventstream::SubclassLinks<K>	typed-event-subclass-links
+pub struct fraktor_actor_typed_domain::eventstream::SubclassRoute<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
@@ -7097,6 +7118,7 @@ pub struct fraktor_stream_kernel_domain::graph_ops::PortBounds	stream-actor-ref-
 pub struct fraktor_stream_kernel_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::DelayedCancellation	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-stream-domain

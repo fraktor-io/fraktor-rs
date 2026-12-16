@@ -91,6 +91,7 @@ mod stream_test_kit_spec;
 mod supervision_recovery_regression_test;
 mod system_materializer_spec;
 mod test_publisher_subscriber_spec;
+mod test_sink_probe_mbt_test;
 mod timeouts_spec;
 mod traversal_builder_spec;
 mod with_context_usage_spec;

@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{scheduler::Cancellable, supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
+use fraktor_stream_kernel_domain::interpreter::DriverResumeDecision;
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::{ActorGraphInterpreterCommand, GraphInterpreterShell};
@@ -377,12 +378,11 @@ impl ActorGraphInterpreter {
         break;
       }
     }
-    if !self.actor_stopped
-      && self.current_limit == 0
-      && self.active_shells.iter().any(GraphInterpreterShell::has_pending_work)
-    {
-      self.resume_pending = true;
-    }
+    let has_pending_work =
+      self.current_limit == 0 && self.active_shells.iter().any(GraphInterpreterShell::has_pending_work);
+    self.resume_pending =
+      DriverResumeDecision::evaluate(self.actor_stopped, self.current_limit, has_pending_work, self.resume_pending)
+        .is_resume_pending();
   }
 
   fn finalize_turn(&mut self, context: &mut ActorContext<'_>, was_resume_pending: bool) {
