@@ -63,9 +63,9 @@ flowchart TD
     end
 ```
 
-## 全 22 ワークフロー一覧
+## 全 25 ワークフロー一覧
 
-`.github/workflows/` 配下の全 22 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
+`.github/workflows/` 配下の全 25 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
 
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
@@ -78,6 +78,9 @@ flowchart TD
 | [`bug-pr-mbt.yml`](bug-pr-mbt.yml) (`Bug PR MBT`) | `pull_request`（`main`: `opened`, `reopened`, `synchronize`）、`merge_group`（`checks_requested`） | `ubuntu-latest` | `bug` Issue を閉じる PR を判定し、MBT 証跡を報告（`scripts/bug_pr_mbt.py`）するとともに、シフトレフト記述を強制検証（`scripts/bug_pr_shift_left.py --enforce`）する | `Bug PR MBT evidence` |
 | [`requirements-trace.yml`](requirements-trace.yml) (`Requirements trace`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`、要件・crate・ledger・replay・検証ツールにパス限定）、`merge_group`（`checks_requested`） | `ubuntu-latest` | 今回の変更が要件トレーサビリティの新たな切れ目を増やしていないかを差分で検査する | なし（`Requirements trace (changed)`、非必須） |
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |
+| [`pr-review-signal.yml`](pr-review-signal.yml)（`PR Review Signal`） | レビューの提出・却下、レビューコメントの作成・削除 | `ubuntu-latest` | トークン権限を付与せず、チェックアウトや成果物の受け渡しもせずにレビューの変更を通知する。 | なし |
+| [pr-readiness.yml](pr-readiness.yml) | PRイベント、レビュー通知、main更新、5分ごと | ubuntu-latest | ベース変更時に即時起動せず、5分ごとの全件照合でmainへの変更とmainからの変更を反映する。読取専用ジョブでmainからビルドし、main宛てPRをSHAごとに集計。複数ページの全解決は入替を識別できないためerrorとする。発行後の再取得に失敗したら今回の成功を可能な範囲で訂正する。 | なし |
+| [pr-readiness-tests.yml](pr-readiness-tests.yml) | 全PR、マージグループ、main更新 | ubuntu-latest | パスによる除外なしでRust CLIの回帰試験とQuintトレースを実行する。 | なし |
 | [`merge-line.yml`](merge-line.yml) (`Merge Line`) | `check_suite`（`completed`）、`workflow_run`（`Main PR CI`、`Docs CI`、`Quint Verify`、`Lean Verify`、`Bug PR MBT` の `completed`）、`push`（`main`）、`schedule`（`*/5 * * * *`） | `ubuntu-latest` | マージ待ち行列を進める（`scripts/merge_line.py`、`scripts/merge_line_github.py`）。`bug` ラベルの PR を先に、次に変更行数の多い順、その次に作成の古い順に並べる。必須チェックが失敗中または実行中の PR（PR が最後に Ready になる前に始まった必須チェックは、Draft 実行のゲートを含めて未報告として扱う）、未解決のレビュースレッドがある PR、コンフリクトのある PR、`merge-hold` ラベルの PR は飛ばす。マージ状態が準備済みで、まだ auto-merge のない PR すべてに head コミットを固定した auto-merge を設定する。`main` より遅れた PR も対象にし（マージグループが `main` の上で試験する）、ブランチは更新しない。コンフリクトのある PR には head ごとに 1 回だけ作成者へのコメントを付ける。マージキューが失敗で外した head は新しい push まで飛ばし、その間 `queue:ejected` ラベルを付ける。同じ head で PR のチェックだけを再実行しても外したままで、新しい push だけが再び対象に戻す。ジョブサマリーには、同じファイルに触れる auto-merge 設定済みの PR の組と共有パスを載せる。リポジトリ変数 `MERGE_LINE_STAGE` が `1` のときはバージョン 1 の動作に戻り、`main` を含む準備済みの最初の PR だけに auto-merge を設定し、`main` より遅れた緑の PR を先頭から 2 件 update-branch し、マージキューに PR がある間は何もしない。リポジトリ変数 `MERGE_LINE_MODE` が `act` のときだけ GitHub App のトークンで実行し、それ以外はジョブサマリーに判断を書くだけのシャドーモード | なし（マージ待ち行列の管理） |
 | [`ignored-tests.yml`](ignored-tests.yml) (`Ignored tests`) | `schedule`（`40 17 * * *`、日次）、`workflow_dispatch`、`workflow_call` | `ubuntu-latest` | `#[ignore]` の理由に閉じた Issue 番号が残っていないか検査し、ワークスペースと `tools/kernel-source-tests` の ignored テストを実行する | なし（夜間監査） |
 | [`security.yml`](security.yml) (`Security`) | `push`（`main`）、`pull_request`（`opened`, `synchronize`, `reopened`）、`schedule`（`17 3 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | Trivy でファイルシステムの脆弱性・設定不備（`HIGH,CRITICAL`）とシークレット（`UNKNOWN`〜`CRITICAL`）を単一ジョブで走査し、秘密値を含まないルール ID と件数だけを要約に出す。別の `cargo-audit` ジョブ（`contents: read`、15 分）は、SHA-256 検証済みの `cargo-audit` `v0.23.0` バイナリで `scripts/check_cargo_audit.py` を実行し、追跡中のすべての `Cargo.lock` を監査する。RustSec の脆弱性や読めないレポートがあれば失敗し、メンテナンス終了・yank 済みのクレートは失敗させずにジョブ要約へ一覧表示する | なし（セキュリティ検査） |
@@ -172,3 +175,15 @@ Draft PR はマージもキュー投入もできないので、その実行は�
 - [PR CI パススキップ設計](../../docs/design/ci-pr-path-skip-design.md)
 - [Markdown 専用 CI スキップ設計](../../docs/design/ci-md-only-skip-design.md)
 - [形式検証必須ゲート設計](../../docs/design/formal-verification-mandatory-gate.md)
+
+### PR readiness の表示上の制約
+
+PR readiness は一覧表示専用です。必須検査への追加、Merge Line の起動判定、Draft の自動解除、マージグループの承認に使わないでください。Merge Line はレビューの状態を独立に読み取ります。同じ head SHA を共有する main 宛ての PR は一括集計するため、1 件の阻害要因や情報不足が他の PR の表示にも影響します。
+
+101 スレッド以上では、複数ページの読取中に未解決のスレッドが入れ替わると、繰り返し取得しても見落とすことがあります。全件解決に見えても複数ページなら error を維持します。解決してもスレッドの総数は減らず、push だけでは復帰しません。対象 PR の全件を 1 ページで確認できる場合、SHA を共有する PR の構成が変わる場合、または将来一貫した取得が保証される場合に復帰できます。それまではスレッドと必須検査を直接確認してください。訂正が拒否された場合は次の正常な走査まで古い成功が残り得ます。
+
+実行サマリーでは観測結果と発行確認を分けます。読取専用ジョブが main のコミットを固定してビルドし、発行ジョブはそのジョブのダイジェストと照合してから起動します。レビュー通知元の成果物は使いません。
+
+発行前に、それまでの最大読取量に相当する再読分と、成功・応答未確認の全件を訂正する時間と回数を確保します。REST はページごとに取得し、1 回のタイムアウトは 3 秒、予算は 4 秒です。通常処理の上限は 160 回・400 秒、訂正込みでは 200 回・480 秒です。予算に入らない発行は未送信と表示し、次の走査で再判定します。再読量が増えて予算を超える場合は読取を止めて訂正を試みます。障害やランナー停止時の配信は保証できません。
+
+発行ジョブだけの再実行では、同じ実行の生成ジョブが出力した成果物 ID・生成時の試行番号・main SHA・ダイジェストを使います。ビルド失敗、出力欠落、成果物の期限切れ、検証失敗の場合は全ジョブの再実行が必要です。全ジョブの再実行では main SHA を再取得し、成果物を新たに生成します。別の実行の成果物は使いません。

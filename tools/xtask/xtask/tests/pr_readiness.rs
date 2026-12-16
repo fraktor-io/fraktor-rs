@@ -1,0 +1,1231 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{
+  fs,
+  path::PathBuf,
+  process::Command,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    OnceLock,
+  },
+};
+
+use serde_json::{json, Value};
+fn sha(n: usize) -> String {
+  format!("{n:040x}")
+}
+fn list(size: usize) -> Value {
+  let rows: Vec<_> = (1..=size).map(|n| json!({"number":n,"head":{"sha":sha(n)}})).collect();
+  if size == 0 {
+    return json!([[]]);
+  }
+  json!(rows.chunks(100).collect::<Vec<_>>())
+}
+fn graph(size: usize) -> Value {
+  let mut data = json!({"main":{"target":{"oid":sha(999)}}});
+  for n in 1..=size {
+    data[format!("p{n}")] = json!({"number":n,"headRefOid":sha(n),"baseRefName":"main","baseRef":{"target":{"oid":sha(999)}},"state":"OPEN","mergeable":"MERGEABLE","commits":{"nodes":[{"commit":{"oid":sha(n),"status":{"contexts":[{"context":"PR readiness","state":"SUCCESS","description":format!("#{n} No conflict, 0 unresolved review threads")}]}}}]},"reviewThreads":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}}});
+  }
+  json!({"data":{"repository":data}})
+}
+fn pr(g: &mut Value, n: usize) -> &mut Value {
+  &mut g["data"]["repository"][format!("p{n}")]
+}
+fn block(g: &mut Value, n: usize) {
+  pr(g, n)["reviewThreads"] =
+    json!({"totalCount":1,"nodes":[{"id":"a","isResolved":false}],"pageInfo":{"hasNextPage":false}})
+}
+struct Run(PathBuf);
+impl Drop for Run {
+  fn drop(&mut self) {
+    fs::remove_dir_all(&self.0).unwrap()
+  }
+}
+impl Run {
+  fn new(n: usize) -> Self {
+    static ID: AtomicUsize = AtomicUsize::new(0);
+    static GH: OnceLock<PathBuf> = OnceLock::new();
+    let gh = GH.get_or_init(|| {
+      let path = std::env::current_exe().unwrap().with_extension("mock-gh");
+      assert!(Command::new("rustc")
+        .args(["--edition=2021", "tests/support/gh.rs", "-o"])
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+      path
+    });
+    let p =
+      std::env::temp_dir().join(format!("readiness-{}-{}", std::process::id(), ID.fetch_add(1, Ordering::Relaxed)));
+    fs::create_dir(&p).unwrap();
+    std::os::unix::fs::symlink(gh, p.join("gh")).unwrap();
+    let x = Self(p);
+    x.set("list-default", list(n));
+    x.set("graph-default", graph(n));
+    x.set("post-default", json!({}));
+    x
+  }
+
+  fn set(&self, name: &str, value: Value) {
+    if name.starts_with("list") {
+      let entries = value.as_array().unwrap().iter().flat_map(|page| page.as_array().unwrap()).collect::<Vec<_>>();
+      for idx in 0..=entries.len() / 100 {
+        let chunk = &entries[idx * 100..entries.len().min((idx + 1) * 100)];
+        fs::write(self.0.join(format!("{name}-page{}", idx + 1)), json!(chunk).to_string()).unwrap();
+      }
+    }
+    fs::write(self.0.join(name), value.to_string()).unwrap()
+  }
+
+  fn fail(&self, name: &str) {
+    fs::write(self.0.join(name), "fail").unwrap()
+  }
+
+  fn log(&self, k: &str) -> String {
+    fs::read_to_string(self.0.join(k)).unwrap_or_default()
+  }
+
+  fn run(&self, event: Value) -> bool {
+    self.trigger("pull_request_target", event)
+  }
+
+  fn trigger(&self, name: &str, event: Value) -> bool {
+    self.set("event", event);
+    Command::new(env!("CARGO_BIN_EXE_pr-readiness"))
+      .arg("reconcile")
+      .current_dir(&self.0)
+      .env_clear()
+      .env("PATH", &self.0)
+      .env("GITHUB_REPOSITORY", "o/r")
+      .env("GITHUB_STEP_SUMMARY", "summary")
+      .env("GITHUB_EVENT_NAME", name)
+      .env("GITHUB_EVENT_PATH", "event")
+      .status()
+      .unwrap()
+      .success()
+  }
+
+  fn sweep(&self) -> bool {
+    self.run(json!({"action":"opened","pull_request":{"base":{"ref":"main"}}}))
+  }
+}
+#[test]
+fn closure_hides_blocker() {
+  for conflict in [true, false] {
+    let r = Run::new(102);
+    let mut g = graph(102);
+    if conflict {
+      pr(&mut g, 101)["mergeable"] = json!("CONFLICTING")
+    } else {
+      block(&mut g, 101)
+    }
+    r.set("graph-default", g);
+    let mut first = list(102);
+    first[1].as_array_mut().unwrap().remove(0);
+    r.set("list0", first);
+    let mut stable = list(102);
+    stable[0].as_array_mut().unwrap().remove(0);
+    r.set("list-default", stable);
+    assert!(r.sweep());
+    let log = r.log("post");
+    assert_eq!(log.lines().count(), 1);
+    assert!(log.contains(&sha(101)) && log.contains("state=failure"));
+  }
+}
+#[test]
+fn shared_prewrite() {
+  let r = Run::new(102);
+  let mut full = list(102);
+  full[1][0]["head"]["sha"] = json!(sha(100));
+  let mut g = graph(102);
+  block(&mut g, 101);
+  let p = pr(&mut g, 101);
+  p["headRefOid"] = json!(sha(100));
+  p["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(100));
+  for n in [100, 101] {
+    pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"]["contexts"][0] = json!({"context":"PR readiness","state":"FAILURE","description":"#101 No conflict, 1 unresolved review thread | #100 No conflict, 0 unresolved review threads"})
+  }
+  pr(&mut g, 2)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  r.set("graph-default", g);
+  r.set("list0", full.clone());
+  r.set("list1", full.clone());
+  let mut partial = full.clone();
+  partial[1].as_array_mut().unwrap().remove(0);
+  r.set("list2", partial);
+  full[0].as_array_mut().unwrap().remove(0);
+  r.set("list-default", full);
+  assert!(r.sweep());
+  assert!(r.log("post").contains(&sha(2)));
+  assert!(!r.log("post").lines().any(|s| s.contains(&sha(100)) && s.contains("state=success")));
+}
+#[test]
+fn equal_count() {
+  for replacement in [true, false] {
+    let r = Run::new(102);
+    let mut first = list(102);
+    if replacement {
+      first[0][0]["number"] = json!(103)
+    } else {
+      first[0][0]["head"]["sha"] = json!(sha(103))
+    }
+    r.set("list0", first);
+    assert!(r.sweep());
+    assert_eq!(r.log("list").lines().count(), 3);
+    assert!(r.log("post").is_empty())
+  }
+}
+#[test]
+fn boundary() {
+  for (n, k) in [(0, 1), (99, 1), (100, 2), (101, 2)] {
+    let r = Run::new(n);
+    assert!(r.sweep());
+    assert_eq!(r.log("list").lines().count(), k);
+    assert!(r.log("post").is_empty())
+  }
+}
+#[test]
+fn unavailable_or_duplicate() {
+  for duplicate in [false, true] {
+    let r = Run::new(101);
+    if duplicate {
+      let mut l = list(101);
+      l[1][0]["number"] = json!(1);
+      r.set("list1", l)
+    } else {
+      r.fail("list1")
+    }
+    assert!(!r.sweep());
+    assert!(r.log("post").is_empty());
+    assert_eq!(r.log("list").lines().count(), 2)
+  }
+}
+#[test]
+fn instability() {
+  let r = Run::new(101);
+  let mut l = list(101);
+  l[0][0]["head"]["sha"] = json!(sha(999));
+  r.set("list1", l);
+  assert!(!r.sweep());
+  assert_eq!(r.log("list").lines().count(), 3);
+  assert!(r.log("post").is_empty());
+  let mut g = graph(101);
+  pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  r.set("graph-default", g);
+  assert!(r.sweep());
+  assert!(r.log("post").contains("state=success"))
+}
+#[test]
+fn base_edit() {
+  for (old, new, state) in
+    [("dev", "main", "failure"), ("main", "dev", "success"), ("dev", "other", ""), ("", "main", "")]
+  {
+    let r = Run::new(1);
+    let mut g = graph(1);
+    if new == "main" {
+      block(&mut g, 1)
+    } else {
+      pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"]["contexts"][0]["state"] = json!("FAILURE")
+    }
+    r.set("graph-default", g);
+    let changes = if old.is_empty() { json!({"body":{"from":"text"}}) } else { json!({"base":{"ref":{"from":old}}}) };
+    assert!(r.run(json!({"action":"edited","changes":changes,"pull_request":{"base":{"ref":new}}})));
+    if state.is_empty() {
+      assert!(r.log("list").is_empty())
+    } else {
+      assert!(r.log("post").contains(&format!("state={state}")))
+    }
+  }
+}
+fn paged(r: &Run, open: bool) {
+  let mut first = graph(1);
+  let mut last = graph(1);
+  pr(&mut first, 1)["reviewThreads"] = json!({"totalCount":101,"nodes":(1..=100).map(|i|json!({"id":i.to_string(),"isResolved":true})).collect::<Vec<_>>(),"pageInfo":{"hasNextPage":true,"endCursor":"x"}});
+  pr(&mut last, 1)["reviewThreads"] =
+    json!({"totalCount":101,"nodes":[{"id":"101","isResolved":!open}],"pageInfo":{"hasNextPage":false}});
+  for i in 0..12 {
+    r.set(&format!("graph{i}"), if i % 2 == 0 { first.clone() } else { last.clone() })
+  }
+}
+#[test]
+fn repeated_cross_page_swap() {
+  for open in [false, true] {
+    let r = Run::new(1);
+    paged(&r, open);
+    assert!(r.sweep());
+    assert!(r.log("post").contains(if open { "state=failure" } else { "state=error" }));
+    assert!(!r.log("post").contains("state=success"))
+  }
+}
+#[test]
+fn post_write_loss() {
+  for failed in [false, true] {
+    let r = Run::new(3);
+    let mut g = graph(3);
+    for n in 1..=3 {
+      pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null
+    }
+    block(&mut g, 3);
+    r.set("graph-default", g);
+    r.fail("list2");
+    if failed {
+      r.fail("post3")
+    }
+    assert!(!r.sweep());
+    let log = r.log("post");
+    let posts: Vec<_> = log.lines().collect();
+    assert_eq!(posts.len(), 5);
+    for n in 1..=2 {
+      assert!(posts[n - 1].contains("state=success"));
+      assert!(posts[n + 2].contains("state=error") && posts[n + 2].contains(&sha(n)))
+    }
+    assert!(posts[2].contains("state=failure"));
+    assert!(r.sweep());
+    assert!(r.log("post").lines().skip(5).any(|s| s.contains("state=success")));
+  }
+}
+#[test]
+fn selection() {
+  let workflow = include_str!("../../../../.github/workflows/pr-readiness.yml");
+  assert!(!workflow.contains("pr_readiness.py"));
+  assert!(!workflow.contains("edited"));
+  assert!(workflow.contains(r#"cron: "*/5 * * * *""#));
+  assert!(!workflow.contains("actions/checkout"));
+  let checks = fs::read_to_string("../../../.github/workflows/pr-readiness-tests.yml").unwrap();
+  assert!(
+    checks.contains("pull_request:")
+      && !checks.contains("paths")
+      && !checks.contains("if:")
+      && checks.contains("cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness")
+  );
+  for name in ["pr_readiness.py", "pr_readiness_test.py"] {
+    assert!(!std::path::Path::new("../../../scripts").join(name).exists())
+  }
+}
+mod replay {
+  use std::collections::BTreeSet;
+
+  use quint_connect::*;
+
+  use super::{graph, paged, pr, Run, Value};
+  #[derive(Default, Clone, Debug, Eq, PartialEq, serde::Deserialize)]
+  struct StateView {
+    phase:  usize,
+    opened: BTreeSet<usize>,
+    seen:   BTreeSet<usize>,
+    green:  bool,
+  }
+  #[derive(Default)]
+  struct Cli {
+    state:    StateView,
+    truncate: bool,
+  }
+  impl State<Cli> for StateView {
+    fn from_driver(driver: &Cli) -> Result<Self> {
+      Ok(driver.state.clone())
+    }
+  }
+  impl Driver for Cli {
+    type State = StateView;
+
+    fn step(&mut self, step: &Step) -> Result {
+      let s = &mut self.state;
+      s.phase += 1;
+      switch!(step{
+      init=>*s=StateView{opened:BTreeSet::from([101]),..Default::default()},
+      front=>s.seen=s.opened.range(..=100).copied().collect(),
+      reopenFirst=>{s.opened.insert(1);},
+      closeLast=>{s.opened.remove(&101);},
+      back=>{s.seen.extend(s.opened.range(101..).copied());},
+      reopenLast=>{s.opened.insert(101);},
+      closeFirst=>{s.opened.remove(&1);},
+      publish=>{
+      let r=Run::new(1);
+      if !self.truncate{paged(&r,s.seen.contains(&101))}
+      assert!(r.sweep());s.green=!r.log("post").contains("state=error")&&!r.log("post").contains("state=failure");
+      },
+      recoverSinglePage=>{
+      s.opened.clear();s.seen.clear();let r=Run::new(1);
+      let mut g=graph(1);pr(&mut g,1)["commits"]["nodes"][0]["commit"]["status"]=Value::Null;
+      r.set("graph-default",g);assert!(r.sweep());s.green=r.log("post").contains("state=success");
+      }
+      })
+    }
+  }
+  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 12)]
+  fn alternating() -> impl Driver {
+    Cli::default()
+  }
+  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 12)]
+  #[should_panic(expected = "State invariant failed")]
+  fn detects_truncated_evidence() -> impl Driver {
+    Cli { truncate: true, ..Default::default() }
+  }
+}
+#[test]
+fn malformed_or_stale() {
+  for scenario in 0..8 {
+    let r = Run::new(1);
+    let mut g = graph(1);
+    match scenario {
+      | 0 => pr(&mut g, 1)["headRefOid"] = json!(sha(10)),
+      | 1 => pr(&mut g, 1)["baseRef"]["target"]["oid"] = json!(sha(10)),
+      | 2 => pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(10)),
+      | 3 => pr(&mut g, 1)["reviewThreads"]["totalCount"] = json!(1),
+      | 4 => pr(&mut g, 1)["mergeable"] = json!("UNKNOWN"),
+      | 5 => g["errors"] = json!([{"message":"partial"}]),
+      | 6 => {
+        pr(&mut g, 1)["reviewThreads"] = json!({"totalCount":2,"nodes":[{"id":"x","isResolved":true},{"id":"x","isResolved":true}],"pageInfo":{"hasNextPage":false}})
+      },
+      | _ => pr(&mut g, 1)["reviewThreads"]["nodes"] = Value::Null,
+    }
+    r.set("graph-default", g);
+    assert!(r.sweep());
+    let log = r.log("post");
+    assert!(log.contains("state=error"));
+    assert!(!log.contains("state=success"));
+  }
+}
+#[test]
+fn existing_checks_and_shared_recovery() {
+  for blocked in [1, 2] {
+    let r = Run::new(2);
+    let mut g = graph(2);
+    let mut l = list(2);
+    l[0][1]["head"]["sha"] = json!(sha(1));
+    r.set("list-default", l);
+    pr(&mut g, 2)["headRefOid"] = json!(sha(1));
+    pr(&mut g, 2)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(1));
+    for n in 1..=2 {
+      pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"]["contexts"] =
+        json!((0..100).map(|i| json!({"context":format!("ci-{i}"),"state":"SUCCESS"})).collect::<Vec<_>>());
+    }
+    let mut bad = g.clone();
+    block(&mut bad, blocked);
+    r.set("graph0", bad.clone());
+    r.set("graph1", bad.clone());
+    r.set("graph2", g);
+    r.set("graph-default", bad);
+    assert!(r.sweep());
+    let log = r.log("post");
+    let posts = log.lines().collect::<Vec<_>>();
+    assert_eq!(posts.len(), 3);
+    for (line, state) in posts.iter().zip(["failure", "success", "failure"]) {
+      assert!(
+        line.contains(&format!("state={state}")) && line.contains("context=PR readiness") && line.contains(&sha(1))
+      )
+    }
+  }
+}
+#[test]
+fn stable_retarget_after_close_or_move() {
+  for move_head in [true, false] {
+    let r = Run::new(2);
+    let mut g = graph(2);
+    pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"]["contexts"][0]["state"] = json!("FAILURE");
+    if !move_head {
+      r.set("list-default", list(1))
+    } else {
+      block(&mut g, 2)
+    }
+    r.set("graph-default", g);
+    assert!(r.sweep());
+    let log = r.log("post");
+    assert!(log.lines().any(|v| v.contains(&sha(1)) && v.contains("state=success")));
+    assert_eq!(log.contains("state=failure"), move_head);
+  }
+}
+#[test]
+fn conflict_and_main_only_recovery() {
+  let r = Run::new(0);
+  let head = "f87c121561b87492132030851cdc66a0dff34c8c";
+  r.set("list-default", json!([[{"number":685,"head":{"sha":head}}]]));
+  let mut g = graph(1);
+  let mut p = pr(&mut g, 1).take();
+  p["number"] = json!(685);
+  p["headRefOid"] = json!(head);
+  p["baseRefOid"] = json!(sha(55));
+  p["commits"]["nodes"][0]["commit"]["oid"] = json!(head);
+  p["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  g["data"]["repository"]["p685"] = p;
+  let mut bad = g.clone();
+  let b = pr(&mut bad, 685);
+  b["mergeable"] = json!("CONFLICTING");
+  b["reviewThreads"] = json!({"totalCount":2,"nodes":[{"id":"PRRT_kwDOWRz3Dc7Ewb95","isResolved":false},{"id":"PRRT_kwDOWRz3Dc7Ewb97","isResolved":false}],"pageInfo":{"hasNextPage":false}});
+  r.set("graph0", bad.clone());
+  r.set("graph1", bad);
+  g["data"]["repository"]["main"]["target"]["oid"] = json!(sha(77));
+  pr(&mut g, 685)["baseRef"]["target"]["oid"] = json!(sha(77));
+  r.set("graph-default", g);
+  assert!(r.sweep());
+  let log = r.log("post");
+  let posts = log.lines().collect::<Vec<_>>();
+  assert_eq!(posts.len(), 2);
+  assert!(posts[0].contains("#685 Merge conflict, 2 unresolved review threads") && posts[0].contains("state=failure"));
+  assert!(posts[1].contains("state=success"));
+  assert!(r.log("graph").contains("baseRef{target{oid}}"));
+}
+#[test]
+fn accepted_then_lost() {
+  for fault in ["block", "listing", "correction", "stable"] {
+    let r = Run::new(1);
+    let mut g = graph(1);
+    pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+    r.set("graph0", g.clone());
+    r.set("graph1", g.clone());
+    fs::write(r.0.join("post0"), "lost").unwrap();
+    if fault == "listing" {
+      r.fail("list2")
+    }
+    if fault == "correction" {
+      r.fail("post1")
+    }
+    let mut reopened = graph(1);
+    if fault != "stable" {
+      block(&mut reopened, 1)
+    }
+    r.set("graph-default", reopened);
+    assert!(!r.sweep());
+    let accepted = r.log("accepted");
+    let summary = r.log("summary");
+    assert!(accepted.lines().next().unwrap().contains("state=success"));
+    assert!(r.log("list").lines().count() >= 3);
+    assert!(summary.contains("response lost"), "{summary}");
+    match fault {
+      | "block" => assert!(accepted.ends_with('\n') && accepted.lines().last().unwrap().contains("state=failure")),
+      | "listing" => assert!(accepted.lines().last().unwrap().contains("state=error")),
+      | "correction" => assert!(summary.contains("correction unconfirmed") && accepted.lines().count() == 1),
+      | _ => assert!(summary.contains("confirmed by reread") && accepted.lines().count() == 1),
+    }
+    r.set("graph-default", g);
+    assert!(r.sweep());
+    assert!(r.log("accepted").lines().last().unwrap().contains("state=success"));
+  }
+}
+#[test]
+fn final_observation_is_not_publication() {
+  let r = Run::new(1);
+  let mut clear = graph(1);
+  pr(&mut clear, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  let mut bad = clear.clone();
+  block(&mut bad, 1);
+  for i in 0..5 {
+    r.set(&format!("graph{i}"), if i == 0 || i % 2 == 1 { bad.clone() } else { clear.clone() });
+  }
+  assert!(r.sweep());
+  let summary = r.log("summary");
+  assert!(r.log("post").lines().last().unwrap().contains("state=error"));
+  assert!(summary.contains("observed success") && summary.contains("published error"), "{summary}");
+}
+#[test]
+fn long_shared_description_changes() {
+  let mut results = vec![];
+  for blocker in [4, 5] {
+    let r = Run::new(6);
+    let mut g = graph(6);
+    let mut l = list(6);
+    for n in 1..=6 {
+      l[0][n - 1]["head"]["sha"] = json!(sha(1));
+      pr(&mut g, n)["headRefOid"] = json!(sha(1));
+      pr(&mut g, n)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(1));
+    }
+    block(&mut g, 1);
+    block(&mut g, blocker);
+    r.set("graph-default", g);
+    r.set("list-default", l);
+    assert!(r.sweep());
+    let post = r.log("post");
+    let desc = post.split("description=").nth(1).unwrap().split(" -f").next().unwrap();
+    assert!(desc.len() <= 140);
+    results.push(desc.to_owned());
+  }
+  assert_ne!(results[0], results[1]);
+}
+#[test]
+fn correction_rejected_blocks_until_next_sweep() {
+  let r = Run::new(1);
+  let mut clear = graph(1);
+  pr(&mut clear, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  let mut bad = graph(1);
+  block(&mut bad, 1);
+  r.set("graph0", clear.clone());
+  r.set("graph1", clear.clone());
+  r.set("graph-default", bad);
+  r.fail("post1");
+  assert!(!r.sweep());
+  assert_eq!(r.log("post").lines().count(), 2);
+  assert_eq!(r.log("accepted").lines().count(), 1);
+  assert!(r.log("summary").contains("correction unconfirmed"));
+  assert!(r.sweep());
+  assert!(r.log("accepted").lines().last().unwrap().contains("state=failure"));
+  r.set("graph-default", clear);
+  assert!(r.sweep());
+  assert!(r.log("accepted").lines().last().unwrap().contains("state=success"));
+}
+#[test]
+fn long_same_count_replaces_summary() {
+  let r = Run::new(6);
+  let mut g = graph(6);
+  let mut l = list(6);
+  for n in 1..=6 {
+    l[0][n - 1]["head"]["sha"] = json!(sha(1));
+    pr(&mut g, n)["headRefOid"] = json!(sha(1));
+    pr(&mut g, n)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(1));
+  }
+  block(&mut g, 1);
+  r.set("list-default", l);
+  let mut old = g.clone();
+  block(&mut old, 4);
+  r.set("graph-default", old);
+  assert!(r.sweep());
+  let post = r.log("post");
+  let previous = post.split("description=").nth(1).unwrap().split(" -f").next().unwrap();
+  for n in 1..=6 {
+    pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"]["contexts"][0] =
+      json!({"context":"PR readiness","state":"FAILURE","description":previous})
+  }
+  block(&mut g, 5);
+  r.set("graph-default", g);
+  assert!(r.sweep());
+  let next = r.log("post");
+  assert_eq!(next.lines().count(), 2);
+  assert!(!next.lines().last().unwrap().contains(previous));
+}
+#[test]
+fn other_head_continues() {
+  let r = Run::new(2);
+  let mut g = graph(2);
+  for n in 1..=2 {
+    pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  }
+  r.set("graph-default", g);
+  r.fail("post0");
+  assert!(!r.sweep());
+  assert!(r.log("accepted").lines().any(|s| s.contains(&sha(2)) && s.contains("state=success")));
+}
+#[test]
+fn stale_head_then_recovery() {
+  let r = Run::new(1);
+  let mut l = list(1);
+  l[0][0]["head"]["sha"] = json!(sha(7));
+  r.set("list-default", l);
+  assert!(r.sweep());
+  let mut g = graph(1);
+  pr(&mut g, 1)["headRefOid"] = json!(sha(7));
+  pr(&mut g, 1)["commits"]["nodes"][0]["commit"] = json!({"oid":sha(7),"status":null});
+  r.set("graph-default", g);
+  assert!(r.sweep());
+  let log = r.log("post");
+  assert!(log.lines().all(|p| p.contains(&sha(7))));
+  assert!(log.contains("state=error") && log.contains("state=success"));
+}
+#[test]
+fn swap_or_bad_tail_never_green() {
+  for fault in [
+    "duplicate",
+    "short",
+    "total",
+    "head",
+    "base",
+    "cursor",
+    "merge",
+    "error",
+    "commit",
+    "missing",
+    "null",
+    "resolution",
+    "identity",
+  ] {
+    let r = Run::new(1);
+    paged(&r, false);
+    let mut g: Value = serde_json::from_str(&r.log("graph1")).unwrap();
+    let p = pr(&mut g, 1);
+    match fault {
+      | "duplicate" => p["reviewThreads"]["nodes"][0]["id"] = json!("1"),
+      | "short" => p["reviewThreads"]["nodes"] = json!([]),
+      | "total" => p["reviewThreads"]["totalCount"] = json!(102),
+      | "head" => p["headRefOid"] = json!(sha(2)),
+      | "base" => p["baseRef"]["target"]["oid"] = json!(sha(2)),
+      | "cursor" => p["reviewThreads"]["pageInfo"] = json!({"hasNextPage":true,"endCursor":"x"}),
+      | "merge" => p["mergeable"] = json!("CONFLICTING"),
+      | "error" => g["errors"] = json!([{}]),
+      | "commit" => p["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(9)),
+      | "missing" => *p = Value::Null,
+      | "null" => p["reviewThreads"]["nodes"][0]["isResolved"] = Value::Null,
+      | "resolution" => p["reviewThreads"]["nodes"][0]["isResolved"] = json!(false),
+      | _ => p["reviewThreads"]["nodes"][0]["id"] = json!("replacement"),
+    }
+    for i in (1..12).step_by(2) {
+      r.set(&format!("graph{i}"), g.clone());
+    }
+    assert!(r.sweep());
+    let log = r.log("post");
+    assert!(!log.contains("state=success") && !log.is_empty(), "{fault}");
+  }
+}
+#[test]
+fn race_before_after_and_lag() {
+  for before in [true, false] {
+    for initially_blocked in [true, false] {
+      let r = Run::new(1);
+      let mut g = graph(1);
+      pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+      let mut b = g.clone();
+      block(&mut b, 1);
+      let (a, z) = if initially_blocked { (b, g) } else { (g, b) };
+      r.set("graph0", a.clone());
+      if !before {
+        r.set("graph1", a)
+      }
+      r.set("graph-default", z);
+      assert!(r.sweep());
+      let posts = r.log("post");
+      assert_eq!(posts.lines().count(), if before { 1 } else { 2 });
+      assert!(posts.lines().last().unwrap().contains(if initially_blocked { "state=success" } else { "state=failure" }))
+    }
+  }
+}
+#[test]
+fn display_only_contract() {
+  let docs = fs::read_to_string("../../../.github/workflows/README.md").unwrap();
+  assert!(docs.contains("Never add it to required checks"));
+  let writer = include_str!("../../../../.github/workflows/pr-readiness.yml");
+  assert!(!writer.contains("merge_group:") && !writer.contains("merge-line"));
+}
+#[test]
+fn limits_and_origin() {
+  use pr_readiness_domain::pr_readiness::quota_allows;
+  for (calls, seconds, ordinary, correction) in [
+    (159, 399, true, true),
+    (160, 399, false, true),
+    (199, 479, false, true),
+    (200, 0, false, false),
+    (0, 480, false, false),
+    (0, 400, false, true),
+  ] {
+    assert_eq!(quota_allows(calls, seconds, false), ordinary);
+    assert_eq!(quota_allows(calls, seconds, true), correction);
+  }
+  let yaml = include_str!("../../../../.github/workflows/pr-readiness.yml");
+  let (build, writer) = yaml.split_once("  reconcile:").unwrap();
+  assert!(
+    build.contains("commits/main") && build.contains("tarball/$SOURCE") && build.contains("steps.source.outputs.main")
+  );
+  assert!(
+    !build.contains("statuses: write")
+      && !yaml.contains("merge_group:")
+      && !yaml.contains("workflow_run.id")
+      && !yaml.contains("head_sha")
+  );
+  assert!(writer.contains("needs.trusted-build.outputs.digest") && writer.contains("needs.trusted-build.outputs.main"));
+  assert!(writer.find("sha256sum --check").unwrap() < writer.find(" reconcile\x27").unwrap());
+  assert!(build.contains("github.run_attempt") && !writer.contains("github.run_attempt"));
+  let signal = include_str!("../../../../.github/workflows/pr-review-signal.yml");
+  assert!(signal.contains("permissions: {}") && !signal.contains("artifact"));
+}
+#[test]
+fn explicit_multipage_recovery() {
+  let r = Run::new(1);
+  paged(&r, false);
+  assert!(r.sweep());
+  assert_eq!(r.log("graph").lines().count(), 6);
+  assert!(r.log("accepted").contains("state=error"));
+  let mut g = graph(1);
+  pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  for i in 6..12 {
+    r.set(&format!("graph{i}"), g.clone())
+  }
+  assert!(r.sweep());
+  assert!(r.log("accepted").lines().last().unwrap().contains("state=success"));
+}
+#[test]
+fn conflict_with_incomplete_review() {
+  let r = Run::new(1);
+  let mut g = graph(1);
+  block(&mut g, 1);
+  pr(&mut g, 1)["reviewThreads"]["nodes"][0]["isResolved"] = Value::Null;
+  pr(&mut g, 1)["mergeable"] = json!("CONFLICTING");
+  r.set("graph-default", g);
+  assert!(r.sweep());
+  assert!(r.log("post").contains("Merge conflict, unresolved count unknown"));
+}
+#[test]
+fn malformed_ack_is_uncertain() {
+  let r = Run::new(1);
+  let mut g = graph(1);
+  pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  r.set("graph0", g.clone());
+  r.set("graph1", g.clone());
+  r.set("post0", json!({"state":"success","context":"other"}));
+  block(&mut g, 1);
+  r.set("graph-default", g);
+  assert!(!r.sweep());
+  assert!(r.log("summary").contains("response lost"));
+  assert!(r.log("accepted").lines().last().unwrap().contains("state=failure"));
+}
+#[test]
+fn lean_vectors() {
+  use pr_readiness_domain::pr_readiness::*;
+  let mut actual = Vec::new();
+  for state in ["MERGEABLE", "CONFLICTING", "UNKNOWN"] {
+    for paged in [false, true] {
+      for blocked in [false, true] {
+        let mut t = Threads::default();
+        if paged {
+          t.page(2, vec![("a".into(), true)], true, Some("next")).unwrap();
+        }
+        t.page(if paged { 2 } else { 1 }, vec![("b".into(), !blocked)], false, None).unwrap();
+        actual.push(t.verdict(state).0.to_string());
+      }
+    }
+  }
+  for initial in [false, true] {
+    for short in [false, true] {
+      for equal in [false, true] {
+        let current = Heads::from([(1, sha(1))]);
+        let other = Heads::new();
+        let previous = if initial {
+          None
+        } else if equal {
+          Some(&current)
+        } else {
+          Some(&other)
+        };
+        actual.push(confirmed(usize::from(!initial), !short, &current, previous).to_string());
+      }
+    }
+  }
+  for n in [0, 159, 160, 199, 200] {
+    for t in [0, 399, 400, 479, 480] {
+      for c in [false, true] {
+        actual.push(quota_allows(n, t, c).to_string())
+      }
+    }
+  }
+  for state in ["success", "failure", "error"] {
+    for echo in [false, true] {
+      let row = Row {
+        number:   1,
+        base:     sha(9),
+        status:   Status(state, "detail".into()),
+        previous: echo.then(|| (state.to_owned(), "#1 detail".into())),
+      };
+      let mut j = Journal::default();
+      j.record("h", Status(state, "#1 detail".into()), false, false);
+      let correction = j.correction("h", Some(&[row]));
+      actual.push(correction.unwrap_or_else(|| j.acknowledged["h"].clone()).0.to_string());
+    }
+  }
+  for used in [104, 105, 106] {
+    for ms in [100000, 100001] {
+      for reserved in [83, 84] {
+        actual.push(admits(used, ms, reserved, 11, false).to_string())
+      }
+    }
+  }
+  let expected = include_str!("../../pr-readiness-domain/proofs/PrReadiness.txt")
+    .lines()
+    .map(|s| s.strip_prefix("case ").unwrap())
+    .collect::<Vec<_>>();
+  assert_eq!(actual, expected);
+}
+#[test]
+fn membership_before_publish_in_both_orders() {
+  for blocker in [1, 2] {
+    for move_head in [true, false] {
+      let r = Run::new(2);
+      let mut l = list(2);
+      let mut g = graph(2);
+      for n in 1..=2 {
+        l[0][n - 1]["head"]["sha"] = json!(sha(9));
+        pr(&mut g, n)["headRefOid"] = json!(sha(9));
+        pr(&mut g, n)["commits"]["nodes"][0]["commit"] = json!({"oid":sha(9),"status":null});
+      }
+      block(&mut g, blocker);
+      r.set("list0", l.clone());
+      r.set("graph0", g.clone());
+      if move_head {
+        l[0][blocker - 1]["head"]["sha"] = json!(sha(8));
+        pr(&mut g, blocker)["headRefOid"] = json!(sha(8));
+        pr(&mut g, blocker)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(8))
+      } else {
+        l[0].as_array_mut().unwrap().remove(blocker - 1);
+      }
+      r.set("list-default", l);
+      r.set("graph-default", g);
+      assert!(r.sweep());
+      let log = r.log("post");
+      let old = log.lines().filter(|v| v.contains(&sha(9))).collect::<Vec<_>>();
+      assert_eq!(old.len(), 1);
+      assert!(old[0].contains("state=success"));
+      assert_eq!(log.contains("state=failure"), move_head);
+    }
+  }
+}
+#[test]
+fn repeated_cursor_and_full_recovery() {
+  let r = Run::new(1);
+  paged(&r, false);
+  for i in 0..12 {
+    let mut g: Value = serde_json::from_str(&r.log(&format!("graph{i}"))).unwrap();
+    let t = &mut pr(&mut g, 1)["reviewThreads"];
+    t["totalCount"] = json!(220);
+    t["pageInfo"] = json!({"hasNextPage":true,"endCursor":"x"});
+    r.set(&format!("graph{i}"), g);
+  }
+  assert!(r.sweep());
+  assert!(r.log("post").contains("state=error"));
+  let mut g = graph(1);
+  pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  for i in 6..12 {
+    r.set(&format!("graph{i}"), g.clone());
+  }
+  assert!(r.sweep());
+  assert!(r.log("post").lines().last().unwrap().contains("state=success"));
+}
+#[test]
+fn quota_138_distinct_heads() {
+  let r = Run::new(138);
+  let mut g = graph(138);
+  for n in 1..=138 {
+    pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  }
+  r.set("graph-default", g.clone());
+  r.fail("list4");
+  assert!(!r.sweep());
+  let log = r.log("accepted");
+  let successes = log.lines().filter(|s| s.contains("state=success")).count();
+  let errors = log.lines().filter(|s| s.contains("state=error")).count();
+  eprintln!(
+    "success={successes}, correction={errors}, left={}, scans={}, graph={}",
+    successes - errors,
+    r.log("list").lines().count(),
+    r.log("graph").lines().count()
+  );
+  assert_eq!(errors, successes);
+  assert!(successes > 0 && successes <= 83);
+  assert_eq!(r.log("list").lines().count(), 5);
+  assert!(r.log("summary").contains("not sent"));
+  assert!(!r.log("summary").contains("response lost"));
+  for n in 1..=successes {
+    assert!(log.lines().any(|s| s.contains(&sha(n)) && s.contains("state=error")))
+  }
+  let prior = log.lines().count();
+  assert!(!r.sweep());
+  let next = r.log("accepted");
+  let fresh = next.lines().skip(prior).count();
+  assert!(fresh > 0 && fresh <= 83);
+  let mut current = graph(138);
+  for n in fresh + 1..=138 {
+    pr(&mut current, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  }
+  r.set("graph-default", current);
+  assert!(r.sweep());
+  assert_eq!(r.log("accepted").lines().skip(prior).count(), 138);
+}
+#[test]
+fn writer_retry_uses_build_identity() {
+  let yaml = include_str!("../../../../.github/workflows/pr-readiness.yml");
+  let (build, writer) = yaml.split_once("  reconcile:").unwrap();
+  assert!(build.contains("steps.package.outputs.artifact-id"));
+  assert!(writer.contains("needs.trusted-build.outputs.attempt") && !writer.contains("github.run_attempt"));
+  assert!(writer.contains("artifact-ids:") && writer.contains("needs.trusted-build.outputs.artifact"));
+}
+#[test]
+fn reservation_edges() {
+  use pr_readiness_domain::pr_readiness::admits;
+  // 22 reads, 82 posted, then the 83rd requires a reread and 83 corrections.
+  assert!(admits(104, 0, 83, 11, false));
+  assert!(!admits(105, 0, 84, 11, false));
+  assert!(admits(105, 100_000, 83, 11, false));
+  assert!(!admits(105, 100_001, 83, 11, false));
+  assert!(admits(148, 352_000, 1, 11, false));
+  assert!(!admits(149, 352_000, 1, 11, false));
+  assert!(!admits(148, 352_001, 1, 11, false));
+  assert!(admits(199, 476_000, 0, 0, true));
+  assert!(!admits(199, 476_001, 0, 0, true));
+  assert!(!admits(199, 0, 1, 0, true));
+  assert!(!admits(0, 0, usize::MAX, usize::MAX, false));
+}
+#[test]
+fn expanded_reread_cannot_consume_corrections() {
+  let r = Run::new(138);
+  let mut g = graph(138);
+  for n in 1..=138 {
+    pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null
+  }
+  r.set("graph-default", g);
+  // The original reread needs 11 calls. A listing expansion now needs more.
+  r.set("list4", list(401));
+  r.set("list5", list(401));
+  fs::write(r.0.join("post0"), "lost").unwrap();
+  assert!(!r.sweep());
+  let accepted = r.log("accepted");
+  let greens = accepted.lines().filter(|s| s.contains("state=success")).count();
+  assert!(greens > 0);
+  assert_eq!(accepted.lines().filter(|s| s.contains("state=error")).count(), greens);
+  assert!(r.log("summary").contains("response lost"));
+  assert!(r.log("summary").contains("not sent"));
+  assert!(!r.log("summary").contains("correction unavailable"));
+}
+#[test]
+fn artifact_retry_boundaries() {
+  use std::{io::Write, process::Stdio};
+  let yaml = include_str!("../../../../.github/workflows/pr-readiness.yml");
+  let (build, writer) = yaml.split_once("  reconcile:").unwrap();
+  assert!(build.contains("attempt=$GITHUB_RUN_ATTEMPT") && build.contains("steps.identity.outputs.attempt"));
+  assert!(writer.contains("artifact-ids: \x24{{ needs.trusted-build.outputs.artifact }}"));
+  assert!(
+    writer.contains("test -n \"$ARTIFACT_ID\"") && !writer.contains("run-id:") && !writer.contains("github-token:")
+  );
+  assert!(writer.contains("BINARY: pr-readiness-\x24{{ github.run_id }}-\x24{{ needs.trusted-build.outputs.attempt }}-\x24{{ needs.trusted-build.outputs.main }}"));
+  let r = Run::new(0);
+  let binary = |run, attempt, source| format!("pr-readiness-{run}-{attempt}-{source}");
+  let original = binary(777, 1, sha(11));
+  let full = binary(777, 2, sha(22));
+  fs::write(r.0.join(&original), b"abc").unwrap();
+  let verify = |file: &str, digest: &str| {
+    let mut proc = Command::new("sha256sum")
+      .args(["--check", "--strict", "-"])
+      .current_dir(&r.0)
+      .stdin(Stdio::piped())
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .spawn()
+      .unwrap();
+    writeln!(proc.stdin.take().unwrap(), "{digest}  {file}").unwrap();
+    proc.wait().unwrap().success()
+  };
+  let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+  assert!(verify(&original, digest)); // writer retry, producer still at attempt 1
+  assert!(!verify(&binary(778, 1, sha(11)), digest));
+  assert!(!verify(&binary(777, 2, sha(11)), digest));
+  assert!(!verify(&binary(777, 1, sha(22)), digest));
+  assert!(!verify(&original, ""));
+  assert!(!verify(&full, digest));
+  fs::write(r.0.join(&full), b"abc").unwrap();
+  assert!(verify(&full, digest));
+  fs::write(r.0.join(&original), b"abd").unwrap();
+  assert!(!verify(&original, digest));
+}
+#[test]
+fn both_events_select_complete_suite() {
+  let tests = include_str!("../../../../.github/workflows/pr-readiness-tests.yml");
+  let triggers = tests.split_once("\non:\n").unwrap().1.split_once("permissions:").unwrap().0;
+  for event in ["pull_request", "merge_group"] {
+    assert!(triggers.contains(&format!("  {event}:\n  ")));
+  }
+  assert!(!tests.contains("paths") && !tests.contains("if:"));
+  assert!(tests.lines().any(|line| line.ends_with(" -p xtask-domain")));
+  assert!(tests.lines().any(|line| line.ends_with(" -p xtask --test pr_readiness")));
+}
+
+mod budget_trace {
+  use quint_connect::*;
+
+  use super::{graph, pr, Run, Value};
+  #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+  struct Counts {
+    phase:     usize,
+    sent:      usize,
+    corrected: usize,
+  }
+  #[derive(Default)]
+  struct Replay {
+    run:       Option<Run>,
+    counts:    Counts,
+    offset:    usize,
+    drop_last: bool,
+  }
+  impl State<Replay> for Counts {
+    fn from_driver(driver: &Replay) -> Result<Self> {
+      Ok(driver.counts.clone())
+    }
+  }
+  impl Replay {
+    fn observe(&mut self, phase: usize) {
+      let r = self.run.as_ref().unwrap();
+      let mut g = graph(138);
+      let first = if phase == 3 { self.counts.sent + 1 } else { 1 };
+      for n in first..=138 {
+        pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+      }
+      r.set("graph-default", g);
+      assert_eq!(r.sweep(), phase == 3);
+      let log = r.log("accepted");
+      let rows = &log[self.offset..];
+      self.offset = log.len();
+      self.counts = Counts {
+        phase,
+        sent: rows.lines().filter(|line| line.contains("state=success")).count(),
+        corrected: rows.lines().filter(|line| line.contains("state=error")).count(),
+      };
+    }
+  }
+  impl Driver for Replay {
+    type State = Counts;
+
+    fn step(&mut self, step: &Step) -> Result {
+      switch!(step{
+      init=>{let r=Run::new(138);r.fail("list4");if self.drop_last{r.fail("post165")}self.run=Some(r);self.offset=0;self.counts=Counts::default();},
+      failedRead=>self.observe(1),
+      partial=>self.observe(2),
+      recover=>self.observe(3),
+      deferredUpdate=>{let (sent,corrected)=super::deferred_shared(138,true,false);self.counts=Counts{phase:4,sent,corrected};}
+      })
+    }
+  }
+  #[quint_run(spec = "pr_readiness_budget.qnt", max_samples = 1, max_steps = 4)]
+  fn full_recovery() -> impl Driver {
+    Replay::default()
+  }
+  #[quint_run(spec = "pr_readiness_budget.qnt", max_samples = 1, max_steps = 1)]
+  #[should_panic(expected = "State invariant failed")]
+  fn detects_missing_correction() -> impl Driver {
+    Replay { drop_last: true, ..Default::default() }
+  }
+}
+
+fn deferred_shared(size: usize, lost_list: bool, reject: bool) -> (usize, usize) {
+  let r = Run::new(138);
+  let mut first = graph(138);
+  for n in 1..=83 {
+    pr(&mut first, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  }
+  r.set("graph-default", first);
+  let mut members = list(size);
+  members[0][83]["head"]["sha"] = json!(sha(1));
+  for i in 4..6 {
+    r.set(&format!("list{i}"), members.clone());
+  }
+  let mut second = graph(size);
+  pr(&mut second, 84)["headRefOid"] = json!(sha(1));
+  pr(&mut second, 84)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(1));
+  block(&mut second, 2);
+  let end = 14 + size.div_ceil(20);
+  for i in 14..end {
+    r.set(&format!("graph{i}"), second.clone());
+  }
+  if lost_list {
+    r.fail("list6")
+  } else {
+    r.set("list6", list(1));
+    let mut third = graph(1);
+    block(&mut third, 1);
+    r.set(&format!("graph{end}"), third);
+  }
+  if reject {
+    r.fail("post84");
+  }
+  assert!(!r.sweep());
+  let summary = r.log("summary");
+  assert!(summary.contains("API invocations 200 "));
+  let posts = r.log("post");
+  let lines = posts.lines().collect::<Vec<_>>();
+  eprintln!(
+    "size={size} lost={lost_list} reject={reject} {} {:?}",
+    summary.lines().last().unwrap(),
+    summary.lines().filter(|s| s.contains(&sha(1)) && s.contains("published")).collect::<Vec<_>>()
+  );
+  assert_eq!(lines.iter().filter(|s| s.contains("state=success")).count(), 83);
+  assert!(summary.contains("published success → success not sent"));
+  assert!(lines[83].contains(&sha(2)) && lines[83].contains("state=failure"));
+  let state = if size == 120 && !lost_list { "state=failure" } else { "state=error" };
+  assert!(lines.iter().skip(84).any(|s| s.contains(&sha(1)) && s.contains(state)), "A escaped correction");
+  assert_eq!(lines.iter().filter(|s| s.contains(&sha(1))).count(), 2);
+  if state == "state=error" {
+    assert_eq!(lines.iter().filter(|s| s.contains(state)).count(), 82);
+  }
+  assert_eq!(summary.contains("correction unconfirmed"), reject);
+  let accepted = r.log("accepted");
+  let counts = (
+    accepted.lines().filter(|l| l.contains("state=success")).count(),
+    accepted.lines().filter(|l| !l.contains("state=success")).count(),
+  );
+  assert!(!summary.contains("correction unavailable"));
+  if reject {
+    assert_eq!(r.log("accepted").lines().filter(|s| s.contains(&sha(1))).count(), 1);
+    r.set("list-default", list(1));
+    let mut blocked = graph(1);
+    block(&mut blocked, 1);
+    r.set("graph-default", blocked);
+    assert!(r.sweep());
+    assert!(r.log("accepted").lines().last().unwrap().contains("state=failure"));
+    let mut clear = graph(1);
+    pr(&mut clear, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+    r.set("graph-default", clear);
+    assert!(r.sweep());
+    assert!(r.log("accepted").lines().last().unwrap().contains("state=success"));
+  }
+  counts
+}
+#[test]
+fn deferred_listing_lost() {
+  deferred_shared(138, true, false);
+}
+#[test]
+fn deferred_blocker_read_exhausted() {
+  deferred_shared(138, false, false);
+}
+#[test]
+fn deferred_blocker_confirmed() {
+  deferred_shared(120, false, false);
+}
+#[test]
+fn deferred_rejected_recovery() {
+  deferred_shared(120, false, true);
+  deferred_shared(138, true, true);
+}
+
+#[test]
+fn timeout_before_ack_and_late_acceptance() {
+  for behavior in ["delay", "late"] {
+    let r = Run::new(1);
+    let mut g = graph(1);
+    pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+    for i in 0..2 {
+      r.set(&format!("graph{i}"), g.clone());
+    }
+    let mut blocked = graph(1);
+    block(&mut blocked, 1);
+    r.set("graph-default", blocked);
+    fs::write(r.0.join("post0"), behavior).unwrap();
+    assert!(!r.sweep());
+    assert!(r.log("summary").contains("success response lost or rejected → published failure"));
+    assert!(r.log("accepted").lines().last().unwrap().contains("state=failure"));
+    assert!(r.sweep());
+    let states = r.log("accepted").lines().map(|l| l.contains("state=success")).collect::<Vec<_>>();
+    if behavior == "late" {
+      assert_eq!(states, [false, true, false]);
+    } else {
+      assert_eq!(states, [true, false, false]);
+    }
+  }
+}
+#[test]
+fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
+  let r = Run::new(1);
+  let mut members = list(2);
+  members[0][1]["head"]["sha"] = json!(sha(1));
+  let mut joined = graph(2);
+  pr(&mut joined, 2)["headRefOid"] = json!(sha(1));
+  pr(&mut joined, 2)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(1));
+  block(&mut joined, 2);
+  assert!(r.trigger("schedule", json!({})));
+  assert!(r.log("post").is_empty());
+  r.set("list-default", members);
+  r.set("graph-default", joined);
+  assert!(r.trigger("schedule", json!({})));
+  let mut remaining = graph(1);
+  pr(&mut remaining, 1)["commits"]["nodes"][0]["commit"]["status"]["contexts"][0]["state"] = json!("FAILURE");
+  r.set("list-default", list(1));
+  r.set("graph-default", remaining);
+  assert!(r.trigger("schedule", json!({})));
+  let log = r.log("accepted");
+  let posts = log.lines().collect::<Vec<_>>();
+  assert_eq!(posts.len(), 2);
+  assert!(posts.iter().all(|post| post.contains(&sha(1))));
+  assert!(posts[0].contains("state=failure") && posts[0].contains("#2 No conflict, 1 unresolved review thread"));
+  assert!(posts[1].contains("state=success") && posts[1].contains("#1 No conflict, 0 unresolved review threads"));
+}
+
+#[path = "support/publication.rs"]
+mod publication;
