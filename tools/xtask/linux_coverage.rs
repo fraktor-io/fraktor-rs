@@ -146,11 +146,24 @@ fn parent_path(name: &str) -> String {
   if !name.contains('<') && !name.contains("::{closure#") {
     return String::new();
   }
-  // Keep the qualified path and closure ordinals, dropping only type arguments.
+  // The leading '<' is retained, so depth zero inside it is the outer Self/trait boundary.
+  const AS: &str = " as ";
+  let mut outer = name.starts_with('<');
+  let mut trait_start = None;
   let mut path = String::new();
   let mut depth = 0;
   let mut previous = None;
-  for ch in name.chars() {
+  for (i, ch) in name.char_indices() {
+    if outer && depth == 0 {
+      if name[i..].starts_with(AS) {
+        trait_start = Some(path.len() + AS.len());
+      } else if ch == '>' && previous != Some('-') {
+        if let Some(start) = trait_start.filter(|_| name[i..].starts_with(">::")) {
+          path.replace_range(1..start, "");
+        }
+        outer = false;
+      }
+    }
     match ch {
       | '<' if previous.is_some() => depth += 1,
       | '>' if depth > 0 && previous != Some('-') => depth -= 1,
@@ -442,6 +455,83 @@ mod tests {
   fn matching_lines_alone_do_not_prove_instantiation() {
     let raw = RAW.replace("FNF:2", "FNF:1").replace("LF:3", "LF:2");
     verify(&raw, VIEW, "one:\n3|1|a\n5|0|b\ntwo:\n3|0|a\n5|0|b\n", (2, 1));
+  }
+
+  fn actor_name_record() -> (String, String, String) {
+    let mut raw = String::from("SF:actor_name_arg.rs\n");
+    let mut view = String::new();
+    let mut functions = String::new();
+    let mut counts = String::new();
+    for (line, receiver, hits) in [
+      (38, "&str", &[17074, 334, 27][..]),
+      (38, "&alloc::string::String", &[226, 283, 14, 0, 40]),
+      (38, "&alloc::boxed::Box<str>", &[1]),
+      (38, "&&str", &[1]),
+      (38, "&alloc::borrow::Cow<str>", &[1]),
+      (44, "core::option::Option<&str>", &[6, 0, 0]),
+    ] {
+      let name = format!("<{receiver} as actor_name_arg::ActorNameArg>::into_option");
+      for (index, &hit) in hits.iter().enumerate() {
+        raw.push_str(&format!("FN:{line},{name}.{index}\n"));
+        counts.push_str(&format!("FNDA:{hit},{name}.{index}\n"));
+        if hit == 0 {
+          view.push_str(&format!("  | Unexecuted instantiation: {name}\n"));
+        } else {
+          view.push_str(&format!("  | {name}:\n"));
+        }
+        functions.push_str(&format!("{name}:\n"));
+        for n in line..line + 3 {
+          functions.push_str(&format!("{n}|{}|source\n", u8::from(hit > 0)));
+        }
+      }
+    }
+    raw.push_str(&counts);
+    raw.push_str("FNF:2\nFNH:2\n");
+    for (start, hits) in [(38, 18001), (44, 6)] {
+      for n in start..start + 3 {
+        raw.push_str(&format!("DA:{n},{hits}\n"));
+        view.push_str(&format!("{n}|1|source\n"));
+      }
+    }
+    raw.push_str("LF:6\nLH:6\nend_of_record\n");
+    (raw, view, functions)
+  }
+
+  #[test]
+  fn blanket_receivers_share_one_body_and_option_has_its_own() {
+    let (raw, view, functions) = actor_name_record();
+    assert_eq!(verify(&raw, &view, &functions, (6, 6)), (6, 6));
+  }
+
+  #[test]
+  #[should_panic(expected = "actor_name_arg.rs: FNF:6")]
+  fn rejects_counting_concrete_receivers_as_separate_bodies() {
+    let (raw, view, functions) = actor_name_record();
+    verify(&raw.replace("FNF:2", "FNF:6"), &view, &functions, (6, 6));
+  }
+
+  #[test]
+  fn trait_and_method_distinguish_same_line_closures() {
+    let raw = "SF:a.rs\nFN:1,a\nFN:1,b\nFN:1,c\nFN:1,d\nFNF:2\nDA:1,1\nLF:2\nLH:1\n";
+    for other in [("b::Trait", "run"), ("a::Trait", "stop")] {
+      let mut view = String::from("1|1|shared\n");
+      let mut functions = String::new();
+      for ((trait_name, method), hit) in [(("a::Trait", "run"), 1), (other, 0)] {
+        for receiver in ["&str", "&String"] {
+          let name = format!("<{receiver} as {trait_name}>::{method}::{{closure#0}}");
+          view.push_str(&format!("  | {name}:\n"));
+          functions.push_str(&format!("{name}:\n1|{hit}|shared\n"));
+        }
+      }
+      assert_eq!(verify(raw, &view, &functions, (2, 1)), (1, 1));
+    }
+  }
+
+  #[test]
+  fn nested_qualifications_and_function_arrows_do_not_split_the_outer_trait() {
+    let key = "<Baz>::method";
+    assert_eq!(parent_path("<<Foo<A> as Bar>::Assoc as Baz<Q>>::method"), key);
+    assert_eq!(parent_path("<fn() -> Result<A, B> as Baz<fn() -> T>>::method"), key);
   }
 
   #[test]
