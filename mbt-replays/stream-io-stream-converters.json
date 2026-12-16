@@ -4,14 +4,15 @@
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "positive",
-  "mode": "quint-connect",
+  "mode": "fixture",
   "package": "fraktor-stream-kernel",
   "target": "io_stream_converters_mbt_test",
-  "test": "io_stream_converters_runs_replay_on_interpreter",
-  "job": "quint",
-  "step": "quint-connect MBT",
+  "test": "blocking_streams_replay_resource_lifecycles",
+  "job": "check",
+  "step": "cargo test",
   "negative_controls": [
     "stream-io-stream-converters-negative"
   ],
-  "selection_tracking_issue": 1900
+  "fixture": "crates/fraktor-stream-kernel/tests/io_stream_converters_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
 }

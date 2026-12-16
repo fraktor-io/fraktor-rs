@@ -1,4 +1,93 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "enabled": false
+  "enabled": true,
+  "extends": [
+    "config:recommended",
+    ":semanticCommitTypeAll(chore)",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "timezone": "Asia/Tokyo",
+  "schedule": [
+    "before 6am on Monday"
+  ],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "prConcurrentLimit": 2,
+  "minimumReleaseAge": "7 days",
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/lean-toolchain"
+  ],
+  "packageRules": [
+    {
+      "description": "Hold @informalsystems/quint until upstream migrates to tar@8 and patches/ (@informalsystems+quint+0.35.0.patch) can be removed",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "@informalsystems/quint"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Do not bump internal fraktor-* workspace crates independently",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "/^fraktor-/"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Isolate GitHub Actions updates into their own group with manual review required (40-char digest pinning via helpers:pinGitHubActionDigests)",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github-actions",
+      "automerge": false
+    },
+    {
+      "description": "Group Cargo minor and patch updates while keeping Cargo.lock clean and subject to deny.toml license checks",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "cargo minor and patch dependencies"
+    },
+    {
+      "description": "Group npm minor and patch updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "npm minor and patch dependencies"
+    },
+    {
+      "description": "Group Python documentation and tooling minor and patch updates",
+      "matchManagers": [
+        "pip_requirements",
+        "pep621"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "python minor and patch dependencies"
+    }
+  ]
 }

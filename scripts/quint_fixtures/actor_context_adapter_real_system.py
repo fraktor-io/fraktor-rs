@@ -34,12 +34,19 @@ FIXTURE = Fixture(
         "deliveredReplies",
         "deliveredTimeouts",
         "immediateFailures",
+        "zeroRequests",
         "ignoredLateCompletions",
         "lastClass",
         "lastAskId",
     ),
     project=project,
     mutants=(
+        Mutant(
+            "omits_zero_request",
+            (("zeroRequests' = zeroRequests + 1,", "zeroRequests' = zeroRequests,"),),
+            runs=("askReplyTimeoutAndImmediateFailuresTest",),
+            violates=("zeroTimeoutStillSends", "askZeroTimeout"),
+        ),
         # A broken registration that keeps the first adapter instead of replacing it.
         Mutant(
             "keeps_first_adapter",
@@ -108,6 +115,8 @@ FIXTURE = Fixture(
                     "      deliveredTimeouts' = deliveredTimeouts,\n"
                     "      immediateFailures' = immediateFailures,\n"
                     "      ignoredLateCompletions' = ignoredLateCompletions,\n"
+                    "      zeroRequests' = zeroRequests,\n"
+                    "      terminatedFailures' = terminatedFailures,\n"
                     '      lastClass\' = "",\n'
                     "      lastAskId' = id,\n"
                     "      keepAdapters,\n"
@@ -124,6 +133,8 @@ FIXTURE = Fixture(
                     "    deliveredTimeouts' = deliveredTimeouts,\n"
                     "    immediateFailures' = immediateFailures + 1,\n"
                     "    ignoredLateCompletions' = ignoredLateCompletions,\n"
+                    "    zeroRequests' = zeroRequests,\n"
+                    "    terminatedFailures' = terminatedFailures,\n"
                     '    lastClass\' = "",\n'
                     "    lastAskId' = 0,\n"
                     "    keepAdapters,\n"

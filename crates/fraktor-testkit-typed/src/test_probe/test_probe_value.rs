@@ -20,10 +20,10 @@
 
 use std::{
   collections::VecDeque,
-  fmt::Debug,
+  fmt::{self, Debug},
   panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
   sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc, Mutex, MutexGuard, PoisonError,
   },
   time::{Duration, Instant},
@@ -34,6 +34,7 @@ use fraktor_actor_typed::{
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors, Signal, Terminated},
 };
+use fraktor_testkit::test_kit::TestKit as ClassicTestKit;
 
 use crate::{
   fishing_outcome::FishingOutcome,
@@ -47,15 +48,11 @@ use crate::{
 mod tests;
 
 /// The name a probe's actor takes when the test gives none.
-use std::fmt;
 const DEFAULT_PROBE_NAME: &str = "testProbe";
 
 /// How long `await_assert` waits between attempts when the test names no
 /// interval.
 const DEFAULT_AWAIT_ASSERT_INTERVAL: Duration = Duration::from_millis(100);
-
-/// The counter that tells the actors of two probes of one name apart.
-static TEST_ACTOR_ID: AtomicUsize = AtomicUsize::new(0);
 
 /// An actor a typed test sends messages to and checks what it received.
 ///
@@ -108,7 +105,7 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   pub fn with_settings<S: Send + 'static>(system: &ActorSystem<S>, name: &str, settings: TestKitSettings) -> Self {
     let queue: Arc<Mutex<VecDeque<M>>> = Arc::default();
     let terminations: Arc<Mutex<VecDeque<Terminated>>> = Arc::default();
-    let actor_name = format!("{name}-{}", TEST_ACTOR_ID.fetch_add(1, Ordering::Relaxed) + 1);
+    let actor_name = format!("{name}-{}", ClassicTestKit::next_test_actor_id());
     let actor = system
       .system_actor_of(test_actor(Arc::clone(&queue), Arc::clone(&terminations)), &actor_name)
       .unwrap_or_else(|error| panic!("{error}"));

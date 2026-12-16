@@ -21,6 +21,8 @@ pub mod classic_graceful_stop;
 pub mod classic_logging;
 #[cfg(feature = "std")]
 pub mod classic_mailbox_selection;
+#[cfg(feature = "std")]
+pub mod classic_pipe_to;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
 pub mod typed_aggregator;

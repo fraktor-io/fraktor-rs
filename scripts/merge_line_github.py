@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Run the merge line once, version 1 (#569): read GitHub, decide, and act in act mode.
+"""Run the merge line once (#569, #584): read GitHub, decide, and act in act mode.
 
   merge_line_github.py --mode shadow   write the line and its decisions to the job summary
   merge_line_github.py --mode act      also enable auto-merge and update branches
+  merge_line_github.py --stage 1       version 1: one PR at a time, nothing moves while the
+                                       merge queue holds a PR (default 2: every ready PR)
 
 `gh` reads the credential from GH_TOKEN. In act mode it must be the GitHub App token:
 auto-merge, the merge group and update-branch started with GITHUB_TOKEN start no workflow
@@ -25,11 +27,30 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from merge_line import FAILURE, HOLD_LABEL, PENDING, SUCCESS, Action, Decision, Pull, base_candidates, decide  # noqa: E402
+from merge_line import (  # noqa: E402
+    ACT,
+    CONFLICTING,
+    EJECTED_LABEL,
+    FAILURE,
+    HOLD_LABEL,
+    PARALLEL,
+    PENDING,
+    SERIAL,
+    SHADOW,
+    SUCCESS,
+    Action,
+    Decision,
+    Pull,
+    base_candidates,
+    decide,
+    overlaps,
+    review_gate,
+    summary,
+)
 
-SHADOW, ACT = "shadow", "act"
 BUG_LABEL = "bug"
 OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+NOT_EJECTED = {"merged", "manual"}
 TRANSIENT = re.compile(r"error connecting|TLS handshake|timed out|timeout|connection reset|EOF|HTTP 50[234]", re.I)
 
 LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
@@ -38,10 +59,16 @@ LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(ow
 
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
+ ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
+ lastForcePush:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}
+ reviews(last:100){nodes{author{login} commit{oid} submittedAt}}
  labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
- commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId}
-  ... on StatusContext{context state createdAt}}}}}}}"""
+ timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{
+  __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
+  ... on PullRequestCommit{commit{oid}}}}
+ commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){totalCount nodes{__typename
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt app{slug}}}
+  ... on StatusContext{context state createdAt description creator{login}}}}}}}}"""
 
 ARM = (
     "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge("
@@ -74,13 +101,17 @@ def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[fl
     return call
 
 
-def required_checks(contexts: list[dict], required: frozenset[str]) -> str:
+def required_checks(contexts: list[dict], required: frozenset[str], ready_since: str = "") -> str:
     """success, pending or failure over the required checks; a required check not reported yet
     is pending (its gate job is created only when the jobs it needs finish). Only the newest
-    context of each name counts, so a failed run that was rerun no longer decides."""
+    context of each name counts, so a failed run that was rerun no longer decides. A context
+    that started before the PR last became ready (`ready_since`) is not counted: a Draft run
+    passes the gates with the heavy checks skipped (#640, #646)."""
     newest: dict[str, dict] = {}
     for c in contexts:
         name = c.get("name") or c.get("context")
+        if ready_since and _started(c) and _started(c) < ready_since:
+            continue
         if name in required and (name not in newest or _age(c) > _age(newest[name])):
             newest[name] = c
     if len(newest) < len(required):
@@ -98,6 +129,23 @@ def _age(c: dict) -> tuple[int, str]:
     if c["__typename"] == "CheckRun":
         return (c.get("databaseId") or 0, c.get("startedAt") or c.get("completedAt") or "")
     return (0, c.get("createdAt") or "")
+
+
+def _started(c: dict) -> str:
+    """When the run behind a context started. A check run takes its suite's creation, the event
+    that started the workflow run: a Draft run still going when the PR becomes ready creates its
+    gate after the ready event, yet its suite is older (#646). Without a suite, its own start;
+    "" for a queued check run, which is newer than any event."""
+    if c["__typename"] == "CheckRun":
+        suite = (c.get("checkSuite") or {}).get("createdAt")
+        return suite or c.get("startedAt") or c.get("completedAt") or ""
+    return c.get("createdAt") or ""
+
+
+def ready_since(events: list[dict]) -> str:
+    """When the PR last became ready for review, or "" for a PR that was never a Draft. The
+    events come from a connection of their own, so no other timeline event pushes them out."""
+    return max((e["createdAt"] for e in events), default="")
 
 
 def _state(c: dict) -> str:
@@ -142,7 +190,7 @@ def list_open(run: Runner, owner: str, name: str) -> list[dict]:
         cursor = page["pageInfo"]["endCursor"]
 
 
-def read_line(run: Runner, repo: str) -> Line:
+def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     """The open non-draft PRs to main from this repository, their node ids for the mutations, and
     the PRs in the merge queue that are not in the line (fork or draft), read before filtering."""
     owner, name = repo.split("/")
@@ -155,17 +203,120 @@ def read_line(run: Runner, repo: str) -> Line:
     query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}"
     raw = graphql(run, query, owner=owner, name=name)["repository"]
     required = required_names(run, repo)
-    pulls = [to_pull(raw[f"p{n}"], required) for n in numbers]
-    candidates = base_candidates(pulls, outside)
+    now = dt.datetime.now(dt.timezone.utc)
+    pulls = [to_pull(raw[f"p{n}"], required, now) for n in numbers]
+    candidates = base_candidates(pulls, outside, stage)
     if candidates:
         main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
         pulls = [replace(p, current=contains(run, repo, main, p.head)) if p.number in candidates else p for p in pulls]
+    if stage == PARALLEL:
+        pulls = [
+            replace(p, conflict_noted=conflict_noted(run, repo, p.number, p.head)) if p.mergeable == CONFLICTING else p
+            for p in pulls
+        ]
     return Line(pulls, {n: raw[f"p{n}"]["id"] for n in numbers}, outside)
 
 
-def to_pull(r: dict, required: frozenset[str]) -> Pull:
+def conflict_comment(head: str) -> str:
+    return (
+        "The merge line skips this PR because it conflicts with `main`. Merge `main` into it or"
+        " rebase it; the merge line arms it once it is green and mergeable again.\n\n"
+        f"<!-- merge-line:conflict {head} -->"
+    )
+
+
+def ejected_at(timeline: list[dict], head: str) -> str:
+    """When the merge queue last removed the current head with a failure, or "". A removal event
+    does not name the head it removed, so the head at the event is the commit of the last head
+    change (a pushed commit or a force push) before it in the timeline, which lists them in the
+    order they reached the PR. With no head change in view before the event, the head counts as
+    the removed one unless it changed after the event."""
+    failed = [i for i, e in enumerate(timeline) if _kind(e) == "removed" and e.get("reason") not in NOT_EJECTED]
+    if not failed:
+        return ""
+    at = failed[-1]
+    before = [_oid(e) for e in timeline[:at] if _kind(e) == "head"]
+    after = [_oid(e) for e in timeline[at + 1 :] if _kind(e) == "head"]
+    removed_head = before[-1] if before else (None if after else head)
+    return timeline[at]["createdAt"] if removed_head == head else ""
+
+
+def _kind(e: dict) -> str:
+    if e["__typename"] == "RemovedFromMergeQueueEvent":
+        return "removed"
+    return "head" if e["__typename"] in ("PullRequestCommit", "HeadRefForcePushedEvent") else ""
+
+
+def _oid(e: dict) -> str | None:
+    commit = e.get("commit") if e["__typename"] == "PullRequestCommit" else e.get("afterCommit")
+    return (commit or {}).get("oid")
+
+
+def conflict_noted(run: Runner, repo: str, number: int, head: str) -> bool:
+    """Whether any comment on the PR, across every page, carries the conflict marker of `head`."""
+    marker = f"<!-- merge-line:conflict {head} -->"
+    jq = f".[] | select(.body | endswith({json.dumps(marker)})) | .id"
+    out = run(["api", "--paginate", f"repos/{repo}/issues/{number}/comments?per_page=100", "--jq", jq])
+    return bool(out.strip())
+
+
+def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
+    """Approximate the push with the first suite, bounded by the latest force push and ready event."""
+    suites = [(c.get("checkSuite") or {}).get("createdAt") for c in contexts]
+    pushed = min((at for at in suites if at), default=commit.get("committedDate") or r["createdAt"])
+    ready = ready_since(r["ready"]["nodes"]) or r["createdAt"]
+    force_push = max((e["createdAt"] for e in r["lastForcePush"]["nodes"]), default="")
+    return max(pushed, ready, force_push)
+
+
+def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
+    checks = [
+        c
+        for c in contexts
+        if c.get("name") == name and ((c.get("checkSuite") or {}).get("app") or {}).get("slug") == app
+    ]
+    return max(checks, key=_age, default=None)
+
+
+def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
+    check = latest_check(contexts, "CodeRabbit", "coderabbitai")
+    statuses = [
+        c
+        for c in contexts
+        if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
+    ]
+    status = max(statuses, key=_age, default=None)
+    if (check and check["status"] != "COMPLETED") or (status and status["state"] == "PENDING"):
+        return PENDING
+    if any(
+        (review.get("author") or {}).get("login") == "coderabbitai"
+        and (review.get("commit") or {}).get("oid") == r["headRefOid"]
+        and review["submittedAt"]
+        for review in r["reviews"]["nodes"]
+    ):
+        return SUCCESS
+    if check:
+        if check["conclusion"] in {"SUCCESS", "SKIPPED"}:
+            return SUCCESS
+        message = check.get("title")
+    else:
+        if not status:
+            return None
+        if status["state"] == "SUCCESS":
+            return SUCCESS
+        message = status.get("description")
+    text = (message or "").lower()
+    if "rate limit" in text or "skipped" in text:
+        return SUCCESS
+    return FAILURE
+
+
+def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
     head_commits = r["commits"]["nodes"]
-    rollup = (head_commits[0]["commit"].get("statusCheckRollup") or {}) if head_commits else {}
+    head_commit = head_commits[0]["commit"] if head_commits else {}
+    if head_commit.get("oid") != r["headRefOid"]:
+        raise RuntimeError(f"#{r['number']} head changed while reading checks")
+    rollup = head_commit.get("statusCheckRollup") or {}
     contexts = rollup.get("contexts") or {"totalCount": 0, "nodes": []}
     for what, connection in (
         ("check contexts", contexts),
@@ -175,6 +326,7 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         if connection["totalCount"] > len(connection["nodes"]):
             raise RuntimeError(f"#{r['number']} has {connection['totalCount']} {what}; only the first 100 were read")
     labels = {label["name"] for label in r["labels"]["nodes"]}
+    bugbot = latest_check(contexts["nodes"], "Cursor Bugbot", "cursor")
     return Pull(
         number=r["number"],
         head=r["headRefOid"],
@@ -182,13 +334,21 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         bug=BUG_LABEL in labels,
         lines=r["additions"] + r["deletions"],
         hold=HOLD_LABEL in labels,
-        checks=required_checks(contexts["nodes"], required),
+        review=review_gate(
+            review_start(r, head_commit, contexts["nodes"]),
+            now,
+            coderabbit_state(r, contexts["nodes"]),
+            bugbot_running=bugbot is not None and bugbot["status"] != "COMPLETED",
+        ),
+        checks=required_checks(contexts["nodes"], required, ready_since(r["ready"]["nodes"])),
         unresolved=sum(1 for t in r["reviewThreads"]["nodes"] if not t["isResolved"]),
         mergeable=r["mergeable"],
         merge_state=r["mergeStateStatus"],
         auto_merge=r["autoMergeRequest"] is not None,
         armed_at=(r["autoMergeRequest"] or {}).get("enabledAt") or "",
         in_queue=r["isInMergeQueue"],
+        ejected_at=ejected_at(r["timelineItems"]["nodes"], r["headRefOid"]),
+        ejected_label=EJECTED_LABEL in labels,
     )
 
 
@@ -199,63 +359,70 @@ def contains(run: Runner, repo: str, base: str, head: str) -> bool:
     return compare["behind_by"] == 0
 
 
+def request(repo: str, node_ids: dict[int, str], a: Action) -> list[str]:
+    """The `gh` arguments that carry out one action."""
+    issue = f"repos/{repo}/issues/{a.pr}"
+    requests = {
+        "arm": lambda: ["api", "graphql", "-f", f"query={ARM}", "-f", f"id={node_ids[a.pr]}", "-f", f"head={a.head}"],
+        "update_branch": lambda: [
+            *("api", "-X", "PUT", f"repos/{repo}/pulls/{a.pr}/update-branch"),
+            *("-f", f"expected_head_sha={a.head}"),
+        ],
+        "label_ejected": lambda: ["api", "-X", "POST", f"{issue}/labels", "-f", f"labels[]={EJECTED_LABEL}"],
+        "unlabel_ejected": lambda: ["api", "-X", "DELETE", f"{issue}/labels/{EJECTED_LABEL}"],
+        "comment_conflict": lambda: [
+            "api",
+            "-X",
+            "POST",
+            f"{issue}/comments",
+            "-f",
+            f"body={conflict_comment(a.head)}",
+        ],
+    }
+    return requests[a.kind]()
+
+
 def apply(run: Runner, repo: str, node_ids: dict[int, str], actions: tuple[Action, ...]) -> None:
+    """Attempt every action; a head that moved since the read fails only its own action. Any
+    failure fails the run after the rest are applied."""
+    failed = []
     for a in actions:
-        if a.kind == "arm":
-            graphql(run, ARM, id=node_ids[a.pr], head=a.head)
-        else:
-            run(["api", "-X", "PUT", f"repos/{repo}/pulls/{a.pr}/update-branch", "-f", f"expected_head_sha={a.head}"])
+        try:
+            run(request(repo, node_ids, a))
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            failed.append(f"{a.kind} #{a.pr}: {error}")
+    if failed:
+        raise RuntimeError("; ".join(failed))
 
 
-def summary(mode: str, now: str, pulls: list[Pull], decision: Decision) -> str:
-    """The line, the decisions and the waits; `auto-merge since` shows when each armed PR was armed."""
-    by_number = {p.number: p for p in pulls}
-    rows = [
-        f"## Merge line ({mode}, {now})",
-        "",
-        "| # | PR | head | bug | lines | checks | contains main | unresolved | auto-merge since | in queue |",
-    ]
-    rows.append("|---|---|---|---|---|---|---|---|---|---|")
-    for i, n in enumerate(decision.order, 1):
-        p = by_number[n]
-        cells = [
-            str(i),
-            f"#{n}",
-            f"`{p.head[:8]}`",
-            _yes(p.bug),
-            str(p.lines),
-            p.checks,
-            _yes(p.current),
-            str(p.unresolved),
-            p.armed_at if p.auto_merge else "",
-            _yes(p.in_queue),
-        ]
-        rows.append("| " + " | ".join(cells) + " |")
-    verb = "Applied" if mode == ACT else "Would apply"
-    rows += ["", f"### {verb} at {now}", ""] + [f"- {a.kind} #{a.pr} at `{a.head[:8]}`" for a in decision.actions]
-    rows += ["", "### Waiting", ""] + [f"- {w}" for w in decision.waits]
-    return "\n".join(rows) + "\n"
-
-
-def _yes(flag: bool) -> str:
-    return "yes" if flag else ""
+def armed_files(run: Runner, repo: str, pulls: list[Pull], decision: Decision) -> dict[int, list[str]]:
+    """The changed paths of every armed PR: armed by this run, carrying auto-merge, or queued."""
+    armed = {a.pr for a in decision.actions if a.kind == "arm"} | {
+        p.number for p in pulls if p.auto_merge or p.in_queue
+    }
+    return {
+        n: run(["api", "--paginate", f"repos/{repo}/pulls/{n}/files?per_page=100", "--jq", ".[].filename"]).splitlines()
+        for n in sorted(armed)
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="merge_line_github.py")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--mode", choices=(SHADOW, ACT), default=SHADOW)
+    parser.add_argument("--stage", type=int, choices=(SERIAL, PARALLEL), default=PARALLEL)
     args = parser.parse_args(argv)
     if not args.repo:
         raise SystemExit("--repo or GITHUB_REPOSITORY is required")
     run = retrying(gh)
-    line = read_line(run, args.repo)
+    line = read_line(run, args.repo, args.stage)
     pulls, node_ids = line.pulls, line.node_ids
-    decision = decide(pulls, line.queued_outside)
+    decision = decide(pulls, line.queued_outside, args.stage)
     if args.mode == ACT:
         apply(run, args.repo, node_ids, decision.actions)
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    text = summary(args.mode, now, pulls, decision)
+    shared = overlaps(armed_files(run, args.repo, pulls, decision))
+    text = summary(args.mode, args.stage, now, pulls, decision, shared)
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:

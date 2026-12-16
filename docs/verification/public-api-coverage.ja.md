@@ -36,8 +36,8 @@
 `bash scripts/check_fast_gates.sh` は、公開 API や証拠の入力に差分があるときに照合する。CI も同じスクリプトを呼ぶ。ローカルで個別に確かめる場合は、次を実行する。
 
 ```sh
-heavy-queue run -- uv run python3 scripts/check_public_api_verif_coverage.py
-heavy-queue run -- uv run python3 scripts/check_public_api_verif_coverage_test.py
+uv run python3 scripts/check_public_api_verif_coverage.py
+uv run python3 scripts/check_public_api_verif_coverage_test.py
 ```
 
 1. API の追加や署名の変更時は、エラーが出した宣言の位置と署名を確認する。`--inventory` を渡すと、現在の署名と宣言位置を JSON で取得できる。

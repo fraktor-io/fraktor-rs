@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
   "source": "crates/fraktor-actor/tests/escalate_supervision_replay_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "escalate_supervision_replay_test",
   "test": "escalation_is_published_only_where_it_is_decided",

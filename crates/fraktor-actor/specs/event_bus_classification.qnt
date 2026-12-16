@@ -115,6 +115,62 @@ module event_bus_classification {
     any { subscribe(s, c), unsubscribe(s, c), publish(event), stopSubscriber(s), stopClassifier(c) }
   }
 
+  // Negative-control mutant (EARS-ES-032): subscribe always reports `changed = true`,
+  // even when `(c, s)` is already registered (Pekko EventBus.scala:117-119, 244-246, 366-383).
+  action bugSubscribeReturnsTrue(s: int, c: int): bool = {
+    val added = not(bus.members.contains((c, s)))
+    val terminated = bus.stoppedSubscribers.contains(s)
+    val updated = if (not(added)) bus
+      else if (terminated) { ...bus, members: removeSubscriber(bus.members, s) }
+      else {
+        ...bus,
+        members: bus.members.union(Set((c, s))),
+        watched: if (bus.kind == "managed") bus.watched.union(Set(s)) else bus.watched,
+      }
+    complete(updated, "subscribe", s, c, { ...noOutcome, changed: true })
+  }
+
+  // Negative-control mutant (EARS-ES-032): unsubscribe always reports `changed = true`,
+  // even when `(c, s)` is not registered (Pekko EventBus.scala:117-119, 244-246, 366-383).
+  action bugUnsubscribeReturnsTrue(s: int, c: int): bool = {
+    val removed = bus.members.contains((c, s))
+    val updated = {
+      ...bus,
+      members: bus.members.filter(p => p != (c, s)),
+      watched: if (removed) bus.watched.filter(x => x != s) else bus.watched,
+    }
+    complete(updated, "unsubscribe", s, c, { ...noOutcome, changed: true })
+  }
+
+  // Negative-control mutant (EARS-ES-033): publish drops delivery to matching live
+  // classifier/subscriber pairs (Pekko EventBus.scala:123-126, 256-263, 395-400).
+  action bugPublishDropsDelivery(event: int): bool = all {
+    bus.kind != "managed" or CHANNELS.contains(event),
+    val matchesAll = bus.kind == "scanning" and event == 2
+    val routed = bus.members.filter(p => matchesAll or p._1 == event)
+    val dead = routed.filter(p => bus.stoppedSubscribers.contains(p._2))
+    complete(bus, "publish", 0, event, { ...noOutcome, deliveries: Set(), deadLetters: dead }),
+  }
+
+  action stepBugSubscribeReturnsTrue = {
+    nondet s = SUBSCRIBERS.oneOf()
+    nondet c = CHANNELS.oneOf()
+    any { subscribe(s, c), bugSubscribeReturnsTrue(s, c) }
+  }
+
+  action stepBugUnsubscribeReturnsTrue = {
+    nondet s = SUBSCRIBERS.oneOf()
+    nondet c = CHANNELS.oneOf()
+    any { subscribe(s, c), bugUnsubscribeReturnsTrue(s, c) }
+  }
+
+  action stepBugPublishDropsDelivery = {
+    nondet s = SUBSCRIBERS.oneOf()
+    nondet c = CHANNELS.oneOf()
+    nondet event = Set(0, 1, 2).oneOf()
+    any { subscribe(s, c), bugPublishDropsDelivery(event) }
+  }
+
   val replyMatchesPreviousPair = {
     val held = before.members.contains((call.channel, call.subscriber))
     outcome.changed == (if (call.verb == "subscribe") not(held) else call.verb == "unsubscribe" and held)
@@ -242,4 +298,21 @@ module event_bus_classification {
       .then(publish(1)).expect(outcome.deadLetters == Set((1, 0)) and invariant)
       .then(subscribe(0, 1)).expect(not(outcome.changed) and invariant)
       .then(unsubscribe(0, 1)).expect(outcome.changed and invariant)
+
+  // Negative control (EARS-ES-032): duplicate subscribe returning `true` violates `replyMatchesPreviousPair`.
+  run bugDuplicateSubscribeReturnsTrueTest =
+    initLookup
+      .then(subscribe(0, 0)).expect(outcome.changed and invariant)
+      .then(bugSubscribeReturnsTrue(0, 0)).expect(outcome.changed and not(replyMatchesPreviousPair) and not(invariant))
+
+  // Negative control (EARS-ES-032): missing unsubscribe returning `true` violates `replyMatchesPreviousPair`.
+  run bugMissingUnsubscribeReturnsTrueTest =
+    initLookup
+      .then(bugUnsubscribeReturnsTrue(0, 0)).expect(outcome.changed and not(replyMatchesPreviousPair) and not(invariant))
+
+  // Negative control (EARS-ES-033): publish dropping a matching live delivery violates `deliveryMatchesPairs`.
+  run bugPublishDropsDeliveryTest =
+    initLookup
+      .then(subscribe(0, 0)).expect(outcome.changed and invariant)
+      .then(bugPublishDropsDelivery(0)).expect(outcome.deliveries == Set() and not(deliveryMatchesPairs) and not(invariant))
 }

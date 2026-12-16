@@ -52,6 +52,24 @@
 
   @SCN-RFR-009 @EARS-RFR-001 @EARS-RFR-008 @status:reverse-draft
   シナリオ: レーンの上限を超えた封筒を捨て、次の封筒を送る
-    前提 制御、通常、大容量の各レーンで送信接続を開く
+    前提 tcp-magic を ["TEST", "PEKK"] の順に設定し、制御、通常、大容量の各レーンで送信接続を開く
     もし 上限を超える通常メッセージと上限ちょうどの通常メッセージを順に渡す
-    ならば 超過した 1 通を数え、最初に送る封筒の直前にだけ接続ヘッダを書き、以後は受理した封筒を順に送る
+    ならば 超過した 1 通を数え、最初に送る封筒の直前にだけ TEST と1バイトの streamId を接続ヘッダとして書き、以後は受理した封筒を順に送る
+
+  @SCN-RFR-010 @EARS-RFR-001 @EARS-RFR-009 @status:reverse-draft
+  シナリオ: tcp-magic を切り詰めて設定順に重複なく受理する
+    前提 tcp-magic に AKKA と PEKK、または PEKK と AKKA と PEKK、または PEKKO と PEKK と ÄÖ を設定する
+    もし 設定を読み込む
+    ならば 先頭要素の4バイトを送信側の magic とし、各要素の UTF-8 先頭4バイトを設定順に、重複は最初の出現だけ残して受理する
+
+  @SCN-RFR-011 @EARS-RFR-010 @status:reverse-draft
+  シナリオ: 空の tcp-magic と4バイトに満たない値を拒否する
+    前提 tcp-magic が空か、PEK のように UTF-8 で4バイトに満たない値を含む
+    もし 設定を読み込む
+    ならば 読み込みは失敗し、4バイトに満たない値ではその値と実際のバイト数を示す
+
+  @SCN-RFR-012 @EARS-RFR-001 @EARS-RFR-009 @status:reverse-draft
+  シナリオ: 既定の tcp-magic は PEKK と AKKA の順になる
+    前提 tcp-magic を設定しない
+    もし 既定の設定を使う
+    ならば 送信側の magic は PEKK になり、受理する magic は PEKK と AKKA をこの順に持ち、設定 ["PEKK", "AKKA"] を読み込んだ結果と一致する
