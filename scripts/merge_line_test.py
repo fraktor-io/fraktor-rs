@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io as text_io
 import json
 import sys
@@ -277,10 +278,12 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "isInMergeQueue": queued,
         "autoMergeRequest": {"enabledAt": "2026-12-15T07:00:00Z"} if auto else None,
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
+        "lastForcePush": {"nodes": []},
+        "reviews": {"nodes": []},
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
         "timelineItems": {"nodes": [committed(f"{n:040d}")] if timeline is None else list(timeline)},
         "ready": {"nodes": list(ready)},
-        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
+        "commits": {"nodes": [{"commit": {"oid": f"{n:040d}", "statusCheckRollup": {"contexts": contexts}}}]},
     }
 
 
@@ -475,6 +478,121 @@ class AdaptorChecksSinceReady(unittest.TestCase):
         self.assertNotIn("READY_FOR_REVIEW_EVENT", shared[: shared.index("}}}")])
 
 
+class HeadReview(unittest.TestCase):
+    def decision(self, *, at="16:04:59", reviews=(), checks=(), ready=(), threads=()):
+        node = pr_node(1, checks=both_gates() + list(checks), threads=threads)
+        node["createdAt"] = "2026-12-15T11:16:57Z"
+        node["ready"]["nodes"] = [{"createdAt": time} for time in ready]
+        node["reviews"]["nodes"] = [
+            {"author": {"login": login}, "commit": {"oid": oid}, "submittedAt": "2026-12-15T16:02:00Z"}
+            for login, oid in reviews
+        ]
+        commit = node["commits"]["nodes"][0]["commit"]
+        commit["committedDate"] = "2026-12-15T11:07:27Z"
+        suite = "2026-12-15T11:16:56Z" if ready else "2026-12-15T16:00:00Z"
+        contexts = commit["statusCheckRollup"]["contexts"]["nodes"]
+        if ready:
+            contexts.append(run_check(name="Draft checks"))
+            commit["statusCheckRollup"]["contexts"]["totalCount"] += 1
+        contexts[-1 if ready else 0]["checkSuite"] = {"createdAt": suite}
+        now = dt.datetime.fromisoformat(f"2026-12-15T{at}+00:00")
+        return decide([io.to_pull(node, REQUIRED, now)])
+
+    def test_waits_for_review_even_when_required_checks_pass(self):
+        result = self.decision()
+        self.assertFalse(result.actions)
+        self.assertIn("waiting for CodeRabbit on this head (since 2026-12-15T16:00:00Z)", result.waits[0])
+
+    def test_old_head_and_other_reviewers_do_not_count(self):
+        self.assertFalse(self.decision(reviews=[("coderabbitai", "old"), ("other", pr(1).head)]).actions)
+
+    def test_review_of_this_head_allows_arming_but_never_overrides_threads(self):
+        reviews = [("coderabbitai", pr(1).head)]
+        self.assertEqual(self.decision(reviews=reviews).actions, (Action("arm", 1, pr(1).head),))
+        self.assertFalse(self.decision(reviews=reviews, threads=[False]).actions)
+
+    def test_grace_expires_at_fifteen_minutes(self):
+        self.assertFalse(self.decision(at="16:14:59").actions)
+        self.assertTrue(self.decision(at="16:15:00").actions)
+
+    def test_draft_time_does_not_consume_review_grace(self):
+        result = self.decision(ready=["2026-12-15T16:02:46Z"])
+        self.assertFalse(result.actions)
+        self.assertIn("waiting for CodeRabbit on this head (since 2026-12-15T16:02:46Z)", result.waits[0])
+
+    def check(self, name="CodeRabbit", status="IN_PROGRESS", conclusion=None):
+        app = "cursor" if name == "Cursor Bugbot" else "coderabbitai"
+        suite = {"app": {"slug": app}, "createdAt": "2026-12-15T16:00:00Z"}
+        return dict(run_check(conclusion, status, name), checkSuite=suite)
+
+    def test_active_coderabbit_run_outlasts_grace_even_with_a_review(self):
+        for status in ("QUEUED", "IN_PROGRESS"):
+            for reviews in ([], [("coderabbitai", pr(1).head)]):
+                with self.subTest(status=status, reviews=reviews):
+                    result = self.decision(at="16:51:00", checks=[self.check(status=status)], reviews=reviews)
+                    self.assertFalse(result.actions)
+
+    def test_hour_cap_arms_and_explains_both_outstanding_checks(self):
+        checks = [self.check(), self.check("Cursor Bugbot")]
+        self.assertFalse(self.decision(at="16:59:59", checks=checks).actions)
+        result = self.decision(at="17:00:00", checks=checks)
+        self.assertEqual(result.actions[0].kind, "arm")
+        report = io.summary(io.SHADOW, PARALLEL, "", [pr(1)], result, [])
+        for reason in ("60-minute", "CodeRabbit", "Cursor Bugbot"):
+            self.assertIn(reason, report)
+        self.assertFalse(self.decision(at="17:00:00", checks=checks, threads=[False]).actions)
+
+    def test_bugbot_in_progress_blocks_until_any_conclusion(self):
+        reviews = [("coderabbitai", pr(1).head)]
+        result = self.decision(reviews=reviews, checks=[self.check("Cursor Bugbot")])
+        self.assertFalse(result.actions)
+        self.assertIn("Cursor Bugbot", result.waits[0])
+        done = self.check("Cursor Bugbot", "COMPLETED", "FAILURE")
+        self.assertTrue(self.decision(reviews=reviews, checks=[done]).actions)
+
+    def test_absent_bugbot_does_not_block(self):
+        self.assertTrue(self.decision(checks=[self.check(status="COMPLETED", conclusion="SUCCESS")]).actions)
+
+    def test_pending_status_rerun_overrides_a_review_on_the_same_commit(self):
+        status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
+        reviews = [("coderabbitai", pr(1).head)]
+        pending = dict(status, state="PENDING", createdAt="2026-12-15T16:12:00Z")
+        done = dict(status, state="SUCCESS", createdAt="2026-12-15T16:36:00Z")
+        self.assertFalse(self.decision(at="16:35:00", checks=[pending], reviews=reviews).actions)
+        self.assertTrue(self.decision(at="16:37:00", checks=[done, pending], reviews=reviews).actions)
+
+    def test_pending_and_failed_statuses_are_not_absent_after_grace(self):
+        status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
+        for state in ("PENDING", "ERROR", "FAILURE"):
+            checks = [dict(status, state=state)]
+            self.assertFalse(self.decision(at="16:35:00", checks=checks).actions)
+            self.assertTrue(self.decision(at="17:00:00", checks=checks).actions)
+
+    def test_force_push_back_to_an_old_head_restarts_both_timers(self):
+        for checks in ([], [self.check()]):
+            node = pr_node(1, checks=both_gates() + checks)
+            node["lastForcePush"]["nodes"] = [{"createdAt": "2026-12-15T18:00:00Z"}]
+            now = dt.datetime.fromisoformat("2026-12-15T18:02:00+00:00")
+            result = decide([io.to_pull(node, REQUIRED, now)])
+            self.assertFalse(result.actions)
+            self.assertIn("18:00:00Z", result.waits[0])
+
+    def test_explicit_skip_or_rate_limit_status_counts(self):
+        status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
+        for description in ("Review skipped", "Rate limited"):
+            self.assertTrue(self.decision(checks=[dict(status, state="ERROR", description=description)]).actions)
+        self.assertFalse(self.decision(checks=[dict(status, state="PENDING", description="Review skipped")]).actions)
+
+    def test_completed_check_from_the_app_counts(self):
+        check = run_check(name="CodeRabbit")
+        check["checkSuite"] = {"app": {"slug": "coderabbitai"}, "createdAt": "2026-12-15T16:00:00Z"}
+        for conclusion, title in (("SUCCESS", "Finished"), ("SKIPPED", "Skipped"), ("NEUTRAL", "Rate limited")):
+            with self.subTest(title=title):
+                self.assertTrue(self.decision(checks=[dict(check, conclusion=conclusion, title=title)]).actions)
+        self.assertFalse(self.decision(checks=[dict(check, status="IN_PROGRESS")]).actions)
+        self.assertFalse(self.decision(checks=[dict(check, checkSuite=None)]).actions)
+
+
 class AdaptorReadLine(unittest.TestCase):
     def fake(self, first=None, fork_queued=False):
         nodes = [listed(1), listed(2), listed(3, draft=True), listed(4, fork=True, queued=fork_queued)]
@@ -555,7 +673,7 @@ class AdaptorEjection(unittest.TestCase):
     HEAD, OLD, NEW = f"{1:040d}", "a" * 40, "b" * 40
 
     def pull(self, **kw):
-        return io.to_pull(pr_node(1, checks=both_gates(), **kw), REQUIRED)
+        return io.to_pull(pr_node(1, checks=both_gates(), **kw), REQUIRED, dt.datetime.now(dt.timezone.utc))
 
     def test_the_latest_failed_removal_of_the_current_head_marks_it_ejected(self):
         timeline = [

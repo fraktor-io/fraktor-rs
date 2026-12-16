@@ -7,7 +7,7 @@ run-name: >-
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
 
@@ -25,7 +25,9 @@ on:
 # (#1249). Only a push cancels, so a reopen on the same head waits instead.
 # A re-run keeps the head of its first attempt, so it takes a group of its own
 # and neither cancels nor replaces the current head's run. A merge group run
-# also has a group of its own and is never cancelled.
+# also has a group of its own and is never cancelled. Marking a Draft ready
+# (ready_for_review, #640) starts a run in the same group that waits for the
+# Draft run, so its newer suite holds the required check on the same head.
 concurrency:
   group: >-
     ${{ github.event_name == 'merge_group'
@@ -73,6 +75,7 @@ jobs:
           QUINT_RAN: ${{ needs.ci.outputs.quint-ran }}
           DOCS_ONLY: ${{ needs.ci.outputs.docs-only }}
           DOCS_CHECK_RESULT: ${{ needs.ci.outputs.docs-check-result }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         # A pull_request and a merge group pass on the same terms (#576).
         # A change that pr-ci-jobs found docs-only needs docs-check. Any other
         # change needs the full check through syn_checker (#2043), the
@@ -82,6 +85,10 @@ jobs:
         # that ran, including the selected heavy jobs, to pass. A pull_request
         # needs quint-parts to report true or false; a merge group needs the
         # spec parts, or unchanged when its change has no Quint input (#1786).
+        # A Draft PR runs only the jobs on GitHub's runners (#640): the gate
+        # requires them, with the fast gates, and says the rest were skipped.
+        # It passes, since a Draft can be neither merged nor enqueued; marking
+        # the PR ready starts a newer run on the same head that requires all.
         run: |
           if [[ "$EVENT" != pull_request && "$EVENT" != merge_group ]]; then
             printf 'Unexpected event for Fraktor CI Gate: %s\n' "${EVENT:-<missing>}" >&2
@@ -94,6 +101,17 @@ jobs:
               exit 1
             fi
             printf 'event=%s docs-only=true docs-check=%s\n' "$EVENT" "$DOCS_CHECK_RESULT"
+            exit 0
+          fi
+          if [[ "$DRAFT" == true ]]; then
+            if [[ "$CI_RESULT" != success || "$FAST_GATES_RESULT" != success ]]; then
+              printf 'Required CI for a Draft returned workflow=%s, fast-gates=%s\n' \
+                "${CI_RESULT:-<missing>}" "${FAST_GATES_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+            reason='Heavy checks were skipped because the PR is a Draft: check, quint and the selected heavy jobs did not run. Marking the PR ready for review runs them on this head.'
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
             exit 0
           fi
           if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$FAST_GATES_RESULT" != success ]]; then

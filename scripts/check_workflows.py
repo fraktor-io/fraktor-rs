@@ -31,6 +31,10 @@
   `push` on `refs/heads/main` (or `save-if: false`) so pull_request and
   merge_group runs restore warm base caches without uploading redundant per-PR
   archives or hitting the 10 GiB Actions cache eviction cap (#230).
+- pull-request-target-checkout: a workflow started by `pull_request_target`
+  runs with a write token and the base's secrets, so no step uses
+  `actions/checkout`; checking out the PR head would run untrusted code with
+  them (#501).
 
 These are the CI design bugs (type 3) of the shift-left classification of item 2226.
 """
@@ -109,6 +113,21 @@ def bot_event_violations(path: str, workflow: dict) -> list[Violation]:
         )
         for event, key in BOT_EVENT_KEYS.items()
         if event in triggers(workflow) and key not in group
+    ]
+
+
+def pull_request_target_checkout_violations(path: str, workflow: dict) -> list[Violation]:
+    if "pull_request_target" not in triggers(workflow):
+        return []
+    return [
+        Violation(
+            path,
+            "pull-request-target-checkout",
+            f"job `{name}` uses `actions/checkout` on `pull_request_target`, handing its write token to PR code",
+        )
+        for name, job in (workflow.get("jobs") or {}).items()
+        for step in (job or {}).get("steps") or []
+        if str((step or {}).get("uses", "")).lower().startswith("actions/checkout@")
     ]
 
 
@@ -255,6 +274,7 @@ RULES = (
     skipped_needs_violations,
     rust_cache_save_policy_violations,
     check_pr_violations,
+    pull_request_target_checkout_violations,
 )
 
 

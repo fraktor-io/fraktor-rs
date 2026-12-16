@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Verify crate packaging hygiene for workspace library crates (#241, #242).
 
-Dynamically discovers all `crates/*` members from the root `Cargo.toml`
-`[workspace].members` array (excluding non-library members such as `examples`
-and `tools/*`) and checks that each crate:
+Uses offline Cargo metadata to identify all publishable crates under
+`crates/` and checks that each crate:
 1. Contains regular (non-symlink) `LICENSE-APACHE` and `NOTICE` files
    byte-identical to the repository root copies (for Windows CI compatibility).
 2. Excludes Quint specification files (`**/*.qnt`) in its `Cargo.toml`
@@ -18,9 +17,12 @@ import sys
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+sys.path.insert(0, str(ROOT / ".github"))
+from release_workspace import library_packages, offline_metadata
 
 REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
@@ -42,24 +44,12 @@ def discover_workspace_crates(root: Path) -> tuple[str, ...]:
     if not manifest_path.is_file():
         raise FileNotFoundError(f"missing workspace Cargo.toml: {manifest_path}")
 
-    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-    workspace = manifest.get("workspace")
-    if not isinstance(workspace, dict):
-        raise TypeError("workspace Cargo.toml is missing a [workspace] table")
-
-    members = workspace.get("members")
-    if not isinstance(members, list) or not all(isinstance(item, str) for item in members):
-        raise ValueError("workspace Cargo.toml is missing a [workspace].members string list")
-
-    discovered: set[str] = set()
-    for member in members:
-        parts = PurePosixPath(member).parts
-        if len(parts) >= 2 and parts[0] == "crates" and ".." not in parts:
-            discovered.add("/".join(parts))
-
-    if not discovered:
-        raise ValueError("workspace Cargo.toml [workspace].members contains no crates/* entries")
-    return tuple(sorted(discovered))
+    metadata = offline_metadata(root)
+    workspace = Path(metadata["workspace_root"])
+    libraries = library_packages(metadata)
+    return tuple(
+        sorted(Path(pkg["manifest_path"]).parent.relative_to(workspace).as_posix() for pkg in libraries.values())
+    )
 
 
 def load_root_files(root: Path) -> dict[str, bytes]:

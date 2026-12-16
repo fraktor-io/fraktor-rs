@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Release gate for the fraktor-rs 22-crate lockstep workspace (stdlib-only)."""
+"""Release gate for all publishable crates in the fraktor-rs workspace (stdlib-only)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from release_gate_manifest import (
-    EXCLUDED_CRATES,
-    EXPECTED_CRATE_COUNT,
     LOCK_FILE,
     VERSION_FILE,
     GateError,
@@ -30,8 +28,6 @@ from release_gate_manifest import (
 )
 
 __all__ = [
-    "EXCLUDED_CRATES",
-    "EXPECTED_CRATE_COUNT",
     "LOCK_FILE",
     "VERSION_FILE",
     "Candidate",
@@ -112,7 +108,7 @@ def _allowed_files(files: list[str] | tuple[str, ...], allow_lockfile: bool) -> 
     return bool(allow_lockfile and sorted(file_list) == [LOCK_FILE, VERSION_FILE])
 
 
-def whole_pull_is_the_version(pull: dict, after: str, allow_lockfile: bool = False) -> bool:
+def whole_pull_is_the_version(pull: dict, after: str, libraries: set[str], allow_lockfile: bool = False) -> bool:
     diff = pull.get("whole_diff")
     if not isinstance(diff, dict):
         return False
@@ -130,7 +126,7 @@ def whole_pull_is_the_version(pull: dict, after: str, allow_lockfile: bool = Fal
             and set_version(before_txt, after) == after_txt
         )
         if ok and LOCK_FILE in files:
-            verify_lockfile_delta(diff.get("before_lock"), diff.get("after_lock"), before_ver, after)
+            verify_lockfile_delta(diff.get("before_lock"), diff.get("after_lock"), before_ver, after, libraries)
         return ok
     except GateError:
         return False
@@ -148,10 +144,13 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
         raise GateError(f"commit must change only {VERSION_FILE}")
     if candidate.parent is None or set_version(candidate.parent, after) != candidate.current:
         raise GateError(f"commit must change only the version in {VERSION_FILE}")
+    if candidate.metadata is None:
+        raise GateError("workspace metadata is required to approve a release")
+    libraries = set(verify_workspace_metadata(candidate.metadata, after))
     if LOCK_FILE in candidate.changed_files:
-        verify_lockfile_delta(candidate.parent_lock, candidate.current_lock, before, after)
+        verify_lockfile_delta(candidate.parent_lock, candidate.current_lock, before, after, libraries)
     if candidate.current_lock is not None:
-        verify_lockfile_versions(candidate.current_lock, after)
+        verify_lockfile_versions(candidate.current_lock, after, libraries)
     before_key = parse(before, release_only=False)
     if before_key is None or ver <= before_key:
         raise GateError(f"{after} must be greater than previous version {before}")
@@ -161,15 +160,12 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
     merged = [p for p in candidate.pulls if merged_from(p, candidate, branch)]
     if len(merged) != 1:
         raise GateError(f"{candidate.sha} is not a squash merge of {branch} into main")
-    if not whole_pull_is_the_version(merged[0], after, candidate.allow_lockfile):
+    if not whole_pull_is_the_version(merged[0], after, libraries, candidate.allow_lockfile):
         raise GateError(f"PR #{merged[0].get('number')} diff must change only version")
     tag = f"v{after}"
     newest = latest_tag([n for n in candidate.tags if n != tag])
     if newest is not None and (nk := parse(newest[1:])) is not None and ver <= nk:
         raise GateError(f"{after} must be greater than latest tag {newest}")
-    if candidate.metadata is None:
-        raise GateError("workspace metadata is required to approve a release")
-    verify_workspace_metadata(candidate.metadata, after)
     return tag
 
 

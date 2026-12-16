@@ -221,6 +221,14 @@ inductive event.logger_init_verdict.LoggerInitVerdict where
 | FailUnexpected : event.logger_init_verdict.LoggerInitVerdict
 | FailAsk : event.logger_init_verdict.LoggerInitVerdict
 
+/-- [fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 28:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.notification_sequence.NotificationSequence where
+| InOrder : event.notification_sequence.NotificationSequence
+| Blocked : event.notification_sequence.NotificationSequence
+
 /-- [fraktor_actor_kernel_domain::event::utc_time_of_day::UtcTimeOfDay]
     Source: 'crates/fraktor-actor-kernel-domain/src/event/utc_time_of_day.rs', lines 34:0-39:1
     Visibility: public -/

@@ -35,6 +35,7 @@ module typed_behavior_interceptor {
   var deliveredCount: int
   var signalCount: int
   var lastAction: str
+  var monitorEvents: List[str]
   var lastOutcome: str
   var lastMessageMatchedOuter: bool
   var lastTransformIncremented: bool
@@ -76,6 +77,7 @@ module typed_behavior_interceptor {
     deliveredCount' = 0,
     signalCount' = 0,
     lastAction' = "init",
+    monitorEvents' = [],
     lastOutcome' = "Started",
     lastMessageMatchedOuter' = false,
     lastTransformIncremented' = false,
@@ -102,6 +104,7 @@ module typed_behavior_interceptor {
       deliveredCount' = deliveredCount,
       signalCount' = signalCount,
       lastAction' = "wrapSameTransform",
+      monitorEvents' = monitorEvents,
       lastOutcome' = "Deduplicated",
       lastMessageMatchedOuter' = false,
       lastTransformIncremented' = false,
@@ -122,6 +125,7 @@ module typed_behavior_interceptor {
       deliveredCount' = deliveredCount,
       signalCount' = signalCount,
       lastAction' = "wrapDifferentTransform",
+      monitorEvents' = monitorEvents,
       lastOutcome' = "ConflictPanic",
       lastMessageMatchedOuter' = false,
       lastTransformIncremented' = false,
@@ -142,6 +146,7 @@ module typed_behavior_interceptor {
       deliveredCount' = deliveredCount,
       signalCount' = signalCount,
       lastAction' = "wrapNewTransform",
+      monitorEvents' = monitorEvents,
       lastOutcome' = "Wrapped",
       lastMessageMatchedOuter' = false,
       lastTransformIncremented' = false,
@@ -169,6 +174,7 @@ module typed_behavior_interceptor {
       deliveredCount' = deliveredCount + 1,
       signalCount' = signalCount,
       lastAction' = "receiveBypass",
+      monitorEvents' = monitorEvents,
       lastOutcome' = "Bypassed",
       lastMessageMatchedOuter' = false,
       lastTransformIncremented' = false,
@@ -189,6 +195,7 @@ module typed_behavior_interceptor {
       deliveredCount' = deliveredCount + 1,
       signalCount' = signalCount,
       lastAction' = "receiveMatched",
+      monitorEvents' = monitorEvents,
       lastOutcome' = "Transformed",
       lastMessageMatchedOuter' = true,
       lastTransformIncremented' = true,
@@ -209,6 +216,7 @@ module typed_behavior_interceptor {
       deliveredCount' = deliveredCount,
       signalCount' = signalCount,
       lastAction' = "receiveFiltered",
+      monitorEvents' = monitorEvents,
       lastOutcome' = "Unhandled",
       lastMessageMatchedOuter' = true,
       lastTransformIncremented' = false,
@@ -234,6 +242,7 @@ module typed_behavior_interceptor {
     deliveredCount' = deliveredCount,
     signalCount' = signalCount + 1,
     lastAction' = "receiveSignal",
+    monitorEvents' = monitorEvents,
     lastOutcome' = "Signal",
     lastMessageMatchedOuter' = false,
     lastTransformIncremented' = false,
@@ -257,6 +266,7 @@ module typed_behavior_interceptor {
     deliveredCount' = deliveredCount,
     signalCount' = signalCount,
     lastAction' = "stopActor",
+    monitorEvents' = monitorEvents,
     lastOutcome' = "Stopped",
     lastMessageMatchedOuter' = false,
     lastTransformIncremented' = false,
@@ -284,6 +294,7 @@ module typed_behavior_interceptor {
     deliveredCount' = deliveredCount,
     signalCount' = signalCount,
     lastAction' = "evaluateDeduplicate",
+    monitorEvents' = monitorEvents,
     lastOutcome' = decideDeduplicate(isUnhandled, isSame, isAlive, duplicateExists),
     lastMessageMatchedOuter' = false,
     lastTransformIncremented' = false,
@@ -294,7 +305,38 @@ module typed_behavior_interceptor {
     lastDedupDecision' = decideDeduplicate(isUnhandled, isSame, isAlive, duplicateExists),
   }
 
+  action receiveMonitored(fails: bool): bool = {
+    val target = if (fails) "failed" else "returned"
+    all {
+      alive,
+      lastAction == "init",
+      not(conflictPanicked),
+      alive' = not(fails),
+      conflictPanicked' = false,
+      activeMatcherId' = activeMatcherId,
+      transformDepth' = transformDepth,
+      acceptsAny' = acceptsAny,
+      transformedCount' = transformedCount,
+      bypassedCount' = bypassedCount,
+      unhandledCount' = unhandledCount,
+      deliveredCount' = deliveredCount,
+      signalCount' = signalCount,
+      lastAction' = "receiveMonitored",
+      monitorEvents' = ["monitor", target],
+      lastOutcome' = target,
+      lastMessageMatchedOuter' = false,
+      lastTransformIncremented' = false,
+      lastDedupUnhandled' = lastDedupUnhandled,
+      lastDedupSame' = lastDedupSame,
+      lastDedupAlive' = lastDedupAlive,
+      lastDedupDuplicate' = lastDedupDuplicate,
+      lastDedupDecision' = lastDedupDecision,
+    }
+  }
+
   action step = any {
+    receiveMonitored(false),
+    receiveMonitored(true),
     wrapWithTransform(1),
     wrapWithTransform(2),
     receiveMessage(true, true),
@@ -322,7 +364,11 @@ module typed_behavior_interceptor {
         (not(lastDedupUnhandled) and not(lastDedupSame) and lastDedupAlive and not(lastDedupDuplicate))
     )
 
+  val monitorBeforeTarget = (lastAction == "receiveMonitored") implies
+    (monitorEvents == ["monitor", if (alive) "returned" else "failed"])
+
   val invariant = all {
+    monitorBeforeTarget,
     transformStackAtMostOne,
     unmatchedNeverDelivered,
     bypassNeverIntercepted,
@@ -330,6 +376,9 @@ module typed_behavior_interceptor {
     signalsNotTransformed,
     deduplicateDecisionComplete,
   }
+
+  run monitorReturnTest = init.then(receiveMonitored(false))
+  run monitorFailureTest = init.then(receiveMonitored(true))
 
   run transformAndFilterTest =
     init
@@ -352,6 +401,7 @@ module typed_behavior_interceptor {
         deliveredCount' = deliveredCount,
         signalCount' = signalCount,
         lastAction' = lastAction,
+        monitorEvents' = monitorEvents,
         lastOutcome' = lastOutcome,
         lastMessageMatchedOuter' = lastMessageMatchedOuter,
         lastTransformIncremented' = lastTransformIncremented,
@@ -385,6 +435,7 @@ module typed_behavior_interceptor {
         deliveredCount' = deliveredCount,
         signalCount' = signalCount,
         lastAction' = lastAction,
+        monitorEvents' = monitorEvents,
         lastOutcome' = lastOutcome,
         lastMessageMatchedOuter' = lastMessageMatchedOuter,
         lastTransformIncremented' = lastTransformIncremented,
@@ -413,6 +464,7 @@ module typed_behavior_interceptor {
         deliveredCount' = deliveredCount,
         signalCount' = signalCount,
         lastAction' = lastAction,
+        monitorEvents' = monitorEvents,
         lastOutcome' = lastOutcome,
         lastMessageMatchedOuter' = lastMessageMatchedOuter,
         lastTransformIncremented' = lastTransformIncremented,
@@ -445,6 +497,7 @@ module typed_behavior_interceptor {
         deliveredCount' = deliveredCount,
         signalCount' = signalCount,
         lastAction' = lastAction,
+        monitorEvents' = monitorEvents,
         lastOutcome' = lastOutcome,
         lastMessageMatchedOuter' = lastMessageMatchedOuter,
         lastTransformIncremented' = lastTransformIncremented,
@@ -477,6 +530,7 @@ module typed_behavior_interceptor {
         deliveredCount' = deliveredCount,
         signalCount' = signalCount,
         lastAction' = lastAction,
+        monitorEvents' = monitorEvents,
         lastOutcome' = lastOutcome,
         lastMessageMatchedOuter' = lastMessageMatchedOuter,
         lastTransformIncremented' = lastTransformIncremented,

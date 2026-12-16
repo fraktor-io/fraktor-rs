@@ -32,13 +32,7 @@ SHARED_LEAN_PATHS = (
     "tools/lean/lake-manifest.json",
     "tools/lean/HeavyQueueGuard.lean",
 )
-WORKFLOW_SHARED_PATHS = (
-    ".github/workflows/lean-verify.yml",
-    "scripts/lean_verify_ci.py",
-    "scripts/check_merge_group_precondition.py",
-    "scripts/merge_group_precondition_hash.py",
-    "scripts/merge_group_precondition_lean.py",
-)
+WORKFLOW_SHARED_PATHS = (".github/workflows/lean-verify.yml", "scripts/lean_verify_ci.py")
 TARGET_KEYS = frozenset(
     {"rust_paths", "lean_paths", "axioms_file", "depends_on", "extract", "src_dir", "roots", "default_target"}
 )

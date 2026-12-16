@@ -5,8 +5,8 @@
 # lean-verify.yml pins (default: tools/lean/.aeneas).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-# This script runs inside an exclusive heavy-queue ticket (#1697).
-"$here/../scripts/build.sh" in-ticket || exec "$here/../scripts/build.sh" run bash "$here/extract.sh" "$@"
+# This script runs under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
+"$here/../scripts/build.sh" holds-lock || exec "$here/../scripts/build.sh" run bash "$here/extract.sh" "$@"
 aeneas_dir="${AENEAS_DIR:-$here/../.aeneas}"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT

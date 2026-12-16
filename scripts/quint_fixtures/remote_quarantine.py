@@ -34,6 +34,7 @@ FIXTURE = Fixture(
                 "bugRemoveBeforeUnusedDeadlineTest",
                 "bugAcceptInboundOnRemovedAssociationTest",
                 "bugCheckParkedFrameAgainstReplacementTest",
+                "bugDropPreHandshakeInboundTest",
             ),
         ),
     ),

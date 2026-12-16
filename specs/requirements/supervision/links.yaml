@@ -313,7 +313,13 @@ source_cases:
       reason: 管理役と配下の一括再起動を nestedOneForOneBossCascadeRestartTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
     case: send notification to supervisor when permanent failure
-    gaps: [GAP-SUP-008]
+    other_domain:
+      domain: death_watch
+      spec: crates/fraktor-actor/specs/death_watch.qnt
+      reason: >-
+        監督が監視する子の再起動上限超過による停止と監督への Terminated 通知（内部の子解放 DWN と通知の分離を含む）は
+        death_watch.qnt の supervisorRestartSilentUntilRetryLimitTest（SCN-DW-017）と
+        mbt-replays/death-watch.json（負の対照 mbt-replays/death-watch-supervisor-restart-limit-drop-terminated.json）が持つ。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
     case: resume children after Resume
     other_domain:
@@ -394,9 +400,3 @@ gaps:
     kind: missing-in-quint
     issue: "#28"
     note: システムメッセージ処理中の NonFatal 例外（decider 送出）で後続システムメッセージを失わない振る舞いがどの .qnt にも無い
-  - id: GAP-SUP-008
-    kind: partial-in-quint
-    issue: "#111"
-    note: >-
-      death_watch.qnt の restartSilentUntilRetryLimitTest は上限超過で外部監視者への通知を再生する。
-      SupervisorHierarchySpec.scala:792-815 のように監督自身が監視する経路を Quint と MBT に追加する。

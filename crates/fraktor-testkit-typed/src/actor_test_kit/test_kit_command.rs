@@ -16,15 +16,14 @@
 
 //! What the guardian of a test kit is asked to do.
 
+/// The work a test kit asks its guardian to do in the guardian's context.
+use core::ptr;
 use std::fmt;
 
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
-
-/// The work a test kit asks its guardian to do in the guardian's context.
-use core::ptr;
 type Work = Box<dyn FnOnce(&mut dyn ActorContext<TestKitCommand>) + Send>;
 
 /// A message to the guardian of an [`ActorTestKit`](crate::actor_test_kit::ActorTestKit).
@@ -47,7 +46,8 @@ impl TestKitCommand {
   /// Returns the behavior of the test kit's guardian.
   ///
   /// Mirrors `ActorTestKitGuardian.testKitGuardian`.
-  pub(crate) fn guardian() -> Behavior<TestKitCommand> {
+  #[must_use]
+  pub fn guardian() -> Behavior<TestKitCommand> {
     Behaviors::receive(|context, command: TestKitCommand| {
       (command.work)(context);
       Behaviors::same()

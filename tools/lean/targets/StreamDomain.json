@@ -1,6 +1,10 @@
 {
   "rust_paths": [
-    "crates/fraktor-stream-kernel-domain/*"
+    "crates/fraktor-stream-kernel-domain/*",
+    "crates/fraktor-stream-kernel/src/kernel/attributes/attributes_bundle.rs",
+    "crates/fraktor-stream-kernel/src/kernel/graph_ops/closed_graph.rs",
+    "crates/fraktor-stream-kernel/src/kernel/graph_ops/partition.rs",
+    "crates/fraktor-stream-kernel/src/kernel/graph_ops/stage_node.rs"
   ],
   "lean_paths": [
     "tools/lean/StreamDomain.lean",

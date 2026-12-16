@@ -17,6 +17,7 @@
 //! Reusable typed graph fragment composed over [`PartialGraph`](super::PartialGraph).
 
 use alloc::string::String;
+use core::mem;
 
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
@@ -58,10 +59,11 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
     Self { attributes: Attributes::none(), partial: PartialGraph::create(block) }
   }
 
-  /// Wraps an already built [`PartialGraph`].
+  /// Wraps an already built [`PartialGraph`], adopting its outer attributes.
   #[must_use]
-  pub const fn from_partial(partial: PartialGraph<S, M>) -> Self {
-    Self { attributes: Attributes::none(), partial: Ok(partial) }
+  pub fn from_partial(mut partial: PartialGraph<S, M>) -> Self {
+    let attributes = mem::take(&mut partial.attributes);
+    Self { attributes, partial: Ok(partial) }
   }
 
   /// Wraps a single [`GraphStage`] blueprint, preserving its materialized value `G::Mat`.

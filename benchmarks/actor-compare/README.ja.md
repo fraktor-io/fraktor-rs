@@ -10,7 +10,7 @@ fraktor-rs の classic・typed を std と Tokio のワーカーで動かし、�
 
 ## 実行
 
-`heavy-queue` を `PATH` に入れ、リポジトリのルートで実行する。
+ほかの重い処理が動いていないマシンで、リポジトリのルートから実行する。
 
 ```sh
 scripts/bench_actor_compare.sh --locked -- --test
