@@ -519,17 +519,22 @@ fn replay(rows: &[Row]) -> Result<(), Diverged> {
   Ok(())
 }
 
-fn assert_rejected(json: &str, expected_step: &str) {
+fn assert_rejected(json: &str, expected_step: &str, active_runs: i64, cb_pending: i64) {
   let loaded = load_runs(json);
-  assert!(!loaded.is_empty(), "negative control fixture must contain at least one run");
+  assert_eq!(loaded.len(), 1, "each lifecycle mutant has one run");
   for (name, rows) in loaded {
-    match replay(&rows) {
-      | Err(Diverged { step, .. }) if step.starts_with(expected_step) => {},
-      | Ok(()) => panic!("{name}: real ActorSystem must reject {expected_step}, but matched the buggy trace"),
-      | Err(Diverged { step, expected, actual }) => panic!(
-        "{name}: expected divergence at {expected_step}, diverged at {step}: expected={expected:?}, actual={actual:?}"
-      ),
-    }
+    let Diverged { step, expected, actual } = replay(&rows).expect_err("the mutant must differ from ActorSystem");
+    assert_eq!(step, expected_step, "{name}");
+    let blocked = Observed {
+      active_runs,
+      cb_pending,
+      last_cb_ran: 0,
+      cb_order_violation: false,
+      when_terminated: false,
+      late_cb_accepted: false,
+    };
+    assert_eq!(actual, blocked, "{name}: termination is still blocked");
+    assert_eq!(expected, Observed { when_terminated: true, ..blocked }, "{name}: premature termination");
   }
 }
 
@@ -546,7 +551,9 @@ fn parallel_executor_lifecycle_replays_positive_runs() {
 fn parallel_executor_lifecycle_rejects_bug_finish_while_active() {
   assert_rejected(
     include_str!("parallel_executor_lifecycle_bug_finish_while_active_traces.json"),
-    "bugFinishWhileActive",
+    "bugFinishWhileActive(2)",
+    1,
+    0,
   );
 }
 
@@ -554,6 +561,8 @@ fn parallel_executor_lifecycle_rejects_bug_finish_while_active() {
 fn parallel_executor_lifecycle_rejects_bug_complete_before_callbacks() {
   assert_rejected(
     include_str!("parallel_executor_lifecycle_bug_complete_before_callbacks_traces.json"),
-    "bugCompleteBeforeCallbacks",
+    "bugCompleteBeforeCallbacks(1)",
+    0,
+    1,
   );
 }

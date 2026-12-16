@@ -229,15 +229,17 @@ fn system_scheduler_drive_rejects_each_mutant() {
     ("fired_after_delivery", include_str!("system_scheduler_drive_fired_after_delivery_traces.json")),
   ] {
     let runs = runs(json);
-    assert!(!runs.is_empty(), "{mutant}: the fixture holds runs of the mutant");
-    for (run, rows) in runs {
-      // Each mutant departs at a drive, where the system has fired the due
-      // work and delivered what it sent.
-      match replay(rows) {
-        | Err((_, action, _, _)) if action.starts_with("run") => {},
-        | Err(departure) => panic!("{mutant} {run}: departs elsewhere: {departure:?}"),
-        | Ok(()) => panic!("{mutant} {run}: the system follows the mutant"),
-      }
+    let cases = [
+      ("scheduledWorkFiresOnRunUntilIdleTest", 4, "runUntilIdle(System)", false),
+      ("timerFiresOnRunOneTest", 5, "runOne(System)", true),
+      ("weakDriverFiresTest", 4, "runOne(Weak)", true),
+    ];
+    assert_eq!(runs.len(), cases.len(), "{mutant}");
+    for ((run, rows), (name, index, action, last_delivered)) in runs.into_iter().zip(cases) {
+      assert_eq!(run, name, "{mutant}");
+      let model = Observed { delivered: Vec::new(), last_delivered: false };
+      let actual = Observed { delivered: vec![1], last_delivered };
+      assert_eq!(replay(rows), Err((index, action.to_string(), model, actual)), "{mutant} {run}");
     }
   }
 }

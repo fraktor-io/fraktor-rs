@@ -5,6 +5,13 @@
   "package": "fraktor-actor",
   "target": "supervisor_misc_lifecycle_mbt_test",
   "source": "crates/fraktor-actor/tests/supervisor_misc_lifecycle_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "supervisor-misc-lifecycle-mutants"
+  ],
   "test": "supervisor_misc_lifecycle_runs_replay_on_the_system",
   "job": "check",
   "step": "cargo test",
