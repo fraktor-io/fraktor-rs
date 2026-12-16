@@ -1356,8 +1356,67 @@ def framing.tcp_magic.TcpMagic.LEGACY : Result framing.tcp_magic.TcpMagic :=
   framing.tcp_magic.TcpMagic.new
     (Array.make 4#usize [ 65#u8, 75#u8, 75#u8, 65#u8 ])
 
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::LENGTH]
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 34:2-34:30
+    Visibility: public -/
+@[global_simps, irreducible]
+def framing.tcp_magic.TcpMagic.LENGTH : Std.Usize := 4#usize
+
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::from_setting]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 45:2-50:3
+    Visibility: public -/
+def framing.tcp_magic.TcpMagic.from_setting
+  (bytes : Slice Std.U8) : Result (Option framing.tcp_magic.TcpMagic) := do
+  let i := Slice.len bytes
+  if i < framing.tcp_magic.TcpMagic.LENGTH
+  then ok none
+  else
+    let i1 ← Slice.index_usize bytes 0#usize
+    let i2 ← Slice.index_usize bytes 1#usize
+    let i3 ← Slice.index_usize bytes 2#usize
+    let i4 ← Slice.index_usize bytes 3#usize
+    let tm ←
+      framing.tcp_magic.TcpMagic.new (Array.make 4#usize [ i1, i2, i3, i4 ])
+    ok (some tm)
+
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_first_occurrence]: loop 0:
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 62:4-69:3
+    Visibility: public -/
+@[rust_loop]
+def framing.tcp_magic.TcpMagic.is_first_occurrence_loop
+  (values : Slice framing.tcp_magic.TcpMagic) (index : Std.Usize)
+  (word : Std.U32) (earlier : Std.Usize) :
+  Result Bool
+  := do
+  if earlier < index
+  then
+    let tm ← Slice.index_usize values earlier
+    if tm.word = word
+    then ok false
+    else
+      let earlier1 ← earlier + 1#usize
+      framing.tcp_magic.TcpMagic.is_first_occurrence_loop values index word
+        earlier1
+  else ok true
+partial_fixpoint
+
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_first_occurrence]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 56:2-69:3
+    Visibility: public -/
+def framing.tcp_magic.TcpMagic.is_first_occurrence
+  (values : Slice framing.tcp_magic.TcpMagic) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len values
+  if index >= i
+  then ok false
+  else
+    let tm ← Slice.index_usize values index
+    framing.tcp_magic.TcpMagic.is_first_occurrence_loop values index 
+      tm.word 0#usize
+
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::bytes]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 44:2-47:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 73:2-76:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.bytes
   (self : framing.tcp_magic.TcpMagic) : Result (Array Std.U8 4#usize) := do
@@ -1371,7 +1430,7 @@ def framing.tcp_magic.TcpMagic.bytes
   ok (Array.make 4#usize [ i, i2, i4, i6 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::connection_header]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 52:2-55:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 81:2-84:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.connection_header
   (self : framing.tcp_magic.TcpMagic) (stream : framing.stream_id.StreamId) :
@@ -1386,7 +1445,7 @@ def framing.tcp_magic.TcpMagic.connection_header
   ok (Array.make 5#usize [ i, i1, i2, i3, i4 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_accepted_by]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 61:4-68:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 90:4-97:3
     Visibility: public -/
 @[rust_loop]
 def framing.tcp_magic.TcpMagic.is_accepted_by_loop
@@ -1407,7 +1466,7 @@ def framing.tcp_magic.TcpMagic.is_accepted_by_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_accepted_by]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 59:2-68:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 88:2-97:3
     Visibility: public -/
 @[reducible]
 def framing.tcp_magic.TcpMagic.is_accepted_by
@@ -1688,5 +1747,357 @@ def handshake.liveness_probe_interval.LivenessProbeInterval.nanos
   if idle_interval > retry
   then ok idle_interval
   else ok retry
+
+/-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::{fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState}::admits_inbound]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 36:2-41:3
+    Visibility: public -/
+def quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound
+  (self : quarantine.quarantine_stream_state.QuarantineStreamState)
+  (slot_occupied : Bool) :
+  Result Bool
+  := do
+  match self with
+  | quarantine.quarantine_stream_state.QuarantineStreamState.Active =>
+    ok (¬ slot_occupied)
+  | quarantine.quarantine_stream_state.QuarantineStreamState.Idle =>
+    ok (¬ slot_occupied)
+  | quarantine.quarantine_stream_state.QuarantineStreamState.Removed =>
+    ok false
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::is_running]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 34:2-36:3
+    Visibility: public -/
+def system_message.delivery_phase.DeliveryPhase.is_running
+  (self : system_message.delivery_phase.DeliveryPhase) : Result Bool := do
+  match self with
+  | system_message.delivery_phase.DeliveryPhase.Open => ok true
+  | system_message.delivery_phase.DeliveryPhase.Draining => ok true
+  | system_message.delivery_phase.DeliveryPhase.Stopped => ok false
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::accepts_offers]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 40:2-42:3
+    Visibility: public -/
+def system_message.delivery_phase.DeliveryPhase.accepts_offers
+  (self : system_message.delivery_phase.DeliveryPhase) : Result Bool := do
+  match self with
+  | system_message.delivery_phase.DeliveryPhase.Open => ok true
+  | system_message.delivery_phase.DeliveryPhase.Draining => ok false
+  | system_message.delivery_phase.DeliveryPhase.Stopped => ok false
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::is_stopped]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 46:2-48:3
+    Visibility: public -/
+def system_message.delivery_phase.DeliveryPhase.is_stopped
+  (self : system_message.delivery_phase.DeliveryPhase) : Result Bool := do
+  match self with
+  | system_message.delivery_phase.DeliveryPhase.Open => ok false
+  | system_message.delivery_phase.DeliveryPhase.Draining => ok false
+  | system_message.delivery_phase.DeliveryPhase.Stopped => ok true
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::on_upstream_finished]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 52:2-57:3
+    Visibility: public -/
+def system_message.delivery_phase.DeliveryPhase.on_upstream_finished
+  (self : system_message.delivery_phase.DeliveryPhase) (has_pending : Bool) :
+  Result (Option system_message.delivery_phase.DeliveryPhase)
+  := do
+  match self with
+  | system_message.delivery_phase.DeliveryPhase.Open =>
+    if has_pending
+    then ok (some system_message.delivery_phase.DeliveryPhase.Draining)
+    else ok (some system_message.delivery_phase.DeliveryPhase.Stopped)
+  | system_message.delivery_phase.DeliveryPhase.Draining => ok none
+  | system_message.delivery_phase.DeliveryPhase.Stopped => ok none
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::on_reply_drained]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 63:2-69:3
+    Visibility: public -/
+def system_message.delivery_phase.DeliveryPhase.on_reply_drained
+  (self : system_message.delivery_phase.DeliveryPhase) (advanced : Bool)
+  (all_acked : Bool) :
+  Result system_message.delivery_phase.DeliveryPhase
+  := do
+  let b ←
+    match self with
+    | system_message.delivery_phase.DeliveryPhase.Open => ok false
+    | system_message.delivery_phase.DeliveryPhase.Draining => ok true
+    | system_message.delivery_phase.DeliveryPhase.Stopped => ok false
+  if b
+  then
+    if advanced
+    then
+      if all_acked
+      then ok system_message.delivery_phase.DeliveryPhase.Stopped
+      else ok self
+    else ok self
+  else ok self
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::ZERO]
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 32:2-32:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def system_message.seq_no.SeqNo.ZERO : system_message.seq_no.SeqNo :=
+  { raw := 0#u64 }
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::new]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 36:2-38:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.new
+  (capacity : Std.U64) :
+  Result system_message.delivery_window.DeliveryWindow
+  := do
+  ok
+    {
+      acked := system_message.seq_no.SeqNo.ZERO,
+      highest := system_message.seq_no.SeqNo.ZERO,
+      capacity
+    }
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::acked]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 42:2-44:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.impl.acked
+  (self : system_message.delivery_window.DeliveryWindow) :
+  Result system_message.seq_no.SeqNo
+  := do
+  ok self.acked
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::highest]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 48:2-50:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.impl.highest
+  (self : system_message.delivery_window.DeliveryWindow) :
+  Result system_message.seq_no.SeqNo
+  := do
+  ok self.highest
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::capacity]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 54:2-56:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.impl.capacity
+  (self : system_message.delivery_window.DeliveryWindow) : Result Std.U64 := do
+  ok self.capacity
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::distance_from]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 69:2-71:3
+    Visibility: public -/
+def system_message.seq_no.SeqNo.distance_from
+  (self : system_message.seq_no.SeqNo) (earlier : system_message.seq_no.SeqNo)
+  :
+  Result Std.U64
+  := do
+  ok (core.num.U64.saturating_sub self.raw earlier.raw)
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::unacknowledged_count]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 60:2-62:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.unacknowledged_count
+  (self : system_message.delivery_window.DeliveryWindow) : Result Std.U64 := do
+  system_message.seq_no.SeqNo.distance_from self.highest self.acked
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::is_at_most]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 63:2-65:3
+    Visibility: public -/
+def system_message.seq_no.SeqNo.is_at_most
+  (self : system_message.seq_no.SeqNo) (other : system_message.seq_no.SeqNo) :
+  Result Bool
+  := do
+  ok (self.raw <= other.raw)
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::is_empty]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 66:2-68:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.is_empty
+  (self : system_message.delivery_window.DeliveryWindow) : Result Bool := do
+  system_message.seq_no.SeqNo.is_at_most self.highest self.acked
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::is_full]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 75:2-77:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.is_full
+  (self : system_message.delivery_window.DeliveryWindow) : Result Bool := do
+  let i ←
+    system_message.delivery_window.DeliveryWindow.unacknowledged_count self
+  ok (i >= self.capacity)
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::next]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 48:2-53:3
+    Visibility: public -/
+def system_message.seq_no.SeqNo.next
+  (self : system_message.seq_no.SeqNo) :
+  Result (Option system_message.seq_no.SeqNo)
+  := do
+  let o ← lift (U64.checked_add self.raw 1#u64)
+  match o with
+  | none => ok none
+  | some next_raw => ok (some { raw := next_raw })
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::try_allocate]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 84:2-92:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.try_allocate
+  (self : system_message.delivery_window.DeliveryWindow) :
+  Result (Option (system_message.delivery_window.DeliveryWindow ×
+    system_message.seq_no.SeqNo))
+  := do
+  let b ← system_message.delivery_window.DeliveryWindow.is_full self
+  if b
+  then ok none
+  else
+    let o ← system_message.seq_no.SeqNo.next self.highest
+    match o with
+    | none => ok none
+    | some next => ok (some ({ self with highest := next }, next))
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::is_after]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 57:2-59:3
+    Visibility: public -/
+def system_message.seq_no.SeqNo.is_after
+  (self : system_message.seq_no.SeqNo) (other : system_message.seq_no.SeqNo) :
+  Result Bool
+  := do
+  ok (self.raw > other.raw)
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::apply_reply]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 100:2-106:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.apply_reply
+  (self : system_message.delivery_window.DeliveryWindow)
+  (reply_seq : system_message.seq_no.SeqNo) :
+  Result (system_message.delivery_window.DeliveryWindow × Bool)
+  := do
+  let b ← system_message.seq_no.SeqNo.is_at_most reply_seq self.highest
+  if b
+  then
+    let b1 ← system_message.seq_no.SeqNo.is_after reply_seq self.acked
+    if b1
+    then ok ({ self with acked := reply_seq }, true)
+    else ok (self, false)
+  else ok (self, false)
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::clear]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 111:2-114:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.clear
+  (self : system_message.delivery_window.DeliveryWindow) :
+  Result (system_message.delivery_window.DeliveryWindow × Std.U64)
+  := do
+  let discarded ←
+    system_message.delivery_window.DeliveryWindow.unacknowledged_count self
+  let dw ← system_message.delivery_window.DeliveryWindow.new self.capacity
+  ok (dw, discarded)
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::should_clear_for_incarnation]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 119:2-121:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.should_clear_for_incarnation
+  (observed_incarnation : Std.U64) (announced_incarnation : Std.U64) :
+  Result Bool
+  := do
+  ok (announced_incarnation <= observed_incarnation)
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::is_reply_uid_valid]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 125:2-127:3
+    Visibility: public -/
+def system_message.delivery_window.DeliveryWindow.is_reply_uid_valid
+  (peer_uid : Std.U64) (reply_uid : Std.U64) : Result Bool := do
+  ok (reply_uid = peer_uid)
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::raw]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 42:2-44:3
+    Visibility: public -/
+def system_message.seq_no.SeqNo.impl.raw
+  (self : system_message.seq_no.SeqNo) : Result Std.U64 := do
+  ok self.raw
+
+/-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::evaluate]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 42:2-63:3
+    Visibility: public -/
+def system_message.receipt_decision.ReceiptDecision.evaluate
+  (last_received : system_message.seq_no.SeqNo)
+  (incoming : system_message.seq_no.SeqNo) :
+  Result (Option system_message.receipt_decision.ReceiptDecision)
+  := do
+  let o ← system_message.seq_no.SeqNo.next last_received
+  match o with
+  | none => ok none
+  | some expected =>
+    let i ← system_message.seq_no.SeqNo.impl.raw incoming
+    let i1 ← system_message.seq_no.SeqNo.impl.raw expected
+    if i = i1
+    then
+      ok (some
+        {
+          delivered := true,
+          reply_kind := system_message.reply_kind.ReplyKind.Ack,
+          reply_seq := incoming,
+          next_last_received := incoming
+        })
+    else
+      if i > i1
+      then
+        ok (some
+          {
+            delivered := false,
+            reply_kind := system_message.reply_kind.ReplyKind.Nack,
+            reply_seq := last_received,
+            next_last_received := last_received
+          })
+      else
+        ok (some
+          {
+            delivered := false,
+            reply_kind := system_message.reply_kind.ReplyKind.Ack,
+            reply_seq := last_received,
+            next_last_received := last_received
+          })
+
+/-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::delivered]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 67:2-69:3
+    Visibility: public -/
+def system_message.receipt_decision.ReceiptDecision.impl.delivered
+  (self : system_message.receipt_decision.ReceiptDecision) : Result Bool := do
+  ok self.delivered
+
+/-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::reply_kind]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 73:2-75:3
+    Visibility: public -/
+def system_message.receipt_decision.ReceiptDecision.impl.reply_kind
+  (self : system_message.receipt_decision.ReceiptDecision) :
+  Result system_message.reply_kind.ReplyKind
+  := do
+  ok self.reply_kind
+
+/-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::reply_seq]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 79:2-81:3
+    Visibility: public -/
+def system_message.receipt_decision.ReceiptDecision.impl.reply_seq
+  (self : system_message.receipt_decision.ReceiptDecision) :
+  Result system_message.seq_no.SeqNo
+  := do
+  ok self.reply_seq
+
+/-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::next_last_received]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 85:2-87:3
+    Visibility: public -/
+def system_message.receipt_decision.ReceiptDecision.impl.next_last_received
+  (self : system_message.receipt_decision.ReceiptDecision) :
+  Result system_message.seq_no.SeqNo
+  := do
+  ok self.next_last_received
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::FIRST]
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 30:2-30:42
+    Visibility: public -/
+@[global_simps, irreducible]
+def system_message.seq_no.SeqNo.FIRST : system_message.seq_no.SeqNo :=
+  { raw := 1#u64 }
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::new]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 36:2-38:3
+    Visibility: public -/
+def system_message.seq_no.SeqNo.new
+  (raw : Std.U64) : Result system_message.seq_no.SeqNo := do
+  ok { raw }
 
 end fraktor_remote_kernel_domain

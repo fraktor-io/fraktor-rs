@@ -1,0 +1,17 @@
+{
+  "issue": 553,
+  "behavior": "A shutdown handler registration (atexit or SetConsoleCtrlHandler) that fails during an add_hook is not recorded as installed: the next add_hook retries only that registration, and a registration that succeeded is never repeated",
+  "spec": "crates/fraktor-actor-adaptor-std/specs/shutdown_handler_setup.qnt",
+  "module": "shutdown_handler_setup",
+  "run": "retryFailedAtexitTest",
+  "replay": "shutdown-handler-setup",
+  "evidence": {
+    "operation": "Call add_hook while the atexit registration fails and the interrupt handler registration succeeds, then call add_hook twice more while both succeed",
+    "observation": "The second add_hook registers atexit again (attempts 2) without registering the interrupt handler again (attempts 1), and the third add_hook registers neither; the Once-like Fail-First variant diverges at the second add_hook",
+    "pending": {
+      "quint": "CI job URL not yet recorded; verified locally via quint test and Apalache verify (max-steps 6 and 8)",
+      "rust": "CI job URL not yet recorded; verified locally via shutdown_handler_setup_rejects_negative_control_runs",
+      "reach": "CI job URL not yet recorded; verified locally via shutdown_handler_setup_replays_positive_runs"
+    }
+  }
+}

@@ -12,25 +12,31 @@ FIXTURE = stream_fixture(
         "handlerFailureCancelsReplayTest",
         "preStartFailureContinuesReplayTest",
         "postStopFailureAndFinishReplayTest",
+        "postStopFailureAndDeliveryReplayTest",
     ),
     fields=("state",),
     mutants=(
         Mutant(
             name="lose_terminal",
             edits=(
-                ("    completedSignals: state.completedSignals + 1,", "    completedSignals: state.completedSignals,"),
+                (
+                    "      completedSignals: state.completedSignals + 1,",
+                    "      completedSignals: state.completedSignals,",
+                ),
             ),
             runs=("chasedTerminalReenqueuesReplayTest",),
+            violates=("completedDeliversTerminal", "executeCompletion"),
         ),
         Mutant(
             name="skip_queued_drop",
             edits=(
                 (
-                    "    finished: true,\n    pendingPayload: false,\n    payloadDrops: state.payloadDrops + 1,",
-                    "    finished: true,\n    pendingPayload: false,\n    payloadDrops: state.payloadDrops,",
+                    "      finished: true,\n      pendingPayload: false,\n      payloadDrops: state.payloadDrops + 1,",
+                    "      finished: true,\n      pendingPayload: false,\n      payloadDrops: state.payloadDrops,",
                 ),
             ),
             runs=("postStopFailureAndFinishReplayTest",),
+            violates=("pulledPayloadsAccountedFor", "finishGraph"),
         ),
     ),
 )

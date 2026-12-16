@@ -26,15 +26,17 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
+  ClusterDowningReason, CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, Reason,
+  ShutdownPhaseConfig, ShutdownReasonOverride, UnknownReason,
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
-use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ProcessExit, RejectedExecution};
 
 use core::error;
 use core::future;
@@ -42,6 +44,7 @@ use core::pin;
 use core::task;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use std::any::TypeId;
 use std::num;
 use std::sync::mpsc;
 use std::sync::Mutex;
@@ -1082,4 +1085,152 @@ fn coordinated_shutdown_waker_completes_without_manual_drive_with_async_bootstra
     .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
     .expect("async BootstrapSetup CoordinatedShutdown did not complete");
   worker.join().expect("worker thread panicked");
+}
+
+#[derive(Default)]
+struct RecordingProcessExit {
+  codes: Mutex<Vec<i32>>,
+}
+
+impl RecordingProcessExit {
+  fn codes(&self) -> Vec<i32> {
+    self.codes.lock().unwrap().clone()
+  }
+}
+
+impl ProcessExit for RecordingProcessExit {
+  fn exit(&self, exit_code: i32) {
+    self.codes.lock().unwrap().push(exit_code);
+  }
+}
+
+struct RecordingExitBoundary {
+  inner: ChannelBoundary,
+  process_exit: Arc<RecordingProcessExit>,
+}
+
+impl RecordingExitBoundary {
+  fn new(process_exit: Arc<RecordingProcessExit>) -> Self {
+    Self { inner: ChannelBoundary::new(), process_exit }
+  }
+}
+
+impl ShardBoundary for RecordingExitBoundary {
+  fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
+    Some(Arc::clone(&self.process_exit) as Arc<dyn ProcessExit>)
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.inner.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.inner.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.inner.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.inner.has_pending()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
+fn run_with_exit_recorder<R: Reason + 'static>(
+  name: &str,
+  config: CoordinatedShutdownConfig,
+  reason: R,
+) -> (bool, Vec<i32>) {
+  let recorder = Arc::new(RecordingProcessExit::default());
+  let settings = CoordinatedShutdownSettings::try_from(config).unwrap();
+  let mut system = ActorSystem::with_setup(
+    name,
+    Arc::new(RecordingExitBoundary::new(Arc::clone(&recorder))),
+    ActorSystemSetup::empty().with_setup(settings),
+  );
+  let co = system.register_extension(&CoordinatedShutdownId).unwrap();
+  let result = co.run(reason);
+  system.run_until_idle();
+  assert!(matches!(result.result(), Some(Ok(()))));
+  (system.when_terminated().is_completed(), recorder.codes())
+}
+
+// #144: CoordinatedShutdown must not exit the process when exit-jvm (exit_process) is off.
+#[test]
+fn coordinated_shutdown_must_not_exit_process_when_exit_process_is_off() {
+  let config = CoordinatedShutdownConfig {
+    terminate_actor_system: true,
+    exit_process: false,
+    exit_code: 42,
+    ..CoordinatedShutdownConfig::default()
+  };
+  let (terminated, codes) = run_with_exit_recorder("exitProcessOff", config, UnknownReason);
+  assert!(terminated);
+  assert!(codes.is_empty());
+}
+
+// #144: CoordinatedShutdown must exit the process with exit_code after terminating
+// the actor system when both terminate_actor_system and exit_process are on.
+#[test]
+fn coordinated_shutdown_must_exit_process_after_terminating_actor_system_when_exit_process_is_on() {
+  let config = CoordinatedShutdownConfig {
+    terminate_actor_system: true,
+    exit_process: true,
+    exit_code: 17,
+    ..CoordinatedShutdownConfig::default()
+  };
+  let (terminated, codes) = run_with_exit_recorder("exitProcessAfterTerminate", config, UnknownReason);
+  assert!(terminated);
+  assert_eq!(codes, vec![17]);
+}
+
+// #144: CoordinatedShutdown must exit the process immediately without terminating
+// the actor system when terminate_actor_system is off and exit_process is on.
+#[test]
+fn coordinated_shutdown_must_exit_process_immediately_when_terminate_is_off_and_exit_process_is_on() {
+  let config = CoordinatedShutdownConfig {
+    run_by_actor_system_terminate: false,
+    terminate_actor_system: false,
+    exit_process: true,
+    exit_code: 23,
+    ..CoordinatedShutdownConfig::default()
+  };
+  let (terminated, codes) = run_with_exit_recorder("exitProcessImmediate", config, UnknownReason);
+  assert!(!terminated);
+  assert_eq!(codes, vec![23]);
+}
+
+// #144: CoordinatedShutdown must apply per-reason exit_process and exit_code overrides.
+#[test]
+fn coordinated_shutdown_must_apply_per_reason_exit_process_and_exit_code_overrides() {
+  #[derive(Debug)]
+  struct CustomExitReason;
+  impl Reason for CustomExitReason {}
+
+  let downing_config = CoordinatedShutdownConfig {
+    terminate_actor_system: true,
+    exit_process: true,
+    exit_code: 0,
+    ..CoordinatedShutdownConfig::default()
+  };
+  let (_, codes) = run_with_exit_recorder("exitProcessClusterDowning", downing_config, ClusterDowningReason);
+  assert_eq!(codes, vec![-1]);
+
+  let mut custom_config = CoordinatedShutdownConfig {
+    terminate_actor_system: true,
+    exit_process: false,
+    exit_code: 0,
+    ..CoordinatedShutdownConfig::default()
+  };
+  custom_config.reason_overrides.insert(
+    TypeId::of::<CustomExitReason>(),
+    ShutdownReasonOverride { terminate_actor_system: None, exit_process: Some(true), exit_code: Some(42) },
+  );
+  let (_, codes) = run_with_exit_recorder("exitProcessCustomOverride", custom_config, CustomExitReason);
+  assert_eq!(codes, vec![42]);
 }

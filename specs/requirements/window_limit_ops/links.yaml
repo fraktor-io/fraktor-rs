@@ -41,8 +41,7 @@ scenarios:
     - gaPushSameOrOverflow
     - gaPushNewKey
     - gaComplete
-    mbt_replays:
-    - mbt-replays/stream-window-limit-ops.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:798-854
@@ -55,8 +54,7 @@ scenarios:
     quint_actions:
     - slidingPush
     - slidingComplete
-    mbt_replays:
-    - mbt-replays/stream-window-limit-ops.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946
@@ -76,8 +74,7 @@ scenarios:
     - dropPush
     - interspersePush
     - intersperseComplete
-    mbt_replays:
-    - mbt-replays/stream-window-limit-ops.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-406

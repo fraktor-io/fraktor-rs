@@ -1,6 +1,15 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/actor_context_system_stub.qnt",
   "source": "crates/fraktor-testkit-typed/tests/actor_context_system_stub_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "actor-context-system-stub-clears-address-on-terminate",
+    "actor-context-system-stub-reverts-terminated-on-close",
+    "actor-context-system-stub-wrong-protocol"
+  ],
   "package": "fraktor-testkit-typed",
   "target": "actor_context_system_stub_mbt_test",
   "test": "actor_context_system_stub_replays_the_runs",

@@ -16,36 +16,45 @@
 
 //! The facts an actor system reads from its platform when it starts.
 
+use alloc::string::String;
 use core::time::Duration;
 
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
-use fraktor_actor_port::ThreadFactory;
+use fraktor_actor_port::{ProcessExit, ThreadFactory};
 
 /// What an actor system takes from its shard boundary when it starts: the
-/// monotonic time it started at, and the factory of its threads.
+/// monotonic time it started at, the factory of its threads, the process
+/// shutdown hook registry, and the process-exit port.
 ///
 /// Mirrors the `startTime` and `threadFactory` that Pekko's
 /// `ActorSystemImpl` fixes when it is created (`ActorSystem.scala:571`,
 /// `926-927`). The port has no wall clock, so the start is a reading of the
-/// boundary's monotonic time.
+/// boundary's monotonic time. Coordinated shutdown reads the hook registry
+/// and the process-exit port in place of Pekko's `Runtime` shutdown hooks
+/// and `System.exit` (`CoordinatedShutdown.scala:238-296`).
 #[derive(Clone)]
 pub(crate) struct SystemPlatform {
+  system_name: String,
   started_at: Option<Duration>,
   thread_factory: Option<Arc<dyn ThreadFactory>>,
   shutdown_hooks: Option<Arc<dyn ShutdownHooks>>,
+  process_exit: Option<Arc<dyn ProcessExit>>,
 }
 
 impl SystemPlatform {
-  /// Reads the start time, thread factory, and shutdown hook registry of the
-  /// system named `name` from `boundary`.
+  /// Reads the start time, thread factory, shutdown hook registry, and
+  /// process-exit port of the system named `name` from `boundary`, and keeps
+  /// the name for the shutdown hooks it registers.
   pub(crate) fn read(boundary: &Weak<dyn ShardBoundary>, name: &str) -> Self {
     let boundary = boundary.upgrade();
     Self {
+      system_name: String::from(name),
       started_at: boundary.as_ref().and_then(|boundary| boundary.monotonic_time()),
       thread_factory: boundary.as_ref().and_then(|boundary| boundary.thread_factory(name)),
-      shutdown_hooks: boundary.and_then(|boundary| boundary.shutdown_hooks()),
+      shutdown_hooks: boundary.as_ref().and_then(|boundary| boundary.shutdown_hooks()),
+      process_exit: boundary.and_then(|boundary| boundary.process_exit()),
     }
   }
 
@@ -64,9 +73,19 @@ impl SystemPlatform {
     self.thread_factory.clone()
   }
 
+  /// Returns the process-exit port of the system's platform, when available.
+  pub(crate) fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
+    self.process_exit.clone()
+  }
+
   /// Returns whether the platform supplies a monotonic clock.
   pub(crate) fn has_clock(&self) -> bool {
     self.started_at.is_some()
+  }
+
+  /// Returns the name of the system the platform was read for.
+  pub(crate) fn system_name(&self) -> &str {
+    &self.system_name
   }
 
   /// Returns the process shutdown hook registry, when its platform supplies one.

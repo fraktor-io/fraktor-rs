@@ -13,6 +13,7 @@
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
-    "typed-behavior-interceptor-mutants"
+    "typed-behavior-interceptor-mutants",
+    "typed-behavior-interceptor-target-before-monitor"
   ]
 }

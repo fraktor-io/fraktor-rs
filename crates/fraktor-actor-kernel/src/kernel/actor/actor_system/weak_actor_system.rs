@@ -614,9 +614,11 @@ impl WeakActorSystem {
   ///
   /// A callback that panics in a system with a `FailureCatcher` does not cut
   /// the stop short: the stop finishes, the other callbacks and the stops
-  /// they cause are reported, and the first panic is raised again when the
-  /// outermost call into the system on that thread returns. The system keeps
-  /// running. Without a catcher the panic unwinds out of the stop at once.
+  /// they cause are reported, and the panic is published as an `Error` on
+  /// the event stream instead of reaching the caller, as Pekko's dispatcher
+  /// reports a callback that throws (`AbstractDispatcher.scala:220-224`). The
+  /// system keeps running. Without a catcher the panic unwinds out of the
+  /// stop at once.
   ///
   /// An end of the system that a callback starts, by stopping `/user` and
   /// driving the system or by calling

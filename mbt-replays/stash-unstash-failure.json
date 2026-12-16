@@ -1,6 +1,18 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt",
   "source": "crates/fraktor-testkit-typed/tests/stash_unstash_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "stash-unstash-failure-forgets-kept-on-error",
+    "stash-unstash-failure-ignores-the-kept-behavior",
+    "stash-unstash-failure-keeps-the-innermost",
+    "stash-unstash-failure-restart-keeps-the-stash",
+    "stash-unstash-failure-resume-drops-the-stash",
+    "stash-unstash-failure-resume-ignores-the-kept-behavior"
+  ],
   "package": "fraktor-testkit-typed",
   "target": "stash_unstash_failure_mbt_test",
   "test": "stash_unstash_failure_replays_the_selected_runs",

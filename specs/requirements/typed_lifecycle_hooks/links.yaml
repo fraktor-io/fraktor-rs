@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_lifecycle_hooks
+domain_code: TLH
+quint:
+  specs:
+  - spec: crates/fraktor-actor-typed/specs/typed_actor_system_close.qnt
+    model_internal:
+    - step
+    - init
+  - spec: crates/fraktor-actor-typed/specs/typed_stop_and_mdc.qnt
+    model_internal:
+    - step
+    - init
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-TLH-001:
+    quint_runs:
+    - typed_actor_system_close::closeWithoutChildrenTest
+    - typed_actor_system_close::closeStopsPinnedChildrenTest
+    - typed_actor_system_close::closeTwiceTest
+    - typed_actor_system_close::closeTimesOutTest
+    - typed_actor_system_close::closeTimesOutWhileAChildStopsTest
+    quint_actions:
+    - typed_actor_system_close::spawnChild
+    - typed_actor_system_close::close
+    - typed_actor_system_close::holdHook
+    - typed_actor_system_close::blockChildStop
+    quint_invariants:
+    - typed_actor_system_close::closeAwaitsTermination
+    - typed_actor_system_close::closeKeepsItsLimit
+    mbt_replays:
+    - mbt-replays/typed-actor-system-close.json
+    rust_tests:
+    - crates/fraktor-testkit-typed/tests/typed_actor_system_close_mbt_test.rs::typed_actor_system_close_replays_the_selected_runs
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/ActorSystem.scala:150-168
+  SCN-TLH-002:
+    quint_runs:
+    - typed_stop_and_mdc::poisonPillTypedTest
+    - typed_stop_and_mdc::poisonPillAnyTest
+    - typed_stop_and_mdc::poisonPillSelfTest
+    quint_actions:
+    - typed_stop_and_mdc::spawn
+    - typed_stop_and_mdc::tellPoisonPill
+    quint_invariants:
+    - typed_stop_and_mdc::poisonPillIsSignal
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc.json
+    rust_tests:
+    - crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:117-118
+  SCN-TLH-003:
+    quint_runs:
+    - typed_stop_and_mdc::stopCallbackTest
+    - typed_stop_and_mdc::stopCallbackAfterFailedPostStopTest
+    - typed_stop_and_mdc::initiallyStoppedTest
+    - typed_stop_and_mdc::kitPostStopTest
+    quint_actions:
+    - typed_stop_and_mdc::tellStop
+    - typed_stop_and_mdc::signalPostStop
+    quint_invariants:
+    - typed_stop_and_mdc::callbackOnlyAfterSuccessfulPostStop
+    - typed_stop_and_mdc::callbackAtMostOnce
+    - typed_stop_and_mdc::stoppedRunsCallback
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc.json
+    rust_tests:
+    - crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/Behavior.scala:309-312
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:346-365
+  SCN-TLH-004:
+    quint_runs:
+    - typed_stop_and_mdc::mdcTest
+    quint_actions:
+    - typed_stop_and_mdc::tellLog
+    - typed_stop_and_mdc::tellBoom
+    quint_invariants:
+    - typed_stop_and_mdc::mdcClearedAfterHandling
+    - typed_stop_and_mdc::failureLogHasNoMessageMdc
+    - typed_stop_and_mdc::outerMdcWins
+    - typed_stop_and_mdc::nestedMdcKeepsOuterKeys
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc.json
+    rust_tests:
+    - crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/WithMdcBehaviorInterceptor.scala:51-105
+negative_control_runs:
+  typed_actor_system_close::bugCloseSingleDrainTest:
+    ears_ids:
+    - EARS-TLH-001
+    breaks:
+    - typed_actor_system_close::closeAwaitsTermination
+    mbt_replays:
+    - mbt-replays/typed-actor-system-close-single-drain.json
+  typed_stop_and_mdc::bugPoisonPillAsMessageTest:
+    ears_ids:
+    - EARS-TLH-002
+    breaks:
+    - typed_stop_and_mdc::poisonPillIsSignal
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-poison-pill-as-message.json
+  typed_stop_and_mdc::bugCallbackAfterFailedPostStopTest:
+    ears_ids:
+    - EARS-TLH-003
+    breaks:
+    - typed_stop_and_mdc::callbackOnlyAfterSuccessfulPostStop
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-callback-after-failed-post-stop.json
+  typed_stop_and_mdc::bugCallbackTwiceTest:
+    ears_ids:
+    - EARS-TLH-003
+    breaks:
+    - typed_stop_and_mdc::callbackAtMostOnce
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-callback-twice.json
+  typed_stop_and_mdc::bugStoppedIgnoresPostStopTest:
+    ears_ids:
+    - EARS-TLH-003
+    breaks:
+    - typed_stop_and_mdc::stoppedRunsCallback
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-stopped-ignores-post-stop.json
+  typed_stop_and_mdc::bugMdcNotClearedOnReturnTest:
+    ears_ids:
+    - EARS-TLH-004
+    breaks:
+    - typed_stop_and_mdc::mdcClearedAfterHandling
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-mdc-not-cleared-on-return.json
+  typed_stop_and_mdc::bugFailureLogKeepsMessageMdcTest:
+    ears_ids:
+    - EARS-TLH-004
+    breaks:
+    - typed_stop_and_mdc::failureLogHasNoMessageMdc
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-failure-log-keeps-message-mdc.json
+  typed_stop_and_mdc::bugInnerMdcWinsTest:
+    ears_ids:
+    - EARS-TLH-004
+    breaks:
+    - typed_stop_and_mdc::outerMdcWins
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-inner-mdc-wins.json
+  typed_stop_and_mdc::bugMdcReplacesOuterKeysTest:
+    ears_ids:
+    - EARS-TLH-004
+    breaks:
+    - typed_stop_and_mdc::nestedMdcKeepsOuterKeys
+    mbt_replays:
+    - mbt-replays/typed-stop-and-mdc-mdc-replaces-outer-keys.json
+  typed_actor_system_close::bugTimeoutWithoutErrorTest:
+    ears_ids:
+    - EARS-TLH-001
+    breaks:
+    - typed_actor_system_close::closeAwaitsTermination
+    mbt_replays:
+    - mbt-replays/typed-actor-system-close-timeout-without-error.json
+  typed_actor_system_close::bugCloseIgnoresLimitTest:
+    ears_ids:
+    - EARS-TLH-001
+    breaks:
+    - typed_actor_system_close::closeKeepsItsLimit
+    mbt_replays:
+    - mbt-replays/typed-actor-system-close-ignores-limit.json
+source_cases:
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorSystemSpec.scala
+  case: close method terminates ActorSystem
+  line: 50
+  scenarios:
+  - SCN-TLH-001
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
+  case: be useful for implementing signal based PoisonPill
+  line: 306
+  scenarios:
+  - SCN-TLH-002
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
+  case: intercept PostStop
+  line: 400
+  scenarios:
+  - SCN-TLH-003
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
+  case: be possible to combine with MDC
+  line: 493
+  scenarios:
+  - SCN-TLH-004
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
+  case: be possible to combine with PoisonPillInterceptor
+  line: 513
+  scenarios:
+  - SCN-TLH-002

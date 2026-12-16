@@ -19,7 +19,7 @@
 
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
+use fraktor_stream_kernel_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
 
 use super::SourceStage;
 use crate::kernel::{
@@ -222,6 +222,11 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
       match StreamError::catching(|| iter.next()) {
         | Ok(Some(Ok(element))) => {
           cx.push(OutletId::new(0), element).map_err(StreamError::from_protocol)?;
+          // A hint is optional. A failed probe leaves exhaustion unknown until the next pull.
+          let upper = StreamError::catching(|| iter.size_hint().1).unwrap_or(None);
+          if IteratorCompletion::after_push(upper) == IteratorCompletion::Complete {
+            cx.complete_stage();
+          }
           return Ok(());
         },
         | Ok(Some(Err(err))) => {

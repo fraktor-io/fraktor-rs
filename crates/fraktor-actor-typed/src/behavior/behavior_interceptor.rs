@@ -158,4 +158,16 @@ pub trait BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + S
   fn transform_messages_info(&self) -> Option<(u64, &'static Location<'static>)> {
     None
   }
+
+  /// Returns whether this interceptor is a [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor).
+  #[doc(hidden)]
+  fn is_poison_pill_interceptor(&self) -> bool {
+    false
+  }
+
+  /// Returns whether this interceptor is a `WithMdcBehaviorInterceptor`.
+  #[doc(hidden)]
+  fn is_with_mdc_interceptor(&self) -> bool {
+    false
+  }
 }
