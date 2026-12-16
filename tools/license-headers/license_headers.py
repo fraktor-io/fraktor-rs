@@ -35,8 +35,8 @@ from header_core import (
     valid_expression,
 )
 from notice_render import PekkoGitReader, render_pekko_notice_lines
-from original_apache import original_apache, read_evidence
 from origin_decisions import DECISIONS_DEFAULT, MANIFEST_COLUMNS, apply_decisions, load_decisions, read_manifest
+from original_apache import original_apache, read_evidence
 
 
 def tracked_files(root):

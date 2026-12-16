@@ -16,8 +16,8 @@ from header_core import (
     split_lines_strict,
     valid_expression,
 )
-from original_apache import original_apache, read_evidence
 from origin_decisions import MANIFEST_COLUMNS, apply_decisions, manifest_errors, read_manifest
+from original_apache import original_apache, read_evidence
 
 HINT_APPLY = "Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`"
 
@@ -97,7 +97,7 @@ def _split_semicolon(value):
     return [item for item in value.split(";") if item]
 
 
-def _check_crates_files(root, crates_rs, ext_map, manifest_by_path, decided, read_utf8, evidence):
+def _check_crates_files(crates_rs, ext_map, manifest_by_path, decided, read_file, evidence):
     counts = {"original-apache": 0, "apache": 0, "dual": 0, "external": 0, "held": 0, "missing": 0}
     errors = []
     seen_keys = set()
@@ -111,7 +111,7 @@ def _check_crates_files(root, crates_rs, ext_map, manifest_by_path, decided, rea
 
     for rel in crates_rs:
         try:
-            text = read_utf8(root / rel)
+            text = read_file(rel)
             if rel in evidence:
                 if rel in manifest_by_path or rel in ext_map:
                     raise HeaderError("origin-conflict", "existing attribution takes precedence")
@@ -174,13 +174,21 @@ def run_remove_mode(root, decisions_path, list_files, helpers):
     if err:
         return 1, [], [f"ERROR decisions {err}"]
     ext_map = helpers["allowed_external_map"](decisions)
+    try:
+        evidence = read_evidence(root, decisions)
+    except (HeaderError, OSError, UnicodeError) as exc:
+        return 1, [], [f"ERROR evidence {exc}"]
     crates_rs, _others = helpers["tracked_files"](root)
     errors = []
     planned = []
     for rel in crates_rs:
         try:
             old_text = helpers["read_utf8"](root / rel)
-            new_text, action = remove_header(old_text, allowed_external=ext_map.get(rel, ()))
+            if rel in evidence:
+                new_text = original_apache(old_text, evidence[rel], remove=True)
+                action = "removed" if new_text != old_text else "none"
+            else:
+                new_text, action = remove_header(old_text, allowed_external=ext_map.get(rel, ()))
             planned.append((rel, old_text, new_text, action))
         except HeaderError as herr:
             errors.append(f"ERROR {herr.code} {rel} {herr.message}")
@@ -233,7 +241,7 @@ def run_check_mode(root, manifest_path, decisions_path, list_files, helpers):
     except (HeaderError, OSError, UnicodeError) as exc:
         return 1, [f"ERROR evidence {exc}"], []
     counts, errors, seen_keys, spdx_by_path, listing = _check_crates_files(
-        root, crates_rs, ext_map, manifest_by_path, decided, helpers["read_utf8"], evidence
+        crates_rs, ext_map, manifest_by_path, decided, lambda rel: helpers["read_utf8"](root / rel), evidence
     )
 
     if manifest is not None:

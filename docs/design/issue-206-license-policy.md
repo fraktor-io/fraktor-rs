@@ -371,6 +371,9 @@ Both check modes require matching evidence for this form. Missing evidence, dupl
 conflicting decisions, existing manifest rows or a digest mismatch block this classification.
 The historical manifest stays unchanged. For new Rust files, the changed-origin gate rejects an SPDX-only header when the file or its parent module requires a third-party notice.
 
+When regenerating the origin manifest, the classifier validates the evidence ledger as policy data.
+Its upstream comparisons do not create a source attribution row.
+
 #### Kind 2: Original files (`kind = original`, `MIT OR Apache-2.0`, applied in Stage B)
 
 ```rust
@@ -602,7 +605,7 @@ Because the previous `tools/license-headers/apply_ported_headers.py` (and `_test
 | Default (no args, dry-run) | Summarizes header states (`apache`, `dual`, `external`, `missing`, `invalid`, `conflict`) across all `crates/**/*.rs`. Writes nothing | 0 |
 | `--apply --manifest <path.tsv>` | Writes only rows with `走査範囲 = crates`. Applies Kind 1 (copied upstream notice, §3.1) for `Apache-2.0` or external expressions, Kind 2 for `MIT OR Apache-2.0`, and skips `保留`. Pre-validates all files first (§7.1 I6: `crates` row set equals tracked files, no duplicates, known `付けるSPDX` values, valid UTF-8, no kind conflict or unknown SPDX, all `原典ファイル` readable in upstream git, all copied lines <= 100 chars) and writes only if every check passes | 0 on success / 1 on validation failure (0 files written) |
 | `--apply --kind {pekko\|original\|original-apache} <path...>` | Idempotently applies the requested header to specific files (such as newly ported or original files). `pekko` accepts one or more `--source <upstream-path>` flags to copy notices (falling back to §3.1 default notice if omitted). Refuses without modifying if another kind or unknown SPDX is present, if `SPDX-License-Identifier:` appears in the body, if `original` is requested on a file with a C3 marker, or if `original` is requested without a `MIT OR Apache-2.0` row in the decisions file (§3.2; see Kind 1a for verified originals) (L3) | 0 on success / 1 on error |
-| `--remove` | Removes tool-managed license header blocks from all `crates/**/*.rs` without consulting the manifest or markers (fixes F4). Skips external headers allowed by the decisions file (M3) and lists their paths. Halts with an error on unrecognized SPDX blocks to prevent accidental deletion (fail-first pre-validation) | 0 on success / 1 on error |
+| `--remove` | Removes tool-managed license header blocks from all `crates/**/*.rs` (F4). For Kind 1a, validates the evidence and headed file digest before removing only the SPDX line and separator. Skips external headers allowed by the decisions file (M3) and lists their paths. Halts with an error on unrecognized SPDX blocks to prevent accidental deletion (fail-first pre-validation) | 0 on success / 1 on error |
 | `--check` | Runs C1-C4 on all `crates/**/*.rs` (lightweight check without manifest) | 0 if all pass / 1 on violation |
 | `--list` (composable with any mode) | Prints per-file status. For `--apply` and `--remove`, reports status on the **post-write content** (legacy `apply_ported_headers.py` reported pre-write content, flagged by CodeRabbit on PR #215; legacy tool is deleted in step 2) | - |
 | `--check --manifest <path.tsv>` (**used in CI**, M1) | Runs C1-C4 plus C5 (manifest check) and C6 (copied notices) across all 433 TSV rows and all new `crates/**/*.rs` files not in the TSV. Uses `origin_decisions.manifest_errors` for the upstream-free part of C5 (§3.4.4). `保留` rows pass only when they have no SPDX (counted as `held`). Prints violation kind, path, and fix hint | 0 if all pass / 1 on violation |
