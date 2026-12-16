@@ -17,6 +17,7 @@ from pathlib import Path
 
 import yaml
 from gherkin.parser import Parser
+from gherkin.token_matcher import TokenMatcher
 from gherkin.token_scanner import TokenScanner
 
 REQUIREMENTS = "specs/requirements"
@@ -138,18 +139,15 @@ def _scenario_nodes(children: list[dict]) -> Iterator[dict]:
             yield from _scenario_nodes(child["rule"].get("children", []))
 
 
-LANGUAGE_DIRECTIVE = re.compile(r"^\s*#\s*language\s*:\s*([a-zA-Z0-9_-]+)\s*$")
-
-
 def _explicit_feature_language(text: str) -> str | None:
-    """feature 先頭のコメントから明示の `# language:` を取り出す。"""
+    """feature 先頭のコメントから Gherkin パーサと同じ規則で明示の `# language:` を取り出す。"""
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
             continue
         if not stripped.startswith("#"):
             return None
-        if match := LANGUAGE_DIRECTIVE.match(line):
+        if match := TokenMatcher.LANGUAGE_RE.match(line):
             return match.group(1)
     return None
 
@@ -175,7 +173,8 @@ def parse_feature(text: str) -> tuple[list[Scenario], str | None, str | None]:
                 [*(_step_text(s) for s in node.get("steps", [])), *_examples_text(node)],
             )
         )
-    return scenarios, (feature.get("language") if explicit is not None else None), None
+    parsed_language = feature.get("language")
+    return scenarios, (parsed_language if explicit is not None and explicit == parsed_language else None), None
 
 
 @dataclass

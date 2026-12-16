@@ -923,6 +923,16 @@ Fonctionnalité: mini
         self.fx.write("specs/requirements/mini/scenarios.feature", unknown)
         self.assertIn("gherkin-syntax", self.fx.rules())
 
+        for invalid_header in ("# language: en2", "# language: 123"):
+            with self.subTest(header=invalid_header):
+                self._switch_to_english()
+                self.fx.write(
+                    "specs/requirements/mini/scenarios.feature",
+                    self.ENGLISH_FEATURE.replace("# language: en", invalid_header),
+                )
+                found = {(f.rule, f.key) for f in rt.findings(Tree(self.fx.root))}
+                self.assertIn(("gherkin-syntax", "language"), found)
+
     def test_mixed_language_statements_never_fall_back(self):
         # English feature + Japanese EARS must fail ears-pattern
         self.fx.write("specs/requirements/mini/scenarios.feature", self.ENGLISH_FEATURE)
