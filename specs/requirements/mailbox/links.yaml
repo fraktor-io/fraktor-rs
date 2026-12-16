@@ -353,6 +353,51 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-591
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:729-735
 negative_control_runs:
+  mailbox_selection::withoutFallbackBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutDispatcherCheckBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutBalancingControlBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutDefaultKindBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutEmptyDispatcherStashBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutDefaultStashBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withDefaultMailboxStashFirstBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutBuiltinLookupBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  mailbox_selection::withoutBuiltinInheritanceBreaksInvariantTest:
+    ears_ids: [EARS-MBX-001]
+    breaks: [mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
+    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   closed_mailbox_routing::droppedClosedWatchTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
   closed_mailbox_routing::droppedResentStopTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
   closed_mailbox_routing::watchClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
@@ -539,11 +584,6 @@ gaps:
     kind: missing-in-quint
     issue: "#55"
     note: ActorMailboxSpec.scala:440-459 が確かめるキューの種類（multiple-consumer）の選択は mailbox_selection.qnt が書く。その列を BalancingDispatcher の複数のアクターが分けて取り出す振る舞い（二重の取り出しも取りこぼしも無い）はどの .qnt にも無い
-  - id: GAP-MBX-006
-    ears_ids: [EARS-MBX-001]
-    kind: negative-control-gap
-    issue: "#119"
-    note: mailbox_selection.qnt に壊したモードが invariant を破ることを示す負の対照の run が無い。壊したモードは action（withoutFallback ほか 9 つ）として書かれ、scripts/mailbox_selection_fixtures.py の反例を mbt-replays/mailbox-selection-mutants.json が Rust で退ける
   - id: GAP-MBX-002
     kind: missing-in-quint
     issue: "#119"
