@@ -3,7 +3,7 @@
 English | [日本語版](index.ja.md)
 
 The `.github/` directory holds the GitHub Actions workflows, issue templates, composite actions, and release automation scripts for `fraktor-io/fraktor-rs`.
-Pull request verification runs full Rust, Quint, Lean 4, and documentation checks on `pull_request`, while `merge_group` performs fail-closed precondition fingerprint checks on `ubuntu-latest` without re-running heavy build jobs.
+CI checks two merge queue preconditions. The checkout must match `merge_group.head_sha`, and its first-parent history must include `merge_group.base_sha`. CI uses the diff between those commits to select checks for the combined tree.
 The release gate and publisher use `cargo metadata` from the workspace root to select all publishable crates. They include libraries under `crates/` and exclude examples and tools. Offline tests check dependency order and version alignment even while publishing is disabled.
 
 For the full 22-workflow catalog, architecture diagram, and design rationale, read [GitHub Actions workflow architecture](workflows/README.md).
@@ -39,5 +39,5 @@ For the full 22-workflow catalog, architecture diagram, and design rationale, re
 - [GitHub workflow guide](../docs/guides/github-workflow.md) ([日本語版](../docs/guides/github-workflow.ja.md)): repository rules for issues, pull requests, review threads, and the merge queue.
 - [Pre-PR verification and enforcement](../docs/guides/enforcement.md) ([日本語版](../docs/guides/enforcement.ja.md)): local commands that mirror CI fast gates and full PR checks.
 - [`scripts/check_workflows.py`](../scripts/check_workflows.py): static linter enforcing workflow trigger, concurrency, Windows shell, `needs` skip propagation, `rust-cache` save policy, `check_pr.sh` parity, and no-checkout-on-`pull_request_target` rules.
-- [`scripts/check_merge_group_precondition.py`](../scripts/check_merge_group_precondition.py): records and verifies fail-closed `merge_group` precondition artifacts for `main-pr-ci`, `docs-ci`, `quint`, and `lean`.
+- [`scripts/detect_docs_ci_changes.py`](../scripts/detect_docs_ci_changes.py) selects Docs CI jobs by changed path.
 - [`scripts/check_fast_gates.sh`](../scripts/check_fast_gates.sh) and [`scripts/check_pr.sh`](../scripts/check_pr.sh): local entry points matching CI verification gates.
