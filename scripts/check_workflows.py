@@ -95,7 +95,9 @@ def token_permissions_violations(path: str, workflow: dict) -> list[Violation]:
         isinstance(permissions, dict) and all(level in ("read", "none") for level in permissions.values())
     ):
         return []
-    return [Violation(path, "token-permissions", "Declare empty or read-only top-level permissions. Grant writes per job.")]
+    return [
+        Violation(path, "token-permissions", "Declare empty or read-only top-level permissions. Grant writes per job.")
+    ]
 
 
 def edited_violations(path: str, workflow: dict) -> list[Violation]:
