@@ -23,4 +23,6 @@ pub enum PropsEntryKind {
   Dispatcher,
   /// A mailbox selector node (`MailboxSelector`).
   Mailbox,
+  /// An actor tag set, including an empty set.
+  Tags,
 }
