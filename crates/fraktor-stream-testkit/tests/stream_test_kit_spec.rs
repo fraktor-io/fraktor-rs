@@ -145,10 +145,9 @@ fn probe_expect_next_pf_fails_with_wrong_element() {
 
 #[test]
 fn probe_expect_next_with_timeout_pf_fails_after_timeout_when_element_delayed() {
-  let message = delayed_element_message(|probe, timeout| {
+  assert_timeout_before_delivery(|probe, timeout| {
     probe.expect_next_with_timeout_pf(timeout, |&n| (n == 1).then_some(()));
   });
-  assert!(message.contains("timeout"), "{message}");
 }
 
 #[test]
@@ -170,10 +169,9 @@ fn probe_expect_next_chaining_pf_fails_with_wrong_element() {
 
 #[test]
 fn probe_expect_next_chaining_pf_fails_after_timeout_when_element_delayed() {
-  let message = delayed_element_message(|probe, timeout| {
+  assert_timeout_before_delivery(|probe, timeout| {
     probe.expect_next_chaining_pf_within(timeout, |&n| (n == 1).then_some(()));
   });
-  assert!(message.contains("timeout"), "{message}");
 }
 
 #[test]
@@ -192,13 +190,13 @@ fn assertion_message(check: impl FnOnce()) -> String {
     .unwrap_or_default()
 }
 
-fn delayed_element_message(expect: impl FnOnce(&TestSubscriber<i32>, Duration)) -> String {
+fn assert_timeout_before_delivery(expect: impl FnOnce(&TestSubscriber<i32>, Duration)) {
   let timeout = dilated(Duration::from_millis(100));
   let probe = TestSubscriber::<i32>::probe();
   let message = assertion_message(|| expect(&probe, timeout));
+  assert!(message.starts_with("timeout ("), "{message}");
   probe.on_next(1);
   probe.expect_next(1);
-  message
 }
 
 fn dilated(duration: Duration) -> Duration {

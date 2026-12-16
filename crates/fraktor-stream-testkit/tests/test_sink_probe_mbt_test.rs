@@ -151,12 +151,18 @@ fn classify(message: &str, collected: &[i32]) -> (String, Vec<i32>) {
     let list = rest.rsplit_once("after collecting ").map_or("[]", |(_, list)| list);
     return (String::from("on-error"), serde_json::from_str(list).expect("collected elements in toStrict message"));
   }
-  let failure = if message.contains("timeout") {
+  let failure = if message.starts_with("timeout (") && message.ends_with(") while expecting SubscriberEvent") {
     "timeout"
-  } else if message.contains("message matching partial function") {
+  } else if message == "expected message matching partial function" {
     "no-match"
-  } else {
+  } else if message.starts_with("expected OnComplete, got OnError(")
+    || message == "expected OnComplete, got OnNext"
+    || message == "expected OnError, got OnNext"
+    || message.contains("expected OnNext(") && message.contains(", got OnNext(")
+  {
     "mismatch"
+  } else {
+    panic!("unexpected probe assertion: {message}")
   };
   (String::from(failure), collected.to_vec())
 }
@@ -212,8 +218,20 @@ fn test_sink_probe_rejects_lenient_mutants() {
   // Mutant fixture negative control: the mutant passes expectComplete on OnError, reports a
   // timeout as a mismatch, and drops what toStrict collected. The probe must follow each run up to
   // the mutated assertion and part from it there.
-  for (run_name, rows) in traces(include_str!("test_sink_probe_lenient_traces.json")) {
-    let (step, _) = first_divergence(&rows).unwrap_or_else(|| panic!("{run_name}: the probe follows the mutant"));
+  let mutants = traces(include_str!("test_sink_probe_lenient_traces.json"));
+  assert_eq!(mutants.len(), 3);
+  for (run_name, rows) in mutants {
+    let (step, observed) =
+      first_divergence(&rows).unwrap_or_else(|| panic!("{run_name}: the probe follows the mutant"));
     assert_eq!(step, rows.len() - 1, "{run_name}: the probe parts from the mutant at its last assertion");
+    let (action, failure, collected) = match run_name.as_str() {
+      | "expectCompleteRejectsErrorTest" => ("expectComplete", "mismatch", vec![]),
+      | "expectNextWithTimeoutPFTimesOutTest" => ("expectNextWithTimeoutPF(1)", "timeout", vec![]),
+      | "toStrictFailsOnErrorWithPrefixTest" => ("toStrict", "on-error", vec![1, 2]),
+      | _ => panic!("unexpected mutant {run_name}"),
+    };
+    assert_eq!(rows[step].action, action, "{run_name}");
+    let expected = Observed { verdict: String::from("fail"), failure: String::from(failure), collected };
+    assert_eq!(observed, expected, "{run_name}");
   }
 }
