@@ -69,6 +69,10 @@ where
 
   /// Creates a runner seeded from the clock (`new ScriptRunner(op, settings, script,
   /// maximumOverrun, maximumRequest, maximumBuffer)`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if `maximum_overrun` is less than two.
   #[must_use]
   pub fn new(
     script: Script<In, Out>,
@@ -82,6 +86,10 @@ where
   }
 
   /// Creates a runner whose random choices are reproducible from `seed`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `maximum_overrun` is less than two.
   #[must_use]
   pub fn with_seed(
     script: Script<In, Out>,
@@ -91,6 +99,7 @@ where
     maximum_buffer: usize,
     seed: u64,
   ) -> Self {
+    assert!(maximum_overrun > 1, "maximum_overrun must exceed one");
     let mut runner = Self {
       probe: LinearStreamProbe::manual(operators, &Attributes::none()),
       current_script: script,
@@ -112,7 +121,7 @@ where
   ///
   /// # Panics
   ///
-  /// Panics with the steps leading to the failure if the operators diverge from the script or
+  /// Panics if `maximum_request` is zero. Reports the steps leading to failure if the operators diverge or
   /// make no progress for 250 rounds.
   pub fn run(mut self) {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
@@ -123,6 +132,7 @@ where
       self.do_run();
     }));
     if let Err(payload) = outcome {
+      self.probe.shutdown();
       let cause = payload
         .downcast_ref::<String>()
         .cloned()
@@ -144,21 +154,25 @@ where
       if self.current_script.completed() {
         break;
       }
-      let tie_break = self.next_u64() & 1 == 1;
-      if self.may_provide_input() && (!self.may_request_more() || tie_break) {
-        let (input, next_script) = self.current_script.provide_input();
-        self.debug_log.push(format!("test environment produces [{input:?}]"));
-        self.pending_requests -= 1;
-        self.current_script = next_script;
-        self.probe.send_next(input);
-      } else if self.may_request_more() && (!self.may_provide_input() || !tie_break) {
-        let demand = self.next_demand();
-        self.request(demand);
-      } else if !self.current_script.some_ins_pending() && !self.completed {
-        self.debug_log.push(String::from("test environment completes"));
-        self.probe.send_complete();
-        self.completed = true;
-      }
+      self.advance();
+    }
+  }
+
+  fn advance(&mut self) {
+    let tie_break = self.next_u64() & 1 == 1;
+    if self.may_provide_input() && (!self.may_request_more() || tie_break) {
+      let (input, next_script) = self.current_script.provide_input();
+      self.debug_log.push(format!("test environment produces [{input:?}]"));
+      self.pending_requests -= 1;
+      self.current_script = next_script;
+      self.probe.send_next(input);
+    } else if self.may_request_more() && (!self.may_provide_input() || !tie_break) {
+      let demand = self.next_demand();
+      self.request(demand);
+    } else if !self.current_script.some_ins_pending() && !self.completed {
+      self.debug_log.push(String::from("test environment completes"));
+      self.probe.send_complete();
+      self.completed = true;
     }
   }
 
@@ -191,7 +205,7 @@ where
   fn may_provide_input(&self) -> bool {
     self.current_script.some_ins_pending()
       && self.pending_requests > 0
-      && self.current_script.pending_outs() <= self.maximum_buffer
+      && self.current_script.pending_outs().max(0).cast_unsigned() <= self.maximum_buffer
   }
 
   const fn may_request_more(&self) -> bool {
@@ -201,7 +215,8 @@ where
   /// `ScriptRunner.getNextDemand`.
   fn next_demand(&mut self) -> usize {
     let max = self.remaining_demand.min(self.maximum_request);
-    if max <= 1 {
+    assert!(max > 0, "maximum_request must be positive");
+    if max == 1 {
       self.remaining_demand = 0;
       return 1;
     }
@@ -216,11 +231,8 @@ where
     self.outstanding_demand += demand;
   }
 
-  /// A value in `[low, high)`, or `low` when the range is empty (`ThreadLocalRandom.nextInt`).
+  /// Samples the nonempty range `[low, high)` (`ThreadLocalRandom.nextInt`).
   fn next_int(&mut self, low: usize, high: usize) -> usize {
-    if high <= low {
-      return low;
-    }
     low + (self.next_u64() % (high - low) as u64) as usize
   }
 
@@ -243,3 +255,6 @@ const fn initial_random_state(seed: u64) -> u64 {
     | state => state,
   }
 }
+
+#[cfg(test)]
+mod script_runner_mbt_test;

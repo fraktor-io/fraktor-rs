@@ -984,7 +984,7 @@ pub const fn fraktor_stream_testkit::testkit::GraphSeqSink::new() -> Self	stream
 pub const fn fraktor_stream_testkit::testkit::GraphTerminalSource::completed(lazy: bool) -> Self	gap-testkit-state
 pub const fn fraktor_stream_testkit::testkit::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	gap-testkit-state
 pub const fn fraktor_stream_testkit::testkit::Script::completed(&self) -> bool	stream-scripted-test-harness
-pub const fn fraktor_stream_testkit::testkit::Script::pending_outs(&self) -> usize	stream-scripted-test-harness
+pub const fn fraktor_stream_testkit::testkit::Script::pending_outs(&self) -> isize	stream-scripted-test-harness
 pub const fn fraktor_stream_testkit::testkit::Script::some_outs_pending(&self) -> bool	stream-scripted-test-harness
 pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state

@@ -20,11 +20,16 @@
 use std::{
   any::Any,
   panic::{catch_unwind, AssertUnwindSafe},
-  sync::Arc,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
 };
 
 use fraktor_stream_kernel::kernel::{
+  error::StreamError,
   operators::{FlowStage, MapStage},
+  stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{Script, ScriptRunner};
@@ -62,8 +67,9 @@ fn script_allows_a_phase_outputs_only_after_its_last_input() {
   assert!(!script.completed());
   let completed = script.complete();
   assert!(completed.completed());
-  assert_eq!(completed.pending_outs(), 0);
-  assert!(completed.debug().contains("pending=(0 in, 0 out)"), "{}", completed.debug());
+  assert_eq!(completed.pending_outs(), -1);
+  assert!(completed.some_outs_pending());
+  assert!(completed.debug().contains("pending=(0 in, -1 out)"), "{}", completed.debug());
 }
 
 #[test]
@@ -126,4 +132,61 @@ fn script_runner_fails_when_the_operator_completes_prematurely() {
   let script: Script<i32, i32> = Script::new([(vec![1], vec![2, 3])]);
   let message = panic_message(|| ScriptRunner::with_seed(script, plus(1), 3, 3, 3, 11).run());
   assert!(message.contains("received onComplete prematurely"), "{message}");
+}
+
+#[test]
+fn script_transitions_share_elements_but_advance_independent_cursors() {
+  let input = Arc::new(1);
+  let output = Arc::new(2);
+  let script = Script::new([(vec![input.clone()], vec![output.clone()])]);
+  let (sent, next) = script.provide_input();
+  let done = next.consume_output(output.clone()).complete();
+  assert_eq!(script.pending_ins(), 1);
+  assert_eq!(next.pending_outs(), 1);
+  assert!(done.completed());
+  assert_eq!(sent, input);
+  assert_eq!(Arc::strong_count(&input), 3);
+  assert_eq!(Arc::strong_count(&output), 2);
+}
+
+#[test]
+fn script_runner_rejects_empty_overrun_ranges() {
+  for limit in [0, 1] {
+    let message = panic_message(|| drop(ScriptRunner::with_seed(increment_script(1), plus(1), limit, 3, 3, 7)));
+    assert!(message.contains("maximum_overrun"), "{message}");
+  }
+}
+
+#[test]
+fn script_runner_rejects_zero_request_but_allows_one() {
+  let message = panic_message(|| ScriptRunner::with_seed(increment_script(1), plus(1), 2, 0, 3, 7).run());
+  assert!(message.contains("maximum_request"), "{message}");
+  ScriptRunner::with_seed(increment_script(1), plus(1), 2, 1, 3, 7).run();
+}
+
+struct ObservableMap(Arc<AtomicBool>);
+
+impl FlowStage for ObservableMap {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (mut logic, mat) = MapStage::new(|x: i32| x + 2).create_logic_and_materialized_value(in_conn, out_conn, cx)?;
+    let stopped = self.0.clone();
+    logic.set_post_stop(move || stopped.store(true, Ordering::SeqCst));
+    Ok((logic, mat))
+  }
+}
+
+#[test]
+fn script_runner_stops_a_live_stage_before_reporting_a_mismatch() {
+  let stopped = Arc::new(AtomicBool::new(false));
+  let stage = Arc::new(ObservableMap(stopped.clone()));
+  let message = panic_message(|| ScriptRunner::with_seed(increment_script(3), vec![stage], 3, 3, 3, 7).run());
+  assert!(message.contains("unexpected output"), "{message}");
+  assert!(stopped.load(Ordering::SeqCst));
 }

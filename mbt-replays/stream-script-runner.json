@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-stream-testkit/specs/script_runner.qnt",
+  "source": "crates/fraktor-stream-testkit/src/testkit/script_runner/script_runner_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-testkit",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-testkit/tests/script_runner_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-script-runner-early-release",
+    "stream-script-runner-keep-demand",
+    "stream-script-runner-clamp-completion"
+  ],
+  "package": "fraktor-stream-testkit",
+  "target": "fraktor_stream_testkit",
+  "job": "check",
+  "step": "cargo test",
+  "test": "testkit::script_runner::script_runner_mbt_test::script_runner_runs_replay"
+}

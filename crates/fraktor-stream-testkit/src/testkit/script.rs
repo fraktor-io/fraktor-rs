@@ -17,7 +17,7 @@
 //! `ScriptedTest.Script` (`stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/ScriptedTest.scala:44-138`):
 //! the inputs a test feeds an operator and the outputs it must produce, phase by phase.
 
-use std::{fmt, iter::repeat_n};
+use std::{fmt, iter::repeat_n, sync::Arc};
 
 /// An immutable script of provided inputs and expected outputs (`ScriptedTest.Script`).
 ///
@@ -26,9 +26,9 @@ use std::{fmt, iter::repeat_n};
 /// `ScriptException` / assertion messages.
 #[derive(Clone)]
 pub struct Script<In, Out> {
-  provided_inputs: Vec<In>,
-  expected_outputs: Vec<Out>,
-  jumps: Vec<usize>,
+  provided_inputs: Arc<[In]>,
+  expected_outputs: Arc<[Out]>,
+  jumps: Arc<[usize]>,
   input_cursor: usize,
   output_cursor: usize,
   output_end_cursor: usize,
@@ -54,9 +54,9 @@ impl<In: Clone + fmt::Debug, Out: Clone + PartialEq + fmt::Debug> Script<In, Out
       expected_outputs.extend(outs);
     }
     Self {
-      provided_inputs,
-      expected_outputs,
-      jumps,
+      provided_inputs: provided_inputs.into(),
+      expected_outputs: expected_outputs.into(),
+      jumps: jumps.into(),
       input_cursor: 0,
       output_cursor: 0,
       output_end_cursor: 0,
@@ -123,16 +123,16 @@ impl<In: Clone + fmt::Debug, Out: Clone + PartialEq + fmt::Debug> Script<In, Out
     self.expected_outputs.len()
   }
 
-  /// Returns how many outputs may be produced right now (`Script.pendingOuts`).
+  /// Returns the signed number of released outputs still pending, or -1 after completion (`Script.pendingOuts`).
   #[must_use]
-  pub const fn pending_outs(&self) -> usize {
-    self.output_end_cursor.saturating_sub(self.output_cursor)
+  pub const fn pending_outs(&self) -> isize {
+    self.output_end_cursor.wrapping_sub(self.output_cursor).cast_signed()
   }
 
-  /// Returns `true` if some output may be produced right now (`Script.someOutsPending`).
+  /// Returns whether the signed pending count is nonzero, including after completion (`Script.someOutsPending`).
   #[must_use]
   pub const fn some_outs_pending(&self) -> bool {
-    self.pending_outs() > 0
+    self.pending_outs() != 0
   }
 
   /// Returns how many inputs remain to be provided (`Script.pendingIns`).
