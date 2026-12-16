@@ -18,13 +18,15 @@
 //! `SourceSpec.scala:56-64`).
 
 use alloc::{boxed::Box, collections::VecDeque, string::String, vec, vec::Vec};
-use core::{fmt, mem};
+use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
   logging::LogPublisher,
   scheduler::{FnSchedulerTask, SchedulerTask},
 };
+
+use fraktor_actor_port::{execution_host, DeadlineJob};
 
 use super::{RunnableGraph, Sink};
 use crate::kernel::{
@@ -389,7 +391,7 @@ struct StageBridgeState<T> {
 
 struct BridgeDriver<T> {
   system: Option<WeakActorSystem>,
-  timer_armed: bool,
+  stop_timer: Option<DeadlineJob>,
   interpreter: GraphInterpreter,
   upstream_sub: Option<Arc<dyn Subscription>>,
   downstream: Option<Arc<dyn Subscriber<T>>>,
@@ -446,6 +448,12 @@ impl<T: Send + 'static> StageBridgeState<T> {
 
 impl<T: Send + 'static> BridgeDriver<T> {
   fn apply(&mut self, op: DriveOp<T>) {
+    if self.interpreter.is_finished() {
+      if let DriveOp::Subscribe(sub) = op {
+        sub.cancel();
+      }
+      return;
+    }
     match op {
       | DriveOp::Subscribe(sub) => self.upstream_sub = Some(sub),
       | DriveOp::Wake => {
@@ -453,8 +461,9 @@ impl<T: Send + 'static> BridgeDriver<T> {
         self.interpreter.run_async_inputs(usize::MAX, 100_000);
       },
       | DriveOp::Timer => {
-        self.timer_armed = false;
-        self.interpreter.fire_cancellation_timer(1, InletId::new(0));
+        if self.stop_timer.take().is_some() {
+          self.interpreter.fire_cancellation_timer(1, InletId::new(0));
+        }
       },
       | DriveOp::Push(elem) => {
         let up_actions = self.up_actions.clone();
@@ -500,23 +509,56 @@ impl<T: Send + 'static> BridgeDriver<T> {
   }
 
   fn arm_cancellation(&mut self, shared: &Arc<LockCell<StageBridgeState<T>>>) {
-    let Some(delay) = self.interpreter.cancellation_delay(1).filter(|_| !self.timer_armed) else {
+    let Some(delay) = self.interpreter.cancellation_delay(1) else {
       return;
     };
-    if self.interpreter.pending_cancellation_timers().is_empty() {
+    if self.interpreter.is_finished() || self.interpreter.pending_cancellation_timers().is_empty() {
+      if let Some(stop) = self.stop_timer.take() {
+        stop();
+      }
       return;
     }
+    if self.stop_timer.is_some() {
+      return;
+    }
+    match self.schedule_cancellation(shared, delay) {
+      | Ok(stop) => self.stop_timer = Some(stop),
+      | Err(error) => {
+        self.interpreter.try_abort(error.clone());
+        self.up_actions.with(|actions| {
+          actions.clear();
+          actions.push_back(BridgeUpAction::Cancel);
+        });
+        drop(self.down_signals.with(mem::take));
+        if self.downstream.is_some() {
+          self.down_signals.with(|q| q.push_back(BridgeDownSignal::Error(error)));
+        }
+      },
+    }
+  }
+
+  fn schedule_cancellation(
+    &self,
+    shared: &Arc<LockCell<StageBridgeState<T>>>,
+    delay: Duration,
+  ) -> Result<DeadlineJob, StreamError> {
+    let target = Arc::downgrade(shared);
+    let deliver = move || {
+      if let Some(state) = target.upgrade() {
+        StageBridgeState::drive(&state, DriveOp::Timer);
+      }
+    };
     if let Some(system) = &self.system {
-      let target = shared.clone();
-      let task: Box<dyn SchedulerTask> = Box::new(FnSchedulerTask::run_on_close(move || {
-        StageBridgeState::drive(&target, DriveOp::Timer);
+      let task: Box<dyn SchedulerTask> = Box::new(FnSchedulerTask::run_on_close(deliver));
+      let handle = system.scheduler().schedule_once(delay, Arc::from(task), system.default_task_executor())
+        .map_err(StreamError::from_error)?;
+      return Ok(Box::new(move || {
+        handle.cancel();
       }));
-      self.timer_armed = system.scheduler().schedule_once(delay, Arc::from(task), system.default_task_executor()).is_ok();
     }
-    if !self.timer_armed {
-      self.interpreter.fire_cancellation_timer(1, InletId::new(0));
-      self.interpreter.execute(100_000);
-    }
+    let timer = execution_host().deadline_timer()
+      .ok_or_else(|| StreamError::from_message("AfterDelay requires a host deadline timer"))?;
+    Ok(timer.schedule_after(delay, Box::new(move || Some(Box::new(deliver)))))
   }
 
   fn dispatch(&mut self) -> bool {
@@ -636,7 +678,7 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
     let driver = BridgeDriver {
       interpreter,
       system: self.env.supervisor().map(|supervisor| supervisor.system().clone()),
-      timer_armed: false,
+      stop_timer: None,
       upstream_sub: None,
       downstream: Some(subscriber.clone()),
       up_actions,

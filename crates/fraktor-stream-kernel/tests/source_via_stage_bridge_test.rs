@@ -20,6 +20,7 @@ extern crate fraktor_actor;
 
 #[allow(dead_code, reason = "shared test support modules expose helpers used by sibling specs")]
 mod support {
+  pub(crate) mod bridge_abort;
   mod test_system;
   mod test_time;
 
@@ -411,4 +412,87 @@ impl<T: fmt::Debug> error::Error for Wrapped<T> {}
 fn simple_type_name_of_a_generic_error_drops_its_type_arguments() {
   let error = StreamError::from_error(Wrapped(generic::Inner));
   assert_eq!(error.simple_type_name(), "Wrapped");
+}
+
+fn observe_cancel(mat: &StreamMaterializer, delay: Duration) -> (Arc<dyn Subscription>, Arc<Mutex<Vec<Instant>>>) {
+  let upstream = ActorOutputBoundary::<i32>::new();
+  let events = Arc::new(Mutex::new(Vec::new()));
+  let observed = events.clone();
+  upstream.set_signal_hooks(Arc::new(|_| {}), Arc::new(move || {
+    observed.lock().unwrap().push(Instant::now());
+  }));
+  let attrs = Attributes::cancellation_strategy(CancellationStrategy::after_delay(
+    delay,
+    CancellationStrategy::CompleteStage,
+  ));
+  let (recorder, _) = Recorder::new(1);
+  let () = Source::from_publisher(upstream)
+    .log("bridge")
+    .with_attributes(attrs)
+    .run_with(&Sink::from_subscriber(recorder.clone()), mat);
+  let sub = recorder.subscription.lock().unwrap().take().unwrap();
+  (sub, events)
+}
+
+#[test]
+fn default_after_delay_observes_deadline_once() {
+  let mat = StreamMaterializer::defaults();
+  let delay = TestTime::dilated(Duration::from_millis(200));
+  let (sub, events) = observe_cancel(&mat, delay);
+  let start = Instant::now();
+  sub.cancel();
+  let immediate = events.lock().unwrap().len();
+  let before = delay - TestTime::dilated(Duration::from_millis(10));
+  thread::sleep(before.saturating_sub(start.elapsed()));
+  let early = events.lock().unwrap().iter().filter(|time| time.duration_since(start) < delay).count();
+  let limit = TestTime::dilated(Duration::from_secs(2));
+  while start.elapsed() < delay || (events.lock().unwrap().is_empty() && start.elapsed() < limit) {
+    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+  }
+  let after = events.lock().unwrap().len();
+  sub.cancel();
+  mat.advance_subscription_timeouts(5000);
+  thread::sleep(TestTime::dilated(Duration::from_millis(20)));
+  let times: Vec<_> = events.lock().unwrap().iter().map(|t| t.duration_since(start)).collect();
+  assert_eq!((immediate, early, after, times.len()), (0, 0, 1, 1), "delay={delay:?}, upstream={times:?}");
+  assert!(times[0] >= delay);
+}
+
+#[test]
+fn rejected_schedule_aborts_once_with_its_original_cause() {
+  use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
+  let (_system, mat) = setup("BridgeRejectedDelay");
+  let err = support::bridge_abort::cancellation_failure(&mat, Duration::from_secs(365 * 86400));
+  assert!(matches!(err.downcast_ref::<ScheduleError>(), Some(ScheduleError::DelayTooLong(_))));
+}
+
+#[test]
+fn linked_and_optional_timers_share_the_std_provider() {
+  use fraktor_actor_port::{deadline_timer, execution_host};
+  let timer = execution_host().deadline_timer().expect("std host");
+  assert!(std::ptr::addr_eq(timer, deadline_timer()));
+}
+
+#[test]
+fn upstream_completion_before_deadline_suppresses_late_cancel() {
+  let mat = StreamMaterializer::defaults();
+  let upstream = ActorOutputBoundary::<i32>::new();
+  let count = Arc::new(AtomicUsize::new(0));
+  let observed = count.clone();
+  upstream.set_signal_hooks(Arc::new(|_| {}), Arc::new(move || {
+    observed.fetch_add(1, Ordering::SeqCst);
+  }));
+  let delay = TestTime::dilated(Duration::from_millis(60));
+  let attrs = Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
+  let (recorder, signals) = Recorder::new(1);
+  let () = Source::from_publisher(upstream.clone()).log("bridge").with_attributes(attrs)
+    .run_with(&Sink::from_subscriber(recorder.clone()), &mat);
+  let sub = recorder.subscription.lock().unwrap().take().unwrap();
+  sub.cancel();
+  upstream.offer_upstream(1);
+  upstream.complete_upstream();
+  thread::sleep(TestTime::dilated(Duration::from_millis(120)));
+  sub.cancel();
+  assert_eq!(count.load(Ordering::SeqCst), 0);
+  assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe]);
 }
