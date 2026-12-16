@@ -237,16 +237,20 @@ module dispatcher_creation {
 
   // The factory panics. A current creation's reservation is released and its
   // waiter woken; finding no executor and no creation, the waiter makes it.
-  // When a task submission's factory panics, unwinding drops the task and
-  // releases its inhabitant; if it was the last inhabitant, the generation
-  // ends and a woken waiter becomes stale.
-  action factoryPanics(caller: str, other: str, isFirst: bool): bool = all {
-    inFactory(caller),
-    val woken = if (caller == CREATING and other == WAITING and mode != "forgetWaiters") CREATING else other
+  // When a task submission's factory panics, `CreationReservation::drop` wakes
+  // waiters before `TaskCleanup::drop` detaches the task's inhabitant; if it
+  // was the last inhabitant, the generation ends and a woken waiter either
+  // enters the factory as `STALE` or is `REFUSED` before re-entering.
+  action factoryPanics(caller: str, other: str, isFirst: bool): bool = {
     val releasesTask = isFirst and taskHeld
     val ends = releasesTask and inhabitants == 1
-    val nextOther = if (ends) retire(woken) else woken
+    val woken = if (caller == CREATING and other == WAITING and mode != "forgetWaiters") CREATING else other
+    val outcomes =
+      if (ends and caller == CREATING and other == WAITING and mode != "forgetWaiters") Set(STALE, REFUSED)
+      else Set(if (ends) retire(woken) else woken)
+    nondet nextOther = outcomes.oneOf()
     all {
+      inFactory(caller),
       first' = if (isFirst) PANICKED else nextOther,
       second' = if (isFirst) nextOther else PANICKED,
       taskHeld' = if (releasesTask) false else taskHeld,
@@ -258,7 +262,7 @@ module dispatcher_creation {
       terminated' = terminated,
       hostWaits' = hostWaits,
       mode' = mode,
-    },
+    }
   }
 
   // The factory of `first` calls back into the dispatcher while it makes the
@@ -501,12 +505,16 @@ module dispatcher_creation {
       .expect(live and second == GOT and inhabitants == 1 and shutdowns == 0 and invariant)
 
   // When a task submission's factory panics and its inhabitant was the last,
-  // the woken waiter's generation ends and its executor is shut down unused.
+  // the woken waiter either enters the factory as stale (and shuts down its
+  // unused executor) or is refused directly once `TaskCleanup` detaches.
   run taskPanicRetiresWokenWaiterTest =
     initWaitingHost.then(firstSubmits).then(secondJoins).then(firstPanics)
-      .expect(not(live) and first == PANICKED and second == STALE and inhabitants == 0 and not(taskHeld) and invariant)
-      .then(secondMakes)
-      .expect(not(live) and second == REFUSED and shutdowns == 1 and invariant)
+      .expect(
+        not(live) and first == PANICKED and (second == STALE or second == REFUSED) and inhabitants == 0
+          and not(taskHeld) and invariant
+      )
+      .then(if (second == STALE) secondMakes else move(first, second, live, 0, false))
+      .expect(not(live) and second == REFUSED and (shutdowns == 0 or shutdowns == 1) and invariant)
 
   // `leave` requires an actor attachment and cannot drop a task's inhabitant.
   run leaveRequiresActorAttachmentTest =
