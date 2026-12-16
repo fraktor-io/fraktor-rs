@@ -280,7 +280,7 @@ def scan_repository(root: Path) -> dict[str, list[Violation]]:
 def parse_baseline(raw: str) -> dict[str, Counter[str]]:
     data = json.loads(raw)
     if not isinstance(data, dict):
-        raise ValueError("expected a mapping of test paths to wait counts")
+        raise TypeError("expected a mapping of test paths to wait counts")
     for path, entries in data.items():
         if (
             not isinstance(entries, dict)
@@ -330,7 +330,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         errors, notices = check(args.root)
-    except (OSError, ValueError) as error:
+    except (OSError, TypeError, ValueError) as error:
         print(f"{BASELINE}: {error}", file=sys.stderr)
         return 2
     for message in errors + notices:

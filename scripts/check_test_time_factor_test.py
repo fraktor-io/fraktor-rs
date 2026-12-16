@@ -46,6 +46,14 @@ class TestTimeFactorGateTest(unittest.TestCase):
             capture_output=True,
         )
 
+    def test_non_mapping_baseline_reports_a_configuration_error(self) -> None:
+        self.baseline.write_text("[]", encoding="utf-8")
+        result = self.check()
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(
+            result.stderr, "scripts/test-time-factor-baseline.json: expected a mapping of test paths to wait counts\n"
+        )
+
     def test_raw_wall_clock_waits_fail_in_integration_and_unit_tests(self) -> None:
         self.write(
             "crates/actor/tests/nested/waits.rs", "fn waits() {\n  thread::sleep(Duration::from_millis(50));\n}\n"
