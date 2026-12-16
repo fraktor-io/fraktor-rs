@@ -31,7 +31,12 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "single_fires_twice",
-            (("(if (pingPending) 0 else fires)", "(if (pingPending) 0 else if (checksNoMessage) 2 * fires else fires)"),),
+            (
+                (
+                    "(if (pingPending) 0 else fires)",
+                    "(if (pingPending) 0 else if (checksNoMessage) 2 * fires else fires)",
+                ),
+            ),
             runs=("delayedMessageIsDetectedTest",),
             violates=("singleFiresOnce", "expectNoMessageFor"),
         ),
