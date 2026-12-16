@@ -53,6 +53,12 @@ jobs:
           cargo metadata --locked --no-deps --format-version 1 > metadata.json
           echo "Toolchain: $(rustc --version), $(cargo --version), cargo-llvm-cov 0.9.4." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check LLVM report reconciliation
+        run: |
+          exec > >(tee check-reconciliation.log) 2>&1
+          rustc --edition=2021 --test tools/xtask/linux_coverage.rs -o "$RUNNER_TEMP/check-reconciliation"
+          "$RUNNER_TEMP/check-reconciliation" --test-threads=1
+
       - name: Run instrumented tests
         id: tests
         run: |
@@ -74,12 +80,39 @@ jobs:
             -a -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" 2>&1 | tee tests.log
 
       - name: Generate LCOV and HTML from the same profiles
+        id: reports
         run: |
           source "$RUNNER_TEMP/coverage.env"
           exclude=$(python3 scripts/linux_coverage.py --exclude)
-          cargo llvm-cov report --ignore-filename-regex "$exclude" --lcov --output-path coverage.info
-          cargo llvm-cov report --ignore-filename-regex "$exclude" --html
+          report() {
+            /usr/bin/time -f 'Report %e s wall, %U s user, %S s system, %M KiB maximum RSS' \
+              cargo llvm-cov report --ignore-filename-regex "$exclude" "$@" 2>&1 | tee -a reports.log
+          }
+          report --lcov --output-path llvm.info
+          report --lcov --summary-only --output-path summary.info
+          LLVM_COV_FLAGS="--binary-counters --show-instantiations=true" report --text --output-dir views
+          LLVM_COV_FLAGS="--binary-counters --show-instantiations=false --name-regex=.*" report --text --output-dir functions
+          du -sb llvm.info summary.info views functions | tee -a reports.log
+          rustc --edition=2021 tools/xtask/linux_coverage.rs -o "$RUNNER_TEMP/line-coverage"
+          "$RUNNER_TEMP/line-coverage" 2>&1 | tee reconciliation.log
+          echo "Coverage counts distinct source lines. LLVM function summaries can count a shared line more than once." >> "$GITHUB_STEP_SUMMARY"
+          report --html
           test -s target/llvm-cov/html/index.html
+
+      - name: Preserve LLVM inputs and reconciliation diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-coverage-evidence
+          path: |
+            tests.log
+            check-reconciliation.log
+            llvm.info
+            summary.info
+            reports.log
+            reconciliation.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Reconcile LCOV with completed tests
         if: always() && steps.tests.outcome != 'skipped'
@@ -116,6 +149,9 @@ jobs:
           {
             echo
             echo "Job status: $STATUS. Elapsed through artifact steps: $(($(date +%s) - STARTED)) s."
+            if [[ -f reports.log ]] && grep -Fq 'functions have mismatched data' reports.log; then
+              echo "LLVM reported mismatched function data. Coverage completeness is unverified. See reports.log in linux-coverage-evidence."
+            fi
             if [[ -f "$RUNNER_TEMP/usage" ]]; then cat "$RUNNER_TEMP/usage"; fi
             if [[ "$STATUS" == success ]]; then
               echo "[HTML with uncovered lines]($HTML) and [LCOV]($LCOV) expire after 14 days. Extract HTML and open index.html."
