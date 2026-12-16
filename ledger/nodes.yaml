@@ -29323,10 +29323,10 @@ nodes:
     module: stream-testkit
     class: StreamSpec
     test_cases_approx: 0
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'The helper does not stop existing streams before the block (#677).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-probe', 'receive-while']
     premise_flags: []
@@ -29334,13 +29334,26 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 0
+    ported: 0
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/stream_test_kit_all_stages_stopped_test.rs
+    tests_not_counted:
+    - test: accepts_the_maximum_timeout_on_an_empty_materializer
+      kind: auxiliary
+      reason: 'Rust timeout overflow regression for the helper (#677).'
+    - test: returns_the_block_result_when_every_stream_has_stopped
+      kind: auxiliary
+      reason: 'Checks the helper return value (#677).'
+    - test: waits_for_a_stream_that_stops_after_the_block
+      kind: auxiliary
+      reason: 'Checks delayed stream completion in the helper (#677).'
+    - test: fails_when_a_stream_is_still_running
+      kind: auxiliary
+      reason: 'Negative control for the helper timeout (#677).'
   goal: null
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
   name: stream-testkit:StreamTestKitSpec
@@ -29375,7 +29388,7 @@ nodes:
     module: stream-testkit
     class: TestPublisherSubscriberSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29386,14 +29399,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
   name: stream-tests:ActorGraphInterpreterSpec
   kind: test

@@ -1,0 +1,16 @@
+category: 一時的（原典どおりに戻す）
+topic: StreamTestKit.assertAllStagesStopped pre-block cleanup
+pekko_source: 'stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/scaladsl/StreamTestKit.scala:38-46'
+current_behavior: >-
+  Pekko stops the supervisor's existing children before running the block.
+  StreamMaterializer can only stop all streams by shutting down. The Rust helper
+  runs the block without that cleanup, so a pre-existing stream that remains
+  active until the timeout fails the assertion. A drained registry does not
+  guarantee that actor-hosted interpreters have finished post-stop cleanup.
+issue: '#677'
+resolution_plan: >-
+  Add a way to stop existing streams while keeping the materializer usable.
+  Call it before the block, test that the block can start a new stream,
+  verify interpreter termination after shutdown,
+  and remove this entry before marking StreamSpec green.
+status: open

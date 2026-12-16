@@ -2172,6 +2172,10 @@
     "exclude": "test-harness",
     "reason": "試験用の線形グラフを組み立て、グラフが静止するまで駆動するテストキットの入口。実行した stage の公開経路は個別に記録する。"
   },
+  "stream-all-stages-stopped-test-harness": {
+    "exclude": "test-harness",
+    "reason": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: runs a test block, then waits until the materializer retains no running stream. stream_test_kit_all_stages_stopped_test.rs covers the pass path, a stream that stops after the block, and a negative control with a stream left running (#677)."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"

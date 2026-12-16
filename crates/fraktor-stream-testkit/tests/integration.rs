@@ -86,6 +86,7 @@ mod runnable_graph_spec;
 mod source_spec;
 mod source_with_context_spec;
 mod stream_dispatcher_spec;
+mod stream_test_kit_all_stages_stopped_test;
 mod stream_test_kit_spec;
 mod supervision_recovery_regression_test;
 mod system_materializer_spec;
