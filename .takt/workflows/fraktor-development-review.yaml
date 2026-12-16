@@ -1,0 +1,194 @@
+name: fraktor-development-review
+description: Common review execution for the default development workflow, returning a review result with injected context.
+all_steps:
+  rules:
+    - ref: findings-handling
+      position: before_instruction
+    - ref: peer-review-scope
+      position: before_instruction
+    - ref: existing-finding-lookup
+      position: before_instruction
+    - ref: plain-terminology
+      position: before_instruction
+
+subworkflow:
+  callable: true
+  visibility: internal
+  returns:
+    - needs_fix
+  params:
+    review_policy_additions:
+      type: facet_ref[]
+      facet_kind: policy
+      default: []
+    review_knowledge_additions:
+      type: facet_ref[]
+      facet_kind: knowledge
+      default: []
+    security_review_knowledge_additions:
+      type: facet_ref[]
+      facet_kind: knowledge
+      default: []
+    security_review_pool:
+      type: facet_pool_ref
+      default: security-review-facets
+    architecture_review_instruction:
+      type: facet_ref
+      facet_kind: instruction
+      default: architecture-review
+    security_review_instruction:
+      type: facet_ref
+      facet_kind: instruction
+      default: security-review
+    testing_review_instruction:
+      type: facet_ref
+      facet_kind: instruction
+      default: testing-review
+    coding_review_instruction:
+      type: facet_ref
+      facet_kind: instruction
+      default: coding-review
+    ai_antipattern_review_instruction:
+      type: facet_ref
+      facet_kind: instruction
+      default: initial-ai-antipattern-review
+    frontend_review_instruction:
+      type: facet_ref
+      facet_kind: instruction
+      default: frontend-review
+    cqrs_es_review_instruction:
+      type: facet_ref
+      facet_kind: instruction
+      default: cqrs-es-review
+facet_pools:
+  security-review-facets:
+    uses: security-review-facets
+# Built-in peer-review passes both initial and follow-up references across
+# the workflow trust boundary. Each must resolve in this child section.
+instructions:
+  architecture-review: "{{include:instructions/architecture-review}}"
+  security-review: "{{include:instructions/security-review}}"
+  testing-review: "{{include:instructions/testing-review}}"
+  coding-review: "{{include:instructions/coding-review}}"
+  initial-ai-antipattern-review: "{{include:instructions/initial-ai-antipattern-review}}"
+  frontend-review: "{{include:instructions/frontend-review}}"
+  cqrs-es-review: "{{include:instructions/cqrs-es-review}}"
+  follow-up-architecture-review: "{{include:instructions/follow-up-architecture-review}}"
+  follow-up-security-review: "{{include:instructions/follow-up-security-review}}"
+  follow-up-testing-review: "{{include:instructions/follow-up-testing-review}}"
+  follow-up-coding-review: "{{include:instructions/follow-up-coding-review}}"
+  follow-up-ai-antipattern-review: "{{include:instructions/follow-up-ai-antipattern-review}}"
+  follow-up-frontend-review: "{{include:instructions/follow-up-frontend-review}}"
+  follow-up-cqrs-es-review: "{{include:instructions/follow-up-cqrs-es-review}}"
+knowledge:
+  architecture: "{{include:knowledge/architecture}}"
+  unit-testing: "{{include:knowledge/unit-testing}}"
+  e2e-testing: "{{include:knowledge/e2e-testing}}"
+  verification: ../../docs/guides/testing-and-verification.md
+initial_step: review
+steps:
+  - name: review
+    uses: development-review
+    parallel:
+      fixed:
+        - uses: development-ai-antipattern-reviewer
+          with:
+            review_policy_additions:
+              $param: review_policy_additions
+            review_knowledge_additions:
+              $param: review_knowledge_additions
+            ai_antipattern_review_instruction:
+              $param: ai_antipattern_review_instruction
+          rules: &reviewer_rules
+            - condition: approved
+            - condition: needs_fix
+      pool:
+        - uses: development-architecture-reviewer
+          with:
+            review_policy_additions:
+              $param: review_policy_additions
+            review_knowledge_additions:
+              $param: review_knowledge_additions
+            architecture_review_instruction:
+              $param: architecture_review_instruction
+          rules: *reviewer_rules
+        - uses: development-coding-reviewer
+          with:
+            review_policy_additions:
+              $param: review_policy_additions
+            review_knowledge_additions:
+              $param: review_knowledge_additions
+            coding_review_instruction:
+              $param: coding_review_instruction
+          rules: *reviewer_rules
+        - uses: development-security-reviewer
+          with:
+            review_policy_additions:
+              $param: review_policy_additions
+            security_review_knowledge_additions:
+              $param: security_review_knowledge_additions
+            security_review_pool:
+              $param: security_review_pool
+            security_review_instruction:
+              $param: security_review_instruction
+          rules: *reviewer_rules
+        - uses: development-testing-reviewer
+          with:
+            review_policy_additions:
+              $param: review_policy_additions
+            review_knowledge_additions:
+              $param: review_knowledge_additions
+            testing_review_instruction:
+              $param: testing_review_instruction
+          rules: *reviewer_rules
+        - name: fraktor-formal-pekko-review
+          description: Review Rust boundaries, licensing, Pekko ports and formal evidence for behavior changes.
+          capabilities: readonly
+          tags: [review]
+          edit: false
+          persona: coding-reviewer
+          pass_previous_response: false
+          policy: [review, fraktor-rust]
+          knowledge: [fraktor-pekko, fraktor-formal, verification]
+          instruction: |
+            Read the canonical sources named in the project facets. Check Apache Pekko v2.0.0
+            parity against public behavior and docs/pekko-differences/. Audit clean-room
+            provenance, dependency licenses, no_std, syn-check, parking_lot exclusions and
+            port, kernel-domain, kernel and adaptor boundaries.
+            Trace applicable SRS requirements through EARS, Gherkin and Quint to 1:1
+            real-path MBT with negative controls and Lean 4 / Aeneas evidence.
+            Report concrete gaps with paths and the affected scenarios.
+            {{include:instructions/review-path-check}}
+            {{include:instructions/review-investigation-discipline}}
+          output_contracts:
+            report:
+              - name: fraktor-formal-pekko-review.md
+                format: coding-review
+          rules: *reviewer_rules
+    rules:
+      self:
+        - condition: any("error")
+          next: review
+        - condition: all("approved")
+          next: COMPLETE
+        - condition: any("needs_fix")
+          return: needs_fix
+      parallel:
+        ai-antipattern-review:
+          - condition: approved
+          - condition: needs_fix
+        architecture-review:
+          - condition: approved
+          - condition: needs_fix
+        fraktor-formal-pekko-review:
+          - condition: approved
+          - condition: needs_fix
+        coding-review:
+          - condition: approved
+          - condition: needs_fix
+        security-review:
+          - condition: approved
+          - condition: needs_fix
+        testing-review:
+          - condition: approved
+          - condition: needs_fix

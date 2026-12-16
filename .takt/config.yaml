@@ -1,0 +1,13 @@
+auto_pr: true
+draft_pr: true
+concurrency: 4
+caccia:
+  enabled: true
+manager:
+  workflows: [fraktor-default]
+  main_merge: approve
+merge:
+  auto_start: true
+  prepare_workflow: fraktor-merge-prepare
+  workflow: fraktor-merge-prepare
+  concurrency: 4

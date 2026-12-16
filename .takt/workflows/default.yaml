@@ -1,0 +1,13 @@
+# TAKT 0.77.0 uses "default" for tasks added without a workflow.
+name: default
+description: Use fraktor-default for unqualified development tasks.
+initial_step: develop
+steps:
+  - name: develop
+    kind: workflow_call
+    call: fraktor-default
+    rules:
+      - condition: COMPLETE
+        next: COMPLETE
+      - condition: ABORT
+        next: ABORT

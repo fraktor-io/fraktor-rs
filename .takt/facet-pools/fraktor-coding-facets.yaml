@@ -1,0 +1,19 @@
+policies:
+  fraktor-rust: ../facets/policies/fraktor-rust.md
+knowledge:
+  fraktor-ci: ../facets/knowledge/fraktor-ci.md
+  fraktor-pekko: ../facets/knowledge/fraktor-pekko.md
+  fraktor-formal: ../facets/knowledge/fraktor-formal.md
+candidates:
+  - id: rust
+    description: Rust crate boundaries, no_std, concurrency, and syn-check.
+    policy: fraktor-rust
+  - id: pekko
+    description: Apache Pekko ports, compatibility changes, and upstream test coverage.
+    knowledge: fraktor-pekko
+  - id: formal
+    description: Behavioral changes, Quint models, trace replay, and Lean proofs.
+    knowledge: fraktor-formal
+  - id: ci
+    description: Rust xtask, CI checks, and PR preparation.
+    knowledge: fraktor-ci
