@@ -35,9 +35,12 @@ fn be_the_uid_of_the_transport_local_address() {
 
 #[test]
 fn be_stable() {
-  let uid = SystemUid::resolve(None, "127.0.0.1", 25520, 1_700_000_000_000, 1_700_000_000_001, 42_000);
-  assert_eq!(uid.value(), uid.value());
-  assert_eq!(uid.long_address_uid(true), uid.long_address_uid(true));
+  let a = SystemUid::resolve(None, "127.0.0.1", 25520, 1_700_000_000_000, 1_700_000_000_001, 42_000);
+  let b = SystemUid::resolve(None, "127.0.0.1", 25520, 1_700_000_000_000, 1_700_000_000_001, 42_000);
+  assert_eq!(
+    (a, a.long_address_uid(true), a.long_address_uid(false)),
+    (b, b.long_address_uid(true), b.long_address_uid(false))
+  );
 }
 
 #[test]
@@ -45,8 +48,13 @@ fn be_different_for_different_systems() {
   for offset in 0..16_u16 {
     let uid_a = SystemUid::resolve(None, "127.0.0.1", 25520 + offset, 1_700_000_000_000, 1_700_000_000_001, 42_000);
     let uid_b = SystemUid::resolve(None, "127.0.0.1", 25521 + offset, 1_700_000_000_000, 1_700_000_000_002, 43_000);
+    let local = SystemUid::local(1_700_000_000_000, 1_700_000_000_001, 42_000 + u64::from(offset));
     assert_ne!(uid_a.value(), uid_b.value());
+    assert_ne!(uid_a, local);
+    assert_eq!(SystemUid::from_raw(uid_a.value()), uid_a);
+    assert_eq!(SystemUid::resolve(Some(4711), "127.0.0.1", 25520 + offset, 0, 0, 0).value(), 4711);
     assert_eq!(uid_a.long_address_uid(true), uid_a.value());
+    assert_eq!(uid_a.long_address_uid(false), (uid_a.value() as i32 as i64) as u64);
   }
 }
 
@@ -59,6 +67,7 @@ fn use_the_test_only_uid_when_defined() {
 
 #[test]
 fn be_stable_without_remoting() {
-  let local_only = SystemUid::local(1_700_000_000_000, 1_700_000_000_001, 99_000);
-  assert_eq!(local_only.value(), local_only.value());
+  let a = SystemUid::local(1_700_000_000_000, 1_700_000_000_001, 99_000);
+  let b = SystemUid::local(1_700_000_000_000, 1_700_000_000_001, 99_000);
+  assert_eq!(a, b);
 }

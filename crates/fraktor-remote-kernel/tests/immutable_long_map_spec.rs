@@ -32,10 +32,8 @@ fn hash_of<T: Hash>(value: &T) -> u64 {
 
 fn assert_entries(map: &ImmutableLongMap<&str>, expected_keys: &[i64], expected_vals: &[&str]) {
   assert_eq!(map.keys_iter().collect::<Vec<_>>(), expected_keys);
-  assert_eq!(
-    map.keys_iter().map(|k| map.get(k).copied()).collect::<Vec<_>>(),
-    expected_vals.iter().copied().map(Some).collect::<Vec<_>>()
-  );
+  let got: Vec<&str> = map.keys_iter().map(|k| *map.get(k).expect("key present")).collect();
+  assert_eq!(got, expected_vals);
 }
 
 #[test]
@@ -67,12 +65,10 @@ fn replace_entries() {
 
 #[test]
 fn have_to_string() {
+  let m = ImmutableLongMap::empty().updated(10, "a");
   assert_eq!(ImmutableLongMap::<&str>::empty().to_string(), "ImmutableLongMap()");
-  assert_eq!(ImmutableLongMap::empty().updated(10, "a").to_string(), "ImmutableLongMap(10 -> a)");
-  assert_eq!(
-    ImmutableLongMap::empty().updated(10, "a").updated(20, "b").to_string(),
-    "ImmutableLongMap(10 -> a, 20 -> b)"
-  );
+  assert_eq!(m.to_string(), "ImmutableLongMap(10 -> a)");
+  assert_eq!(m.updated(20, "b").to_string(), "ImmutableLongMap(10 -> a, 20 -> b)");
 }
 
 #[test]
@@ -103,20 +99,14 @@ fn remove_entries() {
 #[test]
 fn get_none_when_entry_does_not_exist() {
   let m1 = ImmutableLongMap::empty().updated(10, "10").updated(20, "20").updated(30, "30");
-  for missing in [5, 15, 25, 35] {
-    assert_eq!(m1.get(missing), None);
-  }
+  assert!([5, 15, 25, 35].into_iter().all(|missing| m1.get(missing).is_none()));
 }
 
 #[test]
 fn contain_keys() {
   let m1 = ImmutableLongMap::empty().updated(10, "10").updated(20, "20").updated(30, "30");
-  for present in [10, 20, 30] {
-    assert!(m1.contains(present));
-  }
-  for missing in [5, 25] {
-    assert!(!m1.contains(missing));
-  }
+  assert!([10, 20, 30].into_iter().all(|present| m1.contains(present)));
+  assert!([5, 25].into_iter().all(|missing| !m1.contains(missing)));
 }
 
 #[test]
@@ -133,18 +123,16 @@ fn have_correct_behavior_for_random_operations() {
   for i in 1..=1000 {
     let key = (next_u64() % 100) as i64;
     let value = ((b'!' + (next_u64() % 94) as u8) as char).to_string();
-    match next_u64() % 3 {
-      | 0 | 1 => {
-        long_map = long_map.updated(key, value.clone());
-        reference.insert(key, value);
-      },
-      | _ => {
-        long_map = long_map.remove(key);
-        reference.remove(&key);
-      },
+    if next_u64() % 3 < 2 {
+      long_map = long_map.updated(key, value.clone());
+      reference.insert(key, value);
+    } else {
+      long_map = long_map.remove(key);
+      reference.remove(&key);
     }
-    let observed: BTreeMap<i64, String> =
-      long_map.keys_iter().map(|k| (k, long_map.get(k).cloned().expect("key present"))).collect();
-    assert_eq!(observed, reference, "mismatch at iteration {i}");
+    assert_eq!((long_map.size(), long_map.is_empty()), (reference.len(), reference.is_empty()));
+    assert_eq!(long_map.contains(key), reference.contains_key(&key));
+    let got: BTreeMap<_, _> = long_map.keys_iter().map(|k| (k, long_map.get(k).cloned().expect("k"))).collect();
+    assert_eq!(got, reference, "mismatch at iteration {i}");
   }
 }

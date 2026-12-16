@@ -19,7 +19,7 @@
 use alloc::{collections::VecDeque, vec::Vec};
 
 /// Bounded FIFO buffer that can be populated before injection into [`super::SendQueue`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct SendQueueBuffer<T> {
   capacity: usize,
   items: VecDeque<T>,

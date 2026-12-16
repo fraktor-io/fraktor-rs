@@ -125,7 +125,7 @@ where
         (sum + dist, count + 1, max.max(dist))
       },
     );
-    CacheStatistics::new(count, max, if count == 0 { 0.0 } else { sum as f64 / count as f64 })
+    CacheStatistics::new(count, max, sum as f64 / count as f64)
   }
 
   /// Computes the circular probe distance from `ideal_slot` to `actual_slot`.

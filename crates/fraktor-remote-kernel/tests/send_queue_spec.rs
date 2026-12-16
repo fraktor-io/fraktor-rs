@@ -85,8 +85,10 @@ fn deliver_messages_enqueued_before_materialization() {
   assert_eq!(send_queue.poll_next(), None);
   assert_eq!(send_queue.offer("early"), Err((SendQueueError::NotInjected, "early")));
   assert!(send_queue.inject(queue).expect("inject"));
-  assert_eq!([send_queue.poll_next(), send_queue.poll_next()], [Some("a"), Some("b")]);
+  assert!(send_queue.take_wakeup() && !send_queue.take_wakeup());
+  assert_eq!([send_queue.poll_next(), send_queue.poll_next(), send_queue.poll_next()], [Some("a"), Some("b"), None]);
   assert_eq!(send_queue.offer("c"), Ok(()));
+  assert!(send_queue.take_wakeup() && !send_queue.take_wakeup());
   assert_eq!(send_queue.poll_next(), Some("c"));
   assert!(send_queue.stop().is_empty());
 }
@@ -128,7 +130,7 @@ fn support_multiple_producers() {
 
 #[test]
 fn deliver_first_message() {
-  let orderings: [&[u8]; 7] = [b"qri", b"ior", b"qir", b"rqi", b"iro", b"rio", b"ior"];
+  let orderings: [&[u8]; 6] = [b"qri", b"qir", b"rqi", b"iro", b"rio", b"ior"];
   for steps in orderings {
     for _ in 0..100 {
       let mut queue = Some(SendQueueBuffer::new(16));

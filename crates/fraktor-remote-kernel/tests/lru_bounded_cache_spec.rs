@@ -105,6 +105,7 @@ fn assert_uncacheable_ignored(uncacheable_key: &str) {
 #[test]
 fn work_in_the_happy_case() {
   let mut cache = LruBoundedCache::new(4, 4, TestPolicy::new("")).expect("valid cache");
+  assert!(cache.stats().average_probe_distance().is_nan());
   let entries = [("A", "A:0"), ("B", "B:1"), ("C", "C:2"), ("D", "D:3")];
   expect_computed(&mut cache, &entries);
   expect_cached(&mut cache, &entries);
