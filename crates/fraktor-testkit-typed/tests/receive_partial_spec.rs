@@ -71,6 +71,7 @@ fn an_unhandled_message_event_must_carry_the_message_each_declining_behavior_lea
     .map(|(index, (name, behavior))| {
       kit.spawn(behavior).tell(Request::Decline(index));
       let event = unhandled.receive_message();
+      assert_eq!(event.with_message::<Box<dyn Any + Send>, _>(|_| ()), None);
       (name, event.with_message::<Request, _>(|request| *request == Request::Decline(index)))
     })
     .collect();
@@ -232,6 +233,7 @@ fn an_unhandled_message_event_must_carry_the_message_declined_on_unsafe_upcast_p
     .map(|(index, (name, behavior))| {
       kit.spawn(behavior).unsafe_upcast::<Request>().tell(Request::Decline(index));
       let event = unhandled.receive_message();
+      assert_eq!(event.with_message::<Box<dyn Any + Send>, _>(|_| ()), None);
       (name, event.with_message::<Request, _>(|request| *request == Request::Decline(index)))
     })
     .collect();
@@ -266,6 +268,7 @@ fn an_unhandled_message_event_must_carry_the_message_declined_from_message_adapt
       let adapter = adapter_probe.receive_message();
       adapter.tell(index);
       let event = unhandled.receive_message();
+      assert_eq!(event.with_message::<Box<dyn Any + Send>, _>(|_| ()), None);
       (name, event.with_message::<Request, _>(|request| *request == Request::Decline(index)))
     })
     .collect();
@@ -334,5 +337,66 @@ fn consumed_unhandled_messages_publish_empty_events_on_both_delivery_paths() {
     assert_eq!(event.with_message::<Request, _>(|_| ()), None);
     assert_eq!(event.with_message::<Box<dyn Any + Send>, _>(|_| ()), None);
   }
+  unhandled.expect_no_message();
+}
+
+#[test]
+fn a_registered_adapter_preserves_nested_erased_boxes_like_direct_delivery() {
+  type Erased = Box<dyn Any + Send>;
+
+  fn boxed((value, nested): (u32, bool)) -> Erased {
+    let inner: Erased = Box::new(value);
+    if nested {
+      Box::new(inner)
+    } else {
+      inner
+    }
+  }
+
+  let kit = ActorTestKit::new("NestedErased");
+  let unhandled = kit.create_unhandled_message_probe();
+  for behavior in [Behaviors::empty::<Erased>(), Behaviors::receive_message_partial(PartialReceive::Unhandled)] {
+    let adapters = kit.create_test_probe::<ActorRef<(u32, bool)>>();
+    let reply = adapters.actor_ref().clone();
+    let actor = kit.spawn(Behaviors::setup(move |ctx| {
+      reply.tell(ctx.message_adapter(boxed));
+      behavior.clone()
+    }));
+    let adapter = adapters.receive_message();
+    for (value, nested) in [(41_u32, true), (42, true), (43, false)] {
+      if value == 41 {
+        actor.tell(boxed((value, nested)));
+      } else {
+        adapter.tell((value, nested));
+      }
+      let event = unhandled.receive_message();
+      let payload = event.with_message::<Erased, _>(|outer| {
+        if nested {
+          outer.downcast_ref::<Erased>().and_then(|inner| inner.downcast_ref::<u32>()).copied()
+        } else {
+          outer.downcast_ref::<u32>().copied()
+        }
+      });
+      assert_eq!(payload, Some(Some(value)));
+      assert_eq!(event.with_message::<u32, _>(|v| *v), (!nested).then_some(value));
+    }
+    unhandled.expect_no_message();
+  }
+}
+
+#[test]
+fn an_intercepted_decline_publishes_only_once_per_delivery() {
+  let kit = ActorTestKit::new("InterceptedDecline");
+  let unhandled = kit.create_unhandled_message_probe();
+  let monitor = kit.create_test_probe::<u32>();
+  let behavior = Behaviors::receive_message_partial(PartialReceive::Unhandled);
+  let actor = kit.spawn(Behaviors::monitor(monitor.actor_ref().clone(), behavior));
+  actor.tell(41);
+  monitor.expect_message(41);
+  unhandled.receive_message();
+  unhandled.expect_no_message();
+  actor.unsafe_upcast::<u32>().tell(42);
+  monitor.expect_message(42);
+  unhandled.receive_message();
   unhandled.expect_no_message();
 }

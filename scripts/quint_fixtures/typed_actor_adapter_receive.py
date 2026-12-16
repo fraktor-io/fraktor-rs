@@ -15,9 +15,15 @@ FIXTURE = Fixture(
         "loggerNameBeforeFirstLogTest",
         "defaultLoggerTest",
         "childReceivesTest",
+        "erasedPayloadTest",
     ),
-    fields=("behaviorVersion", "lastHandledBy", "lastOrder", "unhandledCount", "lastLogger", "childDelivered"),
+    fields=("behaviorVersion", "lastHandledBy", "lastOrder", "unhandledCount", "lastLogger", "childDelivered", "payload"),
     mutants=(
+        Mutant(
+            "empty_decline",
+            (("    val preserveDecline = true", "    val preserveDecline = false"),),
+            runs=("erasedPayloadTest",),
+        ),
         # Bug: the actor takes a message before the supervisor signals that
         # wait, handling them only at their own notice (a fast path that
         # skips the drain).

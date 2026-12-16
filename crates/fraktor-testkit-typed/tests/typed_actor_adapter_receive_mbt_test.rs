@@ -66,6 +66,7 @@ struct Row {
   unhandled_count: BigInt,
   last_logger: String,
   child_delivered: BigInt,
+  payload: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +77,7 @@ struct Observed {
   unhandled_count: u32,
   last_logger: String,
   child_delivered: u32,
+  payload: String,
 }
 
 impl Row {
@@ -87,6 +89,7 @@ impl Row {
       unhandled_count: self.unhandled_count.as_u32(),
       last_logger: self.last_logger.clone(),
       child_delivered: self.child_delivered.as_u32(),
+      payload: self.payload.clone(),
     }
   }
 }
@@ -258,6 +261,7 @@ impl Harness {
       unhandled_count: 0,
       last_logger: String::new(),
       child_delivered: 0,
+      payload: String::from("none"),
     };
     Self { kit, actor, events, unhandled, subscriber, loggers, state }
   }
@@ -270,15 +274,59 @@ impl Harness {
   fn message(&mut self, command: Command) {
     self.actor.tell(command);
     self.state.last_handled_by = parse(&self.events.receive_message(), "handled:");
+    self.state.payload = String::from("none");
+  }
+
+  fn deliver(&mut self, action: &str) {
+    let adapters = self.kit.create_test_probe::<ActorRef<u32>>();
+    let reply = adapters.actor_ref().clone();
+    let ack = self.events.actor_ref().clone();
+    let actor = self.kit.spawn(Behaviors::setup(move |ctx| {
+      reply.tell(ctx.message_adapter(|n: u32| format!("adapted:{n}")));
+      let ack = ack.clone();
+      Behaviors::receive_message_partial(move |message: String| match message.as_str() {
+        | "handle" => {
+          ack.tell(message);
+          PartialReceive::Handled(Behaviors::same())
+        },
+        | "consume" => PartialReceive::Handled(Behaviors::unhandled()),
+        | _ => PartialReceive::Unhandled(message),
+      })
+    }));
+    let adapter = adapters.receive_message();
+    let upcast = actor.unsafe_upcast::<String>();
+    match action {
+      | "handleErased" => {
+        upcast.tell(String::from("handle"));
+        self.events.expect_message(String::from("handle"));
+        self.unhandled.expect_no_message();
+        self.state.payload = String::from("none");
+        return;
+      },
+      | "consumeErased" => upcast.tell(String::from("consume")),
+      | "declineUpcast" => upcast.tell(String::from("upcast:41")),
+      | "declineAdapter" => adapter.tell(42),
+      | other => panic!("unknown delivery: {other}"),
+    }
+    let event = self.unhandled.receive_message();
+    self.state.payload = event.with_message::<String, _>(Clone::clone).unwrap_or_else(|| String::from("empty"));
+    self.state.unhandled_count += 1;
+    self.unhandled.expect_no_message();
   }
 
   fn step(&mut self, action: &str) {
     match action {
       | "init" => {},
-      | "messageSame" => self.message(Command::Same),
+      | "handleErased" | "consumeErased" | "declineUpcast" | "declineAdapter" => self.deliver(action),
+      | "messageSame" => {
+        self.message(Command::Same);
+        self.unhandled.expect_no_message();
+      },
       | "messageUnhandled" => {
         self.message(Command::Unhandled);
-        self.unhandled.receive_message();
+        let event = self.unhandled.receive_message();
+        assert_eq!(event.with_message::<Command, _>(|_| ()), None);
+        self.state.payload = String::from("empty");
         self.unhandled.expect_no_message();
         self.state.unhandled_count += 1;
       },
@@ -393,4 +441,18 @@ fn typed_actor_adapter_receive_rejects_a_child_reference_that_loses_messages() {
   let diverged = replay(json).expect_err("the child receives what its reference sends");
   assert_eq!(diverged.action, "tellChild");
   assert_eq!(diverged.actor.child_delivered, 1);
+}
+
+#[test]
+fn typed_actor_adapter_receive_rejects_empty_decline() {
+  let json = include_str!("typed_actor_adapter_receive_empty_decline_traces.json");
+  let diverged = replay(json).expect_err("a declined payload survives type erasure");
+  assert_eq!(diverged.run, "erasedPayloadTest");
+  assert_eq!(diverged.action, "declineUpcast");
+  assert_eq!(diverged.model.unhandled_count, 2);
+  assert_eq!(diverged.model.payload, "empty");
+  assert_eq!(diverged.actor.payload, "upcast:41");
+  let mut expected = diverged.model;
+  expected.payload = String::from("upcast:41");
+  assert_eq!(diverged.actor, expected);
 }

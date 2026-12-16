@@ -199,9 +199,13 @@ impl<T: Send + 'static> ActorAdapter<T> {
         self.next(classic, next, || Some(CarriedMessage::<T>::empty().into_message()))
       },
       | PartialAnyReceive::Unhandled(declined) => {
-        let envelope = match declined.downcast::<T>() {
-          | Ok(typed) => CarriedMessage::new(*typed).into_message(),
-          | Err(erased) => CarriedMessage::new(erased).into_message(),
+        let envelope = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+          CarriedMessage::new(declined).into_message()
+        } else {
+          match declined.downcast::<T>() {
+            | Ok(typed) => CarriedMessage::new(*typed).into_message(),
+            | Err(erased) => CarriedMessage::new(erased).into_message(),
+          }
         };
         self.next(classic, Behavior::unhandled(), || Some(envelope))
       },

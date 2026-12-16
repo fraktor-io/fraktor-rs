@@ -75,7 +75,9 @@ impl UnhandledMessage {
   /// the readers of one event take turns, and a reader waits with no lock
   /// held while another one runs `f`. When an erased delivery keeps the
   /// payload in a `Box<dyn Any + Send>`, both the concrete payload type
-  /// and the box type can read it. Either read waits while the other has
+  /// and the box type can read it. A request for the box returns the
+  /// whole protocol value, including any nested boxes. Concrete lookup
+  /// examines only the immediate contents. Either read waits while the other has
   /// the value. An unrelated type returns `None` even during that loan.
   /// While `f` runs, the event counts as locked: waiting inside `f` for
   /// another reading of the same event to end never returns. That covers

@@ -3300,7 +3300,7 @@ pub fn fraktor_actor_typed::eventstream::UnhandledMessage::classic(&self) -> &Cl
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::from_classic(classic: ClassicUnhandledMessage) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::recipient(&self) -> &ClassicActorRef	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::sender(&self) -> &ClassicActorRef	gap-actor-event
-pub fn fraktor_actor_typed::eventstream::UnhandledMessage::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	gap-actor-event
+pub fn fraktor_actor_typed::eventstream::UnhandledMessage::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	typed-unhandled-payload
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<(ClassicActorRef, ClassicActorRef)>	gap-typed-runtime
