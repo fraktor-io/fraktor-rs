@@ -6,6 +6,7 @@
     python3 tools/license-headers/license_headers.py --apply --manifest docs/design/issue-206-file-origin.tsv
     python3 tools/license-headers/license_headers.py --apply --kind pekko [--source <pekko-path>] <path...>
     python3 tools/license-headers/license_headers.py --apply --kind original <path...>
+    python3 tools/license-headers/license_headers.py --apply --kind original-apache <path...>
     python3 tools/license-headers/license_headers.py --remove
     python3 tools/license-headers/license_headers.py --check [--manifest docs/design/issue-206-file-origin.tsv]
 """
@@ -34,6 +35,7 @@ from header_core import (
     valid_expression,
 )
 from notice_render import PekkoGitReader, render_pekko_notice_lines
+from original_apache import original_apache, read_evidence
 from origin_decisions import DECISIONS_DEFAULT, MANIFEST_COLUMNS, apply_decisions, load_decisions, read_manifest
 
 
@@ -122,11 +124,20 @@ def run_dry_run(root, decisions_path, list_files):
         return 1
     ext_map = allowed_external_map(decisions)
     crates_rs, _others = tracked_files(root)
-    counts = {"apache": 0, "dual": 0, "external": 0, "missing": 0, "invalid": 0, "conflict": 0}
+    try:
+        evidence = read_evidence(root, decisions)
+    except (HeaderError, OSError, UnicodeError) as exc:
+        print(f"ERROR evidence {exc}", file=sys.stderr)
+        return 1
+    counts = {"original-apache": 0, "apache": 0, "dual": 0, "external": 0, "missing": 0, "invalid": 0, "conflict": 0}
     listing = []
     for rel in crates_rs:
         try:
-            state = classify_state(read_utf8(root / rel), ext_map.get(rel, ()))
+            text = read_utf8(root / rel)
+            if rel in evidence:
+                state = "original-apache" if original_apache(text, evidence[rel]) == text else "missing"
+            else:
+                state = classify_state(text, ext_map.get(rel, ()))
         except HeaderError:
             state = "invalid"
         counts[state] += 1
@@ -134,7 +145,7 @@ def run_dry_run(root, decisions_path, list_files):
     print(
         f"crates: {len(crates_rs)}  apache: {counts['apache']}  dual: {counts['dual']}  "
         f"external: {counts['external']}  missing: {counts['missing']}  "
-        f"invalid: {counts['invalid']}  conflict: {counts['conflict']}"
+        f"original-apache: {counts['original-apache']}  invalid: {counts['invalid']}  conflict: {counts['conflict']}"
     )
     if list_files:
         print_list(listing)
@@ -282,6 +293,11 @@ def run_apply_kind(root, decisions_path, pekko_repo, args):
         return 1
     ext_map = allowed_external_map(decisions)
     mit_allowed = mit_decided_set(decisions)
+    try:
+        evidence = read_evidence(root, decisions)
+    except (HeaderError, OSError, UnicodeError) as exc:
+        print(f"ERROR evidence {exc}", file=sys.stderr)
+        return 1
 
     notice_lines = None
     if args.kind == "pekko" and args.source:
@@ -300,6 +316,14 @@ def run_apply_kind(root, decisions_path, pekko_repo, args):
             if args.kind == "original" and rel not in mit_allowed:
                 raise HeaderError("mit-without-decision", "no MIT OR Apache-2.0 decision row for this path")
             old_text = read_utf8(abs_path)
+            if args.kind == "original-apache":
+                if args.source or args.year is not None:
+                    raise HeaderError("origin-conflict", "original-apache takes no source or year")
+                new_text = original_apache(old_text, evidence.get(rel))
+                planned.append((rel, abs_path, old_text, new_text, args.kind))
+                continue
+            if rel in evidence:
+                raise HeaderError("origin-conflict", "path has original-apache evidence")
             new_text = apply_header(
                 old_text, args.kind, notice_lines=notice_lines, year=args.year, allowed_external=ext_map.get(rel, ())
             )
@@ -349,7 +373,7 @@ def parse_args(argv):
         default=Path(os.environ.get("PEKKO_REPO") or repo_default / "pekko"),
         help="原典 Pekko の git リポジトリ",
     )
-    parser.add_argument("--kind", choices=("pekko", "original"), default=None, help="個別適用の種別")
+    parser.add_argument("--kind", choices=("pekko", "original", "original-apache"), default=None, help="個別適用の種別")
     parser.add_argument("--source", action="append", default=[], help="--kind pekko の原典ファイル（複数指定可）")
     parser.add_argument("--year", type=int, default=None, help="--kind original の年（既定は今年）")
     parser.add_argument("--list", action="store_true", help="各ファイルの状態を出す")

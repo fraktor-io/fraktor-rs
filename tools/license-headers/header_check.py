@@ -16,6 +16,7 @@ from header_core import (
     split_lines_strict,
     valid_expression,
 )
+from original_apache import original_apache, read_evidence
 from origin_decisions import MANIFEST_COLUMNS, apply_decisions, manifest_errors, read_manifest
 
 HINT_APPLY = "Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`"
@@ -96,8 +97,8 @@ def _split_semicolon(value):
     return [item for item in value.split(";") if item]
 
 
-def _check_crates_files(root, crates_rs, ext_map, manifest_by_path, decided, read_utf8):
-    counts = {"apache": 0, "dual": 0, "external": 0, "held": 0, "missing": 0}
+def _check_crates_files(root, crates_rs, ext_map, manifest_by_path, decided, read_utf8, evidence):
+    counts = {"original-apache": 0, "apache": 0, "dual": 0, "external": 0, "held": 0, "missing": 0}
     errors = []
     seen_keys = set()
     spdx_by_path = {}
@@ -111,6 +112,15 @@ def _check_crates_files(root, crates_rs, ext_map, manifest_by_path, decided, rea
     for rel in crates_rs:
         try:
             text = read_utf8(root / rel)
+            if rel in evidence:
+                if rel in manifest_by_path or rel in ext_map:
+                    raise HeaderError("origin-conflict", "existing attribution takes precedence")
+                if original_apache(text, evidence[rel]) != text:
+                    raise HeaderError("missing-spdx", "missing original Apache-2.0 line")
+                counts["original-apache"] += 1
+                listing.append((rel, "original-apache"))
+                spdx_by_path[rel] = "Apache-2.0"
+                continue
         except HeaderError as herr:
             spdx_by_path[rel] = None
             add_error((herr.code, rel), f"ERROR {herr.code} {rel} {herr.message}")
@@ -218,8 +228,12 @@ def run_check_mode(root, manifest_path, decisions_path, list_files, helpers):
             return 1, [f"ERROR decisions {exc}"], []
         manifest_by_path = {cells.get("path", ""): cells for _n, cells in manifest}
 
+    try:
+        evidence = read_evidence(root, decisions)
+    except (HeaderError, OSError, UnicodeError) as exc:
+        return 1, [f"ERROR evidence {exc}"], []
     counts, errors, seen_keys, spdx_by_path, listing = _check_crates_files(
-        root, crates_rs, ext_map, manifest_by_path, decided, helpers["read_utf8"]
+        root, crates_rs, ext_map, manifest_by_path, decided, helpers["read_utf8"], evidence
     )
 
     if manifest is not None:
@@ -249,7 +263,7 @@ def run_check_mode(root, manifest_path, decisions_path, list_files, helpers):
     checked_total = len(crates_rs) if manifest is None else len(spdx_by_path)
     out = [
         f"checked: {checked_total}  apache: {counts['apache']}  dual: {counts['dual']}  "
-        f"external: {counts['external']}  held: {counts['held']}  "
+        f"original-apache: {counts['original-apache']}  external: {counts['external']}  held: {counts['held']}  "
         f"missing: {counts['missing']}  errors: {len(errors)}"
     ]
     out.extend(errors)

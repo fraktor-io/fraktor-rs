@@ -1,5 +1,6 @@
 """#206 license_headers.py の CLI・Fail-first 原子性・外部ヘッダー・L3/L7 の結合テスト。"""
 
+import hashlib
 import io
 import subprocess
 import sys
@@ -116,6 +117,70 @@ class CliWorkflowTest(unittest.TestCase):
             target.write_text(content, encoding="utf-8")
         git(self.repo, "add", rel)
         return target
+
+    def test_original_apache_requires_matching_evidence(self):
+        self.add_file("docs/design/issue-206-origin-decisions.tsv", "\t".join(od.DECISION_HEADER) + "\n")
+        rel = "crates/demo/src/replay.rs"
+        body = "fn replay() {}\n"
+        headed = "// SPDX-License-Identifier: Apache-2.0\n\n" + body
+        target = self.add_file(rel, headed)
+        root = ("--root", str(self.repo))
+        apply = (*root, "--apply", "--kind", "original-apache", rel)
+        self.assertEqual(run_cli(*root, "--check")[0], 1)
+        manifest = "docs/design/issue-206-file-origin.tsv"
+        self.add_file(manifest, "\t".join(TSV_COLS) + "\n")
+        verify = (*root, "--check", "--manifest", manifest)
+        self.assertEqual(run_cli(*verify)[0], 1)
+        digest = hashlib.sha256(headed.encode()).hexdigest()
+        fields = [rel, digest, "a" * 40, nr.PEKKO_COMMIT, "Original replay of local traces.", "No matching upstream test.", "none"]
+        ledger = self.add_file("docs/design/original-apache.tsv", "path\tsha256\tintroduced\tupstream\thistory\tcomparison\tthird_party\n")
+        header = ledger.read_text()
+        row = "\t".join(fields) + "\n"
+        for bad in [header, header + row * 2, row, *(header + row.replace(field, "") for field in fields),
+                    header + row.replace(digest, "c" * 64), header + row.replace("none", "ASF"),
+                    header + row.replace(nr.PEKKO_COMMIT, "f" * 40),
+                    header + row.replace(fields[4], "unknown")]:
+            ledger.write_text(bad)
+            with self.subTest(bad=bad):
+                self.assertEqual(run_cli(*root, "--check")[0], 1)
+                self.assertEqual(run_cli(*apply)[0], 1)
+                self.assertEqual(target.read_text(), headed)
+        ledger.write_text(header + row)
+        for name in [manifest, "docs/design/issue-206-origin-decisions.tsv"]:
+            path = self.repo / name
+            saved = path.read_text()
+            path.unlink()
+            self.assertEqual(run_cli(*root, "--check")[0], 1)
+            self.assertEqual(run_cli(*apply)[0], 1)
+            path.write_text(saved)
+        target.write_text(body)
+        self.assertEqual(run_cli(*apply)[0], 0)
+        self.assertEqual(run_cli(*apply)[0], 0)
+        self.assertEqual(target.read_text(), headed)
+        self.assertEqual(run_cli(*root, "--check")[0], 0)
+        self.assertEqual(run_cli(*verify)[0], 0)
+        target.write_text(headed + "fn more() {}\n")
+        self.assertEqual(run_cli(*verify)[0], 1)
+        target.write_text(headed)
+        self.assertIn("original-apache " + rel, run_cli(*root, "--list")[1])
+        for extra in ["// Copyright 2020 Someone\n", "// Licensed to the Apache Software Foundation\n",
+                      "// SPDX-License-Identifier: Apache-2.0\n", "/// Mirrors \x60org.apache.pekko.Foo\x60.\n"]:
+            modified = headed + extra
+            target.write_text(modified)
+            ledger.write_text(header + row.replace(digest, hashlib.sha256(modified.encode()).hexdigest()))
+            self.assertEqual(run_cli(*root, "--check")[0], 1)
+            self.assertEqual(run_cli(*apply)[0], 1)
+            self.assertEqual(target.read_text(), modified)
+
+    def test_original_apache_preserves_existing_attribution(self):
+        self.setup_standard_repo()
+        rel = "crates/demo/src/dns.rs"
+        target = self.repo / rel
+        text = core.apply_header(target.read_text(), "pekko")
+        target.write_text(text)
+        rc, _, _ = run_cli("--root", str(self.repo), "--apply", "--kind", "original-apache", rel)
+        self.assertEqual(rc, 1)
+        self.assertEqual(target.read_text(), text)
 
     def setup_standard_repo(self):
         self.add_file("crates/demo/src/dns.rs", "/// Mirrors `org.apache.pekko.io.dns.DnsSettings`.\nfn d() {}\n")

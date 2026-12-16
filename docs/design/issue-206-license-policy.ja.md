@@ -355,6 +355,21 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 
 `原典ファイル` に DnsSettings.scala が無いのに本文が `DnsSettings…` を引くファイル（`dns_settings_spec.rs` など）は、自分の原典の表示に、DnsSettings.scala の Netty のブロックを足す（§2.1 の 1）。
 
+#### 種別 1a　独自作成を確認した Apache-2.0 のファイル（#14）
+
+独自作成を確認した Rust ファイルには `--apply --kind original-apache <path>` を使える。
+ヘッダーは `// SPDX-License-Identifier: Apache-2.0` の 1 行と空行で構成する。
+このコマンドはヘッダーを追加するか、一致していればそのままにする。既存の帰属表示は置き換えない。
+
+[original-apache.tsv](original-apache.tsv) にはパスごとに 1 行だけ記録する。審査では改名を含めて
+初出まで履歴をたどり、版を固定した原典全体と比較し、第三者の著作物を含まないことを確かめる。
+初出と原典の完全なコミット ID、履歴、比較結果、第三者表示の欄に `none`、ヘッダーを含む
+ファイル全体の SHA-256 を記録する。編集後は再審査する。出所が不確かな場合は既存の表示を残す。
+
+どちらの検査モードでもこの形式には一致する証跡が必要になる。証跡の欠落や重複、既存の決定との矛盾、
+従来の台帳への登録、ハッシュの不一致があればこの分類を認めない。従来の台帳は変更せず、
+変更前の帰属表示を保護する。新しい Rust ファイルの本体または親モジュールに由来する第三者表示が必要な場合、変更元の検査で SPDX 単独のヘッダーを拒否する。
+
 #### 種別 2：自作ファイル（`kind = original`、`MIT OR Apache-2.0`。段 B で付ける）
 
 ```rust
@@ -585,7 +600,7 @@ Pekko 由来 295 件のうち 210 件で決まり、85 件は決まらない（7
 |:---|:---|:---|
 | 既定（引数なし、dry-run） | 全 `crates/**/*.rs` のヘッダー状態（`apache`, `dual`, `external`, `missing`, `invalid`, `conflict`）を集計表示。書き込みなし | 0 |
 | `--apply --manifest <path.tsv>` | `走査範囲 = crates` の行だけを書く。`付けるSPDX` が `Apache-2.0` か外部の式なら種別 1（原典の表示を写す、§3.1）、`MIT OR Apache-2.0` なら種別 2、`保留` なら書かない。まず全件を事前検証（§7.1 I6：`crates` の行の集合と実ファイルの集合が完全一致、重複なし、`付けるSPDX` の値が既知、UTF-8 読取可、種別衝突・未知 SPDX なし、`原典ファイル` が原典の git にあり読める、写す行が 100 文字以内）し、すべて通った場合のみ未適用ファイルへヘッダーを書き込む | 成功 0 / 検証失敗 1（書き込み 0 件） |
-| `--apply --kind {pekko\|original} <path...>` | 指定した個別ファイル（新規移植・新規自作ファイル等）に該当ヘッダーを冪等適用。`pekko` は `--source <原典のパス>` を 1 つ以上とり、その表示を写す（無ければ §3.1 の既定の表示）。既に別種別や未知 SPDX がある場合、本文に `SPDX-License-Identifier:` がある場合、`original` なのに C3 のマーカーがある場合、`original` なのに決定のファイルにそのパスの `MIT OR Apache-2.0` の行が無い場合（§3.2。新しいファイルはまず `pekko` で付ける）は、書き換えずにエラー（L3） | 成功 0 / 失敗 1 |
+| `--apply --kind {pekko\|original\|original-apache} <path...>` | 指定した個別ファイル（新規移植・新規自作ファイル等）に該当ヘッダーを冪等適用。`pekko` は `--source <原典のパス>` を 1 つ以上とり、その表示を写す（無ければ §3.1 の既定の表示）。既に別種別や未知 SPDX がある場合、本文に `SPDX-License-Identifier:` がある場合、`original` なのに C3 のマーカーがある場合、`original` なのに決定のファイルにそのパスの `MIT OR Apache-2.0` の行が無い場合（§3.2。自作と確認できた場合は種別 1a を参照）は、書き換えずにエラー（L3） | 成功 0 / 失敗 1 |
 | `--remove` | マニフェストやマーカーを見ず、`crates/**/*.rs` のうちツール管理のライセンスヘッダーブロックを持つ全ファイルからヘッダーを除去する（F4 解消）。決定のファイルで許した外部のヘッダー（M3）は消さずに飛ばし、パスを一覧に出す。それ以外の未知形式の SPDX ブロックは誤削除を防ぐためエラーで止める（事前検証で Fail-first） | 成功 0 / 失敗 1 |
 | `--check` | `crates/**/*.rs` の全ファイルに対し C1〜C4 を検証する（一覧を使わない簡易の検査） | 全合格 0 / 違反あり 1 |
 | `--list`（どのモードにも付けられる） | ファイルごとの状態を出す。`--apply` と `--remove` では、**書き込んだ後の本文**で状態を出す（旧 `apply_ported_headers.py` は書き込む前の本文で出していた。PR #215 の CodeRabbit の指摘。旧ツールは段 2 で消す） | − |
@@ -774,7 +789,7 @@ Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko
 ## ライセンスヘッダーと第三者帰属（方針 C + (a)）
 
 - `crates/**/*.rs` に追加するすべての Rust ファイルの先頭に `SPDX-License-Identifier` ヘッダーを付ける。ヘッダーが無い PR は CI（`tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`）で落ちる。
-- **新しいファイルは、自分で書いたものも含めて、まず `Apache-2.0` で付ける。** `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典のパス> <path>` で付与できる。原典のファイル先頭の表示（ASF、Lightbend、第三者の著作権表示）が原文どおり入る。原典を参照していないファイルは `--source` を省く（既定の表示）。
+- **新しいファイルは、自分で書いたものも含めて、まず `Apache-2.0` で付ける。** `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典のパス> <path>` で付与できる。原典のファイル先頭の表示（ASF、Lightbend、第三者の著作権表示）が原文どおり入る。独自作成を確認できた場合は種別 1a に従い `--kind original-apache` を使う。出所が不明な場合は既定の表示を残す。
 - **`MIT OR Apache-2.0` は、決定のファイル（`docs/design/issue-206-origin-decisions.tsv`）の行からしか生まれない。** 新しいファイルに `MIT` を含む式を書くと、CI が `mit-without-decision` で落とす。自作の部分を `MIT OR Apache-2.0` へ広げるのは、あとからオーナーが決定のファイルで行う（許諾を足すのは後からできる。逆はできない）。自作と思うファイルは、パスと理由を PR 本文と報告に書いてオーナーへ上げる。
 - **迷うファイルは安全側（Pekko 由来＝`Apache-2.0`）に倒す。** `MIT OR Apache-2.0` は、公開リポジトリのブランチへ push した時点で取り消せなくなる（`main` へのマージを待たない）ので、迷うものを自作の側に倒さない。
 - 移植元の原典ファイルが `pekko/LICENSE` の第三者付録（203 行目以降：Unlicense、BSD、Caffeine、commons-io 等）に該当する場合は、該当の著作権表示と第三者ライセンス条文を落とさず保持し、設計レビューと PR 本文に明記する。SPDX に第三者のライセンスを足すか、`Cargo.toml` の `license` を変えるかは、オーナーに頼む（決定のファイルの式は `Apache-2.0 AND <id>` の形だけ。許可の一覧に足すのは人だけ）。

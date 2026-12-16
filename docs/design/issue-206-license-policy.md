@@ -355,6 +355,22 @@ Example 2: upstream file `DnsSettings.scala` (`dns_settings.rs`, etc., including
 
 For files whose `原典ファイル` does not list `DnsSettings.scala` but whose body references `DnsSettings...` (such as `dns_settings_spec.rs`), append the Netty block from `DnsSettings.scala` to the file's own upstream notice (§2.1 item 1).
 
+#### Kind 1a. Verified original files under Apache-2.0 (#14)
+
+Use `--apply --kind original-apache <path>` only for a reviewed original Rust file.
+The header consists of `// SPDX-License-Identifier: Apache-2.0` and a blank line.
+The command can prepend the line or leave an exact match unchanged. It cannot replace attribution.
+
+Record each path once in [original-apache.tsv](original-apache.tsv). Reviewers trace its first
+commit through renames, compare the implementation with the pinned upstream tree, and verify
+that it contains no third-party material. Record both full commit IDs, the history and comparison,
+`none` for third-party attribution, and SHA-256 of the complete file including its header.
+Repeat this review after edits. Keep existing notices whenever the origin is uncertain.
+
+Both check modes require matching evidence for this form. Missing evidence, duplicate entries,
+conflicting decisions, existing manifest rows or a digest mismatch block this classification.
+The historical manifest stays unchanged. For new Rust files, the changed-origin gate rejects an SPDX-only header when the file or its parent module requires a third-party notice.
+
 #### Kind 2: Original files (`kind = original`, `MIT OR Apache-2.0`, applied in Stage B)
 
 ```rust
@@ -585,7 +601,7 @@ Because the previous `tools/license-headers/apply_ported_headers.py` (and `_test
 |:---|:---|:---|
 | Default (no args, dry-run) | Summarizes header states (`apache`, `dual`, `external`, `missing`, `invalid`, `conflict`) across all `crates/**/*.rs`. Writes nothing | 0 |
 | `--apply --manifest <path.tsv>` | Writes only rows with `走査範囲 = crates`. Applies Kind 1 (copied upstream notice, §3.1) for `Apache-2.0` or external expressions, Kind 2 for `MIT OR Apache-2.0`, and skips `保留`. Pre-validates all files first (§7.1 I6: `crates` row set equals tracked files, no duplicates, known `付けるSPDX` values, valid UTF-8, no kind conflict or unknown SPDX, all `原典ファイル` readable in upstream git, all copied lines <= 100 chars) and writes only if every check passes | 0 on success / 1 on validation failure (0 files written) |
-| `--apply --kind {pekko\|original} <path...>` | Idempotently applies the requested header to specific files (such as newly ported or original files). `pekko` accepts one or more `--source <upstream-path>` flags to copy notices (falling back to §3.1 default notice if omitted). Refuses without modifying if another kind or unknown SPDX is present, if `SPDX-License-Identifier:` appears in the body, if `original` is requested on a file with a C3 marker, or if `original` is requested without a `MIT OR Apache-2.0` row in the decisions file (§3.2; new files start as `pekko`) (L3) | 0 on success / 1 on error |
+| `--apply --kind {pekko\|original\|original-apache} <path...>` | Idempotently applies the requested header to specific files (such as newly ported or original files). `pekko` accepts one or more `--source <upstream-path>` flags to copy notices (falling back to §3.1 default notice if omitted). Refuses without modifying if another kind or unknown SPDX is present, if `SPDX-License-Identifier:` appears in the body, if `original` is requested on a file with a C3 marker, or if `original` is requested without a `MIT OR Apache-2.0` row in the decisions file (§3.2; see Kind 1a for verified originals) (L3) | 0 on success / 1 on error |
 | `--remove` | Removes tool-managed license header blocks from all `crates/**/*.rs` without consulting the manifest or markers (fixes F4). Skips external headers allowed by the decisions file (M3) and lists their paths. Halts with an error on unrecognized SPDX blocks to prevent accidental deletion (fail-first pre-validation) | 0 on success / 1 on error |
 | `--check` | Runs C1-C4 on all `crates/**/*.rs` (lightweight check without manifest) | 0 if all pass / 1 on violation |
 | `--list` (composable with any mode) | Prints per-file status. For `--apply` and `--remove`, reports status on the **post-write content** (legacy `apply_ported_headers.py` reported pre-write content, flagged by CodeRabbit on PR #215; legacy tool is deleted in step 2) | - |
@@ -774,7 +790,7 @@ Note: Pending design review approval, `<skills-dir>/fraktor-migration-intake/SKI
 ## License headers and third-party attribution (Policy C + (a))
 
 - Add an `SPDX-License-Identifier` header at the top of every Rust file added under `crates/**/*.rs`. PRs missing headers fail CI (`tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`).
-- **Start every new file with `Apache-2.0`, including original code.** Run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` to copy upstream file-top notices (ASF, Lightbend, and third-party copyrights) verbatim. Omit `--source` for files with no upstream reference (uses default notice).
+- **Start every new file with `Apache-2.0`, including original code.** Run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` to copy upstream file-top notices (ASF, Lightbend, and third-party copyrights) verbatim. For a verified original, follow Kind 1a and use `--kind original-apache`. Keep the default notice when provenance is uncertain.
 - **`MIT OR Apache-2.0` can only originate from a row in the decisions file (`docs/design/issue-206-origin-decisions.tsv`).** Writing an expression containing `MIT` in a new file fails CI with `mit-without-decision`. Expanding original files to `MIT OR Apache-2.0` is done later by the owner in the decisions file (grants can be widened later, not revoked). List paths and reasons for files believed to be original in the PR body and report.
 - **Default uncertain files to the safe side (Pekko-derived, `Apache-2.0`).** `MIT OR Apache-2.0` becomes irrevocable the moment it is pushed to any branch of the public repository (before merging to `main`), so never default uncertain files to original.
 - If the upstream source file is covered by `pekko/LICENSE`'s third-party appendix (line 203 onward: Unlicense, BSD, Caffeine, commons-io, etc.), retain all copyright notices and license texts intact and note them in design review and the PR body. Ask the owner whether to add the third-party license to SPDX or update `Cargo.toml` `license` (decision expressions allow only `Apache-2.0 AND <id>`, and only humans expand the allowlist).
