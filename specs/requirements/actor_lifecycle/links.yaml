@@ -88,6 +88,12 @@ quint:
     model_internal:
     - init
     - step
+  - spec: crates/fraktor-actor-adaptor-std/specs/unix_shutdown_installer.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -664,7 +670,55 @@ scenarios:
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-324
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392
+  SCN-LC-023:
+    quint_runs:
+    - unix_shutdown_installer::retryAndHandBackTest
+    - unix_shutdown_installer::replaceBothTest
+    - unix_shutdown_installer::independentFailuresTest
+    - unix_shutdown_installer::retryIntTest
+    quint_invariants:
+    - unix_shutdown_installer::retryPending
+    - unix_shutdown_installer::restoreReplacedOnly
+    - unix_shutdown_installer::terminalHandBack
+    quint_actions:
+    - unix_shutdown_installer::addHook
+    - unix_shutdown_installer::applicationInstallsInt
+    - unix_shutdown_installer::handBack
+    mbt_replays:
+    - mbt-replays/unix-shutdown-installer.json
+    rust_tests:
+    - crates/fraktor-actor-adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs::installer_replays_positive_runs
+    - crates/fraktor-actor-adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs::installer_rejects_negative_controls
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
 negative_control_runs:
+  unix_shutdown_installer::noRetryTest:
+    ears_ids:
+    - EARS-LC-019
+    breaks:
+    - unix_shutdown_installer::retryPending
+    mbt_replays:
+    - mbt-replays/unix-shutdown-installer-controls.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+  unix_shutdown_installer::restoreUntouchedTest:
+    ears_ids:
+    - EARS-LC-019
+    breaks:
+    - unix_shutdown_installer::restoreReplacedOnly
+    mbt_replays:
+    - mbt-replays/unix-shutdown-installer-controls.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+  unix_shutdown_installer::noGuardTest:
+    ears_ids:
+    - EARS-LC-019
+    breaks:
+    - unix_shutdown_installer::terminalHandBack
+    mbt_replays:
+    - mbt-replays/unix-shutdown-installer-controls.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
   actor_system_lifecycle_status::nullContextOnStopBreaksInvariantTest:
     ears_ids:
     - EARS-LC-001
