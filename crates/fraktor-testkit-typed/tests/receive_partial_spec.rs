@@ -196,15 +196,25 @@ fn an_unhandled_message_event_must_carry_the_message_an_intercepted_declining_be
 fn interception_must_not_reconstruct_consumed_or_converted_messages() {
   let kit = ActorTestKit::new("ConsumedOrConverted");
   let unhandled = kit.create_unhandled_message_probe();
-  let consumed = Behaviors::receive_message(|_: Request| Behaviors::unhandled());
-  kit.spawn(Behaviors::intercept(|| PassThroughInterceptor, consumed)).tell(Request::Handle);
-  let event = unhandled.receive_message();
-  assert_eq!(event.with_message::<Request, _>(|_| ()), None);
 
-  let converted = Behaviors::empty::<usize>().transform_messages(|_: Request| Some(42_usize));
-  kit.spawn(converted).tell(Request::Decline(17));
-  let event = unhandled.receive_message();
-  assert_eq!(event.with_message::<Request, _>(|_| ()), None);
-  assert_eq!(event.with_message::<usize, _>(|_| ()), None);
+  for (case, request) in
+    [("handle", Request::Handle), ("decline-0", Request::Decline(0)), ("decline-17", Request::Decline(17))]
+  {
+    let consumed = Behaviors::receive_message(|_: Request| Behaviors::unhandled());
+    kit.spawn(Behaviors::intercept(|| PassThroughInterceptor, consumed)).tell(request);
+    let event = unhandled.receive_message();
+    assert_eq!(event.with_message::<Request, _>(|_| ()), None, "consumed {case} must stay empty");
+  }
+
+  for (request, mapped) in
+    [(Request::Handle, 0_usize), (Request::Decline(17), 42_usize), (Request::Decline(99), 100_usize)]
+  {
+    let converted = Behaviors::empty::<usize>().transform_messages(move |_: Request| Some(mapped));
+    kit.spawn(converted).tell(request);
+    let event = unhandled.receive_message();
+    assert_eq!(event.with_message::<Request, _>(|_| ()), None, "converted {mapped} must not carry Request");
+    assert_eq!(event.with_message::<usize, _>(|_| ()), None, "converted {mapped} must not carry usize");
+  }
+
   unhandled.expect_no_message();
 }
