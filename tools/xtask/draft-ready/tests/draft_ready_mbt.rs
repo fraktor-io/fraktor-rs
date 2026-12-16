@@ -82,74 +82,96 @@ fn trace(input: &str) -> Vec<Value> {
     serde_json::from_str(input).unwrap()
 }
 
-fn replay(rows: &[Value]) -> Vec<usize> {
-    let mut writes = vec![];
-    let mut second = false;
-    let ids = (0..rows.len())
-        .filter(|i| rows[*i]["view"]["act"] == true)
-        .map(|i| i.to_string());
-    let outcome = reconcile(
-        ids,
-        true,
-        |id| {
-            let v = &rows[id.parse::<usize>().unwrap()]["view"];
-            if v["fatal"] == true {
-                return Err(Failure::Stop);
-            }
-            if v["readable"] == false || v["complete"] == false {
-                return Err(Failure::Skip);
-            }
-            let mut s = snapshot(v);
-            if v["unchanged"] == false {
-                if second {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Step {
+    reads: usize,
+    writes: usize,
+    stopped: bool,
+}
+
+fn replay(rows: &[Value]) -> Vec<Step> {
+    let mut reads = vec![0; rows.len()];
+    let mut writes = vec![0; rows.len()];
+    let mut stopped_at = None;
+    let mut offset = 0;
+    for batch in rows.chunk_by(|a, b| a["view"]["act"] == b["view"]["act"]) {
+        let mut last = None;
+        let outcome = reconcile(
+            (offset..offset + batch.len()).map(|i| i.to_string()),
+            batch[0]["view"]["act"].as_bool().unwrap(),
+            |id| {
+                let i = id.parse::<usize>().unwrap();
+                last = Some(i);
+                reads[i] += 1;
+                let v = &rows[i]["view"];
+                if v["fatal"] == true {
+                    return Err(Failure::Stop);
+                }
+                if v["readable"] == false || v["complete"] == false {
+                    return Err(Failure::Skip);
+                }
+                let mut s = snapshot(v);
+                if v["unchanged"] == false && reads[i] == 2 {
                     s.pr["headRefOid"] = json!("fresh");
                     s.pr["commits"]["nodes"][0]["commit"]["oid"] = json!("fresh");
                 }
-                second = true;
-            }
-            Ok(s)
-        },
-        |id| {
-            let i = id.parse::<usize>().unwrap();
-            writes.push(i);
-            if rows[i]["view"]["ambiguous"] == true {
-                return Err(Failure::Skip);
-            }
-            Ok(())
-        },
-    );
-    assert_eq!(outcome, Err(Failure::Stop));
-    for (i, row) in rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row["view"]["act"] == false)
-    {
-        reconcile(
-            ["shadow".into()],
-            false,
-            |_| Ok(snapshot(&row["view"])),
-            |_| {
-                writes.push(i);
+                Ok(s)
+            },
+            |id| {
+                let i = id.parse::<usize>().unwrap();
+                writes[i] += 1;
+                if rows[i]["view"]["ambiguous"] == true {
+                    return Err(Failure::Skip);
+                }
                 Ok(())
             },
-        )
-        .unwrap();
+        );
+        if outcome == Err(Failure::Stop) {
+            stopped_at = Some(last.unwrap());
+            break;
+        }
+        outcome.unwrap();
+        offset += batch.len();
     }
-    writes
+    (0..rows.len())
+        .map(|i| Step {
+            reads: reads[i],
+            writes: writes[i],
+            stopped: stopped_at.is_some_and(|stop| i >= stop),
+        })
+        .collect()
+}
+
+fn expected(rows: &[Value], i: usize) -> Step {
+    let row = &rows[i];
+    let write = row["write"].as_bool().unwrap();
+    let reads = if i > 0 && rows[i - 1]["stopped"] == true {
+        0
+    } else if write || row["view"]["unchanged"] == false || row["view"]["act"] == false {
+        2
+    } else {
+        1
+    };
+    Step {
+        reads,
+        writes: usize::from(write),
+        stopped: row["stopped"].as_bool().unwrap(),
+    }
 }
 
 #[test]
 fn draft_ready_replays() {
     let rows = trace(include_str!("decisions.json"));
     assert_eq!(rows.len(), 34);
-    assert!(replay(&rows[32..]).is_empty());
-    let expected: Vec<_> = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| r["write"] == true)
-        .map(|(i, _)| i)
-        .collect();
-    assert_eq!(replay(&rows), expected);
+    for run in [&rows[..], &rows[32..]] {
+        let observed = replay(run);
+        for (i, step) in observed.iter().enumerate() {
+            if i > 0 && run[i - 1]["stopped"] == true {
+                assert_eq!(step.reads, 0, "read after Stop at row {i}");
+            }
+            assert_eq!(*step, expected(run, i), "row {i}");
+        }
+    }
 }
 
 #[test]
@@ -157,10 +179,46 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     let rows = trace(include_str!("decisions.json"));
     let mut without_hold = rows.clone();
     without_hold[4]["view"]["held"] = json!(false);
+    let divergence = replay(&without_hold)
+        .into_iter()
+        .enumerate()
+        .find_map(|(i, actual)| {
+            let model = expected(&rows, i);
+            (actual != model).then_some((i, model, actual))
+        });
+    assert_eq!(
+        divergence,
+        Some((
+            4,
+            Step {
+                reads: 1,
+                writes: 0,
+                stopped: false
+            },
+            Step {
+                reads: 2,
+                writes: 1,
+                stopped: false
+            },
+        ))
+    );
     let observed = replay(&rows);
-    assert_ne!(observed, replay(&without_hold));
-    assert_eq!(observed.last(), Some(&30));
-    assert!(!observed.contains(&31));
+    assert_eq!(
+        observed[30],
+        Step {
+            reads: 2,
+            writes: 1,
+            stopped: true
+        }
+    );
+    assert_eq!(
+        observed[31],
+        Step {
+            reads: 0,
+            writes: 0,
+            stopped: true
+        }
+    );
 }
 
 #[test]

@@ -40,3 +40,42 @@ fn a_new_hold_while_checks_are_paging_invalidates_the_read() {
     changed["totalCount"] = json!(1);
     assert!(labels.append(&changed).is_err());
 }
+
+#[test]
+fn graphql_credentials_are_scoped_to_the_operation() {
+    use super::{Credentials, LIST, READ, READY};
+    use std::ffi::OsStr;
+
+    for act in [false, true] {
+        let auth = Credentials::new(act, "reader".into(), Some("writer".into())).unwrap();
+        for query in [LIST, READ, READY] {
+            let command = auth.command(query);
+            if query == READY && !act {
+                assert!(matches!(command, Err(super::Stop)));
+                continue;
+            }
+            let command = command.unwrap();
+            let token = if query == READY { "writer" } else { "reader" };
+            let env: std::collections::HashMap<_, _> = command.get_envs().collect();
+            assert_eq!(env[OsStr::new("GH_TOKEN")], Some(OsStr::new(token)));
+            assert_eq!(env[OsStr::new("DRAFT_READY_WRITE_TOKEN")], None);
+            assert_eq!(env[OsStr::new("DRAFT_READY_READ_TOKEN")], None);
+        }
+    }
+}
+
+#[test]
+fn act_requires_a_write_token_before_listing_drafts() {
+    use super::{Credentials, Stop};
+    for missing in [None, Some(String::new())] {
+        assert!(matches!(
+            Credentials::new(true, "reader".into(), missing.clone()),
+            Err(Stop)
+        ));
+        assert!(Credentials::new(false, "reader".into(), missing).is_ok());
+    }
+    assert!(matches!(
+        Credentials::new(false, String::new(), None),
+        Err(Stop)
+    ));
+}

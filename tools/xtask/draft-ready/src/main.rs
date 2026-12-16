@@ -31,16 +31,48 @@ const READY: &str = r#"mutation($id:ID!){
   markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id isDraft}}
 }"#;
 
-fn graphql(query: &str, vars: &[(&str, Option<&str>)]) -> Result<Value, Failure> {
-    let mut cmd = Command::new("timeout");
-    cmd.args([
-        "30s",
-        "gh",
-        "api",
-        "graphql",
-        "-f",
-        &format!("query={query}"),
-    ]);
+struct Credentials {
+    read: String,
+    write: Option<String>,
+}
+
+impl Credentials {
+    fn new(act: bool, read: String, write: Option<String>) -> Result<Self, Failure> {
+        let write = write.filter(|token| act && !token.trim().is_empty());
+        if read.trim().is_empty() || (act && write.is_none()) {
+            return Err(Stop);
+        }
+        Ok(Self { read, write })
+    }
+
+    fn command(&self, query: &str) -> Result<Command, Failure> {
+        let token = match query {
+            LIST | READ => &self.read,
+            READY => self.write.as_ref().ok_or(Stop)?,
+            _ => return Err(Stop),
+        };
+        let mut cmd = Command::new("timeout");
+        cmd.env_remove("DRAFT_READY_READ_TOKEN")
+            .env_remove("DRAFT_READY_WRITE_TOKEN")
+            .env("GH_TOKEN", token);
+        cmd.args([
+            "30s",
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            &format!("query={query}"),
+        ]);
+        Ok(cmd)
+    }
+}
+
+fn graphql(
+    auth: &Credentials,
+    query: &str,
+    vars: &[(&str, Option<&str>)],
+) -> Result<Value, Failure> {
+    let mut cmd = auth.command(query)?;
     for (key, value) in vars {
         if let Some(v) = value {
             cmd.args(["-f", &format!("{key}={v}")]);
@@ -137,12 +169,13 @@ impl Pages {
     }
 }
 
-fn read(id: &str) -> Result<Snapshot, Failure> {
+fn read(auth: &Credentials, id: &str) -> Result<Snapshot, Failure> {
     let mut labels = Pages::default();
     let mut checks = Pages::default();
     let mut previous = None;
     loop {
         let mut pr = graphql(
+            auth,
             READ,
             &[
                 ("id", Some(id)),
@@ -175,8 +208,8 @@ fn read(id: &str) -> Result<Snapshot, Failure> {
     }
 }
 
-fn promote(id: &str) -> Result<(), Failure> {
-    let data = graphql(READY, &[("id", Some(id))])?;
+fn promote(auth: &Credentials, id: &str) -> Result<(), Failure> {
+    let data = graphql(auth, READY, &[("id", Some(id))])?;
     let result = &data["markPullRequestReadyForReview"]["pullRequest"];
     if result["id"] != id || result["isDraft"] != false {
         return Err(Stop);
@@ -185,13 +218,14 @@ fn promote(id: &str) -> Result<(), Failure> {
 }
 
 fn main() -> Result<(), Failure> {
-    if env::var("GH_TOKEN").unwrap_or_default().is_empty() {
-        return Err(Stop);
-    }
-    let act = env::var("AUTO_READY_MODE").as_deref() == Ok("act");
+    let auth = Credentials::new(
+        env::var("AUTO_READY_MODE").as_deref() == Ok("act"),
+        env::var("DRAFT_READY_READ_TOKEN").map_err(|_| Stop)?,
+        env::var("DRAFT_READY_WRITE_TOKEN").ok(),
+    )?;
     let mut prs = Pages::default();
     loop {
-        let data = graphql(LIST, &[("cursor", prs.next.as_deref())])?;
+        let data = graphql(&auth, LIST, &[("cursor", prs.next.as_deref())])?;
         prs.append(&data["repository"]["pullRequests"])?;
         if prs.next.is_none() {
             break;
@@ -204,7 +238,12 @@ fn main() -> Result<(), Failure> {
         println!("#{} {id}", p["number"]);
         Some(id)
     });
-    reconcile(drafts, act, read, promote)
+    reconcile(
+        drafts,
+        auth.write.is_some(),
+        |id| read(&auth, id),
+        |id| promote(&auth, id),
+    )
 }
 
 #[cfg(test)]

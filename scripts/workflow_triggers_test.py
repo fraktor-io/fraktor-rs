@@ -123,7 +123,7 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["promote"]
         self.assertEqual(job["permissions"], {
-            "contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read",
+            "contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read", "actions": "read",
         })
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
         checkout, token = [step for step in job["steps"] if "uses" in step]
@@ -135,12 +135,10 @@ class DraftReadyTriggers(unittest.TestCase):
         permissions = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
         self.assertEqual(permissions, {
             "permission-pull-requests": "write",
-            "permission-checks": "read",
-            "permission-actions": "read",
-            "permission-contents": "read",
         })
         env = job["steps"][-1]["env"]
-        self.assertEqual(env["GH_TOKEN"], "${{ steps.app.outputs.token || github.token }}")
+        self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
+        self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
         self.assertEqual(env["AUTO_READY_MODE"], "${{ vars.AUTO_READY_MODE }}")
 
 

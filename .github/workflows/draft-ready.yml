@@ -24,6 +24,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
       checks: read
       statuses: read
     defaults:
@@ -44,11 +45,9 @@ jobs:
           app-id: ${{ vars.MERGE_LINE_APP_ID }}
           private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
           permission-pull-requests: write
-          permission-checks: read
-          permission-actions: read
-          permission-contents: read
       - name: Reconcile drafts
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          DRAFT_READY_READ_TOKEN: ${{ github.token }}
+          DRAFT_READY_WRITE_TOKEN: ${{ steps.app.outputs.token }}
           AUTO_READY_MODE: ${{ vars.AUTO_READY_MODE }}
         run: ./target/debug/draft-ready
