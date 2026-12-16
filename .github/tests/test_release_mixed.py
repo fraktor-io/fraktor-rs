@@ -191,3 +191,30 @@ class MixedWorkspaceTest(unittest.TestCase):
         (self.root / "crates/private/Cargo.toml").unlink()
         with self.assertRaisesRegex(gate.GateError, "cannot read version declaration"):
             self.tag(replace(candidate, metadata=json.loads(raw)))
+
+    def test_unstaged_lock_cannot_authorize_submission(self):
+        self.workspace(None)
+        self.prepare()
+        self.cmd("git", "restore", "--staged", "Cargo.lock")
+        self.submit(reject=True)
+        self.cmd("git", "add", "Cargo.lock")
+        self.submit()
+
+    def test_external_metadata_requires_matching_version_sources(self):
+        self.workspace("0.1.0")
+        data = gate.capture_version_sources(gate.load_cargo_metadata(None, str(self.root / "Cargo.toml")))
+        path = self.root / "metadata.json"
+        path.write_text(json.dumps(data))
+        self.assertEqual(gate.load_cargo_metadata(str(path)), data)
+        for package in data["packages"]:
+            inherited = package["inherits_version"]
+            for value in (None, not inherited, int(inherited)):
+                with self.subTest(name=package["name"], value=value):
+                    if value is None:
+                        del package["inherits_version"]
+                    else:
+                        package["inherits_version"] = value
+                    path.write_text(json.dumps(data))
+                    with self.assertRaisesRegex(gate.GateError, "inherits_version"):
+                        gate.load_cargo_metadata(str(path))
+            package["inherits_version"] = inherited

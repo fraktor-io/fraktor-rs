@@ -179,24 +179,27 @@ def main() -> str:
         raise GateError("unexpected repository, rehearsal mode or version")
     if git("rev-parse", "HEAD").strip() != base:
         raise GateError("checkout differs from dispatch")
-    paths = git("diff", "--cached", "--name-only", "HEAD").splitlines()
+    tree = oid(git("write-tree").strip())
+    paths = git("diff", "--name-only", base, tree).splitlines()
     if set(paths) not in ({"Cargo.toml"}, {"Cargo.toml", "Cargo.lock"}):
         raise GateError("unexpected staged bump paths")
-    original = git("show", "HEAD:Cargo.toml")
+    original = git("show", f"{base}:Cargo.toml")
     metadata = capture_version_sources(offline_metadata(Path.cwd()))
     members = version_members(metadata, version)
-    if git("show", ":Cargo.toml") != set_version(original, version, members):
+    if git("show", f"{tree}:Cargo.toml") != set_version(original, version, members):
         raise GateError("staged manifest differs from requested version bump")
-    if "Cargo.lock" in paths:
-        verify_lockfile_delta(
-            git("show", "HEAD:Cargo.lock"),
-            git("show", ":Cargo.lock"),
-            locate_version(original).version,
-            version,
-            members,
-        )
-    entries = [{"path": path, "mode": "100644", "type": "blob", "content": git("show", f":{path}")} for path in paths]
-    bump = Bump(version, base, oid(git("write-tree").strip()), draft == "true")
+    verify_lockfile_delta(
+        git("show", f"{base}:Cargo.lock"),
+        git("show", f"{tree}:Cargo.lock"),
+        locate_version(original).version,
+        version,
+        members,
+    )
+    entries = [
+        {"path": path, "mode": "100644", "type": "blob", "content": git("show", f"{tree}:{path}")}
+        for path in paths
+    ]
+    bump = Bump(version, base, tree, draft == "true")
     return bump.submit(entries, os.environ.get("GITHUB_RUN_ATTEMPT") == "1")
 
 

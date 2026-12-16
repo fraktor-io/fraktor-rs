@@ -238,9 +238,10 @@ def load_cargo_metadata(metadata_path: str | None, manifest_path: str = VERSION_
             raise GateError(f"cargo metadata failed: {proc.stderr.strip()}")
         raw = proc.stdout
     try:
-        return json.loads(raw)
+        data = json.loads(raw)
     except ValueError as err:
         raise GateError(f"cargo metadata is not valid JSON: {err}") from err
+    return capture_version_sources(data, verify_claims=True) if metadata_path is not None else data
 
 
 def _cmd_set_version(args: argparse.Namespace) -> None:

@@ -771,6 +771,39 @@ class ReleaseSwitchTests(unittest.TestCase):
         self.assertIn("--token-deadline", steps[loop]["run"])
         self.assertEqual(steps[loop]["env"]["TOKEN_DEADLINE"], "${{ steps.precheck.outputs.token_deadline }}")
 
+    def test_existing_release_requires_queue_evidence(self):
+        steps = load("lib-release.yml")["jobs"]["github-release"]["steps"]
+        command = next(s["run"] for s in steps if "gh release create" in s.get("run", ""))
+        sha = "a" * 40
+        bot = {"login": "github-actions[bot]"}
+        asset = dict(name="release-manifest.json", label=sha, state="uploaded", uploader=bot)
+        release = dict(tag_name="v1.0.0", author=bot, assets=[asset], draft=False, prerelease=False)
+        stub = """
+        gh() {
+          case "$*" in
+            *commits/*) echo "$SHA" ;;
+            "release view "*|*"releases") echo "$PAGES" ;;
+            "release create "*) echo "mock creation" ;;
+            *) return 99 ;;
+          esac
+        }
+        """
+        invalid = [
+            dict(draft=True), dict(prerelease=True), dict(author={}), dict(assets=[]),
+            dict(assets=[asset, asset]), dict(assets=[dict(asset, label="b" * 40)]),
+            dict(assets=[dict(asset, state="new")]), dict(assets=[dict(asset, uploader={})]),
+        ]
+        cases = [([[release]], True, False), ([[], []], True, True), ([[release], [release]], False, False),
+                 ([], False, False), ([[{}]], False, False)]
+        cases.extend(([[release | changes]], False, False) for changes in invalid)
+        for pages, success, create in cases:
+            with self.subTest(pages=pages):
+                env = dict(SHA=sha, TAG=release["tag_name"], GH_REPO="fixture/test", GITHUB_STEP_SUMMARY=os.devnull,
+                           PATH=os.environ["PATH"], PAGES=json.dumps(pages), RUNNER_TEMP="/unused")
+                result = subprocess.run(["bash", "-c", stub + command], env=env, capture_output=True, text=True)
+                self.assertEqual("mock creation" in result.stdout, create, result.stderr)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+
     def test_github_release_requires_confirm_and_generated_notes(self):
         jobs = load("lib-release.yml")["jobs"]
         release = jobs["github-release"]

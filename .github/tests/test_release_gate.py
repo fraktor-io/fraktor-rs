@@ -416,7 +416,15 @@ class CommandLineTest(unittest.TestCase):
                 f"{'1' * 40}\trefs/tags/v0.1.0\n{'b' * 40}\trefs/tags/v0.1.0^{{}}\n", encoding="utf-8"
             )
             (d / "parents").write_text("1\n", encoding="utf-8")
-            (d / "meta.json").write_text(json.dumps(workspace_metadata("0.1.1")), encoding="utf-8")
+            metadata = workspace_metadata("0.1.1")
+            for package in metadata["packages"]:
+                manifest = d / Path(package["manifest_path"]).relative_to(metadata["workspace_root"])
+                package["manifest_path"] = str(manifest)
+                if package.get("inherits_version"):
+                    manifest.parent.mkdir(parents=True, exist_ok=True)
+                    manifest.write_text(f'[package]\nname = "{package["name"]}"\nversion.workspace = true\n')
+            metadata["workspace_root"] = str(d)
+            (d / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
 
             args = [
                 "check",
@@ -550,11 +558,11 @@ class BumpResumeTests(unittest.TestCase):
                    GITHUB_RUN_ATTEMPT="1", TARGET_VERSION=self.plan.version)
         files = {
             ("rev-parse", "HEAD"): self.base,
-            ("diff", "--cached", "--name-only", "HEAD"): "Cargo.toml\nCargo.lock\n",
-            ("show", "HEAD:Cargo.toml"): workspace_cargo_toml(),
-            ("show", ":Cargo.toml"): workspace_cargo_toml("0.1.1"),
-            ("show", "HEAD:Cargo.lock"): workspace_cargo_lock(),
-            ("show", ":Cargo.lock"): workspace_cargo_lock("0.1.1"),
+            ("diff", "--name-only", self.base, self.tree): "Cargo.toml\nCargo.lock\n",
+            ("show", f"{self.base}:Cargo.toml"): workspace_cargo_toml(),
+            ("show", f"{self.tree}:Cargo.toml"): workspace_cargo_toml("0.1.1"),
+            ("show", f"{self.base}:Cargo.lock"): workspace_cargo_lock(),
+            ("show", f"{self.tree}:Cargo.lock"): workspace_cargo_lock("0.1.1"),
             ("write-tree",): self.tree,
             ("rev-parse", "HEAD^{tree}"): "f" * 40,
         }
@@ -568,7 +576,7 @@ class BumpResumeTests(unittest.TestCase):
                             dict(GITHUB_SHA="f" * 40)):
                 with mock.patch.dict(bump.os.environ, changes), self.assertRaises(bump.GateError):
                     bump.main()
-            with mock.patch.dict(files, {("show", ":Cargo.lock"): workspace_cargo_lock("0.1.1", "2.0.0")}):
+            with mock.patch.dict(files, {("show", f"{self.tree}:Cargo.lock"): workspace_cargo_lock("0.1.1", "2.0.0")}):
                 with self.assertRaises(bump.GateError):
                     bump.main()
             self.assertFalse(self.writes)

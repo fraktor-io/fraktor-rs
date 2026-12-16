@@ -411,8 +411,24 @@ jobs:
           set -euo pipefail
           git_ref="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)"
           test "$git_ref" = "$SHA"
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "GitHub Release \`${TAG}\` already exists; skipping creation." >> "$GITHUB_STEP_SUMMARY"
+          matches="$(gh api --paginate --slurp "repos/$GH_REPO/releases" |
+            jq -ce --arg tag "$TAG" '
+              if type == "array" and length > 0 and all(.[]; type == "array") and
+                 all(.[][]; (.tag_name | type) == "string")
+              then [.[][] | select(.tag_name == $tag)]
+              else error("invalid release list") end')"
+          if [ "$matches" != "[]" ]; then
+            jq -e --arg sha "$SHA" '
+              length == 1 and (.[0] |
+                .draft == false and .prerelease == false and
+                .author.login == "github-actions[bot]" and
+                ([.assets[] | select(.name == "release-manifest.json")] |
+                  length == 1 and .[0].state == "uploaded" and
+                  .[0].label == $sha and .[0].uploader.login == "github-actions[bot]"))
+            ' <<< "$matches" >/dev/null || {
+              echo "::error::Existing release does not satisfy the release queue completion checks"
+              exit 1
+            }
             exit 0
           fi
           gh release create "$TAG" \

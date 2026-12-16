@@ -95,7 +95,7 @@ def _is_internal_crate_path(raw: str) -> bool:
     return posixpath.normpath(raw.replace("\\", "/")).startswith("crates/")
 
 
-def capture_version_sources(metadata: dict) -> dict:
+def capture_version_sources(metadata: dict, *, verify_claims: bool = False) -> dict:
     """Read declarations before the verified checkout is removed. Cargo resolves inherited versions."""
     for name, pkg in workspace_libraries(metadata, GateError).items():
         path = Path(pkg["manifest_path"])
@@ -107,6 +107,8 @@ def capture_version_sources(metadata: dict) -> dict:
         inherited = isinstance(version, dict) and version.get("workspace") is True
         if package.get("name") != name or not (inherited or isinstance(version, str)):
             raise GateError(f"invalid version declaration for {name}")
+        if verify_claims and pkg.get("inherits_version") is not inherited:
+            raise GateError(f"missing or inconsistent inherits_version for {name}")
         pkg["inherits_version"] = inherited
     return metadata
 
