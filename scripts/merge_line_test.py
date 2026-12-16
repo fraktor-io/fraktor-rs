@@ -249,7 +249,10 @@ def run_check(conclusion="SUCCESS", status="COMPLETED", name="CI Gate"):
 
 
 def both_gates(conclusion="SUCCESS", status="COMPLETED"):
-    return [run_check(conclusion, status), run_check(conclusion, status, name="Lean Gate")]
+    return [
+        dict(run_check(conclusion, status), databaseId=1),
+        dict(run_check(conclusion, status, name="Lean Gate"), databaseId=2),
+    ]
 
 
 def removed(at, reason="failed_checks"):
@@ -335,7 +338,7 @@ class AdaptorRequiredChecks(unittest.TestCase):
 def run_at(conclusion, status="COMPLETED", *, started="", completed="", run_id=0):
     check = run_check(conclusion, status)
     check.update(startedAt=started or None, completedAt=completed or None, databaseId=run_id)
-    return [check, run_check(name="Lean Gate")]
+    return [check, dict(run_check(name="Lean Gate"), databaseId=3)]
 
 
 def status_at(state, created):
@@ -608,6 +611,165 @@ class AdaptorReadLine(unittest.TestCase):
                 "compare/": {"behind_by": 0},
             }
         )
+
+    def bot_line(self, *checks):
+        stamp = dt.datetime.now(dt.timezone.utc).isoformat()
+        runs = [dict(check, checkSuite={"createdAt": stamp}) for check in checks]
+        fake = self.fake(first=pr_node(1, checks=both_gates() + runs))
+        for check in runs:
+            run_id = check["databaseId"]
+            slug = "cursor" if check["name"] == "Cursor Bugbot" else "coderabbitai"
+            fake.routes[f"repos/{REPO}/check-runs/{run_id}"] = {
+                "id": run_id, "head_sha": pr(1).head, "name": check["name"], "app": {"slug": slug},
+            }
+        return fake
+
+    def test_restricted_app_selection_is_not_needed_to_arm(self):
+        fake = self.bot_line(dict(run_check(name="CodeRabbit"), databaseId=12))
+
+        def restricted(args):
+            if "app{" in "".join(" ".join(args).split()):
+                raise RuntimeError("organization IP allow list")
+            return fake(args)
+
+        self.assertEqual(decide(io.read_line(restricted, REPO).pulls).actions[0].kind, "arm")
+        self.assertEqual([a[1] for a in fake.calls if "/check-runs/" in a[1]], ["repos/o/r/check-runs/12"])
+
+    def test_partial_graphql_cannot_apply_even_when_data_looks_complete(self):
+        fake = self.fake()
+        fake.routes["p1:pullRequest"]["errors"] = [{"message": "organization IP allow list"}]
+        with mock.patch.object(io, "gh", fake), mock.patch.object(io, "apply") as apply:
+            with self.assertRaises(RuntimeError):
+                io.main(["--repo", REPO, "--mode", io.ACT])
+            apply.assert_not_called()
+
+    def assert_stops_before_apply(self, fake):
+        with mock.patch.object(io, "gh", fake), mock.patch.object(io, "apply") as apply:
+            try:
+                with self.assertRaises(RuntimeError):
+                    io.main(["--repo", REPO, "--mode", io.ACT])
+            finally:
+                apply.assert_not_called()
+
+    def test_required_rerun_without_id_stops_both_orders(self):
+        success = dict(run_check(), databaseId=15)
+        rerun = run_check(None, "IN_PROGRESS")
+        for pair in ([success, rerun], [rerun, success]):
+            with self.subTest(pair=pair):
+                self.assert_stops_before_apply(self.fake(first=pr_node(1, checks=pair + both_gates()[1:])))
+
+    def test_conflicting_latest_coderabbit_status_stops_both_orders(self):
+        success = dict(status_at("SUCCESS", "2026-12-15T16:00:00Z"), context="CodeRabbit",
+                       creator={"login": "coderabbitai"})
+        pending = dict(success, state="PENDING")
+        for pair in ([success, pending], [pending, success]):
+            with self.subTest(pair=pair):
+                self.assert_stops_before_apply(self.fake(first=pr_node(1, checks=both_gates() + pair)))
+
+    def test_required_status_tie_stops_both_orders(self):
+        success = status_at("SUCCESS", "2026-12-15T16:00:00Z")
+        failed = dict(success, state="FAILURE")
+        for pair in ([success, failed], [failed, success]):
+            with self.subTest(pair=pair):
+                self.assert_stops_before_apply(self.fake(first=pr_node(1, checks=pair + both_gates()[1:])))
+
+    def test_coderabbit_error_tie_stops_both_orders(self):
+        error = dict(status_at("ERROR", "2026-12-15T16:00:00Z"), context="CodeRabbit",
+                     creator={"login": "coderabbitai"}, description="Service unavailable")
+        skipped = dict(error, description="Review skipped")
+        for pair in ([skipped, error], [error, skipped]):
+            with self.subTest(pair=pair):
+                self.assert_stops_before_apply(self.fake(first=pr_node(1, checks=both_gates() + pair)))
+
+    def test_newer_success_supersedes_older_required_and_review_conflicts(self):
+        success = status_at("SUCCESS", "2026-12-15T16:00:00Z")
+        error = dict(success, context="CodeRabbit", creator={"login": "coderabbitai"},
+                     state="ERROR", description="Service unavailable")
+        older = [success, dict(success, state="FAILURE"), error, dict(error, description="Review skipped")]
+        newer = [dict(c, createdAt="2026-12-15T16:01:00Z", state="SUCCESS") for c in (success, error)]
+        for checks in (older + newer, newer + older):
+            with self.subTest(checks=checks):
+                line = io.read_line(self.fake(first=pr_node(1, checks=checks + both_gates()[1:])), REPO)
+                self.assertEqual(decide(line.pulls).actions[0].kind, "arm")
+
+    def test_equivalent_latest_descriptions_allow_arming(self):
+        skipped = dict(status_at("ERROR", "2026-12-15T16:00:00Z"), context="CodeRabbit",
+                       creator={"login": "coderabbitai"}, description="Review skipped")
+        checks = both_gates() + [skipped, dict(skipped, description="Rate limited")]
+        line = io.read_line(self.fake(first=pr_node(1, checks=checks)), REPO)
+        self.assertEqual(decide(line.pulls).actions[0].kind, "arm")
+
+    def test_older_conflict_does_not_override_a_newer_status(self):
+        status = dict(status_at("SUCCESS", "2026-12-15T16:00:00Z"), context="CodeRabbit",
+                      creator={"login": "coderabbitai"})
+        checks = [status, dict(status, state="PENDING"), dict(status, createdAt="2026-12-15T16:01:00Z")]
+        line = io.read_line(self.fake(first=pr_node(1, checks=both_gates() + checks)), REPO)
+        self.assertEqual(decide(line.pulls).actions[0].kind, "arm")
+
+    def test_null_rollup_on_another_pr_blocks_the_whole_line(self):
+        fake = self.fake()
+        node = fake.routes["p1:pullRequest"]["data"]["repository"]["p2"]
+        node["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = None
+        self.assert_stops_before_apply(fake)
+
+    def test_one_identity_lookup_per_review_run_including_older_runs(self):
+        fake = self.bot_line(
+            dict(run_check(name="CodeRabbit"), databaseId=13),
+            dict(run_check(name="Cursor Bugbot"), databaseId=14),
+            dict(run_check(name="CodeRabbit"), databaseId=15),
+            dict(run_check(name="Cursor Bugbot"), databaseId=16),
+        )
+        self.assertEqual(decide(io.read_line(fake, REPO).pulls).actions[0].kind, "arm")
+        calls = [args[1] for args in fake.calls if "/check-runs/" in args[1]]
+        self.assertCountEqual(calls, [f"repos/{REPO}/check-runs/{n}" for n in (13, 14, 15, 16)])
+
+    def test_missing_or_mismatched_identity_stops_the_whole_line(self):
+        for change in (
+            {"id": 13}, {"head_sha": pr(2).head}, {"name": "CI Gate"}, {"app": None},
+            {"app": {"slug": ""}}, {"app": {"slug": "other"}}, {"message": "Forbidden"},
+        ):
+            with self.subTest(change=change):
+                fake = self.bot_line(dict(run_check(name="Cursor Bugbot"), databaseId=12))
+                fake.routes["repos/o/r/check-runs/12"].update(change)
+                with self.assertRaises(RuntimeError):
+                    io.read_line(fake, REPO)
+
+    def test_missing_run_id_or_suite_time_is_not_absence(self):
+        for change in ({"databaseId": None}, {"checkSuite": {}}, {"status": "UNKNOWN"}, {"conclusion": "UNKNOWN"}):
+            fake = self.bot_line(dict(run_check(name="Cursor Bugbot"), databaseId=12))
+            node = fake.routes["p1:pullRequest"]["data"]["repository"]["p1"]
+            node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"][-1].update(change)
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                io.read_line(fake, REPO)
+
+    def test_incomplete_or_unknown_check_evidence_stops_actions(self):
+        status = dict(status_at("SUCCESS", "2026-12-15T16:00:00Z"), context="CodeRabbit")
+        for check in (
+            dict(status, creator=None),
+            dict(status, creator={"login": "coderabbitai"}, state="UNKNOWN"),
+            {"__typename": "Other"},
+        ):
+            with self.subTest(check=check), self.assertRaises(RuntimeError):
+                io.read_line(self.fake(first=pr_node(1, checks=both_gates() + [check])), REPO)
+        node = pr_node(1)
+        node["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = None
+        with self.assertRaises(RuntimeError):
+            io.read_line(self.fake(first=node), REPO)
+
+    def test_ambiguous_run_ids_fail_even_with_valid_details(self):
+        check = dict(run_check(name="CodeRabbit"), databaseId=12)
+        with self.assertRaises(RuntimeError):
+            io.read_line(self.bot_line(check, check), REPO)
+
+    def test_newest_verified_run_controls_waiting_for_each_bot(self):
+        for name in ("Cursor Bugbot", "CodeRabbit"):
+            done = dict(run_check(name=name), databaseId=15)
+            running = dict(run_check(None, "QUEUED", name), databaseId=16)
+            other = [dict(run_check(name="CodeRabbit"), databaseId=11)] if name == "Cursor Bugbot" else []
+            line = io.read_line(self.bot_line(running, done, *other), REPO)
+            self.assertIn(name, decide(line.pulls[:1]).waits[0])
+            line = io.read_line(self.bot_line(running, dict(done, databaseId=17), *other), REPO)
+            self.assertEqual(decide(line.pulls).actions[0].kind, "arm")
 
     def test_the_line_reads_every_input_of_the_decision_and_skips_drafts_and_forks(self):
         line = io.read_line(self.fake(), REPO, SERIAL)

@@ -50,6 +50,10 @@ from merge_line import (  # noqa: E402
 
 BUG_LABEL = "bug"
 OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+REVIEW_APPS = {"CodeRabbit": "coderabbitai", "Cursor Bugbot": "cursor"}
+RUN_CONCLUSIONS = OK_CONCLUSIONS | {
+    "ACTION_REQUIRED", "CANCELLED", "FAILURE", "STALE", "STARTUP_FAILURE", "TIMED_OUT",
+}
 NOT_EJECTED = {"merged", "manual"}
 TRANSIENT = re.compile(r"error connecting|TLS handshake|timed out|timeout|connection reset|EOF|HTTP 50[234]", re.I)
 
@@ -67,7 +71,7 @@ PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable merg
   __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
   ... on PullRequestCommit{commit{oid}}}}
  commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt app{slug}}}
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt}}
   ... on StatusContext{context state createdAt description creator{login}}}}}}}}"""
 
 ARM = (
@@ -107,20 +111,28 @@ def required_checks(contexts: list[dict], required: frozenset[str], ready_since:
     context of each name counts, so a failed run that was rerun no longer decides. A context
     that started before the PR last became ready (`ready_since`) is not counted: a Draft run
     passes the gates with the heavy checks skipped (#640, #646)."""
-    newest: dict[str, dict] = {}
+    groups: dict[str, list[dict]] = {name: [] for name in required}
     for c in contexts:
         name = c.get("name") or c.get("context")
         if ready_since and _started(c) and _started(c) < ready_since:
             continue
-        if name in required and (name not in newest or _age(c) > _age(newest[name])):
-            newest[name] = c
-    if len(newest) < len(required):
-        states = [FAILURE] if any(_state(c) == FAILURE for c in newest.values()) else [PENDING]
-    else:
-        states = [_state(c) for c in newest.values()]
+        if name in groups:
+            groups[name].append(c)
+    states = [_latest_state(group, _state) or PENDING for group in groups.values()]
     if FAILURE in states:
         return FAILURE
     return SUCCESS if all(s == SUCCESS for s in states) else PENDING
+
+
+def _latest_state(contexts: list[dict], evaluate: Callable[[dict], str]) -> str | None:
+    if not contexts:
+        return None
+    newest = max(map(_age, contexts))
+    outcomes = {evaluate(c) for c in contexts if _age(c) == newest}
+    if len(outcomes) != 1:
+        name = contexts[0].get("name") or contexts[0]["context"]
+        raise RuntimeError(f"conflicting latest {name} statuses")
+    return outcomes.pop()
 
 
 def _age(c: dict) -> tuple[int, str]:
@@ -168,7 +180,10 @@ def graphql(run: Runner, query: str, **variables: str) -> dict:
     args = ["api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         args += ["-f", f"{key}={value}"]
-    return json.loads(run(args))["data"]
+    response = json.loads(run(args))
+    if response.get("errors") or not isinstance(response.get("data"), dict):
+        raise RuntimeError("incomplete GraphQL response")
+    return response["data"]
 
 
 @dataclass(frozen=True)
@@ -190,6 +205,64 @@ def list_open(run: Runner, owner: str, name: str) -> list[dict]:
         cursor = page["pageInfo"]["endCursor"]
 
 
+def review_app(run: Runner, repo: str, head: str, check: dict) -> dict:
+    """Match the repository check run to the GraphQL snapshot before trusting its app."""
+    run_id = check["databaseId"]
+    detail = json.loads(run(["api", f"repos/{repo}/check-runs/{run_id}"]))
+    if (
+        not isinstance(detail, dict)
+        or detail.get("message")
+        or detail.get("errors")
+        or detail.get("id") != run_id
+        or detail.get("head_sha") != head
+        or detail.get("name") != check["name"]
+        or (detail.get("app") or {}).get("slug") != REVIEW_APPS[check["name"]]
+    ):
+        raise RuntimeError(f"cannot verify review check run {run_id}")
+    return detail["app"]
+
+
+def verify_checks(run: Runner, repo: str, pr: dict, required: frozenset[str]) -> None:
+    """Validate ordering evidence before selecting the newest required and review checks."""
+    commit = pr["commits"]["nodes"][0]["commit"]
+    head = pr["headRefOid"]
+    if not head or commit["oid"] != head:
+        raise RuntimeError("head changed while reading review checks")
+    contexts = (commit.get("statusCheckRollup") or {}).get("contexts")
+    if not contexts or contexts["totalCount"] != len(contexts["nodes"]):
+        raise RuntimeError("incomplete check contexts")
+    seen = set()
+    for check in contexts["nodes"]:
+        if check["__typename"] == "StatusContext":
+            if check["context"] in required and not check.get("createdAt"):
+                raise RuntimeError("missing required status timestamp")
+            if check["context"] == "CodeRabbit" and (
+                not (check.get("creator") or {}).get("login")
+                or not check.get("createdAt")
+                or check.get("state") not in {"PENDING", "SUCCESS", "FAILURE", "ERROR", "EXPECTED"}
+            ):
+                raise RuntimeError("incomplete CodeRabbit status")
+            continue
+        if check["__typename"] != "CheckRun" or not check.get("name"):
+            raise RuntimeError("unknown check context")
+        if check["name"] not in REVIEW_APPS and check["name"] not in required:
+            continue
+        run_id = check.get("databaseId")
+        suite = check.get("checkSuite")
+        if type(run_id) is not int or run_id <= 0 or run_id in seen:
+            raise RuntimeError("missing or ambiguous check run ID")
+        if check["name"] in REVIEW_APPS and not (suite or {}).get("createdAt"):
+            raise RuntimeError("missing or ambiguous review run")
+        seen.add(run_id)
+        if check.get("status") == "COMPLETED":
+            if check.get("conclusion") not in RUN_CONCLUSIONS:
+                raise RuntimeError("unknown check conclusion")
+        elif check.get("status") not in {"QUEUED", "REQUESTED", "WAITING", "PENDING", "IN_PROGRESS"}:
+            raise RuntimeError("unknown check run status")
+        if check["name"] in REVIEW_APPS:
+            suite["app"] = review_app(run, repo, head, check)
+
+
 def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     """The open non-draft PRs to main from this repository, their node ids for the mutations, and
     the PRs in the merge queue that are not in the line (fork or draft), read before filtering."""
@@ -204,6 +277,8 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     raw = graphql(run, query, owner=owner, name=name)["repository"]
     required = required_names(run, repo)
     now = dt.datetime.now(dt.timezone.utc)
+    for n in numbers:
+        verify_checks(run, repo, raw[f"p{n}"], required)
     pulls = [to_pull(raw[f"p{n}"], required, now) for n in numbers]
     candidates = base_candidates(pulls, outside, stage)
     if candidates:
@@ -278,6 +353,19 @@ def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
     return max(checks, key=_age, default=None)
 
 
+def _review_message(message: str | None) -> str:
+    text = (message or "").lower()
+    return SUCCESS if "rate limit" in text or "skipped" in text else FAILURE
+
+
+def _coderabbit_status(status: dict) -> str:
+    if status["state"] == "PENDING":
+        return PENDING
+    if status["state"] == "SUCCESS":
+        return SUCCESS
+    return _review_message(status.get("description"))
+
+
 def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
     check = latest_check(contexts, "CodeRabbit", "coderabbitai")
     statuses = [
@@ -285,8 +373,8 @@ def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
         for c in contexts
         if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
     ]
-    status = max(statuses, key=_age, default=None)
-    if (check and check["status"] != "COMPLETED") or (status and status["state"] == "PENDING"):
+    status = _latest_state(statuses, _coderabbit_status)
+    if (check and check["status"] != "COMPLETED") or status == PENDING:
         return PENDING
     if any(
         (review.get("author") or {}).get("login") == "coderabbitai"
@@ -298,17 +386,8 @@ def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
     if check:
         if check["conclusion"] in {"SUCCESS", "SKIPPED"}:
             return SUCCESS
-        message = check.get("title")
-    else:
-        if not status:
-            return None
-        if status["state"] == "SUCCESS":
-            return SUCCESS
-        message = status.get("description")
-    text = (message or "").lower()
-    if "rate limit" in text or "skipped" in text:
-        return SUCCESS
-    return FAILURE
+        return _review_message(check.get("title"))
+    return status
 
 
 def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
