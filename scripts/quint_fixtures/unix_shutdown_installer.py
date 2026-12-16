@@ -6,12 +6,6 @@ from quint_fixtures import Fixture
 FIXTURE = Fixture(
     spec="crates/fraktor-actor-adaptor-std/specs/unix_shutdown_installer.qnt",
     out="crates/fraktor-actor-adaptor-std/tests/unix_shutdown_installer_traces.json",
-    runs=(
-        "retryAndHandBackTest",
-        "replaceBothTest",
-        "noRetryTest",
-        "restoreUntouchedTest",
-        "noGuardTest",
-    ),
+    runs=("retryAndHandBackTest", "replaceBothTest", "noRetryTest", "restoreUntouchedTest", "noGuardTest"),
     fields=("s",),
 )
