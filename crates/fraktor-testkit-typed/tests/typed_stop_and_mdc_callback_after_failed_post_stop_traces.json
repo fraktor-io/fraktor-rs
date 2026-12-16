@@ -1,0 +1,3 @@
+{
+"bugCallbackAfterFailedPostStopTest":[{"action":"init","actor":{"alive":false,"postStops":0,"callbackRuns":0,"startMdc":"none","handledMdc":"none","outsideMdc":"none","failureMdc":"none"}},{"action":"spawn(\"stopErr\")","actor":{"alive":true,"postStops":0,"callbackRuns":0,"startMdc":"none","handledMdc":"none","outsideMdc":"none","failureMdc":"none"}},{"action":"bugCallbackAfterFailedPostStop","actor":{"alive":false,"postStops":1,"callbackRuns":1,"startMdc":"none","handledMdc":"none","outsideMdc":"none","failureMdc":"none"}}]
+}

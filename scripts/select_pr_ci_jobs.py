@@ -122,8 +122,6 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
             "AGENTS.md",
             "AGENTS.ja.md",
             "CLAUDE.md",
-            "CHANGELOG.md",
-            "CHANGELOG.ja.md",
             "SECURITY.md",
             "NOTICE",
             "LICENSE-APACHE",

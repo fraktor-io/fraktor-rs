@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-stream-testkit"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Stream test probes and testkit utilities for fraktor-rs streams"
+keywords = ["stream", "testing", "testkit", "probes", "fraktor"]
+categories = ["development-tools::testing", "concurrency"]
 publish = false
 exclude = ["**/*.qnt"]
 autotests = false
@@ -12,8 +19,8 @@ autotests = false
 workspace = true
 
 [dependencies]
-fraktor-actor = { path = "../fraktor-actor" }
-fraktor-stream-kernel = { path = "../fraktor-stream-kernel", features = ["blocking-api"] }
+fraktor-actor = { workspace = true }
+fraktor-stream-kernel = { workspace = true, features = ["blocking-api"] }
 
 [dev-dependencies]
 serde = { version = "1.0", features = ["derive"] }

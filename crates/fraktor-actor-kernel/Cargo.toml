@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-actor-kernel"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "no_std actor execution kernel for fraktor-rs"
+keywords = ["actor", "no-std", "concurrency", "kernel", "fraktor"]
+categories = ["concurrency", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 
@@ -27,8 +34,8 @@ test-support = []
 # The kernel depends on the port alone among the fraktor crates, in every kind
 # of dependency (design §9.4, scripts/check_crate_dependencies.py).
 [dependencies]
-fraktor-actor-kernel-domain = { path = "../fraktor-actor-kernel-domain" }
-fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-port = { workspace = true }
 # Collects the extensions libraries register at link time (#277).
 # `library_extension!` expands to the macro linkme writes for the slice and
 # passes it `#![linkme_macro = ..]`, linkme's own protocol between its

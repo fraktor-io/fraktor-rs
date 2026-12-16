@@ -1,165 +1,75 @@
-# 設計：#296 と #297 dead letters の直しの残り（再送の入れ子、予備の道、閉じたメールボックスへの system message）
+# Design: remaining dead letters fixes for #296 and #297 (nested resends, fallback path, system messages to closed mailboxes)
 
-[Issue #296](https://github.com/fraktor-io/fraktor-rs/issues/296) と
-[Issue #297](https://github.com/fraktor-io/fraktor-rs/issues/297) の設計である。親は
-[Issue #286](https://github.com/fraktor-io/fraktor-rs/issues/286) で、実装はプルリクエスト
-[#295](https://github.com/fraktor-io/fraktor-rs/pull/295)（マージ済み、基点は `526e4f2`）まで入っている。
-原典は Pekko v2.0.0（`~/muse-work/pekko-v2.0.0` で読んだ）。
+English | [日本語](./issue-296-297-dead-letters-followup.ja.md)
 
-状態：設計の案。実装はこの文書ではしない。テストは、テストの担当（Opus）がこの文書の
-「テストに要る面」に沿って先に red のテストを書き、実装がそのあとで通す。
-意味論に関わる選択は §6 にまとめ、オーナーが 2026-11-27 にすべて決めた。§6 は
-「オーナー決定（2026-11-27）」として書き直してあり、実装はその決定に従う。
+This is the design for [Issue #296](https://github.com/fraktor-io/fraktor-rs/issues/296) and [Issue #297](https://github.com/fraktor-io/fraktor-rs/issues/297). The parent is [Issue #286](https://github.com/fraktor-io/fraktor-rs/issues/286), and the implementation up to pull request [#295](https://github.com/fraktor-io/fraktor-rs/pull/295) (merged, based on `526e4f2`) is already in place. The upstream reference is Pekko v2.0.0 (read at `v2.0.0` in `$PEKKO_REPO`).
 
-改訂（2026-11-27）：独立レビュー（`pr298-design-review.md`、高 4・中 5・低 4）と
-再レビュー（`pr298-design-rereview.md`、重い 6 件・中低・行番号）の指摘、オーナーの
-決め直し（同日。とくに、閉じたメールボックスに残った `Resume` は `DeadLetter` として
-公開する、という読み替え）を反映した。origin/main（`020786b`）を取り込んだあとの形を
-基点に直してある。変えた点と、採らなかった指摘の理由は §10 にまとめた。
+Status is design proposal. This document does not include implementation. The test owner (Opus) writes failing (red) tests first according to the "Surface required for tests" section of this document, and the implementation makes them pass afterward. Semantic choices are summarized in §6, and the owner decided all of them on 2026-11-27. §6 has been rewritten as "Owner decisions (2026-11-27)", and the implementation follows those decisions.
 
-この文書に入れるものは 1 つである。
+Revision (2026-11-27) reflects findings from the independent review (`pr298-design-review.md`, 4 high, 5 medium, 4 low), the re-review (`pr298-design-rereview.md`, 6 major, medium/low, and line numbers), and the owner's revised decision on the same day (in particular, reinterpreting `Resume` remaining in a closed mailbox so that it is published as a `DeadLetter`). Line numbers and shapes are rebased onto the state after merging `origin/main` (`020786b`). §10 records what changed and why rejected findings were not adopted.
 
-| ファイル | 中身 |
+This document adds one file:
+
+| File | Contents |
 |:---|:---|
-| `docs/design/issue-296-297-dead-letters-followup.md` | この文書 |
+| `docs/design/issue-296-297-dead-letters-followup.md` | This document |
 
-## 1. 目的と範囲
+## 1. Purpose and scope
 
-プルリクエスト #295 のあとのオーナーの点検で残った直しは、次の 3 つである。
+Three follow-up fixes remained after the owner's inspection following pull request #295:
 
-1. #296 の中 1：停止済みの宛先へ dead letters の購読者が送り直すと、送り手のスレッドでの
-   配送が入れ子になり、際限なく続くとスタックがあふれる（オーナーの調べ役の実験で深さ 51、
-   送り直し 1000 回でスタックがあふれた）。`tell` が返った時点で購読者が受け取っている
-   という今の同期の観察を保ったまま、入れ子を防ぐ形を決める。あわせて
-   `crates/fraktor-actor/src/kernel/actor_ref/actor_ref_value.rs` の `tell` の rustdoc
-   （HEAD の 84〜92 行目）が事実と違う点を、実装と同時に直す。
-2. #296 の中 2 と低：dead letters の経路が入っていないメールボックスの予備の道、
-   取り出しの重なり、二重持ちの状態、要らない clone、経緯のコメント、弱い確かめ、
-   bounded が満杯の経路のテスト（取り出し、二重持ち、clone、経緯のコメントは
-   origin/main の #305 で済んでいる。§4.2）。
-3. #297：閉じたメールボックスへの system message を黙って消している箇所を、
-   原典どおり dead letters へ流す形に直す。原典で確かめた形を §5 に書く。
+1. #296 Medium 1: when a dead letters subscriber resends to a stopped recipient, delivery on the sender's thread nests recursively, and unbounded resending overflows the stack (in the owner's investigation, depth 51 with 1000 resends overflowed the stack). Decide on a design that prevents nesting while keeping the current synchronous observation that subscribers have received the message by the time `tell` returns. Also fix the inaccurate rustdoc on `tell` in `crates/fraktor-actor/src/kernel/actor_ref/actor_ref_value.rs` (lines 84 to 92 at HEAD) alongside the implementation.
+2. #296 Medium 2 and Low: the fallback path for mailboxes without a dead letters route, redundant extraction, duplicated state, unnecessary clones, historical comments, weak assertions, and a test for the bounded-full path (extraction, duplicated state, clones, and historical comments are already resolved by #305 on `origin/main`; see §4.2).
+3. #297: fix the places that silently drop system messages sent to a closed mailbox so they route to dead letters as in upstream Pekko. §5 documents the behavior verified in upstream.
 
-範囲の外にするものは §5.5 に書く（システム全体の終了時の破棄）。
+§5.5 documents what is out of scope (discarding messages during full system shutdown).
 
-## 2. 今の形（`526e4f2` で確かめ、origin/main `020786b` の取り込みで行番号と形を直した）
+## 2. Current state (verified at `526e4f2`, line numbers and shapes updated after merging `origin/main` `020786b`)
 
-### 2.1 dead letters が送り手のスレッドで流れる道
+### 2.1 Path where dead letters flow on the sender's thread
 
-- `ActorRef::send_message`（`kernel/actor_ref/actor_ref_value.rs`）は、メールボックスが
-  封筒を断ると `Mailbox::route_refused` を呼ぶ。経路が入っているメールボックスでは、
-  経路（`Executor::dead_letter_route` が作るクロージャ）がその場で
-  `DeadLettersShared::route_undeliverable` を呼ぶ。
-- `DeadLettersShared::publish`（`kernel/actor/dead_letters_shared.rs`）は
-  `EventStreamBusWeak::publish` を呼び、バスは購読者を集めてから、各購読者へ
-  `recipient.tell(message, recipient)` する（`kernel/event/event_stream_bus.rs` の
-  `publish_through`）。購読者が関数参照なら、宛先は `FunctionBoundary::post` で、
-  ハンドラがその場で最後まで走る。
-- したがって、購読者のハンドラが停止済みのアクターへ送り直すと、上の道がそのまま
-  再帰する。`tell` → 断り → 経路 → 公開 → 購読者のハンドラ → `tell` → … の 1 周ごとに
-  スタックが積まれる。再帰を断つ仕組みは今は無い。`route_undeliverable` が
-  積み荷の `DeadLetter` を宛先を見ずに落とす規則（`kernel/actor/dead_letters_shared.rs`
-  の 111〜113 行目）は、dead letters 自身への送信の循環を断つだけで、
-  「購読者が別の停止済みアクターへ送り直す」循環は断たない。
+- `ActorRef::send_message` (`kernel/actor_ref/actor_ref_value.rs`) calls `Mailbox::route_refused` when the mailbox refuses an envelope. On a mailbox that has a route installed, the route (a closure created by `Executor::dead_letter_route`) calls `DeadLettersShared::route_undeliverable` immediately.
+- `DeadLettersShared::publish` (`kernel/actor/dead_letters_shared.rs`) calls `EventStreamBusWeak::publish`. The bus collects subscribers and calls `recipient.tell(message, recipient)` for each subscriber (`publish_through` in `kernel/event/event_stream_bus.rs`). If a subscriber is a function reference, the destination is `FunctionBoundary::post`, and the handler runs to completion inline.
+- Consequently, if the subscriber's handler resends to a stopped actor, the path above recurses directly. Each cycle (`tell` -> refusal -> route -> publish -> subscriber handler -> `tell` -> ...) pushes another stack frame. No mechanism currently breaks this recursion. The rule in `route_undeliverable` that drops a `DeadLetter` payload regardless of recipient (`kernel/actor/dead_letters_shared.rs`, lines 111 to 113) only breaks loops sent to dead letters itself. It does not break a loop where a subscriber resends to another stopped actor.
 
-### 2.2 予備の道
+### 2.2 Fallback path
 
-- `Mailbox::route_refused`（`kernel/dispatch/mailbox.rs`）は、経路が入っていないと
-  封筒を呼び出し側へ返す。`ActorRef::send_message` は返ってきた封筒を
-  `mailbox.hand_over(ManualTask::Envelope(refused))` で実行器へ渡し、実行器の
-  `Executor::deliver` が dead letters へ流す。
-- 本番の道では経路は常に入っている。アクターを生む箇所
-  （`kernel/executor/executor_value.rs` の `spawn_at`）が
-  `mailbox.set_refused_route(self.dead_letter_route())` を呼ぶ（`set_refused_route` の
-  呼びは 1292 行目）。経路が入っていないメールボックスを作るのは単体テストである。
-  `mailbox_test.rs` は `Mailbox::for_actor` ではなく、テスト用の `Mailbox::new` と
-  `Mailbox::sharing` を使う。どちらも `with_queue` を `Weak::new()` で呼び、
-  `refused_route: None` のままにする（`kernel/dispatch/mailbox.rs` の 98〜114 行目、
-  `mailbox_test.rs` の 361〜379 行目）。`Mailbox::for_actor` を呼ぶのは `spawn_at`
-  （1291 行目）と `mailbox_run_test.rs` の 418 行目だけであり、`ActorRef::for_mailbox`
-  を呼ぶのは `spawn_at`（1295 行目）だけである。予備の道（`route_refused` が `None` を
-  返す分岐から `hand_over`）を通るテストは今は 1 本も無い。経路を必須にするときは、
-  `Mailbox::for_actor` だけでなく `with_queue`、`Mailbox::new`、`Mailbox::sharing` と、
-  それらを呼ぶ単体テスト（`mailbox_test.rs` と `mailbox_run_test.rs` の 418 行目）も
-  変える対象である（§4.1）。
-- `Executor::deliver` にはもう 1 つ、経路を通らない分岐がある。境界から届いた封筒を
-  生きている entry のメールボックスへ `enqueue` して断られた場合（`executor_value.rs` の
-  2839〜2843 行目の `Err(refused)` 分岐）、`route_refused` を通さず
-  `dead_letters_shared.route_undeliverable` を直接呼ぶ。この分岐は本番でも通る
-  （entry が残っているのにメールボックスが閉じた、または bounded が満杯の場合）。
+- `Mailbox::route_refused` (`kernel/dispatch/mailbox.rs`) returns the envelope to the caller when no route is installed. `ActorRef::send_message` hands the returned envelope to the executor via `mailbox.hand_over(ManualTask::Envelope(refused))`, and `Executor::deliver` routes it to dead letters.
+- On the production path, a route is always installed. Actor creation (`spawn_at` in `kernel/executor/executor_value.rs`) calls `mailbox.set_refused_route(self.dead_letter_route())` (the call to `set_refused_route` is at line 1292). Only unit tests create mailboxes without a route. `mailbox_test.rs` uses test helpers `Mailbox::new` and `Mailbox::sharing` instead of `Mailbox::for_actor`. Both call `with_queue` with `Weak::new()` and leave `refused_route: None` (`kernel/dispatch/mailbox.rs`, lines 98 to 114; `mailbox_test.rs`, lines 361 to 379). The only callers of `Mailbox::for_actor` are `spawn_at` (line 1291) and `mailbox_run_test.rs` line 418, and the only caller of `ActorRef::for_mailbox` is `spawn_at` (line 1295). Not a single test currently exercises the fallback path (the branch where `route_refused` returns `None` and falls through to `hand_over`). Making the route mandatory requires updating not only `Mailbox::for_actor`, but also `with_queue`, `Mailbox::new`, `Mailbox::sharing`, and the unit tests that call them (`mailbox_test.rs` and `mailbox_run_test.rs` line 418) (§4.1).
+- `Executor::deliver` has one more branch that bypasses the route. When `enqueue` on a live entry's mailbox refuses an envelope arriving from the boundary (the `Err(refused)` branch at `executor_value.rs`, lines 2839 to 2843), it calls `dead_letters_shared.route_undeliverable` directly instead of going through `route_refused`. This branch is reachable in production (when the entry still exists but its mailbox is closed, or when a bounded mailbox is full).
 
-### 2.3 system message を黙って破棄する箇所
+### 2.3 Places that silently drop system messages
 
-`SystemMessage` は `kernel/dispatch/system_message.rs` の列挙で、origin/main を
-取り込んだ基点では `Create`、`Resume`、`Terminate`、`ChildTerminated` の 4 つだけである
-（`pub(crate)`）。原典の他の種類は、それを送る段（段 4c 以降、#255 ほか）で足す。
-§5.3 の表は原典の全種類との対応を示し、移植の列挙にまだ無いものはそう書いてある。
-閉じたメールボックスに関わる箇所は 6 つある。
+`SystemMessage` is an enum in `kernel/dispatch/system_message.rs` (`pub(crate)`). At the baseline after merging `origin/main`, it has only four variants: `Create`, `Resume`, `Terminate`, and `ChildTerminated`. Other upstream variants will be added in the stages that send them (Stage 4c onward, #255 and others). The table in §5.3 maps all upstream variants and notes which ones are not yet in the ported enum. Six places touch closed mailboxes:
 
-1. `Executor::send_system`（`executor_value.rs` の 572〜576 行目）。`Mailbox::system_send`
-   の結果を `.ok()` で破棄する。この関数が送るのは `Create`（`restart_child` の 2988 行目、
-   `apply_all_for_one` の 3096 行目、`finish_recreate` の 3327 行目）と `Resume`
-   （`fail_supervisor` の 3170 行目、`finish_recreate` の 3336 行目）だけであり、
-   `Terminate` と `ChildTerminated` はここを通らない（3 と 4）。
-2. `Executor::stop`（1698 行目）。`Mailbox::system_send(&mailbox, SystemMessage::Terminate).ok()`
-   を直接呼ぶ。閉じたメールボックスへのもう一度の停止は、ここで黙って消える。
-3. `Executor::finish_terminate`（1748 行目）。
-   `Mailbox::system_send(&entry.mailbox, SystemMessage::ChildTerminated { .. }).ok()` を
-   直接呼ぶ。親が先に閉じている場合（停止の追い越し）は、ここで黙って消える。
-4. `Executor::spawn_at`（1313 行目）。`Mailbox::system_send(&mailbox, SystemMessage::Create).ok()`
-   を直接呼ぶ。こちらは生まれたばかりの開いたメールボックスなので、閉じた経路ではない。
-   数え落とさないために挙げるが、§5.4 で直すのは 2 と 3 だけである。
-5. `Executor::queued_to_dead_letters`（`executor_value.rs` の 1979〜2000 行目、`drop(system)`
-   は 1990 行目）。アクターの停止時に `Mailbox::close` が返した system message を
-   `drop(system)` で落とし、コメントに「system message は閉じたメールボックスには意味が無い」
-   と書いてある（1984〜1987 行目）。原典の `Mailbox.cleanUp` は、残った system message を
-   1 つずつ dead letter mailbox へ `systemEnqueue` する（§5.1）。
-6. `Executor::stop_all`（`executor_value.rs` の 2622 行目付近）。`held.push(entry.mailbox.close())`
-   の結果をまとめて `drop(held)` する。これはシステム全体の終了であり、扱いは §5.5 で分ける。
+1. `Executor::send_system` (`executor_value.rs`, lines 572 to 576) discards the result of `Mailbox::system_send` with `.ok()`. This function only sends `Create` (`restart_child` line 2988, `apply_all_for_one` line 3096, `finish_recreate` line 3327) and `Resume` (`fail_supervisor` line 3170, `finish_recreate` line 3336). `Terminate` and `ChildTerminated` do not go through here (see items 2 and 3).
+2. `Executor::stop` (line 1698) calls `Mailbox::system_send(&mailbox, SystemMessage::Terminate).ok()` directly. A second stop to a closed mailbox silently disappears here.
+3. `Executor::finish_terminate` (line 1748) calls `Mailbox::system_send(&entry.mailbox, SystemMessage::ChildTerminated { .. }).ok()` directly. When the parent has already closed (stop overtaking), the message silently disappears here.
+4. `Executor::spawn_at` (line 1313) calls `Mailbox::system_send(&mailbox, SystemMessage::Create).ok()` directly. Because the mailbox is freshly created and open, this is not a closed-mailbox path. It is listed for completeness, and §5.4 only changes items 2 and 3.
+5. `Executor::queued_to_dead_letters` (`executor_value.rs`, lines 1979 to 2000; `drop(system)` is at line 1990) drops the system messages returned by `Mailbox::close` during actor termination, with a comment stating that system messages are meaningless for a closed mailbox (lines 1984 to 1987). Upstream `Mailbox.cleanUp` calls `systemEnqueue` on the dead letter mailbox for each remaining system message (§5.1).
+6. `Executor::stop_all` (`executor_value.rs`, around line 2622) collects `held.push(entry.mailbox.close())` and drops them all with `drop(held)`. This is full system shutdown and is handled separately in §5.5.
 
-したがって「どの system message も閉じたメールボックスでは 1 か所で消える」は今のコードと
-合わない。入口は `send_system`、`stop`、`finish_terminate` の 3 つに分かれ、種類によって通る
-道が違う。この 3 つを同じ振り替えへ寄せるのが §5.4 である。
+Therefore, the statement that all system messages to a closed mailbox disappear in a single place does not match the current code. Entry points are split across `send_system`, `stop`, and `finish_terminate`, and different variants take different paths. §5.4 consolidates all three into the same rerouting path.
 
-`SystemMessage` の列挙の doc（`kernel/dispatch/system_message.rs` の 27〜28 行目）と
-`send_system` の doc（`executor_value.rs` の 570〜571 行目）は、どちらも「閉じたメールボックス
-では破棄する」と書いたままである。§5.4 でこの 2 つの doc も、閉じたメールボックスでは原典の
-dead letter の規則（抑制される種類は `SuppressedDeadLetter`、それ以外は `DeadLetter`）へ
-流す、と直す。`system_enqueue` の doc が「呼び出し側の責任」と書いている点は変えない。
+Both the doc comment on the `SystemMessage` enum (`kernel/dispatch/system_message.rs`, lines 27 to 28) and the doc comment on `send_system` (`executor_value.rs`, lines 570 to 571) still state that messages to a closed mailbox are dropped. §5.4 updates both docs to state that messages to a closed mailbox follow upstream dead letter rules (suppressed variants become `SuppressedDeadLetter`, and others become `DeadLetter`). The `system_enqueue` doc statement that rerouting is the caller's responsibility stays unchanged.
 
-`Mailbox::system_enqueue` 自体は、閉じていれば `Err(message)` で返すだけで、
-dead letters への振り替えは呼び出し側の責任になっている。原典は逆で、
-`Mailbox.systemEnqueue` が閉じた状態（`NoMessage` が頭）を見ると自分で
-dead letter mailbox へ振り替える（§5.1）。振り替えの責任が 1 か所に無いため、
-呼び出し側ごとに破棄する・流すが分かれた。
+`Mailbox::system_enqueue` itself simply returns `Err(message)` when closed, leaving rerouting to dead letters as the caller's responsibility. Upstream is the opposite: `Mailbox.systemEnqueue` checks for the closed marker (`NoMessage` at head) and reroutes to the dead letter mailbox itself (§5.1). Because rerouting responsibility was not centralized in one place, callers diverged between dropping and routing.
 
-## 3. #296 中 1：入れ子を防ぐ形
+## 3. #296 Medium 1: preventing nesting
 
-### 3.1 候補
+### 3.1 Candidates
 
-候補は 3 つある。どれも「停止済みの宛先への送信が dead letters へ流れ、購読者の
-ハンドラが送り手のスレッドで走る」という出発点は変えない。
+There are three candidates. All three keep the starting premise that sends to a stopped recipient flow to dead letters and subscriber handlers run on the sender's thread.
 
-#### 候補 1（推す）：公開のトランポリン
+#### Candidate 1 (recommended): publication trampoline
 
-`DeadLettersShared::publish` は、公開のジョブをトランポリンのポートへ渡す。印と待ち行列は
-そのポートが持つ（置き場所は下のとおり）。
+`DeadLettersShared::publish` hands each publication job to a trampoline port. The port owns the active flag and the queue (placed as described below).
 
-- 入っていない呼び出し（最も外側）が来たら、印を立て、公開しては待ち行列を順に流す
-  ループに入る。ループは待ち行列が空になるまで回り、スタックの深さは一定に保たれる。
-- 流している最中の呼び出し（入れ子）は、公開の実体を待ち行列の末尾へ積んで、すぐに返る。
-  実体は最も外側のループが先入れ先出しで流す。
-- 積む単位は「バスとイベントの組」のクロージャである。購読者の集め直し
-  （`recipients_of`）は積んだ時点ではなく、流す時点で起きる（§3.3 の表の「変わる観察」）。
-- 置き場所は `DeadLettersShared::publish` の 1 か所にする。理由は、dead letters の
-  公開はすべてここを通るためである。断られた封筒の経路、実行器の `deliver`、
-  メールボックスの後片付け（`publish_dead_letter`）、dead letters のハンドル自身への
-  送信（`route_at_dead_letters`）のどれから入っても、入れ子は同じ待ち行列で平らになる。
-- **印と待ち行列は kernel のポートが持ち、実装は adaptor が置く。** kernel に
-  `#[cfg(feature = "std")]` や `std::thread_local!` は置かない。syn-check の
-  `cfg-std-forbid` が kernel の `#[cfg(feature = "std")]` と `use std::` を禁じており、
-  これは必須の CI である。抑制コメントも足さない。`kernel/actor/dead_letter_trampoline.rs`
-  に次のポートを置く。
+- When a non-reentrant (outermost) call arrives, it sets the flag, publishes, and enters a loop that drains the queue in order. The loop runs until the queue is empty, keeping stack depth constant.
+- A reentrant (nested) call appends the publication job to the tail of the queue and returns immediately. The outermost loop drains it in FIFO order.
+- Each queued unit is a closure capturing the bus and the event. Subscriber collection (`recipients_of`) happens when the job runs rather than when it is queued (see the "Changed observations" row in §3.3).
+- Place the hook in a single location: `DeadLettersShared::publish`. Every dead letter publication passes through it. Whether entry comes from the refused-envelope route, executor `deliver`, mailbox cleanup (`publish_dead_letter`), or a direct send to the dead letters handle (`route_at_dead_letters`), nesting flattens into the same queue.
+- **The kernel port owns the abstraction, and the adaptor provides the implementation.** Do not place `#[cfg(feature = "std")]` or `std::thread_local!` in the kernel. `syn-check`'s `cfg-std-forbid` rule forbids `#[cfg(feature = "std")]` and `use std::` in the kernel, and it is a required CI gate. Do not add suppression comments. Place the following port in `kernel/actor/dead_letter_trampoline.rs`:
 
   ```rust
   pub type DeadLetterJob = Box<dyn FnOnce() + Send + 'static>;
@@ -172,394 +82,183 @@ dead letter mailbox へ振り替える（§5.1）。振り替えの責任が 1 �
   }
   ```
 
-  先例は `LockFactory` と `RawLock`、`FailureCatcher` と `UnwindCatcher` である。
-  - **可視性。** `DeadLetterTrampoline` は `pub` にする。`FailureCatcher` と同じポートで
-    あり、std の `SenderThreadTrampoline` を `fraktor-actor` の外（`fraktor-testkit` の
-    `FraktorSpec`）から `ActorSystem` へ渡すためである。`SharedTrampoline` は kernel の
-    既定なので `pub(crate)` のままにする。`SenderThreadTrampoline` は adaptor の `pub`
-    である。`ActorSystem` には `with_failure_catcher` と同じ形のコンストラクタ
-    `pub fn with_dead_letter_trampoline(name, boundary, trampoline: Arc<dyn
-    DeadLetterTrampoline>)` と、`set_event_sink` と同じ形の差し替え
-    `pub fn set_dead_letter_trampoline(&self, trampoline: Arc<dyn DeadLetterTrampoline>)`
-    を置く。差し替えが要るのは、`FraktorSpec` が `with_failure_catcher` で組んだ
-    システムにも後から入れられるようにするためである。`Executor` 側の
-    `set_dead_letter_trampoline` は `pub(crate)` である。新しい公開の面は
-    この 4 つ（ポート、std の実装、コンストラクタ、差し替え）であり、§7 の数え方も
-    そう直す。
-  - **持ち方。** `DeadLettersShared` は
-    `trampoline: spin::Mutex<Option<Arc<dyn DeadLetterTrampoline>>>` を持つ。
-    `bus` と同じ `spin::Once` にはしない。`Executor::new`（`ActorSystem::new` が呼ぶ）が
-     kernel の既定 `SharedTrampoline` を入れたあと、`with_dead_letter_trampoline` が
-     後から `SenderThreadTrampoline` に差し替える道が要るためである。
-    `DeadLettersShared::new` は引数を取らず、空のまま作る。`Executor::new` がその場で
-    `set_dead_letter_trampoline(Arc::new(SharedTrampoline::new()))` を呼び、
-    `with_dead_letter_trampoline` はアクターを生む前に差し替える。差し替えは
-    `Executor::lend` の中で行う。ジョブは実行器のロックの外で流れる（公開は実行器を
-    借りない）。
-    `publish` はロックの下で `Arc` を 1 つ複製し、ロックを離してから `run` へ渡す。
-    ジョブは `Box<dyn FnOnce() + Send>` なので、`EventStreamBusWeak` の clone と
-    イベントの型が `Send` であることを実装の段でコンパイラに確かめる。`SystemMessage` に
-    `Send + Sync` の表明が要るかも同じ段で確かめる。
-    差し替え前（構築の途中）に公開が起きた場合は、その場で実行する（今の入れ子と同じ）。
-  - **std の実装を誰が入れるか。** 今の `ActorSystem::new`/`with_setup` は kernel の
-    コンストラクタであり、`Executor::new` を通じて既定の `SharedTrampoline` を入れる。
-    std 専用の `ActorSystem` コンストラクタはまだ無い。std 側の組み立ては
-    `fraktor-testkit` の `FraktorSpec::with_hooks_and_settings`（`attach_wait_driver` を
-    呼んでいる場所）が担っており、そこが `ActorSystem::with_failure_catcher` で組んだ
-    システムに `set_dead_letter_trampoline(Arc::new(SenderThreadTrampoline::new()))` を
-    呼ぶ。ポートしたテストで `ActorSystem::new` を直接使うものは、§7.1 のトランポリンの
-    テストだけが明示的に `with_dead_letter_trampoline` を使う。#234 の複数スレッドの段では、
-    std のディスパッチャ付き `ActorSystem` のコンストラクタが既定で
-    `SenderThreadTrampoline` を入れることを、その段の完了条件に足す。それまでは
-    `ActorSystem::new` の既定が `SharedTrampoline` であることを、§3.3 と §3.4 に明記する。
-- **std の実装（adaptor）。** `adaptor/sender_thread_trampoline.rs` の
-  `SenderThreadTrampoline` が `std::thread_local!` で「流している最中の印
-  （`Cell<bool>`）」と「待ち行列（`RefCell<VecDeque<DeadLetterJob>>`）」を持つ。最も外側の
-  呼び出しは印を立ててジョブを実行し、終わったら待ち行列が空になるまで先入れ先出しで
-  流す。入れ子は積んで返る。ジョブを流す間は待ち行列を借りたままにしない。
-- **kernel の既定（スレッドの無い環境）。** `SharedTrampoline` は 1 つの印と 1 つの
-  `VecDeque` を `spin::Mutex` の後ろに持つ。最も外側はロックの下で印を立て、ジョブを
-  1 つ取り出してロックを離して実行し、また取り出す。入れ子は積んで返る。ロックを持つのは
-  取り出しと積み込みの間だけなので、ジョブの中の公開が同じロックを待って止まることはない。
-  これは実行の主体が 1 つの環境向けである。スレッドのある環境でこの既定を使うと、別の
-  スレッドが積んだジョブを流している側のスレッドが実行しうるので、#286 の「購読者の
-  ハンドラが送り手のスレッドで走る」は保てない。**`SharedTrampoline` は `Executor` ごと、
-  すなわちシステムごとの実体である。** したがって「待ち行列はスレッド単位で、システムを
-  区別しない」は既定では成り立たない（§3.3 の表を実装ごとに分ける）。
-- `no_std` でも #296 のスタックあふれは残らない。既定もジョブを積んで反復で流すので、
-  再帰の深さは送り直しの回数に比例しない。`cfg(feature = "std")` で直接公開へ落とす形は
-  採らない。割り込みのある環境では、割り込みハンドラが `SharedTrampoline` の `spin::Mutex`
-  を取らない（公開しない）ことを前提にする。取るなら、割り込みは公開をメインのループへ
-  渡すだけで、ロックを保持したまま `run` を呼ばない。
-- 待ち行列がシステムを区別しないのは、std の `SenderThreadTrampoline` を全システムが
-  使う場合である。同じスレッドでシステム A の購読者がシステム B の停止済みアクターへ
-  送る場合も、B の公開は A の最も外側のループが流す。送り手のスレッドは同じであり、
-  順序はスレッド全体で先入れ先出しになる。システムごとに待ち行列を分ける案は、入れ子の
-  入口ごとに印の照合が要り、壊れ方が増えるので採らない。kernel 既定の
-  `SharedTrampoline` では、A のハンドラが B を駆動すると B は自分の
-  `SharedTrampoline` の最外殻になり、その場で流れる（今の入れ子に戻る）。代償は
-  §3.3 の表に実装ごとに書く。
-- パニックへの備え：購読者のハンドラがパニックで巻き戻ると、印が立ったまま残り、
-  そのスレッドの以後の公開がすべて待ち行列に積まれて流れなくなる。ループは
-  印と待ち行列を守る RAII の番人を持ち、巻き戻りでは印を下ろし、残った公開は破棄する。
-  破棄することは、パニックした配送の続きが保証されないという今の致命の扱い
-  （`Executor::lend` の `Lent`）と矛盾しない。
-- スレッドの終わりに TLS を壊している途中は `LocalKey::with` が panic する。
-  `SenderThreadTrampoline` は `try_with` を使い、`Err` のときはジョブをその場で実行する
-  （TLS の破棄中だけ入れ子に戻る）。
+  Precedents are `LockFactory` / `RawLock` and `FailureCatcher` / `UnwindCatcher`.
+  - **Visibility.** Make `DeadLetterTrampoline` `pub`. Like `FailureCatcher`, it is a port so that `fraktor-testkit`'s `FraktorSpec` (outside `fraktor-actor`) can pass the std `SenderThreadTrampoline` into `ActorSystem`. Keep `SharedTrampoline` as `pub(crate)` because it is the kernel default. Make `SenderThreadTrampoline` `pub` in the adaptor. On `ActorSystem`, add a constructor `pub fn with_dead_letter_trampoline(name, boundary, trampoline: Arc<dyn DeadLetterTrampoline>)` mirroring `with_failure_catcher`, and a setter `pub fn set_dead_letter_trampoline(&self, trampoline: Arc<dyn DeadLetterTrampoline>)` mirroring `set_event_sink`. The setter is needed so `FraktorSpec` can install the trampoline after constructing a system with `with_failure_catcher`. `Executor::set_dead_letter_trampoline` is `pub(crate)`. These four items (the port, the std implementation, the constructor, and the setter) are the only new public surface; §7 reflects this count.
+  - **Storage.** `DeadLettersShared` holds `trampoline: spin::Mutex<Option<Arc<dyn DeadLetterTrampoline>>>`. Do not use `spin::Once` like `bus`, because `Executor::new` (called by `ActorSystem::new`) installs the kernel default `SharedTrampoline`, and `with_dead_letter_trampoline` must later replace it with `SenderThreadTrampoline`. `DeadLettersShared::new` takes no arguments and starts empty. `Executor::new` immediately calls `set_dead_letter_trampoline(Arc::new(SharedTrampoline::new()))`, and `with_dead_letter_trampoline` replaces it before spawning actors. Replacement runs inside `Executor::lend`. Jobs run outside the executor lock (publication does not borrow the executor). `publish` clones the `Arc` under the lock, releases the lock, and then calls `run`. Because jobs are `Box<dyn FnOnce() + Send>`, verify at implementation time with the compiler that cloned `EventStreamBusWeak` and event types are `Send`. Also verify at the same stage whether `SystemMessage` needs a `Send + Sync` assertion. If publication occurs before installation (during construction), run the job inline (same as current nesting).
+  - **Who installs the std implementation.** Current `ActorSystem::new` and `with_setup` are kernel constructors and install the default `SharedTrampoline` via `Executor::new`. No std-specific `ActorSystem` constructor exists yet. Std assembly lives in `fraktor-testkit`'s `FraktorSpec::with_hooks_and_settings` (where `attach_wait_driver` is called), which calls `set_dead_letter_trampoline(Arc::new(SenderThreadTrampoline::new()))` on the system built with `ActorSystem::with_failure_catcher`. Among ported tests that call `ActorSystem::new` directly, only the trampoline test in §7.1 explicitly uses `with_dead_letter_trampoline`. For the multithreaded stage (#234), add a completion criterion that the std `ActorSystem` constructor with a std dispatcher installs `SenderThreadTrampoline` by default. Until then, §3.3 and §3.4 explicitly note that `ActorSystem::new` defaults to `SharedTrampoline`.
+- **Std implementation (adaptor).** `SenderThreadTrampoline` in `adaptor/sender_thread_trampoline.rs` stores an active flag (`Cell<bool>`) and a queue (`RefCell<VecDeque<DeadLetterJob>>`) in `std::thread_local!`. The outermost call sets the flag, runs the job, and then drains the queue in FIFO order until empty. Nested calls push to the queue and return. Do not hold a borrow of the queue while running a job.
+- **Kernel default (single-threaded / `no_std` environments).** `SharedTrampoline` stores one flag and one `VecDeque` behind a `spin::Mutex`. The outermost call sets the flag under the lock, pops one job, drops the lock, runs the job, and repeats. Nested calls push and return. Because the lock is held only while pushing and popping, a nested publication inside a job never deadlocks waiting for the same lock. This default targets single-executor environments. Using it in a multithreaded environment allows one thread draining the queue to run a job pushed by another thread, which breaks #286's rule that subscriber handlers run on the sender's thread. **`SharedTrampoline` is per-`Executor` (per-system).** Therefore, the statement that the queue is thread-wide and system-agnostic does not hold for the kernel default (§3.3 splits the table by implementation).
+- Even under `no_std`, the #296 stack overflow does not remain. The default also queues jobs and drains iteratively, so recursion depth does not grow with resend count. Do not fall back to direct publication under `cfg(feature = "std")`. In interrupt-driven environments, assume interrupt handlers do not acquire `SharedTrampoline`'s `spin::Mutex` (do not publish directly). If interrupts must publish, they hand the publication off to the main loop rather than calling `run` while holding a lock.
+- The queue is system-agnostic only when all systems use the std `SenderThreadTrampoline`. If a subscriber in system A sends to a stopped actor in system B on the same thread, system A's outermost loop drains system B's publication. The sender thread is the same, and order is FIFO across the whole thread. Splitting queues per system is rejected because each nested entry would need flag matching and would add failure modes. With the kernel default `SharedTrampoline`, when system A's handler drives system B, system B becomes the outermost call of its own `SharedTrampoline` and runs inline (reverting to nesting). §3.3 documents the tradeoff for each implementation.
+- Panic safety: if a subscriber handler unwinds on panic, leaving the flag set would trap all future publications on that thread in the queue forever. The loop uses an RAII guard over the flag and queue that clears the flag and discards remaining queued publications on unwind. Discarding them is consistent with the current fatal-error handling (`Lent` in `Executor::lend`), which does not guarantee continuation after a panicking delivery.
+- During thread teardown, TLS destruction causes `LocalKey::with` to panic. `SenderThreadTrampoline` uses `try_with` and runs the job inline on `Err` (falling back to nesting only during TLS teardown).
 
-#### 候補 2：深さの上限
+#### Candidate 2: depth cap
 
-公開の深さを数え、上限（たとえば 32）を超えた dead letter は落とす、または
-上限で送り直しを止める。
+Count publication depth and drop dead letters beyond a cap (such as 32), or stop resending at the cap.
 
-- 実装は最も小さい。しかし、原典に上限は無い。上限を超えた letter は失われ、
-  購読者が受け取る数が送り方で変わる。いくつを上限にするかにも原典の根拠が無い。
-- 落とさずに上限で待ち行列へ逃がす形は、候補 1 のトランポリンに上限の数を足した
-  だけであり、候補 1 で足りる。
-- 採らない。選ぶ場合は、原典に無い振る舞いを足す理由と上限の数の根拠が要る
-  （issue #296 の本文の求め）。オーナーは上限を置かないことを決めた（§6 の決定 2）。
+- This is the smallest implementation, but upstream has no cap. Letters past the cap are lost, and the count subscribers observe depends on how messages were sent. Upstream provides no basis for choosing any specific number.
+- Queuing once a cap is reached instead of dropping is just Candidate 1 with an arbitrary threshold added; Candidate 1 alone is enough.
+- Rejected. Adopting a cap would require justifying behavior absent from upstream and justifying the specific limit (as requested in issue #296). The owner decided not to impose a depth cap (§6, Decision 2).
 
-#### 候補 3：場所を絞った再帰断ち（断られた経路だけ、または関数参照の配送だけ）
+#### Candidate 3: narrow recursion breaking (only the refused route, or only function-ref delivery)
 
-- 断られた経路（`route_refused` の先）だけに印を置く案は、§2.1 の入口のうち
-  1 つしか覆わない。購読者が dead letters のハンドルへ直接送る場合と、
-  関数参照が閉じたあとの `FunctionBoundary::post` から dead letters へ行く場合は
-  覆われず、循環の入口が残る。
-- 関数参照の配送を原典どおり非同期の待ち行列に変える案は、原典の形には最も近いが、
-  #286 で決めた同期の観察（`tell` が返った時点で購読者が受け取っている）を
-  破棄することになる。今回の前提とぶつかるので採らない。
+- Placing a flag only on the refused route (after `route_refused`) covers only one of the entry points in §2.1. Direct sends to the dead letters handle and dead letters emitted from `FunctionBoundary::post` after a function ref closes remain uncovered, leaving loop entry points open.
+- Turning function-ref delivery into an asynchronous queue as in upstream matches upstream structure most closely, but breaks the synchronous observation decided in #286 (that subscribers have received the message by the time `tell` returns). This conflicts with the premise of this work and is rejected.
 
-### 3.2 推す形の振る舞い
+### 3.2 Behavior of the recommended design
 
-候補 1 で、送り直し 1000 回の実験は次のようになる。購読者のハンドラは、
-受け取った letter の番号を見て、1000 未満なら番号を 1 つ増やして停止済みの
-アクターへ送り直す。最も外側の `tell` の中で、公開は 1001 回順に流れ、
-スタックの深さは一定のまま、`tell` が返る時点ですべての letter を購読者が
-受け取り終えている。際限なく送り直すハンドラは終わらないが、それは原典でも
-同じである。原典では購読者アクターのメールボックスに letter が積まれ続け、
-ディスパッチャのスレッドが回り続ける。スタックはどちらでもあふれない。
-違いは、終わらない処理が止まるかどうかではなく、深さが有界かどうかだけである。
+With Candidate 1, the 1000-resend experiment behaves as follows. The subscriber handler reads the sequence number in the received letter and, if it is less than 1000, increments the number and resends to the stopped actor. Inside the outermost `tell`, 1001 publications run sequentially at constant stack depth, and by the time `tell` returns, the subscriber has received every letter. A handler that resends forever never terminates, which is the same in upstream: upstream keeps enqueuing letters into the subscriber actor's mailbox and keeps the dispatcher thread running. Neither overflows the stack. The difference is not whether infinite work terminates, but whether stack depth stays bounded.
 
-順序は先入れ先出しを保つ。入れ子の letter が、その外側の letter の残りの
-購読者より先に流れることはない。公開 1 回分（購読者を集めて全員へ送る）が
-終わってから、次の待ち行列の先頭が流れる。これは原典で、購読者アクターが
-1 つの letter を処理し終えてから次の letter を受け取る順序と合う。
+Order stays FIFO. A nested letter never delivers ahead of the remaining subscribers of the outer letter. One complete publication (collecting subscribers and delivering to all of them) finishes before the next queued publication starts. This matches upstream order, where a subscriber actor finishes handling one letter before receiving the next.
 
-### 3.3 観察の表：何が保たれ、何が変わるか
+### 3.3 Observation table: what is preserved and what changes
 
-原典では、dead letters の購読者はアクターであり、`deadLetters` への送信は
-そのアクターのメールボックスへ積まれ、ディスパッチャのスレッドが非同期に届ける。
-移植は #286 で、関数参照の購読者については送り手のスレッドでの同期配送を
-意図して選んだ。候補 1 は、その選んだ同期を最も外側で保ち、入れ子の内側だけを
-原典の非同期に近づける。
+In upstream, dead letters subscribers are actors: sends to `deadLetters` enqueue into the subscriber actor's mailbox and a dispatcher thread delivers them asynchronously. In #286, the port intentionally chose synchronous delivery on the sender's thread for function-ref subscribers. Candidate 1 preserves that synchronous delivery at the outermost call and brings nested calls closer to upstream's asynchronous ordering.
 
-| 観察 | 原典（Pekko） | 今の移植（#295 まで） | 候補 1 のあと |
+| Observation | Upstream (Pekko) | Current port (up to #295) | After Candidate 1 |
 |:---|:---|:---|:---|
-| 最も外側の `tell` が返る時点で、購読者が letter を受け取っている | 保たれない（メールボックス越しに非同期） | 保たれる | 保たれる |
-| 入れ子になった letter（購読者の送り直しで生じた letter）を、最も外側の `tell` が返る時点で購読者が受け取っている | 保たれない | 保たれる（ただし深さに比例してスタックを使う） | 保たれる |
-| スタックの深さ | 有界（メールボックスの処理は反復） | 送り直しの回数に比例して増え、あふれる | 有界（一定） |
-| letter の順序 | 購読者アクターのメールボックスの順序 | 再帰の深さ優先の順序（入れ子が外側の残りの購読者より先に届く） | 公開の単位ごとの先入れ先出し（入れ子は外側の公開が終わってから届く） |
-| 入れ子の letter の購読者の集合が決まる時点 | ディスパッチャが届ける時点 | 入れ子の公開の時点 | 最も外側のループがその letter を流す時点（公開の時点より後になりうる） |
-| 購読者のハンドラが走るスレッド | 購読者アクターのディスパッチャのスレッド | 送り手のスレッド | 送り手のスレッド（最も外側の呼び出しのスレッド） |
-| 購読者のハンドラが別のシステムを駆動したとき | そのシステムのディスパッチャのスレッドが流す（ハンドラは待たない） | 入れ子の公開がその場で流れる | std の `SenderThreadTrampoline`: ハンドラが返るまで流れない（スレッド単位で、システムを区別しない）。kernel 既定の `SharedTrampoline`: その場で流れる（システムごとの実体なので、駆動された側が自分の最外殻になる） |
-| 際限ない送り直し | 終わらない（メールボックスに積まれ続ける） | スタックがあふれて落ちる | 終わらない（待ち行列が回り続ける）。落ちはしない |
-| 積み荷が `DeadLetter` の letter が落とされる規則（`route_undeliverable` の先頭、宛先を見ない） | 経路で違う（`onDeadLetterMailboxEnqueue` は積み荷の `DeadLetter` を落とすが、`DeadLetterActorRef.!` は中身の `specialHandle` を先に試す） | ある（`route_undeliverable` が宛先を見ずに落とす） | 変わらない |
+| Subscriber has received the letter when the outermost `tell` returns | Not guaranteed (async through mailbox) | Preserved | Preserved |
+| Subscriber has received nested letters (from subscriber resends) when the outermost `tell` returns | Not guaranteed | Preserved (uses stack proportional to depth) | Preserved |
+| Stack depth | Bounded (mailbox processing is iterative) | Grows linearly with resend count and overflows | Bounded (constant) |
+| Letter ordering | Subscriber actor's mailbox order | Recursive depth-first order (nested letter arrives before remaining subscribers of outer letter) | FIFO per publication unit (nested letter arrives after outer publication finishes) |
+| When the subscriber set for a nested letter is resolved | When the dispatcher delivers | At the moment of nested publication | When the outermost loop drains that letter (may be later than publication time) |
+| Thread running subscriber handlers | Subscriber actor's dispatcher thread | Sender's thread | Sender's thread (thread of the outermost call) |
+| When a subscriber handler drives another system | That system's dispatcher thread runs it (handler does not wait) | Nested publication runs inline | Std `SenderThreadTrampoline`: does not run until handler returns (per-thread, system-agnostic). Kernel default `SharedTrampoline`: runs inline (per-system instance, so the driven system is its own outermost call) |
+| Infinite resending | Does not terminate (mailbox keeps growing) | Crashes with stack overflow | Does not terminate (queue keeps draining). Does not crash |
+| Rule that drops a letter whose payload is `DeadLetter` (top of `route_undeliverable`, ignoring recipient) | Differs by path (`onDeadLetterMailboxEnqueue` drops `DeadLetter` payload, while `DeadLetterActorRef.!` tries `specialHandle` on the inner message first) | Present (`route_undeliverable` drops regardless of recipient) | Unchanged |
 
-変わる観察は次のとおりである。順序が深さ優先から公開単位の先入れ先出しになること、
-入れ子の letter の購読者の集合が流す時点で決まることは、どちらの実装でも変わる。
-3 つ目（購読者のハンドラが別のシステムの公開を待つと、その公開がハンドラの返るまで
-流れないこと）は、std の `SenderThreadTrampoline` を入れたシステムだけに当たり、
-kernel 既定の `SharedTrampoline` ではその場で流れる。どれも、今の深さ優先の順序に
-利用者が頼ることはできない。深さ優先は再帰の作りから偶然生まれた強さであり、
-`docs/decisions/pekko-semantics-first.md` の分け方では「作りのずれ」に当たる。
-公開単位の先入れ先出しは原典のメールボックスの順序に近い。3 つ目は、システムごとの
-待ち行列を採らなかったことの代償であり、std の実装を使うシステムでは利用者に
-rustdoc の注意（§3.4）で伝える。
+Two observations change under both implementations: ordering changes from depth-first to per-publication FIFO, and the subscriber set for nested letters is resolved when drained rather than when queued. A third observation (if a subscriber handler waits on another system's publication, that publication does not run until the handler returns) applies only to systems using std `SenderThreadTrampoline`; under the kernel default `SharedTrampoline`, it runs inline. Users cannot rely on the current depth-first order. Depth-first order was an accidental byproduct of recursion, which `docs/decisions/pekko-semantics-first.md` classifies as a structural mismatch. Per-publication FIFO is closer to upstream mailbox order. The third item is the cost of not splitting queues per system, and systems using the std implementation communicate it to users in rustdoc (§3.4).
 
-Quint：トランポリンが変えるのは同じ公開を流す深さと順序だけであり、
-`actor_termination.qnt` の `sendSys`（193〜195 行目）が数える `sysDead` の値も、
-`invariant`（558〜562 行目）が読む不変条件も変えない。この設計は
-`actor_termination.qnt` と `dead_letter_listener.qnt` の仕様を変えない。
+Quint: the trampoline changes only the stack depth and ordering of the same publications. It does not change `sysDead` counted by `sendSys` in `actor_termination.qnt` (lines 193 to 195) or the invariants checked by `invariant` (lines 558 to 562). This design does not change the `actor_termination.qnt` or `dead_letter_listener.qnt` specifications.
 
-### 3.4 rustdoc の直し
+### 3.4 Rustdoc updates
 
-`ActorRef::tell` の rustdoc は、実装の段で次の趣旨に書き換える。経緯は書かない。
+Update `ActorRef::tell`'s rustdoc at implementation time to state the following facts without history:
 
-- 停止済みの宛先への送信は dead letters へ流れ、購読者のハンドラは送り手のスレッドで
-  走る。
-- 購読者のハンドラは、別のアクターへ送ること（停止済みのアクターを含む）ができる。
-  その送信で生じた dead letter も、入れ子にならずに流れる。
-- 購読者のハンドラから、同じシステムの駆動（`run_until_idle`、`ask` の答えを待つこと、
-  アクターを生む・止めること）を呼ばない。実行器は run の間貸し出されており、
-  それらの呼びは待ってしまう。
-- std の `SenderThreadTrampoline` を入れたシステムでは、購読者のハンドラから別の
-  システムを駆動しない（`ask` の答えを待つことを含む）。待たれたシステムの dead letters は
-  ハンドラが返るまで流れない（§3.3）。kernel 既定の `SharedTrampoline`（今の
-  `ActorSystem::new`）では、その場で流れるのでこの待ちは起きない。
+- Sends to a stopped recipient go to dead letters, and subscriber handlers run on the sender's thread.
+- Subscriber handlers may send to other actors, including stopped actors. Dead letters produced by those sends are delivered without nesting.
+- Do not drive the same system from inside a subscriber handler (including `run_until_idle`, waiting on an `ask` reply, or spawning and stopping actors). The executor is lent out during `run`, so those calls will wait.
+- In a system using std `SenderThreadTrampoline`, do not drive another system from inside a subscriber handler (including waiting on an `ask` reply). The other system's dead letters will not drain until the handler returns (§3.3). Under the kernel default `SharedTrampoline` (current `ActorSystem::new`), they run inline and do not block.
 
-HEAD の `tell` の rustdoc（`kernel/actor_ref/actor_ref_value.rs` の 84〜92 行目）には、
-すでに「If the actor has stopped, the message goes to dead letters on this (the sender's)
-thread, before `tell` returns (issue #286)」と、同期とスレッドの約束・経緯が書かれている。
-実装の段でこの文を書き換え、「`tell` が返る前に購読者が受け取る」という約束と issue の
-経緯を消す。スレッドの事実（送り手のスレッドで走る）と、同じシステムの駆動を呼ばない
-注意は残す。
+HEAD's rustdoc on `tell` (`kernel/actor_ref/actor_ref_value.rs`, lines 84 to 92) currently states: "If the actor has stopped, the message goes to dead letters on this (the sender's) thread, before `tell` returns (issue #286)", which promises synchronization and cites issue history. Rewrite this text during implementation to remove the "before `tell` returns" guarantee and the issue reference. Keep the thread fact (runs on the sender's thread) and the warning not to drive the same system.
 
-先入れ先出しの順序と「最も外側の `tell` が返る前に購読者が受け取る」は、
-`docs/decisions/pekko-semantics-first.md` が「狭めた振る舞いを利用者への約束として
-公開 API の文書に書かない」としているものに当たる。rustdoc には事実だけを書き、
-順序や同期を約束として書かない。約束として書くなら、オーナーの新しい決定が要る。
+FIFO ordering and "subscribers receive the letter before the outermost `tell` returns" fall under `docs/decisions/pekko-semantics-first.md`'s rule against documenting narrowed behavior as a public API contract. State only facts in rustdoc, and do not promise ordering or synchronization as a contract. Turning them into a contract would require a new owner decision.
 
-## 4. #296 中 2 と低
+## 4. #296 Medium 2 and Low
 
-### 4.1 中 2：予備の道を消し、本番の道を 1 本にする
+### 4.1 Medium 2: remove the fallback path and unify on the single production path
 
-推す形は次の 2 つである。
+The recommended changes are:
 
-1. 予備の道を消す。`Mailbox::for_actor` の引数に、断られた封筒の経路を必須で足す
-   （型は今の `Arc<dyn Fn(Envelope) + Send + Sync>` のまま）。経路を持たない
-   メールボックスは作れない形にする。`route_refused` の戻りは `Option<Envelope>`
-   をやめ、経路を呼んで終わる形にする。`ActorRef::send_message` の
-   `hand_over(ManualTask::Envelope(refused))` の分岐は消える。
-   - カーネルの単体テストは、記録用の経路（受け取った封筒を一覧に積むクロージャ）を
-     `for_actor` へ渡して作る。テストが確かめる道は本番と同じ
-     「断る → 経路がその場で呼ばれる」になり、実行器の `deliver` 経由の
-     振る舞いにテストが依存しなくなる。
-   - `ManualTask::Envelope` 自体は、境界から届いた封筒の配送に使うので残る。
-     消えるのは、断られた封筒を運ぶ使い方だけである。
-   - 経路を必須にすると、メールボックス単体のテストが dead letters の規則を
-     持ち込む必要はない。経路はただの関数であり、記録用で足りる。依存の向きは
-     変わらない（経路を作るのは実行器と、テストの組み立てだけである）。
-2. `Executor::deliver` の `enqueue` が断った分岐を、経路経由にそろえる。
-   断られた封筒に宛先を付け直してから `mailbox.route_refused(refused)` を呼び、
-   直接の `route_undeliverable` 呼び出しを消す。これで、閉じた・満杯で断られた
-   封筒の流し方は、入口が `tell` でも境界でも同じ 1 本になる。流れる先と
-   抑制の規則は同じであり、変わるのは呼ばれる場所だけである。購読者は `deliver` を
-   回すスレッドで呼ばれる。そのスレッドが送り手のスレッドとは限らない（マルチスレッド
-   段では、送り手が先に返っていることもある）。
+1. Remove the fallback path. Add a mandatory refused-envelope route parameter to `Mailbox::for_actor` (keeping the existing type `Arc<dyn Fn(Envelope) + Send + Sync>`). Make it impossible to construct a mailbox without a route. Change `route_refused` so it no longer returns `Option<Envelope>` and instead invokes the route directly. Remove the `hand_over(ManualTask::Envelope(refused))` branch in `ActorRef::send_message`.
+   - Kernel unit tests pass a recording route (a closure that appends received envelopes to a list) into `for_actor`. Tests then verify the same path as production (refusal -> route called inline) and no longer depend on executor `deliver`.
+   - `ManualTask::Envelope` itself remains because boundary-delivered envelopes still use it. Only its use for carrying refused envelopes is removed.
+   - Making the route mandatory does not force mailbox unit tests to import dead letter rules. The route is just a function, and a recording closure suffices. Dependency direction stays unchanged (only the executor and test setups construct routes).
+2. Route the `enqueue` refusal branch in `Executor::deliver` through the same route. Reattach the recipient to the refused envelope, call `mailbox.route_refused(refused)`, and remove the direct `route_undeliverable` call. Refused envelopes from closed or full mailboxes then follow a single path regardless of whether entry came from `tell` or the boundary. Destination and suppression rules stay identical; only the call site changes. Subscribers are invoked on the thread running `deliver`. That thread is not necessarily the sender's thread (in the multithreaded stage, the sender may have already returned).
 
-消す代わりに予備の道を残す案は、残す理由が「経路を入れ忘れた場合の保険」だけであり、
-その保険が通るのは単体テストの中だけという今の状態を固定する。必須化すれば
-入れ忘れは型で防げるので、保険は要らない。
+Keeping the fallback path instead of deleting it would serve only as insurance against forgetting to install a route, cementing the current state where that insurance only executes in unit tests. Making the route mandatory prevents omission at the type level, so no fallback is needed.
 
-### 4.2 低の各項目
+### 4.2 Low items
 
-| 項目（issue #296 の低） | いまの状態 / 直し方 |
+| Item (issue #296 Low) | Current state / fix |
 |:---|:---|
-| 取り出しの 3 か所（issue の「2986〜2997 の取り出しの 3 か所目」。dead letters のハンドルを `let dead_letters = self.dead_letters.clone();` で取り出して `route_undeliverable` へ渡していた箇所で、旧 2462、2483、2995 行目付近） | #305（`9db2732`、origin/main）が `Executor::route_undeliverable` にまとめ、clone ごと消した。済んでいる。設計の前の版が「`notify_watchers` の 3 回の走査」と書いたのは取り違えである（レビュー中 1）。`notify_watchers` を 1 走査にまとめるのは別の掃除であり、issue の対象ではないので、この設計では必須にしない |
-| `routes_closed` と `terminated` の二重持ち | #305 が `terminated` を消し、`routes_closed: Arc<AtomicBool>` を唯一の置き場所にした。済んでいる |
-| 要らない clone | #305 が `self.route_undeliverable(message, sender, recipient)` へ寄せ、`dead_letters.clone()` を消した。済んでいる |
-| 経緯のコメント | #305 と #279（`661af21`）が消した。`let _ =` とレビューの経緯の言い方は #279 の CI が禁じる。済んでいる |
-| 弱い確かめ（`dead_letters_on_sender_thread_regression_test.rs`） | `9a29285` が通知の並び全体の比較を入れた。2 回目の watch のあとの `assert_eq!` にはまだ失敗時の文が無い。残りはその文と、`run_until_idle` をもう 1 回回して 3 件目が増えないことを確かめる行である。小さな追加として残す |
-| bounded が満杯の経路のテスト | §7.3 に分けて書く。段 5（#256）と重なる場合は #256 側に置く |
+| Three extraction sites ("third extraction at 2986-2997" in the issue: cloning the dead letters handle via `let dead_letters = self.dead_letters.clone();` to pass to `route_undeliverable`, around old lines 2462, 2483, and 2995) | Already resolved by #305 (`9db2732`, `origin/main`), which consolidated them into `Executor::route_undeliverable` and removed the clones. The earlier draft's mention of "three scans in `notify_watchers`" was a misread (Review Medium 1). Merging `notify_watchers` into one scan is separate cleanup outside this issue and is not required by this design |
+| Duplicated state between `routes_closed` and `terminated` | Already resolved by #305, which removed `terminated` and made `routes_closed: Arc<AtomicBool>` the single source of truth |
+| Unnecessary clones | Already resolved by #305, which routed through `self.route_undeliverable(message, sender, recipient)` and removed `dead_letters.clone()` |
+| Historical comments | Already resolved by #305 and #279 (`661af21`). CI from #279 forbids `let _ =` and review-history phrasing |
+| Weak assertion (`dead_letters_on_sender_thread_regression_test.rs`) | `9a29285` added full comparison of the notification sequence. The `assert_eq!` after the second watch still lacks a failure message. The remaining work is adding that message and one more `run_until_idle` call to confirm a third entry is not emitted. Keep as a small addition |
+| Bounded-full path test | Covered separately in §7.3. If it overlaps with Stage 5 (#256), place it on #256's side |
 
-## 5. #297：閉じたメールボックスへの system message
+## 5. #297: system messages to closed mailboxes
 
-### 5.1 原典で確かめた形
+### 5.1 Behavior verified in upstream
 
-原典は Pekko v2.0.0 の `actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala`
-と `Mailbox.scala`、`actor/ActorRef.scala`、`dispatch/sysmsg/SystemMessage.scala` である。
+The upstream references are Pekko v2.0.0 `actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala`, `Mailbox.scala`, `actor/ActorRef.scala`, and `dispatch/sysmsg/SystemMessage.scala`.
 
-1. dead letter mailbox の定義（`Mailboxes.scala` の 54〜66 行目）。
-   `deadLetterMailbox` は、生成直後に `becomeClosed()` で閉じられたメールボックスで、
-   中のキューは通常の封筒を `onDeadLetterMailboxEnqueue`（69〜73 行目）へ渡す。
-   system message 用の上書きは 2 行である（`systemEnqueue`、62〜63 行目）。
+1. Definition of the dead letter mailbox (`Mailboxes.scala`, lines 54 to 66). `deadLetterMailbox` is closed immediately after construction via `becomeClosed()`, and its queue forwards regular envelopes to `onDeadLetterMailboxEnqueue` (lines 69 to 73). The override for system messages is two lines (`systemEnqueue`, lines 62 to 63):
 
    ```scala
    def systemEnqueue(receiver: ActorRef, handle: SystemMessage): Unit =
      deadLetters ! DeadLetter(handle, receiver, receiver)
    ```
 
-   つまり、閉じたメールボックスへの system message は、`DeadLetter` に包まれて
-   dead letters のハンドル（`DeadLetterActorRef`）へ送られる。包みの中身は
-   system message そのもので、送り手と宛先はどちらも `receiver`、すなわち
-   閉じたメールボックスの持ち主である。system message には別に送り手が無いので、
-   この形しかない。
-2. 閉じたメールボックスへの到達（`Mailbox.scala` の `systemEnqueue`、500〜512 行目。
-   閉じた印の判定は 504 行目、転送は 505 行目）。
-   通常のメールボックスの `systemEnqueue` は、キューの頭が `NoMessage`
-   （閉じた印）なら、自分で `deadLetterMailbox.systemEnqueue(receiver, message)` を
-   呼ぶ。呼び出し側が破棄する・流すを選ぶ作りではない。後片付けでも同じで、
-   `Mailbox.cleanUp`（354〜369 行目）と `processAllSystemMessages`（303〜347 行目）の
-   残りは、残った system message を 1 つずつ `dlm.systemEnqueue(actor.self, msg)` する。
-3. dead letters のハンドルが `DeadLetter` を受けたとき（`ActorRef.scala` の
-   `DeadLetterActorRef.!` と `EmptyLocalActorRef.specialHandle`）。
-   ハンドルは、中身で特別扱いを先に試し、当たらなければ `DeadLetter` を
-   そのままイベントストリームへ公開する。特別扱いは次のとおりである。
-   - 中身が `Watch`：監視者へ `DeathWatchNotification(watchee, existenceConfirmed = false,
-     addressTerminated = false)` を system message で返し、公開はしない。
-     ただし監視者と監視対象のどちらかが dead letters 自身の場合は返さない。
-   - 中身が `Unwatch`：`DeadLetter` として公開せず、黙って破棄する（`ActorRef.scala` の
-     `specialHandle`、671 行目。`DeadLetterActorRef.!` は `specialHandle` を先に見る、
-     711 行目）。答えも返さない。
-   - 中身が `DeadLetterSuppression` を実装するもの：`DeadLetter` としてではなく
-     `SuppressedDeadLetter(message, sender, deadLetters)` を公開する。送り手は
-     包みの送り手（= 閉じた持ち主）、宛先（処理した参照）は dead letters のハンドルである。
-   - それ以外：包みの `DeadLetter` をそのまま公開する。送り手と宛先はどちらも
-     閉じた持ち主である。
+   A system message sent to a closed mailbox is wrapped in `DeadLetter` and sent to the dead letters handle (`DeadLetterActorRef`). The payload is the system message itself, and both sender and recipient are `receiver`, the owner of the closed mailbox. Because system messages have no separate sender, this is the only possible form.
+2. Arrival at a closed mailbox (`Mailbox.scala` `systemEnqueue`, lines 500 to 512; closed-marker check at line 504, forwarding at line 505). A normal mailbox's `systemEnqueue` checks whether the queue head is `NoMessage` (the closed marker) and calls `deadLetterMailbox.systemEnqueue(receiver, message)` itself. Callers do not choose between dropping and forwarding. Cleanup does the same: `Mailbox.cleanUp` (lines 354 to 369) and the remainder in `processAllSystemMessages` (lines 303 to 347) call `dlm.systemEnqueue(actor.self, msg)` for each remaining system message.
+3. When the dead letters handle receives a `DeadLetter` (`DeadLetterActorRef.!` and `EmptyLocalActorRef.specialHandle` in `ActorRef.scala`). The handle checks special cases on the inner message first; if none match, it publishes the `DeadLetter` as-is to the event stream. The special cases are:
+   - Payload is `Watch`: sends `DeathWatchNotification(watchee, existenceConfirmed = false, addressTerminated = false)` as a system message back to the watcher and does not publish. Does not reply if either the watcher or watchee is dead letters itself.
+   - Payload is `Unwatch`: does not publish as a `DeadLetter` and silently drops it (`specialHandle` in `ActorRef.scala`, line 671; `DeadLetterActorRef.!` checks `specialHandle` first at line 711). Sends no reply.
+   - Payload implements `DeadLetterSuppression`: publishes `SuppressedDeadLetter(message, sender, deadLetters)` instead of `DeadLetter`. The sender is the wrapper's sender (the closed mailbox owner), and the recipient (the handling ref) is the dead letters handle.
+   - Everything else: publishes the `DeadLetter` wrapper as-is. Both sender and recipient are the closed mailbox owner.
 
-#### 停止の後片付けの順序（原典で確かめた）
+#### Termination cleanup order (verified in upstream)
 
-| 順 | 何が dead letters へ流れるか | 原典 | 移植（この設計） |
+| Order | What flows to dead letters | Upstream | Port (this design) |
 |:---:|:---|:---|:---|
-| 1 | `postStop` の `unstashAll` があふれさせた分（bounded のときだけ） | `UnrestrictedStash.postStop`（99〜101 行目）→ `unstashAll`（226、244〜251 行目）→ `enqueueFirst`（270〜276 行目）。bounded であふれた分は `postStop` の中で断られ、`cleanUp` より先に dead letters へ行く（unbounded の `enqueueFirst` は 620 行目、bounded のあふれは 642〜650 行目） | 停止の入口で、`close()` の前に `entry.mailbox.number_of_messages()`（`mailbox.rs` 343〜345 行目）を読んで backlog を控える。`entry.stash` を取り、`discard_stash_overflow`（`executor_value.rs` 1934〜1947 行目）へ控えた backlog を渡して victims を流す（今は 1935〜1939 行目が自分で `number_of_messages()` を読む）。victims は原典どおり system message より先に流し、残りは `close()` のあとまで持つ |
-| 2 | メールボックスの system queue に残った system message | `Mailbox.cleanUp`（354〜369 行目）: `systemDrain`（356〜365 行目）→ `dlm.systemEnqueue`（363 行目）。`Terminate` を処理した回に新しく届いたものもここ | `queued_to_dead_letters` が `close()` の `system` を順に `route_closed_system_message` へ渡す。`Terminate` は抑制、`Resume` と `Create` は `DeadLetter`（§5.4） |
-| 3 | stash（`postStop` がキューの先頭へ戻した分と、1 で残した分） | `messageQueue.cleanUp`（367〜368 行目）。`unstashAll` は `enqueueFirst` を後ろから繰り返すので、stash はキューの先頭にあり、キューの封筒より先 | 1 で残した stash を、system のあと封筒の前に流す。段 3 の queue は `UnboundedQueue`（`spawn_at` の 1289 行目）だが、`DispatchSettings` の mailbox 容量は `entry.capacities` に入り、`discard_stash_overflow` はそれを使う（1283、1935〜1939 行目）。段 3 でも bounded の指定があれば victims は 0 件ではない |
-| 4 | キューの通常の封筒 | 同じ `messageQueue.cleanUp` | `close()` が返した `envelopes` |
-| 5 | `Terminate` と同じ `systemDrain` で取り出した残りの system message（段 4） | `processAllSystemMessages`（303〜347 行目）。`Terminate` の処理で閉じたあと、手元に残った `messageList` を 322〜341 行目で `dlm.systemEnqueue` するので、stash と封筒より後 | 移植は 1 通ずつ取り出す（`mailbox.rs` 405〜413 行目）ので「同じ回に取り出した残り」は無く、閉じたときにキューに残った分として 2 で先に流れる。段 3 で残るのは `Terminate`・`Resume`・`Create`（`#234` 設計 1976 行目と同じ集合）。`Terminate` は抑制、`Resume` と `Create` は `DeadLetter` でログに 1 行出る。原典は同じバッチの残りを stash と封筒の後ろに流すので、そこだけ順序が違う。段 4 で差が出るなら、`process_all_system_messages` を原典と同じバッチの形にして、閉じたあとの残りをキューの後片付けのあとに流す（#255 の段 4c の完了条件に足す） |
-| 6 | `stop_all`（システム全体の終了） | ― | 破棄する（決定 3、§5.5） |
+| 1 | Overflow from `postStop`'s `unstashAll` (bounded only) | `UnrestrictedStash.postStop` (lines 99 to 101) -> `unstashAll` (lines 226, 244 to 251) -> `enqueueFirst` (lines 270 to 276). Bounded overflow is refused inside `postStop` and goes to dead letters before `cleanUp` (unbounded `enqueueFirst` is line 620; bounded overflow is lines 642 to 650) | At termination entry, read `entry.mailbox.number_of_messages()` (`mailbox.rs`, lines 343 to 345) before `close()` to record the backlog. Take `entry.stash` and pass the recorded backlog to `discard_stash_overflow` (`executor_value.rs`, lines 1934 to 1947) to route victims (currently lines 1935 to 1939 read `number_of_messages()` themselves). Victims route before system messages as in upstream, and the remaining stash is held until after `close()` |
+| 2 | System messages remaining in the mailbox system queue | `Mailbox.cleanUp` (lines 354 to 369): `systemDrain` (lines 356 to 365) -> `dlm.systemEnqueue` (line 363). Messages that arrived during the `Terminate` turn also appear here | `queued_to_dead_letters` passes `system` returned by `close()` in order to `route_closed_system_message`. `Terminate` is suppressed; `Resume` and `Create` become `DeadLetter` (§5.4) |
+| 3 | Stash (messages returned to queue head by `postStop`, and messages retained from step 1) | `messageQueue.cleanUp` (lines 367 to 368). Because `unstashAll` repeatedly calls `enqueueFirst` from the back, stashed messages sit at the head of the queue ahead of regular envelopes | Route the stash retained from step 1 after system messages and before regular envelopes. Stage 3 queues are `UnboundedQueue` (`spawn_at`, line 1289), but mailbox capacity from `DispatchSettings` is stored in `entry.capacities` and used by `discard_stash_overflow` (lines 1283, 1935 to 1939). Even in Stage 3, victims are non-zero when a bounded capacity is configured |
+| 4 | Regular envelopes in the queue | Same `messageQueue.cleanUp` | `envelopes` returned by `close()` |
+| 5 | Remaining system messages drained in the same `systemDrain` batch as `Terminate` (Stage 4) | `processAllSystemMessages` (lines 303 to 347). After closing during `Terminate` handling, remaining `messageList` entries are passed to `dlm.systemEnqueue` at lines 322 to 341, after stash and regular envelopes | The port pops one system message at a time (`mailbox.rs`, lines 405 to 413), so there is no "same-batch remainder"; remaining messages stay in the queue when closed and drain earlier in step 2. In Stage 3, the remaining variants are `Terminate`, `Resume`, and `Create` (the same set as line 1976 of the `#234` design). `Terminate` is suppressed; `Resume` and `Create` emit one `DeadLetter` log line each. Because upstream drains same-batch remainders after queue cleanup, only that relative order differs. If Stage 4 observes a difference, change `process_all_system_messages` to batch like upstream and route post-close remainders after queue cleanup (add to Stage 4c #255 completion criteria) |
+| 6 | `stop_all` (full system shutdown) | None | Drop (Decision 3, §5.5) |
 
-手順（`queued_to_dead_letters` にまとめる）は次のとおりである。
+The steps (consolidated in `queued_to_dead_letters`) are:
 
-1. `close()` の前に `entry.mailbox.number_of_messages()` を読む（backlog）。
-2. `entry.stash` を取り、backlog を `discard_stash_overflow` へ渡して victims を流す（表の 1）。
-3. `entry.mailbox.close()`（`mailbox.rs` 310〜330 行目、drain は 318〜321 行目）。
-4. system message を順に `route_closed_system_message` へ渡す（2）。
-5. 残りの stash を流す（3）。
-6. `close()` が返した封筒を流す（4）。
+1. Read `entry.mailbox.number_of_messages()` before `close()` (the backlog).
+2. Take `entry.stash` and pass the backlog to `discard_stash_overflow` to route victims (table step 1).
+3. Call `entry.mailbox.close()` (`mailbox.rs`, lines 310 to 330; drain is at lines 318 to 321).
+4. Pass each system message in order to `route_closed_system_message` (step 2).
+5. Route the remaining stash (step 3).
+6. Route the envelopes returned by `close()` (step 4).
 
-`close()` を先に呼ぶと `queue.drain()`（320 行目）で `number_of_messages()` が 0 になり、
-`discard_stash_overflow` の部屋が `capacity - 0` に変わる。bounded の既存テスト
-`bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity`
-（`actor_with_bounded_stash_spec.rs` 277〜296 行目）は、停止時に `late1`・`late2` が queue に
-残っている前提で `room = 3 - 2 = 1` とし、`hello2, hello1, hello3, late1, late2` を
-期待する。backlog を close の前に読めば `room = 3 - 2 = 1` のまま、victims は
-`hello2, hello1`、残りは `hello3`、封筒は `late1, late2` で期待どおりになる。close の
-あとで読むと `room = 3 - 0 = 3` になり、`hello1, hello2, hello3, late1, late2` になって落ちる。
+If `close()` were called first, `queue.drain()` (line 320) would reset `number_of_messages()` to 0 and change `discard_stash_overflow`'s available room to `capacity - 0`. The existing bounded test `bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity` (`actor_with_bounded_stash_spec.rs`, lines 277 to 296) expects `room = 3 - 2 = 1` with `late1` and `late2` still in the queue at stop time, producing `hello2, hello1, hello3, late1, late2`. Reading backlog before `close()` preserves `room = 3 - 2 = 1`, giving victims `hello2, hello1`, remaining stash `hello3`, and envelopes `late1, late2` as expected. Reading it after `close()` would yield `room = 3 - 0 = 3` and `hello1, hello2, hello3, late1, late2`, failing the test.
 
-`postStop` の `unstashAll` の道では、停止フックが `ActorContext::unstash_all` を呼ぶと、
-`Executor::unstash_all`（2010〜2023 行目）の中の `discard_stash_overflow`（2021 行目）が
-その場で victims を流し、残りを `send_first` でキューの先頭へ戻す。この場合は
-`entry.stash` が空なので、手順 2 と 5 は何もしない。stash は `close()` の封筒に含まれ、
-system message のあとに流れる（原典と同じ）。`stash_to_dead_letters`（1957〜1968 行目）は、
-停止フックが `unstash_all` を呼ばなかったときに `entry.stash` を流す別の道であり、
-手順 2 と 5 がこれに当たる。どちらの道も `discard_stash_overflow` を使う。
+On the `postStop` `unstashAll` path, when the stop hook calls `ActorContext::unstash_all`, `discard_stash_overflow` (line 2021) inside `Executor::unstash_all` (lines 2010 to 2023) routes victims immediately and pushes the remainder to the head of the queue via `send_first`. In that case `entry.stash` is empty, so steps 2 and 5 are no-ops; the stashed messages are included in `close()`'s envelopes and route after system messages (matching upstream). `stash_to_dead_letters` (lines 1957 to 1968) is the alternate path when the stop hook did not call `unstash_all`, corresponding to steps 2 and 5. Both paths use `discard_stash_overflow`.
 
-確かめたこと：stash は `UnrestrictedStash.postStop` の `unstashAll` でキューの先頭へ
-戻り、`Mailbox.cleanUp` は system を先に、そのあと `messageQueue.cleanUp` で stash と
-封筒を流す。順序は「あふれた分 → system message → stash → キューの通常の封筒」でよい。
-`postStop` が `detach` より先であることは `FaultHandling.finishTerminate`（247〜276 行目、
-254 行目の `aroundPostStop`、261 行目の `dispatcher.detach`）で確かめた。`detach` の
-`unregister` が `mailbox.cleanUp()` を呼ぶ（`AbstractDispatcher.scala` 279〜285 行目、
-284 行目）。
+Verified facts: `UnrestrictedStash.postStop`'s `unstashAll` returns stashed messages to the head of the queue, and `Mailbox.cleanUp` drains system messages first and then runs `messageQueue.cleanUp` for stashed messages and regular envelopes. Thus the order "overflow -> system messages -> stash -> regular queue envelopes" is sound. That `postStop` runs before `detach` was verified in `FaultHandling.finishTerminate` (lines 247 to 276; `aroundPostStop` at line 254, `dispatcher.detach` at line 261). `detach`'s `unregister` calls `mailbox.cleanUp()` (`AbstractDispatcher.scala`, lines 279 to 285; line 284).
 
-Quint：後片付けの順序・抑制・文面は `actor_termination.qnt` に無い。`finishTerminate`
-（227〜241 行目）は閉じたときに残った `sys` を `sysDead` に足すだけであり（236 行目）、
-この節の順序はモデルで検査できない。`actor_termination.qnt` の仕様は変えない。
+Quint: cleanup order, suppression, and log wording are not modeled in `actor_termination.qnt`. `finishTerminate` (lines 227 to 241) only adds remaining `sys` to `sysDead` on close (line 236), so the model cannot check the ordering in this section. Do not change `actor_termination.qnt`.
 
-### 5.2 抑制の対象かどうか
+### 5.2 Which variants are suppressed
 
-system message の種類のうち、`DeadLetterSuppression` を実装するのは原典で 2 つだけである。
+Only two system message types implement `DeadLetterSuppression` in upstream:
 
-- `Terminate`（`SystemMessage.scala` で `with DeadLetterSuppression`）
-- `DeathWatchNotification`（同じく `with DeadLetterSuppression`）
+- `Terminate` (`with DeadLetterSuppression` in `SystemMessage.scala`)
+- `DeathWatchNotification` (also `with DeadLetterSuppression`)
 
-`Terminated`（通常のメッセージ）や `PoisonPill` も抑制の対象だが、system message ではない。
-`Create`、`Recreate`、`Suspend`、`Resume`、`Supervise`、`Watch`、`Unwatch`、`Failed` は
-抑制の対象ではない。`Resume` は原典でも `DeadLetterSuppression` を実装しないので、
-閉じたメールボックスでは抑制せず `DeadLetter(Resume)` として公開し、リスナーが 1 行書く
-（§5.3、§5.4）。`Watch` と `Unwatch` は、抑制ではなく §5.1 の 3 の特別扱いで
-公開そのものが起きない。
+Regular messages such as `Terminated` and `PoisonPill` are also suppressed, but they are not system messages. `Create`, `Recreate`, `Suspend`, `Resume`, `Supervise`, `Watch`, `Unwatch`, and `Failed` are not suppressed. Because `Resume` does not implement `DeadLetterSuppression` in upstream, a closed mailbox does not suppress it: it publishes `DeadLetter(Resume)` and the listener logs one line (§5.3, §5.4). `Watch` and `Unwatch` are not suppressed either; they are never published due to the special handling in §5.1 item 3.
 
-移植独自の `ChildTerminated` は原典の system message に対応が無い。オーナーは
-2026-11-27 に、抑制の対象とすることを決めた（§6 の決定 5）。根拠は、原典で子の終了を
-伝える `DeathWatchNotification` が抑制の対象であることに合わせるためである。
-したがって移植では、抑制の対象の system message は `Terminate`、
-`DeathWatchNotification`、`ChildTerminated` の 3 つになる。origin/main を取り込んだ
-基点の列挙にあるのは `Create`、`Resume`、`Terminate`、`ChildTerminated` の 4 つだけであり、
-`DeathWatchNotification` は段 4c（#255）で足す。決定 5 はそのときも変わらない。
+The port-specific `ChildTerminated` has no direct upstream system message counterpart. On 2026-11-27, the owner decided to suppress it (§6, Decision 5) to match upstream `DeathWatchNotification`, which carries child termination and is suppressed. Thus the suppressed system message variants in the port are `Terminate`, `DeathWatchNotification`, and `ChildTerminated`. At the baseline after merging `origin/main`, the enum has only four variants (`Create`, `Resume`, `Terminate`, `ChildTerminated`); `DeathWatchNotification` will be added in Stage 4c (#255), and Decision 5 still applies then.
 
-抑制された letter は、dead letter のログには数えられないが、`AllDeadLetters` の
-購読者は `SuppressedDeadLetter` として受け取る。移植の `DeadLetterListener` と
-`DeadLettersShared::is_suppressed` の分け方は、この原典の分け方と合っている。
-ただし移植の抑制の判定は `Message` の積み荷の `TypeId` で行うため、列挙である
-`SystemMessage` は種類（バリアント）ごとに判定できない。§5.4 の面は、
-バリアントで判定する形にする。
+Suppressed letters are not counted in dead letter logs, but `AllDeadLetters` subscribers receive them as `SuppressedDeadLetter`. The port's `DeadLetterListener` and `DeadLettersShared::is_suppressed` already match this upstream distinction. However, because the port's suppression check uses the `TypeId` of `Message`'s payload, it cannot distinguish individual variants of the `SystemMessage` enum. The surface in §5.4 therefore matches on enum variants.
 
-Quint：`dead_letter_listener.qnt` の `receiveSuppressed`（129〜139 行目）は抑制を
-種類非依存に扱う（`SuppressedKind` を受けて数えず、ログにも出さないだけである）。
-どの種類を抑制するか、`ChildTerminated` を抑制にすることは、この仕様では検査できない。
-`dead_letter_listener.qnt` の仕様は変えない。
+Quint: `receiveSuppressed` in `dead_letter_listener.qnt` (lines 129 to 139) treats suppression as type-agnostic (it receives `SuppressedKind` and neither counts nor logs it). Which variants are suppressed, including suppressing `ChildTerminated`, cannot be checked by this spec. Do not change `dead_letter_listener.qnt`.
 
-### 5.3 対応表：原典の種類と移植の種類
+### 5.3 Mapping table: upstream variants and ported variants
 
-| 原典の system message | 抑制 | dead letter mailbox へ行ったあとの形 | 移植の `SystemMessage` | 移植での扱い（この設計） | リスナーが書き出す文面 |
+| Upstream system message | Suppressed | Form after dead letter mailbox | Ported `SystemMessage` | Port handling (this design) | Listener log label |
 |:---|:---:|:---|:---|:---|:---|
-| `Create` | 対象でない | `DeadLetter(Create, receiver, receiver)` を公開 | `Create`（今ある） | 同じ | `[fraktor_actor::kernel::dispatch::system_message::Create]` |
-| `Recreate` | 対象でない | `DeadLetter(Recreate, receiver, receiver)` を公開 | `Recreate { cause }`（まだ無い。それを送る段で足す） | 同じ | `[fraktor_actor::kernel::dispatch::system_message::Recreate]` |
-| `Suspend` | 対象でない | `DeadLetter(Suspend, receiver, receiver)` を公開 | `Suspend`（まだ無い） | 同じ | `[fraktor_actor::kernel::dispatch::system_message::Suspend]` |
-| `Resume` | 対象でない | `DeadLetter(Resume, receiver, receiver)` を公開し、リスナーが 1 行書く（`Resume` は `DeadLetterSuppression` ではない） | `Resume`（今ある） | 原典の `Resume` は子への再開メッセージ（`resumeChildren`、`Children.scala` 216〜219 行目 → `InternalActorRef.resume`、`Dispatch.scala` 156〜158 行目）。移植の `SystemMessage::Resume` がそれである。閉じたメールボックスでは `DeadLetter(Resume)` として公開し、抑制せず、リスナーが `Message [...Resume]` を 1 行書く。自分の再開は `resume_mailbox` の直接呼び出し（`executor_value.rs` の 580〜585 行目、`system_invoke` は 1549〜1551 行目）で、メッセージではない（§5.4） | `[fraktor_actor::kernel::dispatch::system_message::Resume]` |
-| `Terminate` | 対象 | `SuppressedDeadLetter(Terminate, receiver, deadLetters)` を公開 | `Terminate`（今ある） | 同じ | 出さない（`SuppressedDeadLetter` は数えない） |
-| `Supervise` | 対象でない | `DeadLetter(Supervise, receiver, receiver)` を公開 | `Supervise { child, is_async }`（まだ無い） | 同じ | `[fraktor_actor::kernel::dispatch::system_message::Supervise]` |
-| `Watch` | 対象でない（特別扱い） | 公開しない。監視者へ `DeathWatchNotification(watchee, false, false)` を返す | `Watch { watchee, watcher }`（まだ無い。段 4c） | §5.4 の 2。段 4c で `Watch` が届くようになったら、まずは通常の `Terminated` で返す（§6 の決定 4） | 出さない |
-| `Unwatch` | 対象でない（特別扱い） | 公開しない。黙って破棄する（`specialHandle`、671 行目） | `Unwatch { watchee, watcher }`（まだ無い。段 4c） | 公開しない。`DeadLetter` としても `SuppressedDeadLetter` としても出さず、黙って破棄する | 出さない |
-| `Failed` | 対象でない | `DeadLetter(Failed, receiver, receiver)` を公開 | `Failed { child, cause }`（まだ無い） | 同じ | `[fraktor_actor::kernel::dispatch::system_message::Failed]` |
-| `DeathWatchNotification` | 対象 | `SuppressedDeadLetter(DeathWatchNotification, receiver, deadLetters)` を公開 | `DeathWatchNotification { actor, existence_confirmed, address_terminated }`（まだ無い。段 4c） | 段 4c で同じにする。今は、閉じた監視者への `watch_with` のカスタム通知が `enqueue_termination` の閉じた分岐で `DeadLetter(custom, watcher, watcher)` として公開され、ログに 1 行出る（原典では出ない）。#297 で、閉じた監視者への通知はカスタムの有無にかかわらず `Message::new(notice)`（`Terminated`）を `route_undeliverable` へ渡す形に直す。`Terminated` は抑制の対象なので `SuppressedDeadLetter` になり、ログは出ない。カスタム文は破棄する（原典では DWN が届かないのでカスタム文は作られない）。段 4c で DWN を送るようになったら、原典どおり `DWN` を抑制として流す | 出さない |
-| （原典に無い） | ― | ― | `ChildTerminated { child }`（今ある） | 抑制の対象とする（オーナー決定、2026-11-27。§6 の決定 5）。`SuppressedDeadLetter(ChildTerminated, receiver, deadLetters)` として公開する | 出さない |
+| `Create` | No | Publishes `DeadLetter(Create, receiver, receiver)` | `Create` (exists) | Same | `[fraktor_actor::kernel::dispatch::system_message::Create]` |
+| `Recreate` | No | Publishes `DeadLetter(Recreate, receiver, receiver)` | `Recreate { cause }` (not yet present; add when sent) | Same | `[fraktor_actor::kernel::dispatch::system_message::Recreate]` |
+| `Suspend` | No | Publishes `DeadLetter(Suspend, receiver, receiver)` | `Suspend` (not yet present) | Same | `[fraktor_actor::kernel::dispatch::system_message::Suspend]` |
+| `Resume` | No | Publishes `DeadLetter(Resume, receiver, receiver)` and listener logs one line (`Resume` is not `DeadLetterSuppression`) | `Resume` (exists) | Upstream `Resume` is the resume message sent to children (`resumeChildren`, `Children.scala` lines 216 to 219 -> `InternalActorRef.resume`, `Dispatch.scala` lines 156 to 158). Ported `SystemMessage::Resume` corresponds to that. On a closed mailbox, publish as `DeadLetter(Resume)` without suppression so the listener logs one `Message [...Resume]` line. Self-resumption is a direct `resume_mailbox` call (`executor_value.rs`, lines 580 to 585; `system_invoke` at lines 1549 to 1551), not a message (§5.4) | `[fraktor_actor::kernel::dispatch::system_message::Resume]` |
+| `Terminate` | Yes | Publishes `SuppressedDeadLetter(Terminate, receiver, deadLetters)` | `Terminate` (exists) | Same | Not logged (`SuppressedDeadLetter` is not counted) |
+| `Supervise` | No | Publishes `DeadLetter(Supervise, receiver, receiver)` | `Supervise { child, is_async }` (not yet present) | Same | `[fraktor_actor::kernel::dispatch::system_message::Supervise]` |
+| `Watch` | No (special) | Not published. Replies to watcher with `DeathWatchNotification(watchee, false, false)` | `Watch { watchee, watcher }` (not yet present; Stage 4c) | §5.4 item 2. Once `Watch` arrives in Stage 4c, initially reply with regular `Terminated` (§6, Decision 4) | Not logged |
+| `Unwatch` | No (special) | Not published. Silently dropped (`specialHandle`, line 671) | `Unwatch { watchee, watcher }` (not yet present; Stage 4c) | Not published. Emits neither `DeadLetter` nor `SuppressedDeadLetter`, silently dropped | Not logged |
+| `Failed` | No | Publishes `DeadLetter(Failed, receiver, receiver)` | `Failed { child, cause }` (not yet present) | Same | `[fraktor_actor::kernel::dispatch::system_message::Failed]` |
+| `DeathWatchNotification` | Yes | Publishes `SuppressedDeadLetter(DeathWatchNotification, receiver, deadLetters)` | `DeathWatchNotification { actor, existence_confirmed, address_terminated }` (not yet present; Stage 4c) | Match upstream in Stage 4c. Currently, a custom `watch_with` notification to a closed watcher is published as `DeadLetter(custom, watcher, watcher)` in the closed branch of `enqueue_termination`, logging one line (upstream logs none). In #297, fix closed-watcher notification to pass `Message::new(notice)` (`Terminated`) to `route_undeliverable` regardless of custom message. Because `Terminated` is suppressed, it becomes `SuppressedDeadLetter` and logs nothing. Discard the custom payload (upstream never constructs it because DWN is not delivered). Once Stage 4c sends DWN, route `DWN` as suppressed per upstream | Not logged |
+| (Not in upstream) | None | None | `ChildTerminated { child }` (exists) | Suppressed (owner decision, 2026-11-27; §6, Decision 5). Publishes `SuppressedDeadLetter(ChildTerminated, receiver, deadLetters)` | Not logged |
 
-リスナーの文面の列は、`DeadLetterListener` の `Message [<名前>] …` の `<名前>` の部分である
-（`DeadLetter` として公開された system message だけ）。原典は `unwrapped.getClass.getName`
-で種類ごとのクラス名を出す（`DeadLetterListener.scala` 139〜140 行目）。移植は今
-`Message::payload_type_name()`（`core::any::type_name::<T>()`）を出すので、列挙をそのまま
-包むとどの種類も `SystemMessage` と出る（レビュー高 3）。`SystemMessage` に種類ごとの
-`class_name` を持たせ、リスナーがそれを読む形にする（§5.4）。移植の名前空間は原典と
-違う（`org.apache.pekko.dispatch.sysmsg.Create` ではなく
-`fraktor_actor::kernel::dispatch::system_message::Create`）ので、ログの文字列そのものは
-原典と一致しない。種類が消えないことが主眼であり、原典と同じ文字列にすることは
-この設計の条件にしない。種類を足す段で `class_name` と実際の `type_name` がずれないかを
-確かめる。
+The "Listener log label" column shows the `<name>` portion of `DeadLetterListener`'s `Message [<name>] ...` output (only for system messages published as `DeadLetter`). Upstream prints the per-variant class name via `unwrapped.getClass.getName` (`DeadLetterListener.scala`, lines 139 to 140). Because the port currently prints `Message::payload_type_name()` (`core::any::type_name::<T>()`), wrapping the enum directly would print `SystemMessage` for every variant (Review High 3). Give `SystemMessage` a per-variant `class_name` method and have the listener read it (§5.4). The port's namespace differs from upstream (`fraktor_actor::kernel::dispatch::system_message::Create` instead of `org.apache.pekko.dispatch.sysmsg.Create`), so the literal log string does not match upstream. Preserving the variant identity is the goal; matching the upstream string verbatim is not a requirement of this design. When adding variants in later stages, verify that `class_name` stays aligned with the actual `type_name`.
 
-原典の `NoMessage` は閉じた印そのものであり、system message として送られることは
-ない。移植の列挙に対応は無いので、扱いは要らない。
+Upstream's `NoMessage` is the closed marker itself and is never sent as a system message. The ported enum has no equivalent, so no handling is needed.
 
-### 5.4 直す形と面（シグネチャ）
+### 5.4 Target structure and signatures
 
-振り替えの責任を 1 か所に集める。この節で足す面は 2 つで、どちらも `pub(crate)` である。
-公開 API が増えるのは §3.1 の 4 つ（`DeadLetterTrampoline`、`SenderThreadTrampoline`、
-`ActorSystem::with_dead_letter_trampoline`、`ActorSystem::set_dead_letter_trampoline`）
-だけで、§7 の数え方もそう直す。
+Centralize rerouting responsibility in one place. This section adds two `pub(crate)` methods. The only new public APIs are the four items in §3.1 (`DeadLetterTrampoline`, `SenderThreadTrampoline`, `ActorSystem::with_dead_letter_trampoline`, and `ActorSystem::set_dead_letter_trampoline`); §7 reflects this count.
 
-1. `DeadLettersShared` に、system message 専用の流し方を足す。
+1. Add a system-message routing method on `DeadLettersShared`:
 
    ```rust
    pub(crate) fn route_system_undeliverable(
@@ -570,406 +269,140 @@ Quint：`dead_letter_listener.qnt` の `receiveSuppressed`（129〜139 行目）
    )
    ```
 
-   - `Terminate` と `ChildTerminated` は、抑制として流す。`ChildTerminated` は原典に
-     対応が無く、オーナー決定で抑制に加わった（§5.2）。段 4c で
-     `DeathWatchNotification` が入ったら同じ腕に足す。
-     `SuppressedDeadLetter::from_message(Message::new(message), recipient.clone(), dead_letters.clone())`
-     を公開する。送り手は閉じた持ち主、処理した参照は dead letters のハンドルであり、
-     原典の `DeadLetterActorRef.!` の `SuppressedDeadLetter` の公開（`ActorRef.scala` 695 行目）
-     と、移植の既存の抑制の約束（`route_undeliverable` の抑制分岐）の両方に合う。
-   - それ以外は `DeadLetter::from_message(Message::new(message), recipient.clone(), recipient)`
-     を公開する。送り手と宛先はどちらも閉じた持ち主であり、原典の
-     `DeadLetter(handle, receiver, receiver)` と同じである。`Create`、`Resume`、
-     `Recreate`、`Suspend`、`Supervise`、`Failed` がこの腕に来る。`Resume` は原典の
-     子への再開メッセージ（`resumeChildren`）に当たり、抑制の対象ではないので、
-     `DeadLetter(Resume)` として公開し、リスナーが 1 行書く。
-   - `Watch`、`Unwatch` はこの関数へ来ない（2 が先に分ける）。
-   - 公開は §3 のトランポリンを通るので、system message の振り替えが購読者のハンドラから
-     再帰しても入れ子にならない。
-   - `SystemMessage` を `Message` に包めることが前提である。列挙は `Clone + Debug` で、
-     中身は `ActorRef` である（`Recreate` と `Failed` が入ると `FailureKind` も）。
-     `Message::new` の `Any + Send + Sync` を満たす見込みである。実装の段で、列挙に
-     `Send + Sync` の表明が要るかどうかをコンパイラで確かめる。
+   - Route `Terminate` and `ChildTerminated` as suppressed. `ChildTerminated` has no upstream counterpart and was added to suppression by owner decision (§5.2). Add `DeathWatchNotification` to the same arm when Stage 4c introduces it. Publish `SuppressedDeadLetter::from_message(Message::new(message), recipient.clone(), dead_letters.clone())`. The sender is the closed mailbox owner and the handling ref is the dead letters handle, matching both upstream `DeadLetterActorRef.!`'s `SuppressedDeadLetter` publication (`ActorRef.scala`, line 695) and the port's existing suppression branch in `route_undeliverable`.
+   - For all other variants, publish `DeadLetter::from_message(Message::new(message), recipient.clone(), recipient)`. Both sender and recipient are the closed mailbox owner, matching upstream `DeadLetter(handle, receiver, receiver)`. `Create`, `Resume`, `Recreate`, `Suspend`, `Supervise`, and `Failed` hit this arm. Because `Resume` corresponds to upstream's child resume message (`resumeChildren`) and is not suppressed, it publishes `DeadLetter(Resume)` and the listener logs one line.
+   - `Watch` and `Unwatch` never reach this function (item 2 handles them first).
+   - Publication goes through the trampoline in §3, so rerouting a system message recursively from a subscriber handler never nests.
+   - This assumes `SystemMessage` can be wrapped in `Message`. The enum derives `Clone + Debug` and contains `ActorRef` (plus `FailureKind` once `Recreate` and `Failed` are added), so it is expected to satisfy `Message::new`'s `Any + Send + Sync` bound. Verify with the compiler during implementation whether an explicit `Send + Sync` assertion is needed on the enum.
 
-   **リスナーの文面（高 3）。** `SystemMessage` に
-   `pub(crate) fn class_name(&self) -> &'static str` を足し、種類ごとに
-   `"fraktor_actor::kernel::dispatch::system_message::<種類>"` を返す。
-   `DeadLetterListener` の `unwrapped` は、積み荷が `SystemMessage` なら
-   `payload_type_name()` ではなく `class_name()` を出す。列挙をそのまま包む今の形では、
-   どの種類も `...::system_message::SystemMessage` と出て種類が消える（レビュー高 3）。
-   種類ごとに別の型を作って包む案は採らない。`DeadLetter` の中身を `SystemMessage` として
-   取り出すテストと、`Message` の積み荷をそのまま比べる既存の見方が壊れるためである。
-   名前の解決だけを種類に合わせる。
+   **Listener wording (High 3).** Add `pub(crate) fn class_name(&self) -> &'static str` to `SystemMessage`, returning `"fraktor_actor::kernel::dispatch::system_message::<Variant>"` per variant. When `DeadLetterListener` unwraps a payload that is a `SystemMessage`, emit `class_name()` instead of `payload_type_name()`. Wrapping the enum directly would print `...::system_message::SystemMessage` for every variant and lose the variant name (Review High 3). Creating a separate wrapper struct per variant is rejected because it would break tests that extract `SystemMessage` from `DeadLetter` and existing comparisons against `Message` payloads. Adjust only the name resolution per variant.
 
-2. `Executor` に、閉じたメールボックスへの system message の入口を 1 つ作る。
+2. Add a single entry point on `Executor` for system messages to closed mailboxes:
 
    ```rust
    fn route_closed_system_message(&mut self, message: SystemMessage, recipient: ActorRef)
    ```
 
-   - `Terminate`、`ChildTerminated`、それ以外の公開する種類は 1 へ渡す。
-   - `Resume` も 1 へ渡す。原典の `Resume` は子への再開メッセージ（`resumeChildren`、
-     `Children.scala` 216〜219 行目 → `InternalActorRef.resume`、`Dispatch.scala`
-     156〜158 行目）であり、移植の `SystemMessage::Resume` がそれである。自分の再開は
-     `resume_mailbox` の直接呼び出し（`executor_value.rs` の 580〜585 行目）で、
-     メッセージではない。`finishRecreate` の `resumeNonRecursive()`（`FaultHandling.scala`
-     283 行目）は後者に当たる。`Resume` を落とす腕は作らない。
-   - `Watch`、`Unwatch`、`DeathWatchNotification` は、段 4c（#255）で列挙に足すときに
-     この関数へ腕を足す。`Watch` は決定 4 の形（`enqueue_termination` の道で
-     `Terminated` を返し、dead letters 自身への watch には答えない）、`Unwatch` は
-     原典の `specialHandle`（671 行目）どおり黙って破棄する、`DeathWatchNotification` は
-     1 の抑制の腕へ足す。今の列挙にはこれらの型が無いので、段 3 では通らない。
+   - Forward `Terminate`, `ChildTerminated`, and all other publishable variants to item 1.
+   - Forward `Resume` to item 1 as well. Upstream `Resume` is the child resume message (`resumeChildren`, `Children.scala` lines 216 to 219 -> `InternalActorRef.resume`, `Dispatch.scala` lines 156 to 158), which maps to ported `SystemMessage::Resume`. Self-resumption is a direct `resume_mailbox` call (`executor_value.rs`, lines 580 to 585), not a message; `resumeNonRecursive()` in `finishRecreate` (`FaultHandling.scala`, line 283) corresponds to self-resumption. Do not add an arm that drops `Resume`.
+   - When Stage 4c (#255) adds `Watch`, `Unwatch`, and `DeathWatchNotification` to the enum, add their arms here: `Watch` follows Decision 4 (reply with `Terminated` through `enqueue_termination`, and do not reply when watching dead letters itself), `Unwatch` is silently dropped per upstream `specialHandle` (line 671), and `DeathWatchNotification` joins the suppression arm in item 1. Because these variants do not exist in the current enum, they are unreachable in Stage 3.
 
-   呼び出し側の直しは 4 か所である。
-   - `send_system`（572〜576 行目）：`.ok()` をやめ、`Mailbox::system_send` の
-     `Err(message)` を `route_closed_system_message(message, target.clone())` へ渡す。
-     引数を取るために `&self` から `&mut self` にする。呼び出し側はすべて `&mut self` の
-     中にある（`restart_child` の 2988 行目、`apply_all_for_one` の 3096 行目、
-     `fail_supervisor` の 3170 行目、`finish_recreate` の 3327・3336 行目）。
-     `create_now` と `stop` は `send_system` を呼ばない。
-   - `stop`（1698 行目）：`Mailbox::system_send(&mailbox, SystemMessage::Terminate).ok()`
-     の `.ok()` をやめ、`Err(message)` を `route_closed_system_message` へ渡す。
-   - `finish_terminate`（1748 行目）：`ChildTerminated` の直接の `system_send` も同じ形に
-     する。親が先に閉じている場合は、抑制として記録される。
-   - `queued_to_dead_letters`（1979〜2000 行目）：`drop(system)`（1990 行目）を消し、
-     `close` が返した system message を順に `route_closed_system_message` へ渡す。
-     後片付けは §5.1 の手順にまとめる。`close()` の前に `number_of_messages()` で
-     backlog を読み、stash の victims を先に流し、`close()` のあとに system message、
-     残りの stash、封筒の順に流す。今は `finish_terminate` が `stash_to_dead_letters` を
-     先に呼び（1743 行目）、`queued_to_dead_letters` が封筒を流す（1744 行目）ので、
-     この 2 呼びを `queued_to_dead_letters` 1 つにまとめる。`discard_stash_overflow` は
-     backlog を引数に取る形に変える（§5.1）。`Mailbox::close` は cell も `entry.stash` も
-     触らないが、queue は drain する（`mailbox.rs` 318〜321 行目）ので、部屋の計算に使う
-     backlog は close の前に読む。
-   - `spawn_at` の `Create`（1313 行目）は、生まれたばかりの開いたメールボックスへ送るので
-     直さない。数え落とさないために §2.3 に挙げてある。
-   - `enqueue_termination` の閉じた監視者の分岐（3449〜3450 行目）は、§5.3 の DWN の行の
-     とおり、カスタムの通知文ではなく `Message::new(notice)`（`Terminated`）を
-     `route_undeliverable` へ渡す形に直す。これは system message の入口ではないが、
-     同じ「閉じたメールボックスへの通知を抑制する」直しであり、変更の一覧に入れる。
+   Four caller sites change:
+   - `send_system` (lines 572 to 576): remove `.ok()` and pass `Err(message)` from `Mailbox::system_send` to `route_closed_system_message(message, target.clone())`. Change `&self` to `&mut self` to call it. All callers already have `&mut self` (`restart_child` line 2988, `apply_all_for_one` line 3096, `fail_supervisor` line 3170, `finish_recreate` lines 3327 and 3336). `create_now` and `stop` do not call `send_system`.
+   - `stop` (line 1698): remove `.ok()` on `Mailbox::system_send(&mailbox, SystemMessage::Terminate).ok()` and pass `Err(message)` to `route_closed_system_message`.
+   - `finish_terminate` (line 1748): update the direct `system_send` of `ChildTerminated` the same way. If the parent already closed, it is recorded as suppressed.
+   - `queued_to_dead_letters` (lines 1979 to 2000): delete `drop(system)` (line 1990) and pass each system message returned by `close` in order to `route_closed_system_message`. Consolidate cleanup into the sequence in §5.1: read backlog via `number_of_messages()` before `close()`, route stash victims first, then after `close()` route system messages, remaining stash, and regular envelopes in order. Currently `finish_terminate` calls `stash_to_dead_letters` first (line 1743) and `queued_to_dead_letters` second (line 1744); merge both into a single `queued_to_dead_letters` call. Update `discard_stash_overflow` to accept the backlog as a parameter (§5.1). `Mailbox::close` does not touch the cell or `entry.stash`, but it drains the queue (`mailbox.rs`, lines 318 to 321), so backlog for room calculation must be read before `close()`.
+   - `spawn_at`'s `Create` (line 1313) targets a freshly opened mailbox and is left unchanged. It is listed in §2.3 so it is not overlooked.
+   - Closed-watcher branch in `enqueue_termination` (lines 3449 to 3450): per the DWN row in §5.3, pass `Message::new(notice)` (`Terminated`) instead of the custom notification payload to `route_undeliverable`. Although this is not a system-message entry point, it is part of suppressing notifications to closed mailboxes and belongs in the change list.
 
-   doc の直しも変更の一覧に入れる。
-   - `SystemMessage` の列挙の doc（`kernel/dispatch/system_message.rs` の 27〜28 行目）は
-     「閉じたメールボックスでは drop する」と書いてある。閉じたメールボックスでは原典の
-     dead letter の規則（抑制される種類は `SuppressedDeadLetter`、それ以外は `DeadLetter`）
-     へ流す、と直す。
-   - `send_system` の doc（`executor_value.rs` の 570〜571 行目）も同じく「drops it」を
-     やめ、`Err` を `route_closed_system_message` へ渡すと直す。
-   - `ActorRef::tell` の rustdoc（`kernel/actor_ref/actor_ref_value.rs` の 84〜92 行目）は
-     §3.4 のとおりに直す。
+   Include these doc updates in the change list:
+   - `SystemMessage` enum doc (`kernel/dispatch/system_message.rs`, lines 27 to 28): replace the statement that closed mailboxes drop messages with the upstream dead letter rule (suppressed variants route to `SuppressedDeadLetter`, others to `DeadLetter`).
+   - `send_system` doc (`executor_value.rs`, lines 570 to 571): replace "drops it" with passing `Err` to `route_closed_system_message`.
+   - `ActorRef::tell` rustdoc (`kernel/actor_ref/actor_ref_value.rs`, lines 84 to 92): update per §3.4.
 
-   段 3 で残る system message は `Terminate`・`Resume`・`Create` である（`#234` 設計の
-   1976 行目と同じ集合）。`Terminate` は抑制で、ログには出ない。`Resume` と `Create` は
-   `DeadLetter` として公開され、ログに 1 行ずつ出る。件数が増えるテストの洗い出しは
-   §7.4 に置く。
+   In Stage 3, the remaining system message variants are `Terminate`, `Resume`, and `Create` (the same set as line 1976 of the `#234` design). `Terminate` is suppressed and not logged. `Resume` and `Create` are published as `DeadLetter` and emit one log line each. §7.4 covers auditing tests whose counts may increase.
 
-   `Mailbox` 側は変えない。`system_enqueue` が `Err` で返す今の形は、メールボックスが
-   dead letters の規則を持たないための切り分けであり、振り替えの責任は実行器と
-   `DeadLettersShared` に集める。原典と作りは違うが、観察（何が、どの形で、
-   どの順序で公開されるか）は §5.3 の表どおりにそろえる。
+   Do not change `Mailbox`. Returning `Err` from `system_enqueue` keeps dead letter rules out of the mailbox and concentrates rerouting in the executor and `DeadLettersShared`. Although the internal structure differs from upstream, observable behavior (what is published, in what form, and in what order) matches the table in §5.3.
 
-   段 3 では、原典にメッセージとして対応のある「黙って破棄する」は 0 件になる。閉じた
-   メールボックスへの `Resume` も `DeadLetter(Resume)` として流し、リスナーが 1 行書く。
-   黙って破棄するのは、原典の `Unwatch`（段 4c で型が入る）と、システム全体の終了
-   （`stop_all`、決定 3、§5.5）だけである。#297 は §5.3 の対応表で閉じる。
-   ケースを数から外す扱いはしない。
+   In Stage 3, zero messages with an upstream message counterpart are silently dropped. `Resume` to a closed mailbox routes as `DeadLetter(Resume)` and logs one line. The only silent drops are upstream `Unwatch` (added in Stage 4c) and full system shutdown (`stop_all`, Decision 3, §5.5). #297 closes with the mapping table in §5.3, with no cases excluded from the count.
 
-### 5.5 範囲の外：`stop_all` の破棄
+### 5.5 Out of scope: discarding in `stop_all`
 
-`Executor::stop_all` が `close` の結果をまとめて破棄する点は、この設計では直さない。
-システム全体が終了する時点では、dead letters の公開先であるイベントストリーム自体が
-終わる途中にあり、プルリクエスト #295 で決めた「終了したシステムは断られた封筒を
-破棄する」という振る舞い（回帰テストで固定済み）とぶつかる。アクターが 1 つずつ
-止まる通常の停止は `queued_to_dead_letters` の道を通るので、§5.4 で原典にそろう。
-`stop_all` の一括の後片付けまで原典の `cleanUp` と同じにすべきかどうかは、
-オーナーは破棄することを決めた（§6 の決定 3）。
+This design does not change `Executor::stop_all`'s bulk discard of `close` results. During full system shutdown, the event stream that dead letters publishes to is itself shutting down, and publishing there conflicts with the behavior fixed in pull request #295 (and pinned by regression tests) that a terminated system drops refused envelopes. Normal per-actor termination goes through `queued_to_dead_letters` and aligns with upstream in §5.4. The owner decided to keep discarding during `stop_all` rather than mirroring upstream `cleanUp` (§6, Decision 3).
 
-## 6. オーナー決定（2026-11-27）
+## 6. Owner decisions (2026-11-27)
 
-意味論に関わる選択は、オーナーが 2026-11-27 にすべて決めた。決めた人はオーナーである。
-実装はこの決定に従い、変える場合はオーナーの新しい決定が要る。決定 6 は、再レビューのあと
-（2026-11-27 14:4x）に `Resume` の扱いを読み替えた。閉じたメールボックスに残った
-`Resume` は `DeadLetter(Resume)` として公開し、抑制しない。
+The owner decided all semantic choices on 2026-11-27. Implementation follows these decisions; changing any of them requires a new owner decision. Decision 6 was updated after the re-review (2026-11-27 14:4x) to reinterpret `Resume`: a `Resume` remaining in a closed mailbox is published as `DeadLetter(Resume)` and is not suppressed.
 
-1. トランポリンを採る。候補 1（§3.1）のとおり、入れ子の letter は先入れ先出しで
-   流し、購読者の集合は流す時点で決まる。順序が深さ優先から公開単位の
-   先入れ先出しへ変わることと、購読者の集合の決まる時点が遅れることは、
-   作りのずれの解消として認められた。印と待ち行列は kernel のポート
-   `DeadLetterTrampoline` が持ち、std の adaptor がスレッドごとの実装を、kernel の
-   既定がスレッドの無い環境向けの実装を持つ（§3.1）。
-2. 深さの上限は置かない。原典に上限は無く、上限を超えた letter を失う形は採らない。
-3. `stop_all` のあとに残ったものは破棄する。システム全体の終了で閉じた
-   メールボックスに残った system message と通常の封筒は、dead letters へ
-   流さず、今のとおり破棄する（§5.5）。
-4. 移植の `SystemMessage` に `Watch` が入る段 4c では、閉じたメールボックスへの
-   `Watch` は `Terminated` で返す。答えは既存の `enqueue_termination` の道で送る
-   `Terminated`（存在の確認なし、住所の終了なし）である。system message の
-   `DeathWatchNotification` で返す形は今回は採らない。その形は、issue #255（段 4c）の
-   完了条件に足された。段 4c で system message の配送が入ったあとに、そちらへ
-   切り替える。origin/main を取り込んだ基点の列挙に `Watch` はまだ無いので、段 3 では
-   この答えを返す道は通らない。
-5. `ChildTerminated` は抑制の対象にする。`DeadLetter` ではなく
-   `SuppressedDeadLetter` として公開する。設計の最初の案（抑制の対象でない
-   `DeadLetter`）からオーナーが変更した。根拠は、原典で子の終了を伝える
-   `DeathWatchNotification` が抑制の対象であることに合わせるためである（§5.2）。
-6. 停止の後片付けは「あふれた分 → system message → stash → キューの通常の封筒」の順に
-   流す。`queued_to_dead_letters` は、`close()` の前に queue の backlog を読み、stash の
-   victims を先に流し、`close()` のあとに system message、残りの stash、封筒を流す
-   （§5.1 の手順）。原典では `postStop` の `unstashAll` があふれさせた分を先に流して
-   stash をキューの先頭へ戻し、`Mailbox.cleanUp` が system を先に、`messageQueue.cleanUp`
-   をあとに流すので、この順になる。`Resume` は原典の子への再開メッセージ
-   （`resumeChildren`）であり、`DeadLetter(Resume)` として公開し、抑制しない（§5.3、
-   §5.4）。したがって段 3 の後片付けで system message の dead letter は増えうる。
-   残るのは `Terminate`・`Resume`・`Create` で、`Terminate` は抑制、`Resume` と
-   `Create` は 1 件ずつログに出る。`Terminate` と同じ `systemDrain` で取り出した残りの
-   system message をキューの後片付けのあとに流す原典の順序（`Mailbox.scala` 322〜341 行目）
-   は、段 4c で `process_all_system_messages` をバッチの形にするときに合わせる
-   （§5.1 の表）。
+1. Adopt the trampoline. As described in Candidate 1 (§3.1), nested letters drain in FIFO order and the subscriber set is resolved when drained. The shift from depth-first to per-publication FIFO and the deferred subscriber-set resolution are accepted as resolving a structural mismatch. The kernel port `DeadLetterTrampoline` defines the interface, the std adaptor provides the per-thread implementation, and the kernel default provides the single-threaded implementation (§3.1).
+2. Do not add a depth cap. Upstream has no cap, and dropping letters past a cap is rejected.
+3. Discard remainders after `stop_all`. System messages and regular envelopes left in mailboxes closed during full system shutdown are dropped as before rather than routed to dead letters (§5.5).
+4. In Stage 4c when `Watch` is added to ported `SystemMessage`, reply to a `Watch` on a closed mailbox with `Terminated` via the existing `enqueue_termination` path (`existence_confirmed = false`, `address_terminated = false`). Do not reply with a `DeathWatchNotification` system message yet; that switch is added to the completion criteria of issue #255 (Stage 4c) once system-message delivery lands. Because `Watch` is not in the enum at the `origin/main` baseline, this reply path does not run in Stage 3.
+5. Suppress `ChildTerminated`. Publish it as `SuppressedDeadLetter` rather than `DeadLetter`. The owner changed this from the initial draft (which published it as unsuppressed `DeadLetter`) to align with upstream `DeathWatchNotification`, which carries child termination and is suppressed (§5.2).
+6. Drain termination cleanup in the order: overflow -> system messages -> stash -> regular queue envelopes. `queued_to_dead_letters` reads the queue backlog before `close()`, routes stash victims first, and after `close()` routes system messages, remaining stash, and envelopes (§5.1). This matches upstream, where `postStop`'s `unstashAll` routes overflow first and pushes stash to the queue head, then `Mailbox.cleanUp` drains system messages before `messageQueue.cleanUp`. `Resume` corresponds to upstream's child resume message (`resumeChildren`) and is published as `DeadLetter(Resume)` without suppression (§5.3, §5.4). Consequently, Stage 3 cleanup may emit more system-message dead letters: the remaining variants are `Terminate`, `Resume`, and `Create`, where `Terminate` is suppressed and `Resume` and `Create` emit one log line each. Aligning upstream's order for remaining system messages popped in the same `systemDrain` batch as `Terminate` (`Mailbox.scala`, lines 322 to 341) after queue cleanup is deferred to Stage 4c when `process_all_system_messages` becomes batched (§5.1 table).
 
-この節に無かった扱いとして、閉じたメールボックスへの `Unwatch` もオーナーが
-確かめた。原典どおり、`DeadLetter` として公開せず黙って破棄する（§5.1 の 3、
-§5.3 の表）。段 4c で `Unwatch` が列挙に入ったときに、§5.4 の 2 の腕として足す。
+As an additional item not originally listed in this section, the owner also confirmed `Unwatch` on a closed mailbox: silently drop it without publishing a `DeadLetter`, matching upstream (§5.1 item 3, §5.3 table). Add this arm to §5.4 item 2 when Stage 4c introduces `Unwatch`.
 
-## 7. テストに要る面
+## 7. Surface required for tests
 
-テストの担当（Opus）は、この節の面だけを使って red のテストを先に書く。
-テストのために新しい API は作らない。§5.4 で足す面は 2 つで、どちらも `pub(crate)` で
-ある。§3.1 が足す公開の面は `DeadLetterTrampoline`、adaptor の
-`SenderThreadTrampoline`、`ActorSystem::with_dead_letter_trampoline`、
-`ActorSystem::set_dead_letter_trampoline` の 4 つで、`with_failure_catcher` と同じ
-組立の面であり、意味論の約束は増やさない。§7.1 は `SenderThreadTrampoline` を
-明示的に入れるために `with_dead_letter_trampoline` を使う（既定の `SharedTrampoline`
-だけでは std の実装が観測されないため）。
+The test owner (Opus) writes red tests first using only the surface listed in this section. Do not invent new APIs for testing. §5.4 adds two `pub(crate)` methods. §3.1 adds four public items (`DeadLetterTrampoline`, adaptor `SenderThreadTrampoline`, `ActorSystem::with_dead_letter_trampoline`, and `ActorSystem::set_dead_letter_trampoline`), which are assembly hooks like `with_failure_catcher` and add no semantic guarantees. §7.1 uses `with_dead_letter_trampoline` to install `SenderThreadTrampoline` explicitly because the default `SharedTrampoline` alone does not exercise the std implementation.
 
-### 7.1 #296 中 1 のテスト（公開面だけで書ける）
+### 7.1 Tests for #296 Medium 1 (public surface only)
 
-置き場所は新しい `crates/fraktor-actor/tests/dead_letters_trampoline_test.rs` に限る。
-既存の `dead_letters_on_sender_thread_test.rs` へ足さない。今のコードでは送り直し
-1000 回が `fatal runtime error: stack overflow, aborting`（SIGABRT）でプロセスごと
-落ちるので、同じファイルの既存のテストも結果を出せなくなる（レビュー中 5）。
-red の間は `cargo test --test dead_letters_trampoline_test` のようにこのファイルだけを
-回す。使う面は既存のもの（`ActorSystem`、`function_ref`、イベントストリームへの購読、
-`ActorRef::tell`）と、§3.1 の `ActorSystem::with_dead_letter_trampoline` および adaptor の
-`SenderThreadTrampoline` である。システムは
-`ActorSystem::with_dead_letter_trampoline(name, boundary, Arc::new(SenderThreadTrampoline::new()))`
-で作る。既定の `SharedTrampoline` でも今の 1 スレッドでは同じ観察になるが、std の
-実装（TLS の印・待ち行列・`try_with`）をこのテストで観測するために、明示的に入れる。
+Place these tests exclusively in a new file `crates/fraktor-actor/tests/dead_letters_trampoline_test.rs`. Do not add them to the existing `dead_letters_on_sender_thread_test.rs`. On current code, 1000 resends abort the entire process with `fatal runtime error: stack overflow, aborting` (`SIGABRT`), which would prevent existing tests in the same binary from reporting results (Review Medium 5). While red, run only this file, such as `cargo test --test dead_letters_trampoline_test`. Use existing public APIs (`ActorSystem`, `function_ref`, event stream subscription, `ActorRef::tell`) plus §3.1's `ActorSystem::with_dead_letter_trampoline` and adaptor `SenderThreadTrampoline`. Construct the system with `ActorSystem::with_dead_letter_trampoline(name, boundary, Arc::new(SenderThreadTrampoline::new()))`. Although the default `SharedTrampoline` produces the same single-threaded result, installing `SenderThreadTrampoline` explicitly verifies the std implementation (TLS flag, queue, and `try_with`).
 
-- 購読者のハンドラは、受け取った `DeadLetter` の積み荷の番号を見て、1000 未満なら
-  番号を 1 つ増やしたメッセージを、捕まえた停止済みアクターの `ActorRef` へ
-  `tell` で送り直す。ハンドラが `ActorRef` を捕まえて送る面は今の `function_ref` の
-  クロージャで足りる。新しい面は要らない。
-- 確かめることは 4 つである。送り直し 1000 回でスタックがあふれずにテストが終わること。
-  1001 件の letter すべてを購読者が受け取ること。番号が 0 から 1000 まで順序どおりに
-  届くこと。すべてのハンドラが最も外側の `tell` をしたスレッドで走り、
-  `tell` が返った時点で 1001 件がそろっていること（`run_until_idle` を挟まない）。
-- 番号の積み荷は、文字列ではなく数（`u32`）にする。文字列の積み荷は抑制の判定で
-  値を見られる場合があり、テストの対象がぶれるためである。
-- 深さの境目を環境によらず決めるために、スタックの大きさを指定した
-  `std::thread::Builder::new().stack_size(...)` のスレッドで送り直しを回す。
-  red ではそのスレッドのスタックがあふれてプロセスが落ちるが、テストのファイルを
-  分けてあるので、他のテストのバイナリは巻き込まない。
+- The subscriber handler inspects the sequence number in the received `DeadLetter` payload and, if it is less than 1000, sends the incremented number to the captured stopped actor's `ActorRef` via `tell`. Existing `function_ref` closures suffice for capturing `ActorRef`; no new API is needed.
+- Verify four facts: 1000 resends complete without stack overflow; the subscriber receives all 1001 letters; sequence numbers arrive in order from 0 through 1000; every handler runs on the outermost `tell` thread and all 1001 letters have arrived by the time `tell` returns (without calling `run_until_idle`).
+- Use an integer (`u32`) rather than a string for the sequence payload so string-based suppression checks cannot interfere with what is being tested.
+- Run the resend loop on a thread with an explicit stack size via `std::thread::Builder::new().stack_size(...)` so the overflow threshold is independent of the host environment. While red, that thread overflows and aborts the process, but separating the test file isolates other test binaries.
 
-### 7.2 #297 のテスト（カーネルの単体テストが主）
+### 7.2 Tests for #297 (primarily kernel unit tests)
 
-`SystemMessage` は origin/main を取り込んだ基点では `pub(crate)` である
-（`dispatch.rs` の 69 行目）。レビューをした `a2eb669` では `pub` だったが、#279 の
-`661af21` が `pub(crate)` に戻した。統合テストからは組み立てられないので、red の
-テストはカーネルの単体テストに置く。
+At the `origin/main` baseline, `SystemMessage` is `pub(crate)` (`dispatch.rs`, line 69). It was `pub` at review commit `a2eb669`, then reverted to `pub(crate)` by #279 (`661af21`). Because integration tests cannot construct it, place red tests in kernel unit tests.
 
-- `Executor::route_closed_system_message` と `send_system`/`stop`/`finish_terminate`/
-  `queued_to_dead_letters` のテスト（`kernel/executor/executor_value_test.rs`）：既存の
-  `death_watch_executor` と `record_dead_letters` の組み立てを使う。ただし
-  `record_dead_letters` は積み荷を `&'static str` として読むので、system message 用に、
-  `DeadLetter` の中身を `SystemMessage` として読む記録器を同じファイルに足す。
-  確かめることは、閉じたメールボックスへの `Resume` が `DeadLetter(Resume, target, target)`
-  として記録され、リスナーが `Message [...Resume]` を 1 行書くこと、`Create` が
-  `DeadLetter(Create, target, target)` として記録されること、`Terminate` と
-  `ChildTerminated` が `SuppressedDeadLetter` として記録されること、停止時に残った
-  system message が `queued_to_dead_letters` から「あふれた分 → system → stash → 封筒」の
-  順で流れることである。`Terminate` と `ChildTerminated` は、`route_closed_system_message`
-  を直接呼ぶだけでなく、`stop` の 1698 行目と `finish_terminate` の 1748 行目の
-  直接の `system_send` を通る形でも確かめる（直接呼びだけでは入口の直しを見ていない）。
-- `DeadLettersShared::route_system_undeliverable` のテスト：専用のテストファイルは
-  今は無い（`kernel/actor/` に `dead_letters_shared_test.rs` は無い）。新しく
-  `#[cfg(test)] #[path = "dead_letters_shared_test.rs"] mod tests;` を
-  `dead_letters_shared.rs` に足し、`EventStreamBus::new()` を作って
-  `shared.set_bus(bus.downgrade())` し、`EventClass::any()` に記録用の関数参照を
-  購読させて、`route_system_undeliverable` が公開するイベントの型と積み荷を見る。
-  関数参照は `Executor::function_ref` で作れるので、実行器を 1 つ組み立てて使う。
-- リスナーの文面（高 3）のテスト：`kernel/event/` にも `dead_letter_listener` の
-  単体テストは無い。`dead_letter_listener.rs` に
-  `#[cfg(test)] #[path = "dead_letter_listener_test.rs"] mod tests;` を足し、
-  `DeadLetterListener::new` と `on_event` に `AnyDeadLetter::DeadLetter(&dead)` を渡す
-  （`on_event` は `&AnyDeadLetter` を取るので、`DeadLetter` をそのまま渡さず、
-  `AnyDeadLetter::DeadLetter` を組み立てる）。`dead` は
-  `DeadLetter::from_message(Message::new(SystemMessage::Create), target.clone(), target)`
-  で作り、返る行が `[fraktor_actor::kernel::dispatch::system_message::Create]` を含むことを
-  確かめる。`SystemMessage` は `pub(crate)` なので統合テストからは作れないが、
-  `executor_value_test.rs` や `mailbox_run_test.rs` などクレート内の他の単体テストからは
-  作れる。
-- `Watch` と `Unwatch` は段 3 の列挙に無いので、テストも段 4c で足す。決定 4 の答えは
-  そのとき統合テストで確かめる。
-- 統合テストで書けるのは、`Resume` を子へ送ったあとに停止が追い越す形ではなく、
-  停止したアクターの後片付けで system message が残る形が公開面から作れる場合だけである。
-  作れない場合は、単体テストで足りる理由をテストファイルの冒頭に書く
-  （`SystemMessage` がカーネルの内側の型であるため）。
+- Tests for `Executor::route_closed_system_message`, `send_system`, `stop`, `finish_terminate`, and `queued_to_dead_letters` (`kernel/executor/executor_value_test.rs`): reuse the existing `death_watch_executor` and `record_dead_letters` setup. Because `record_dead_letters` reads payloads as `&'static str`, add a recorder in the same file that reads `DeadLetter` payloads as `SystemMessage`. Verify that `Resume` to a closed mailbox is recorded as `DeadLetter(Resume, target, target)` and produces one `Message [...Resume]` listener log line; that `Create` is recorded as `DeadLetter(Create, target, target)`; that `Terminate` and `ChildTerminated` are recorded as `SuppressedDeadLetter`; and that system messages left at termination drain through `queued_to_dead_letters` in the order overflow -> system -> stash -> envelopes. For `Terminate` and `ChildTerminated`, test not only direct calls to `route_closed_system_message`, but also the direct `system_send` paths in `stop` (line 1698) and `finish_terminate` (line 1748), because direct calls alone do not cover the caller-site fixes.
+- Tests for `DeadLettersShared::route_system_undeliverable`: no dedicated test file exists yet (`kernel/actor/dead_letters_shared_test.rs` is absent). Add `#[cfg(test)] #[path = "dead_letters_shared_test.rs"] mod tests;` to `dead_letters_shared.rs`, create an `EventStreamBus::new()`, call `shared.set_bus(bus.downgrade())`, subscribe a recording function ref to `EventClass::any()`, and inspect the event types and payloads published by `route_system_undeliverable`. Build one executor to create the function ref via `Executor::function_ref`.
+- Tests for listener wording (High 3): `kernel/event/` also lacks a unit test for `dead_letter_listener`. Add `#[cfg(test)] #[path = "dead_letter_listener_test.rs"] mod tests;` to `dead_letter_listener.rs` and pass `AnyDeadLetter::DeadLetter(&dead)` to `DeadLetterListener::new` and `on_event` (`on_event` takes `&AnyDeadLetter`, so wrap `DeadLetter` in `AnyDeadLetter::DeadLetter`). Construct `dead` with `DeadLetter::from_message(Message::new(SystemMessage::Create), target.clone(), target)` and verify the returned line contains `[fraktor_actor::kernel::dispatch::system_message::Create]`. Although integration tests cannot construct `pub(crate)` `SystemMessage`, in-crate unit tests such as `executor_value_test.rs` and `mailbox_run_test.rs` can.
+- Because `Watch` and `Unwatch` are absent from the Stage 3 enum, add their tests in Stage 4c and verify Decision 4's reply in integration tests then.
+- Write an integration test only if the public API can trigger a case where a system message remains during stopped-actor cleanup (not the race where stop overtakes a `Resume` sent to a child). If the public API cannot trigger it, state at the top of the unit test file why unit tests suffice (`SystemMessage` is internal to the kernel).
 
-### 7.3 bounded が満杯の経路のテスト
+### 7.3 Bounded-full path test
 
-満杯で断られる道は、閉じて断られる道と同じ `route_refused` を通る。`spawn_at` は
-`UnboundedQueue`（1289 行目）を作るため、キューが満杯で断る道はアクターシステムの
-公開面からは作れない。この経路の本番化は段 5（#256）の範囲である。一方、stash の
-あふれは `DispatchSettings` の mailbox 容量（`entry.capacities`、1283 行目）で
-公開面からも起こりうる。それは §5.1 の victims と、既存の
-`bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity` が扱う。
-ここで扱う「満杯で断られる封筒」とは別である。
+Refusal due to a full mailbox goes through the same `route_refused` path as refusal due to a closed mailbox. Because `spawn_at` creates an `UnboundedQueue` (line 1289), the public `ActorSystem` API cannot construct a queue that refuses on full. Enabling bounded queues in production belongs to Stage 5 (#256). Stash overflow, on the other hand, can already occur through the public API via `DispatchSettings` mailbox capacity (`entry.capacities`, line 1283); §5.1 victims and the existing `bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity` cover that, which is separate from envelopes refused by a full queue.
 
-- #256 が先に進む場合は、満杯のテストは #256 側に置く。置く場所は、
-  送り手のスレッドのテストと同じファイルがよい。確かめることは、容量 1 の
-  bounded メールボックスが満杯のときに 2 件目の送信が送り手のスレッドで
-  dead letters へ流れ、`tell` が返る時点で購読者が受け取っていることである。
-- #256 より先にこの issue で置く場合は、カーネルの単体テストに限る。
-  `BoundedQueue` と `Mailbox::for_actor`（§4.1 で経路が必須になる）で組み立て、
-  経路が満杯の封筒を受け取ることを確かめる。この場合も、公開面のテストは
-  #256 へ残すとテストファイルに書く。
+- If #256 lands first, put the full-mailbox test in #256, ideally in the same file as the sender-thread tests. Verify that when a bounded mailbox of capacity 1 is full, a second send flows to dead letters on the sender's thread and subscribers have received it when `tell` returns.
+- If this issue lands before #256, limit the test to a kernel unit test using `BoundedQueue` and `Mailbox::for_actor` (with the mandatory route from §4.1), verifying that the route receives the refused envelope. Document in the test file that the public-API test is left to #256.
 
-### 7.4 黙って消えることに頼る既存のテストの洗い出し
+### 7.4 Auditing existing tests that rely on silent drops
 
-実装の段の前に、次の手順で洗う。洗い出し自体はテストの担当の仕事に含める。
+Run this audit before implementation. The audit itself is part of the test owner's work.
 
-1. `crates/fraktor-actor/tests` と `src` の単体テストから、dead letters の件数を
-   確かめているテストをすべて挙げる（`DeadLetter` と `SuppressedDeadLetter` の
-   購読、dead letter のログの記録の両方）。
-2. そのうち、失敗と監督の流れ（suspend と resume を含む）か、アクターの停止の
-   後片付けを通るテストを印する。§5.4 のあとでは、閉じたメールボックスに残った
-   `Resume` も `DeadLetter(Resume)` として公開されるので、件数は増えうる。既存の
-   `tests/ticket669_spec.rs::be_able_to_reply_on_failure_during_pre_restart` と
-   `tests/supervision_all_for_one_regression.rs::sibling_restart_hook_cannot_stop_the_failed_child_before_its_reply`
-   は、子へ送った `Resume` が停止に追い越されて閉じたメールボックスに残る道を通る。
-   件数が動きうるのは、`Resume` の `DeadLetter` が増える場合、停止に追い越された
-   `Create` の `DeadLetter` が増える場合、`watch_with` の閉じた監視者への通知が
-   `DeadLetter(custom)` から `SuppressedDeadLetter` に変わる場合である。
-3. 件数が増えるテストは、増える分が §5.3 の表の形と合うかを見て、合えば
-   期待値を直し、合わなければ実装の側の漏れとして扱う。期待値を黙って
-   合わせる直しはしない。
+1. List every test under `crates/fraktor-actor/tests` and unit tests under `src` that asserts dead letter counts (both `DeadLetter` / `SuppressedDeadLetter` subscriptions and dead letter log output).
+2. Mark tests that exercise failure/supervision flows (including suspend and resume) or actor termination cleanup. After §5.4, `Resume` remaining in a closed mailbox publishes `DeadLetter(Resume)`, so counts may increase. Existing tests `tests/ticket669_spec.rs::be_able_to_reply_on_failure_during_pre_restart` and `tests/supervision_all_for_one_regression.rs::sibling_restart_hook_cannot_stop_the_failed_child_before_its_reply` pass through the path where stop overtakes a `Resume` sent to a child and leaves it in a closed mailbox. Counts can change when `DeadLetter(Resume)` increases, when `DeadLetter(Create)` overtaken by stop increases, or when a `watch_with` notification to a closed watcher changes from `DeadLetter(custom)` to `SuppressedDeadLetter`.
+3. For each test whose count changes, check whether the delta matches the table in §5.3. Update expectations if it matches; treat it as an implementation bug if it does not. Never adjust expectations silently.
 
-## 8. 実装の段取り（この設計のあと）
+## 8. Implementation plan (after this design)
 
-1. テストの担当が §7 の red のテストを書く（#296 のトランポリン、#297 の
-   system message、§4.2 の弱い確かめの強化を含む）。
-2. §6 のオーナー決定（2026-11-27）は、この文書へ反映済みである。実装は
-   その決定どおりに進める。決定 5（`ChildTerminated` の抑制）と決定 4
-   （`Watch` への答えは段 4c で `Terminated`、system message の形は #255 の
-   段 4c の完了条件）は、テストと実装の両方に効くので、先に確かめる。
-3. 実装は、トランポリン（kernel のポート、adaptor のスレッドごとの実装、
-   `ActorSystem` の入口）、予備の道の削除と `deliver` の統一、system message の
-   振り替え（`send_system` と `queued_to_dead_letters`、後片付けの順序）、
-   `SystemMessage::class_name` とリスナーの文面、rustdoc と経緯のコメントの直しの
-   順に行う。二重持ちの解消、取り出しの集約、要らない clone、経緯のコメントは
-   origin/main の #305（`9db2732`）で済んでいる。
-   必須 CI が緑であることを完了の条件とする（issue #296 と #297 の完了の条件）。
+1. The test owner writes the red tests in §7 (including the #296 trampoline, #297 system messages, and strengthening the weak assertion in §4.2).
+2. The owner decisions in §6 (2026-11-27) are already reflected in this document. Proceed according to those decisions. Confirm Decision 5 (`ChildTerminated` suppression) and Decision 4 (`Watch` replies with `Terminated` in Stage 4c, with the system-message form tracked in #255 Stage 4c completion criteria) up front because both affect tests and implementation.
+3. Implement in this order: trampoline (kernel port, adaptor per-thread implementation, `ActorSystem` entry points), removing the fallback path and unifying `deliver`, system-message rerouting (`send_system`, `queued_to_dead_letters`, and cleanup order), `SystemMessage::class_name` and listener wording, and updating rustdoc and comments. Deduplicating state, consolidating extraction, removing unnecessary clones, and removing historical comments are already complete in #305 (`9db2732`) on `origin/main`. Passing all required CI checks is the completion criterion (for issues #296 and #297).
 
-## 9. 原典の参照
+## 9. Upstream references
 
-- `dispatch/Mailboxes.scala`：dead letter mailbox の定義（54〜66 行目。`systemEnqueue`
-  （62〜63 行目）が `deadLetters ! DeadLetter(handle, receiver, receiver)`、`enqueue` が
-  `onDeadLetterMailboxEnqueue`（69〜73 行目）で、`DeadLetter` の積み荷は落とす）。
-- `dispatch/Mailbox.scala`：`systemEnqueue`（500〜512 行目）が閉じた状態で dead letter
-  mailbox へ振り替えること、`cleanUp`（354〜369 行目）が system を先に
-  `messageQueue.cleanUp` をあとに流すこと、`processAllSystemMessages`（303〜347 行目、
-  残りは 322〜341 行目）の残りが `dlm.systemEnqueue` で流れること。
-- `actor/Stash.scala`：`UnrestrictedStash.postStop`（99〜101 行目）、`unstashAll`
-  （226、244〜251 行目）、`enqueueFirst`（270〜276 行目）が stash をキューの先頭へ
-  戻すこと。
-- `actor/dungeon/Children.scala` と `actor/dungeon/Dispatch.scala`：`resumeChildren`
-  （216〜219 行目）が子へ `Resume` を送ること（`Dispatch.scala` 156〜158 行目）。
-- `actor/dungeon/FaultHandling.scala`：`finishRecreate`（278 行目以降、283 行目の
-  `resumeNonRecursive()`）と `finishTerminate`（247〜276 行目、254 行目の
-  `aroundPostStop`、261 行目の `dispatcher.detach`）。
-- `dispatch/AbstractDispatcher.scala`：`unregister`（279〜285 行目）が
-  `mailbox.cleanUp()` を呼ぶこと（284 行目）。
-- `actor/ActorRef.scala`：`DeadLetter`、`SuppressedDeadLetter`、`DeadLetterSuppression` の
-  定義と、`DeadLetterActorRef.!` と `EmptyLocalActorRef.specialHandle` の特別扱い
-  （`Watch` への答え、`Unwatch` の無視、抑制の公開）。
-- `dispatch/sysmsg/SystemMessage.scala`：system message の種類と、`Terminate` と
-  `DeathWatchNotification` だけが `DeadLetterSuppression` を実装すること。
-- `event/DeadLetterListener.scala`：`logDeadLetter` の `unwrapped.getClass.getName`
-  （139〜140 行目）と、抑制された letter がログに数えられないこと。
+- `dispatch/Mailboxes.scala`: dead letter mailbox definition (lines 54 to 66; `systemEnqueue` at lines 62 to 63 sends `deadLetters ! DeadLetter(handle, receiver, receiver)`, and `enqueue` calls `onDeadLetterMailboxEnqueue` at lines 69 to 73, which drops `DeadLetter` payloads).
+- `dispatch/Mailbox.scala`: `systemEnqueue` (lines 500 to 512) rerouting to the dead letter mailbox when closed, `cleanUp` (lines 354 to 369) draining system messages before `messageQueue.cleanUp`, and `processAllSystemMessages` (lines 303 to 347; remainder at lines 322 to 341) sending remaining messages through `dlm.systemEnqueue`.
+- `actor/Stash.scala`: `UnrestrictedStash.postStop` (lines 99 to 101), `unstashAll` (lines 226, 244 to 251), and `enqueueFirst` (lines 270 to 276) returning stashed messages to the head of the queue.
+- `actor/dungeon/Children.scala` and `actor/dungeon/Dispatch.scala`: `resumeChildren` (lines 216 to 219) sending `Resume` to children (`Dispatch.scala`, lines 156 to 158).
+- `actor/dungeon/FaultHandling.scala`: `finishRecreate` (line 278 onward; `resumeNonRecursive()` at line 283) and `finishTerminate` (lines 247 to 276; `aroundPostStop` at line 254, `dispatcher.detach` at line 261).
+- `dispatch/AbstractDispatcher.scala`: `unregister` (lines 279 to 285) calling `mailbox.cleanUp()` (line 284).
+- `actor/ActorRef.scala`: definitions of `DeadLetter`, `SuppressedDeadLetter`, and `DeadLetterSuppression`, plus special handling in `DeadLetterActorRef.!` and `EmptyLocalActorRef.specialHandle` (`Watch` reply, `Unwatch` drop, suppressed publication).
+- `dispatch/sysmsg/SystemMessage.scala`: system message variants and the fact that only `Terminate` and `DeathWatchNotification` implement `DeadLetterSuppression`.
+- `event/DeadLetterListener.scala`: `unwrapped.getClass.getName` in `logDeadLetter` (lines 139 to 140) and the fact that suppressed letters are not counted in logs.
 
-## 10. 変更の記録（2026-11-27 の改訂）
+## 10. Change log (2026-11-27 revision)
 
-独立レビュー（`pr298-design-review.md`）、再レビュー（`pr298-design-rereview.md`）の指摘と、
-オーナーの決め直しを受けて変えた点を、指摘ごとに書く。採らなかったものは理由も書く。
-ここは変更の記録であり、実装の手順ではない（手順は §8）。
+This section records changes made in response to the independent review (`pr298-design-review.md`), the re-review (`pr298-design-rereview.md`), and the owner's revised decisions, along with reasons for findings not adopted. This is a change log, not an implementation sequence (see §8 for the sequence).
 
-### オーナーの決め直し（再レビューのあと）
+### Owner's revised decisions (after re-review)
 
-- 高 1（`Resume`）：再レビューで前提が逆だと分かったので、オーナーが 2026-11-27 に読み替えた。
-  移植の `SystemMessage::Resume` は原典の子への再開メッセージ（`resumeChildren`、
-  `Children.scala` 216〜219 行目 → `Dispatch.scala` 156〜158 行目）であり、自分の再開は
-  `resume_mailbox` の直接呼び出しである。閉じたメールボックスに残った `Resume` は
-  `DeadLetter(Resume)` として公開し、抑制せず、リスナーが 1 行書く。§5.3 の表、§5.2、
-  §5.4、決定 6、§7.2、§7.4 をこの向きにそろえた。前の版の「原典にメッセージとしての
-  対応なし」「閉じたメールボックスでは破棄」は取り下げた。
-- 高 4（後片付けの順序）：順序は「あふれた分 → system message → stash → 封筒」のまま。
-  `close()` を先に呼ぶと queue が drain され、`discard_stash_overflow` の部屋の計算
-  （`number_of_messages()`）が変わるので、`close()` の前に backlog を読む手順にした
-  （§5.1）。bounded の既存テスト
-  `bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity`
-  （`actor_with_bounded_stash_spec.rs` 277〜296 行目）が壊れないことを手順に書いた。
-  §5.1 の行 1 は `Executor::unstash_all` の `discard_stash_overflow` と、
-  `stash_to_dead_letters` の別の道に分けて書いた。
-- 決定 6 は、段 3 で残る system message を `Terminate`・`Resume`・`Create` に統一し、
-  `Resume` と `Create` が `DeadLetter` で 1 行ずつ出る（件数が増えうる）と直した。
+- High 1 (`Resume`): the re-review showed the original premise was inverted, so the owner revised the decision on 2026-11-27. Ported `SystemMessage::Resume` is upstream's child resume message (`resumeChildren`, `Children.scala` lines 216 to 219 -> `Dispatch.scala` lines 156 to 158), while self-resumption is a direct `resume_mailbox` call. A `Resume` left in a closed mailbox is published as `DeadLetter(Resume)` without suppression, and the listener logs one line. Aligned §5.3 table, §5.2, §5.4, Decision 6, §7.2, and §7.4 accordingly. Withdrew the earlier draft's claims of "no upstream message counterpart" and "drop on closed mailbox".
+- High 4 (cleanup order): kept the order overflow -> system messages -> stash -> envelopes. Because calling `close()` first drains the queue and changes `discard_stash_overflow`'s room calculation (`number_of_messages()`), updated the sequence to read backlog before `close()` (§5.1). Documented that the existing bounded test `bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity` (`actor_with_bounded_stash_spec.rs`, lines 277 to 296) stays green. Split §5.1 row 1 into `Executor::unstash_all`'s `discard_stash_overflow` path and the alternate `stash_to_dead_letters` path.
+- Decision 6: standardized Stage 3 remaining system messages as `Terminate`, `Resume`, and `Create`, noting that `Resume` and `Create` each emit one `DeadLetter` log line (counts may increase).
 
-### 設計の担当が決めたもの
+### Decisions made by the design owner
 
-- 再レビュー 3（入口）：`send_system` だけでなく、`stop`（1698 行目）と
-  `finish_terminate`（1748 行目）の直接の `system_send` も変更の一覧に入れた。
-  `SystemMessage` の列挙の doc（`system_message.rs` 27〜28 行目）と `send_system` の
-  doc（`executor_value.rs` 570〜571 行目）の「drop」も直す対象にした。
-- 再レビュー 4（トランポリン）：kernel 既定の `SharedTrampoline` はシステムごとの実体で
-  あり、「待ち行列はスレッド単位で、システムを区別しない」は既定では成り立たない。
-  §3.1 と §3.3 を kernel 既定と std の `SenderThreadTrampoline` で書き分けた。std が
-  入れる道（`FraktorSpec` と、#234 の複数スレッド段の std コンストラクタ）を書き、
-  可視性は `DeadLetterTrampoline`・`SenderThreadTrampoline`・
-  `ActorSystem::with_dead_letter_trampoline`・`ActorSystem::set_dead_letter_trampoline`
-  を `pub` にすると決めた（§7 の数え方も直した）。`DeadLettersShared` のトランポリンは
-  `spin::Mutex<Option<...>>` にし、`new` は引数を取らず、`Executor::new` が既定を入れ、
-  `with_dead_letter_trampoline`/`set_dead_letter_trampoline` が後から差し替える形にした。
-  no_std の割り込みがロックを取る場合の前提も 1 行足した。
-- 再レビュー 5（Quint）：`actor_termination.qnt` の `sendSys`（193〜195 行目）は閉じた
-  メールボックスへの全 `Sys`（`Resume` を含む）を `sysDead` に数える。この向きのままで
-  よい（`Resume` を `DeadLetter` にする設計と一致する）。抑制・文面・順序はモデルに無い。
-  §3・§5.1・§5.2 に、どの `.qnt` の何を保つか（仕様を変えないか）を 1 行ずつ書いた。
-- 高 2（kernel の std）：`#[cfg(feature = "std")]` と `std::thread_local!` を kernel に
-  置く案を採らなかった。kernel に `DeadLetterTrampoline` のポートを置き、std の adaptor の
-  `SenderThreadTrampoline` が `thread_local!` で印と待ち行列を持つ。kernel の既定は
-  スレッドの無い環境向けの `SharedTrampoline` で、これもジョブを積んで反復で流すので、
-  no_std でも #296 のスタックあふれは残らない。`kernel/sync/counts.rs` と
-  `adaptor/ask_driver.rs` を先例に挙げた前の版は取り下げた。
-- 高 3（ログの文面）：前の版のとおり `SystemMessage::class_name`。列の文字列は移植の
-  名前空間であり、原典の文字列とは一致しないことを §5.3 に書いた。
-- 中 1〜中 5、低 1〜低 2：前の版で直した点はそのまま。中 4 の rustdoc は、HEAD の
-  `tell` の 84〜92 行目の文を名指しして書き換えることにした。低 4 の「待ち行列が
-  システムを区別しない」は std の実装だけに当たると直した（再レビュー 4）。
-- 低 3：§5.4 の 2 の入口が `Resume` を先に分ける形はやめ、`Resume` も 1 へ渡す形にした。
+- Re-review 3 (entry points): added direct `system_send` calls in `stop` (line 1698) and `finish_terminate` (line 1748) alongside `send_system` to the change list. Added the "drop" wording in the `SystemMessage` enum doc (`system_message.rs`, lines 27 to 28) and `send_system` doc (`executor_value.rs`, lines 570 to 571) to the doc updates.
+- Re-review 4 (trampoline): because the kernel default `SharedTrampoline` is a per-system instance, the "per-thread, system-agnostic queue" claim does not hold for the default. Split §3.1 and §3.3 between the kernel default and std `SenderThreadTrampoline`. Documented the std wiring paths (`FraktorSpec` and the #234 multithreaded std constructor) and made `DeadLetterTrampoline`, `SenderThreadTrampoline`, `ActorSystem::with_dead_letter_trampoline`, and `ActorSystem::set_dead_letter_trampoline` `pub` (updating the count in §7). Changed `DeadLettersShared`'s trampoline field to `spin::Mutex<Option<...>>`, made `new` take no arguments, had `Executor::new` install the default, and let `with_dead_letter_trampoline` / `set_dead_letter_trampoline` replace it later. Added one sentence stating the assumption when `no_std` interrupts interact with the lock.
+- Re-review 5 (Quint): `sendSys` in `actor_termination.qnt` (lines 193 to 195) counts every `Sys` (including `Resume`) sent to a closed mailbox in `sysDead`. Keeping it as-is matches the design that publishes `Resume` as `DeadLetter`. Suppression, wording, and ordering are outside the model. Added one sentence each in §3, §5.1, and §5.2 stating what each `.qnt` file preserves (no spec changes).
+- High 2 (std in kernel): rejected placing `#[cfg(feature = "std")]` and `std::thread_local!` in the kernel. Placed the `DeadLetterTrampoline` port in the kernel and `SenderThreadTrampoline` with `thread_local!` in the std adaptor. The kernel default `SharedTrampoline` targets single-threaded environments and drains iteratively, so the #296 stack overflow is fixed even under `no_std`. Withdrew the earlier draft's citations of `kernel/sync/counts.rs` and `adaptor/ask_driver.rs` as precedents.
+- High 3 (log wording): kept `SystemMessage::class_name` from the previous draft and noted in §5.3 that the label uses the port's namespace rather than matching upstream's literal string.
+- Medium 1 to Medium 5, Low 1 to Low 2: retained the fixes from the prior revision. For Medium 4's rustdoc, explicitly named lines 84 to 92 of `tell` at HEAD for rewriting. For Low 4, narrowed "system-agnostic queue" to the std implementation only (Re-review 4).
+- Low 3: removed the separate `Resume` branch in §5.4 item 2 and routed `Resume` to item 1.
 
-### 行番号・参照の直し（再レビュー 7）
+### Line number and reference updates (Re-review 7)
 
-v2.0.0 と HEAD で引き直した。`Mailboxes.scala` 54〜66（`systemEnqueue` 62〜63）、
-`Mailbox.scala` の `systemEnqueue` 500〜512、`cleanUp` 354〜369、`processAllSystemMessages`
-303〜347（残り 322〜341）、`enqueueFirst` は unbounded 620・bounded のあふれ 642〜650、
-`Stash.scala` 244〜251、`AbstractDispatcher.scala` 279〜285、`FaultHandling.scala` の
-`finishTerminate` 247〜276 と `finishRecreate` の `resumeNonRecursive()` 283、
-`deliver` の `Err(refused)` 2839〜2843、`send_system` の呼び出し側は `restart_child`
-（2988）・`apply_all_for_one`（3096）・`fail_supervisor`（3170）・`finish_recreate`
-（3327・3336）、`Mailbox::for_actor` は `spawn_at`（1291）と `mailbox_run_test.rs:418`、
-`ActorRef::for_mailbox` は `spawn_at`（1295）。§2・§5・§9 の該当箇所をこの値に直した。
+Re-verified against Pekko v2.0.0 and HEAD: `Mailboxes.scala` 54 to 66 (`systemEnqueue` 62 to 63); `Mailbox.scala` `systemEnqueue` 500 to 512, `cleanUp` 354 to 369, `processAllSystemMessages` 303 to 347 (remainder 322 to 341), `enqueueFirst` unbounded 620 and bounded overflow 642 to 650; `Stash.scala` 244 to 251; `AbstractDispatcher.scala` 279 to 285; `FaultHandling.scala` `finishTerminate` 247 to 276 and `finishRecreate` `resumeNonRecursive()` 283; `deliver` `Err(refused)` 2839 to 2843; `send_system` callers `restart_child` (2988), `apply_all_for_one` (3096), `fail_supervisor` (3170), `finish_recreate` (3327, 3336); `Mailbox::for_actor` in `spawn_at` (1291) and `mailbox_run_test.rs:418`; `ActorRef::for_mailbox` in `spawn_at` (1295). Updated §2, §5, and §9 with these values.
 
-### 範囲の外のまま
+### Still out of scope
 
-- レビューの別件（`Kill` が原典では `DeadLetterSuppression` を実装しないのに、移植の
-  `dead_letters_shared.rs` が `"Kill"` を抑制している）は、この設計では触らない。
-  別の issue で確かめる。
+- The separate review finding (that upstream `Kill` does not implement `DeadLetterSuppression`, while the port's `dead_letters_shared.rs` suppresses `"Kill"`) is not touched in this design. Verify it in a separate issue.

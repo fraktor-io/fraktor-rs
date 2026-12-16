@@ -10,6 +10,7 @@
     "typed-classic-adapter-forgets-typed-children-on-restart",
     "typed-classic-adapter-rejects-raw",
     "typed-classic-adapter-rejects-typed-raw",
+    "typed-classic-adapter-replaces-typed-cause",
     "typed-classic-adapter-stops-classic-children",
     "typed-classic-adapter-unwatches-after-signal"
   ],

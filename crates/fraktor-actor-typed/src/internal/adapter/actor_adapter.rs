@@ -36,7 +36,9 @@ use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
 
 use crate::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, PartialReceive, Signal, Terminated},
+  behavior::{
+    Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, PartialReceive, PoisonPill, Signal, Terminated,
+  },
   internal::{
     adapter::{
       ActorAdapterState, ActorContextAdapter, AdaptMessage, AdaptWithRegisteredMessageAdapter, CarriedMessage,
@@ -75,6 +77,7 @@ use crate::{
 pub(crate) struct ActorAdapter<T: 'static> {
   behavior: Behavior<T>,
   on_failure: Option<Behavior<T>>,
+  post_stop_callback: Option<Arc<dyn Fn() + Send + Sync>>,
   state: ActorAdapterState<T>,
   logger: OnceCell<KernelActorLogger>,
   classic_message: Option<fn(&Message) -> Option<T>>,
@@ -108,6 +111,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     Props::with_context(move |classic: &mut ClassicActorContext<'_>| Self {
       behavior: make_behavior(),
       on_failure: None,
+      post_stop_callback: None,
       state: ActorAdapterState::new(registry.incarnation(&classic.self_ref())),
       logger: OnceCell::new(),
       classic_message,
@@ -283,12 +287,16 @@ impl<T: Send + 'static> ActorAdapter<T> {
       | NextBehaviorStep::Fail | NextBehaviorStep::Stop => {
         if let Some(cause) = next.failed_cause() {
           if self.rethrow_typed_failure {
-            return Err(ActorError::from(TypedActorFailedError::new(cause.clone())));
+            let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
+            return Err(ActorError::from(TypedActorFailedError::new(described)));
           }
           // The actor stops instead of failing, so the behavior a failed
           // unstash left behind is installed now, as a restart or a stop after
           // a failure installs it, and is sent `PostStop`.
           self.install_behavior_on_failure();
+        }
+        if let Some(callback) = next.post_stop_callback() {
+          self.post_stop_callback = Some(callback);
         }
         classic.stop(&classic.self_ref());
       },
@@ -329,6 +337,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
     if let Some(failed) = self.on_failure.take() {
       self.behavior = failed;
     }
+  }
+
+  /// Returns whether `message` is a [`PoisonPill`], also one carried in a
+  /// `Box<dyn Any + Send>` protocol.
+  fn is_poison_pill(message: &T) -> bool {
+    let message: &dyn Any = message;
+    message.is::<PoisonPill>()
+      || message.downcast_ref::<Box<dyn Any + Send>>().is_some_and(|inner| inner.is::<PoisonPill>())
   }
 
   fn drain_pending_supervisor_signals(&mut self, classic: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
@@ -377,8 +393,14 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     if !self.behavior.is_alive() {
       if let Some(cause) = self.behavior.failed_cause() {
         if self.rethrow_typed_failure {
-          return Err(ActorError::from(TypedActorFailedError::new(cause.clone())));
+          let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
+          return Err(ActorError::from(TypedActorFailedError::new(described)));
         }
+      }
+      if let Some(callback) = self.behavior.post_stop_callback() {
+        // Runs once, after `forget`, instead of when `PostStop` is interpreted.
+        self.post_stop_callback = Some(callback);
+        self.behavior = Behaviors::stopped();
       }
       classic.stop(&classic.self_ref());
     }
@@ -393,8 +415,11 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
   fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     self.drain_pending_supervisor_signals(classic)?;
     if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
-      if let Some(message) = carried.take() {
-        self.handle_message(classic, message)?;
+      // `ActorAdapter.aroundReceive` takes a signal before a protocol message.
+      match carried.take() {
+        | Some(message) if Self::is_poison_pill(&message) => self.handle_signal(classic, &Signal::PoisonPill)?,
+        | Some(message) => self.handle_message(classic, message)?,
+        | None => {},
       }
     } else if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
       let signal = self.terminated(classic, terminated);
@@ -433,14 +458,28 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       if let Some(payload) = registered.take() {
         self.adapt_and_handle(classic, payload)?;
       }
+    } else if let Some(carried) = message.downcast_ref::<CarriedMessage<PoisonPill>>() {
+      if carried.take().is_some() {
+        self.handle_signal(classic, &Signal::PoisonPill)?;
+      }
     } else if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
       if let Some(payload) = carried.take() {
-        self.handle_any_message(classic, payload)?;
+        if payload.is::<PoisonPill>() {
+          self.handle_signal(classic, &Signal::PoisonPill)?;
+        } else {
+          self.handle_any_message(classic, payload)?;
+        }
       }
     } else if let Some(watch_msg) = message.downcast_ref::<ErasedWatchMessage>() {
-      if let Some(payload) = watch_msg.take() {
-        self.handle_any_message(classic, payload)?;
+      // A `watchWith` message reaches `aroundReceive` raw, so a PoisonPill there is a signal.
+      match watch_msg.take() {
+        | Some(payload) if payload.is::<PoisonPill>() => self.handle_signal(classic, &Signal::PoisonPill)?,
+        | Some(payload) => self.handle_any_message(classic, payload)?,
+        | None => {},
       }
+    } else if message.downcast_ref::<PoisonPill>().is_some() {
+      // A raw classic PoisonPill is a `Signal` in `aroundReceive`, whatever `T` is.
+      self.handle_signal(classic, &Signal::PoisonPill)?;
     } else {
       match message.try_into_inner::<T>() {
         | Ok(message) => self.handle_message(classic, message)?,
@@ -497,6 +536,10 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     };
     self.behavior = Behaviors::stopped();
     self.registry.forget(&classic.self_ref());
+    // `ComposedStoppingBehavior` runs the callback only after a successful `PostStop`.
+    if let (Ok(_), Some(callback)) = (&result, self.post_stop_callback.take()) {
+      callback();
+    }
     result.map(|_| ())
   }
 

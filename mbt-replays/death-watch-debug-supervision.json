@@ -1,6 +1,16 @@
 {
   "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
   "source": "crates/fraktor-actor/tests/death_watch_debug_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "death-watch-debug-log-while-stopping",
+    "death-watch-debug-missing-lifecycle-log",
+    "death-watch-debug-missing-logs",
+    "death-watch-debug-no-supervise"
+  ],
   "package": "fraktor-actor",
   "target": "death_watch_debug_mbt_test",
   "test": "death_watch_debug_replays_the_parent_supervise_turn",

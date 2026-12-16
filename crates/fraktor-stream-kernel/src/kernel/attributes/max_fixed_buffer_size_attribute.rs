@@ -18,6 +18,8 @@
 
 use core::any::Any;
 
+use fraktor_stream_kernel_domain::attributes::AttributeKind;
+
 use super::Attribute;
 
 /// Mandatory attribute controlling the threshold between `FixedSizeBuffer` and `BoundedBuffer`.
@@ -46,6 +48,14 @@ impl MaxFixedBufferSizeAttribute {
 impl Attribute for MaxFixedBufferSizeAttribute {
   fn as_any(&self) -> &dyn Any {
     self
+  }
+
+  fn kind() -> AttributeKind {
+    AttributeKind::MaxFixedBufferSize
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 
   fn is_mandatory(&self) -> bool {

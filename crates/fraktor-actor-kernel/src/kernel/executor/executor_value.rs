@@ -940,14 +940,6 @@ pub(super) struct ExecutorState {
   termination_callbacks: Vec<TerminationCallback>,
   termination_callback_queue: VecDeque<(ActorRef, Vec<TerminationCallback>)>,
   driving_termination_callbacks: bool,
-  /// The value the first termination callback that failed in each execution
-  /// context's outermost call raised, kept until that context's call returns (C3).
-  termination_callback_failures: BTreeMap<usize, Box<dyn Any + Send>>,
-  /// The execution context ID of each active `Executor::lend` frame, so kept
-  /// termination callback failures are re-raised only by the outermost lend
-  /// of a context. The table keeps its capacity, so a lend allocates nothing
-  /// in it.
-  lend_frames: Vec<usize>,
   /// Nesting depth of active deferred system termination completion frames per
   /// execution context, so callbacks calling `terminate_and_run` never spin on
   /// their own completion.
@@ -1075,15 +1067,6 @@ impl ExecutorState {
   fn pop_run_frame(&mut self, context: usize) -> Option<Arc<AtomicBool>> {
     let index = self.run_frames.iter().rposition(|(frame, _)| *frame == context)?;
     self.run_frames.remove(index).1
-  }
-
-  /// Takes the innermost lend frame of `context` out, and returns whether it
-  /// was the outermost one.
-  fn pop_lend_frame(&mut self, context: usize) -> bool {
-    if let Some(index) = self.lend_frames.iter().rposition(|frame| *frame == context) {
-      self.lend_frames.remove(index);
-    }
-    !self.lend_frames.contains(&context)
   }
 
   fn termination_settle_decision(&self, start_now: bool, manual_empty: bool) -> TerminationSettleDecision {
@@ -1398,8 +1381,6 @@ impl Executor {
       termination_callbacks: Vec::new(),
       termination_callback_queue: VecDeque::new(),
       driving_termination_callbacks: false,
-      termination_callback_failures: BTreeMap::new(),
-      lend_frames: Vec::new(),
       deferred_completion_contexts: BTreeMap::new(),
       fatal_cleanup_in_progress: false,
       system_termination_callbacks: SystemTerminationCallbacks::new(),
@@ -2691,15 +2672,68 @@ impl SharedTables {
           ACTOR_LOG_CLASS,
           Some(&text),
         );
-        let stream = self.inner.with(|s| s.event_stream.clone());
-        if let Some(stream) = stream {
-          DispatchFailureReporting::report(&stream, error.clone());
-        }
-        let sink = self.event_sink.with(|sink| sink.clone());
-        if let Some(sink) = sink {
-          sink.publish(&error);
-        }
+        self.report_dispatch_failure(error);
       },
+    }
+  }
+
+  /// Publishes `error` as the default dispatcher's `reportFailure` does
+  /// (`AbstractDispatcher.scala:220-224`): through
+  /// [`DispatchFailureReporting`] to the event stream, and to an installed
+  /// sink.
+  fn report_dispatch_failure(&self, error: Error) {
+    let stream = self.inner.with(|s| s.event_stream.clone());
+    if let Some(stream) = stream {
+      DispatchFailureReporting::report(&stream, error.clone());
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(&error);
+    }
+  }
+
+  /// Reports what a termination callback that panicked under `catcher`
+  /// raised, as Pekko reports a termination callback that throws: the
+  /// callback runs in `Future.andThen` on the system dispatcher, which hands
+  /// the exception to `reportFailure` instead of to the caller
+  /// (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`). The
+  /// report runs under `catcher`, so a subscriber that panics does not cut the
+  /// remaining callbacks short either.
+  ///
+  /// The report publishes a clone, and this frame keeps the event that owns
+  /// the caught payload until the publication has returned or unwound. An
+  /// unwinding subscriber then never drops the last owner, so a payload whose
+  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
+  /// afterwards under `catcher` as well.
+  fn report_termination_callback_failure(
+    &self,
+    message: Option<String>,
+    cause_type: &'static str,
+    payload: FailurePayload,
+    catcher: &dyn FailureCatcher,
+  ) {
+    let mut error = Error::with_cause_and_message(
+      String::from(cause_type),
+      message.clone(),
+      String::from(DISPATCHER_LOG_SOURCE),
+      ACTOR_LOG_CLASS,
+      message.as_deref(),
+    );
+    if let Some(payload) = payload {
+      error = error.with_captured_cause(ErrorCause::from_payload(payload));
+    }
+    let mut owner = Some(error);
+    let published = catcher.run(&mut || {
+      if let Some(error) = owner.as_ref() {
+        self.report_dispatch_failure(error.clone());
+      }
+    });
+    if let RunOutcome::Failed { payload: Some(payload), .. } = published {
+      Self::drop_caught(payload, catcher);
+    }
+    let released = catcher.run(&mut || drop(owner.take()));
+    if let RunOutcome::Failed { payload: Some(payload), .. } = released {
+      Self::drop_caught(payload, catcher);
     }
   }
 
@@ -6006,8 +6040,9 @@ impl SharedTables {
   /// tells the parent and the watchers, and clears the actor before the
   /// exception leaves (`dungeon/FaultHandling.scala:247-276`). The other
   /// callbacks and the queued notices run too, so every reference still ends
-  /// with its parent and each notice is told once. The first value is kept
-  /// and raised again when the outermost call into the system returns.
+  /// with its parent and each notice is told once. What a callback raised
+  /// never reaches the caller: it is reported as an `Error` on the event
+  /// stream, as Pekko's dispatcher reports a callback that throws (#578).
   fn run_termination_callbacks(&self, target: &ActorRef) {
     self.inner.with(|s| {
       if !s.termination_callbacks.is_empty() {
@@ -6035,7 +6070,6 @@ impl SharedTables {
     let outcome = execution_host::catch_unwind(|| {
       let mut driver = TerminationCallbackDriver { shared: self, owed: &mut owed, armed: true };
       let catcher = self.failure_catcher();
-      let mut first_failure = ForgetFailureOnUnwind(None);
       while let Some((target, callbacks)) = self.inner.with(|s| {
         let next = s.termination_callback_queue.pop_front();
         if next.is_none() {
@@ -6054,13 +6088,8 @@ impl SharedTables {
           };
           match catcher.as_deref() {
             | Some(catcher) => {
-              if let RunOutcome::Failed { message, payload, .. } = catcher.run(&mut || function(&target)) {
-                let failure = payload.unwrap_or_else(|| Box::new(message));
-                if first_failure.0.is_none() {
-                  first_failure.0 = Some(failure);
-                } else {
-                  Self::drop_caught(failure, catcher);
-                }
+              if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut || function(&target)) {
+                self.report_termination_callback_failure(message, cause_type, payload, catcher);
               }
             },
             | None => function(&target),
@@ -6068,11 +6097,6 @@ impl SharedTables {
         }
       }
       driver.armed = false;
-      // Keep the first caught callback failure before resettling, so a nested
-      // callback failure during the re-settle never takes the slot first.
-      if let Some((payload, catcher)) = first_failure.0.take().zip(catcher) {
-        self.keep_termination_callback_failure(payload, catcher.as_ref());
-      }
     });
     match outcome {
       | Ok(()) => {
@@ -6106,24 +6130,6 @@ impl SharedTables {
   /// Returns the map key for per-context state in [`ExecutorState`].
   fn effective_context_key(&self) -> usize {
     self.effective_context_id().unwrap_or(0)
-  }
-
-  /// Keeps `payload` for the current execution context's outermost call,
-  /// unless an earlier failure is kept for this context already. A later value
-  /// is dropped by [`Self::drop_caught`], outside every lock, so its own `Drop`
-  /// cannot unwind through the stop.
-  fn keep_termination_callback_failure(&self, payload: Box<dyn Any + Send>, catcher: &dyn FailureCatcher) {
-    let context = self.effective_context_key();
-    let later = self.inner.with(|s| match s.termination_callback_failures.entry(context) {
-      | Entry::Occupied(_) => Some(payload),
-      | Entry::Vacant(slot) => {
-        slot.insert(payload);
-        None
-      },
-    });
-    if let Some(later) = later {
-      Self::drop_caught(later, catcher);
-    }
   }
 
   /// Returns `error` with the type name and the text the setup's
@@ -9739,9 +9745,6 @@ impl Executor {
   /// Runs `work` on `executor`, settling deferred termination, fatal shutdown,
   /// and system termination callbacks outside locks (#1224).
   pub(crate) fn lend<R>(executor: &Executor, work: impl FnOnce(&Executor) -> R) -> R {
-    let context = executor.effective_context_id().unwrap_or(0);
-    executor.inner.with(|s| s.lend_frames.push(context));
-    let mut failure_on_unwind = TerminationCallbackFailureOnUnwind { shared: executor, context, armed: true };
     let result = match catch_unwind(|| {
       if executor.fatal.load(Ordering::Acquire) {
         executor.finish_fatal_if_idle();
@@ -9754,14 +9757,11 @@ impl Executor {
     };
     executor.finish_fatal_termination();
     executor.finish_if_ready();
-    let (callbacks, pending_completion, callback_failure) = executor.inner.with(|s| {
-      let outermost = s.pop_lend_frame(context);
-      let callback_failure = if outermost { s.termination_callback_failures.remove(&context) } else { None };
+    let (callbacks, pending_completion) = executor.inner.with(|s| {
       let callbacks = mem::take(&mut s.drained_system_callbacks);
       let pending_completion = s.lifecycle.take_deferred_completion();
-      (callbacks, pending_completion, callback_failure)
+      (callbacks, pending_completion)
     });
-    failure_on_unwind.disarm();
     let catcher = if callbacks.is_empty() { None } else { executor.failure_catcher() };
     let pending_completion = if pending_completion {
       Some((Arc::clone(&executor.reservations), executor.termination.clone(), executor.termination_outcome()))
@@ -9772,7 +9772,7 @@ impl Executor {
     let deferred_completion =
       has_deferred.then(|| (executor.enter_deferred_completion(), executor.enter_teardown_context()));
     let finish_on_drop = FinishOnDrop { pending: pending_completion };
-    let run_callbacks = || Self::run_system_termination_callbacks(callbacks, catcher);
+    let run_callbacks = || executor.run_system_termination_callbacks(callbacks, catcher);
     let result = match result {
       | Ok(value) => {
         run_callbacks();
@@ -9782,15 +9782,11 @@ impl Executor {
         execution_host::ignore_unwind(run_callbacks);
         execution_host::ignore_unwind(|| drop(finish_on_drop));
         execution_host::ignore_unwind(|| drop(deferred_completion));
-        execution_host::ignore_unwind(|| drop(callback_failure));
         execution_host::resume_panic(payload);
       },
     };
     drop(finish_on_drop);
     drop(deferred_completion);
-    if let Some(payload) = callback_failure {
-      execution_host::resume_panic(payload);
-    }
     result
   }
 
@@ -9824,7 +9820,12 @@ impl Executor {
     }
   }
 
+  /// Runs the system termination callbacks, the last registered first. One
+  /// that panics under `catcher` is reported and the rest still run, as each
+  /// Pekko callback runs in its own `Future.andThen`
+  /// (`ActorSystem.scala:1335-1363`).
   fn run_system_termination_callbacks(
+    &self,
     callbacks: Vec<SystemTerminationCallback>,
     catcher: Option<Arc<dyn FailureCatcher>>,
   ) {
@@ -9837,7 +9838,9 @@ impl Executor {
               callback();
             }
           };
-          let _outcome = catcher.run(&mut body);
+          if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut body) {
+            self.report_termination_callback_failure(message, cause_type, payload, catcher.as_ref());
+          }
         },
         | None => callback(),
       }
@@ -9860,52 +9863,6 @@ impl Drop for TerminationCallbackDriver<'_> {
         s.driving_termination_callbacks = false;
         *self.owed |= s.lifecycle.finish_callbacks();
       });
-    }
-  }
-}
-
-/// Suppresses `Drop` of a locally held callback failure payload if
-/// `drive_termination_callbacks` unwinds for another reason, preventing a
-/// double-panic abort when the payload's own `Drop` panics.
-struct ForgetFailureOnUnwind(Option<Box<dyn Any + Send>>);
-
-impl Drop for ForgetFailureOnUnwind {
-  fn drop(&mut self) {
-    if let Some(payload) = self.0.take() {
-      mem::forget(payload);
-    }
-  }
-}
-
-/// Lets go of a kept termination callback failure when the outermost call
-/// unwinds for another reason, without running its `Drop` during the
-/// unwind, so a later call never raises it.
-struct TerminationCallbackFailureOnUnwind<'a> {
-  shared: &'a SharedTables,
-  context: usize,
-  armed: bool,
-}
-
-impl TerminationCallbackFailureOnUnwind<'_> {
-  fn disarm(&mut self) {
-    self.armed = false;
-  }
-}
-
-impl Drop for TerminationCallbackFailureOnUnwind<'_> {
-  fn drop(&mut self) {
-    if !self.armed {
-      return;
-    }
-    let payload = self.shared.inner.with(|s| {
-      if s.pop_lend_frame(self.context) {
-        s.termination_callback_failures.remove(&self.context)
-      } else {
-        None
-      }
-    });
-    if let Some(payload) = payload {
-      mem::forget(payload);
     }
   }
 }

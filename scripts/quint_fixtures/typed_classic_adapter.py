@@ -20,6 +20,8 @@ FIXTURE = Fixture(
     spec="crates/fraktor-actor-typed/specs/typed_classic_adapter.qnt",
     out="crates/fraktor-testkit-typed/tests/typed_classic_adapter_traces.json",
     runs=(
+        "watchTypedCauseTest",
+        "watchSupervisedTypedCauseTest",
         "deliversRawAndCarriedTest",
         "restartsClassicChildAndKeepsDeferredMessageTest",
         "stopsFailingClassicAndTypedChildrenTest",
@@ -31,6 +33,12 @@ FIXTURE = Fixture(
     fields=("classicStatus", "classicStarts", "adaptedStarts", "typedStatus", "signals", "handled"),
     project=project,
     mutants=(
+        Mutant(
+            "replaces_typed_cause",
+            (('if (thrown) "ChildFailed(typed,original)"', 'if (thrown) "ChildFailed(typed,replaced)"'),),
+            runs=("watchTypedCauseTest", "watchSupervisedTypedCauseTest"),
+            violates=("preservesTypedCause", "throwTypedCause"),
+        ),
         # The typed parent before #1882: every child is stopped, a classic
         # child too, and the message queued behind its failure is lost.
         Mutant(

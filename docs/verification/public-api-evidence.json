@@ -26,6 +26,23 @@
     ],
     "scope": "協調終了タスク、監視通知、境界の停止がそろうまで駆動する。待ち時間切れの経路も再生する。"
   },
+  "actor-event-bus-notifications": {
+    "lean": [
+      "tools/lean/NotificationSequence/Proofs.lean#dissociation_refines",
+      "tools/lean/NotificationSequence/Proofs.lean#blocking_is_permanent",
+      "tools/lean/NotificationSequence/Proofs.lean#watch_processing_refines",
+      "tools/lean/NotificationSequence/Proofs.lean#unregister_debug_refines",
+      "tools/lean/NotificationSequence/Proofs.lean#classifier_removal_stashes_notifications"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#blocksSequence",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#subscribe",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#stopWith",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#unsubscribeWith",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#unsubscribeEmitsUnregisterDebug"
+    ],
+    "scope": "Classifier removal permanently blocks later watch notifications. In-order notifications update watches and emit unregister Debug events when logging is enabled."
+  },
   "actor-termination-state": {
     "mbt": [
       "actor-system-lifecycle-status"
@@ -269,6 +286,25 @@
       "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#invariant"
     ],
     "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks."
+  },
+  "coordinated-shutdown-process-exit": {
+    "lean": [
+      "tools/lean/SystemTerminateDecision/Proofs.lean#decide_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#should_exit_now_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#running_hook_never_exits_after_terminate",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#exit_off_never_exits"
+    ],
+    "scope": "CoordinatedShutdown actor-system-terminate process exit decision (#144)."
+  },
+  "coordinated-shutdown-process-exit-std": {
+    "exclude": "pending-issue:#549",
+    "reason": "StdProcessExit ends the calling process, so its evidence is a child-process test tracked in #549."
+  },
+  "coordinated-shutdown-process-exit-port": {
+    "mbt": [
+      "coordinated-shutdown-system"
+    ],
+    "scope": "The run reaches ProcessExit::exit through ShardBoundary::process_exit with the configured exit code, and only when the replayed model exits the process (#144)."
   },
   "data-value": {
     "exclude": "pure-dto-accessor",
@@ -863,6 +899,19 @@
     ],
     "scope": "ピア UID ごとに受信表を広告して版を選ぶ。送信は設置を終えた版と辞書を使い、ピア交代で表を初期化する。"
   },
+  "remote-quarantine-admission": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#removed_parks_no_inbound",
+      "tools/lean/RemoteDomain/Proofs.lean#live_parks_inbound_only_into_empty_slot"
+    ],
+    "mbt": [
+      "remote-quarantine"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#removedInstanceParksNoInbound"
+    ],
+    "scope": "A removed association parks no new inbound envelope; a live association parks one only into an empty slot."
+  },
   "remote-quarantine-runtime": {
     "mbt": [
       "remote-quarantine"
@@ -1226,6 +1275,28 @@
     ],
     "scope": "Protobuf が対応するワイヤ型をビット表現に変換し、ビット表現から復元する。"
   },
+  "remote-system-message-domain": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_strictly_monotonic",
+      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_none_at_max",
+      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_rejects_full_window",
+      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_preserves_within_capacity",
+      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_releases_only_prefix",
+      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_preserves_within_capacity",
+      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_in_order_and_duplicate_suppression",
+      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_suppresses_duplicates",
+      "tools/lean/RemoteDomain/Proofs.lean#clear_resets_window_and_counts_discarded",
+      "tools/lean/RemoteDomain/Proofs.lean#clear_incarnation_and_uid_guards",
+      "tools/lean/RemoteDomain/Proofs.lean#delivery_phase_draining_and_stopped"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#withinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#receiptIsInOrder",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#checksUidAtReceipt"
+    ],
+    "scope": "Prove monotonic SeqNo, cumulative Ack(n) prefix release, duplicate/gap receipt decisions, buffer-size overflow rejection, incarnation clear guards, and DeliveryPhase draining transitions in Lean 4."
+  },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
@@ -1547,6 +1618,23 @@
       "tools/lean/StreamAsyncSlots/Proofs.lean#resolved_cache_needs_no_evaluation"
     ],
     "scope": "parallelism の検証、保持数の上限、callback の段階ごとの判定、未完了の先頭の行の止め、decider の答えの保持を示す。"
+  },
+  "stream-attribute-lookup": {
+    "lean": [
+      "tools/lean/StreamDomain/Proofs.lean#most_specific_picks_head_match",
+      "tools/lean/StreamDomain/Proofs.lean#least_specific_picks_tail_match",
+      "tools/lean/StreamDomain/Proofs.lean#is_async_iff_boundary_or_dispatcher"
+    ],
+    "mbt": [
+      "stream-attributes-resolution"
+    ],
+    "pbt": [
+      "crates/fraktor-stream-kernel/tests/attributes_lookup_property_test.rs#get_and_get_first_agree_with_the_domain_lookup_on_generated_nested_lists"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/attributes_resolution.qnt#invariant"
+    ],
+    "scope": "Every built-in attribute type has its own AttributeKind, and Attributes::get / get_first resolve built-in kinds through AttributeLookup::resolve_most_specific / resolve_least_specific; user-defined attributes stay Custom and keep the downcast scan."
   },
   "stream-bidi-coupled-runtime": {
     "mbt": [
@@ -1887,6 +1975,22 @@
     "exclude": "pending-issue:#1900",
     "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
   },
+  "stream-iterator-completion": {
+    "lean": [
+      "tools/lean/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
+      "tools/lean/StreamIteratorCompletion/Proofs.lean#await_positive_bound",
+      "tools/lean/StreamIteratorCompletion/Proofs.lean#await_unknown_bound"
+    ],
+    "mbt": [
+      "stream-basic-sources-sinks"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#iteratorCompletesOnLastPush",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#positiveBoundAwaitsDemand",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#unknownBoundAwaitsDemand"
+    ],
+    "scope": "After a push, complete when the remaining iterator upper bound is zero. For a positive or unknown bound, await demand until a later pull establishes exhaustion."
+  },
   "stream-json-byte-classification": {
     "exclude": "pending-issue:#1900",
     "reason": "JSON の開始印と読み飛ばせる文字の集合を、生バイト全域と入力の境界で照合する。"
@@ -2073,6 +2177,15 @@
       "crates/fraktor-stream-kernel/specs/stage_actor_ref.qnt#invariant"
     ],
     "scope": "StageActor の再取得と振る舞いの切り替えは同じ参照を保つ。停止済みの相手を watch した場合も Terminated を一度だけ振る舞いに渡す。lazy の最初の tell がドレインを選び、ドレインは保留中のポートイベントを処理してから次の tell を配送する。終了時に FunctionRef を外す。"
+  },
+  "stream-subgraph-attributes": {
+    "mbt": [
+      "stream-subgraph-attributes"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/subgraph_attributes.qnt#invariant"
+    ],
+    "scope": "Subgraph attribute inheritance into wrapped GraphStage instances across GraphFragment::from_stage, GraphFragment::from_partial, nested fragments, and ClosedGraph outer attributes (#113)."
   },
   "stream-tcp-port": {
     "exclude": "pending-issue:#1900",
@@ -2667,5 +2780,24 @@
       "tools/lean/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
+  },
+  "remote-tcp-magic-settings": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#first_occurrence_loop_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_first_occurrence",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_rejects_short",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_takes_first_four"
+    ],
+    "mbt": [
+      "remote-tcp-magic-settings"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedCoversSettings",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedInFirstOccurrenceOrder",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedIsDistinct",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedSettingsAreLongEnough",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#rejectionNamesTheFirstShortSetting"
+    ],
+    "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
   }
 }

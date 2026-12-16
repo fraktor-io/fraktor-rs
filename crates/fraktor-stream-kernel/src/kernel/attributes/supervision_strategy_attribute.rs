@@ -18,6 +18,8 @@
 
 use core::{any::Any, fmt};
 
+use fraktor_stream_kernel_domain::attributes::AttributeKind;
+
 use super::Attribute;
 use crate::kernel::supervision::SupervisionDecider;
 
@@ -50,6 +52,14 @@ impl fmt::Debug for SupervisionStrategyAttribute {
 impl Attribute for SupervisionStrategyAttribute {
   fn as_any(&self) -> &dyn Any {
     self
+  }
+
+  fn kind() -> AttributeKind {
+    AttributeKind::SupervisionStrategy
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 
   fn is_mandatory(&self) -> bool {

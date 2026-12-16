@@ -33,7 +33,9 @@ use fraktor_actor_typed::{
   behavior::{Behavior, BehaviorInterceptor, Behaviors, MessageTransformer, ReceiveTarget, Signal},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, behavior_test_kit::BehaviorTestKit};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit, behavior_test_kit::BehaviorTestKit, logging_test_kit::LoggingTestKit,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -61,6 +63,7 @@ struct State {
   delivered_count: BigInt,
   signal_count: BigInt,
   last_outcome: String,
+  monitor_events: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +114,7 @@ struct ReplayHarness {
   alive: bool,
   conflict_panicked: bool,
   last_outcome: String,
+  monitor_events: Vec<String>,
 }
 
 impl ReplayHarness {
@@ -145,6 +149,7 @@ impl ReplayHarness {
       alive: true,
       conflict_panicked: false,
       last_outcome: String::from("Started"),
+      monitor_events: Vec::new(),
     }
   }
 
@@ -217,9 +222,41 @@ impl ReplayHarness {
     self.last_outcome = String::from("Signal");
   }
 
+  fn receive_monitored(&mut self, fails: bool) {
+    let kit = ActorTestKit::new("MonitorOrder");
+    let events = kit.create_test_probe::<String>();
+    let target = events.actor_ref().clone();
+    let behavior = Behaviors::receive_message(move |message: String| {
+      assert_eq!(message, "monitor");
+      if fails {
+        target.tell(String::from("failed"));
+        panic!("monitored target failed");
+      }
+      target.tell(String::from("returned"));
+      Behaviors::same()
+    });
+    let actor = kit.spawn(Behaviors::monitor(events.actor_ref().clone(), behavior));
+    let send = || actor.tell(String::from("monitor"));
+    if fails {
+      LoggingTestKit::error("monitored target failed").expect(kit.system(), send);
+      events.expect_terminated(&actor);
+      self.alive = false;
+    } else {
+      send();
+    }
+    self.monitor_events = events.receive_messages(2);
+    self.last_outcome = self.monitor_events[1].clone();
+    if !fails {
+      send();
+      assert_eq!(events.receive_messages(2), ["monitor", "returned"]);
+    }
+  }
+
   fn step(&mut self, action: &str) {
     match action {
       | "init" => {},
+      | "receiveMonitored(false)" => self.receive_monitored(false),
+      | "receiveMonitored(true)" => self.receive_monitored(true),
       | "wrapWithTransform(1)" => self.wrap_with_transform(1),
       | "wrapWithTransform(2)" => self.wrap_with_transform(2),
       | "receiveMessage(true, true)" => self.receive_message(true, true),
@@ -285,6 +322,9 @@ impl ReplayHarness {
     if signals != expected.signal_count.as_i64() {
       return Err(mismatch("signalCount", signals.to_string(), expected.signal_count.as_i64().to_string()));
     }
+    if self.monitor_events != expected.monitor_events {
+      return Err(mismatch("monitorEvents", self.monitor_events.join(","), expected.monitor_events.join(",")));
+    }
     if self.last_outcome != expected.last_outcome {
       return Err(mismatch("lastOutcome", self.last_outcome.clone(), expected.last_outcome.clone()));
     }
@@ -292,14 +332,19 @@ impl ReplayHarness {
   }
 }
 
+fn replay_trace(name: &str, states: &[State]) -> Result<(), ReplayMismatch> {
+  let mut harness = ReplayHarness::new();
+  for (idx, state) in states.iter().enumerate() {
+    harness.step(&state.action);
+    harness.check(name, idx, state)?;
+  }
+  Ok(())
+}
+
 fn replay_fixture(json: &str) -> Result<(), ReplayMismatch> {
   let traces: BTreeMap<String, Vec<State>> = serde_json::from_str(json).expect("valid trace fixture json");
   for (name, states) in traces {
-    let mut harness = ReplayHarness::new();
-    for (idx, state) in states.iter().enumerate() {
-      harness.step(&state.action);
-      harness.check(&name, idx, state)?;
-    }
+    replay_trace(&name, &states)?;
   }
   Ok(())
 }
@@ -309,6 +354,23 @@ fn typed_behavior_interceptor_replays_selected_runs() {
   let json = include_str!("typed_behavior_interceptor_traces.json");
   if let Err(err) = replay_fixture(json) {
     panic!("positive Quint trace replay failed: {err:?}");
+  }
+}
+
+#[test]
+fn monitor_rejects_target_before_monitor() {
+  let json = include_str!("typed_behavior_interceptor_target_before_monitor_traces.json");
+  let traces: BTreeMap<String, Vec<State>> = serde_json::from_str(json).unwrap();
+  for (name, action, outcome) in [
+    ("monitorReturnTest", "receiveMonitored(false)", "returned"),
+    ("monitorFailureTest", "receiveMonitored(true)", "failed"),
+  ] {
+    let mismatch = replay_trace(name, &traces[name]).expect_err("target-first order must diverge");
+    assert_eq!(mismatch.step, 1);
+    assert_eq!(mismatch.action, action);
+    assert_eq!(mismatch.field, "monitorEvents");
+    assert_eq!(mismatch.actual, format!("monitor,{outcome}"));
+    assert_eq!(mismatch.expected, format!("{outcome},monitor"));
   }
 }
 

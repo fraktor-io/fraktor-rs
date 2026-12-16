@@ -1,49 +1,51 @@
-# `#1641` `ActorEventBus` が watch を外す時点の原典 v2.0.0 との照合・観察可能な差の検証
+# `#1641` Verification of `ActorEventBus` Unwatch Timing Against Upstream v2.0.0 and Observable Differences
 
-- 対象 issue：[#1641](https://github.com/fraktor-io/fraktor-rs/issues/1641)
-- 作成系統・モデル：`antigravity / gemini-4-neon-medium`
-- 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`）
-- RED 試験：`crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_red_test.rs`
+English | [日本語](./issue-1641-actor-event-bus-unwatch-timing.ja.md)
+
+- Target issue: [#1641](https://github.com/fraktor-io/fraktor-rs/issues/1641)
+- Authoring system/model: `antigravity / gemini-4-neon-medium`
+- Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`)
+- RED tests: `crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs`
 
 ---
 
-## 1. 原典 Pekko v2.0.0 と fraktor の対比（`file:line`）
+## 1. Upstream Pekko v2.0.0 vs. fraktor (`file:line`)
 
-| 操作・挙動 | 原典 Pekko `v2.0.0` の実装（`file:line`） | fraktor（`origin/main` `d5fe88250`） |
+| Operation / behavior | Upstream Pekko `v2.0.0` implementation (`file:line`) | fraktor (`origin/main` `d5fe88250`) |
 | :--- | :--- | :--- |
-| `subscribe(X, A)` に続き `subscribe(X, B)` | `EventBus.scala:309-330, 419-422`：CAS 成功ごとに `Register(X, seqNr)` を送信。`ActorClassificationUnsubscriber.scala:44-50` で毎回 `registered watch for X in <bus>` を出力し `context.watch(X)` を呼ぶ。`DeathWatch.scala:36-47` の `watching` は集合（参照カウンタ無し）なので 2 回目の `watch(X)` は no-op。 | `actor_event_bus.rs:140-158`：`SharedSubscriptions::watch(&X)` が未監視の初回のみ `true` を返すため、`registered watch` デバッグ事象は 1 回のみ出力。 |
-| `unsubscribe(X, A)`（`B` の購読が残る状態） | `EventBus.scala:366-383, 427-430`：他組の有無を見ず、CAS 成功ごとに無条件で `Unregister(X, seqNr)` を送信。`ActorClassificationUnsubscriber.scala:55-61` で即座に `unregistered watch of X in <bus>` を出力し `context.unwatch(X)` を呼ぶ。`DeathWatch.scala:68-77` は `watching -= X` で即座に監視を解除する。 | `actor_event_bus.rs:166-177`：`!self.subscriptions.holds_subscription_of(subscriber)` を確認し、他に購読が残る間は `unwatch` も `unregistered watch` 出力も行わない。 |
-| 上記の後に `X` が停止し、`publish(event(B))` を呼ぶ | `ActorClassificationUnsubscriber` は既に `X` を `unwatch` 済みのため `Terminated(X)` を受け取らない（`ActorClassificationUnsubscriber.scala:66-73` は不発）。結果、`(B, X)` が `mappings` に残り続け、`publish(event(B))` は停止済み `X` へ `X ! event`（`EventBus.scala:398`）して **`DeadLetter`** を発生させ、`unsubscribe(X, B)` も **`true`** を返す。 | `X` の監視が継続しているため停止コールバック（`actor_event_bus.rs:104-119`）が発火し、`(B, X)` が削除される。`publish(event(B))` は `DeadLetter` を出さず、`unsubscribe(X, B)` は **`false`** を返す。 |
-| 原典 `EventBusSpec.scala` の記述 | `EventBusSpec.scala:248-280`：テスト名は `"must unregister subscriber only after it unsubscribes from all of it's subscriptions"` だが、`unsubscribe(subs, a1)` 直後に `unregistered watch` が**出ていないこと**は検証せず、`unsubscribe(subs, a2)` 後に `fishForMessage` で `unregistered watch` を拾うだけのため、実装が `a1` 解除時に出していても通過してしまう。 | `crates/fraktor-actor/tests/event_bus_spec.rs:962-1002`：原典 Spec のテスト名どおり「最後の組の解除時のみ watch 解除」として実装・検証している。 |
+| `subscribe(X, A)` followed by `subscribe(X, B)` | `EventBus.scala:309-330, 419-422`: Sends `Register(X, seqNr)` on every successful CAS. `ActorClassificationUnsubscriber.scala:44-50` logs `registered watch for X in <bus>` and calls `context.watch(X)` each time. Because `watching` in `DeathWatch.scala:36-47` is a set (no reference count), the second `watch(X)` is a no-op. | `actor_event_bus.rs:140-158`: `SharedSubscriptions::watch(&X)` returns `true` only on the first unwatched subscription, so the `registered watch` debug event is emitted only once. |
+| `unsubscribe(X, A)` while subscription `B` remains | `EventBus.scala:366-383, 427-430`: Without checking for other pairs, unconditionally sends `Unregister(X, seqNr)` on every successful CAS. `ActorClassificationUnsubscriber.scala:55-61` immediately logs `unregistered watch of X in <bus>` and calls `context.unwatch(X)`. `DeathWatch.scala:68-77` removes `X` via `watching -= X`, unwatching immediately. | `actor_event_bus.rs:166-177`: Checks `!self.subscriptions.holds_subscription_of(subscriber)` and neither unwatches nor logs `unregistered watch` while any other subscription remains. |
+| `X` stops afterward and `publish(event(B))` is called | Because `ActorClassificationUnsubscriber` already unwatched `X`, it never receives `Terminated(X)` (`ActorClassificationUnsubscriber.scala:66-73` never fires). As a result, `(B, X)` remains in `mappings`, `publish(event(B))` sends `X ! event` (`EventBus.scala:398`) to the stopped `X` producing a **`DeadLetter`**, and `unsubscribe(X, B)` returns **`true`**. | Because `X` is still watched, the termination callback (`actor_event_bus.rs:104-119`) fires and removes `(B, X)`. `publish(event(B))` emits no `DeadLetter`, and `unsubscribe(X, B)` returns **`false`**. |
+| Upstream `EventBusSpec.scala` | `EventBusSpec.scala:248-280`: The test is named `"must unregister subscriber only after it unsubscribes from all of it's subscriptions"`, but it does not assert that `unregistered watch` is absent right after `unsubscribe(subs, a1)`. It only runs `fishForMessage` for `unregistered watch` after `unsubscribe(subs, a2)`, so the test passes even though the implementation emits it during `a1` unsubscription. | `crates/fraktor-actor/tests/event_bus_spec.rs:962-1002`: Implements and verifies the behavior described by the upstream spec name (unwatching only when the last pair is removed). |
 
 ---
 
-## 2. 利用者から観察できる差（結論：**差あり**）
+## 2. User-observable differences (Conclusion: **differences exist**)
 
-原典 Pekko `v2.0.0` の実装と fraktor の間には、以下の **利用者から直接観察できる 2 つの差**（およびデバッグ出力回数の差）が存在する。
+Two **directly user-observable differences** (plus a debug event count difference) exist between upstream Pekko `v2.0.0` and fraktor:
 
-1. **部分解除時のデバッグ事象タイミング**：`subscribe(X, A)`・`subscribe(X, B)` 後に `unsubscribe(X, A)` を呼んだ時点で、原典実装は `event_stream` に `Debug("unregistered watch of <X> in <bus>")` を出すが、fraktor は出さない。
-2. **部分解除後に購読者が停止したときの残存購読と `DeadLetter`**：`unsubscribe(X, A)` 後に `X` を止め `publish(event(B))` すると、原典実装では `(B, X)` が残ったまま停止済み `X` へ配送されて `DeadLetter` が発生し `unsubscribe(X, B)` が `true` を返すが、fraktor では停止時に `(B, X)` が消去され `DeadLetter` は発生せず `unsubscribe(X, B)` が `false` を返す。
+1. **Debug event timing on partial unsubscribe**: After `subscribe(X, A)` and `subscribe(X, B)`, calling `unsubscribe(X, A)` emits `Debug("unregistered watch of <X> in <bus>")` to `event_stream` in upstream, whereas fraktor does not.
+2. **Stale subscription and `DeadLetter` when the subscriber stops after partial unsubscribe**: Stopping `X` after `unsubscribe(X, A)` and calling `publish(event(B))` leaves `(B, X)` registered in upstream, delivering to stopped `X`, emitting a `DeadLetter`, and making `unsubscribe(X, B)` return `true`. In fraktor, stopping `X` removes `(B, X)`, no `DeadLetter` is emitted, and `unsubscribe(X, B)` returns `false`.
 
 ---
 
-## 3. 差を示す RED 試験
+## 3. RED tests demonstrating the differences
 
-`crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_red_test.rs` に、上記 2 つの観察可能な差をそれぞれ検証する RED 試験を配置した（実装は未変更）：
+`crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs` contains two RED tests, one for each observable difference (implementation unchanged):
 
 1. `partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko`
 2. `termination_after_partial_unsubscribe_leaves_remaining_subscription_and_dead_letters_as_in_pekko`
 
-### 実測結果
+### Measured results
 
-- `cargo test -p fraktor-actor --test actor_event_bus_unwatch_timing_red_test`（`heavy-queue run --priority bug:#1641`）：`0 passed; 2 failed`（0.50s）で 2 件とも想定どおり RED を確認。
-  - `partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko`：部分解除後に `unregistered watch` が出ず `timeout (500ms) during fishForMessage` で失敗。
-  - `termination_after_partial_unsubscribe_leaves_remaining_subscription_and_dead_letters_as_in_pekko`：停止時に `(a2, subs)` が削除されたため `bus.unsubscribe(&subs, &a2)` が `false` となり失敗。
-- `uv run python3 scripts/check_src_hygiene.py`：`checked 779 file(s), 0 violation(s)`。
+- `cargo test -p fraktor-actor --test actor_event_bus_unwatch_timing_red_test` (`heavy-queue run --priority bug:#1641`): `0 passed; 2 failed` (0.50s), confirming both RED cases as expected.
+  - `partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko`: Failed with `timeout (500ms) during fishForMessage` because `unregistered watch` was not emitted after partial unsubscribe.
+  - `termination_after_partial_unsubscribe_leaves_remaining_subscription_and_dead_letters_as_in_pekko`: Failed because `(a2, subs)` was removed on stop, making `bus.unsubscribe(&subs, &a2)` return `false`.
+- `uv run python3 scripts/check_src_hygiene.py`: `checked 779 file(s), 0 violation(s)`.
 
-### 原典 Pekko `v2.0.0` 実機実行による観測（`sbt` / Corretto 21）
+### Live observation on upstream Pekko `v2.0.0` (`sbt` / Corretto 21)
 
-`~/Sources/github.com/j5ik2o/pekko` の `v2.0.0`（commit `9fbd2283b1`）を一時 worktree へ取り出し、`ActorEventBusSpec` に検証ケースを 1 件追加して `heavy-queue run --priority bug:#1641 -- mise exec java@corretto-21.0.13.1.2 -- sbt "actor-tests/testOnly org.apache.pekko.event.ActorEventBusSpec -- -z 1641"` を実行した実測出力：
+Checked out `v2.0.0` (commit `9fbd2283b1`) from `$PEKKO_REPO` into a temporary worktree, added one verification case to `ActorEventBusSpec`, and ran `heavy-queue run --priority bug:#1641 -- mise exec java@corretto-21.0.13.1.2 -- sbt "actor-tests/testOnly org.apache.pekko.event.ActorEventBusSpec -- -z 1641"`:
 
 ```text
 [info] ActorEventBusSpec:
@@ -62,12 +64,12 @@ Coroner Thread Count starts at 16 in org.apache.pekko.event.ActorEventBusSpec
 [info] All tests passed.
 ```
 
-これにより、原典 `v2.0.0` 実機で (1) 部分解除 `unsubscribe(X, A)` 直後に `Debug("unregistered watch of ...")` が出ること、(2) `X` 停止後の `B` 宛 `publish` で `DeadLetter` が出ること、(3) `X` 停止後の `unsubscribe(X, B)` が `true` を返すこと、の 3 点すべてを実測で確認した。
+This live run on upstream `v2.0.0` directly confirmed all three points: (1) `Debug("unregistered watch of ...")` is emitted immediately after partial `unsubscribe(X, A)`, (2) publishing to `B` after `X` stops emits a `DeadLetter`, and (3) `unsubscribe(X, B)` after `X` stops returns `true`.
 
 ---
 
-## 4. `#1641` の方針判断への材料
+## 4. Input for `#1641` policy decision
 
-- 原典 Pekko `v2.0.0` の実装は、自身の Spec 名（`"must unregister subscriber only after it unsubscribes from all of it's subscriptions"`）に反して部分解除時に `unwatch` してしまい、停止済み購読者のエントリリークと `DeadLetter` を起こす挙動になっている。
-- **原典実装に合わせる場合**：本 RED 試験 2 本をそのまま受け入れ条件にし、`actor_event_bus.rs:171` の `!holds_subscription_of` 条件を外して `actor_event_bus_order.qnt` の `watched` 規則を更新する。
-- **原典 Spec 名（fraktor 現行挙動）を採る場合**：本調査の `file:line` を根拠に `docs/pekko-differences.md` へ意図的差異として記録する。
+- Upstream Pekko `v2.0.0` contradicts its own spec name (`"must unregister subscriber only after it unsubscribes from all of it's subscriptions"`), unwatching on partial unsubscribe and leaking stopped-subscriber entries that emit `DeadLetter`s.
+- **If matching upstream implementation**: Adopt these two RED tests as acceptance criteria, remove the `!holds_subscription_of` check at `actor_event_bus.rs:171`, and update the `watched` rule in `actor_event_bus_order.qnt`.
+- **If keeping the upstream spec name (current fraktor behavior)**: Record this as an intentional divergence in `docs/pekko-differences/`, citing the `file:line` references from this investigation.

@@ -110,7 +110,7 @@ A2 を後に回したまま、crate を分けることはできない。ask の�
 
 そのため、次の順にする（運用承認）。
 
-1. A2 に依らないもの：内部の参照を定義元に直す。syn-check の規則の変更と対照。型名の旧と新の表。`docs/migration.md` と `CHANGELOG.md` の下書き。
+1. A2 に依らないもの：内部の参照を定義元に直す。syn-check の規則の変更と対照。型名の旧と新の表。`docs/migration.md` の下書き。
 2. A2 の試作（S10-2 の上の別の列） のリンクの対照を、ブランチの CI（`execution-host-link-check`）で流す。公開の契約が決まるまで PR は出さない。
 3. crate の分割は 2 の上に積む。
 4. PR の順：S10-1、S10-2（抑制の禁止を同梱）、syn-check の規則の PR、S10-3 の crates の PR。抑制の禁止が入ると、規則を緩める変更は crates と同じ PR に入れられないため（#1044 の「この仕組みの代償」）。
@@ -320,7 +320,7 @@ Linux で `cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings` �
 | std の有無 | `--no-default-features` で、`fraktor_actor::adaptor` の型が無いこと、`fraktor_actor::kernel` の型があること（`tools/no-test-support-verify`） |
 | 公開面の差分 | `scripts/pub_api_diff.py` で、分ける前と後の公開名の一覧を比べる。増えるのは `fraktor_actor_kernel` の crate だけで、`fraktor_actor` の公開名は減らない |
 | 許可外の再公開の拒否 | 規則の PR の対照（上の表） |
-| 型名の旧と新 | 上の表の「未測」を、分けた版で実測する。`docs/migration.md` と `CHANGELOG.md` に書く |
+| 型名の旧と新 | 上の表の「未測」を、分けた版で実測する。`docs/migration.md` に書く |
 
 ## 利用者向けの文書の下書き
 
@@ -336,12 +336,8 @@ Linux で `cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings` �
 > |:--|:--|:--|
 > | （分けた版の実測で埋める） | | |
 
-### `CHANGELOG.md`（新規）
+### Release notes for the pull request
 
-> ## Unreleased
->
-> ### Changed
->
 > - kernel を crate `fraktor-actor-kernel` に分けた（#931）。`fraktor_actor::kernel::...`、`fraktor_actor::adaptor::...` の公開のパスは変わらない。
 > - 型の表示が変わる：kernel の型と ask の一族の型の名前は `fraktor_actor_kernel::kernel::...` で始まる（`type_name`、`payload_type_name`、dead letter の行、`pekkoMessageClass`）。型名を文字列で照合している利用者は、`docs/migration.md` の表で直す。
 
@@ -404,7 +400,7 @@ A2 はオーナーが承認した（オーナー承認、公開の仕様）。�
 | (2) | 90ad3f82a | port：`deadline.rs`、`define_execution_host!(Host, deadlines)`、印と値の組を返す `…_v0_1_0` の記号、版 0.1.0。port を名指す Cargo.lock を直した |
 | (2) | d5e1f242d | ask の固有メソッド6つと型9つを kernel の crate（`pattern` に7つ、`actor` に2つ）に移し、バンドルの `src/adaptor.rs` は承認の9件だけを再公開する。ask の protocol は `AskTimer::LINKED`（port の `deadline_timer()`）を使い、`ActorSystem::start` は `blocking-api` のとき期限の時計を1回読む。C' の時計は adaptor-std の `StdExecutionHost` の `DeadlineTimer` に移した。kernel-test-host は port だけで組んだ std の期限の時計を持ち、`(KernelTestHost, deadlines)` を定める。ask の MBT を kernel に移し、ci.yml の quint-connect MBT のバンドルの行を消した。バンドルの `spin` を外した。kernel の crate だけの clippy（3つの feature の組み）を CI の check に足した。型名の試験、試験の対応表、ライセンスの線引きの一覧 |
 | (2) | 0051e4cd2 | execution-host-link-check：A2 の試作の `deadline/` と、check.py を分けた形を、案 a だけにして取り込んだ。本物の kernel の crate の対照 `real-kernel/` を足した |
-| (2) | c97a7ff0e | `docs/migration.md`、`CHANGELOG.md`（新規）、固定案の文書に補足6・7 |
+| (2) | c97a7ff0e | `docs/migration.md`、固定案の文書に補足6・7 |
 | (2) | 0bffab090 | この節（計画の文書） |
 | (2) の直し | 0b442d0d9 | 固定案の文書の §14 を main の文（印は `static PROVIDER` の番地）に戻した（試作のブランチの文は、文字列の印の古い文だった）。`tests/kernel_util_compatibility.rs` の doc の文を、新しい表示に合わせた。この節に規則の変更と残る判断を足した |
 | (2) の続き | 427bfa8c6 | `define_execution_host!` を公開の API として説明し、2つの形の doctest と移行注記を足した（決定 2） |

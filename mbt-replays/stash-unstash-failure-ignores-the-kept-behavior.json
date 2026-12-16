@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt",
   "source": "crates/fraktor-testkit-typed/tests/stash_unstash_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-testkit-typed",
   "target": "stash_unstash_failure_mbt_test",
   "test": "stash_unstash_failure_rejects_post_stop_to_the_behavior_the_delivery_began_with",

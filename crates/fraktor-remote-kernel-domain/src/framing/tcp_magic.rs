@@ -39,6 +39,35 @@ impl TcpMagic {
     Self { word: bytes[0] as u32 + bytes[1] as u32 * 256 + bytes[2] as u32 * 65_536 + bytes[3] as u32 * 16_777_216 }
   }
 
+  /// The magic of one `tcp-magic` setting given as its UTF-8 bytes: the first four bytes, or
+  /// `None` when the setting produces fewer than four (`ArterySettings.scala:127-132,136-142`).
+  #[must_use]
+  pub const fn from_setting(bytes: &[u8]) -> Option<Self> {
+    if bytes.len() < Self::LENGTH {
+      return None;
+    }
+    Some(Self::new([bytes[0], bytes[1], bytes[2], bytes[3]]))
+  }
+
+  /// Whether `values[index]` is the first occurrence of its magic in `values`, so that keeping
+  /// exactly these entries in index order drops duplicates after truncation and keeps the first
+  /// (`.distinct`, `ArterySettings.scala:142`). An `index` past the end is never kept.
+  #[must_use]
+  pub fn is_first_occurrence(values: &[TcpMagic], index: usize) -> bool {
+    if index >= values.len() {
+      return false;
+    }
+    let word = values[index].word;
+    let mut earlier = 0;
+    while earlier < index {
+      if values[earlier].word == word {
+        return false;
+      }
+      earlier += 1;
+    }
+    true
+  }
+
   /// The bytes as they appear on the wire.
   #[must_use]
   pub const fn bytes(self) -> [u8; 4] {

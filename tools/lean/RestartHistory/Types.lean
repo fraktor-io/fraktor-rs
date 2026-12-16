@@ -59,6 +59,16 @@ inductive actor.selection_anchor.SelectionAnchor where
 | LookupRoot : actor.selection_anchor.SelectionAnchor
 | DeadLetters : actor.selection_anchor.SelectionAnchor
 
+/-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 29:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.system_terminate_decision.SystemTerminateDecision where
+| DoNothing : actor.system_terminate_decision.SystemTerminateDecision
+| ExitImmediately : actor.system_terminate_decision.SystemTerminateDecision
+| TerminateOnly : actor.system_terminate_decision.SystemTerminateDecision
+| TerminateAndExit : actor.system_terminate_decision.SystemTerminateDecision
+
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
     Visibility: public -/
@@ -210,6 +220,14 @@ inductive event.logger_init_verdict.LoggerInitVerdict where
 | FailWithWarning : event.logger_init_verdict.LoggerInitVerdict
 | FailUnexpected : event.logger_init_verdict.LoggerInitVerdict
 | FailAsk : event.logger_init_verdict.LoggerInitVerdict
+
+/-- [fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 28:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.notification_sequence.NotificationSequence where
+| InOrder : event.notification_sequence.NotificationSequence
+| Blocked : event.notification_sequence.NotificationSequence
 
 /-- [fraktor_actor_kernel_domain::event::utc_time_of_day::UtcTimeOfDay]
     Source: 'crates/fraktor-actor-kernel-domain/src/event/utc_time_of_day.rs', lines 34:0-39:1

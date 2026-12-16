@@ -30,15 +30,12 @@ SHA = "a" * 40
 
 
 class PublishOrderTest(unittest.TestCase):
-    def test_22_crate_5_layer_topological_order_fixture(self):
+    def test_topological_order_fixture(self):
         plan = crates.compute_publish_order(workspace_metadata("0.1.0"))
         self.assertEqual(plan.layers, EXPECTED_LAYERS)
-        self.assertEqual([len(layer) for layer in plan.layers], [7, 7, 3, 4, 1])
-        self.assertEqual(len(plan.ordered), 22)
-        self.assertIn("fraktor-stream-typed", plan.layers[3])
         self.assertNotIn("fraktor-examples", plan.ordered)
 
-    def test_real_workspace_cargo_metadata_matches_5_layer_order(self):
+    def test_real_workspace_cargo_metadata_matches_layer_order(self):
         result = subprocess.run(
             [sys.executable, str(GITHUB / "crates-io.py"), "plan", "--manifest-path", str(ROOT / "Cargo.toml")],
             capture_output=True,
@@ -48,6 +45,23 @@ class PublishOrderTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
         self.assertEqual([tuple(layer) for layer in payload["layers"]], list(EXPECTED_LAYERS))
+
+    def test_new_library_and_non_library_members(self):
+        metadata = workspace_metadata()
+        root = metadata["workspace_root"]
+        for name, folder, kind in (("new-lib", "crates", "lib"), ("cli", "crates", "bin"), ("helper", "tools", "lib")):
+            metadata["workspace_members"].append(name)
+            metadata["packages"].append(
+                {
+                    "id": name,
+                    "name": name,
+                    "manifest_path": f"{root}/{folder}/{name}/Cargo.toml",
+                    "targets": [{"kind": [kind]}],
+                    "dependencies": [{"name": ALL_CRATES[-1], "kind": "build"}],
+                }
+            )
+        plan = crates.compute_publish_order(metadata)
+        self.assertEqual(plan.layers, (*EXPECTED_LAYERS, ("new-lib",)))
 
     def test_cycle_rejection(self):
         cyclic_normal = workspace_metadata("0.1.0", extra_deps={"fraktor-actor-port": [("fraktor-actor", None)]})
@@ -65,7 +79,7 @@ class PublishOrderTest(unittest.TestCase):
             crates.compute_publish_order(self_cycle)
         self.assertIn("cycle", str(ctx.exception))
 
-    def test_unexpected_crate_count_rejected(self):
+    def test_missing_workspace_member_rejected(self):
         missing = workspace_metadata("0.1.0", drop_crates={"fraktor-testkit-typed"})
         with self.assertRaises(crates.Stop):
             crates.compute_publish_order(missing)
@@ -88,10 +102,10 @@ class ManifestAndFileSecurityTest(unittest.TestCase):
         crates.record_manifest(version, lock, crates_dir, manifest_path, workspace_metadata(version))
         return lock, crates_dir, manifest_path
 
-    def test_record_and_verify_22_crates(self):
+    def test_record_and_verify_all_crates(self):
         _, crates_dir, manifest_path = self._populate_crates("0.1.0")
         manifest = crates.load_manifest(manifest_path)
-        self.assertEqual(len(manifest.ordered), 22)
+        self.assertEqual(manifest.ordered, list(ALL_CRATES))
         crates.verify_crates(manifest, crates_dir)
 
     def test_verify_crates_fails_closed_on_sha256_mismatch_or_missing_or_symlink(self):
@@ -261,7 +275,7 @@ class StubHttpTest(unittest.TestCase):
         self.assertEqual(index_reqs[0].get("Cache-Control"), "no-cache")
 
     def test_publish_loop_partial_failure_idempotent_resume(self):
-        """Crates 1-11 already published -> skips 1-11 and publishes + confirms 12-22."""
+        """Skip previously published crates and confirm the remainder."""
         version = "0.1.1"
         lock = self.dir / "Cargo.lock"
         lock.write_bytes(b"# lock\n")
@@ -272,9 +286,9 @@ class StubHttpTest(unittest.TestCase):
         manifest_path = self.dir / "manifest.json"
         manifest = crates.record_manifest(version, lock, crates_dir, manifest_path, workspace_metadata(version))
 
-        # Simulate prior partial run: first 11 crates already published with valid OIDC trustpub.
-        already_published = list(ALL_CRATES[:11])
-        remaining = list(ALL_CRATES[11:])
+        split = len(ALL_CRATES) // 2
+        already_published = list(ALL_CRATES[:split])
+        remaining = list(ALL_CRATES[split:])
         for name in already_published:
             self.stub.add(name, version, sha=SHA, checksum=manifest.crates[name])
 

@@ -57,9 +57,11 @@ impl Command {
     let args = args.strip_suffix(')').expect("the end of the action arguments");
     let indexes: Vec<usize> = args.split(',').map(|arg| arg.trim().parse().expect("a Quint index")).collect();
     match (verb, indexes.as_slice()) {
-      | ("subscribe", &[s, c]) if s < SUBSCRIBERS && c < CHANNELS => Self::Subscribe(s, c),
-      | ("unsubscribe", &[s, c]) if s < SUBSCRIBERS && c < CHANNELS => Self::Unsubscribe(s, c),
-      | ("publish", &[event]) if event <= CHANNELS => Self::Publish(event),
+      | ("subscribe" | "bugSubscribeReturnsTrue", &[s, c]) if s < SUBSCRIBERS && c < CHANNELS => Self::Subscribe(s, c),
+      | ("unsubscribe" | "bugUnsubscribeReturnsTrue", &[s, c]) if s < SUBSCRIBERS && c < CHANNELS => {
+        Self::Unsubscribe(s, c)
+      },
+      | ("publish" | "bugPublishDropsDelivery", &[event]) if event <= CHANNELS => Self::Publish(event),
       | ("stopSubscriber", &[s]) if s < SUBSCRIBERS => Self::StopSubscriber(s),
       | ("stopClassifier", &[c]) if c < CHANNELS => Self::StopClassifier(c),
       | other => panic!("unknown EventBus action or arguments {other:?}"),
@@ -291,6 +293,9 @@ struct Runs {
   classifier_death_keeps_subscriptions_test: Option<Vec<Row>>,
   subscriber_death_removes_subscriptions_test: Option<Vec<Row>>,
   partial_unsubscribe_ends_watch_test: Option<Vec<Row>>,
+  bug_duplicate_subscribe_returns_true_test: Option<Vec<Row>>,
+  bug_missing_unsubscribe_returns_true_test: Option<Vec<Row>>,
+  bug_publish_drops_delivery_test: Option<Vec<Row>>,
 }
 
 fn runs(fixture: &str, count: usize) -> Vec<(&'static str, Vec<Row>)> {
@@ -303,6 +308,9 @@ fn runs(fixture: &str, count: usize) -> Vec<(&'static str, Vec<Row>)> {
     ("classifierDeathKeepsSubscriptionsTest", set.classifier_death_keeps_subscriptions_test),
     ("subscriberDeathRemovesSubscriptionsTest", set.subscriber_death_removes_subscriptions_test),
     ("partialUnsubscribeEndsWatchTest", set.partial_unsubscribe_ends_watch_test),
+    ("bugDuplicateSubscribeReturnsTrueTest", set.bug_duplicate_subscribe_returns_true_test),
+    ("bugMissingUnsubscribeReturnsTrueTest", set.bug_missing_unsubscribe_returns_true_test),
+    ("bugPublishDropsDeliveryTest", set.bug_publish_drops_delivery_test),
   ]
   .into_iter()
   .filter_map(|(name, rows)| rows.map(|rows| (name, rows)))
@@ -367,6 +375,25 @@ fn event_bus_classification_rejects_the_quint_mutants() {
         expected: Lifecycle { watched: vec![0], ..Lifecycle::default() },
         observed: Lifecycle::default(),
       },
+    ),
+    (
+      include_str!(
+        "../../../../fraktor-actor/tests/event_bus_classification_bug_duplicate_subscribe_returns_true_traces.json"
+      ),
+      1,
+      Divergence::Outcome { step: 2, expected: true_reply(), observed: Outcome::default() },
+    ),
+    (
+      include_str!(
+        "../../../../fraktor-actor/tests/event_bus_classification_bug_missing_unsubscribe_returns_true_traces.json"
+      ),
+      1,
+      Divergence::Outcome { step: 1, expected: true_reply(), observed: Outcome::default() },
+    ),
+    (
+      include_str!("../../../../fraktor-actor/tests/event_bus_classification_bug_publish_drops_delivery_traces.json"),
+      1,
+      Divergence::Outcome { step: 2, expected: Outcome::default(), observed: delivery() },
     ),
   ];
   for (fixture, count, expected) in controls {

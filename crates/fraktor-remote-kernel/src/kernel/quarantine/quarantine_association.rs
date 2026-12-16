@@ -20,9 +20,11 @@
 
 use alloc::collections::BTreeSet;
 
+use fraktor_remote_kernel_domain::quarantine::QuarantineStreamState;
+
 use super::{
   InboundEnvelopeOrigin, InboundPacket, InboundQuarantineCheck, InboundQuarantineDecision, InboundQuarantineEnvelope,
-  QuarantineNotice, QuarantineOriginPolicy, QuarantineSendOutcome, QuarantineStreamState,
+  QuarantineNotice, QuarantineOriginPolicy, QuarantineSendOutcome,
 };
 
 /// Sans-IO quarantine state machine for one remote address association.
@@ -254,7 +256,7 @@ impl QuarantineAssociation {
   /// Parks an inbound packet on the current association before `InboundQuarantineCheck`,
   /// rejecting it once the association has been removed from the registry.
   pub fn defer_inbound(&mut self, packet: InboundPacket) -> bool {
-    if self.streams == QuarantineStreamState::Removed || self.parked_frame.is_some() {
+    if !self.streams.admits_inbound(self.parked_frame.is_some()) {
       return false;
     }
     self.parked_frame = Some(InboundQuarantineEnvelope::current(packet));

@@ -11,7 +11,9 @@ module remote_quarantine {
   type Origin = CurrentAssociation | RemovedAssociation(OriginPolicy)
   type Envelope = { packet: Packet, origin: Origin }
   type Frame = NoFrame | PendingFrame(Envelope)
-  type CheckMode = Normal | BypassMarker | BypassReplyRules | UseReplacement
+  // Every mode except Normal exists only for the mutation checks; RequireKnownOrigin drops
+  // pre-handshake envelopes, which InboundQuarantineCheck.scala:74-76 forwards.
+  type CheckMode = Normal | BypassMarker | BypassReplyRules | UseReplacement | RequireKnownOrigin
   type Notice = NoNotice | PendingNotice(int) | PublishingNotice({ uid: int, harmless: bool })
   type Streams = Active | Idle | Removed
   type Outcome =
@@ -151,7 +153,7 @@ module remote_quarantine {
         association' = {
           ...a, frame: NoFrame, outcome: Checked({
             envelope: envelope,
-            delivered: mode == BypassMarker or not(policy.marked),
+            delivered: (mode == BypassMarker or not(policy.marked)) and (mode != RequireKnownOrigin or policy.known),
             replied: policy.marked and (mode == BypassReplyRules or canReply(policy, envelope.packet)),
           }),
         },
@@ -278,6 +280,7 @@ module remote_quarantine {
   action mutantEarlyRemoveStep = any { step, removeWith(false) }
   action mutantUseReplacementAssociationStep = any { step, checkInboundWith(UseReplacement) }
   action mutantAcceptRemovedInboundStep = any { step, deferInboundWith(parkedPacket, true) }
+  action mutantDropPreHandshakeInboundStep = any { step, checkInboundWith(RequireKnownOrigin) }
 
   pure def packet(uid: int, lane: Lane, kind: Kind, propagate: bool): Packet =
     { uid: uid, lane: lane, kind: kind, propagateHarmless: propagate }
@@ -390,4 +393,8 @@ module remote_quarantine {
 
   run bugCheckParkedFrameAgainstReplacementTest =
     reestablishWithFrameWaiting.then(checkInboundWith(UseReplacement)).expect(not(deliveryRespectsOrigin))
+
+  run bugDropPreHandshakeInboundTest =
+    init.then(deferInbound(packet(1, Control, Payload, false)))
+      .then(checkInboundWith(RequireKnownOrigin)).expect(not(deliveryRespectsOrigin))
 }

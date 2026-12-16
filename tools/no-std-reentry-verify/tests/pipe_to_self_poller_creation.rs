@@ -177,6 +177,7 @@ impl Future for TrackedFuture {
     let mut guard = self.state.lock().unwrap();
     self.shared.polls.fetch_add(1, Ordering::SeqCst);
     if let Some(value) = guard.0.take() {
+      thread::sleep(self.shared.ready_poll_delay);
       Poll::Ready(Ok(value))
     } else {
       guard.1 = Some(cx.waker().clone());
@@ -202,6 +203,9 @@ struct Shared {
   dead_lettered: AtomicUsize,
   stopped: AtomicBool,
   actor_b_path: Mutex<Option<ActorPath>>,
+  /// How long a poll that finds the future ready takes, to hold the replay
+  /// between that poll and the release of the future.
+  ready_poll_delay: Duration,
 }
 
 /// A boundary that reports the platform's monotonic clock, so that the
@@ -330,10 +334,11 @@ struct DeferredHarness {
   b_after_pipe_tx: Option<mpsc::Sender<()>>,
   b_piped_rx: mpsc::Receiver<()>,
   future_b: Option<Arc<FutureState>>,
+  piped_ready: bool,
 }
 
 impl DeferredHarness {
-  fn new() -> Self {
+  fn new(ready_poll_delay: Duration) -> Self {
     let gate_armed = GateOwner::default();
     let ((entered_tx, entered_rx), (release_tx, release_rx)) = (mpsc::channel(), mpsc::channel());
     let pool = GatedPoolExecutor::new(3, Arc::clone(&gate_armed), (entered_tx, release_rx));
@@ -341,7 +346,7 @@ impl DeferredHarness {
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::clone(&pool) as Arc<dyn TaskExecutor>));
     let mut system = ActorSystem::with_setup("PipePollerMbt", Arc::new(ClockBoundary(Instant::now())), setup);
-    let shared = Arc::new(Shared::default());
+    let shared = Arc::new(Shared { ready_poll_delay, ..Shared::default() });
     let counted = Arc::clone(&shared);
     let counter = system.actor_of(ClassicProps::new(move || DeadLetterCounter(Arc::clone(&counted))));
     system.event_stream().subscribe(Some(counter), EventClass::of::<DeadLetter>());
@@ -371,6 +376,7 @@ impl DeferredHarness {
       b_after_pipe_tx: Some(b_after_pipe_tx),
       b_piped_rx,
       future_b: None,
+      piped_ready: false,
     }
   }
 
@@ -428,7 +434,8 @@ impl DeferredHarness {
     match action {
       | "init" => {},
       | "pipePendingWhilePollerCreating" | "pipeReadyWhilePollerCreating" => {
-        let ready = action.starts_with("pipeReady").then_some("ok");
+        self.piped_ready = action.starts_with("pipeReady");
+        let ready = self.piped_ready.then_some("ok");
         let state_b = Arc::new(FutureState::new((ready, None)));
         self.future_b = Some(Arc::clone(&state_b));
         self.actor_b.tell(ActorBCmd::PipeDeferred(state_b));
@@ -459,13 +466,16 @@ impl DeferredHarness {
         self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
         // A pending pipe stays with the poller after its first poll; a ready
         // one has sent its result once the actor handled it and the future
-        // is dropped.
+        // is dropped. The outcome comes from the pipe step, as a ready pipe
+        // looks pending between its poll and the release of its future.
+        let piped_ready = self.piped_ready;
         Self::wait_until(
           self.system.as_mut(),
           || {
+            let polled = self.shared.polls.load(Ordering::SeqCst) >= 1;
             let live = self.shared.live.load(Ordering::SeqCst);
             let sent = self.shared.handled.lock().unwrap().len() + self.shared.dead_lettered.load(Ordering::SeqCst);
-            self.shared.polls.load(Ordering::SeqCst) >= 1 && ((live == 1 && sent == 0) || (live == 0 && sent == 1))
+            if piped_ready { live == 0 && sent == 1 } else { polled && live == 1 && sent == 0 }
           },
           "deferred pipe was not polled on completion",
         );
@@ -527,7 +537,14 @@ impl Drop for DeferredHarness {
 }
 
 fn replay(frames: &[Frame]) -> Result<(), Box<(usize, Frame, Frame)>> {
-  let mut harness = DeferredHarness::new();
+  replay_with_ready_poll_delay(frames, Duration::ZERO)
+}
+
+fn replay_with_ready_poll_delay(
+  frames: &[Frame],
+  ready_poll_delay: Duration,
+) -> Result<(), Box<(usize, Frame, Frame)>> {
+  let mut harness = DeferredHarness::new(ready_poll_delay);
   for (i, frame) in frames.iter().enumerate() {
     harness.step(&frame.action);
     let actual = harness.snapshot(&frame.action);
@@ -567,6 +584,17 @@ fn typed_pipe_to_self_deferred_replays_the_runs() {
       let (step, expected, actual) = *divergence;
       panic!("run {name} diverged at step {step} ({}): expected {expected:?}, got {actual:?}", expected.action);
     }
+  }
+}
+
+#[test]
+fn typed_pipe_to_self_deferred_replays_a_slow_ready_poll() {
+  let t: DeferredTraces = itf::from_str(include_str!("typed_pipe_to_self_deferred_traces.json")).unwrap();
+  let frames = &t.deferred_ready_pipe_delivers_when_poller_creation_completes_test;
+  assert!(frames.iter().any(|frame| frame.action == "pollerCreationCompletes"), "the run has no completion step");
+  if let Err(divergence) = replay_with_ready_poll_delay(frames, dilated(Duration::from_millis(50))) {
+    let (step, expected, actual) = *divergence;
+    panic!("slow ready poll diverged at step {step} ({}): expected {expected:?}, got {actual:?}", expected.action);
   }
 }
 
