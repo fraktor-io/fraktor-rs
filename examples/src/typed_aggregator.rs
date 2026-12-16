@@ -35,9 +35,11 @@ pub use quote::Quote;
 pub use request_quote::RequestQuote;
 
 /// Builds a generic aggregator behavior that invokes `send_requests` with a
-/// reply adapter, collects up to `expected_replies` replies (or stops when
-/// `timeout` elapses with no further messages), passes the collected replies to
-/// `aggregate_replies`, sends the result to `reply_to`, and stops itself.
+/// reply adapter and collects replies until exactly `expected_replies` have
+/// arrived or `timeout` elapses with no further messages. It then passes the
+/// collected replies to `aggregate_replies`, sends the result to `reply_to`,
+/// and stops itself. With `expected_replies == 0` no reply completes the
+/// aggregation, so the result is sent on the receive timeout.
 ///
 /// Mirrors Apache Pekko v2.0.0 `Aggregator.apply` (`Aggregator.scala`, `#behavior`).
 pub fn aggregator<Reply, Aggregate, SendRequests, AggregateReplies>(
@@ -58,10 +60,6 @@ where
     ctx.set_receive_timeout(timeout, Command::ReceiveTimeout);
     let reply_adapter = ctx.message_adapter(Command::WrappedReply);
     send_requests(reply_adapter);
-    if expected_replies == 0 {
-      reply_to.tell(aggregate_replies(Vec::new()));
-      return Behaviors::stopped();
-    }
     collecting(expected_replies, reply_to.clone(), Arc::clone(&aggregate_replies), Vec::new())
   })
 }
@@ -81,7 +79,7 @@ where
     | Command::WrappedReply(reply) => {
       let mut next_replies = replies.clone();
       next_replies.push(reply);
-      if next_replies.len() >= expected_replies {
+      if next_replies.len() == expected_replies {
         reply_to.tell(aggregate_replies(next_replies));
         Behaviors::stopped()
       } else {

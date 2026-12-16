@@ -14,6 +14,7 @@
     "death-watch-deliver-external-dwn-while-terminated-queued",
     "death-watch-drop-terminated-on-deliver-dwn",
     "death-watch-restart-child-notifies",
+    "death-watch-supervisor-restart-limit-drop-terminated",
     "death-watch-receive-terminated-by-name",
     "death-watch-dead-letters-watch-answer",
     "death-watch-ignore-uid-on-dwn"

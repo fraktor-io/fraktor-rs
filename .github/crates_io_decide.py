@@ -9,9 +9,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
-EXPECTED_CRATE_COUNT = 22
-EXPECTED_LAYER_COUNT = 5
-EXCLUDED_CRATES = frozenset({"fraktor-examples"})
+from release_workspace import library_packages
+
 RETRYABLE = frozenset({429, 500, 502, 503, 504})
 
 RELEASE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -129,34 +128,9 @@ def parse_retry_after(headers: object, now: datetime | None = None) -> float | N
     return val if val >= 0 else None
 
 
-def _workspace_packages(metadata: dict, excluded: frozenset[str]) -> dict[str, dict]:
-    if not isinstance(metadata, dict) or not isinstance(metadata.get("packages"), list):
-        raise Stop("cargo metadata must contain a 'packages' list")
-    raw_m = metadata.get("workspace_members")
-    members = set(raw_m) if isinstance(raw_m, list) else None
-    pkgs: dict[str, dict] = {}
-    for pkg in metadata["packages"]:
-        if not isinstance(pkg, dict) or (members is not None and pkg.get("id") not in members):
-            continue
-        name = pkg.get("name")
-        if not isinstance(name, str) or name in excluded:
-            continue
-        if name in pkgs:
-            raise Stop(f"duplicate workspace package {name!r}")
-        pkgs[name] = pkg
-    return pkgs
-
-
-def compute_publish_order(
-    metadata: dict,
-    expected_count: int = EXPECTED_CRATE_COUNT,
-    expected_layers: int | None = EXPECTED_LAYER_COUNT,
-    excluded: frozenset[str] = EXCLUDED_CRATES,
-) -> PublishPlan:
-    """Compute layered topological order (normal + build deps; alphabetical ties)."""
-    pkgs = _workspace_packages(metadata, excluded)
-    if len(pkgs) != expected_count:
-        raise Stop(f"expected {expected_count} library crates, found {len(pkgs)}")
+def compute_publish_order(metadata: dict) -> PublishPlan:
+    """Compute layered topological order (normal + build deps with alphabetical ties)."""
+    pkgs = library_packages(metadata, Stop)
     deps: dict[str, set[str]] = {}
     for name, pkg in pkgs.items():
         pkg_deps: set[str] = set()
@@ -175,13 +149,11 @@ def compute_publish_order(
         layers.append(tuple(ready))
         placed.update(ready)
         remaining.difference_update(ready)
-    if expected_layers is not None and len(layers) != expected_layers:
-        raise Stop(f"expected {expected_layers} topological layers, found {len(layers)}")
     return PublishPlan(tuple(layers))
 
 
 def verify_metadata_versions(metadata: dict, version: str, plan: PublishPlan) -> None:
-    pkgs = _workspace_packages(metadata, EXCLUDED_CRATES)
+    pkgs = library_packages(metadata, Stop)
     skewed = sorted(
         f"{name}={pkgs[name].get('version')!r}"
         for name in plan.ordered

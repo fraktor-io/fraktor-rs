@@ -21,14 +21,17 @@ use std::hash::{BuildHasher, RandomState};
 use std::process;
 use std::sync::{Arc, Once};
 
+use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
-  user_name, ChannelBoundary as StdChannelBoundary, StdThreadFactory, ThreadPoolExecutorFactory, UnwindCatcher,
+  user_name, ChannelBoundary as StdChannelBoundary, StdProcessExit, StdThreadFactory, ThreadPoolExecutorFactory,
+  UnwindCatcher,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
+use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::{DispatcherExecutorFactory, ThreadFactory, Transport, WakeSignal};
+use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, ThreadFactory, Transport, WakeSignal};
 
 /// Carries the messages that have no mailbox to go to over a
 /// standard-library channel.
@@ -69,6 +72,14 @@ impl ShardBoundary for ChannelBoundary {
 
   fn exit_on_fatal_error(&self) {
     self.transport.exit_on_fatal_error();
+  }
+
+  fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
+    Some(Arc::new(StdProcessExit))
+  }
+
+  fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    Some(StdShutdownHooks::shared())
   }
 
   fn thread_factory(&self, system_name: &str) -> Option<Arc<dyn ThreadFactory>> {

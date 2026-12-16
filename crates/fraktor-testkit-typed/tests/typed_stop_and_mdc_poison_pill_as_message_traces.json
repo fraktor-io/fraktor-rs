@@ -1,0 +1,3 @@
+{
+"bugPoisonPillAsMessageTest":[{"action":"init","actor":{"alive":false,"postStops":0,"callbackRuns":0,"startMdc":"none","handledMdc":"none","outsideMdc":"none","failureMdc":"none"}},{"action":"spawn(\"pillAny\")","actor":{"alive":true,"postStops":0,"callbackRuns":0,"startMdc":"none","handledMdc":"none","outsideMdc":"none","failureMdc":"none"}},{"action":"bugPoisonPillAsMessage","actor":{"alive":true,"postStops":0,"callbackRuns":0,"startMdc":"none","handledMdc":"none","outsideMdc":"none","failureMdc":"none"}}]
+}

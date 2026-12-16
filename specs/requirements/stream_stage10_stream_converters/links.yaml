@@ -42,8 +42,7 @@ scenarios:
     - sinkUpstreamFinish
     - sinkUpstreamFails
     - readerSeeMarker
-    mbt_replays:
-    - mbt-replays/stream-io-stream-converters.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:70-111
@@ -60,8 +59,7 @@ scenarios:
     - readerSeeMarker
     - sinkOnPush
     - readerClose
-    mbt_replays:
-    - mbt-replays/stream-io-stream-converters.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
@@ -79,8 +77,7 @@ scenarios:
     - stageEmitSend
     - writerClose
     - outStageStops
-    mbt_replays:
-    - mbt-replays/stream-io-stream-converters.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-121
@@ -100,8 +97,7 @@ scenarios:
     - issAbruptStop
     - ossFails
     - ossPostStop
-    mbt_replays:
-    - mbt-replays/stream-io-stream-converters.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests:
     - crates/fraktor-stream/tests/input_stream_source_spec.rs::record_number_of_bytes_read
     - crates/fraktor-stream/tests/input_stream_source_spec.rs::return_fail_if_close_fails

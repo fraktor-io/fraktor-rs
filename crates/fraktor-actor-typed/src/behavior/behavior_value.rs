@@ -37,6 +37,9 @@ use crate::{
 /// Builds the behavior a deferred behavior stands for.
 type Factory<T> = Arc<dyn Fn(&mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> + Send + Sync>;
 
+/// Post-stop callback attached to `Behaviors::stopped_with_post_stop`.
+type PostStopCallback = Arc<dyn Fn() + Send + Sync>;
+
 /// How an actor reacts to its next message or signal.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.Behavior`, and the interpreter of its
@@ -62,7 +65,7 @@ enum Kind<T: 'static> {
   Ignore,
   Unhandled,
   Same,
-  Stopped,
+  Stopped(Option<PostStopCallback>),
   Failed(ActorError),
 }
 
@@ -112,7 +115,18 @@ impl<T: 'static> Behavior<T> {
   }
 
   pub(crate) const fn stopped() -> Self {
-    Self { kind: Kind::Stopped }
+    Self { kind: Kind::Stopped(None) }
+  }
+
+  pub(crate) fn stopped_with_post_stop(post_stop: PostStopCallback) -> Self {
+    Self { kind: Kind::Stopped(Some(post_stop)) }
+  }
+
+  pub(crate) fn post_stop_callback(&self) -> Option<PostStopCallback> {
+    match &self.kind {
+      | Kind::Stopped(callback) => callback.clone(),
+      | _ => None,
+    }
   }
 
   pub(crate) const fn failed(cause: ActorError) -> Self {
@@ -130,7 +144,7 @@ impl<T: 'static> Behavior<T> {
   ///
   /// Mirrors `Behavior.isAlive`.
   pub fn is_alive(&self) -> bool {
-    !matches!(self.kind, Kind::Stopped | Kind::Failed(_))
+    !matches!(self.kind, Kind::Stopped(_) | Kind::Failed(_))
   }
 
   /// Returns whether this is the `unhandled` behavior.
@@ -157,7 +171,7 @@ impl<T: 'static> Behavior<T> {
       | Kind::Ignore => BehaviorTag::Ignore,
       | Kind::Unhandled => BehaviorTag::Unhandled,
       | Kind::Same => BehaviorTag::Same,
-      | Kind::Stopped => BehaviorTag::Stopped,
+      | Kind::Stopped(_) => BehaviorTag::Stopped,
       | Kind::Failed(_) => BehaviorTag::Failed,
     }
   }
@@ -365,7 +379,13 @@ impl<T: 'static> Behavior<T> {
       | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
       | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
       | Kind::Ignore => Ok(Behavior::same()),
-      | Kind::Stopped | Kind::Failed(_) => Ok(self.clone()),
+      | Kind::Stopped(callback) => {
+        if let (Input::Signal(Signal::PostStop), Some(callback)) = (&input, callback) {
+          callback();
+        }
+        Ok(self.clone())
+      },
+      | Kind::Failed(_) => Ok(self.clone()),
       | Kind::Empty => Ok(Behavior::unhandled()),
       | Kind::Extensible(behavior) => {
         let next = match input {
@@ -418,7 +438,7 @@ impl<T: 'static> Behavior<T> {
       | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
       | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
       | Kind::Ignore => Ok(Behavior::same()),
-      | Kind::Stopped | Kind::Failed(_) => Ok(self.clone()),
+      | Kind::Stopped(_) | Kind::Failed(_) => Ok(self.clone()),
       | Kind::Empty => Ok(Behavior::unhandled()),
       | Kind::Extensible(behavior) => {
         let next = behavior.receive_any(ctx, message)?;
@@ -443,6 +463,18 @@ impl<T: 'static> Behavior<T> {
   /// # Panics
   ///
   /// Panics when it reaches a deferred behavior, which must be started first.
+  /// Returns this stack without the interceptors `predicate` holds for, or
+  /// `None` when it has none of them.
+  pub(crate) fn without_interceptors(
+    &self,
+    predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool,
+  ) -> Option<Behavior<T>> {
+    match &self.kind {
+      | Kind::Intercepted(intercepted) => intercepted.without_interceptors(predicate),
+      | _ => None,
+    }
+  }
+
   pub(crate) fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool {
     match &self.kind {
       | Kind::Intercepted(intercepted) => intercepted.exists_interceptor_in_stack(predicate),
@@ -460,7 +492,7 @@ impl<T: 'static> Behavior<T> {
     match self.kind {
       | Kind::Same => Behavior::same(),
       | Kind::Unhandled => Behavior::unhandled(),
-      | Kind::Stopped => Behavior::stopped(),
+      | Kind::Stopped(callback) => Behavior { kind: Kind::Stopped(callback) },
       | Kind::Failed(cause) => Behavior::failed(cause),
       | _ => panic!("expected special or terminal behavior, found {self:?}"),
     }
@@ -476,8 +508,9 @@ impl<T: 'static> Behavior<T> {
       | (Kind::Empty, Kind::Empty)
       | (Kind::Ignore, Kind::Ignore)
       | (Kind::Unhandled, Kind::Unhandled)
-      | (Kind::Same, Kind::Same)
-      | (Kind::Stopped, Kind::Stopped) => true,
+      | (Kind::Same, Kind::Same) => true,
+      | (Kind::Stopped(None), Kind::Stopped(None)) => true,
+      | (Kind::Stopped(Some(left)), Kind::Stopped(Some(right))) => Arc::ptr_eq(left, right),
       | _ => false,
     }
   }
@@ -494,7 +527,7 @@ impl<T: 'static> Clone for Behavior<T> {
       | Kind::Ignore => Kind::Ignore,
       | Kind::Unhandled => Kind::Unhandled,
       | Kind::Same => Kind::Same,
-      | Kind::Stopped => Kind::Stopped,
+      | Kind::Stopped(callback) => Kind::Stopped(callback.clone()),
       | Kind::Failed(cause) => Kind::Failed(cause.clone()),
     };
     Self { kind }
@@ -511,7 +544,7 @@ impl<T: 'static> fmt::Debug for Behavior<T> {
       | Kind::Ignore => formatter.write_str("Ignore"),
       | Kind::Unhandled => formatter.write_str("Unhandled"),
       | Kind::Same => formatter.write_str("Same"),
-      | Kind::Stopped => formatter.write_str("Stopped()"),
+      | Kind::Stopped(_) => formatter.write_str("Stopped()"),
       | Kind::Failed(cause) => write!(formatter, "Failed({cause})"),
     }
   }

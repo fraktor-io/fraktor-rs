@@ -27,6 +27,16 @@ pub enum AttributeKind {
   AsyncBoundary,
   /// Stage or section name (`Attributes.Name`).
   Name,
-  /// Any other built-in or user-defined attribute.
+  /// Supervision decider attribute (`ActorAttributes.SupervisionStrategy`).
+  SupervisionStrategy,
+  /// Cancellation strategy attribute (`Attributes.CancellationStrategy`).
+  CancellationStrategy,
+  /// Subscription timeout attribute (`ActorAttributes.StreamSubscriptionTimeout`).
+  SubscriptionTimeout,
+  /// Fixed buffer size limit attribute (`ActorAttributes.MaxFixedBufferSize`).
+  MaxFixedBufferSize,
+  /// Synchronous processing limit attribute (`ActorAttributes.SyncProcessingLimit`).
+  SyncProcessingLimit,
+  /// User-defined attribute, resolved by its concrete type instead of by kind.
   Custom,
 }

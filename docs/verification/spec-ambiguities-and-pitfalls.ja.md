@@ -79,9 +79,9 @@ kernel は作成や再起動の失敗を `ActorInitializationException`（とそ
 
 `json.loads` は重なったキーの後の値を採る。`mbt-replays/typed-supervision.json` は `negative_controls` を2回持ち、1つ目の負の対照は読まれていなかった。`mbt_registry.py` は重なったキーで落とす（#1397）。 [`mbt_registry.py`](../../scripts/mbt_registry.py)
 
-## heavy-queue-quint-verify の終了コードだけでは検証の結果が分からない
+## quint verify の終了コードだけでは検証の結果が分からない
 
-`heavy-queue-quint-verify` がローカルに戻った際に、判定行を出さずに終了コード 0 を返したことがある。同じ仕様を検証した結果、2 手の反例が出た。正しい仕様では `[ok]`、負の対照では狙った不変条件で `[violation]` が出ることを確認する。[#1397](https://github.com/fraktor-io/fraktor-rs/issues/1397)
+以前の包み `heavy-queue-quint-verify` がローカルに戻った際に、判定行を出さずに終了コード 0 を返したことがある。同じ仕様を検証した結果、2 手の反例が出た。正しい仕様では `[ok]`、負の対照では狙った不変条件で `[violation]` が出ることを確認する。[#1397](https://github.com/fraktor-io/fraktor-rs/issues/1397)
 
 ## Quint の代入では右辺の論理式を括弧で囲む
 

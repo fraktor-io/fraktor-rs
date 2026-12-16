@@ -41,8 +41,7 @@ scenarios:
     - singleSourcePull
     - iteratorPull
     - failedSourcePreStart
-    mbt_replays:
-    - mbt-replays/stream-basic-sources-sinks.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:285-301
@@ -58,8 +57,7 @@ scenarios:
     - maybeResolveSome
     - maybeDownstreamCancel
     - maybeAbruptStop
-    mbt_replays:
-    - mbt-replays/stream-basic-sources-sinks.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
@@ -79,8 +77,7 @@ scenarios:
     - headUpstreamCompleteEmpty
     - takeLastReceive
     - neverSinkUpstreamComplete
-    mbt_replays:
-    - mbt-replays/stream-basic-sources-sinks.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-229

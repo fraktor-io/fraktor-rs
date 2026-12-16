@@ -67,7 +67,6 @@ use crate::kernel::actor::setup;
 use crate::kernel::actor::supervision;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::event;
-use crate::kernel::execution_host;
 use crate::kernel::executor;
 use crate::kernel::executor::CellLocalState;
 use crate::kernel::executor::DeathWatch;
@@ -10460,46 +10459,6 @@ mod parallel_isolation_c1_to_c4_tests {
     assert!(flag_a.load(Ordering::Acquire), "thread A's own finish must mark its after_run flag");
   }
 
-  /// C3 (#1224, #2197): `termination_callback_failures` is keyed per execution
-  /// context so another thread exiting `with_permit` never takes or drops
-  /// another thread's kept termination callback panic payload.
-  #[test]
-  fn c3_termination_callback_failures_are_isolated_per_context() {
-    struct TestCatcher;
-    impl FailureCatcher for TestCatcher {
-      fn run(&self, body: &mut dyn FnMut()) -> RunOutcome {
-        match catch_unwind(std_panic::AssertUnwindSafe(body)) {
-          | Ok(()) => RunOutcome::Completed,
-          | Err(payload) => {
-            RunOutcome::Failed { message: Some(String::from("caught")), cause_type: "panic", payload: Some(payload) }
-          },
-        }
-      }
-    }
-
-    let executor = Arc::new(new_executor("IsolationC3"));
-    let ctx_a = execution_host::context_id().unwrap_or(0);
-    executor.keep_termination_callback_failure(Box::new("panic-a"), &TestCatcher);
-
-    let other = Arc::clone(&executor);
-    let b_payload = thread::spawn(move || {
-      let ctx_b = execution_host::context_id().unwrap_or(0);
-      assert_ne!(ctx_b, ctx_a);
-      other.keep_termination_callback_failure(Box::new("panic-b"), &TestCatcher);
-      other.inner.with(|s| s.termination_callback_failures.remove(&ctx_b))
-    })
-    .join()
-    .expect("thread B completed");
-
-    assert_eq!(b_payload.and_then(|p| p.downcast::<&str>().ok()).map(|b| *b), Some("panic-b"));
-    let a_payload = executor.inner.with(|s| s.termination_callback_failures.remove(&ctx_a));
-    assert_eq!(
-      a_payload.and_then(|p| p.downcast::<&str>().ok()).map(|b| *b),
-      Some("panic-a"),
-      "thread A's failure must survive thread B's independent capture and removal"
-    );
-  }
-
   /// C4 (#1224, #2197): `pending_unsubscriber_debug` is a FIFO `VecDeque` so
   /// two consecutive holds/resumes preserve both events without overwriting.
   #[test]
@@ -10863,13 +10822,33 @@ mod active_runs_termination_c7_tests {
     assert!(executor.inner.with(|s| s.lifecycle.end().is_some()), "the unwinding callback driver settled the owed end");
   }
 
-  /// #2336: the first caught callback panic `P1` is stored in the context's
-  /// failure slot before the owed re-settle runs, so a nested callback panic
-  /// `P2` during re-settle never overwrites `P1`.
+  /// #2336, #578: a callback panic `P1` caught before the owed re-settle and
+  /// a nested callback panic `P2` during the re-settle are each reported as
+  /// an `Error` from the dispatcher, in the order they happened, and neither
+  /// reaches the caller, as Pekko's `reportFailure` reports each callback
+  /// that throws (`AbstractDispatcher.scala:220-224`).
   #[test]
-  fn owed_resettle_preserves_first_callback_panic_when_nested_callback_panics() {
-    let executor = new_executor("CallbacksResettlePreservesFirstPanic");
+  fn owed_resettle_reports_each_callback_panic_without_raising_it() {
+    /// The source and the message of each `Error` event.
+    type Reported = Vec<(String, Option<String>)>;
+    struct ErrorMessages(Arc<Mutex<Reported>>);
+    impl EventSink for ErrorMessages {
+      fn publish(&self, event: &dyn logging::LogEvent) {
+        if event.level() == logging::LogLevel::Error {
+          let message = event.message().map(String::from);
+          self.0.lock().unwrap().push((event.log_source().to_string(), message));
+        }
+      }
+
+      fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
+      }
+    }
+
+    let executor = new_executor("CallbacksResettleReportsEachPanic");
     executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    executor.set_event_sink(Arc::new(ErrorMessages(Arc::clone(&errors))));
     let other = executor.effective_context_id().map(|own| own.wrapping_add(1));
     let first_target = executor.function_ref("first-target", |_, _| {});
     let _nested_target = executor.function_ref("nested-target", |_, _| {});
@@ -10888,15 +10867,57 @@ mod active_runs_termination_c7_tests {
       assert!(step != 1, "panic-p2");
     });
 
-    executor.run_termination_callbacks(&first_target);
+    let returned = catch_unwind(AssertUnwindSafe(|| executor.run_termination_callbacks(&first_target)));
 
-    let context = executor.effective_context_key();
-    let kept = executor.inner.with(|s| s.termination_callback_failures.remove(&context));
+    assert!(returned.is_ok(), "a caught callback panic never reaches the caller");
+    let source = String::from(DISPATCHER_LOG_SOURCE);
     assert_eq!(
-      kept.and_then(|p| p.downcast::<&str>().ok()).map(|b| *b),
-      Some("panic-p1"),
-      "the first callback panic P1 must be preserved over nested re-settle panic P2"
+      *errors.lock().unwrap(),
+      [(source.clone(), Some(String::from("panic-p1"))), (source, Some(String::from("panic-p2")))],
+      "each callback panic is reported once, in order"
     );
+  }
+
+  /// #578: a callback panic whose payload panics in `Drop`, reported to a sink
+  /// that panics on the `Error`, neither aborts nor reaches the caller. The
+  /// sink's unwind drops only a clone of the event, and the payload is dropped
+  /// afterwards under the catcher, so the callback after it still runs.
+  #[test]
+  fn a_panicking_report_of_a_payload_that_panics_in_drop_leaves_the_callbacks_running() {
+    struct PanicsOnDrop;
+    impl Drop for PanicsOnDrop {
+      fn drop(&mut self) {
+        panic!("payload drop");
+      }
+    }
+    struct PanicsOnError;
+    impl EventSink for PanicsOnError {
+      fn publish(&self, event: &dyn logging::LogEvent) {
+        assert!(event.level() != logging::LogLevel::Error, "sink fails on the report");
+      }
+
+      fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
+      }
+    }
+
+    let executor = new_executor("CallbackPayloadPanicsInDrop");
+    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    executor.set_event_sink(Arc::new(PanicsOnError));
+    let target = executor.function_ref("target", |_, _| {});
+    executor.on_termination(|_| std_panic::panic_any(PanicsOnDrop));
+    let after = Arc::new(AtomicUsize::new(0));
+    executor.on_termination({
+      let after = Arc::clone(&after);
+      move |_| {
+        after.fetch_add(1, Ordering::SeqCst);
+      }
+    });
+
+    let returned = catch_unwind(AssertUnwindSafe(|| executor.run_termination_callbacks(&target)));
+
+    assert!(returned.is_ok(), "the callback panic never reaches the caller");
+    assert_eq!(after.load(Ordering::SeqCst), 1, "the callback after the failing one runs");
   }
 
   /// #2337: `hand_boundary_to_pool` yields after one finite batch and schedules

@@ -33,9 +33,20 @@
 // (`bugEndsInsideTheCallbackTest`) and `terminate` of #836
 // (`bugTerminateEndsInsideTheCallbackTest`). The system must differ from each
 // at that step, in whether the end has completed.
+//
+// #578: the replay also drives `registerOnTermination`. A `register` input
+// registers the callback the model's `registered` ends with; `cbFail` panics
+// when the end runs it. After each step the replay compares the callbacks
+// that ran, the `Error` reports the dispatcher published for them, and
+// whether the call that drove the step returned. The negative control
+// replays the defects that drop the report or raise what the callback threw;
+// the system differs from each at the drive that runs the callbacks, the
+// first step after `register` where a report can happen.
 
+use std::any::Any;
 use std::collections::VecDeque;
 use std::future::Future;
+use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
@@ -43,17 +54,30 @@ use std::task::{Context, Poll, Wake, Waker};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, TerminationFuture, WeakActorSystem};
+use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
 use serde::Deserialize;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+/// The log source of Pekko's default dispatcher, whose `reportFailure`
+/// publishes what a termination callback threw (`AbstractDispatcher.scala:220-224`).
+const DISPATCHER_LOG_SOURCE: &str = "org.apache.pekko.dispatch.Dispatcher";
+
+/// The `registerOnTermination` callback that panics when it runs.
+const FAILING_CALLBACK: &str = "cbFail";
+
 #[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Step {
   input: String,
   notified: Vec<String>,
   completed: bool,
   wakes: Vec<String>,
+  registered: Vec<String>,
+  ran_callbacks: Vec<String>,
+  reports: i64,
+  escaped: bool,
 }
 
 #[derive(Deserialize)]
@@ -66,8 +90,11 @@ struct Traces {
   terminate_from_a_callback_test: Vec<Step>,
   terminate_from_a_callback_without_a_sibling_test: Vec<Step>,
   terminate_then_go_on_test: Vec<Step>,
+  register_on_termination_failure_reported_test: Vec<Step>,
   bug_ends_inside_the_callback_test: Vec<Step>,
   bug_terminate_ends_inside_the_callback_test: Vec<Step>,
+  bug_register_on_termination_failure_unreported_test: Vec<Step>,
+  bug_register_on_termination_failure_rethrown_test: Vec<Step>,
 }
 
 fn traces() -> Traces {
@@ -81,6 +108,25 @@ struct Idle;
 impl Actor for Idle {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     Ok(())
+  }
+}
+
+/// Counts the `Error` events the dispatcher publishes for the failing callback.
+#[derive(Default)]
+struct CallbackFailureReports(Mutex<usize>);
+
+impl EventSink for CallbackFailureReports {
+  fn publish(&self, event: &dyn LogEvent) {
+    if event.level() == LogLevel::Error
+      && event.log_source() == DISPATCHER_LOG_SOURCE
+      && event.message() == Some(FAILING_CALLBACK)
+    {
+      *self.0.lock().expect("the report count") += 1;
+    }
+  }
+
+  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+    self
   }
 }
 
@@ -99,11 +145,21 @@ struct State {
   notified: Vec<String>,
   completed: bool,
   wakes: usize,
+  ran_callbacks: Vec<String>,
+  reports: usize,
+  escaped: bool,
 }
 
 impl From<&Step> for State {
   fn from(step: &Step) -> Self {
-    Self { notified: step.notified.clone(), completed: step.completed, wakes: step.wakes.len() }
+    Self {
+      notified: step.notified.clone(),
+      completed: step.completed,
+      wakes: step.wakes.len(),
+      ran_callbacks: step.ran_callbacks.clone(),
+      reports: usize::try_from(step.reports).expect("a report count"),
+      escaped: step.escaped,
+    }
   }
 }
 
@@ -122,6 +178,9 @@ struct Observed {
   notified: Arc<Mutex<Vec<String>>>,
   future: TerminationFuture,
   wakes: Arc<WakeCount>,
+  ran_callbacks: Arc<Mutex<Vec<String>>>,
+  reports: Arc<CallbackFailureReports>,
+  escaped: Arc<Mutex<bool>>,
   divergence: Arc<Mutex<Option<Divergence>>>,
 }
 
@@ -131,6 +190,29 @@ impl Observed {
       notified: self.notified.lock().expect("the notified list").clone(),
       completed: self.future.is_completed(),
       wakes: *self.wakes.0.lock().expect("the wake count"),
+      ran_callbacks: self.ran_callbacks.lock().expect("the callbacks that ran").clone(),
+      reports: *self.reports.0.lock().expect("the report count"),
+      escaped: *self.escaped.lock().expect("the escape flag"),
+    }
+  }
+
+  /// Registers the `registerOnTermination` callback `step` adds: the last one
+  /// the model's `registered` names.
+  fn register(&self, weak: &WeakActorSystem, step: &Step) {
+    let name = step.registered.last().expect("a registered callback").clone();
+    let ran = Arc::clone(&self.ran_callbacks);
+    weak
+      .register_on_termination(move || {
+        ran.lock().expect("the callbacks that ran").push(name.clone());
+        assert!(name != FAILING_CALLBACK, "{FAILING_CALLBACK}");
+      })
+      .expect("a registration before the end");
+  }
+
+  /// Runs `drive`, and records whether it unwound instead of returning.
+  fn drive(&self, drive: impl FnOnce()) {
+    if panic::catch_unwind(AssertUnwindSafe(drive)).is_err() {
+      *self.escaped.lock().expect("the escape flag") = true;
     }
   }
 
@@ -149,7 +231,8 @@ impl Observed {
 /// `return` and `drive` to the replay outside.
 fn next_inside_the_callback(script: &Mutex<VecDeque<Step>>) -> Option<Step> {
   let mut script = script.lock().expect("the script");
-  let inside = script.front().is_some_and(|next| next.input != "return" && next.input != "drive");
+  let inside =
+    script.front().is_some_and(|next| next.input != "return" && next.input != "drive" && next.input != "register");
   if inside {
     script.pop_front()
   } else {
@@ -173,9 +256,11 @@ impl World {
   fn new() -> Self {
     let shared: Arc<Mutex<Option<ActorSystem>>> =
       Arc::new(Mutex::new(Some(ActorSystem::new("TerminationCallbackEndReplay", Arc::new(ChannelBoundary::new())))));
+    let reports = Arc::new(CallbackFailureReports::default());
     let (weak, worker, first, second, future) = {
       let mut guard = shared.lock().expect("the shared system");
       let system = guard.as_mut().expect("the shared system");
+      system.set_event_sink(Arc::clone(&reports) as Arc<dyn EventSink>);
       let worker = system.actor_of(Props::new(|| Idle));
       let first = system.function_ref("first", |_: Option<&ActorRef>, _: Message| {});
       let second = system.function_ref("second", |_: Option<&ActorRef>, _: Message| {});
@@ -188,8 +273,15 @@ impl World {
     let waker = Waker::from(Arc::clone(&wakes));
     let mut polled = future.clone();
     assert!(matches!(Pin::new(&mut polled).poll(&mut Context::from_waker(&waker)), Poll::Pending));
-    let observed =
-      Observed { notified: Arc::new(Mutex::new(Vec::new())), future, wakes, divergence: Arc::new(Mutex::new(None)) };
+    let observed = Observed {
+      notified: Arc::new(Mutex::new(Vec::new())),
+      future,
+      wakes,
+      ran_callbacks: Arc::new(Mutex::new(Vec::new())),
+      reports,
+      escaped: Arc::new(Mutex::new(false)),
+      divergence: Arc::new(Mutex::new(None)),
+    };
 
     let script = Arc::new(Mutex::new(VecDeque::new()));
     weak.on_termination({
@@ -252,8 +344,12 @@ fn first_divergence(steps: Vec<Step>, expected_inputs: &[&str]) -> Option<Diverg
         world.weak.stop(&world.first);
       },
       | "return" => world.observed.check(&step),
+      | "register" => {
+        world.observed.register(&world.weak, &step);
+        world.observed.check(&step);
+      },
       | "drive" => {
-        world.weak.run_until_idle();
+        world.observed.drive(|| world.weak.run_until_idle());
         world.observed.check(&step);
       },
       | other => panic!("unexpected input outside the callback: {other}"),
@@ -316,6 +412,34 @@ fn termination_callback_end_replay_terminate_then_go_on() {
     traces().terminate_then_go_on_test,
     &["ready", "stop_first", "terminate", "stop_second", "run", "return", "drive"],
   );
+}
+
+// #578: a `registerOnTermination` callback that panics is reported once, the
+// one registered before it still runs, and the drive that ends the system
+// returns.
+#[test]
+fn termination_callback_end_replay_register_on_termination_failure_reported() {
+  replay(
+    traces().register_on_termination_failure_reported_test,
+    &["ready", "register", "register", "stop_first", "terminate", "return", "drive"],
+  );
+}
+
+// #578, negative control: the system differs from each defect at the drive
+// that runs `cbFail`, in the report count or in whether the drive returned.
+#[test]
+fn termination_callback_end_replay_rejects_each_unreported_or_rethrown_failure() {
+  let traces = traces();
+  let inputs = &["ready", "register", "stop_first", "terminate", "return", "drive"][..];
+  let unreported =
+    first_divergence(traces.bug_register_on_termination_failure_unreported_test, inputs).expect("the system reports");
+  assert_eq!(unreported.input, "drive", "{unreported:?}");
+  assert!(unreported.model.reports == 0 && unreported.system.reports == 1, "{unreported:?}");
+  let rethrown =
+    first_divergence(traces.bug_register_on_termination_failure_rethrown_test, inputs).expect("the system returns");
+  assert_eq!(rethrown.input, "drive", "{rethrown:?}");
+  assert!(rethrown.model.escaped && !rethrown.system.escaped, "{rethrown:?}");
+  assert_eq!(rethrown.model.reports, rethrown.system.reports, "{rethrown:?}");
 }
 
 #[test]
