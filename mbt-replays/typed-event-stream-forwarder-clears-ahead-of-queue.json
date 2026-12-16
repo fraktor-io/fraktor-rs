@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_event_stream_forwarder_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_event_stream_forwarder_clears_ahead_of_queue_traces.json",
+  "test": "typed_event_stream_forwarder_rejects_clearing_ahead_of_the_queue",
+  "mode": "fixture",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_event_stream_forwarder_mbt_test",
+  "job": "check",
+  "step": "cargo test"
+}

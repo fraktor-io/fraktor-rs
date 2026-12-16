@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_event_stream_forwarder_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_event_stream_forwarder_traces.json",
+  "negative_controls": [
+    "typed-event-stream-forwarder-clears-ahead-of-queue",
+    "typed-event-stream-forwarder-adds-outside-mailbox",
+    "typed-event-stream-forwarder-delivers-per-topic"
+  ],
+  "test": "typed_event_stream_forwarder_replays_the_runs",
+  "mode": "fixture",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_event_stream_forwarder_mbt_test",
+  "job": "check",
+  "step": "cargo test"
+}

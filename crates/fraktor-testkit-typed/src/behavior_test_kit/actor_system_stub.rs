@@ -20,7 +20,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_kernel::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_typed::{actor_ref::ActorRef, actor_system::ActorSystemView, receptionist::ReceptionistCommand};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef, actor_system::ActorSystemView, eventstream::EventStreamCommand,
+  receptionist::ReceptionistCommand,
+};
 
 use crate::behavior_test_kit::test_inbox::{next_uid, TestInbox};
 
@@ -150,5 +153,11 @@ impl ActorSystemView for ActorSystemStub {
 
   fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
     self.receptionist()
+  }
+
+  /// Panics, as `ActorSystemStub` throws `UnsupportedOperationException`
+  /// for every extension, the event stream's included.
+  fn event_stream(&self) -> ActorRef<EventStreamCommand> {
+    panic!("ActorSystemStub cannot register extensions")
   }
 }
