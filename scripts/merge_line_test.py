@@ -899,7 +899,100 @@ class AdaptorReadLine(unittest.TestCase):
         last["reviewThreads"]["nodes"][0]["id"] = "thread-100"
         fake = self.fake(first=first)
         fake.routes["cursor=more-threads"] = {"data": {"repository": {"pullRequest": last}}}
+        fake.routes["pullRequest(number:1){number headRefOid reviewThreads"] = {
+            "data": {"repository": {"pullRequest": first}}
+        }
         return fake, last
+
+    def test_reopened_first_thread_and_resolved_last_thread_cannot_appear_clear(self):
+        fake, last = self.paged_threads()
+        first = fake.routes["p1:pullRequest"]["data"]["repository"]["p1"]
+        one = first["reviewThreads"]["nodes"][0]
+        final = last["reviewThreads"]["nodes"][0]
+
+        def switch(args):
+            if "cursor=more-threads" in args and not final["isResolved"]:
+                one["isResolved"] = False
+                final["isResolved"] = True
+            return fake(args)
+
+        with mock.patch.object(io, "decide", wraps=decide) as choose:
+            self.assert_stops_before_apply(switch)
+            choose.assert_not_called()
+        self.assertEqual(sum("cursor=more-threads" in call for call in fake.calls), 2)
+        blocked = io.read_line(fake, REPO)
+        self.assertEqual(blocked.pulls[0].unresolved, 1)
+        self.assertFalse(decide(blocked.pulls).actions)
+        one["isResolved"] = True
+        recovered = io.read_line(fake, REPO)
+        self.assertEqual(decide(recovered.pulls).actions[0].kind, "arm")
+
+    def test_thread_confirmation_rejects_changed_or_unavailable_evidence(self):
+        for problem in ("head", "total", "id", "resolution", "invalid", "partial", "missing"):
+            with self.subTest(problem=problem):
+                fake, last = self.paged_threads()
+                last["reviewThreads"]["nodes"][0]["isResolved"] = True
+                calls = 0
+
+                def change(args):
+                    nonlocal calls
+                    if "cursor=more-threads" in args:
+                        calls += 1
+                        if calls == 2:
+                            threads = last["reviewThreads"]
+                            if problem == "head":
+                                last["headRefOid"] = pr(2).head
+                            elif problem == "total":
+                                threads["totalCount"] += 1
+                            elif problem == "id":
+                                threads["nodes"][0]["id"] = "replacement"
+                            elif problem == "resolution":
+                                threads["nodes"][0]["isResolved"] = False
+                            elif problem == "invalid":
+                                threads["nodes"][0]["isResolved"] = 1
+                            elif problem == "partial":
+                                return json.dumps({"errors": [{"message": "partial"}], "data": {}})
+                            else:
+                                raise RuntimeError("cannot read confirmation")
+                    return fake(args)
+
+                self.assert_stops_before_apply(change)
+                self.assertEqual(calls, 2)
+
+    def test_confirmation_checks_middle_pages_and_accepts_reordering(self):
+        for changed in (False, True):
+            fake, middle = self.paged_threads()
+            first = fake.routes["p1:pullRequest"]["data"]["repository"]["p1"]
+            first["reviewThreads"]["totalCount"] = 201
+            middle["reviewThreads"] = {
+                "totalCount": 201,
+                "nodes": [{"id": f"thread-{i}", "isResolved": True} for i in range(100, 200)],
+                "pageInfo": {"hasNextPage": True, "endCursor": "final-threads"},
+            }
+            last = pr_node(1, threads=[True])
+            last["reviewThreads"]["totalCount"] = 201
+            last["reviewThreads"]["nodes"][0]["id"] = "thread-200"
+            fake.routes = {"cursor=final-threads": {"data": {"repository": {"pullRequest": last}}}, **fake.routes}
+
+            def reorder(args):
+                if "cursor=final-threads" in args:
+                    middle["reviewThreads"]["nodes"].reverse()
+                    middle["reviewThreads"]["nodes"][0]["isResolved"] = not changed
+                return fake(args)
+
+            if changed:
+                self.assert_stops_before_apply(reorder)
+            else:
+                self.assertEqual(decide(io.read_line(reorder, REPO).pulls).actions[0].kind, "arm")
+            self.assertEqual(sum("cursor=final-threads" in args for args in fake.calls), 2)
+
+    def test_stable_clear_threads_need_only_one_extra_traversal(self):
+        fake, last = self.paged_threads()
+        last["reviewThreads"]["nodes"][0]["isResolved"] = True
+        result = decide(io.read_line(fake, REPO).pulls)
+        self.assertEqual(result.actions[0].kind, "arm")
+        self.assertEqual(sum("cursor=more-threads" in call for call in fake.calls), 2)
+        self.assertEqual(sum("reviewThreads(" in " ".join(call) for call in fake.calls), 4)
 
     def test_thread_101_blocks_then_resolves_then_reopens(self):
         fake, last = self.paged_threads()

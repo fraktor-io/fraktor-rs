@@ -114,15 +114,29 @@ def _complete(run: Runner, repo: str, pr: dict, number: int, head: str, fields: 
     owner, name = repo.split("/")
     selection = f"pullRequest(number:{number}){{number headRefOid {fields}}}"
 
-    def fetch(cursor: str) -> dict:
+    def fetch(cursor: str | None) -> dict:
         raw = _details(run, owner, name, selection, cursor)
         return _connection(raw.get("pullRequest") or {}, number, head, fields)
 
     first = _connection(pr, number, head, fields)
     kind = "review threads" if fields == THREAD_FIELDS else "check contexts"
+    paged = first["totalCount"] > len(first["nodes"])
     _collect(first, fetch, f"#{number} {kind}")
-    if fields == THREAD_FIELDS and any(type(node.get("isResolved")) is not bool for node in first["nodes"]):
+    if fields != THREAD_FIELDS:
+        return
+    states = _resolutions(first, number)
+    if paged and all(states.values()):
+        # One extra traversal (one request per page) narrows the race but cannot give an atomic snapshot.
+        fresh = fetch(None)
+        _collect(fresh, fetch, f"#{number} {kind}")
+        if fresh["totalCount"] != first["totalCount"] or _resolutions(fresh, number) != states:
+            raise RuntimeError(f"#{number} review threads changed during pagination")
+
+
+def _resolutions(page: dict, number: int) -> dict[str, bool]:
+    if any(type(node.get("isResolved")) is not bool for node in page["nodes"]):
         raise RuntimeError(f"#{number} unknown thread resolution")
+    return {node["id"]: node["isResolved"] for node in page["nodes"]}
 
 
 def read_details(run: Runner, repo: str, heads: dict[int, str]) -> dict:
