@@ -19,8 +19,10 @@
 extern crate fraktor_actor;
 
 mod support {
-  pub(super) mod stream_mbt;
+  mod stream_mbt;
   mod test_time;
+
+  pub(super) use stream_mbt::{load, mismatch, Mismatch, Row};
   pub(super) use test_time::TestTime;
 }
 
@@ -59,10 +61,7 @@ use fraktor_stream_kernel::{
   },
 };
 use serde::Deserialize;
-use support::{
-  stream_mbt::{load, mismatch, Mismatch, Row},
-  TestTime,
-};
+use support::{load, mismatch, Mismatch, Row, TestTime};
 
 const WAIT: Duration = Duration::from_secs(3);
 const IN0: InletId = InletId::new(0);
