@@ -647,4 +647,5 @@ pub(crate) fn pick_value<T: DeserializeOwned>(step: &Step, name: &str) -> Result
   Ok(T::deserialize(pick.clone())?)
 }
 
+#[cfg(test)]
 mod rejection_test;

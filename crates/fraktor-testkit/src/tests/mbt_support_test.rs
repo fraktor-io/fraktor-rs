@@ -363,4 +363,5 @@ fn rejected_with_expectation<D: Driver>(
   verdict
 }
 
+#[cfg(test)]
 mod rejection_test;
