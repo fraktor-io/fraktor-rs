@@ -90,6 +90,8 @@ class SelectRustScopeTest(unittest.TestCase):
             "scripts/check_crate_dependencies.py",
             "scripts/check_execution_host_definers_test.py",
             "scripts/check_kernel_source_tests_manifest.py",
+            "tools/xtask/tests/workflows.json",
+            "tools/xtask/observe.py",
         ):
             with self.subTest(path=path):
                 self.assertIsNone(scope_for_paths(["crates/fraktor-actor-port/src/lib.rs", path], GRAPH))

@@ -1,5 +1,5 @@
 {
-  "spec": ".github/quint/release_path.qnt",
+  "spec": "tools/xtask/specs/release_path.qnt",
   "main": "release_path",
   "invariant": "allInvariants",
   "max_steps": 5,

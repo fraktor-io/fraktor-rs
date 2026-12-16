@@ -31,6 +31,7 @@ SHARDS = 3
 
 # (shard, command) in the order each shard runs them.
 CHECKS: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (1, ("tools/xtask/generate.py", "--check")),
     # The bounds that condition-one-coverage measures against (#1158).
     (1, ("scripts/condition_one_clones_sections.py", "--check")),
     # The integration tests replay named runs from fixtures these write (#739).

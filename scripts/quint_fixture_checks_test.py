@@ -19,6 +19,7 @@ import quint_fixture_checks  # noqa: E402
 import quint_run_fixtures  # noqa: E402
 
 REQUIRED = (
+    "tools/xtask/generate.py --check",
     "scripts/condition_one_clones_sections.py --check",
     "scripts/child_terminated_siblings_traces.py --check",
     "scripts/guardian_delivery_traces.py --check",

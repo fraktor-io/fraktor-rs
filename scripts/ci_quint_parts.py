@@ -41,6 +41,7 @@ SPEC_INPUTS = re.compile(
     r"|^crates/[^/]+/specs/"
     r"|^crates/[^/]+/tests/.*\.json$"
     r"|^crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756\.txt$"
+    r"|^tools/xtask/(generate\.py|tests/workflows\.json)$"
     r"|^tools/no-std-reentry-verify/tests/.*\.json$"
     r"|^scripts/(quint|mbt_|fsm_timing_)"
     r"|^scripts/[^/]+_(traces|fixtures|sections)\.py$"

@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/release_path.qnt",
+  "source": "tools/xtask/tests/workflows_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "workflow-verify",
+  "target_files": [
+    ".github/crates-io.py"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "workflow-release-path-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflows_mbt",
+  "test": "release_path_replays",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/workflows.json",
+  "generator": "tools/xtask/generate.py"
+}
