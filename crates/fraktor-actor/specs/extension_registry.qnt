@@ -25,7 +25,8 @@ module extension_registry {
   type Startup = {
     attempted: List[int], failure: bool, terminated: bool, outcome: str, reported: str, selected: List[int],
   }
-  type State = { mode: str, registry: Registry, startup: Startup }
+  type Wasm = { collected: List[int], declared: bool, expected: List[int], result: str, evaluated: List[int] }
+  type State = { wasm: Wasm, mode: str, registry: Registry, startup: Startup }
 
   var state: State
 
@@ -34,6 +35,7 @@ module extension_registry {
 
   action init = state' = {
     mode: "fresh",
+    wasm: { collected: [], declared: false, expected: [], result: "pending", evaluated: [] },
     registry: {
       entry: Empty, factories: 0, owner: NoReply, reentry: NoReply,
       joiner: "none", queued: "none", contender: NoReply, observed: NoReply, classicDeadline: NoReply,
@@ -312,7 +314,49 @@ module extension_registry {
     state' = state,
   }
 
+  // Numbers identify distinct static addresses, not the extension IDs they evaluate.
+  val collecting = Set("fresh", "wasm").contains(state.mode) and state.wasm.result == "pending"
+  action collect(id: int): bool = all {
+    collecting,
+    val seen = state.wasm.collected
+    val entries = if (countId(seen, id) == 0) seen.append(id) else seen
+    state' = { ...state, mode: "wasm", wasm: { ...state.wasm, collected: entries } },
+  }
+
+  action expectEntries(entries: List[int]): bool = all {
+    collecting,
+    not(state.wasm.declared) or state.wasm.expected == entries,
+    state' = { ...state, mode: "wasm", wasm: { ...state.wasm, declared: true, expected: entries } },
+  }
+
+  val manifestMatches = all {
+    state.wasm.declared,
+    state.wasm.expected.length() == state.wasm.collected.length(),
+    state.wasm.collected.indices().forall(i => countId(state.wasm.expected, state.wasm.collected.nth(i)) == 1),
+  }
+
+  action validateWasm = all {
+    collecting,
+    state' = { ...state, mode: "wasm", wasm: { ...state.wasm,
+      result: if (manifestMatches) "loaded" else "rejected",
+      evaluated: if (manifestMatches) state.wasm.collected else [],
+    } },
+  }
+
+  val wasmBeforeIds = all {
+    Set(1, 2).forall(id => countId(state.wasm.collected, id) <= 1),
+    (state.wasm.result == "loaded") implies manifestMatches,
+    (state.wasm.result == "rejected") implies not(manifestMatches),
+    state.wasm.evaluated == (if (state.wasm.result == "loaded") state.wasm.collected else []),
+  }
+
   action step = any {
+    { nondet id = Set(1, 2).oneOf()
+      collect(id) },
+    { nondet entries = Set([], [1], [1, 1], [1, 2]).oneOf()
+      expectEntries(entries) },
+    validateWasm,
+    all { state.mode == "wasm", state.wasm.result != "pending", state' = state },
     open,
     {
       nondet creator = Set("classic", "classicWithReentry", "named", "namedWithReentry", "anonymous").oneOf()
@@ -433,7 +477,7 @@ module extension_registry {
     reentryFailureIsRetained, callersAgree, readsAgree, coordinatorOwnership,
     startupCreatesEachIdOnce, startupStopsAtFailure, startupResultMatchesFactory, startupFailureTerminates,
     typedDoesNotExpire, preparationPrecedesUserActors, preparationPanicStaysPanic, joinedRunsFirstPreparations,
-    classicDoesNotPrepare,
+    classicDoesNotPrepare, wasmBeforeIds,
   }
 
   run concurrentRegistrationTest = init
@@ -582,6 +626,17 @@ module extension_registry {
   run foreignCoordinatorRegistrationTest = init
     .then(registerCoordinator(false)).expect(state.registry.owner == InitError(coordinatorSystemMismatch) and invariant)
     .then(retryCoordinator).expect(state.registry.observed == InitError(coordinatorSystemMismatch) and invariant)
+
+  run wasmRepeatedTest = init.then(collect(2)).then(collect(1)).then(collect(2))
+    .then(expectEntries([1, 2])).then(expectEntries([1, 2])).then(validateWasm)
+    .expect(state.wasm.evaluated == [2, 1] and invariant)
+  run wasmLostTest = init.then(collect(1)).then(expectEntries([1, 2])).then(validateWasm)
+    .expect(state.wasm.result == "rejected" and invariant)
+  run wasmDuplicateTest = init.then(collect(1)).then(collect(2)).then(expectEntries([1, 1])).then(validateWasm)
+    .expect(state.wasm.result == "rejected" and invariant)
+  run wasmOmittedTest = init.then(validateWasm).expect(state.wasm.result == "rejected" and invariant)
+  run wasmEmptyTest = init.then(expectEntries([])).then(validateWasm)
+    .expect(state.wasm.result == "loaded" and invariant)
 
   run autoloadLibraryTest = init.then(bootLinked)
     .expect(state.startup == { attempted: [1], failure: false, terminated: false, outcome: "none", reported: "none", selected: [] })

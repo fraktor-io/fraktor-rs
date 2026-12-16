@@ -64,7 +64,7 @@ function run(instance, expected) {
   }
 }
 
-for (const name of ["good", "reverse"]) run(instantiate(fixture(name)), [1, 2, 3, 4]);
+for (const name of ["good", "reverse", "split"]) run(instantiate(fixture(name)), [1, 2, 3, 4]);
 refuse({ ...fixture("good"), approval: undefined }, /missing input/);
 refuse({ ...fixture("good"), inventory: undefined }, /missing input/);
 refuse(fixture("good", inventory, { target: "wasm32-wasi" }), /target/);
@@ -80,7 +80,7 @@ refuse(fixture("empty"), /differ/);
 refuse(fixture("empty", empty, { count: undefined }), /count/);
 run(instantiate(fixture("empty", empty)), []);
 
-// The names remain identical while the second initializer is removed.
+// Unlike split, lost omits the second entry from both collection paths.
 refuse({ ...fixture("good"), artifact: artifact("lost") }, /artifact digest/);
 events.length = 0;
 const lost = instantiate(fixture("lost"));

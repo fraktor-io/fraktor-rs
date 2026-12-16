@@ -15,7 +15,10 @@ library_extension!(pub METRICS => MetricsId);
 Anonymous registration remains available on native targets. For
 `wasm32-unknown-unknown`, use the named form and declare
 `wasm_library_extensions!(N; ...)` once in the final application crate.
-Count only external entries. The sentinel and serialization are built in.
+Count only external entries. Startup references the sentinel and serialization
+directly. The final constructor collects every listed static even if the linker
+skips its dependency constructor. Collection deduplicates by static address.
+An unlisted entry that reaches the registry still fails validation.
 
 ```rust
 use fraktor_actor_kernel::wasm_library_extensions;
@@ -108,10 +111,15 @@ bash tools/wasm-registration/replay.sh off
 bash tools/wasm-registration/replay.sh fat
 ```
 
-Each run checks and builds both kernels without defaults, then links nine
+Each run uses 16 codegen units for dependencies, fixtures and the final module.
+It checks and builds both kernels without defaults, then links ten
 Wasm modules with both kernel rlibs. The final cdylib uses optimization level
 2 and the selected LTO setting. Cargo dependencies use dev with embedded
 bitcode. Outputs and logs are under `$RESULTS/off` and `$RESULTS/fat`.
+
+The split fixture omits the second dependency constructor. Both entries must
+load. The lost fixture also removes its final collection step and must fail
+before either ID runs.
 
 The Node host exercises two starts, reverse order, manual initialization,
 serialization and explicit zero. It supplies two chunks to the stream kernel

@@ -34,6 +34,7 @@ mod extension_trait;
 mod extension_waiter;
 mod library_extension;
 mod pending_extension;
+mod wasm_manifest;
 
 pub use extension_creation_timeout::ExtensionCreationTimeout;
 pub(crate) use extension_entry::ExtensionEntry;
@@ -49,6 +50,7 @@ pub use library_extension::LibraryExtension;
 #[doc(hidden)]
 pub use library_extension::LIBRARY_EXTENSIONS;
 pub(crate) use pending_extension::PendingExtension;
+pub use wasm_manifest::WasmManifest;
 
 #[cfg(test)]
 #[path = "extension_test.rs"]

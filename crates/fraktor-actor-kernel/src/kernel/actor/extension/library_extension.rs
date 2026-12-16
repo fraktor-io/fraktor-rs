@@ -22,13 +22,13 @@
 //! embedded linker script, so renaming the slice renames the script's
 //! sections with it.
 
+#[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
+use super::WasmManifest;
+#[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
+use crate::kernel::sync::StaticLockCell;
 #[cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))]
 use alloc::format;
-#[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-use alloc::vec::Vec;
 use core::ptr;
-#[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 #[cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))]
 use linkme::distributed_slice;
@@ -101,10 +101,6 @@ const LIBRARY_MARK: u32 = 0x4652_4B4C;
 pub struct LibraryExtension {
   mark: u32,
   register: RegisterFn,
-  #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-  collected: AtomicBool,
-  #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-  next: AtomicPtr<Self>,
 }
 
 impl LibraryExtension {
@@ -112,26 +108,16 @@ impl LibraryExtension {
   /// Not part of the API: write the macro instead.
   #[doc(hidden)]
   pub const fn registered_by_library(register: RegisterFn) -> Self {
-    Self {
-      mark: LIBRARY_MARK,
-      register,
-      #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-      collected: AtomicBool::new(false),
-      #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-      next: AtomicPtr::new(ptr::null_mut()),
-    }
+    Self { mark: LIBRARY_MARK, register }
   }
 
   /// An entry fraktor itself registers.
   pub(crate) const fn registered_by_fraktor(register: RegisterFn) -> Self {
-    Self {
-      mark: FRAKTOR_MARK,
-      register,
-      #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-      collected: AtomicBool::new(false),
-      #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-      next: AtomicPtr::new(ptr::null_mut()),
-    }
+    Self { mark: FRAKTOR_MARK, register }
+  }
+
+  pub(super) fn register_into(&self, system: &mut ActorSystem) -> Result<(), ExtensionError> {
+    (self.register)(system)
   }
 
   /// Reads this entry's mark from memory.
@@ -202,96 +188,41 @@ impl LibraryExtension {
   ) -> Result<(), ExtensionError> {
     Self::verify(entries, sentinel, expected_from_fraktor)?;
     for entry in entries {
-      (entry.register)(system)?;
+      entry.register_into(system)?;
     }
     Ok(())
   }
 }
 
 #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-static EXPECTED: spin::Once<&'static [&'static LibraryExtension]> = spin::Once::new();
-
-#[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-static HEAD: AtomicPtr<LibraryExtension> = AtomicPtr::new(ptr::null_mut());
-
-#[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
-#[used]
-#[unsafe(link_section = ".init_array")]
-static BUILTINS: extern "C" fn() = {
-  extern "C" fn collect() {
-    SERIALIZATION.collect();
-    SENTINEL.collect();
-  }
-  collect
-};
+static MANIFEST: StaticLockCell<WasmManifest> = StaticLockCell::new_static("Wasm library entries", WasmManifest::new());
 
 #[cfg(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = ""))]
 impl LibraryExtension {
   /// Called only by the final module's registration list.
   #[doc(hidden)]
   pub fn expect_entries(entries: &'static [&'static Self]) {
-    let previous = EXPECTED.call_once(|| entries);
-    assert!(ptr::eq(*previous, entries), "multiple Wasm library manifests");
+    MANIFEST.with(|manifest| manifest.expect_entries(entries));
   }
 
   /// Links a static registration once, even if the embedder reruns constructors.
-  /// Only the expansion of `library_extension!` needs this across crates.
   #[doc(hidden)]
   pub fn collect(&'static self) {
-    if self.collected.swap(true, Ordering::Relaxed) {
-      return;
-    }
-    let mut head = HEAD.load(Ordering::Acquire);
-    loop {
-      self.next.store(head, Ordering::Relaxed);
-      match HEAD.compare_exchange(head, ptr::from_ref(self).cast_mut(), Ordering::AcqRel, Ordering::Acquire) {
-        | Ok(_) => return,
-        | Err(current) => head = current,
-      }
-    }
+    MANIFEST.with(|manifest| manifest.collect(self));
   }
 
   pub(crate) fn load_all_into(system: &mut ActorSystem) -> Result<(), ExtensionError> {
-    let mut cursor = HEAD.load(Ordering::Acquire);
-    let mut entries = Vec::new();
-    let mut sentinel = false;
-    let mut serialization = false;
-    let mut builtins = 0;
-    // SAFETY: collect publishes only static entries, exactly once per address.
-    // Their links are fixed before publication and no entry is ever removed.
-    while let Some(entry) = unsafe { cursor.as_ref() } {
-      match entry.mark() {
-        | FRAKTOR_MARK => builtins += 1,
-        | LIBRARY_MARK => (),
-        | _ => return Err(ExtensionError::new("LibraryExtensionsUnreadable", "invalid Wasm registration mark")),
-      }
-      sentinel |= ptr::eq(entry, &SENTINEL);
-      serialization |= ptr::eq(entry, &SERIALIZATION);
-      entries.push(entry);
-      cursor = entry.next.load(Ordering::Relaxed);
-    }
-    if !sentinel || !serialization || builtins != EXPECTED_FROM_FRAKTOR {
-      return Err(ExtensionError::new(
-        "LibraryExtensionsUnreadable",
-        "run __wasm_call_ctors before starting the system",
-      ));
-    }
-    let expected = EXPECTED
-      .get()
-      .ok_or_else(|| ExtensionError::new("LibraryExtensionsMissing", "no Wasm library manifest in the final module"))?;
-    if expected.len() != entries.len() - builtins
-      || entries
-        .iter()
-        .filter(|entry| entry.mark() == LIBRARY_MARK)
-        .any(|actual| expected.iter().filter(|candidate| ptr::eq(**candidate, *actual)).count() != 1)
+    let manifest = MANIFEST.with(|entries| entries.clone());
+    // Direct references keep both built-ins reachable across archive members.
+    let builtins: [&Self; EXPECTED_FROM_FRAKTOR] = [&SENTINEL, &SERIALIZATION];
+    if builtins.iter().any(|entry| entry.mark() != FRAKTOR_MARK)
+      || manifest.collected().iter().any(|entry| entry.mark() != LIBRARY_MARK)
     {
-      return Err(ExtensionError::new(
-        "LibraryExtensionsMismatch",
-        "Wasm library manifest differs from collected entries",
-      ));
+      return Err(ExtensionError::new("LibraryExtensionsUnreadable", "invalid Wasm registration mark"));
     }
-    for entry in entries {
-      (entry.register)(system)?;
+    manifest.load_into(system)?;
+    for entry in builtins {
+      entry.register_into(system)?;
     }
     Ok(())
   }
@@ -353,6 +284,11 @@ macro_rules! wasm_library_extensions {
       #[unsafe(link_section = ".init_array")]
       static INIT: extern "C" fn() = {
         extern "C" fn collect() {
+          // An rlib constructor can live in an unextracted archive member.
+          // Root each declared registration in this final module as well.
+          for entry in &LIST {
+            entry.collect();
+          }
           $crate::kernel::actor::extension::LibraryExtension::expect_entries(&LIST);
         }
         collect

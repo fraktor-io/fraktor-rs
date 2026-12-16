@@ -6,7 +6,7 @@ opt=${1:?off or fat}
 case "$opt" in off|fat) ;; *) exit 2 ;; esac
 export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0
-export RUSTFLAGS="-C codegen-units=1 -C embed-bitcode=yes"
+export RUSTFLAGS="-C codegen-units=16 -C embed-bitcode=yes"
 target=wasm32-unknown-unknown
 root=${RESULTS:?set RESULTS to the private output directory outside the checkout}
 mkdir -p "$root"
@@ -37,7 +37,7 @@ PY
 kernel=$(artifact_file fraktor_actor_kernel)
 port=$(artifact_file fraktor_actor_port)
 stream=$(artifact_file fraktor_stream_kernel)
-flags=(--target "$target" --edition 2021 -C opt-level=2 -C codegen-units=1 -C panic=abort
+flags=(--target "$target" --edition 2021 -C opt-level=2 -C codegen-units=16 -C panic=abort
        -L "dependency=$CARGO_TARGET_DIR/$target/debug/deps" --extern "fraktor_actor_kernel=$kernel")
 for lib in first second lost; do
   cfg=(--cfg "$lib")
@@ -49,11 +49,12 @@ if rustc "${flags[@]}" --crate-type rlib --cfg legacy --crate-name legacy "$d/li
   echo "anonymous Wasm registration unexpectedly compiled";exit 1
 fi
 grep -F 'wasm_library_extensions!' "$out/legacy.log"
-for scenario in good reverse manual lost omitted partial duplicate empty reserved missing;do
+for scenario in good split reverse manual lost omitted partial duplicate empty reserved missing;do
   cfg=(--cfg "$scenario")
   second=second
   if [[ "$scenario" == manual || "$scenario" == reserved ]];then cfg+=(--cfg good);fi
-  if [[ "$scenario" == lost ]];then second=lost;fi
+  if [[ "$scenario" == split ]];then cfg+=(--cfg good);fi
+  if [[ "$scenario" == lost || "$scenario" == split ]];then second=lost;fi
   dest="$out/$scenario-$opt"
   if rustc "${flags[@]}" -C "lto=$opt" --crate-type cdylib "${cfg[@]}" "$d/module.rs" \
     --extern "first=$out/libfirst.rlib" --extern "second=$out/lib$second.rlib" \

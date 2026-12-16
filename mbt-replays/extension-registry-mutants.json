@@ -11,6 +11,8 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
+    "crates/fraktor-actor-kernel/tests/extension_registry_wasm_collect_twice_traces.json",
+    "crates/fraktor-actor-kernel/tests/extension_registry_wasm_early_id_traces.json",
     "crates/fraktor-actor-kernel/tests/extension_registry_expire_typed_waiter_traces.json",
     "crates/fraktor-actor-kernel/tests/extension_registry_prepare_only_without_signal_traces.json",
     "crates/fraktor-actor-kernel/tests/extension_registry_prepare_after_logger_traces.json",

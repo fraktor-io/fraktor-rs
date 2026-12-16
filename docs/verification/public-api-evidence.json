@@ -480,9 +480,13 @@
     ],
     "quint": [
       "crates/fraktor-actor/specs/extension_registry.qnt#bootLinked",
-      "crates/fraktor-actor/specs/extension_registry.qnt#autoloadLibraryTest"
+      "crates/fraktor-actor/specs/extension_registry.qnt#autoloadLibraryTest",
+      "crates/fraktor-actor/specs/extension_registry.qnt#collect",
+      "crates/fraktor-actor/specs/extension_registry.qnt#expectEntries",
+      "crates/fraktor-actor/specs/extension_registry.qnt#validateWasm",
+      "crates/fraktor-actor/specs/extension_registry.qnt#wasmBeforeIds"
     ],
-    "scope": "Linked library entries feed startup and the same extension ID creates one instance per system. The registry replay exercises this shared behavior on native. Wasm list completeness, constructor replay and pre-ID rejection are separate final-link controls in crates/fraktor-actor-kernel/tests/support/wasm_registration/loader_test.cjs via tools/wasm-registration/replay.sh. The native replay does not exercise Wasm linking."
+    "scope": "The registry replay checks linked startup, collection by static address, repeated declarations and manifest validation before ID evaluation. tools/wasm-registration/replay.sh checks final Wasm linking and constructor retention with 16 codegen units."
   },
   "extension-preparation-order": {
     "lean": [

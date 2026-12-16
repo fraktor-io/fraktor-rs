@@ -14,14 +14,36 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_system::ActorSystem, bytes::byte_string::ByteString, executor::ShardBoundary, message::Envelope,
   serialization::SerializationExtension,
 };
-#[cfg(any(good, lost, reverse, partial, missing, duplicate, empty))]
+#[cfg(any(good, reverse, partial, missing, duplicate, empty))]
 use fraktor_actor_kernel::wasm_library_extensions;
 use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
 };
 use fraktor_stream_kernel::kernel::framing::JsonObjectParser;
 
-#[cfg(any(good, lost))]
+// Simulate a broken final constructor that declares two addresses but only
+// collects the first. The second rlib also lacks its fallback constructor.
+#[cfg(lost)]
+mod broken {
+  use fraktor_actor_kernel::kernel::actor::extension::LibraryExtension;
+
+  #[used]
+  #[unsafe(link_section = "fraktor.extensions.v1")]
+  static NAMES: [u8; b"v1\nfirst::ENTRY\nsecond::ENTRY\n".len()] = *b"v1\nfirst::ENTRY\nsecond::ENTRY\n";
+
+  #[used]
+  #[unsafe(link_section = ".init_array")]
+  static INIT: extern "C" fn() = {
+    extern "C" fn collect() {
+      static LIST: [&LibraryExtension; 2] = [&first::ENTRY, &second::ENTRY];
+      first::ENTRY.collect();
+      LibraryExtension::expect_entries(&LIST);
+    }
+    collect
+  };
+}
+
+#[cfg(good)]
 wasm_library_extensions!(2; first::ENTRY, second::ENTRY);
 #[cfg(reverse)]
 wasm_library_extensions!(2; second::ENTRY, first::ENTRY);
