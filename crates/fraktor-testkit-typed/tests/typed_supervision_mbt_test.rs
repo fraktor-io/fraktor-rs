@@ -232,6 +232,10 @@ impl ActorContext<Cmd> for ReplayContext {
     self.inner.on_unhandled(message);
   }
 
+  fn on_unhandled_empty(&mut self) {
+    ActorContext::on_unhandled_empty(&mut self.inner);
+  }
+
   fn send_to_dead_letters(&mut self, message: Cmd) {
     self.inner.send_to_dead_letters(message);
   }
@@ -391,7 +395,9 @@ impl internal_context::ErasedActorContext for ReplayContext {
     }
   }
 
-  fn on_unhandled_empty(&mut self) {}
+  fn on_unhandled_empty(&mut self) {
+    ActorContext::on_unhandled_empty(&mut self.inner);
+  }
 
   fn send_to_dead_letters(&mut self, message: Box<dyn any::Any + Send>) {
     if let Ok(cmd) = message.downcast::<Cmd>() {
