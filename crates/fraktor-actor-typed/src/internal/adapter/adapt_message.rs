@@ -38,6 +38,7 @@ impl<T> AdaptMessage<T> {
 
   /// Wraps the completion of an `ask` whose reply reference `reply` the actor
   /// removes before it runs `adapt`.
+  #[cfg(not(feature = "blocking-api"))]
   pub(crate) fn completing_ask(adapt: impl FnOnce() -> T + Send + 'static, reply: Option<FunctionRef>) -> Self {
     Self { adapt: Mutex::new(Some(Box::new(adapt))), completed_reply: Mutex::new(reply) }
   }

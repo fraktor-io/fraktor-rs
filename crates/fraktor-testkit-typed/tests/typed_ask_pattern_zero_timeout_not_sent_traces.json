@@ -1,0 +1,3 @@
+{
+"zeroTimeoutTest":[{"action":"init","targetAlive":true,"askState":"Idle","tempAlive":false,"deadLetters":0,"sentRequests":0},{"action":"askZeroTimeout","targetAlive":true,"askState":"ZeroTimeoutErr","tempAlive":false,"deadLetters":0,"sentRequests":0}]
+}

@@ -16,6 +16,8 @@
 
 //! The context of a typed actor that runs in a kernel system.
 
+#[cfg(feature = "blocking-api")]
+use alloc::string::ToString;
 use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
 use core::{
   any::{Any, TypeId},
@@ -26,6 +28,8 @@ use core::{
   time::Duration,
 };
 
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
@@ -62,6 +66,7 @@ use crate::{
   timer::TimerScheduler,
 };
 
+#[cfg(not(feature = "blocking-api"))]
 use crate::internal::adapter::{AskSlot, AskTimeoutTask};
 use crate::internal::context::ErasedContextView;
 fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>, no_sender: ClassicActorRef) {
@@ -84,10 +89,43 @@ pub(crate) struct ActorContextAdapter<'a, 'k, T: 'static> {
 }
 
 impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
+  /// Asks `request`'s target through a kernel promise reference, whose late
+  /// replies publish dead letters naming it (`AskSupport.scala:615-630`), and
+  /// pipes the result back to this actor, as `ActorContextImpl.ask` pipes
+  /// `AskPattern.ask` to itself (`ActorContextImpl.scala:230-234`).
+  #[cfg(feature = "blocking-api")]
+  fn ask_and_pipe_reply(&mut self, request: AskRequest<Box<dyn Any + Send>>, timeout: Duration) {
+    let self_classic = self.classic.self_ref();
+    let no_sender = self.classic.dead_letters();
+    let ask_anchor = request.target().classic_ref().unwrap_or_else(|| self_classic.clone());
+    let (replier, ask_future) = ask_anchor.promise_ask(Timeout::new(timeout), request.request_type_name());
+    let mapper = Arc::clone(request.map_response());
+    let piped = PipeToSelfRequest::new(
+      async move {
+        match ask_future.await {
+          | Ok(msg) => msg
+            .downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()
+            .and_then(CarriedMessage::take)
+            .ok_or_else(|| TimeoutException::new("unexpected ask reply payload")),
+          | Err(err) => Err(TimeoutException::new(err.to_string())),
+        }
+      },
+      move |result| mapper(result),
+    );
+    ErasedActorContext::pipe_to_self_erased(self, piped);
+
+    // Pekko's `PromiseActorRef` starts the timeout before `createRequest` runs,
+    // so the time to make the request counts, and a request that panics still
+    // completes by the timeout, which removes the reply reference.
+    let reply_ref = ActorRef::new(Arc::new(ErasedClassicRef::new(replier, no_sender, tell_erased)));
+    drop(request.send(reply_ref));
+  }
+
   /// Asks `request`'s target through a function reference of this actor and a
   /// timeout task on its scheduler, which needs no blocking wait. A late reply
   /// goes to dead letters, which name themselves as its recipient rather than
   /// the reply reference.
+  #[cfg(not(feature = "blocking-api"))]
   fn ask_and_pipe_reply(&mut self, request: AskRequest<Box<dyn Any + Send>>, timeout: Duration) {
     let self_classic = self.classic.self_ref();
     let no_sender = self.classic.dead_letters();

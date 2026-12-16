@@ -74,6 +74,25 @@ impl ActorRef {
   ) -> AskFuture {
     self.ask_question(timeout, UNBUILT_QUESTION_TYPE, Some(sender), |reply_to| Message::new(message_factory(reply_to)))
   }
+
+  /// Creates a temporary reply address for `self` and delegates question
+  /// delivery to `send`, preserving terminated-recipient, deadline,
+  /// watch/termination, and late-reply dead-letter semantics.
+  ///
+  /// Mirrors typed `AskPattern.askClassic` (`AskPattern.scala:144-183`): when
+  /// `self` has already terminated or `timeout` is zero, `send` still receives
+  /// the dead-letters reply address and the ask fails at once.
+  pub fn ask_with_reply_to_via(&self, timeout: Timeout, question_type: &str, send: impl FnOnce(ActorRef)) -> AskFuture {
+    self.ask_question_via(timeout, question_type, send)
+  }
+
+  /// Creates a temporary reply address and its [`AskFuture`] with the deadline
+  /// already armed, without sending the question yet.
+  ///
+  /// Mirrors `PromiseActorRef.apply` (`AskPattern.scala:161`).
+  pub fn promise_ask(&self, timeout: Timeout, question_type: &str) -> (ActorRef, AskFuture) {
+    self.promise_ask_pair(timeout, question_type)
+  }
 }
 
 impl ActorSelection {

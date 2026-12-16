@@ -1736,6 +1736,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath::with_name
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout) -> AskFuture	explicit-ask-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_and_sender<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout, sender: &ActorRef) -> AskFuture	explicit-ask-sender-ref
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_via(&self, timeout: Timeout, question_type: &str, send: impl FnOnce(ActorRef)) -> AskFuture	explicit-ask-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_sender<M: Any + Send + Sync>(&self, message: M, timeout: Timeout, sender: &ActorRef) -> AskFuture	ask-with-sender-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_status(&self, message: impl Any + Send + Sync, timeout: Timeout) -> StatusAskFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_status_and_sender(&self, message: impl Any + Send + Sync, timeout: Timeout, sender: &ActorRef) -> StatusAskFuture	ask-with-status-sender
@@ -1749,6 +1750,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_susp
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_terminated(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::no_sender(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::path(&self) -> ActorPath	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::promise_ask(&self, timeout: Timeout, question_type: &str) -> (ActorRef, AskFuture)	explicit-ask-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_death_watch_notification(&self, actor: &Self, existence_confirmed: bool, address_terminated: bool)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef::upgrade(&self) -> Option<ActorRef>	gap-actor-executor
@@ -3385,6 +3387,8 @@ pub fn fraktor_actor_typed::logging::TraceLogEvent::with_diagnostics(mut self, m
 pub fn fraktor_actor_typed::logging::TraceLogEvent::with_failure_cause(cause: &FailureCause, log_source: String, message: &str) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::logging::TraceLogEvent::with_logger_name(mut self, logger_name: String) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::logging::TraceLogEvent::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
+pub fn fraktor_actor_typed::pattern::AskPattern::ask<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, _scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<Res>) -> Req) -> TypedAskFuture<Res>	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::AskPattern::ask_with_status<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req) -> TypedStatusAskFuture<Res>	typed-ask-pattern
 pub fn fraktor_actor_typed::pattern::StatusReply::ack() -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::error_message(message: impl Into<String>) -> Self	gap-typed-runtime
@@ -3396,6 +3400,12 @@ pub fn fraktor_actor_typed::pattern::StatusReply::into_result(self) -> Result<T,
 pub fn fraktor_actor_typed::pattern::StatusReply::is_error(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::is_success(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::success(value: T) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::pattern::TypedAskFuture::await_result(&self, max: Duration) -> Res	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::TypedAskFuture::is_completed(&self) -> bool	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::TypedAskFuture::try_await_result(&self, max: Duration) -> Result<Res, AskError>	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::TypedStatusAskFuture::await_result(&self, max: Duration) -> Res	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::TypedStatusAskFuture::is_completed(&self) -> bool	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::TypedStatusAskFuture::try_await_result(&self, max: Duration) -> Result<Res, StatusAskError>	typed-ask-pattern
 pub fn fraktor_actor_typed::props::ActorTags::create(tag: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_typed::props::ActorTags::empty() -> Self	data-value
 pub fn fraktor_actor_typed::props::ActorTags::from_tags<I, S>(iter: I) -> Self where I: IntoIterator<Item = S>, S: Into<String>	data-value
@@ -6897,7 +6907,10 @@ pub struct fraktor_actor_typed::internal::routing::ConsistentHashingLogic<T>	typ
 pub struct fraktor_actor_typed::internal::routing::RandomLogic<T>	typed-random-routing
 pub struct fraktor_actor_typed::internal::routing::RoundRobinLogic<T>	typed-pool-router
 pub struct fraktor_actor_typed::logging::TraceLogEvent	gap-actor-event
+pub struct fraktor_actor_typed::pattern::AskPattern	typed-ask-pattern
 pub struct fraktor_actor_typed::pattern::StatusReply<T>	gap-typed-runtime
+pub struct fraktor_actor_typed::pattern::TypedAskFuture<Res>	typed-ask-pattern
+pub struct fraktor_actor_typed::pattern::TypedStatusAskFuture<Res>	typed-ask-pattern
 pub struct fraktor_actor_typed::props::ActorTags	data-value
 pub struct fraktor_actor_typed::props::Props	gap-typed-runtime
 pub struct fraktor_actor_typed::props::PropsLookup	data-value

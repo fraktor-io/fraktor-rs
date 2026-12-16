@@ -44,6 +44,7 @@ mod actor_test_kit_test;
 mod actor_thread_spec;
 mod adapter_spec;
 mod ask_reply_after_completion_test;
+mod ask_spec;
 mod behavior_spec;
 mod behavior_test_kit_adapter_ask_test;
 mod behavior_test_kit_effect_test;

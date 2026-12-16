@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_ask_pattern.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_ask_pattern_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_ask_pattern_mbt_test",
+  "test": "typed_ask_pattern_replays_quint_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_ask_pattern_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-ask-pattern-late-reply-swallowed",
+    "typed-ask-pattern-zero-timeout-not-sent"
+  ]
+}

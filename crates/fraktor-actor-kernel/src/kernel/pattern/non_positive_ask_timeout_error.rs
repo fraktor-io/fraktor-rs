@@ -48,6 +48,12 @@ impl NonPositiveAskTimeoutError {
     }
   }
 
+  /// The failure of a typed `AskPattern` ask to `recipient` with a zero
+  /// timeout, whose text names no message type (`AskPattern.scala:155-158`).
+  pub(crate) fn typed(recipient: &dyn fmt::Display) -> Self {
+    Self { message: format!("Timeout length must be positive, question not sent to [{recipient}]") }
+  }
+
   /// Returns the description of the failure.
   pub fn message(&self) -> &str {
     &self.message

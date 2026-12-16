@@ -100,6 +100,10 @@ name = "typed_actor_adapter_receive_mbt_test"
 path = "tests/typed_actor_adapter_receive_mbt_test.rs"
 
 [[test]]
+name = "typed_ask_pattern_mbt_test"
+path = "tests/typed_ask_pattern_mbt_test.rs"
+
+[[test]]
 name = "typed_behavior_interceptor_mbt_test"
 path = "tests/typed_behavior_interceptor_mbt_test.rs"
 
