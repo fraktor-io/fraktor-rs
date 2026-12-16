@@ -7,18 +7,26 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    # The benchmarks build the library crates by path, and those crates read
-    # the root manifest and toolchain; other changes cannot move a result.
+    # Cargo and rustup also read configuration above benchmarks/codspeed.
     paths:
       - 'crates/*/src/**'
       - 'crates/*/build.rs'
       - 'crates/*/Cargo.toml'
       - 'benchmarks/codspeed/benches/**'
+      - 'benchmarks/codspeed/build.rs'
+      - 'benchmarks/codspeed/.cargo/**'
+      - 'benchmarks/codspeed/rust-toolchain'
+      - 'benchmarks/codspeed/rust-toolchain.toml'
       - 'benchmarks/codspeed/src/**'
       - 'benchmarks/codspeed/Cargo.toml'
       - 'benchmarks/codspeed/Cargo.lock'
+      - 'benchmarks/build.rs'
+      - 'benchmarks/.cargo/**'
+      - 'benchmarks/rust-toolchain'
+      - 'benchmarks/rust-toolchain.toml'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'rust-toolchain'
       - 'rust-toolchain.toml'
       - '.cargo/**'
       - '.github/workflows/codspeed.yml'
@@ -33,10 +41,11 @@ permissions:
   contents: read
 
 # A shared group replaces pending baselines even when cancel-in-progress is false.
-# Only first attempts on the same PR should compete for a slot.
+# Only first attempts on the same ready PR should compete for a slot.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+      && github.event.pull_request.draft == false
       && format('codspeed-pr-{0}', github.event.pull_request.number)
       || format('codspeed-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}

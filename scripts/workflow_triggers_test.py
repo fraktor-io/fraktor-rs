@@ -3392,11 +3392,20 @@ class CodspeedWorkflowTests(unittest.TestCase):
             "crates/fraktor-actor-kernel/build.rs",
             "crates/fraktor-actor/Cargo.toml",
             "benchmarks/codspeed/benches/typed_actor.rs",
+            "benchmarks/codspeed/build.rs",
+            "benchmarks/codspeed/.cargo/config.toml",
+            "benchmarks/codspeed/rust-toolchain",
+            "benchmarks/codspeed/rust-toolchain.toml",
+            "benchmarks/build.rs",
+            "benchmarks/.cargo/config",
+            "benchmarks/rust-toolchain",
+            "benchmarks/rust-toolchain.toml",
             "benchmarks/codspeed/src/lib.rs",
             "benchmarks/codspeed/Cargo.toml",
             "benchmarks/codspeed/Cargo.lock",
             "Cargo.toml",
             "Cargo.lock",
+            "rust-toolchain",
             ".cargo/config.toml",
             "rust-toolchain.toml",
             ".github/workflows/codspeed.yml",
@@ -3426,6 +3435,13 @@ class CodspeedWorkflowTests(unittest.TestCase):
         draft["github"]["event"]["pull_request"]["draft"] = True
         self.assertFalse(evaluate(condition, draft))
         self.assertTrue(evaluate(condition, codspeed_run("ready_for_review")))
+
+    def test_late_draft_sync_cannot_cancel_or_replace_a_ready_run(self):
+        draft = codspeed_run("synchronize", run_id=7000)
+        draft["github"]["event"]["pull_request"]["draft"] = True
+        ready = codspeed_run("ready_for_review", run_id=7001)
+        self.assertFalse(cancels(self.group, self.cancel, ready, draft))
+        self.assertNotEqual(evaluate(self.group, ready), evaluate(self.group, draft))
 
     def test_a_fork_pr_starts_no_job(self):
         condition = str(self.job["if"])
