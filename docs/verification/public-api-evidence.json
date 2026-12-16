@@ -2459,6 +2459,27 @@
     ],
     "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled, and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
   },
+  "typed-event-subclass-links": {
+    "lean": [
+      "tools/lean/EventSubclassLinks/Proofs.lean#mem_declare",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_noSelfRoute",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_directRouted",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_transitive",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_witnessed",
+      "tools/lean/EventSubclassLinks/Proofs.lean#added_recipesValid",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_invariant",
+      "tools/lean/EventSubclassLinks/Proofs.lean#declare_refines",
+      "tools/lean/EventSubclassLinks/Proofs.lean#reaches_refines"
+    ],
+    "mbt": [
+      "typed-event-subclass-links"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt#declare",
+      "crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt#invariant"
+    ],
+    "scope": "Declare subclass links, keep the routes closed under transitivity, report the recipe of each added route, and answer whether a class reaches another."
+  },
   "typed-partial-receive": {
     "pbt": [
       "crates/fraktor-testkit-typed/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves",
