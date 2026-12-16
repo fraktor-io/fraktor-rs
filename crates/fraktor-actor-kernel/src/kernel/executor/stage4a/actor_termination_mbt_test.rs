@@ -1301,3 +1301,25 @@ fn actor_termination_replay_rejects_name_release_after_the_hook() {
   // The system releases the name first, so the hook creates c1 again under p.
   assert_eq!((held(system, "c1").1, held(system, "p").2), (2, true), "{}", divergence.detail);
 }
+
+#[test]
+fn smoke_spawn_replays_on_the_system() {
+  let runs = load(include_str!("../../../../../fraktor-actor/tests/actor_termination_smoke_traces.json"));
+  let steps = &runs["smokeSpawnTest"];
+  assert_eq!(steps.len(), 3);
+  replay("smokeSpawnTest", steps).expect("the guardian retains the started child");
+}
+
+#[test]
+fn smoke_spawn_rejects_a_missing_root_child() {
+  let mut runs = load(include_str!("../../../../../fraktor-actor/tests/actor_termination_smoke_traces.json"));
+  let mut steps = runs.remove("smokeSpawnTest").unwrap();
+  assert!(steps[2].w.root_children.remove("p"));
+  let divergence = replay("smokeSpawnTest", &steps).expect_err("the live child is absent from the model");
+  assert_eq!(divergence.index, 2);
+  assert_eq!(divergence.action, r#"sysStep("p", true)"#);
+  assert_eq!(divergence.parts, ["rootChildren"]);
+  let (model, system) = divergence.states.as_deref().unwrap();
+  assert!(!model.root_children.contains("p"));
+  assert!(system.root_children.contains("p"));
+}

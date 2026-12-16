@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_termination.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::stage4a::actor_termination_mbt_test::smoke_spawn_replays_on_the_system",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "fixture": "crates/fraktor-actor/tests/actor_termination_smoke_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "actor-termination-smoke-mutants"
+  ]
+}
