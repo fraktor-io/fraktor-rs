@@ -247,7 +247,7 @@
 // deeper runs:
 //   quint run --invariant=invariant --max-steps=40 --max-samples=50000 \
 //     crates/fraktor-actor/specs/actor_termination.qnt
-module actor_termination_model {
+module actor_termination_core {
   pure val ROOT = "root"
   pure val ACTORS = Set("p", "c1", "c2", "g")
   pure val PARENT_OF = Map("p" -> ROOT, "c1" -> "p", "c2" -> "p", "g" -> "c1")
@@ -1576,12 +1576,6 @@ module actor_termination_model {
     },
   }
 
-  action init = {
-    nondet afo = Bool.oneOf()
-    nondet fnRoot = Bool.oneOf()
-    initWithRoot(Fixed, afo, fnRoot)
-  }
-
   action step = {
     nondet n = ACTORS.oneOf()
     nondet ok = Bool.oneOf()
@@ -1605,6 +1599,17 @@ module actor_termination_model {
       receiveMode(mode, n, fails, rd), tellRestMode(mode, n),
       all { w.b.messages == 0, w.b.stops == 0, w.b.fails == 0, killGuardianMode(mode) },
     }
+  }
+}
+
+module actor_termination_model {
+  import actor_termination_core.*
+  export actor_termination_core.*
+
+  action init = {
+    nondet afo = Bool.oneOf()
+    nondet fnRoot = Bool.oneOf()
+    initWithRoot(Fixed, afo, fnRoot)
   }
   // Minimal smoke run so scripts/quint-check-specs.sh validates this spec directly.
   // The regression and negative-control runs live in actor_termination_tests.qnt.

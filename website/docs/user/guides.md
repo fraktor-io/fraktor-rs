@@ -1,0 +1,309 @@
+# Guides
+
+English | [日本語](guides.ja.md)
+
+These how-to guides show how to accomplish common application tasks in `fraktor-rs`. Every snippet matches the current workspace APIs and runnable examples under `examples/`.
+
+## Choose an execution adaptor (`std` vs `tokio`)
+
+The actor kernel runs on whichever adaptor your binary wires.
+
+### Run synchronously with `fraktor-actor-adaptor-std`
+
+Use `ChannelBoundary` and `SystemClock` when your application drives the actor system from standard threads:
+
+```rust
+use std::sync::Arc;
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::SystemClock;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings,
+};
+
+let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+let mut system = ActorSystem::with_setup("adaptor-std-hello", Arc::new(ChannelBoundary::new()), setup);
+system.set_clock(Arc::new(SystemClock::new()));
+system.attach_wait_driver();
+```
+
+Run the complete example with `cargo run -p fraktor-examples --example adaptor_std_hello`.
+
+### Run on Tokio with `fraktor-actor-adaptor-tokio`
+
+Enable the `tokio` feature on `fraktor-actor` and launch the system with `fraktor_actor::adaptor::spawn_system`:
+
+```rust
+use std::time::Duration;
+
+use fraktor_actor::adaptor::spawn_system;
+use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
+use tokio::{runtime::Builder, time::timeout};
+
+fn main() -> std::io::Result<()> {
+  let limit = Duration::from_secs(5);
+  let executor = Builder::new_current_thread().enable_time().build()?;
+  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
+    (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
+  });
+
+  let (answer, shutdown) = executor.block_on(async {
+    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), dead_letters);
+    let answer = timeout(limit, greeter.ask(GreeterCommand::AskGreeting("fraktor".into()))).await;
+    let shutdown = timeout(limit, running.shutdown()).await;
+    (answer, shutdown)
+  });
+  executor.shutdown_timeout(limit);
+  shutdown.expect("shutdown timed out").expect("driver failed").expect("termination failed");
+  let message = answer.expect("ask timed out").expect("ask failed");
+  let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
+  println!("adaptor=tokio");
+  println!("tell={}", reply.last_hello);
+  println!("ask={}", reply.greeting);
+  Ok(())
+}
+```
+
+The current-thread runtime drives the actor system inside `executor.block_on`. Wait for shutdown even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
+
+## Implement request-response messaging
+
+When an actor needs a typed reply from another actor, include a `reply_to: ActorRef<Response>` field in the request message and adapt incoming responses with `ctx.message_adapter`:
+
+```rust
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors},
+};
+
+struct Request {
+  query: String,
+  reply_to: ActorRef<Response>,
+}
+
+struct Response {
+  result: String,
+}
+
+enum Command {
+  Ask(String),
+  GotResponse(Response),
+}
+
+fn requester(worker: ActorRef<Request>) -> Behavior<Command> {
+  Behaviors::setup(move |ctx| {
+    let worker = worker.clone();
+    let reply_adapter = ctx.message_adapter(Command::GotResponse);
+    Behaviors::receive_message(move |command| match command {
+      Command::Ask(query) => {
+        worker.tell(Request { query, reply_to: reply_adapter.clone() });
+        Behaviors::same()
+      }
+      Command::GotResponse(_resp) => Behaviors::same(),
+    })
+  })
+}
+```
+
+For bounded-timeout requests between actors, use `ctx.ask` or `ctx.ask_with_status` (`examples/examples/typed_actor_ask.rs` and `examples/examples/typed_actor_ask_with_status.rs`).
+
+## Supervise failing actors
+
+Use `Behaviors::try_receive_message` to return typed errors and attach recovery policies with `Behaviors::supervise`:
+
+```rust
+use std::{io, num::TryFromIntError, time::Duration};
+
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
+};
+
+enum Command {
+  Increment(i32),
+  Read(ActorRef<u64>),
+  Fail,
+}
+
+fn counter(count: u64) -> Behavior<Command> {
+  Behaviors::try_receive_message(move |command| match command {
+    Command::Increment(amount) => {
+      let amount = u64::try_from(amount)?;
+      let next = count.checked_add(amount).ok_or_else(|| io::Error::other("counter overflow"))?;
+      Ok(counter(next))
+    }
+    Command::Read(reply_to) => {
+      reply_to.tell(count);
+      Ok(Behaviors::same())
+    }
+    Command::Fail => Err(io::Error::other("counter interrupted").into()),
+  })
+}
+
+fn supervised_counter() -> Behavior<Command> {
+  let restart = SupervisorStrategy::restart().with_limit(2, Duration::from_secs(10));
+  Behaviors::supervise(counter(1))
+    .on_failure::<io::Error>(restart)
+    .on_failure::<TryFromIntError>(SupervisorStrategy::stop())
+}
+```
+
+See `typed_supervision_strategies`, `typed_supervision_lifecycle`, `typed_supervision_backoff`, and `typed_supervision_bubbling` in [Examples](examples.md) for restart vs resume, child lifecycle signals, exponential backoff, and failure bubbling.
+
+## Schedule actor timers and stash messages
+
+### Timers
+
+Wrap a behavior in `Behaviors::with_timers` to schedule keyed single-shot or periodic messages on a `TimerScheduler<T>`:
+
+In `typed_timer_buncher`, the first item starts the timer. Only later items trigger a size check. With `max_size = 1`, the batch keeps the first item and any later arrivals until the original deadline. Use a size of at least two for size-triggered delivery.
+
+```rust
+use std::{num::NonZeroUsize, time::Duration};
+
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors},
+  timer::TimerScheduler,
+};
+
+#[derive(Clone)]
+enum Command {
+  Add(String),
+  Timeout,
+}
+
+fn buncher(target: ActorRef<Vec<String>>, max_size: NonZeroUsize, after: Duration) -> Behavior<Command> {
+  Behaviors::with_timers(move |timers: TimerScheduler<Command>| {
+    collect(target.clone(), max_size, after, timers, Vec::new())
+  })
+}
+
+fn collect(
+  target: ActorRef<Vec<String>>,
+  max_size: NonZeroUsize,
+  after: Duration,
+  timers: TimerScheduler<Command>,
+  pending: Vec<String>,
+) -> Behavior<Command> {
+  Behaviors::receive_message(move |command| match command {
+    Command::Add(item) => {
+      let mut next = pending.clone();
+      next.push(item);
+      if pending.is_empty() {
+        timers.start_single_timer("flush-batch", Command::Timeout, after);
+      } else if next.len() == max_size.get() {
+        timers.cancel("flush-batch");
+        target.tell(next);
+        return collect(target.clone(), max_size, after, timers.clone(), Vec::new());
+      }
+      collect(target.clone(), max_size, after, timers.clone(), next)
+    }
+    Command::Timeout if !pending.is_empty() => {
+      target.tell(pending.clone());
+      collect(target.clone(), max_size, after, timers.clone(), Vec::new())
+    }
+    Command::Timeout => Behaviors::unhandled(),
+  })
+}
+```
+
+### Stash buffers
+
+Wrap a behavior in `Behaviors::with_stash` to buffer messages while an actor loads state or completes an asynchronous write, then replay them in FIFO order with `buffer.unstash_all(ctx, next_behavior)`:
+
+```rust
+use fraktor_actor_typed::{
+  behavior::{Behavior, Behaviors},
+  stash::StashBuffer,
+};
+
+fn loading<T: Clone + Send + 'static>(
+  buffer: StashBuffer<T>,
+  is_ready: fn(&T) -> bool,
+  active: fn(StashBuffer<T>, T) -> Behavior<T>,
+) -> Behavior<T> {
+  Behaviors::receive(move |ctx, message| {
+    if is_ready(&message) {
+      let next = active(buffer.clone(), message);
+      buffer.unstash_all(ctx, next)
+    } else {
+      buffer.stash(message);
+      Behaviors::same()
+    }
+  })
+}
+```
+
+Run `cargo run -p fraktor-examples --example typed_stash_buffer` for a full `DataAccess` example.
+
+## Test typed actors
+
+Add `fraktor-testkit-typed` under `[dev-dependencies]` to test typed actors in two modes:
+
+- **Synchronous unit testing (`BehaviorTestKit` and `TestInbox`)**: step a `Behavior<T>` deterministically without starting a full `ActorSystem`, and inspect recorded `Effect` values (`Effect::Spawned`, `Effect::AskInitiated`, captured logs). See `examples/tests/typed_sync_testing.rs`.
+- **Asynchronous runtime testing (`ActorTestKit` and `TestProbe`)**: run actors inside a real `ActorSystem` and assert replies with `probe.expect_message(...)`:
+
+This excerpt uses the `echo` module from `examples/tests/typed_async_testing.rs`.
+
+```rust
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+
+let mut test_kit = ActorTestKit::new("async-testing-named");
+let pinger = test_kit.spawn_named(echo::behavior(), "ping");
+let probe: TestProbe<echo::Pong> = test_kit.create_test_probe();
+
+pinger.tell(echo::Ping { message: "hello".to_string(), response: probe.actor_ref().clone() });
+probe.expect_message(echo::Pong { message: "hello".to_string() });
+
+test_kit.shutdown_test_kit();
+```
+
+Run both test suites with `cargo test -p fraktor-examples --test integration typed_sync_testing::` and `cargo test -p fraktor-examples --test integration typed_async_testing::`.
+
+## Build a reactive stream
+
+Connect `Source::from_vec` directly to `Sink::as_publisher(false)`. The resulting publisher accepts one subscriber and rejects a second subscription.
+
+Materialize the `Flow` separately and pass its transform to `CollectingSubscriber` from `examples/examples/stream_quickstart_sample.rs`. After `request(2)`, the publisher delivers `1` and `2`. The subscriber multiplies each value by ten in `on_next` and stores `[10, 20]`.
+
+```rust
+use std::sync::Arc;
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  boundary::{Publisher, Subscriber},
+  dsl::{Flow, Sink, Source},
+  materializer::StreamMaterializer,
+};
+
+let mat = StreamMaterializer::defaults();
+let flow = Flow::from_function(|value: i32| value * 10, "scale-x10");
+let (transform, _label) = flow.materialize_with_attrs(&mat, &Attributes::none())?;
+let subscriber = CollectingSubscriber::new(transform);
+let publisher = Source::from_vec(vec![1_i32, 2, 3, 4]).run_with(&Sink::as_publisher(false), &mat);
+publisher.subscribe(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>);
+subscriber.request(2);
+assert_eq!(subscriber.snapshot().0, vec![10, 20]);
+mat.shutdown();
+```
+
+Run `cargo run -p fraktor-examples --example stream_quickstart_sample` to see the full example. It requests two more elements and prints `items=[10, 20, 30, 40] completed=true`.
+
+## Verify `no_std` embedded compatibility
+
+These commands check the sample library for the embedded target and run its test on the host.
+
+```sh
+cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
+cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
+
+To check your own code, run this in your workspace. Replace `my-app` with your Cargo package name.
+
+```sh
+cargo check -p my-app --no-default-features --target thumbv7em-none-eabihf
+```
+
+See `examples/examples/custom_port_minimal.rs` for an example that supplies a custom `fraktor-actor-port` virtual clock and manual drive loop.

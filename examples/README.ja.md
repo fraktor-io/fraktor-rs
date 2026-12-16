@@ -122,6 +122,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 58 | `typed_routers` | 型付き `Routers`（`Routers::pool`・`PoolRouter::with_broadcast_predicate`・`Receptionist` 連携の `Routers::group`・ラウンドロビン/コンシステントハッシュ/ランダムの各ルーティング戦略） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala`（`#pool`, `#broadcast`, `#group`, `#strategy`） |
 | 59 | `typed_aggregator` | `message_adapter` で複数アクターから応答を集め、`ActorContext::set_receive_timeout` で部分結果を返す汎用 `aggregator` | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala`（`#behavior`） |
 | 60 | `classic_pipe_to` | `AskFuture::pipe_to` で保存結果を元の依頼者に返し、同時に処理する更新を 10 件までに制限する | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#pipeToSelf`), `actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala` |
+| 61 | `classic_dispatcher_selection` | `Props::with_dispatcher` で classic の子のディスパッチャーを選び（暗黙の既定、`DEFAULT_DISPATCHER_ID` の明示、名前付き）、処理したワーカーのスレッドを比べる。名前を付けない子は、親が別のディスパッチャーで動いていても既定のディスパッチャーで動く | 初級 | classic | `docs/src/test/scala/docs/dispatcher/DispatcherDocSpec.scala`（`#defining-dispatcher-in-code`） |
+| 62 | `classic_mailbox_selection` | `Props::with_mailbox` で classic の子に名前付きの有界メールボックスを選び、各子が受け取った数を表示する | 初級 | classic | `docs/src/test/scala/docs/dispatcher/DispatcherDocSpec.scala`（`#defining-mailbox-in-code`） |
+| 63 | `classic_logging` | `Props::diagnostic` で渡したログから classic のアクターが DEBUG・INFO・WARNING を出し、`EventFilter` と `FraktorSpec::intercept` で確かめる | 初級 | classic | `docs/src/test/scala/docs/event/LoggingDocSpec.scala`（`#my-actor`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -140,6 +143,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_event_stream_test` は実行例と同じ `dead_letter_listener`・`all_dead_letter_listener`・`unhandled_worker` を `ActorTestKit` 上で起動し、`DeadLetter`・`Dropped`・`SuppressedDeadLetter`・`UnhandledMessage` の受信と型付きペイロード取り出しを確かめる（`cargo test -p fraktor-examples --test typed_event_stream_test`）。
 - `typed_routers_test` は実行例と同じ `log_pool`・`broadcast_pool`・`group_router`・`round_robin_group_router`・`consistent_hashing_pool`・`random_pool` を `ActorTestKit` 上で起動し、ラウンドロビン分散、ブロードキャスト配信、`Receptionist` 連携グループルーティング、およびコンシステントハッシュの同一キー固定を確かめる（`cargo test -p fraktor-examples --test typed_routers_test`）。
 - `typed_aggregator_test` は `ActorTestKit` 上で `aggregator` と `aggregate_quotes` を起動し、全応答の集約、`expected_replies` 件揃うまでの待機、`set_receive_timeout` による部分集約・空集約、`expected_replies` が 0 のときに受信タイムアウトまでに届いた応答をすべて集約すること、および完了後の自己停止を確かめる（`cargo test -p fraktor-examples --test typed_aggregator_test`）。
+- `classic_dispatcher_selection` は実行例と同じ親子をディスパッチャーごとに 1 スレッドのプールで動かし、暗黙と明示の既定の子がシステム既定のワーカーで、`my-dispatcher` の子が親のワーカーで動くことを確かめる（`cargo test -p fraktor-examples --test integration classic_dispatcher_selection`）。
+- `classic_mailbox_selection` は実行例と同じ親を起動し、どちらの子も動く前に 3 件ずつ送り、既定のメールボックスの子が `[1, 2, 3]`、名前付きの容量 1 のメールボックスの子が `[1]` を受け取ることを確かめる（`cargo test -p fraktor-examples --test integration classic_mailbox_selection`）。
+- `classic_logging` は同じアクターを `FraktorSpec` 上で作り、DEBUG の `Starting`、INFO の `Received test`、WARNING の `Received unknown message: <text>` を `EventFilter` で捕まえる（`cargo test -p fraktor-examples --test integration classic_logging`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

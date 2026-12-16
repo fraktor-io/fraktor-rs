@@ -16,6 +16,8 @@
     "stream-typed-materializer-keep-bound-streams-alive",
     "stream-typed-materializer-reentrant-double-abrupt",
     "stream-typed-materializer-shutdown-keeps-lifecycle-child-alive",
-    "stream-typed-materializer-shutdown-panic-keeps-lifecycle-child-alive"
+    "stream-typed-materializer-shutdown-panic-keeps-lifecycle-child-alive",
+    "stream-typed-materializer-shutdown-panic-stops-at-first-stream",
+    "stream-typed-materializer-shutdown-rethrows-hook-panic"
   ]
 }
