@@ -2,9 +2,8 @@
 
 Spec: crates/fraktor-actor/specs/terminate_from_receive.qnt, runs
 terminateFromReceiveTest, with seed 0x708 and the quint pinned in
-package-lock.json. The fixture maps the run to the `log` of each of its
-states, which its replay in
-crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs reads.
+package-lock.json. The fixture pairs each named action with the
+log it produces for terminate_from_receive_replay_test.rs.
 
     python3 scripts/terminate_from_receive_traces.py          # rewrite the fixtures
     python3 scripts/terminate_from_receive_traces.py --check  # fail if one differs
@@ -22,6 +21,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from quint_run_fixtures import actions
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = "crates/fraktor-actor/specs/terminate_from_receive.qnt"
@@ -67,7 +68,8 @@ def generate(source: str | None = None) -> str:
         traces = {}
         for run in RUNS:
             states = json.loads(Path(out, f"{run}.itf.json").read_text())["states"]
-            traces[run] = [{"log": state["log"]} for state in states]
+            steps = actions(source if source is not None else (ROOT / SPEC).read_text(), run)
+            traces[run] = [{"action": action, "log": state["log"]} for action, state in zip(steps, states, strict=True)]
     lines = [f"{json.dumps(run)}:{json.dumps(states, separators=(',', ':'))}" for run, states in traces.items()]
     return "{\n" + ",\n".join(lines) + "\n}\n"
 

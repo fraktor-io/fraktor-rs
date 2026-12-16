@@ -315,7 +315,10 @@ fn operations_on_a_terminated_system_follow_pekko_mbt() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_terminated_system_rejects_each_mutant_of_its_operations() {
-  let differs: fn(&SystemState, &SystemState) -> bool = |model, rust| model.outcome != rust.outcome;
+  fn terminated(outcome: Outcome, dead_letters: usize) -> SystemState {
+    SystemState { terminated: true, outcome, dead_letters }
+  }
+
   let mutants: [RunMutant<'_, SystemState>; 3] = [
     // #1299: an ask to a recipient of a terminated system waits for its deadline.
     RunMutant {
@@ -324,7 +327,9 @@ fn a_terminated_system_rejects_each_mutant_of_its_operations() {
       to: "{ if (terminated) (Pending, 1) else (Pending, 0) }",
       run: "askRefAfterTerminationFailsAtOnceTest",
       at: "AskRef",
-      differs,
+      differs: |model, rust| {
+        *model == terminated(Outcome::Pending, 1) && *rust == terminated(Outcome::RecipientTerminated, 1)
+      },
     },
     // #1646: a selection ask after its system terminated waits for its deadline.
     RunMutant {
@@ -333,7 +338,7 @@ fn a_terminated_system_rejects_each_mutant_of_its_operations() {
       to: "else if (op == AskSelection) { if (terminated) (Pending, 0) else (Pending, 0) }",
       run: "askSelectionAfterTerminationIsRefusedTest",
       at: "AskSelection",
-      differs,
+      differs: |model, rust| *model == terminated(Outcome::Pending, 0) && *rust == terminated(Outcome::Refused, 0),
     },
     // A terminated system that still accepts a termination callback.
     RunMutant {
@@ -342,7 +347,7 @@ fn a_terminated_system_rejects_each_mutant_of_its_operations() {
       to: "else if (terminated) (Accepted, 0)",
       run: "registerOnTerminationAfterTerminationIsRejectedTest",
       at: "RegisterOnTermination",
-      differs,
+      differs: |model, rust| *model == terminated(Outcome::Accepted, 0) && *rust == terminated(Outcome::Rejected, 0),
     },
   ];
   assert_rejects_run_mutants(SPEC, SEED, &mutants, TerminatedOperationsDriver::default);

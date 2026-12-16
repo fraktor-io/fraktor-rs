@@ -43,6 +43,7 @@ fn record(log: &Log, entry: &str) {
 
 #[derive(Deserialize)]
 struct State {
+  action: String,
   log: Vec<String>,
 }
 
@@ -118,37 +119,50 @@ fn observe() -> Vec<String> {
   seen
 }
 
-/// How what the observer saw differs from the run's states, or `None`. Each
-/// state is what had happened by then, so each is a prefix of `seen`, and the
-/// last is all of it.
-fn difference(seen: &[String], states: &[State]) -> Option<String> {
-  if let Some(state) = states.iter().find(|state| !seen.starts_with(&state.log)) {
-    return Some(format!("the trace state {:?} is not what happened first: {seen:?}", state.log));
+#[derive(Debug)]
+struct Difference<'a> {
+  action: &'a str,
+  model: &'a [String],
+  actual: &'a [String],
+}
+
+fn replay<'a>(seen: &'a [String], trace: &'a [State]) -> Result<(), Difference<'a>> {
+  let actions = ["init", "deliver", "callTerminate", "returnFromReceive", "stopActor", "complete"];
+  assert_eq!(trace.len(), actions.len());
+  for (index, state) in trace.iter().enumerate() {
+    assert_eq!(state.action, actions[index]);
+    // Each action after init records one event. Completion also checks for extra wakeups.
+    let actual = if index + 1 == trace.len() { seen } else { &seen[..index.min(seen.len())] };
+    if state.log != actual {
+      return Err(Difference { action: &state.action, model: &state.log, actual });
+    }
   }
-  let last = &states.last().expect("the run has states").log;
-  (seen != last.as_slice()).then(|| format!("the run ends at {last:?}, the system at {seen:?}"))
+  Ok(())
 }
 
 #[test]
 fn terminate_from_receive_replay() {
-  let seen = observe();
-  if let Some(difference) = difference(&seen, &states(include_str!("terminate_from_receive_traces.json"))) {
-    panic!("{difference}");
-  }
+  replay(&observe(), &states(include_str!("terminate_from_receive_traces.json"))).unwrap();
 }
 
-// Negative controls (#858): each mutant, written by
-// scripts/terminate_from_receive_traces.py, breaks one rule of the spec, and
-// what the real system does is not its run.
 #[test]
 fn terminate_from_receive_replay_rejects_each_mutant() {
   let seen = observe();
-  for (variant, fixture) in [
-    ("terminate_completes_at_once", include_str!("terminate_from_receive_terminate_completes_at_once_traces.json")),
-    ("no_post_stop", include_str!("terminate_from_receive_no_post_stop_traces.json")),
-    ("completes_twice", include_str!("terminate_from_receive_completes_twice_traces.json")),
-  ] {
-    let difference = difference(&seen, &states(fixture));
-    assert!(difference.as_deref().is_some_and(|text| text.starts_with("the trace state")), "{variant}: {difference:?}");
-  }
+  let early = states(include_str!("terminate_from_receive_terminate_completes_at_once_traces.json"));
+  let diff = replay(&seen, &early).expect_err("termination is pending during receive");
+  assert_eq!(diff.action, "callTerminate");
+  assert_eq!(diff.model, ["receive", "terminate:completed"]);
+  assert_eq!(diff.actual, ["receive", "terminate:pending"]);
+
+  let skipped = states(include_str!("terminate_from_receive_no_post_stop_traces.json"));
+  let diff = replay(&seen, &skipped).expect_err("the actor runs postStop");
+  assert_eq!(diff.action, "stopActor");
+  assert_eq!(diff.model, ["receive", "terminate:pending", "receiveReturns"]);
+  assert_eq!(diff.actual, ["receive", "terminate:pending", "receiveReturns", "postStop"]);
+
+  let twice = states(include_str!("terminate_from_receive_completes_twice_traces.json"));
+  let diff = replay(&seen, &twice).expect_err("termination completes once");
+  assert_eq!(diff.action, "complete");
+  assert_eq!(diff.model, ["receive", "terminate:pending", "receiveReturns", "postStop", "terminated", "terminated"]);
+  assert_eq!(diff.actual, ["receive", "terminate:pending", "receiveReturns", "postStop", "terminated"]);
 }

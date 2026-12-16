@@ -1,0 +1,13 @@
+{
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/terminated_system_operations_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::actor_system::actor_system_value::tests::terminated_system_operations_mbt_test::a_terminated_system_rejects_each_mutant_of_its_operations",
+  "spec": "crates/fraktor-actor/specs/terminated_system_operations.qnt"
+}

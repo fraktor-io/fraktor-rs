@@ -4,6 +4,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "quint-connect",
+  "negative_controls": [
+    "terminated-system-operations-mutants"
+  ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",
   "job": "quint",

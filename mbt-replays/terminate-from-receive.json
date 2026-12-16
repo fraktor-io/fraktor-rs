@@ -2,9 +2,12 @@
   "spec": "crates/fraktor-actor/specs/terminate_from_receive.qnt",
   "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor",
+  "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
+  "negative_controls": [
+    "terminate-from-receive-mutants"
+  ],
   "package": "fraktor-actor",
   "target": "terminate_from_receive_replay_test",
   "test": "terminate_from_receive_replay",
