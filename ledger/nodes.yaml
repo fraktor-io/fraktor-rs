@@ -8265,10 +8265,11 @@ nodes:
     module: actor-typed-tests
     class: ClassicSupervisingTypedSpec
     test_cases_approx: 8
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 8 upstream v2.0.0 cases to crates/fraktor-testkit-typed/tests/classic_supervising_typed_spec.rs (#435)."
   needs:
     testkit: ['test-kit', 'test-actor', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'log-capturing']
     premise_flags: []
@@ -8276,13 +8277,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/classic_supervising_typed_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/coexistence/ClassicWatchingTypedSpec.scala
   name: actor-typed-tests:ClassicWatchingTypedSpec
@@ -8291,10 +8292,11 @@ nodes:
     module: actor-typed-tests
     class: ClassicWatchingTypedSpec
     test_cases_approx: 2
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 2 upstream v2.0.0 cases to crates/fraktor-testkit-typed/tests/classic_watching_typed_spec.rs (#435)."
   needs:
     testkit: ['test-kit', 'test-probe', 'expect-terminated', 'log-capturing']
     premise_flags: []
@@ -8302,13 +8304,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/classic_watching_typed_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/coexistence/ClassicWatchingTypedTest.java
   name: actor-typed-tests:ClassicWatchingTypedTest
@@ -10651,10 +10653,11 @@ nodes:
     module: actor-typed-tests
     class: TypedSupervisingClassicSpec
     test_cases_approx: 1
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the upstream v2.0.0 case to crates/fraktor-testkit-typed/tests/typed_supervising_classic_spec.rs (#435)."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -10662,13 +10665,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/typed_supervising_classic_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/coexistence/TypedWatchingClassicSpec.scala
   name: actor-typed-tests:TypedWatchingClassicSpec
@@ -10677,10 +10680,11 @@ nodes:
     module: actor-typed-tests
     class: TypedWatchingClassicSpec
     test_cases_approx: 1
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the upstream v2.0.0 case to crates/fraktor-testkit-typed/tests/typed_watching_classic_spec.rs (#435)."
   needs:
     testkit: ['test-kit', 'test-probe', 'expect-terminated', 'log-capturing']
     premise_flags: []
@@ -10688,13 +10692,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/typed_watching_classic_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/coexistence/TypedWatchingClassicTest.java
   name: actor-typed-tests:TypedWatchingClassicTest
