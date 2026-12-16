@@ -497,9 +497,9 @@ Of the 8 unported actor items in [Inventory §3.1](stream-inventory-v2.0.0.md#31
 
 | Feature | Used in Phase | Issue | Milestone |
 |:---|:---|:---|:---|
-| `ClassicActorSystemProvider` (common abstraction over classic and typed systems; `SystemMaterializer.scala:43`, `Materializer.scala:22`) | 3, 12 | #1881 | Actor (classic) Pekko compatibility |
-| Public typed <-> classic adapter (`to_classic`, `to_typed`; `stream-typed/.../scaladsl/ActorFlow.scala:38-39`, etc.) | 12 | #1882 | Actor-typed Pekko compatibility |
-| `pattern.extended.ask` (`ask` passing reply-to into a closure; `stream-typed/.../scaladsl/ActorFlow.scala:44`) | 12 | #1776 (existing) | Actor (classic) Pekko compatibility |
+| `ClassicActorSystemProvider` (common abstraction over classic and typed systems; `SystemMaterializer.scala:43`, `Materializer.scala:22`) | 3, 12 | #1881 | Classic Actor: Pekko Parity |
+| Public typed <-> classic adapter (`to_classic`, `to_typed`; `stream-typed/.../scaladsl/ActorFlow.scala:38-39`, etc.) | 12 | #1882 | Typed Actor: Pekko Parity |
+| `pattern.extended.ask` (`ask` passing reply-to into a closure; `stream-typed/.../scaladsl/ActorFlow.scala:44`) | 12 | #1776 (existing) | Classic Actor: Pekko Parity |
 
 The remaining 5 already have issues: #256 (dispatchers), #1748 (`BackoffSupervisor` / `RetrySupport`), #1390 (`IO(Tcp)`), #1185 (serialization), and #1226 (scheduling timers through the scheduler port, used in Phase 6).
 

@@ -496,9 +496,9 @@ c.expectComplete()
 
 | 機能 | 使う段 | issue | マイルストーン |
 |:---|:---|:---|:---|
-| `ClassicActorSystemProvider`（classic と typed の系を共通に受ける口。`SystemMaterializer.scala:43`、`Materializer.scala:22`） | 3・12 | #1881 | actor（classic）の Pekko 互換 |
-| typed と classic の公開の adapter（`to_classic`・`to_typed`。`stream-typed/.../scaladsl/ActorFlow.scala:38-39` ほか） | 12 | #1882 | actor-typed の Pekko 互換 |
-| `pattern.extended.ask`（返信先を閉包に渡す ask。`stream-typed/.../scaladsl/ActorFlow.scala:44`） | 12 | #1776（既存） | actor（classic）の Pekko 互換 |
+| `ClassicActorSystemProvider`（classic と typed の系を共通に受ける口。`SystemMaterializer.scala:43`、`Materializer.scala:22`） | 3・12 | #1881 | Classic Actor: Pekko Parity |
+| typed と classic の公開の adapter（`to_classic`・`to_typed`。`stream-typed/.../scaladsl/ActorFlow.scala:38-39` ほか） | 12 | #1882 | Typed Actor: Pekko Parity |
+| `pattern.extended.ask`（返信先を閉包に渡す ask。`stream-typed/.../scaladsl/ActorFlow.scala:44`） | 12 | #1776（既存） | Classic Actor: Pekko Parity |
 
 ほかの5つは issue がある：#256（dispatcher）、#1748（BackoffSupervisor・RetrySupport）、#1390（`IO(Tcp)`）、#1185（直列化）、#1226（タイマを scheduler の port で予約する形。段6が使う）。
 
