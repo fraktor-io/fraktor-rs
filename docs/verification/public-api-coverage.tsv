@@ -3441,6 +3441,12 @@ pub fn fraktor_actor_typed::routing::Routers::pool<T: Send + 'static>(pool_size:
 pub fn fraktor_actor_typed::scheduler::Scheduler::schedule_at_fixed_rate(&self, initial_delay: Duration, interval: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
 pub fn fraktor_actor_typed::scheduler::Scheduler::schedule_once(&self, delay: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
 pub fn fraktor_actor_typed::scheduler::Scheduler::schedule_with_fixed_delay(&self, initial_delay: Duration, delay: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
+pub fn fraktor_actor_typed::spawn_protocol::SpawnCommand::behavior(&self) -> &ChildBehavior	spawn-protocol
+pub fn fraktor_actor_typed::spawn_protocol::SpawnCommand::name(&self) -> &str	spawn-protocol
+pub fn fraktor_actor_typed::spawn_protocol::SpawnCommand::props(&self) -> &Props	spawn-protocol
+pub fn fraktor_actor_typed::spawn_protocol::SpawnCommand::spawn<T: Send + 'static>(behavior: Behavior<T>, name: impl Into<String>, props: impl Into<Props>, reply_to: ActorRef<ActorRef<T>>) -> Self	spawn-protocol
+pub fn fraktor_actor_typed::spawn_protocol::SpawnProtocol::behavior() -> Behavior<SpawnCommand>	spawn-protocol
+pub fn fraktor_actor_typed::spawn_protocol::SpawnProtocol::spawn<T: Send + 'static>(behavior: Behavior<T>, name: impl Into<String>, props: impl Into<Props>, reply_to: ActorRef<ActorRef<T>>) -> SpawnCommand	spawn-protocol
 pub fn fraktor_actor_typed::stash::StashBuffer::capacity(&self) -> usize	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::clear(&self)	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::contains(&self, message: &T) -> bool where T: PartialEq	gap-typed-runtime
@@ -6337,6 +6343,7 @@ pub mod fraktor_actor_typed::props	namespace
 pub mod fraktor_actor_typed::receptionist	namespace
 pub mod fraktor_actor_typed::routing	namespace
 pub mod fraktor_actor_typed::scheduler	namespace
+pub mod fraktor_actor_typed::spawn_protocol	namespace
 pub mod fraktor_actor_typed::stash	namespace
 pub mod fraktor_actor_typed::timer	namespace
 pub mod fraktor_actor_typed_domain::behavior	namespace
@@ -6811,6 +6818,8 @@ pub struct fraktor_actor_typed::receptionist::ServiceKeyId	data-value
 pub struct fraktor_actor_typed::routing::GroupRouter<T: 'static>	typed-group-router
 pub struct fraktor_actor_typed::routing::PoolRouter<T: 'static>	typed-pool-router
 pub struct fraktor_actor_typed::routing::Routers	typed-pool-router
+pub struct fraktor_actor_typed::spawn_protocol::SpawnCommand	spawn-protocol
+pub struct fraktor_actor_typed::spawn_protocol::SpawnProtocol	spawn-protocol
 pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime

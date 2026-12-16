@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/spawn_protocol.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/spawn_protocol_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-testkit-typed/tests/spawn_protocol_skip_collision_suffix_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-testkit-typed",
+  "target": "spawn_protocol_mbt_test",
+  "test": "spawn_protocol_rejects_skip_collision_suffix",
+  "job": "check",
+  "step": "cargo test"
+}

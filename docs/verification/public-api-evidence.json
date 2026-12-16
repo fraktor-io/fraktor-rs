@@ -1495,6 +1495,18 @@
     ],
     "scope": "閉じた mailbox を suspended より先に読む判定と止まった routee の得点 0、suspended・処理中・数えない深さの得点、2 段の選択（得点 0 の即時の勝ちと最も低い得点）、2 周の後の選び直しの判定を照合する。"
   },
+  "spawn-protocol": {
+    "mbt": [
+      "spawn-protocol"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/spawn_protocol.qnt#spawnNamed",
+      "crates/fraktor-actor-typed/specs/spawn_protocol.qnt#spawnAnonymous",
+      "crates/fraktor-actor-typed/specs/spawn_protocol.qnt#stopChild",
+      "crates/fraktor-actor-typed/specs/spawn_protocol.qnt#invariant"
+    ],
+    "scope": "Verify SpawnProtocol named child spawning with unique-name suffix collision resolution, anonymous spawning on empty name, and stopped-child name reuse on a real ActorSystem guardian."
+  },
   "stash-buffer-fifo": {
     "mbt": [
       "stash-buffer-fifo"
