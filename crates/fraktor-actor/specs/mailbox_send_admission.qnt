@@ -29,8 +29,21 @@ module mailbox_send_admission {
 
   pure val SENDERS = Set("s1", "s2")
   type Mode = Normal | DrainEarly | SkipCount | CountRefusal | KeepQueue | SkipReschedule | DoubleReserve
+  type Action =
+    | Init
+    | Announce({ s: str })
+    | Push({ s: str })
+    | Retire({ s: str })
+    | Reserve({ s: str })
+    | StartRun
+    | TakeMessage
+    | EndRun
+    | RescheduleRun
+    | Seal
+    | Drain
   pure val replayMode = Normal
 
+  var lastAction: Action
   var closed: bool
   var announced: int
   // The count when the word was sealed (ghost).
@@ -45,6 +58,7 @@ module mailbox_send_admission {
   var runner: RunnerPhase
 
   action init = all {
+    lastAction' = Init,
     closed' = false,
     announced' = 0,
     sealedAt' = 0,
@@ -67,64 +81,55 @@ module mailbox_send_admission {
 
   // One compare-and-set: a sealed word turns the sender away uncounted, and
   // it hands its message to dead letters; an unsealed one counts it.
-  // Singleton picks carry the sender into named quint-connect traces too.
-  action announce(sender: str, mode: Mode): bool = {
-    nondet s = Set(sender).oneOf()
-    all {
-      senders.get(s) == Idle,
-      if (closed) all {
-        announced' = if (mode == CountRefusal and announced == 0) announced + 1 else announced,
-        senders' = senders.set(s, Refused),
-        fate' = fate.set(s, DeadLetter),
-      } else all {
-        announced' = if (mode == SkipCount) announced else announced + 1,
-        senders' = senders.set(s, Admitted),
-        fate' = fate,
-      },
-      queue' = queue,
-      unchangedRun, unchangedCloser,
-    }
+  action announce(sender: str, mode: Mode): bool = all {
+    senders.get(sender) == Idle,
+    lastAction' = Announce({ s: sender }),
+    if (closed) all {
+      announced' = if (mode == CountRefusal and announced == 0) announced + 1 else announced,
+      senders' = senders.set(sender, Refused),
+      fate' = fate.set(sender, DeadLetter),
+    } else all {
+      announced' = if (mode == SkipCount) announced else announced + 1,
+      senders' = senders.set(sender, Admitted),
+      fate' = fate,
+    },
+    queue' = queue,
+    unchangedRun, unchangedCloser,
   }
 
-  action push(sender: str): bool = {
-    nondet s = Set(sender).oneOf()
-    all {
-      senders.get(s) == Admitted,
-      queue' = queue.append(s),
-      fate' = fate.set(s, Queued),
-      senders' = senders.set(s, Pushed),
-      announced' = announced,
-      unchangedRun, unchangedCloser,
-    }
+  action push(sender: str): bool = all {
+    senders.get(sender) == Admitted,
+    lastAction' = Push({ s: sender }),
+    queue' = queue.append(sender),
+    fate' = fate.set(sender, Queued),
+    senders' = senders.set(sender, Pushed),
+    announced' = announced,
+    unchangedRun, unchangedCloser,
   }
 
-  action retire(sender: str): bool = {
-    nondet s = Set(sender).oneOf()
-    all {
-      senders.get(s) == Pushed,
-      announced' = announced - 1,
-      senders' = senders.set(s, Reserving),
-      queue' = queue, fate' = fate,
-      unchangedRun, unchangedCloser,
-    }
+  action retire(sender: str): bool = all {
+    senders.get(sender) == Pushed,
+    lastAction' = Retire({ s: sender }),
+    announced' = announced - 1,
+    senders' = senders.set(sender, Reserving),
+    queue' = queue, fate' = fate,
+    unchangedRun, unchangedCloser,
   }
 
   // The reservation: an open mailbox whose queue holds a message, with the
   // scheduled bit down, hands out one run.
-  action reserve(sender: str, mode: Mode): bool = {
-    nondet s = Set(sender).oneOf()
-    all {
-      senders.get(s) == Reserving,
-      senders' = senders.set(s, Done),
-      if (hasWork(closed, queue, scheduled) or
-          (mode == DoubleReserve and not(closed) and pendingRuns == 1 and queue.length() > 0)) all {
-        scheduled' = true,
-        pendingRuns' = pendingRuns + 1,
-        runner' = runner,
-      } else unchangedRun,
-      announced' = announced, queue' = queue, fate' = fate,
-      unchangedCloser,
-    }
+  action reserve(sender: str, mode: Mode): bool = all {
+    senders.get(sender) == Reserving,
+    lastAction' = Reserve({ s: sender }),
+    senders' = senders.set(sender, Done),
+    if (hasWork(closed, queue, scheduled) or
+        (mode == DoubleReserve and not(closed) and pendingRuns == 1 and queue.length() > 0)) all {
+      scheduled' = true,
+      pendingRuns' = pendingRuns + 1,
+      runner' = runner,
+    } else unchangedRun,
+    announced' = announced, queue' = queue, fate' = fate,
+    unchangedCloser,
   }
 
   // ---- the run ------------------------------------------------------------
@@ -132,6 +137,7 @@ module mailbox_send_admission {
   action startRun = all {
     runner == Waiting,
     pendingRuns > 0,
+    lastAction' = StartRun,
     runner' = Running,
     pendingRuns' = pendingRuns - 1,
     scheduled' = scheduled,
@@ -143,6 +149,7 @@ module mailbox_send_admission {
     runner == Running,
     not(closed),
     queue.length() > 0,
+    lastAction' = TakeMessage,
     fate' = fate.set(queue.head(), Handled),
     queue' = queue.tail(),
     announced' = announced, senders' = senders,
@@ -152,6 +159,7 @@ module mailbox_send_admission {
   // The end of a run lowers the scheduled bit (setAsIdle).
   action endRun = all {
     runner == Running,
+    lastAction' = EndRun,
     runner' = Rescheduling,
     scheduled' = false,
     pendingRuns' = pendingRuns,
@@ -163,6 +171,7 @@ module mailbox_send_admission {
   // (registerForExecution after setAsIdle).
   action rescheduleRun(mode: Mode): bool = all {
     runner == Rescheduling,
+    lastAction' = RescheduleRun,
     runner' = Waiting,
     if (mode != SkipReschedule and hasWork(closed, queue, scheduled)) all {
       scheduled' = true,
@@ -179,6 +188,7 @@ module mailbox_send_admission {
 
   action seal = all {
     closer == Open,
+    lastAction' = Seal,
     closed' = true,
     closer' = Sealed,
     sealedAt' = announced,
@@ -190,6 +200,7 @@ module mailbox_send_admission {
   action drain(mode: Mode): bool = all {
     closer == Sealed,
     announced == 0 or (mode == DrainEarly and announced == 1),
+    lastAction' = Drain,
     closer' = Drained,
     fate' = if (mode == KeepQueue and queue == List("s1")) fate
       else SENDERS.mapBy(s => if (fate.get(s) == Queued) DrainedOut else fate.get(s)),

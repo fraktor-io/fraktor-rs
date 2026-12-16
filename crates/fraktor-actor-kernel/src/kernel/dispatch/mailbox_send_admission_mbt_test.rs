@@ -51,7 +51,7 @@ use core::{
 use std::{env, io};
 
 use fraktor_actor_kernel_domain::actor::Address;
-use quint_connect::{runner::run_test, Driver, Result, State, Step};
+use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
 use super::{Keeper, Mailbox};
@@ -283,14 +283,18 @@ impl State<AdmissionDriver> for AdmissionState {
 impl Driver for AdmissionDriver {
   type State = AdmissionState;
 
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
+  }
+
   fn step(&mut self, step: &Step) -> Result {
     let who = || pick_value::<String>(step, "s");
     match step.action_taken.as_str() {
-      | "init" | "step" => {
+      | "Init" => {
         let reached = Arc::clone(&self.reached);
         *self = Self { reached, ..Self::default() };
       },
-      | "announce" => {
+      | "Announce" => {
         let sender = who()?;
         if self.admissions().try_admit() {
           Self::set(&mut self.senders, &sender, "Admitted");
@@ -300,29 +304,29 @@ impl Driver for AdmissionDriver {
           Self::set(&mut self.fate, &sender, "DeadLetter");
         }
       },
-      | "push" => {
+      | "Push" => {
         let sender = who()?;
         self.push(&sender)?;
         Self::set(&mut self.senders, &sender, "Pushed");
       },
-      | "retire" => {
+      | "Retire" => {
         self.admissions().retire();
         Self::set(&mut self.senders, &who()?, "Reserving");
       },
-      | "reserve" => {
+      | "Reserve" => {
         self.reserve();
         Self::set(&mut self.senders, &who()?, "Done");
       },
-      | "startRun" => {
+      | "StartRun" => {
         self.pending_runs -= 1;
         self.runner = "Running".to_string();
       },
-      | "takeMessage" => self.take_message()?,
-      | "endRun" => {
+      | "TakeMessage" => self.take_message()?,
+      | "EndRun" => {
         self.mailbox.set_as_idle();
         self.runner = "Rescheduling".to_string();
       },
-      | "rescheduleRun" => {
+      | "RescheduleRun" => {
         let before = self.pending_runs;
         self.reserve();
         if self.pending_runs > before {
@@ -332,13 +336,13 @@ impl Driver for AdmissionDriver {
       },
       // The first half of `Mailbox::close`: the status turns closed and the
       // admissions are sealed.
-      | "seal" => {
+      | "Seal" => {
         self.mailbox.status.become_closed();
         self.admissions().seal();
         self.sealed_at = self.announced();
         self.closer = "Sealed".to_string();
       },
-      | "drain" => self.drain()?,
+      | "Drain" => self.drain()?,
       | other => return Err(io::Error::other(format!("unexpected mailbox send admission action `{other}`")).into()),
     }
     Ok(())
@@ -385,7 +389,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
           to: "pure val replayMode = DrainEarly",
           differs: |model, rust| model.closer == "Drained" && rust.closer == "Sealed" && rust.announced == 1,
         },
-        "drain",
+        "Drain",
       ),
       (
         Mutant {
@@ -394,7 +398,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
           to: "pure val replayMode = SkipCount",
           differs: |model, rust| (model.announced, rust.announced) == (0, 1),
         },
-        "announce",
+        "Announce",
       ),
       (
         Mutant {
@@ -403,7 +407,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
           to: "pure val replayMode = CountRefusal",
           differs: |model, rust| (model.announced, rust.announced) == (1, 0),
         },
-        "announce",
+        "Announce",
       ),
       (
         Mutant {
@@ -412,7 +416,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
           to: "pure val replayMode = KeepQueue",
           differs: |model, rust| model.queue == ["s1"] && rust.queue.is_empty(),
         },
-        "drain",
+        "Drain",
       ),
       (
         Mutant {
@@ -423,7 +427,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
             (model.scheduled, model.pending_runs, rust.scheduled, rust.pending_runs) == (false, 0, true, 1)
           },
         },
-        "rescheduleRun",
+        "RescheduleRun",
       ),
       (
         Mutant {
@@ -432,7 +436,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
           to: "pure val replayMode = DoubleReserve",
           differs: |model, rust| (model.pending_runs, rust.pending_runs) == (2, 1),
         },
-        "reserve",
+        "Reserve",
       ),
     ];
     assert_all_rejected(controls.iter().map(|(control, at)| {
@@ -445,7 +449,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
       SPEC,
       (SEED, SAMPLES, STEPS),
       &controls,
-      |step| matches!(step.action_taken.as_str(), "init" | "step"),
+      |step| step.action_taken == "Init",
       AdmissionDriver::default,
     );
   });
