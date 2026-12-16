@@ -14,6 +14,8 @@ FIXTURE = actor_fixture(
         "pinnedDedicatedTest",
         "pinnedDropIdleShutsDownTest",
         "pinnedTaskKeepsExecutorAliveUntilFinishTest",
+        "pinnedQueuedTaskKeepsExecutorAliveUntilStartAndFinishTest",
+        "pinnedQueuedTaskDiscardAfterDropShutsDownOnceTest",
     ),
     fields=(
         "builtinCached",
@@ -22,7 +24,7 @@ FIXTURE = actor_fixture(
         "lastOrderMismatch",
         "pinnedContextLive",
         "pinnedExecutorLive",
-        "pinnedTaskRunning",
+        "pinnedTaskState",
         "pinnedShutdowns",
     ),
     mutants=(
@@ -31,5 +33,6 @@ FIXTURE = actor_fixture(
         Mutant("reject_pinned", (), ("rejectPinnedTest",)),
         Mutant("skip_pinned_drop_shutdown", (), ("skipPinnedDropShutdownTest",)),
         Mutant("shutdown_while_task_running", (), ("shutdownWhileTaskRunningTest",)),
+        Mutant("shutdown_while_task_queued", (), ("shutdownWhileTaskQueuedTest",)),
     ),
 )

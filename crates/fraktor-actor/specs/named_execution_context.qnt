@@ -27,6 +27,10 @@
 // - `shutdownWhileTaskRunning`: dropping the pinned context handle while an
 //   accepted task still runs shuts down the executor immediately instead of
 //   keeping it alive until the task finishes (`pinnedTaskKeepsExecutorAlive`).
+// - `shutdownWhileTaskQueued`: dropping the pinned context handle while an
+//   accepted task is queued (before it starts) loses the queued task's
+//   keep-alive reference and shuts down the executor immediately
+//   (`pinnedTaskKeepsExecutorAlive`).
 module named_execution_context {
   var mode: str
   var builtinCached: bool
@@ -35,7 +39,8 @@ module named_execution_context {
   var lastOrderMismatch: bool
   var pinnedContextLive: bool
   var pinnedExecutorLive: bool
-  var pinnedTaskRunning: bool
+  // Pinned task lifecycle phase: "idle" | "queued" | "running".
+  var pinnedTaskState: str
   var pinnedShutdowns: int
 
   action initWith(m: str): bool = all {
@@ -46,7 +51,7 @@ module named_execution_context {
     lastOrderMismatch' = false,
     pinnedContextLive' = false,
     pinnedExecutorLive' = false,
-    pinnedTaskRunning' = false,
+    pinnedTaskState' = "idle",
     pinnedShutdowns' = 0,
   }
 
@@ -56,6 +61,10 @@ module named_execution_context {
   action initRejectPinned = initWith("rejectPinned")
   action initSkipPinnedDropShutdown = initWith("skipPinnedDropShutdown")
   action initShutdownWhileTaskRunning = initWith("shutdownWhileTaskRunning")
+  action initShutdownWhileTaskQueued = initWith("shutdownWhileTaskQueued")
+
+  pure def hasActivePinnedTask(taskState: str): bool =
+    taskState == "queued" or taskState == "running"
 
   // Pure target selection matching `DefaultDispatcherPolicy::execution_context_target`
   // (`crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs`),
@@ -110,7 +119,7 @@ module named_execution_context {
     lastOrderMismatch' = lastOrderMismatch,
     pinnedContextLive' = pinnedContextLive,
     pinnedExecutorLive' = pinnedExecutorLive,
-    pinnedTaskRunning' = pinnedTaskRunning,
+    pinnedTaskState' = pinnedTaskState,
     pinnedShutdowns' = pinnedShutdowns,
   }
 
@@ -125,7 +134,7 @@ module named_execution_context {
       mode' = mode,
       pinnedContextLive' = pinnedContextLive,
       pinnedExecutorLive' = pinnedExecutorLive,
-      pinnedTaskRunning' = pinnedTaskRunning,
+      pinnedTaskState' = pinnedTaskState,
       pinnedShutdowns' = pinnedShutdowns,
     }
   }
@@ -135,10 +144,10 @@ module named_execution_context {
   action openPinnedContext = all {
     not(pinnedContextLive),
     not(pinnedExecutorLive),
-    not(pinnedTaskRunning),
+    pinnedTaskState == "idle",
     pinnedContextLive' = true,
     pinnedExecutorLive' = false,
-    pinnedTaskRunning' = false,
+    pinnedTaskState' = "idle",
     pinnedShutdowns' = pinnedShutdowns,
     mode' = mode,
     builtinCached' = builtinCached,
@@ -148,13 +157,28 @@ module named_execution_context {
   }
 
   // Submits a task to the live pinned context, lazily creating the dedicated
-  // executor and holding a keep-alive reference until the task finishes.
+  // executor, queuing the task, and holding a keep-alive reference until the
+  // task finishes or is discarded.
   action submitPinnedTask = all {
     pinnedContextLive,
-    not(pinnedTaskRunning),
+    pinnedTaskState == "idle",
     pinnedContextLive' = true,
     pinnedExecutorLive' = true,
-    pinnedTaskRunning' = true,
+    pinnedTaskState' = "queued",
+    pinnedShutdowns' = pinnedShutdowns,
+    mode' = mode,
+    builtinCached' = builtinCached,
+    lastId' = lastId,
+    lastTarget' = lastTarget,
+    lastOrderMismatch' = lastOrderMismatch,
+  }
+
+  // Starts executing a previously queued pinned task on the dedicated executor.
+  action startPinnedTask = all {
+    pinnedTaskState == "queued",
+    pinnedContextLive' = pinnedContextLive,
+    pinnedExecutorLive' = pinnedExecutorLive,
+    pinnedTaskState' = "running",
     pinnedShutdowns' = pinnedShutdowns,
     mode' = mode,
     builtinCached' = builtinCached,
@@ -164,17 +188,19 @@ module named_execution_context {
   }
 
   // Drops the final pinned context handle (`LazyDispatcherExecutor::drop`).
-  // An active task keeps the executor alive until it finishes; an idle live
-  // executor shuts down immediately when the final handle is dropped.
+  // A queued or running task keeps the executor alive until it finishes or is
+  // discarded; an idle live executor shuts down immediately when the final
+  // handle is dropped.
   action dropPinnedContext = all {
     pinnedContextLive,
     val shutsDown =
-      if (pinnedTaskRunning) mode == "shutdownWhileTaskRunning"
+      if (pinnedTaskState == "running") mode == "shutdownWhileTaskRunning"
+      else if (pinnedTaskState == "queued") mode == "shutdownWhileTaskQueued"
       else pinnedExecutorLive and mode != "skipPinnedDropShutdown"
     all {
       pinnedContextLive' = false,
       pinnedExecutorLive' = if (shutsDown) false else pinnedExecutorLive,
-      pinnedTaskRunning' = pinnedTaskRunning,
+      pinnedTaskState' = pinnedTaskState,
       pinnedShutdowns' = if (shutsDown) pinnedShutdowns + 1 else pinnedShutdowns,
       mode' = mode,
       builtinCached' = builtinCached,
@@ -188,12 +214,32 @@ module named_execution_context {
   // If the context handle was already dropped, this drops the final reference
   // and shuts down the dedicated executor.
   action finishPinnedTask = all {
-    pinnedTaskRunning,
+    pinnedTaskState == "running",
     val shutsDown = not(pinnedContextLive) and pinnedExecutorLive and mode != "skipPinnedDropShutdown"
     all {
       pinnedContextLive' = pinnedContextLive,
       pinnedExecutorLive' = if (shutsDown) false else pinnedExecutorLive,
-      pinnedTaskRunning' = false,
+      pinnedTaskState' = "idle",
+      pinnedShutdowns' = if (shutsDown) pinnedShutdowns + 1 else pinnedShutdowns,
+      mode' = mode,
+      builtinCached' = builtinCached,
+      lastId' = lastId,
+      lastTarget' = lastTarget,
+      lastOrderMismatch' = lastOrderMismatch,
+    }
+  }
+
+  // A queued pinned task is dropped without running, releasing its keep-alive
+  // reference (`TaskCleanup::drop` + `keep_alive` drop). If the context handle
+  // was already dropped, this drops the final reference and shuts down the
+  // dedicated executor once.
+  action discardPinnedTask = all {
+    pinnedTaskState == "queued",
+    val shutsDown = not(pinnedContextLive) and pinnedExecutorLive and mode != "skipPinnedDropShutdown"
+    all {
+      pinnedContextLive' = pinnedContextLive,
+      pinnedExecutorLive' = if (shutsDown) false else pinnedExecutorLive,
+      pinnedTaskState' = "idle",
       pinnedShutdowns' = if (shutsDown) pinnedShutdowns + 1 else pinnedShutdowns,
       mode' = mode,
       builtinCached' = builtinCached,
@@ -228,8 +274,10 @@ module named_execution_context {
     queryUnknown,
     openPinnedContext,
     submitPinnedTask,
+    startPinnedTask,
     dropPinnedContext,
     finishPinnedTask,
+    discardPinnedTask,
   }
 
   val callingThreadAlwaysInline: bool =
@@ -244,13 +292,15 @@ module named_execution_context {
   val pinnedRunsDedicated: bool =
     lastId != "pinned" or lastTarget == "pinned_dedicated"
 
-  // An accepted pinned task keeps its dedicated executor alive until it finishes.
+  // An accepted pinned task (queued or running) keeps its dedicated executor
+  // alive until it finishes or is discarded.
   val pinnedTaskKeepsExecutorAlive: bool =
-    pinnedTaskRunning implies pinnedExecutorLive
+    hasActivePinnedTask(pinnedTaskState) implies pinnedExecutorLive
 
-  // Once both the context handle and active task are gone, no pinned executor remains live.
+  // Once both the context handle and any accepted task are gone, no pinned
+  // executor remains live.
   val pinnedExecutorNeedsOwner: bool =
-    pinnedExecutorLive implies (pinnedContextLive or pinnedTaskRunning)
+    pinnedExecutorLive implies (pinnedContextLive or hasActivePinnedTask(pinnedTaskState))
 
   // Pure precedence invariants mirrored in `tools/lean/DispatcherResolution/Proofs.lean`:
   val callingThreadPrecedence: bool =
@@ -317,16 +367,30 @@ module named_execution_context {
       .expect(lastTarget == "pinned_dedicated" and invariant)
 
   run pinnedDropIdleShutsDownTest =
-    init.then(openPinnedContext).then(submitPinnedTask).then(finishPinnedTask)
-      .expect(pinnedContextLive and pinnedExecutorLive and not(pinnedTaskRunning) and pinnedShutdowns == 0 and invariant)
+    init.then(openPinnedContext).then(submitPinnedTask).then(startPinnedTask).then(finishPinnedTask)
+      .expect(pinnedContextLive and pinnedExecutorLive and pinnedTaskState == "idle" and pinnedShutdowns == 0 and invariant)
       .then(dropPinnedContext)
       .expect(not(pinnedContextLive) and not(pinnedExecutorLive) and pinnedShutdowns == 1 and invariant)
 
   run pinnedTaskKeepsExecutorAliveUntilFinishTest =
-    init.then(openPinnedContext).then(submitPinnedTask).then(dropPinnedContext)
-      .expect(not(pinnedContextLive) and pinnedExecutorLive and pinnedTaskRunning and pinnedShutdowns == 0 and invariant)
+    init.then(openPinnedContext).then(submitPinnedTask).then(startPinnedTask).then(dropPinnedContext)
+      .expect(not(pinnedContextLive) and pinnedExecutorLive and pinnedTaskState == "running" and pinnedShutdowns == 0 and invariant)
       .then(finishPinnedTask)
-      .expect(not(pinnedContextLive) and not(pinnedExecutorLive) and not(pinnedTaskRunning) and pinnedShutdowns == 1 and invariant)
+      .expect(not(pinnedContextLive) and not(pinnedExecutorLive) and pinnedTaskState == "idle" and pinnedShutdowns == 1 and invariant)
+
+  run pinnedQueuedTaskKeepsExecutorAliveUntilStartAndFinishTest =
+    init.then(openPinnedContext).then(submitPinnedTask).then(dropPinnedContext)
+      .expect(not(pinnedContextLive) and pinnedExecutorLive and pinnedTaskState == "queued" and pinnedShutdowns == 0 and invariant)
+      .then(startPinnedTask)
+      .expect(not(pinnedContextLive) and pinnedExecutorLive and pinnedTaskState == "running" and pinnedShutdowns == 0 and invariant)
+      .then(finishPinnedTask)
+      .expect(not(pinnedContextLive) and not(pinnedExecutorLive) and pinnedTaskState == "idle" and pinnedShutdowns == 1 and invariant)
+
+  run pinnedQueuedTaskDiscardAfterDropShutsDownOnceTest =
+    init.then(openPinnedContext).then(submitPinnedTask).then(dropPinnedContext)
+      .expect(not(pinnedContextLive) and pinnedExecutorLive and pinnedTaskState == "queued" and pinnedShutdowns == 0 and invariant)
+      .then(discardPinnedTask)
+      .expect(not(pinnedContextLive) and not(pinnedExecutorLive) and pinnedTaskState == "idle" and pinnedShutdowns == 1 and invariant)
 
   run skipBuiltinFactoryTest =
     initSkipBuiltinFactory.then(queryInternal)
@@ -341,10 +405,14 @@ module named_execution_context {
       .expect(not(invariant))
 
   run skipPinnedDropShutdownTest =
-    initSkipPinnedDropShutdown.then(openPinnedContext).then(submitPinnedTask).then(finishPinnedTask).then(dropPinnedContext)
+    initSkipPinnedDropShutdown.then(openPinnedContext).then(submitPinnedTask).then(startPinnedTask).then(finishPinnedTask).then(dropPinnedContext)
       .expect(not(invariant))
 
   run shutdownWhileTaskRunningTest =
-    initShutdownWhileTaskRunning.then(openPinnedContext).then(submitPinnedTask).then(dropPinnedContext)
+    initShutdownWhileTaskRunning.then(openPinnedContext).then(submitPinnedTask).then(startPinnedTask).then(dropPinnedContext)
+      .expect(not(invariant))
+
+  run shutdownWhileTaskQueuedTest =
+    initShutdownWhileTaskQueued.then(openPinnedContext).then(submitPinnedTask).then(dropPinnedContext)
       .expect(not(invariant))
 }

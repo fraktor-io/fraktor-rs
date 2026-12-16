@@ -23,8 +23,8 @@
 use std::{
   num::NonZeroUsize,
   sync::{
-    atomic::{AtomicUsize, Ordering},
-    mpsc, Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    mpsc, Arc, Mutex,
   },
   thread::{self, ThreadId},
   time::{Duration, Instant},
@@ -362,7 +362,7 @@ struct NamedContextState {
   last_target: String,
   pinned_context_live: bool,
   pinned_executor_live: bool,
-  pinned_task_running: bool,
+  pinned_task_state: String,
   pinned_shutdowns: i64,
 }
 
@@ -376,6 +376,8 @@ struct NamedContextTraces {
   pinned_dedicated_test: Vec<NamedContextState>,
   pinned_drop_idle_shuts_down_test: Vec<NamedContextState>,
   pinned_task_keeps_executor_alive_until_finish_test: Vec<NamedContextState>,
+  pinned_queued_task_keeps_executor_alive_until_start_and_finish_test: Vec<NamedContextState>,
+  pinned_queued_task_discard_after_drop_shuts_down_once_test: Vec<NamedContextState>,
 }
 
 #[derive(Deserialize)]
@@ -406,6 +408,97 @@ struct SkipPinnedDropShutdownTrace {
 #[serde(rename_all = "camelCase")]
 struct ShutdownWhileTaskRunningTrace {
   shutdown_while_task_running_test: Vec<NamedContextState>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShutdownWhileTaskQueuedTrace {
+  shutdown_while_task_queued_test: Vec<NamedContextState>,
+}
+
+type QueuedPinnedTask = (Arc<dyn DispatcherExecutor>, Box<dyn FnOnce() + Send>);
+
+struct PinnedTaskGate {
+  enabled: AtomicBool,
+  queued: Mutex<Option<QueuedPinnedTask>>,
+}
+
+impl PinnedTaskGate {
+  fn new() -> Self {
+    Self { enabled: AtomicBool::new(false), queued: Mutex::new(None) }
+  }
+
+  fn set_enabled(&self, enabled: bool) {
+    self.enabled.store(enabled, Ordering::Release);
+  }
+
+  fn enqueue(&self, executor: Arc<dyn DispatcherExecutor>, task: Box<dyn FnOnce() + Send>) {
+    let previous = {
+      let mut slot = self.queued.lock().expect("pinned task gate lock");
+      slot.replace((executor, task))
+    };
+    assert!(previous.is_none(), "expected at most one queued pinned task");
+  }
+
+  fn take(&self) -> Option<QueuedPinnedTask> {
+    self.queued.lock().expect("pinned task gate lock").take()
+  }
+
+  fn start(&self) {
+    let (executor, task) = self.take().expect("queued pinned task");
+    executor.execute(task).expect("start queued pinned task");
+  }
+
+  fn discard(&self) {
+    if let Some((executor, task)) = self.take() {
+      drop(executor);
+      drop(task);
+    }
+  }
+}
+
+struct GatedPinnedExecutor {
+  inner: Arc<dyn DispatcherExecutor>,
+  shutdowns: Arc<AtomicUsize>,
+  gate: Arc<PinnedTaskGate>,
+}
+
+impl DispatcherExecutor for GatedPinnedExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    if self.gate.enabled.load(Ordering::Acquire) {
+      self.gate.enqueue(Arc::clone(&self.inner), task);
+      Ok(())
+    } else {
+      self.inner.execute(task)
+    }
+  }
+
+  fn shutdown(&self) {
+    self.shutdowns.fetch_add(1, Ordering::AcqRel);
+    self.inner.shutdown();
+  }
+}
+
+struct GatedPinnedFactory {
+  inner: ThreadPoolExecutorFactory,
+  created_pinned: Arc<AtomicUsize>,
+  shutdowns: Arc<AtomicUsize>,
+  gate: Arc<PinnedTaskGate>,
+}
+
+impl DispatcherExecutorFactory for GatedPinnedFactory {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.inner.create(name)
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.created_pinned.fetch_add(1, Ordering::AcqRel);
+    Box::new(GatedPinnedExecutor {
+      inner: Arc::from(self.inner.create_pinned(name)),
+      shutdowns: Arc::clone(&self.shutdowns),
+      gate: Arc::clone(&self.gate),
+    })
+  }
 }
 
 struct NoopActor;
@@ -455,11 +548,12 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
   let long_timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(60));
   let created_pinned = Arc::new(AtomicUsize::new(0));
   let pinned_shutdowns = Arc::new(AtomicUsize::new(0));
-  let counting_pinned = Arc::new(CountingPinnedFactory {
+  let pinned_gate = Arc::new(PinnedTaskGate::new());
+  let counting_pinned = Arc::new(GatedPinnedFactory {
     inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")),
-    created_shared: Arc::new(AtomicUsize::new(0)),
     created_pinned: Arc::clone(&created_pinned),
     shutdowns: Arc::clone(&pinned_shutdowns),
+    gate: Arc::clone(&pinned_gate),
   });
   let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let dispatchers = Dispatchers::new(vec![
@@ -492,9 +586,10 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
   let mut last_id = String::new();
   let mut last_target = String::new();
   let mut pinned_ctx: Option<Arc<dyn TaskExecutor>> = None;
+  let mut pinned_started: Option<mpsc::Receiver<()>> = None;
   let mut pinned_release: Option<mpsc::Sender<()>> = None;
   let mut pinned_done: Option<mpsc::Receiver<()>> = None;
-  let mut pinned_task_running = false;
+  let mut pinned_task_state = "idle";
   let mut divergence = None;
 
   for state in states {
@@ -504,7 +599,8 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
       | "initSlotBeforeCallingThread"
       | "initRejectPinned"
       | "initSkipPinnedDropShutdown"
-      | "initShutdownWhileTaskRunning" => {},
+      | "initShutdownWhileTaskRunning"
+      | "initShutdownWhileTaskQueued" => {},
       | "spawnOnBuiltin" => {
         let _a = system.actor_of(Props::new(|| NoopActor).with_dispatcher(INTERNAL_DISPATCHER_ID));
       },
@@ -542,6 +638,7 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
       },
       | "queryPinned" => {
         last_id = "pinned".to_string();
+        pinned_gate.set_enabled(false);
         let before_created = created_pinned.load(Ordering::Acquire);
         last_target = classify_context_result(&system, PINNED, &caller).to_string();
         let target_shutdowns = before_created + 1;
@@ -560,19 +657,26 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
         let (started_tx, started_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
+        pinned_gate.set_enabled(true);
         pinned_ctx.as_ref().expect("pinned context live").execute(Box::new(move || {
           started_tx.send(()).expect("signal started");
           let _ = release_rx.recv();
           let _ = done_tx.send(());
         }));
-        started_rx.recv_timeout(timeout).expect("pinned task started");
+        pinned_gate.set_enabled(false);
+        pinned_started = Some(started_rx);
         pinned_release = Some(release_tx);
         pinned_done = Some(done_rx);
-        pinned_task_running = true;
+        pinned_task_state = "queued";
+      },
+      | "startPinnedTask" => {
+        pinned_gate.start();
+        pinned_started.take().expect("pinned started receiver").recv_timeout(timeout).expect("pinned task started");
+        pinned_task_state = "running";
       },
       | "dropPinnedContext" => {
         pinned_ctx = None;
-        if !pinned_task_running {
+        if pinned_task_state == "idle" {
           let created = created_pinned.load(Ordering::Acquire);
           await_count(&mut system, &pinned_shutdowns, created, settle);
         }
@@ -580,7 +684,18 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
       | "finishPinnedTask" => {
         pinned_release.take().expect("pinned release sender").send(()).expect("release pinned task");
         pinned_done.take().expect("pinned done receiver").recv_timeout(timeout).expect("pinned task finished");
-        pinned_task_running = false;
+        pinned_task_state = "idle";
+        if pinned_ctx.is_none() {
+          let created = created_pinned.load(Ordering::Acquire);
+          await_count(&mut system, &pinned_shutdowns, created, settle);
+        }
+      },
+      | "discardPinnedTask" => {
+        pinned_gate.discard();
+        pinned_started = None;
+        pinned_release = None;
+        pinned_done = None;
+        pinned_task_state = "idle";
         if pinned_ctx.is_none() {
           let created = created_pinned.load(Ordering::Acquire);
           await_count(&mut system, &pinned_shutdowns, created, settle);
@@ -596,7 +711,7 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
       last_target: last_target.clone(),
       pinned_context_live: pinned_ctx.is_some(),
       pinned_executor_live: created > shutdowns,
-      pinned_task_running,
+      pinned_task_state: pinned_task_state.to_string(),
       pinned_shutdowns: i64::try_from(shutdowns).expect("small shutdown count"),
     };
     if &seen != state {
@@ -604,6 +719,7 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
       break;
     }
   }
+  pinned_gate.discard();
   if let Some(release) = pinned_release.take() {
     let _ = release.send(());
   }
@@ -625,6 +741,14 @@ fn named_execution_context_replays_on_real_system() {
     ("pinnedDedicatedTest", traces.pinned_dedicated_test),
     ("pinnedDropIdleShutsDownTest", traces.pinned_drop_idle_shuts_down_test),
     ("pinnedTaskKeepsExecutorAliveUntilFinishTest", traces.pinned_task_keeps_executor_alive_until_finish_test),
+    (
+      "pinnedQueuedTaskKeepsExecutorAliveUntilStartAndFinishTest",
+      traces.pinned_queued_task_keeps_executor_alive_until_start_and_finish_test,
+    ),
+    (
+      "pinnedQueuedTaskDiscardAfterDropShutsDownOnceTest",
+      traces.pinned_queued_task_discard_after_drop_shuts_down_once_test,
+    ),
   ] {
     if let Some((expected, seen)) = replay_named_context(&states) {
       panic!("{name}: expected {expected:?}, seen {seen:?}");
@@ -673,6 +797,17 @@ fn named_execution_context_replay_rejects_broken_modes() {
   let (expected, seen) =
     replay_named_context(&shutdown_while_running.shutdown_while_task_running_test).expect("must diverge");
   assert_eq!(expected.action, "dropPinnedContext");
+  assert_eq!((expected.pinned_executor_live, seen.pinned_executor_live), (false, true));
+  assert_eq!((expected.pinned_shutdowns, seen.pinned_shutdowns), (1, 0));
+
+  let shutdown_while_queued = itf::from_str::<ShutdownWhileTaskQueuedTrace>(include_str!(
+    "named_execution_context_shutdown_while_task_queued_traces.json"
+  ))
+  .expect("decode shutdownWhileTaskQueued traces");
+  let (expected, seen) =
+    replay_named_context(&shutdown_while_queued.shutdown_while_task_queued_test).expect("must diverge");
+  assert_eq!(expected.action, "dropPinnedContext");
+  assert_eq!(seen.pinned_task_state, "queued");
   assert_eq!((expected.pinned_executor_live, seen.pinned_executor_live), (false, true));
   assert_eq!((expected.pinned_shutdowns, seen.pinned_shutdowns), (1, 0));
 }
