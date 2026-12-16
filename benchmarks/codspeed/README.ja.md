@@ -15,6 +15,20 @@ heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/codspeed/C
 
 `--test` は各ケースを 1 回ずつ実行し、結果を検証する。`--test` を付けなければ、互換レイヤーが Criterion と同じく実時間を測る。CodSpeed のランナー（`cargo codspeed build` と `cargo codspeed run`）の下では、同じベンチマークを CodSpeed の CPU シミュレーションで測る。
 
+## 継続的インテグレーション
+
+[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) は、`main` への push、`crates/**`・`benchmarks/codspeed/**`・`Cargo.toml`・`rust-toolchain.toml`・ワークフロー自体のいずれかを変更する同一リポジトリの `main` 向け PR、`workflow_dispatch` のたびに、これらのベンチマークを CodSpeed の CPU シミュレーションで実行する。CodSpeed は各 PR を `main` のベースラインと比較し、PR にレポートを投稿する。結果は [app.codspeed.io/fraktor-io/fraktor-rs](https://app.codspeed.io/fraktor-io/fraktor-rs) で確認できる。
+
+ワークフローは `benchmarks/codspeed` で、次のローカル実行と同じコマンドを実行する。
+
+```sh
+cargo install cargo-codspeed --version 6.1.0 --locked
+cargo codspeed build --measurement-mode simulation --locked
+codspeed run --mode simulation -- cargo codspeed run
+```
+
+`cargo-codspeed` のバージョンは `Cargo.lock` の `codspeed-criterion-compat` と揃える。結果のアップロードは [`codspeed` CLI](https://codspeed.io/docs/cli) が行い、CLI なしの `cargo codspeed run` はベンチマークを実行するだけである。
+
 ## 計測ケース
 
 | ケース | 1 回の反復 |

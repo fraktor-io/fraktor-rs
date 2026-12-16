@@ -413,7 +413,8 @@ fn optimal_size_exploring_resizer_rejects_wrong_optimize_step() {
 fn optimal_size_exploring_resizer_rejects_no_restore_on_initial_resize_failure() {
   let traces = traces(include_str!("optimal_size_exploring_resizer_no_restore_on_initial_resize_failure_traces.json"));
   let diffs = replay_all(&traces.initial_resize_fail_then_retry_test);
-  let fail_diff = diffs.iter().find(|d| d.action == "initialResizeFail").expect("initialResizeFail must diverge");
+  let fail_diff = diffs.first().expect("initialResizeFail must diverge");
+  assert_eq!(fail_diff.action, "initialResizeFail");
   assert_eq!((fail_diff.model.has_check_time, fail_diff.actual.has_check_time), (true, false));
   let retry_diff =
     diffs.iter().find(|d| d.action == "initialResizeSucceed").expect("initialResizeSucceed must diverge");

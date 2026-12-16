@@ -2,6 +2,8 @@
 """Compare first-parent version changes with a saved main and tag advertisement."""
 
 import argparse
+import json
+from functools import cache
 import os
 import re
 import subprocess
@@ -59,6 +61,56 @@ def _snapshot(lines: list[str]) -> dict[str, str]:
     return refs
 
 
+@cache
+def _releases() -> list[dict]:
+    """Read a single snapshot for this short-lived command."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    pages = subprocess.check_output(
+        ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases"], text=True, timeout=60
+    )
+    return [release for page in json.loads(pages) for release in page]
+
+
+def _completed(tag: str, sha: str) -> bool:
+    matches = [release for release in _releases() if release["tag_name"] == tag]
+    if len(matches) != 1:
+        return False
+    release = matches[0]
+    assets = [a for a in release["assets"] if a["name"] == "release-manifest.json"]
+    return (
+        release["draft"] is False and release["prerelease"] is False
+        and release["author"]["login"] == "github-actions[bot]"
+        and len(assets) == 1 and assets[0]["state"] == "uploaded"
+        and assets[0].get("label") == sha
+        and assets[0]["uploader"]["login"] == "github-actions[bot]"
+    )
+
+
+def oldest(before: str, lines: list[str], *, publishing: bool = False) -> str:
+    """The tag reserves the version until confirmation and release creation."""
+    refs = _snapshot(lines)
+    tip = refs["refs/heads/main"]
+    if before == tip:
+        return ""
+    changes = version_changes(before, tip, require_checkout=False)
+    previous = None
+    for sha, version in changes:
+        key = parse(version)
+        if key is None or (previous is not None and key <= previous):
+            raise GateError("invalid or unordered version history")
+        previous = key
+        tag = f"v{version}"
+        ref = f"refs/tags/{tag}"
+        target = refs.get(ref + "^{}", refs.get(ref))
+        if target is None:
+            return "" if publishing else sha
+        if target != sha:
+            raise GateError(f"tag {tag} already exists on another commit {target}")
+        if not _completed(tag, sha):
+            return sha if publishing else ""
+    return ""
+
+
 def audit(before: str, lines: list[str]) -> int:
     refs = _snapshot(lines)
     changes = version_changes(before, refs["refs/heads/main"], require_checkout=False)
@@ -83,9 +135,14 @@ def audit(before: str, lines: list[str]) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", required=True, help="last audited first-parent commit before the suspect pushes")
+    parser.add_argument("--next", choices=["tag", "publish"])
     args = parser.parse_args()
     try:
-        sys.exit(audit(args.before, sys.stdin.read().splitlines()))
+        snapshot = sys.stdin.read().splitlines()
+        if args.next:
+            print(oldest(args.before, snapshot, publishing=args.next == "publish"))
+        else:
+            sys.exit(audit(args.before, snapshot))
     except GateError as error:
         print(f"invalid audit evidence: {error}", file=sys.stderr)
         sys.exit(2)

@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: lib-release-${{ inputs.tag || github.ref_name }}
+  group: lib-release
   cancel-in-progress: false
 
 jobs:
@@ -54,7 +54,7 @@ jobs:
           CARGO_NET_OFFLINE: 'true'
         run: |
           python3 scripts/check_crate_packaging.py
-          python3 .github/crates-io.py plan --format lines
+          python3 .github/crates-io.py plan --rehearsal --format lines
           python3 -m unittest discover -s .github/tests
           echo "Offline rehearsal only. No OIDC, registry access or GitHub Release." >> "$GITHUB_STEP_SUMMARY"
 
@@ -213,6 +213,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Require the oldest unfinished version inside the publisher lock
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ vars.RELEASE_BASE_SHA }}
+          SHA: ${{ needs.package.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git ls-remote origin refs/heads/main 'refs/tags/v*' > "$RUNNER_TEMP/refs"
+          test "$(python3 .github/release_queue.py --before "${BASE:?missing release baseline}" --next publish < "$RUNNER_TEMP/refs")" = "$SHA"
+
       - name: Download sealed release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -249,6 +260,22 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Verify maintainer approval and the prior attempt before authentication
+        id: continuation
+        if: ${{ github.event_name == 'push' && github.run_attempt != '1' && vars.RELEASE_RESUME != '' }}
+        env:
+          APPROVAL: ${{ vars.RELEASE_RESUME }}
+          SHA: ${{ needs.package.outputs.sha }}
+          TAG: ${{ needs.package.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          staging="${RUNNER_TEMP}/release-staging"
+          python3 .github/crates-io.py publish-loop --check-resume --resume "$APPROVAL" \
+            --manifest "$staging/release-manifest.json" --sha "$SHA" --tag "$TAG" --lockfile Cargo.lock
+          echo "approval=$APPROVAL" >> "$GITHUB_OUTPUT"
+          python3 -c 'import time; print("deadline=", int(time.monotonic()) + 900, sep="")' >> "$GITHUB_OUTPUT"
+
       - name: Precheck all crates before starting the 15-minute upload window
         if: ${{ env.INITIAL_UPLOAD == 'true' }}
         id: precheck
@@ -263,18 +290,21 @@ jobs:
           python3 -c 'import time; print("token_deadline=", int(time.monotonic()) + 900, sep="")' >> "$GITHUB_OUTPUT"
 
       - name: Mint short-lived crates.io OIDC token
-        if: ${{ env.INITIAL_UPLOAD == 'true' && steps.receipt.outputs.artifact-id != '' }}
+        if: ${{ (env.INITIAL_UPLOAD == 'true' && steps.receipt.outputs.artifact-id != '') || steps.continuation.outputs.approval != '' }}
         timeout-minutes: 2
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
-      - name: Upload on first creation or reconcile without sending
+      - name: Upload authorized crates or reconcile without sending
+        id: upload
         shell: bash
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           SHA: ${{ needs.package.outputs.sha }}
           TAG: ${{ needs.package.outputs.tag }}
           ARTIFACT_ID: ${{ steps.receipt.outputs.artifact-id }}
+          RESUME: ${{ steps.continuation.outputs.approval }}
+          RESUME_DEADLINE: ${{ steps.continuation.outputs.deadline }}
           TOKEN_DEADLINE: ${{ steps.precheck.outputs.token_deadline }}
         run: |
           set -euo pipefail
@@ -283,6 +313,9 @@ jobs:
           if [[ "${INITIAL_UPLOAD:-}" == true ]]; then
             : "${CARGO_REGISTRY_TOKEN:?missing authorization}" "${ARTIFACT_ID:?missing upload intent}"
             args+=(--artifact-id "$ARTIFACT_ID" --token-deadline "$TOKEN_DEADLINE")
+          elif [[ -n "$RESUME" ]]; then
+            : "${CARGO_REGISTRY_TOKEN:?missing authorization}"
+            args+=(--resume "$RESUME" --token-deadline "$RESUME_DEADLINE")
           fi
           python3 .github/crates-io.py publish-loop \
             --tag "$TAG" "${args[@]}" \
@@ -290,6 +323,15 @@ jobs:
             --sha "$SHA" \
             --crates-dir "${staging}/crates" \
             --lockfile Cargo.lock
+
+      - name: Record only the suffix never passed to Cargo
+        if: ${{ failure() && steps.upload.outcome == 'failure' && steps.upload.outputs.unsent != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsent-${{ github.run_id }}-${{ github.run_attempt }}-${{ needs.package.outputs.tag }}-${{ needs.package.outputs.sha }}-${{ steps.identity.outputs.digest }}-${{ steps.upload.outputs.unsent }}
+          path: ${{ runner.temp }}/release-staging/release-manifest.json
+          if-no-files-found: error
+          overwrite: false
 
   confirm:
     name: Confirm crates.io sparse-index checksums
@@ -374,7 +416,7 @@ jobs:
             exit 0
           fi
           gh release create "$TAG" \
-            "${RUNNER_TEMP}/release-staging/release-manifest.json" \
+            "${RUNNER_TEMP}/release-staging/release-manifest.json#${SHA}" \
             --title "fraktor-rs ${TAG}" \
             --generate-notes \
             --verify-tag

@@ -12,7 +12,7 @@ import re
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from crates_io_decide import (
@@ -189,6 +189,8 @@ def _initial_upload(args: argparse.Namespace, manifest: Manifest, digest: str, d
     ):
         raise Stop("release intent does not match the original push and sealed manifest")
     if not args.artifact_id:
+        if args.resume and os.environ.get("GITHUB_RUN_ID") != str(run["id"]):
+            raise Stop("only the original run can continue")
         return False
     if (
         os.environ.get("GITHUB_EVENT_NAME") != "push"
@@ -201,6 +203,35 @@ def _initial_upload(args: argparse.Namespace, manifest: Manifest, digest: str, d
     return True
 
 
+def _continuation(args, manifest: Manifest, digest: str, deadline: Deadline) -> int:
+    """Approve only the next attempt of this same, sealed tag creation run."""
+    run = os.environ["GITHUB_RUN_ID"]
+    attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    approval = args.resume.split(":")
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") != "push"
+        or not re.fullmatch(r"[1-9][0-9]*", attempt)
+        or int(attempt) <= 1
+        or len(approval) != 4 or approval[:3] != [run, attempt, digest]
+        or not re.fullmatch(r"0|[1-9][0-9]*", approval[3])
+        or int(approval[3]) >= len(manifest.ordered)
+        or args.artifact_id
+    ):
+        raise Stop("invalid continuation approval")
+    start = int(approval[3])
+    name = f"unsent-{run}-{int(attempt) - 1}-{args.tag}-{args.sha}-{digest}-{start}"
+    proof = _unique_action(f"artifacts?name={name}", "artifacts", deadline)
+    source = proof.get("workflow_run")
+    if (
+        not isinstance(source, dict)
+        or any(type(row.get("id")) is not int or row["id"] <= 0 for row in (proof, source))
+        or str(source["id"]) != run or source.get("head_sha") != args.sha
+        or proof.get("expired") is not False or proof.get("name") != name
+    ):
+        raise Stop("missing or invalid unsent suffix proof")
+    return start
+
+
 def publish_loop(
     manifest: Manifest,
     sha: str,
@@ -210,6 +241,7 @@ def publish_loop(
     runtime: Runtime | None = None,
     *,
     allow_upload: bool = False,
+    start: int = 0,
 ) -> dict[str, list[str]]:
     if not interval > 0:
         raise Stop(f"--interval must be > 0, got {interval}")
@@ -229,11 +261,13 @@ def publish_loop(
             c, manifest.version, manifest.crates[c], deadline, manifest_path=rt.manifest_path, lockfile=rt.lockfile
         )
     )
-    for crate in manifest.ordered:
+    if type(start) is not int or not 0 <= start < len(manifest.ordered):
+        raise Stop("invalid continuation boundary")
+    for index, crate in enumerate(manifest.ordered):
         if deadline.remaining() <= 0:
             raise Stop(f"publish window expired before checking {crate}; reconcile only, do not resend")
         if (
-            not allow_upload
+            not allow_upload or index < start
             or precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published"
         ):
             print(f"skipping upload for {crate} {manifest.version}; confirming origin and checksum")
@@ -247,6 +281,9 @@ def publish_loop(
             raise Stop(f"{crate} staged archive changed before upload; aborting")
         if deadline.remaining() <= 0:
             raise Stop(f"publish window expired before uploading {crate}; reconcile only, do not resend")
+        current = latest_release_tag_with_sha((rt.git or ls_remote_tags)(remote, deadline))
+        if current != (f"v{manifest.version}", sha) or deadline.remaining() <= 0:
+            raise Stop(f"release changed or expired before uploading {crate}")
         print(f"publishing {crate} {manifest.version}")
         pub_fn(crate)
         confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, rt.sleep, sha=sha)
@@ -278,6 +315,32 @@ def _precheck_cmd(a: argparse.Namespace, rt: Runtime) -> None:
     _write_out(action=st)
 
 
+def _run_upload(manifest, args, deadline, runtime, enabled, start):
+    boundary = start
+
+    def send(crate):
+        nonlocal boundary
+        # Advance before entering Cargo. Any error after this point is ambiguous.
+        boundary = manifest.ordered.index(crate) + 1
+        if runtime.publisher:
+            runtime.publisher(crate)
+        else:
+            cargo_publish(
+                crate, manifest.version, manifest.crates[crate], deadline,
+                manifest_path=runtime.manifest_path, lockfile=runtime.lockfile,
+            )
+
+    try:
+        return publish_loop(
+            manifest, args.sha, args.remote, args.interval, deadline, replace(runtime, publisher=send),
+            allow_upload=enabled, start=start,
+        )
+    except Stop:
+        if enabled and boundary < len(manifest.ordered):
+            _write_out(unsent=boundary)
+        raise
+
+
 def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
     def _check_crate(a: argparse.Namespace) -> None:
         validate_sha256(a.sha256, "--sha256")
@@ -302,13 +365,20 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
         eff = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir, mpath)
         manifest, digest = manifest_and_digest(Path(a.manifest))
         initial = _initial_upload(a, manifest, digest, deadline)
-        result = publish_loop(manifest, a.sha, a.remote, a.interval, deadline, eff, allow_upload=initial)
+        start = _continuation(a, manifest, digest, deadline) if a.resume else 0
+        if a.check_resume:
+            if not a.resume:
+                raise Stop("missing continuation approval")
+            return
+        if a.resume and a.token_deadline is None:
+            raise Stop("missing continuation deadline")
+        result = _run_upload(manifest, a, deadline, eff, initial or bool(a.resume), start)
         print(json.dumps(result))
 
     handlers = {
         "plan": lambda a: (
             print("\n".join(p.ordered) if a.format == "lines" else json.dumps({"layers": [list(x) for x in p.layers]}))
-            if (p := compute_publish_order(load_cargo_metadata(a.metadata, a.manifest_path)))
+            if (p := compute_publish_order(load_cargo_metadata(a.metadata, a.manifest_path), rehearsal=a.rehearsal))
             else None
         ),
         "record-manifest": lambda a: (
@@ -343,6 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     req, flt = {"required": True}, lambda d: {"type": float, "default": d}
     specs = {
         "plan": [
+            ("--rehearsal", {"action": "store_true"}),
             ("--metadata", {}),
             ("--manifest-path", {"default": "Cargo.toml"}),
             ("--format", {"choices": ("json", "lines"), "default": "json"}),
@@ -380,7 +451,9 @@ def build_parser() -> argparse.ArgumentParser:
         "publish-loop": [
             ("--manifest", req),
             ("--tag", req),
-            ("--artifact-id", {"help": "Receipt from this attempt. Omit to reconcile without sending."}),
+            ("--resume", {}),
+            ("--check-resume", {"action": "store_true"}),
+            ("--artifact-id", {"help": "First-attempt receipt. Without a receipt or approved continuation, only reconcile."}),
             ("--sha", req),
             ("--remote", {"default": "origin"}),
             ("--interval", flt(20)),

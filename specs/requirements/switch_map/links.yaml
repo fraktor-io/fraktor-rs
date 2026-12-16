@@ -28,8 +28,7 @@ scenarios:
     - subPush
     - mainFinish
     - subFinish
-    mbt_replays:
-    - mbt-replays/stream-switch-map.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65-84
@@ -45,8 +44,7 @@ scenarios:
     - subPush
     - staleEventDropped
     - downstreamPull
-    mbt_replays:
-    - mbt-replays/stream-switch-map.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:59-63
@@ -61,8 +59,7 @@ scenarios:
     - mainPush
     - mainPushEmpty
     - mainFinish
-    mbt_replays:
-    - mbt-replays/stream-switch-map.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
@@ -80,8 +77,7 @@ scenarios:
     - mainFail
     - subFail
     - downstreamCancel
-    mbt_replays:
-    - mbt-replays/stream-switch-map.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:131
@@ -97,8 +93,7 @@ scenarios:
     - staleEventDropped
     - mainFinish
     - subFinish
-    mbt_replays:
-    - mbt-replays/stream-switch-map.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120

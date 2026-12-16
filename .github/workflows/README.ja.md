@@ -16,14 +16,17 @@ flowchart TD
         Docs_PR["docs-ci.yml (docs-hygiene, website-check, doc-semantic-verify)"]
         Quint_PR["quint-verify.yml (PR 7 シャードと変更スペックのフル検証)"]
         Lean_PR["lean-verify.yml (Charon, Aeneas, Lean 4 証明)"]
-        Aux_PR["bug-pr-mbt.yml, requirements-trace.yml, security.yml, codeql.yml, ledger-domain-differential.yml"]
+        Aux_PR["bug-pr-mbt.yml, requirements-trace.yml, security.yml, codeql.yml, codspeed.yml, ledger-domain-differential.yml"]
         Record["record-precondition (docs-ci.yml、同一リポジトリ PR のみ: docs-ci 入力 SHA-256 を記録)"]
+        Label_PR["labeler.yml (既定ブランチの設定でパスラベルを追加)"]
 
         PR_Event --> Main_PR
         PR_Event --> Docs_PR
         PR_Event --> Quint_PR
         PR_Event --> Lean_PR
         PR_Event --> Aux_PR
+        Aux_PR -->|Security requested| Label_PR
+        Hourly["schedule (37 * * * *)"] --> Label_PR
         Docs_PR --> Record
     end
 
@@ -52,7 +55,7 @@ flowchart TD
     subgraph L3["第 3 層: push main と schedule (安全網、キャッシュ生成、定期監査)"]
         Push_Main["main への push"]
         CI_Main["ci.yml (Rust と Quint の安全網; main でのみ rust-cache を保存)"]
-        Docs_Main["docs-ci.yml, lean-verify.yml, security.yml, codeql.yml, line-count.yml, scorecard.yml"]
+        Docs_Main["docs-ci.yml, lean-verify.yml, security.yml, codeql.yml, codspeed.yml, line-count.yml, scorecard.yml"]
         Quint_Net["quint-net.yml (CI 失敗時に workflow_run で追跡 Issue を作成)"]
         Sched["定期監査: quint-verify (週次), lean-verify (週次), ignored-tests (日次), security (日次), codeql (週次), requirements-trace-daily (日次), line-count (日次), scorecard (週次), spec-port-gaps (週次)"]
 
@@ -63,9 +66,9 @@ flowchart TD
     end
 ```
 
-## 全 20 ワークフロー一覧
+## 全 23 ワークフロー一覧
 
-`.github/workflows/` 配下の全 20 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
+`.github/workflows/` 配下の全 23 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
 
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
@@ -79,15 +82,18 @@ flowchart TD
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |
 | [`merge-line.yml`](merge-line.yml) (`Merge Line`) | `check_suite`（`completed`）、`workflow_run`（`Main PR CI`、`Docs CI`、`Quint Verify`、`Lean Verify`、`Bug PR MBT` の `completed`）、`push`（`main`）、`schedule`（`*/5 * * * *`） | `ubuntu-latest` | マージ待ち行列を進める（`scripts/merge_line.py`、`scripts/merge_line_github.py`）。`bug` ラベルの PR を先に、次に変更行数の多い順、その次に作成の古い順に並べる。必須チェックが失敗中または実行中の PR（PR が最後に Ready になる前に始まった必須チェックは、Draft 実行のゲートを含めて未報告として扱う）、未解決のレビュースレッドがある PR、コンフリクトのある PR、`merge-hold` ラベルの PR は飛ばす。マージ状態が準備済みで、まだ auto-merge のない PR すべてに head コミットを固定した auto-merge を設定する。`main` より遅れた PR も対象にし（マージグループが `main` の上で試験する）、ブランチは更新しない。コンフリクトのある PR には head ごとに 1 回だけ作成者へのコメントを付ける。マージキューが失敗で外した head は新しい push まで飛ばし、その間 `queue:ejected` ラベルを付ける。同じ head で PR のチェックだけを再実行しても外したままで、新しい push だけが再び対象に戻す。ジョブサマリーには、同じファイルに触れる auto-merge 設定済みの PR の組と共有パスを載せる。リポジトリ変数 `MERGE_LINE_STAGE` が `1` のときはバージョン 1 の動作に戻り、`main` を含む準備済みの最初の PR だけに auto-merge を設定し、`main` より遅れた緑の PR を先頭から 2 件 update-branch し、マージキューに PR がある間は何もしない。リポジトリ変数 `MERGE_LINE_MODE` が `act` のときだけ GitHub App のトークンで実行し、それ以外はジョブサマリーに判断を書くだけのシャドーモード | なし（マージ待ち行列の管理） |
 | [`ignored-tests.yml`](ignored-tests.yml) (`Ignored tests`) | `schedule`（`40 17 * * *`、日次）、`workflow_dispatch`、`workflow_call` | `ubuntu-latest` | `#[ignore]` の理由に閉じた Issue 番号が残っていないか検査し、ワークスペースと `tools/kernel-source-tests` の ignored テストを実行する | なし（夜間監査） |
-| [`security.yml`](security.yml) (`Security`) | `push`（`main`）、`pull_request`（`opened`, `synchronize`, `reopened`）、`schedule`（`17 3 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | Trivy でファイルシステムの脆弱性・設定不備（`HIGH,CRITICAL`）とシークレット（`UNKNOWN`〜`CRITICAL`）を単一ジョブで走査し、秘密値を含まないルール ID と件数だけを要約に出す | なし（セキュリティ検査） |
+| [`security.yml`](security.yml) (`Security`) | `push`（`main`）、`pull_request`（`opened`, `synchronize`, `reopened`）、`schedule`（`17 3 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | Trivy でファイルシステムの脆弱性・設定不備（`HIGH,CRITICAL`）とシークレット（`UNKNOWN`〜`CRITICAL`）を単一ジョブで走査し、秘密値を含まないルール ID と件数だけを要約に出す。別の `cargo-audit` ジョブ（`contents: read`、15 分）は、SHA-256 検証済みの `cargo-audit` `v0.23.0` バイナリで `scripts/check_cargo_audit.py` を実行し、追跡中のすべての `Cargo.lock` を監査する。RustSec の脆弱性や読めないレポートがあれば失敗し、メンテナンス終了・yank 済みのクレートは失敗させずにジョブ要約へ一覧表示する | なし（セキュリティ検査） |
+| [`codspeed.yml`](codspeed.yml) (`CodSpeed`) | `push`（`main`）、`pull_request`（`main`: `opened`, `synchronize`, `reopened`。`crates/**`、`benchmarks/codspeed/**`、`Cargo.toml`、`rust-toolchain.toml`、自身へのパスフィルタ付き）、`workflow_dispatch` | `ubuntu-latest`（同一リポジトリ PR のみ。フォーク PR ではジョブを起動しない） | `benchmarks/codspeed` を `cargo codspeed build` でビルドし、CodSpeed の CPU シミュレーションで実行する（`CodSpeedHQ/action`、OIDC でアップロード）。CodSpeed は `main` のベースラインとの差分を PR に報告する。`main` への push と手動実行は、実行ごとに別の同時実行グループを使う | なし（性能レポート） |
 | [`codeql.yml`](codeql.yml) (`CodeQL`) | `push`（`main`）、`pull_request`（`main`: `opened`, `synchronize`, `reopened`、docs のみのパスを除外しつつ `website/docs/assets/**/*.js` は対象維持）、`schedule`（`29 5 * * 1`、週次）、`workflow_dispatch` | `ubuntu-latest` | 40 桁コミット SHA 固定のアクションで `rust`・`python`・`actions`・`javascript-typescript`（`build-mode: none`）の GitHub CodeQL 静的解析を実行し、SARIF 結果を GitHub Code Scanning へ登録する | なし（セキュリティ検査） |
 | [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run`（`CI`、`completed`、`main`） | `ubuntu-latest` | `push: main` の `CI` 実行で Quint の spec または fixture パートが失敗・キャンセルされた場合、追跡 Issue を自動起票・更新する（`scripts/quint_net_report.py`） | なし（マージ後安全網） |
 | [`requirements-trace-daily.yml`](requirements-trace-daily.yml) (`Requirements trace daily`) | `schedule`（`0 1 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | 固定した Apache Pekko 原典ベースラインに対してリポジトリ全体の要件トレーサビリティを日次検査し（`tools/requirements-trace/trace_daily.py`）、単一の追跡 Issue と集計表を更新する | なし（日次監査） |
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request`（`tools/ledger-domain/**`、`ledger/tools/**`、本ファイルにパス限定）、`workflow_dispatch` | `ubuntu-24.04` | Rust 版台帳ドメインモデルと Python 版台帳ツールの出力を 3 シード（各 20,000 ノード）で差分テストし、乖離を防ぐ | なし（パス限定検査） |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule`（`0 0 * * 1`、週次）、`workflow_dispatch` | `ubuntu-latest` | 読み取り専用の `render` ジョブで `docs/baseline/v2.0.0-spec-port-gaps.md` を再生成し、`contents: write` を分離した `publish` ジョブで `chore/spec-port-gaps-refresh-<run-id>-<attempt>` ブランチを push する | なし（週次更新ブランチ生成） |
+| [`linux-coverage.yml`](linux-coverage.yml) (`Linux line coverage`) | 手動実行（`workflow_dispatch`）。`coverage` ジョブは `main` ブランチでのみ実行 | `ubuntu-24.04` | ワークスペースの単体テストと統合テストで Rust の行カバレッジを測定し、HTML と LCOV のレポートを 14 日間保存する | なし |
 | [`line-count.yml`](line-count.yml) (`Line count`) | `push`（`main`）、`schedule`（`23 4 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | SHA-256 検証済みの固定バイナリ `tokei`（`v12.1.2`）で `.gitignore` を尊重しつつ行数集計（`Cargo.lock`・`package-lock.json`・`uv.lock` を除外）する。読み取り専用の `line-count` ジョブが Markdown 集計表を `$GITHUB_STEP_SUMMARY` に出力し、`loc.json` をアーティファクトとしてアップロードする。`main` のときだけ `publish-badges` ジョブが トークンを持たないステップで `scripts/render_loc_badges.py` により Shields.io エンドポイント JSON を作り、`loc.json` と `loc-rust.json` だけを持つ 1 コミットの orphan ブランチ `badges` を force-push する。実行中の run は取り消さず、コミットがもう `main` の先頭でない再実行は push を省く | なし（可観測性） |
 | [`scorecard.yml`](scorecard.yml) (`Scorecard`) | `branch_protection_rule`、`schedule`（`41 2 * * 1`、週次）、`push`（`main`）、`workflow_dispatch` | `ubuntu-latest` | OpenSSF Scorecard（`ossf/scorecard-action` `v2.6.0`）で既定ブランチだけをサプライチェーン分析し、署名付きの結果を Scorecard API に公開する（`publish_results: true`）。`results.sarif` を保持期間 5 日のアーティファクトとしてアップロードし、GitHub のコードスキャンにも送る。ジョブは Scorecard の公開制約（`env`・`defaults` なし、`run` ステップなし、許可済みアクションのみ）を守る | なし（サプライチェーン監査） |
-| [`lib-bump-version.yml`](lib-bump-version.yml) | 手動、`main` の `Cargo.toml` 変更 | `ubuntu-latest` | 有効時は手動でバージョン更新 PR を作成し、マージ後の検証に通ればタグを作成する | なし |
+| [`labeler.yml`](labeler.yml) (`Labeler`) | `Security` の `workflow_run`（`requested`、PR のみ）と毎時37分の `schedule` | `ubuntu-latest` | 既定ブランチの実行時 SHA にある [`../labeler.yml`](../labeler.yml) と各 PR の変更パスを照合し、不足ラベルだけを追加 | なし（必須ではないラベル付け） |
+| [`lib-bump-version.yml`](lib-bump-version.yml) | 手動、`main` の `Cargo.toml` 変更、毎時17分 | `ubuntu-latest` | 有効時は手動でバージョン更新 PR を作成し、マージ後の検証に通ればタグを作成する | なし |
 | [`lib-release.yml`](lib-release.yml) | `vX.Y.Z` タグの push、手動 | `ubuntu-latest` | 有効時はアーカイブと SHA-256 を検証し、OIDC で公開する。全クレートの確認後に GitHub Release と自動生成ノートを作成する | なし |
 
 両ワークフローの `PUSH_RELEASE_TAG` は 'false' です。手動で Lib Release をタグ未指定で実行すると、パッケージ構成と公開順を確認し、オフラインテストを実行します。タグ作成、公開、OIDC 認証は行いません。公開には両方の設定変更と、タグの push で後続ワークフローを起動できる `RELEASE_TAG_TOKEN` が必要です。
@@ -100,21 +106,34 @@ flowchart TD
 2. 別の PR で公開対象のライブラリからのみ `publish = false` を削除します。サンプルなどの非公開パッケージは対象外です。
 3. 公開対象のクレートごとに、crates.io の Trusted Publisher に GitHub リポジトリ `fraktor-io/fraktor-rs` とワークフロー `lib-release.yml` を登録します。未登録のクレートは、初回公開の方法をメンテナーと確認してください。このワークフローは OIDC 以外の認証に切り替えません。
 
-### 有効化前に確認するリリース順序
+### 有効化前に確認する版更新 PR の条件
 
-**現行の動作。** タグ作成と公開では別々の同時実行グループを使います。公開処理が最新タグを読むのは送信ループの開始前に一度だけです。新しいタグが作成されても、次のクレートの版一覧に古い版しか見えなければ、実行中の処理が旧版のクレートを送信することがあります。送信直前に再確認しても、確認後から送信までの割り込みや参照の反映遅れは見逃します。出所とハッシュの一致だけでは公開順を証明できません。
+メンテナーが承認済みの検証環境で次の条件を確認するまで、両スイッチを無効のままにしてください。
 
-キューは待機を開始した順に処理します。上限内でも、独立した二つの版更新が逆順に待機を始めることがあります。`v0.1.2` のタグが先に作成されると、ゲートは `v0.1.1` を拒否します。下記の照合で欠落を特定できますが、通常のゲートを通して古い版を復旧することはできません。
+- [Settings → Actions → General → Workflow permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests) を確認します。リポジトリと組織のポリシーで、GitHub Actions が `GITHUB_TOKEN` を使って PR を作成できることを確認します。版更新ジョブは `contents: write` と `pull-requests: write` を要求します。作成するコミットが署名要件を満たし、`release/vX.Y.Z` と `main` に対する予定の操作がブランチ保護とルールセットで許可されることも確認します。
+- [GitHub が後続ワークフローを起動する条件](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow) を確認します。`GITHUB_TOKEN` を使って PR を作成、同期、再オープンすると、該当する `pull_request` ワークフローの実行には承認が必要になります。承認できる書き込み権限者を特定します。必要な承認後に、各必須 CI が実際に開始したことを確認します。各実行の `github.event.pull_request.number` が対象の PR 番号に、`github.event.pull_request.head.sha` が想定した版更新ブランチの先端 SHA に一致することを確認します。[`pull_request` イベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) の `GITHUB_SHA` は通常、試験用のマージコミットを指します。PR の先端 SHA との一致は求めません。
 
-**有効化に必要な未実装の条件。** 次の対策が整うまで、両スイッチを無効のままにしてください。
+### 版更新 PR の再利用
 
-- 確認済みの起点から `main` の第一親履歴をコミット順に調べます。最古の未処理版を特定し、後続版に進む前に、その版の PR、SHA、タグ、レジストリの受理記録を確認します。タグの一致だけでは処理完了と判断できません。
-- 手動操作を含むすべてのタグ作成者と公開処理に共通の永続的な排他制御を設けます。版の選定から全対象クレートの受理、出所、ハッシュの確認が終わるまで排他を維持します。ワークフロー間で引き継ぐ際は版とコミットを固定し、書き込み権限の世代を更新します。期限切れの旧実行が再開しても書き込めないようにします。
-- 書き込み権限の所在や受理状況が不明なら、追加送信と次版への進行を止めます。読み取り専用で照合し、欠番や送信結果が不明なクレートの扱いはメンテナーに判断を求めます。反映遅延中は未送信と受理済みを区別できません。記録が見つからないという理由だけで再送しないでください。
+版更新ブランチも過去の PR も見つからない場合に限り、手動実行の初回試行でブランチを作成できます。作成に成功した実行だけが、既存 PR の有無を再確認したうえで一度だけ PR 作成を要求できます。ブランチが既にある場合や PR 作成の応答が途絶えた場合、[版更新スクリプト](../release_bump.py) は読み取り専用で照合します。
 
-### 待機中のバージョン更新を照合する
+同じワークフロー実行の再試行では既存ブランチの照合だけを行い、ブランチがなければ停止します。新たに `workflow_dispatch` を行うと、別の実行が `GITHUB_RUN_ATTEMPT` の値 `1` で始まり、ブランチを作成する可能性があります。前回の成否が不明な場合は、メンテナーが手動で記録を照合し終えるまで新たな手動実行を控えてください。
 
-版更新ワークフローは同じ参照の実行を `queue: max` で直列化します。待機できるのは最大 100 件です。キャンセル、上限超過、実行順の逆転、タグの push の拒否や応答不明があれば、欠落を確認してください。新しいタグが先に見えると古い版は拒否されます。タグがまだ見えない間に同じコミットが二度選ばれることもあります。候補の選択だけではタグの作成を保証できません。ワークフローは強制 push を行わず、競合するタグを上書きしません。
+1. チェックアウトしたコミットと現在の `main` の先端が手動実行時の SHA に一致し、`release/vX.Y.Z` の先端の親がそのコミット一つだけであることを確認します。Git ツリー全体が、準備した `Cargo.toml` の版変更と、変更があれば検証済みの `Cargo.lock` の一括版更新を反映したツリーに一致する必要があります。
+2. その作業ブランチの PR は全ページ・全状態を通じて一件だけで、正の整数の番号を持ち、オープンで、下書き状態が `rehearsal` と一致する必要があります。作業側とマージ先のリポジトリはともに `fraktor-io/fraktor-rs` で、作業側のブランチ名と SHA は版更新ブランチとその先端に、マージ先は手動実行時の SHA の `main` に一致する必要があります。
+3. スクリプトは既に応答で得た番号があればその一致も確かめ、番号を指定して同じ PR を再取得し、両ブランチの先端を再確認します。照合時に一覧が空なら、2 秒、4 秒、8 秒の待機を挟んで最大 3 回追加で読み取ります。
+
+ブランチだけが残った場合、再試行時にブランチがない場合、PR が閉鎖済み・マージ済み・不一致・複数の場合、または成否が不明なままの場合は停止し、手動実行の記録、ブランチ履歴、差分、PR の記録を人手で照合してください。応答がないだけで失敗とは判断できません。復旧時にスクリプトが PR 作成要求を再送したり、ブランチを上書き・削除したりすることはありません。実 API の挙動と外部の書き手との排他は未確認です。
+
+### 公開対象と順序
+
+公開用の計画は `crates/` 配下で crates.io への公開が許可されたライブラリだけを選びます。対象が空の場合や、通常依存・ビルド依存の連鎖に非公開または対象外のローカル依存がある場合は停止します。任意依存と条件付き依存も検査し、開発依存は除きます。公開を無効にした状態の `plan --rehearsal` は全ライブラリを検査できます。公開用のマニフェストには使いません。
+
+有効化前に、最初の版更新より前の監査済み main コミットの完全な SHA を `RELEASE_BASE_SHA` に固定します。未完了版を飛ばす変更は禁止です。版更新の実行が待機中に置き換わっても、後続の push と毎時の実行が起点から main の第一親をたどり、最古の未完了版だけを扱います。1回の push に複数の版変更があれば、その実行は停止します。
+
+タグ作成と公開はそれぞれ全版を直列化します。タグが版を予約し、全件の出所・ハッシュ照合後に作成された GitHub Release とコミット SHA をラベルに持つマニフェスト（両方とも GitHub Actions が作成）を確認するまで次版を選びません。タグの削除・移動・再作成は禁止です。公開前にタグ・リリース・レジストリの書き手をこの経路に制限してください。外部の書き手や古い参照に対して最終確認と送信は不可分ではありません。競合や受理不明時は新たな書き込みを止め、手動で照合してください。
+
+### 版の欠落を照合する
 
 1. 待機中の実行が終わったら、完全なローカル履歴を使い、対象の push より前に照合済みの main の第一親上のコミットを確認します。その完全な SHA を `BASE` に設定します。最新タグを起点にすると、それ以前の欠落を見逃すおそれがあります。
 2. main とリリースタグの参照を、注釈付きタグの参照先も含めて一度に読み取ります。新しいファイルに全件を保存し、取得に成功した場合だけ照合します。
@@ -129,13 +148,11 @@ snapshot=$(mktemp) &&
 
 ### 公開が中断した場合
 
-タグ作成時の push の初回実行だけがアップロードできます。認証前に、各クレート名、バージョン、SHA-256 を含むマニフェストを Actions の変更不可のアーティファクトとして保存します。名前にはタグ、コミット SHA、マニフェストの SHA-256 を含めます。これは送信予定の記録であり、レジストリが受理した証明にはなりません。
+タグ作成時の初回実行で版、SHA、マニフェストのダイジェストに結び付いた送信予定を保存します。通常の再試行と手動実行は照合専用です。元の push と同一の実行に属する未失効の記録名を照合します。初回だけ返却された ID と比較します。再試行では保存内容や元の ID との一致は検査しません。
 
-再実行と手動実行では照合だけを行います。マニフェストの SHA-256 を再計算し、GitHub の公開 API で元の push による実行と、その実行で保存した期限内のアーティファクトをそれぞれ一件に特定します。アーティファクト名はタグ、コミット SHA、再計算した SHA-256 と一致する必要があります。実行 ID、アーティファクト ID、アーティファクトの作成元の実行 ID はすべて JSON の正の整数である必要があります。
+制御された失敗で、Cargo に渡していない末尾の連続区間だけを `unsent-` 記録に残します。管理者が元の実行と直前の試行、タグ、SHA、マニフェスト、先頭からの件数を照合し、リポジトリ変数 `RELEASE_RESUME` を `実行ID:次の試行番号:マニフェストSHA256:未送信開始位置`（0始まり）に設定して、元のタグ push の失敗ジョブだけを再実行します。終了後に変数を消します。手動の新規実行では再開できません。証明の欠損、期限切れ、不一致では送信しません。
 
-アップロードの応答とアーティファクト ID を照合するのは初回だけです。再実行時には初回のアーティファクト ID との比較も、保存したアーティファクトの内容の読み取りも行いません。Actions の実行履歴を保持し、リリースタグを削除して作り直さないでください。
-
-公開ジョブは最長 15 分、認証は最長 2 分です。認証開始前から計測する 900 秒の制限を Cargo メタデータ取得、パッケージ作成、アップロード、照合にも適用します。404 や古いバージョン一覧から未受理とは判断できません。出所とチェックサムが一致した場合のみ確認済みとします。不一致や時間切れの場合は再送せず、メンテナーが受理状況を確認してください。未送信のクレートも自動で再開しません。
+先行区間は出所とハッシュが一致するまで照合だけを行います。404や古い一覧は未送信の証明になりません。送信開始後の応答断は再送禁止です。公開ジョブは15分、認証は2分、認証開始前から照合までの予算は900秒です。強制終了などで証明が残らなければ手動調査が必要です。
 
 ## 設計の詳細
 
@@ -155,7 +172,7 @@ snapshot=$(mktemp) &&
 
 - **`scripts/select_pr_ci_jobs.py`（`ci.yml` 側）**: `main` 向けの `pull_request` と `merge_group` で変更ファイルを調べ、許可された Markdown、`website/`、`tools/doc-semantic-verify/` のみで構成され `*.qnt` を含まない場合に `docs-only=true` を返します。このとき 6 つの重量級ジョブ（`no-std-reentry`、`kernel-no-std`、`embedded-link-check`、`execution-host-link-check`、`fsm-timer-scan-coverage`、`condition-one-coverage`）と Rust 本体検査をすべてスキップし、`ubuntu-latest` 上の `docs-check` だけを実行します。
 - **フェイルクローズな除外規則**: `.github/*`、`crates/*`、`tools/*/src/*`、`tools/*/tests/*` 配下の Markdown は、Rust のテストやビルド（`include_str!` や UI テストフィクスチャなど）が読む可能性があるため `docs-only` の対象外にしています。また、差分取得失敗、空の変更一覧、ベース SHA 欠落、未知のパスはいずれも `docs-only=false` かつ全重量級ジョブ有効へ倒れます。
-- **`ci.yml` の `on.push.paths-ignore`**: `push: main` では `docs/**/*.md`、`website/**`、`tools/doc-semantic-verify/**`、およびルート直下の `README.md`・`README.ja.md`・`AGENTS.md`・`AGENTS.ja.md`・`CLAUDE.md`・`CHANGELOG.md`・`CHANGELOG.ja.md`・`SECURITY.md` を除外対象とします（`!**/*.qnt` で `.qnt` のみ再包含）。これらの除外パスだけを変更したマージは `ci.yml` を起動せず、`ci-push-main` 並列グループに入りません。一方、PR 側で `select_pr_ci_jobs.py` が `docs-only` と判定するそれ以外の Markdown パス（例: `scripts/issue-263/README.md`）は push 除外対象外であり、`ci-push-main` に入り得ます。
+- **`ci.yml` の `on.push.paths-ignore`**: `push: main` では `docs/**/*.md`、`website/**`、`tools/doc-semantic-verify/**`、およびルート直下の `README.md`・`README.ja.md`・`AGENTS.md`・`AGENTS.ja.md`・`CLAUDE.md`・`SECURITY.md` を除外対象とします（`!**/*.qnt` で `.qnt` のみ再包含）。これらの除外パスだけを変更したマージは `ci.yml` を起動せず、`ci-push-main` 並列グループに入りません。一方、PR 側で `select_pr_ci_jobs.py` が `docs-only` と判定するそれ以外の Markdown パス（例: `scripts/issue-263/README.md`）は push 除外対象外であり、`ci-push-main` に入り得ます。
 - **`scripts/detect_docs_ci_changes.py`（`docs-ci.yml` 側）**: `docs-hygiene`、`website-check`、`doc-semantic-verify` の要否を独立判定し、差分エラー時にはリポジトリに実在するチェックをすべて有効にします。最終段の `Docs CI Gate` は、必要なジョブが成功し不要なジョブがスキップされたことを厳密に確認します。
 
 ### 3. マージキューエントリの並列検証
@@ -168,20 +185,23 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 
 - **セルフホストランナーのガード**: `ci.yml`、`quint-verify.yml`、`lean-verify.yml` では `github.event.pull_request.head.repo.full_name == github.repository` を満たす同一リポジトリ PR だけにセルフホストランナーを割り当て、フォーク PR は GitHub ホストの `ubuntu-latest` または `ubuntu-24.04` へフォールバックさせます。
 - **事前条件アーティファクトの制限**: `docs-ci.yml` の `record-precondition` も `head.repo.full_name == github.repository` を条件としており、フォーク PR が公式な事前条件アーティファクトを登録することはできません。
-- **最小権限と `persist-credentials: false`**: ワークフロー既定の `permissions` を `contents: read` または `{}` に限定し、書き込み権限は狭いジョブだけに付与しています（`quint-net.yml` と `requirements-trace-daily.yml` の `issues: write`、`spec-port-gaps.yml` の `publish` ジョブと `line-count.yml` の `publish-badges` ジョブの `contents: write`（後者は `GIT_ASKPASS` ヘルパー経由で push し、トークンを URL やコマンド引数に載せない）、`merge-group-sweep.yml` の `actions: write`、`codeql.yml` の `analyze` ジョブの `actions: read` と `security-events: write`、`scorecard.yml` の `analysis` ジョブの `security-events: write` と `id-token: write`）。`merge-line.yml` は `GITHUB_TOKEN` を読み取り専用のままにし、変更は act モードで作る GitHub App のインストールトークンだけで行います。`codeql.yml`、`docs-ci.yml`、`ignored-tests.yml`、`line-count.yml`、`merge-group-sweep.yml`、`merge-line.yml`、`quint-net.yml`、`requirements-trace.yml`、`requirements-trace-daily.yml`、`scorecard.yml`、`security.yml`、`spec-port-gaps.yml` のチェックアウト、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の一部ジョブでは `persist-credentials: false` を指定して `.git/config` へ認証情報を残しません。一方、`lean-verify.yml`、`ledger-domain-differential.yml`、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の残りのチェックアウトは `persist-credentials: false` を省略しており、ジョブ終了時のクリーンアップまで既定の認証情報を保持します。
-- **コミット SHA ピン留めとバイナリダイジェスト検証**: フルコミット SHA で固定しているのは、`docs-ci.yml` の `record-precondition` ジョブと `line-count.yml`・`scorecard.yml` の `actions/upload-artifact@ea165f8d...`、`security.yml`・`codeql.yml`・`line-count.yml`・`scorecard.yml` の `actions/checkout@11d5960a...`、`line-count.yml` の `actions/download-artifact@d3f86a10...`、`security.yml` の `aquasecurity/trivy-action@ed142fd0...`、`scorecard.yml` の `ossf/scorecard-action@23f22cd4...` と `github/codeql-action/upload-sarif@536ab0cf...`、`codeql.yml` の `github/codeql-action/{init,analyze}@536ab0cf...`、`quint-verify.yml` の `j5ik2o/ci/actions/quint-verify@e6ce0887...` です。それ以外のアーティファクト操作はメジャーバージョンタグ参照を使っており、`ci.yml` は `actions/upload-artifact@v7`、`lean-verify.yml` の `verify` ジョブは `actions/upload-artifact@v4`、`spec-port-gaps.yml` は `actions/upload-artifact@v4` と `actions/download-artifact@v4` を指定しています。また `.github/actions/quint-evaluator/action.yml` の `quint_evaluator`、`lean-verify.yml` の Aeneas・Lean リリース、`line-count.yml` の `tokei` `v12.1.2` は、固定した SHA-256 ダイジェストで検証します。
+- **最小権限と `persist-credentials: false`**: ワークフロー既定の `permissions` を `contents: read` または `{}` に限定し、書き込み権限は狭いジョブだけに付与しています（`quint-net.yml` と `requirements-trace-daily.yml` の `issues: write`、`spec-port-gaps.yml` の `publish` ジョブと `line-count.yml` の `publish-badges` ジョブの `contents: write`（後者は `GIT_ASKPASS` ヘルパー経由で push し、トークンを URL やコマンド引数に載せない）、`merge-group-sweep.yml` の `actions: write`、`codeql.yml` の `analyze` ジョブの `actions: read` と `security-events: write`、`labeler.yml` の `label` ジョブの `pull-requests: write`、`scorecard.yml` の `analysis` ジョブの `security-events: write` と `id-token: write`、`codspeed.yml` の `benchmarks` ジョブの `id-token: write`（CodSpeed への OIDC アップロード））。`merge-line.yml` は `GITHUB_TOKEN` を読み取り専用のままにし、変更は act モードで作る GitHub App のインストールトークンだけで行います。`codeql.yml`、`codspeed.yml`、`docs-ci.yml`、`ignored-tests.yml`、`line-count.yml`、`merge-group-sweep.yml`、`merge-line.yml`、`quint-net.yml`、`requirements-trace.yml`、`requirements-trace-daily.yml`、`scorecard.yml`、`security.yml`、`spec-port-gaps.yml` のチェックアウト、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の一部ジョブでは `persist-credentials: false` を指定して `.git/config` へ認証情報を残しません。一方、`lean-verify.yml`、`ledger-domain-differential.yml`、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の残りのチェックアウトは `persist-credentials: false` を省略しており、ジョブ終了時のクリーンアップまで既定の認証情報を保持します。
+- **コミット SHA ピン留めとバイナリダイジェスト検証**: フルコミット SHA で固定しているのは、`docs-ci.yml` の `record-precondition` ジョブと `line-count.yml`・`scorecard.yml` の `actions/upload-artifact@ea165f8d...`、`security.yml`・`codeql.yml`・`codspeed.yml`・`line-count.yml`・`scorecard.yml` の `actions/checkout@11d5960a...`、`codspeed.yml` の `CodSpeedHQ/action@ca909ca8...` と `Swatinem/rust-cache@d1527c8f...`、`line-count.yml` の `actions/download-artifact@d3f86a10...`、`security.yml` の `aquasecurity/trivy-action@ed142fd0...`、`scorecard.yml` の `ossf/scorecard-action@23f22cd4...` と `github/codeql-action/upload-sarif@536ab0cf...`、`codeql.yml` の `github/codeql-action/{init,analyze}@536ab0cf...`、`labeler.yml` の `actions/github-script@3a2844b7...`（`v9.0.0`）、`quint-verify.yml` の `j5ik2o/ci/actions/quint-verify@e6ce0887...` です。それ以外のアーティファクト操作はメジャーバージョンタグ参照を使っており、`ci.yml` は `actions/upload-artifact@v7`、`lean-verify.yml` の `verify` ジョブは `actions/upload-artifact@v4`、`spec-port-gaps.yml` は `actions/upload-artifact@v4` と `actions/download-artifact@v4` を指定しています。また `.github/actions/quint-evaluator/action.yml` の `quint_evaluator`、`lean-verify.yml` の Aeneas・Lean リリース、`line-count.yml` の `tokei` `v12.1.2`、`security.yml` の `cargo-audit` `v0.23.0` は、固定した SHA-256 ダイジェストで検証します。
+- **PR のラベル付け**。PR の作成・更新・再開で `Security` の実行要求が届くと、`Labeler` は関連する PR 番号が一つだけで、base ブランチと head のリポジトリ ID・ブランチ・SHA が一致する場合に限り、その PR を処理します。設定は既定ブランチの `context.sha` から取得します。PR のコードや設定、実行成果物は読み込まず、変更パスをデータとして扱います。
+- **ラベルの再同期**。マージ競合や CI スキップで `Security` が起動しない場合があります。再実行では `requested` が届かず、フォークでは関連番号が空の場合もあります。毎時37分に既定ブランチで全オープン PR を個別に再照合します。スケジュールが遅延・欠落した場合は次回の実行で補います。どちらの経路でも追加直前に PR が開いていて head と base が変わっていないことを確認し、`issues.addLabels` で不足分だけを追加します。既存ラベルは削除せず、手動で外したラベルも条件に合えば再び付きます。
 
 ### 5. ワークフローの静的自己検証とキャッシュ衛生
 
 ワークフロー定義の不備はマージ後や高負荷なマージキューで初めて露見しやすいため、YAML 自体を 2 本のテストで静的に検証しています。
 
-- **`scripts/check_workflows.py`**: `scripts/check_fast_gates.sh` から毎回実行され、`.github/workflows/*.yml` に次の 6 規則を強制します。
+- **`scripts/check_workflows.py`**: `scripts/check_fast_gates.sh` から毎回実行され、`.github/workflows/*.yml` に次の 7 規則を強制します。
   1. `edited`: `pull_request` の `edited` を購読するワークフローは、全ジョブの `if` で `github.event.changes.base` を確認し、ボットによる本文編集で不要な実行を起こさないこと。
   2. `bot-events`: `issue_comment`・`pull_request_review`・`pull_request_review_comment` をトリガーにするワークフローは、`concurrency.group` に PR 番号を含めること。
   3. `windows-shell`: Windows ランナー（またはマトリクスで Windows を含み得るランナー）上の複数行 `run` ステップでは、`shell: bash` を明示して PowerShell による途中失敗の見落としを防ぐこと。
   4. `skipped-needs`: 祖先がスキップされても動作するジョブ（`always()` または `cancelled()` を持つジョブ）に依存する下流ジョブにも `always()` または `cancelled()` を付け、意図しないスキップ伝播を防ぐこと。
   5. `rust-cache-save-policy`: すべての `Swatinem/rust-cache` ステップで `save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}`（または `false`）を指定すること。
   6. `check-pr`: `ci.yml` の `check` ジョブに含まれるステップと `cargo` コマンドが、`scripts/check_pr.sh` と一致していること（CI 専用ステップは理由付きで明示登録）。
+  7. `pull-request-target-checkout`: `pull_request_target` で起動するワークフローのステップは `actions/checkout` を使わないこと。この実行は書き込みトークンとベースリポジトリのシークレットを持つため、PR の head をチェックアウトするとそれらを PR のコードに渡してしまう（`#501`）。
 - **`scripts/workflow_triggers_test.py`**: 各ワークフローのトリガー、並列実行制御、ゲート判定式をオフラインでリプレイし、過去の不具合に対する負の対照を含めて検証します。
 
 **キャッシュ保存方針とアーキテクチャ分離**:

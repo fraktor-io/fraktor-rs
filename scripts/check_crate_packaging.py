@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(ROOT / ".github"))
-from release_workspace import library_packages, offline_metadata
+from release_workspace import workspace_libraries, offline_metadata
 
 REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
@@ -46,7 +46,7 @@ def discover_workspace_crates(root: Path) -> tuple[str, ...]:
 
     metadata = offline_metadata(root)
     workspace = Path(metadata["workspace_root"])
-    libraries = library_packages(metadata)
+    libraries = workspace_libraries(metadata)
     return tuple(
         sorted(Path(pkg["manifest_path"]).parent.relative_to(workspace).as_posix() for pkg in libraries.values())
     )

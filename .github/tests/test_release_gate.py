@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from release_test_support import (
     ALL_CRATES,
@@ -21,6 +23,8 @@ from release_test_support import (
     workspace_cargo_toml,
     workspace_metadata,
 )
+
+import release_bump as bump
 
 gate = load_gate()
 SHA = "a" * 40
@@ -59,13 +63,13 @@ class LocateAndSetVersionTest(unittest.TestCase):
 
     def test_set_version_updates_workspace_package_and_internal_deps_only(self):
         before = workspace_cargo_toml("0.1.0")
-        after = gate.set_version(before, "0.1.1")
+        after = gate.set_version(before, "0.1.1", set(ALL_CRATES))
         self.assertEqual(after, workspace_cargo_toml("0.1.1"))
         self.assertEqual(gate.locate_version(after).version, "0.1.1")
 
     def test_set_version_rejects_prerelease(self):
         with self.assertRaises(gate.GateError):
-            gate.set_version(workspace_cargo_toml("0.1.0"), "0.2.0-rc.1")
+            gate.set_version(workspace_cargo_toml("0.1.0"), "0.2.0-rc.1", set(ALL_CRATES))
 
     def test_set_version_rewrites_path_before_version_and_rejects_stale_pin(self):
         for dep_path in ("crates/fraktor-actor-port", "./crates/fraktor-actor-port", "crates/./fraktor-actor-port"):
@@ -75,7 +79,7 @@ class LocateAndSetVersionTest(unittest.TestCase):
                     "[workspace.dependencies]\n"
                     f'fraktor-actor-port = {{ path = "{dep_path}", version = "=0.1.0" }}\n'
                 )
-                updated = gate.set_version(manifest, "0.1.1")
+                updated = gate.set_version(manifest, "0.1.1", set(ALL_CRATES))
                 self.assertIn('version = "=0.1.1"', updated)
 
                 stale = (
@@ -84,7 +88,7 @@ class LocateAndSetVersionTest(unittest.TestCase):
                     f'fraktor-actor-port = {{ path = "{dep_path}", version = "0.2.0" }}\n'
                 )
                 with self.assertRaises(gate.GateError):
-                    gate.set_version(stale, "0.1.1")
+                    gate.set_version(stale, "0.1.1", set(ALL_CRATES))
 
     def test_refused_shapes(self):
         cases = {
@@ -457,10 +461,239 @@ class CommandLineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Cargo.toml"
             path.write_text(workspace_cargo_toml("0.1.0"), encoding="utf-8")
+            for name in (*ALL_CRATES, "examples"):
+                member = path.parent / ("examples" if name == "examples" else f"crates/{name}")
+                (member / "src").mkdir(parents=True)
+                (member / "src/lib.rs").touch()
+                (member / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion.workspace = true\n')
             self.assertEqual(self.run_gate("set-version", "0.2.0", "--file", str(path)).returncode, 0)
             read_res = self.run_gate("read-version", "--file", str(path))
             self.assertEqual((read_res.returncode, read_res.stdout), (0, "0.2.0\n"))
             self.assertEqual(path.read_text(encoding="utf-8"), workspace_cargo_toml("0.2.0"))
+
+
+class BumpResumeTests(unittest.TestCase):
+    """Replay Git database and PR operations without remote credentials or writes."""
+
+    def setUp(self):
+        self.tip = None
+        self.base, self.tree, self.sha = "a" * 40, "b" * 40, "c" * 40
+        self.plan = bump.Bump("0.1.1", self.base, self.tree, True)
+        self.ref = "refs/heads/release/v0.1.1"
+        self.commit = dict(sha=self.sha, tree=dict(sha=self.tree), parents=[dict(sha=self.base)])
+        repo = dict(full_name=REPOSITORY)
+        self.pr = dict(number=17, state="open", draft=True,
+                       base=dict(repo=repo, ref="main", sha=self.base),
+                       head=dict(repo=repo, ref=self.plan.branch, sha=self.sha))
+        self.rows = []
+        self.writes = []
+        self.delay = 0
+        self.failure = ""
+        self.sleep = self.enterContext(mock.patch.object(bump.time, "sleep"))
+        self.enterContext(mock.patch.object(bump, "git", return_value=self.tree))
+        self.enterContext(mock.patch.object(bump, "api", side_effect=self.request))
+
+    def request(self, path, data=None, *, pages=False):
+        if data is not None:
+            self.writes.append(path)
+        if path == "git/ref/heads/main":
+            return dict(ref="refs/heads/main", object=dict(sha=self.base))
+        if path == "git/matching-refs/heads/release/v0.1.1":
+            return [] if not self.tip else [dict(ref=self.ref, object=dict(type="commit", sha=self.tip))]
+        if path == "git/trees":
+            return dict(sha=self.tree)
+        if path == "git/commits":
+            self.assertEqual(data["parents"], [self.base])
+            self.assertEqual(data["tree"], self.tree)
+            return self.commit
+        if path == "git/refs":
+            self.assertEqual(data, dict(ref=self.ref, sha=self.sha))
+            if self.failure == "competing-creator":
+                self.failure = ""
+                self.assertTrue(self.run_plan().endswith("/17"))
+            if self.tip:
+                raise subprocess.CalledProcessError(1, "ref conflict")
+            self.tip = self.sha
+            if self.failure == "before-pr":
+                raise subprocess.TimeoutExpired("ref acknowledgment", 1)
+            return dict(ref=self.ref, object=dict(sha=self.tip))
+        if path == f"git/commits/{self.sha}":
+            return self.commit
+        if path.startswith("pulls?"):
+            self.assertTrue(pages)
+            self.assertIn("state=all&head=fraktor-io%3Arelease%2Fv0.1.1", path)
+            if self.rows and self.delay:
+                self.delay -= 1
+                return [[]]
+            return [self.rows[:1], self.rows[1:]]
+        if path == "pulls":
+            self.assertEqual((data["head"], data["base"], data["draft"]), (self.plan.branch, "main", True))
+            self.assertFalse(self.rows, "duplicate PR submission")
+            self.rows.append(self.pr)
+            if self.failure == "lost":
+                raise subprocess.TimeoutExpired("approval response", 1)
+            if self.failure == "unknown":
+                self.rows.clear()
+                raise subprocess.CalledProcessError(1, "approval")
+            return self.pr
+        if path == "pulls/17":
+            if self.failure == "moving":
+                self.tip = "d" * 40
+            return self.pr
+        self.fail(path)
+
+    def run_plan(self, first=True):
+        return self.plan.submit([], first)
+
+    def test_dispatch_validates_repository_version_tree_and_lockfile_before_writes(self):
+        env = dict(GITHUB_REPOSITORY=REPOSITORY, GITHUB_SHA=self.base, REHEARSAL="true",
+                   GITHUB_RUN_ATTEMPT="1", TARGET_VERSION=self.plan.version)
+        files = {
+            ("rev-parse", "HEAD"): self.base,
+            ("diff", "--cached", "--name-only", "HEAD"): "Cargo.toml\nCargo.lock\n",
+            ("show", "HEAD:Cargo.toml"): workspace_cargo_toml(),
+            ("show", ":Cargo.toml"): workspace_cargo_toml("0.1.1"),
+            ("show", "HEAD:Cargo.lock"): workspace_cargo_lock(),
+            ("show", ":Cargo.lock"): workspace_cargo_lock("0.1.1"),
+            ("write-tree",): self.tree,
+            ("rev-parse", "HEAD^{tree}"): "f" * 40,
+        }
+        with (
+            mock.patch.dict(bump.os.environ, env, clear=True),
+            mock.patch.object(bump, "git", side_effect=lambda *args: files[args]),
+            mock.patch.object(bump, "capture_version_sources", side_effect=lambda data: data),
+            mock.patch.object(bump, "offline_metadata", return_value=workspace_metadata("0.1.1")),
+        ):
+            for changes in (dict(GITHUB_REPOSITORY="fork/project"), dict(TARGET_VERSION="0.1.2"),
+                            dict(GITHUB_SHA="f" * 40)):
+                with mock.patch.dict(bump.os.environ, changes), self.assertRaises(bump.GateError):
+                    bump.main()
+            with mock.patch.dict(files, {("show", ":Cargo.lock"): workspace_cargo_lock("0.1.1", "2.0.0")}):
+                with self.assertRaises(bump.GateError):
+                    bump.main()
+            self.assertFalse(self.writes)
+            self.assertTrue(bump.main().endswith("/17"))
+            self.assertTrue(bump.main().endswith("/17"))
+            self.assertEqual(self.writes, ["git/trees", "git/commits", "git/refs", "pulls"])
+
+    def test_unavailable_or_missing_search_evidence_blocks_creation(self):
+        for response in (None, [], [None]):
+            with mock.patch.object(bump, "api", side_effect=lambda path, **kw: response if path.startswith("pulls?") else self.request(path, **kw)):
+                with self.assertRaises(bump.GateError):
+                    self.run_plan()
+            self.assertFalse(self.writes)
+
+    def test_initial_creation_and_repeated_dispatch(self):
+        self.assertEqual(self.run_plan(), f"https://github.com/{REPOSITORY}/pull/17")
+        self.assertTrue(self.run_plan().endswith("/17"))
+        self.assertEqual(self.writes, ["git/trees", "git/commits", "git/refs", "pulls"])
+
+    def test_interrupted_before_pr_leaves_branch_for_inspection(self):
+        self.failure = "before-pr"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_plan()
+        with self.assertRaisesRegex(bump.GateError, "inspect manually"):
+            self.run_plan()
+        self.assertEqual(self.tip, self.sha)
+        self.assertEqual(self.writes, ["git/trees", "git/commits", "git/refs"])
+
+    def test_lost_response_and_delayed_listing_only_read_back(self):
+        self.failure, self.delay = "lost", 2
+        self.assertTrue(self.run_plan().endswith("/17"))
+        self.assertEqual(self.sleep.call_args_list, [mock.call(2), mock.call(4)])
+        self.assertTrue(self.run_plan(False).endswith("/17"))
+        self.assertEqual(self.writes.count("pulls"), 1)
+
+    def test_unknown_outcome_never_resubmits(self):
+        self.failure = "unknown"
+        for _ in range(2):
+            with self.assertRaisesRegex(bump.GateError, "inspect manually"):
+                self.run_plan()
+        self.assertEqual(self.sleep.call_count, 6)
+        self.assertEqual(self.writes.count("pulls"), 1)
+
+    def test_competing_dispatch_only_ref_creator_can_submit(self):
+        self.failure = "competing-creator"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_plan()
+        self.assertTrue(self.run_plan().endswith("/17"))
+        self.assertEqual(self.writes.count("git/refs"), 2)
+        self.assertEqual(self.writes.count("pulls"), 1)
+        self.assertEqual(self.tip, self.sha)
+
+    def test_closed_ambiguous_or_mismatched_pr_cannot_be_reused(self):
+        self.tip = self.sha
+        for key, value in (("state", "closed"), ("draft", False), ("base.ref", "other"), ("head.ref", "release/v0.1.2"),
+                           ("base.sha", self.tree), ("head.sha", self.tree), ("base.repo.full_name", "other/repo"),
+                           ("head.repo.full_name", "other/repo")):
+            with self.subTest(key=key):
+                row = copy.deepcopy(self.pr)
+                target = row
+                for part in key.split(".")[:-1]:
+                    target = target[part]
+                target[key.split(".")[-1]] = value
+                self.rows = [row]
+                with self.assertRaises(bump.GateError):
+                    self.run_plan()
+        self.rows = [self.pr, self.pr]
+        with self.assertRaisesRegex(bump.GateError, "multiple"):
+            self.run_plan()
+        self.assertFalse(self.writes)
+
+    def test_wrong_parent_tree_or_moving_head_stops(self):
+        self.tip, self.rows = self.sha, [self.pr]
+        for changes in (dict(parents=[dict(sha=self.tree)]), dict(tree=dict(sha=self.base)), dict(sha=self.base)):
+            with mock.patch.dict(self.commit, changes), self.assertRaises(bump.GateError):
+                self.run_plan()
+        self.failure = "moving"
+        with self.assertRaisesRegex(bump.GateError, "changed"):
+            self.run_plan()
+        self.assertFalse(self.writes)
+
+    def test_no_branch_on_rerun_or_prior_pr_stops(self):
+        with self.assertRaises(bump.GateError):
+            self.run_plan(False)
+        self.rows = [dict(self.pr, state="closed")]
+        with self.assertRaises(bump.GateError):
+            self.run_plan()
+        self.assertFalse(self.writes)
+
+
+class ReleaseSelectionTests(unittest.TestCase):
+    def metadata(self):
+        packages = [
+            dict(id=name, name=name, manifest_path=f"/ws/crates/{name}/Cargo.toml", publish=publish,
+                 dependencies=[], targets=[{"kind": ["lib"]}])
+            for name, publish in (("api", None), ("core", ["crates-io"]), ("private", []), ("other", ["internal"]))
+        ]
+        return dict(packages=packages, workspace_root="/ws", workspace_members=[p["id"] for p in packages])
+
+    def test_private_and_alternate_registry_are_not_targets(self):
+        from release_workspace import library_packages
+        meta = self.metadata()
+        meta["packages"][0]["dependencies"] = [dict(name="private", kind="dev")]
+        self.assertEqual(set(library_packages(meta)), {"api", "core"})
+
+    def test_rehearsal_does_not_authorize_an_all_private_workspace(self):
+        from release_workspace import library_packages, workspace_libraries
+        meta = self.metadata()
+        for pkg in meta["packages"]:
+            pkg["publish"] = []
+        self.assertEqual(len(workspace_libraries(meta)), 4)
+        with self.assertRaisesRegex(ValueError, "no crates.io"):
+            library_packages(meta)
+        del meta["packages"][0]["publish"]
+        with self.assertRaisesRegex(ValueError, "missing publish"):
+            library_packages(meta)
+
+    def test_transitive_private_dependency_blocks_cutover(self):
+        from release_workspace import library_packages
+        for kind in (None, "build"):
+            meta = self.metadata()
+            meta["packages"][0]["dependencies"] = [dict(name="core", kind=None)]
+            meta["packages"][1]["dependencies"] = [dict(name="private", kind=kind, optional=True, rename="alias")]
+            with self.assertRaisesRegex(ValueError, "private"):
+                library_packages(meta)
 
 
 if __name__ == "__main__":

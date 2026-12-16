@@ -19,12 +19,14 @@ from release_gate_manifest import (
     VERSION_FILE,
     GateError,
     Located,
+    capture_version_sources,
     locate_version,
     parse,
     set_version,
     verify_lockfile_delta,
     verify_lockfile_versions,
     verify_workspace_metadata,
+    version_members,
 )
 from release_queue import version_changes
 
@@ -124,7 +126,7 @@ def whole_pull_is_the_version(pull: dict, after: str, libraries: set[str], allow
         ok = (
             locate_version(after_txt).version == after
             and before_ver != after
-            and set_version(before_txt, after) == after_txt
+            and set_version(before_txt, after, libraries) == after_txt
         )
         if ok and LOCK_FILE in files:
             verify_lockfile_delta(diff.get("before_lock"), diff.get("after_lock"), before_ver, after, libraries)
@@ -143,11 +145,11 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
         raise GateError(f"{candidate.sha} has {candidate.parents} parents; squash only")
     if not _allowed_files(candidate.changed_files, candidate.allow_lockfile):
         raise GateError(f"commit must change only {VERSION_FILE}")
-    if candidate.parent is None or set_version(candidate.parent, after) != candidate.current:
-        raise GateError(f"commit must change only the version in {VERSION_FILE}")
     if candidate.metadata is None:
         raise GateError("workspace metadata is required to approve a release")
-    libraries = set(verify_workspace_metadata(candidate.metadata, after))
+    libraries = version_members(candidate.metadata, after)
+    if candidate.parent is None or set_version(candidate.parent, after, libraries) != candidate.current:
+        raise GateError(f"commit must change only the version in {VERSION_FILE}")
     if LOCK_FILE in candidate.changed_files:
         verify_lockfile_delta(candidate.parent_lock, candidate.current_lock, before, after, libraries)
     if candidate.current_lock is not None:
@@ -243,7 +245,10 @@ def load_cargo_metadata(metadata_path: str | None, manifest_path: str = VERSION_
 
 def _cmd_set_version(args: argparse.Namespace) -> None:
     target = Path(args.file)
-    data = set_version(read_file(args.file), args.version).encode("utf-8")
+    original = read_file(args.file)
+    metadata = capture_version_sources(load_cargo_metadata(None, args.file))
+    members = version_members(metadata, locate_version(original).version)
+    data = set_version(original, args.version, members).encode("utf-8")
     fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".cargo-toml-")
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -288,7 +293,7 @@ def load_verified_checkout_metadata(expected_sha: str, manifest_path: str = VERS
         )
         if checkout_idx.returncode != 0:
             raise GateError(f"git checkout-index failed for {expected_sha}: {checkout_idx.stderr.strip()}")
-        return load_cargo_metadata(None, str(checkout / rel_manifest))
+        return capture_version_sources(load_cargo_metadata(None, str(checkout / rel_manifest)))
 
 
 def _cmd_select_push(args: argparse.Namespace) -> None:

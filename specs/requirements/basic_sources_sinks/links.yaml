@@ -32,18 +32,25 @@ scenarios:
     quint_runs:
     - singleAndIteratorSourceTest
     - iteratorExhaustionTest
+    - unknownIteratorBoundTest
+    - positiveIteratorBoundTest
     - failedSourceEmitsErrorImmediatelyTest
     quint_invariants:
     - singleEmitsAtMostOne
     - iteratorBoundedBySource
+    - iteratorCompletesOnLastPush
+    - unknownBoundAwaitsDemand
+    - positiveBoundAwaitsDemand
     - failedSourceNeverEmits
     quint_actions:
     - singleSourcePull
     - iteratorPull
+    - unknownIteratorPull
+    - observeIteratorEnd
     - failedSourcePreStart
-    mbt_replays:
-    - mbt-replays/stream-basic-sources-sinks.json
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:285-301
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
@@ -58,8 +65,7 @@ scenarios:
     - maybeResolveSome
     - maybeDownstreamCancel
     - maybeAbruptStop
-    mbt_replays:
-    - mbt-replays/stream-basic-sources-sinks.json
+    mbt_excluded_reason: pending-issue:#711 the Maybe and sink paths await their own production replay.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
@@ -79,8 +85,7 @@ scenarios:
     - headUpstreamCompleteEmpty
     - takeLastReceive
     - neverSinkUpstreamComplete
-    mbt_replays:
-    - mbt-replays/stream-basic-sources-sinks.json
+    mbt_excluded_reason: pending-issue:#711 the Maybe and sink paths await their own production replay.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-229

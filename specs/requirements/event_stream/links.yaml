@@ -190,26 +190,32 @@ scenarios:
       - actor_event_bus_order::stoppingASubscriberThatIsAClassifierDropsBothSidesTest
       - actor_event_bus_order::stoppingAnUnwatchedActorKeepsTheTableTest
       - actor_event_bus_order::subscribingAfterTheStopDissociatesTest
+      - actor_event_bus_order::terminationSequenceTest
+      - actor_event_bus_order::stoppedSelfSubscriptionBlocksSequenceTest
       - event_bus_classification::subscriberDeathRemovesSubscriptionsTest
       - event_bus_classification::classifierDeathKeepsSubscriptionsTest
-    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, event_bus_classification::pairsChangeOnlyAsSpecified]
+    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeEmitsUnregisterDebug, event_bus_classification::pairsChangeOnlyAsSpecified]
     quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::stop, event_bus_classification::stopSubscriber, event_bus_classification::stopClassifier]
     mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
     rust_tests:
       - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_unsubscribe_subscriber_when_it_terminates
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::classifier_termination_stashes_unregister_and_later_registrations
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::termination_without_a_classifier_key_processes_unregister
       - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_keep_subscriber_even_if_its_subscription_actors_have_died
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
-      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:69-75
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:201-246
   SCN-ES-017:
-    quint_runs: [actor_event_bus_order::partialUnsubscribeUnwatchesTest, event_bus_classification::partialUnsubscribeEndsWatchTest, event_bus_classification::managedSubscriptionsTest]
-    quint_invariants: [actor_event_bus_order::unsubscribeUnwatches, event_bus_classification::watchFollowsRegistration, event_bus_classification::deliveryMatchesPairs]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::stop, event_bus_classification::unsubscribe, event_bus_classification::publish]
+    quint_runs: [actor_event_bus_order::partialUnsubscribeUnwatchesTest, actor_event_bus_order::partialUnsubscribeEmitsDebugAndKeepsRemainingDeliveryTest, event_bus_classification::partialUnsubscribeEndsWatchTest, event_bus_classification::managedSubscriptionsTest]
+    quint_invariants: [actor_event_bus_order::unsubscribeUnwatches, actor_event_bus_order::unsubscribeEmitsUnregisterDebug, event_bus_classification::watchFollowsRegistration, event_bus_classification::deliveryMatchesPairs]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::stop, actor_event_bus_order::publish, event_bus_classification::unsubscribe, event_bus_classification::publish]
     mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
     rust_tests:
       - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_unregister_subscriber_only_after_it_unsubscribes_from_all_of_its_subscriptions
       - crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs::partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::partial_unsubscribe_emits_unregister_debug_and_keeps_remaining_delivery
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:44-61
@@ -224,14 +230,21 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-398
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:103-137
   SCN-ES-034:
-    quint_runs: [actor_event_bus_order::unsubscribeAllDropsEveryClassifierAndUnwatchesTest, actor_event_bus_order::unsubscribeAllDropsBothSidesWhenSubscriberIsClassifierTest]
-    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeUnwatches]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
-    mbt_excluded_reason: Rust の ActorEventBus はまだ 1 引数 unsubscribe を持たないため quint test・quint run・Apalache が見る
+    quint_runs:
+      - actor_event_bus_order::unsubscribeAllDropsEveryClassifierAndUnwatchesTest
+      - actor_event_bus_order::unsubscribeAllDropsBothSidesWhenSubscriberIsClassifierTest
+      - actor_event_bus_order::unsubscribeAllLogsOnlyForOtherClassifiersTest
+      - actor_event_bus_order::removingSelfClassifierStashesLaterMessagesTest
+      - actor_event_bus_order::removingEmptyClassifierStashesPairUnregisterTest
+    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeUnwatches, actor_event_bus_order::unsubscribeEmitsUnregisterDebug]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
+    mbt_excluded_reason: "Rust ActorEventBus lacks one-argument unsubscribe (#661). Quint tests and Apalache cover it."
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:412-414
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-64
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
   SCN-ES-019:
     quint_runs: [event_bus_cleanup::droppedActorBusTest, event_bus_cleanup::forwarderReleasesStreamTest]
@@ -536,6 +549,10 @@ negative_control_runs:
     ears_ids: [EARS-ES-017]
     breaks: [actor_event_bus_order::unsubscribeUnwatches]
     mbt_replays: [mbt-replays/actor-event-bus-order-unsubscribe-keeps-watch.json]
+  actor_event_bus_order::bugUnsubscribeDefersDebugBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-017]
+    breaks: [actor_event_bus_order::unsubscribeEmitsUnregisterDebug]
+    mbt_replays: [mbt-replays/actor-event-bus-order-unsubscribe-defers-debug.json]
   actor_event_bus_order::bugPublishFromSubscriberBreaksTheInvariantTest:
     ears_ids: [EARS-ES-018]
     breaks: [actor_event_bus_order::publishFromNoSender]
@@ -824,7 +841,6 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
     case: "ActorEventBus: must unregister subscriber only after it unsubscribes from all of it's subscriptions"
     scenarios: [SCN-ES-017]
-    gaps: [GAP-ES-004]
 
   # EventBusSpec.scala - ScanningEventBus (13 cases)
   - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
@@ -967,10 +983,4 @@ source_cases:
     case: filter warning with cause
     scenarios: [SCN-ES-028]
 
-gaps:
-  - id: GAP-ES-004
-    kind: partial-in-quint
-    issue: "#109"
-    note: >-
-      部分解除後の残りの購読への配信と Debug ログは Rust 試験で確認済み。
-      ActorClassificationUnsubscriber.scala:55-61 の Unregister 処理時の Debug 発行を Quint と MBT に追加する。
+gaps: []

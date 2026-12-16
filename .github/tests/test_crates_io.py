@@ -39,7 +39,7 @@ class PublishOrderTest(unittest.TestCase):
 
     def test_real_workspace_cargo_metadata_matches_layer_order(self):
         result = subprocess.run(
-            [sys.executable, str(GITHUB / "crates-io.py"), "plan", "--manifest-path", str(ROOT / "Cargo.toml")],
+            [sys.executable, str(GITHUB / "crates-io.py"), "plan", "--rehearsal", "--manifest-path", str(ROOT / "Cargo.toml")],
             capture_output=True,
             text=True,
             check=False,
@@ -56,6 +56,7 @@ class PublishOrderTest(unittest.TestCase):
             metadata["packages"].append(
                 {
                     "id": name,
+                    "publish": None,
                     "name": name,
                     "manifest_path": f"{root}/{folder}/{name}/Cargo.toml",
                     "targets": [{"kind": [kind]}],

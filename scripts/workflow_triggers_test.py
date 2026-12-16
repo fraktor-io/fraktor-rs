@@ -41,6 +41,11 @@ and that were created before it (#1815). It leaves alone a run whose branch
 exists, a later run, a run of another event and a finished run, cancels
 nothing when the branches cannot be read, and reads each branch again before
 cancelling.
+
+A Docs CI merge group verifies its parents, diffs its head against
+`merge_group.base_sha`, runs the docs checks that diff selects, and Docs CI
+Gate judges their results (#637). The gate before #637, which judged only a
+fingerprint precondition, is replayed as the negative control.
 """
 
 from __future__ import annotations
@@ -114,7 +119,7 @@ class ReleasePushTests(unittest.TestCase):
         (self.root / ".github").mkdir()
         for name in ("check-release-candidate.sh", "release-gate.py", "release_gate_manifest.py", "release_workspace.py", "release_queue.py"):
             shutil.copy(ROOT / ".github" / name, self.root / ".github")
-        self.stub("git", f'#!/bin/sh\nif [ "$1" = ls-remote ]; then cat remote-refs; exit 0; fi\nexec "{shutil.which("git")}" "$@"\n')
+        self.stub("git", f'#!/bin/sh\nif [ "$1" = ls-remote ]; then if [ "$3" = refs/heads/main ]; then printf "%s\\trefs/heads/main\\n" "$("{shutil.which("git")}" rev-parse origin/main)"; fi; cat remote-refs; exit 0; fi\nexec "{shutil.which("git")}" "$@"\n')
         (self.root / "remote-refs").touch()
         self.stub("gh", FAKE_RELEASE_API)
         self.stub("cargo", """#!/usr/bin/env python3
@@ -122,7 +127,7 @@ import json, pathlib, sys, tomllib
 assert sys.argv[1] == "metadata"
 root = pathlib.Path(sys.argv[-1]).parent
 version = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-pkg = dict(id="sample", name="sample", version=version, targets=[{"kind":["lib"]}],
+pkg = dict(id="sample", name="sample", publish=None, version=version, targets=[{"kind":["lib"]}],
            manifest_path=str(root / "crates/sample/Cargo.toml"))
 print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], packages=[pkg])))
 """)
@@ -156,10 +161,10 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
         (self.root / "replies").write_text(json.dumps(replies))
         steps = load("lib-bump-version.yml")["jobs"]["tag"]["steps"]
         gate = next(step for step in steps if step.get("id") == "gate")
-        ctx = {"github": {"sha": after or tip, "event": {"before": before or self.before}}}
+        ctx = {"vars": {"RELEASE_BASE_SHA": self.before}, "github": {"event_name": "push", "sha": after or tip, "event": {"before": before or self.before}}}
         env = {k: evaluate(v, ctx) for k, v in gate["env"].items() if k != "GH_TOKEN"}
         result = subprocess.run(
-            ["bash", "-ec", gate["run"]], env={**self.env, **env}, cwd=self.root,
+            ["bash", "-ec", gate["run"]], env={**self.env, **env, "RUNNER_TEMP": str(self.root)}, cwd=self.root,
             capture_output=True, text=True, timeout=15 * float(os.getenv("FRAKTOR_TEST_TIME_FACTOR", "1")),
         )
         self.outputs = dict(row.split("=", 1) for row in (self.root / "output").read_text().splitlines())
@@ -171,11 +176,10 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
         tip = self.commit("Cargo.toml", (self.root / "Cargo.toml").read_text() + "# later push\n")
         policy = load("lib-bump-version.yml")["concurrency"]
         self.assertEqual(policy["group"], "lib-bump-version-${{ github.ref }}")
+        self.assertNotIn("queue", policy)
         self.assertFalse(policy.get("cancel-in-progress", False))
         # With a run already active, the default queue replaces the waiting push.
-        pending = [(self.before, self.candidate), (self.candidate, tip)]
-        if policy.get("queue") != "max":
-            pending = pending[-1:]
+        pending = [(self.candidate, tip)]
         selected = []
         for before, after in pending:
             self.git("checkout", "-q", "--detach", after)
@@ -199,9 +203,9 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
 
     def test_reverse_order_still_selects_only_the_bump(self):
         tip = self.commit("Cargo.toml", (self.root / "Cargo.toml").read_text() + "# later push\n")
-        later = self.gate([[]], self.candidate, tip)
+        later = self.gate([[self.candidate]], self.candidate, tip)
         self.assertEqual(later.returncode, 0, later.stderr)
-        self.assertFalse(self.outputs)
+        self.assertEqual(self.outputs["sha"], self.candidate)
         self.git("checkout", "-q", "--detach", self.candidate)
         first = self.gate([[self.candidate]], main=tip)
         self.assertEqual(first.returncode, 0, first.stderr)
@@ -209,29 +213,36 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
 
     def test_separate_bumps_in_forward_and_reverse_order(self):
         second = self.version("0.1.2")
-        pushes = [(self.before, self.candidate, "v0.1.1"), (self.candidate, second, "v0.1.2")]
-        for reverse in (False, True):
-            with self.subTest(reverse=reverse):
-                refs = ""
-                selected = []
-                for before, after, tag in (reversed(pushes) if reverse else pushes):
-                    self.git("checkout", "-q", "--detach", after)
-                    (self.root / "remote-refs").write_text(refs)
-                    result = self.gate([[after]], before, after, main=second)
-                    if reverse and after == self.candidate:
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertIn("greater than latest tag", result.stderr)
-                        self.assertFalse(self.outputs)
-                        continue
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(self.outputs, {"tag": tag, "sha": after})
-                    selected.append(after)
-                    refs += f"{after}\trefs/tags/{tag}\n"
-                self.assertEqual(selected, [second] if reverse else [self.candidate, second])
-                audit = self.audit(f"{second}\trefs/heads/main\n" + refs)
-                self.assertEqual(audit.returncode, int(reverse), audit.stderr)
-                self.assertIn(f"matched v0.1.2 {second}", audit.stdout)
-                self.assertIn(f"{'missing' if reverse else 'matched'} v0.1.1 {self.candidate}", audit.stdout)
+        for before, after in [(self.candidate, second), (self.before, self.candidate)]:
+            self.git("checkout", "-q", "--detach", after)
+            result = self.gate([[self.candidate]], before, after, main=second)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.outputs["sha"], self.candidate)
+        self.git("checkout", "-q", "--detach", second)
+        (self.root / "remote-refs").write_text(f"{self.candidate}\trefs/tags/v0.1.1\n")
+        self.assertEqual(self.gate([], self.candidate, second).returncode, 0)
+        self.assertFalse(self.outputs)
+        bot = {"login": "github-actions[bot]"}
+        asset = dict(name="release-manifest.json", state="uploaded", uploader=bot, label=self.candidate)
+        release = dict(tag_name="v0.1.1", draft=False, prerelease=False, author=bot, assets=[asset])
+        (self.root / "completed").write_text(json.dumps([[release]]))
+        result = self.gate([[second]], self.candidate, second)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outputs["sha"], second)
+
+    def test_publication_cannot_pass_an_unfinished_predecessor(self):
+        second = self.version("0.1.2")
+        refs = f"{second}\trefs/heads/main\n{self.candidate}\trefs/tags/v0.1.1\n{second}\trefs/tags/v0.1.2\n"
+        command = [sys.executable, str(ROOT / ".github/release_queue.py"), "--before", self.before, "--next", "publish"]
+        result = subprocess.run(command, cwd=self.root, env=self.env, input=refs, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), self.candidate)
+        workflow = load("lib-release.yml")
+        self.assertEqual(workflow["concurrency"], {"group": "lib-release", "cancel-in-progress": False})
+        steps = workflow["jobs"]["publish"]["steps"]
+        owner = next(i for i, step in enumerate(steps) if "--next publish" in step.get("run", ""))
+        self.assertIn('= "$SHA"', steps[owner]["run"])
+        self.assertLess(owner, next(i for i, step in enumerate(steps) if step.get("id") == "auth"))
 
     def test_overflow_audit_finds_dropped_bump_behind_a_hundred_waiting_pushes(self):
         path = self.root / "Cargo.toml"
@@ -243,6 +254,9 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
         result = self.audit(snapshot)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(f"missing v0.1.2 {dropped}", result.stdout)
+        result = self.gate([[self.candidate]], before=self.git("rev-parse", "HEAD^"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.outputs["sha"], self.candidate)
         self.assertEqual(self.git("rev-parse", "HEAD"), dropped)
         self.assertFalse(self.git("for-each-ref", "refs/tags"))
 
@@ -298,11 +312,12 @@ print(json.dumps(dict(workspace_root=str(root), workspace_members=["sample"], pa
         self.assertEqual(self.outputs, {"tag": "v0.1.1", "sha": self.candidate})
         self.assertEqual(self.calls, [self.candidate])
         steps = load("lib-bump-version.yml")["jobs"]["tag"]["steps"]
-        push = next(step for step in steps if "refs/tags/" in step.get("run", ""))
+        push = next(step for step in steps if "git push" in step.get("run", ""))
         self.assertEqual(evaluate(push["env"]["SHA"], {"steps": {"gate": {"outputs": self.outputs}}}), self.candidate)
 
     def test_no_bump_or_invalid_range_never_selects_tip(self):
         tip = self.commit("notes", "later")
+        self.before = self.candidate
         result = self.gate([[]], before=self.candidate)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.outputs)
@@ -360,7 +375,9 @@ def version(oid):
     raw = subprocess.check_output(['git', 'show', oid + ':Cargo.toml'], text=True)
     return tomllib.loads(raw)['workspace']['package']['version']
 
-if url.endswith('/pulls'):
+if url.endswith('/releases'):
+    print(Path("completed").read_text() if Path("completed").exists() else "[[]]")
+elif url.endswith('/pulls'):
     sha = url.split('/')[-2]
     with open('calls', 'a') as f:
         print(sha, file=f)
@@ -394,7 +411,7 @@ class ReleaseRestartTests(unittest.TestCase):
                          event={"created": True, "before": "0" * 40})
         self.dispatch = dict(event_name="workflow_dispatch", run_id="42", run_attempt="1", ref="refs/heads/main")
 
-    def runner(self, github, scenario, auth_seconds=1, ids=None, acknowledgment="78"):
+    def runner(self, github, scenario, auth_seconds=1, ids=None, acknowledgment="78", approval="", pair=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             staging = root / "release-staging"
@@ -403,21 +420,28 @@ class ReleaseRestartTests(unittest.TestCase):
             (root / "Cargo.lock").write_bytes(b"lock")
             manifest = dict(version="0.1.1", layers=[["sample"]], cargo_lock_sha256=hashlib.sha256(b"lock").hexdigest(),
                             crates={"sample": hashlib.sha256(b"sealed").hexdigest()})
+            if pair:
+                manifest["layers"].append(["tail"])
+                manifest["crates"]["tail"] = manifest["crates"]["sample"]
+                (staging / "crates/tail-0.1.1.crate").write_bytes(b"sealed")
             (staging / "release-manifest.json").write_text(json.dumps(manifest))
+            self.digest = hashlib.sha256(json.dumps(manifest).encode()).hexdigest()
             shim = root / "python3"
             shim.write_text(f"#!{sys.executable}\n" + MOCK_RELEASE_RUNNER)
             shim.chmod(0o700)
-            ctx = {"github": github, "needs": {"package": {"outputs": {"tag": "v0.1.1", "sha": PR_HEAD}}},
+            ctx = {"github": github, "vars": {"RELEASE_RESUME": approval}, "needs": {"package": {"outputs": {"tag": "v0.1.1", "sha": PR_HEAD}}},
                    "steps": {}, "env": {}, "runner": {"temp": temp}}
             env = dict(PATH=f"{temp}:/usr/bin:/bin", RUNNER_TEMP=temp, REGISTRY=str(self.registry),
                        GITHUB_REPOSITORY=REPOSITORY, GITHUB_RUN_ID=github["run_id"], SCENARIO=scenario,
                        GITHUB_EVENT_NAME=github["event_name"], GITHUB_RUN_ATTEMPT=github.get("run_attempt", ""),
-                       ACTION_IDS=json.dumps(ids or {}),
+                       ACTION_IDS=json.dumps(ids or {}), PAIR=str(int(pair)),
                        RELEASE_MODULES=str(ROOT / ".github"), GITHUB_OUTPUT=str(root / "outputs"), CLOCK="100")
             for key, expr in self.job.get("env", {}).items():
                 env[key] = ctx["env"][key] = str(evaluate(expr, ctx)).lower()
             self.auth = False
             for step in self.job["steps"]:
+                if "release_queue.py" in step.get("run", "") or "failure()" in step.get("if", ""):
+                    continue
                 if step.get("if") and not evaluate(step["if"], ctx):
                     continue
                 if step.get("id") == "auth":
@@ -441,16 +465,51 @@ class ReleaseRestartTests(unittest.TestCase):
                     proc = subprocess.run(["bash", "-ec", step["run"]], cwd=root, env={**env, **values},
                                           capture_output=True, text=True,
                                           timeout=10 * float(os.getenv("FRAKTOR_TEST_TIME_FACTOR", "1")))
-                    if proc.returncode:
-                        return proc.stderr.strip()
                     if "id" in step:
                         ctx["steps"][step["id"]] = {"outputs": dict(
                             line.split("=", 1) for line in output.read_text().splitlines()
                         )}
+                    if proc.returncode:
+                        if step.get("id") == "upload" and "unsent" in ctx["steps"]["upload"]["outputs"]:
+                            proof = self.job["steps"][-1]
+                            self.assertIn("failure()", proof["if"])
+                            self.assertFalse(proof["with"]["overwrite"])
+                            name = re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(evaluate(m[1], ctx)), proof["with"]["name"])
+                            (self.registry / "proof").write_text(name)
+                        return proc.stderr.strip()
             return ""
 
     def sends(self):
         return (self.registry / "sends").read_text().splitlines()
+
+    def test_only_approved_previous_attempt_can_send_tail(self):
+        self.assertIn("lost response", self.runner(self.push, "lost", pair=True))
+        self.assertEqual(self.sends(), ["sample"])
+        retry = dict(self.push, run_attempt="2")
+        for approval in (f"41:2:{self.digest}:0", f"41:3:{self.digest}:1", f"42:2:{self.digest}:1"):
+            self.assertTrue(self.runner(retry, "normal", approval=approval, pair=True))
+            self.assertFalse(self.auth)
+            self.assertEqual(self.sends(), ["sample"])
+        self.assertEqual(self.runner(retry, "normal", approval=f"41:2:{self.digest}:1", pair=True), "")
+        self.assertEqual(self.sends(), ["sample", "tail"])
+
+    def test_continuation_never_resends_an_uncertain_tail(self):
+        self.assertIn("lost response", self.runner(self.push, "lost", pair=True))
+        retry = dict(self.push, run_attempt="2")
+        self.assertIn("lost response", self.runner(retry, "lost", approval=f"41:2:{self.digest}:1", pair=True))
+        self.assertEqual(self.sends(), ["sample", "tail"])
+        later = dict(self.push, run_attempt="3")
+        self.assertTrue(self.runner(later, "normal", approval=f"41:3:{self.digest}:1", pair=True))
+        self.assertFalse(self.auth)
+        self.assertEqual(self.runner(self.dispatch, "normal", pair=True), "")
+        self.assertEqual(self.sends(), ["sample", "tail"])
+
+    def test_approved_tail_waits_for_uncertain_prefix(self):
+        self.assertIn("lost response", self.runner(self.push, "lost", pair=True))
+        retry = dict(self.push, run_attempt="2")
+        result = self.runner(retry, "persistent", approval=f"41:2:{self.digest}:1", pair=True)
+        self.assertIn("timeout confirming", result)
+        self.assertEqual(self.sends(), ["sample"])
 
     def test_first_upload(self):
         self.assertEqual(self.runner(self.push, "normal"), "")
@@ -590,9 +649,13 @@ scenario = os.environ["SCENARIO"]
 sha = "a" * 40
 checksum = hashlib.sha256(b"sealed").hexdigest()
 root = Path.cwd()
-pkg = dict(id="sample", name="sample", version="0.1.1", targets=[{"kind":["lib"]}],
+pkg = dict(id="sample", name="sample", publish=None, version="0.1.1", targets=[{"kind":["lib"]}],
            manifest_path=str(root / "crates/sample/Cargo.toml"))
 meta = dict(workspace_root=str(root), workspace_members=["sample"], packages=[pkg])
+if os.environ["PAIR"] == "1":
+    meta["workspace_members"].append("tail")
+    meta["packages"].append(dict(pkg, id="tail", name="tail", dependencies=[dict(name="sample", kind=None)],
+                                 manifest_path=str(root / "crates/tail/Cargo.toml")))
 
 def sleep(seconds):
     global clock
@@ -618,7 +681,7 @@ def http(url, *args, **kwargs):
         return ok(dict(total_count=2 if scenario == "duplicate" else 1,
                        workflow_runs=[dict(head_sha=sha, event="push", **action_id("run", 41))]))
     if "/actions/artifacts" in url:
-        receipt = registry / "receipt"
+        receipt = registry / ("proof" if "name=unsent-" in url else "receipt")
         rows = []
         if receipt.exists():
             source = dict(head_sha=sha, **action_id("source", 40 if scenario == "wrong-run" else 41))
@@ -633,7 +696,7 @@ def http(url, *args, **kwargs):
             if scenario == "listed":
                 return ok({"versions":[{"num":"0.1.1"}]})
         return ok({"versions":[{"num":"0.1.0"}]})
-    if not (registry / "sends").exists():
+    if not (registry / "sends").exists() or ("/tail/" in url and "tail" not in (registry / "sends").read_text()):
         return cli.Response(404)
     if "/api/" not in url:
         return ok(dict(vers="0.1.1", cksum=checksum))
@@ -687,7 +750,7 @@ class ReleaseSwitchTests(unittest.TestCase):
 
     def test_tag_push_requires_an_approved_candidate_and_cutover(self):
         steps = load("lib-bump-version.yml")["jobs"]["tag"]["steps"]
-        push = next(step for step in steps if "refs/tags/" in step.get("run", ""))
+        push = next(step for step in steps if "git push" in step.get("run", ""))
         for switch, tag, sha, expected in (
             ("false", "v1.2.3", PR_HEAD, False),
             ("true", "", PR_HEAD, False),
@@ -701,7 +764,7 @@ class ReleaseSwitchTests(unittest.TestCase):
         steps = load("lib-release.yml")["jobs"]["publish"]["steps"]
         precheck = next(i for i, step in enumerate(steps) if "crates-io.py precheck" in step.get("run", ""))
         auth = next(i for i, step in enumerate(steps) if step.get("id") == "auth")
-        loop = next(i for i, step in enumerate(steps) if "crates-io.py publish-loop" in step.get("run", ""))
+        loop = next(i for i, step in enumerate(steps) if step.get("id") == "upload" and "crates-io.py publish-loop" in step.get("run", ""))
         self.assertLess(precheck, auth)
         self.assertLess(auth, loop)
         self.assertNotIn("CARGO_REGISTRY_TOKEN", steps[precheck].get("env", {}))
@@ -882,13 +945,79 @@ class SecurityRuns(unittest.TestCase):
             cancels(BEFORE_SECURITY_GROUP, "true", current, security_run("synchronize", attempt="2", run_id=4000))
         )
 
-    def test_one_runner_job_per_run_and_the_secrets_scan_runs_after_a_failed_scan(self):
-        self.assertEqual(runner_jobs(self.workflow), 1)
+    def test_one_trivy_runner_job_per_run_and_the_secrets_scan_runs_after_a_failed_scan(self):
+        self.assertEqual(runner_jobs({"jobs": {"trivy": self.workflow["jobs"]["trivy"]}}), 1)
         steps = {step.get("id"): step for step in self.workflow["jobs"]["trivy"]["steps"]}
         self.assertIn("!cancelled()", steps["secrets"]["if"])
         before = load("security.yml")
         before["jobs"]["trivy"]["strategy"] = {"matrix": BEFORE_SECURITY_MATRIX}
-        self.assertEqual(runner_jobs(before), 2)
+        self.assertEqual(runner_jobs({"jobs": {"trivy": before["jobs"]["trivy"]}}), 2)
+
+
+PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+SHA256_CHECK = re.compile(r'echo "\$CARGO_AUDIT_SHA256  \$archive" \| sha256sum --check --strict\n(?:.*\n)*tar ')
+
+
+def cargo_audit_violations(workflow: dict) -> list[str]:
+    """Supply-chain shape of the Security workflow's cargo-audit job (#505)."""
+    job = workflow["jobs"].get("cargo-audit")
+    if job is None:
+        return ["no cargo-audit job"]
+    found = []
+    if job.get("runs-on") != "ubuntu-latest":
+        found.append("runs-on is not ubuntu-latest")
+    if job.get("permissions") != {"contents": "read"}:
+        found.append("permissions are not contents: read")
+    if "merge_group" in workflow["on"]:
+        found.append("merge_group trigger")
+    steps = job["steps"]
+    for step in steps:
+        uses = step.get("uses")
+        if uses and not PINNED_ACTION.match(uses):
+            found.append(f"action not pinned to a commit SHA: {uses}")
+        if uses and uses.startswith("actions/checkout@") and (step.get("with") or {}).get("persist-credentials") is not False:
+            found.append("checkout persists credentials")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(job.get("env", {}).get("CARGO_AUDIT_SHA256", ""))):
+        found.append("no SHA-256 digest for cargo-audit")
+    install = "\n".join(str(step.get("run", "")) for step in steps)
+    if not SHA256_CHECK.search(install):
+        found.append("archive is not checked against the digest before extraction")
+    if "python3 scripts/check_cargo_audit.py" not in install:
+        found.append("does not run scripts/check_cargo_audit.py")
+    return found
+
+
+class SecurityCargoAudit(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("security.yml")
+
+    def test_the_cargo_audit_job_is_pinned_and_least_privilege(self):
+        self.assertEqual(cargo_audit_violations(self.workflow), [])
+        self.assertEqual(self.workflow["jobs"]["cargo-audit"]["timeout-minutes"], 15)
+
+    def test_the_trivy_job_is_kept(self):
+        self.assertIn("trivy", self.workflow["jobs"])
+
+    def test_each_weakened_job_is_caught(self):
+        mutants = {
+            "runs-on is not ubuntu-latest": lambda job, wf: job.update({"runs-on": "self-hosted"}),
+            "permissions are not contents: read": lambda job, wf: job.update({"permissions": {"contents": "write"}}),
+            "merge_group trigger": lambda job, wf: wf["on"].update({"merge_group": None}),
+            "action not pinned to a commit SHA: actions/checkout@v4": lambda job, wf: job["steps"][0].update(
+                {"uses": "actions/checkout@v4"}
+            ),
+            "checkout persists credentials": lambda job, wf: job["steps"][0].pop("with"),
+            "no SHA-256 digest for cargo-audit": lambda job, wf: job["env"].pop("CARGO_AUDIT_SHA256"),
+            "archive is not checked against the digest before extraction": lambda job, wf: job["steps"][1].update(
+                {"run": job["steps"][1]["run"].replace("sha256sum --check --strict", "true")}
+            ),
+            "does not run scripts/check_cargo_audit.py": lambda job, wf: job["steps"][2].update({"run": "true"}),
+        }
+        for expected, mutate in mutants.items():
+            with self.subTest(expected):
+                workflow = load("security.yml")
+                mutate(workflow["jobs"]["cargo-audit"], workflow)
+                self.assertIn(expected, cargo_audit_violations(workflow))
 
 
 DEFAULT_PR_TYPES = ["opened", "synchronize", "reopened"]
@@ -960,7 +1089,12 @@ def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
 
 # The job of each required workflow that checks the merge group's checkout and
 # base before its checks run on the group's tree (#576).
-PARENTS_CHECKED_JOBS = (("ci.yml", "check"), ("quint-verify.yml", "changes"), ("lean-verify.yml", "changes"))
+PARENTS_CHECKED_JOBS = (
+    ("ci.yml", "check"),
+    ("quint-verify.yml", "changes"),
+    ("lean-verify.yml", "changes"),
+    ("docs-ci.yml", "detect-doc-changes"),
+)
 
 
 def parents_step_script(workflow: str, job_id: str) -> str:
@@ -1060,6 +1194,151 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
     def test_a_gate_under_another_name_is_caught(self):
         self.workflows["lean-verify.yml"]["jobs"]["gate"]["name"] = "Renamed Gate"
         self.assertEqual(merge_group_gaps(self.workflows), ["Lean Verify Gate: job gate does not produce it"])
+
+
+# The docs-ci jobs that run the checks a change selects, and the outputs of
+# detect-doc-changes that select them (#637).
+DOCS_CI_CHECKS = {
+    "docs-hygiene": "run_docs_hygiene",
+    "website-check": "run-website",
+    "doc-semantic-verify": "run-semantic-verify",
+}
+DOCS_CI_GATE_ENV = {
+    "DETECT_RESULT": "success",
+    "RUN_HYGIENE": "true",
+    "HYGIENE_RESULT": "success",
+    "RUN_WEBSITE": "false",
+    "WEBSITE_RESULT": "skipped",
+    "RUN_SEMANTIC_VERIFY": "false",
+    "SEMANTIC_RESULT": "skipped",
+}
+# The merge_group branch of Docs CI Gate before #637, which judged only the
+# fingerprint precondition and ran no docs check.
+DOCS_CI_GATE_BEFORE_637 = r"""if [[ "$EVENT" == merge_group ]]; then
+  if [[ "$PRECONDITION_RESULT" != success ]]; then
+    exit 1
+  fi
+  exit 0
+fi
+exit 1"""
+
+
+def docs_ci_skipped_in_merge_group(workflow: dict) -> list[str]:
+    """docs-ci jobs a merge group skips although its change selects every docs check."""
+    outputs = {output: "true" for output in DOCS_CI_CHECKS.values()}
+    ctx = {**MERGE_GROUP, "needs": {"detect-doc-changes": {"result": "success", "outputs": outputs}}}
+    skipped = []
+    for job_id in ("detect-doc-changes", *DOCS_CI_CHECKS, "gate"):
+        condition = workflow["jobs"][job_id].get("if")
+        text = str(condition)
+        for call, value in STATUS_FUNCTIONS:
+            text = text.replace(call, value)
+        if condition is not None and not evaluate(text, ctx):
+            skipped.append(job_id)
+    return skipped
+
+
+def docs_ci_gate_passes(script: str, event: str, **env: str) -> bool:
+    full_env = {**os.environ, **DOCS_CI_GATE_ENV, "EVENT": event, **env}
+    return subprocess.run(["bash", "-e", "-c", script], env=full_env, capture_output=True).returncode == 0
+
+
+class DocsCiRunsItsChecksInTheMergeGroup(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("docs-ci.yml")
+        self.gate = next(step["run"] for step in self.workflow["jobs"]["gate"]["steps"])
+
+    def test_a_merge_group_runs_every_docs_check_its_change_selects(self):
+        self.assertEqual(docs_ci_skipped_in_merge_group(self.workflow), [])
+
+    def test_each_check_runs_only_when_its_output_selects_it(self):
+        for job_id, output in DOCS_CI_CHECKS.items():
+            with self.subTest(job=job_id):
+                condition = self.workflow["jobs"][job_id]["if"].replace("!cancelled()", "true")
+                ctx = {
+                    **MERGE_GROUP,
+                    "needs": {"detect-doc-changes": {"result": "success", "outputs": {output: "false"}}},
+                }
+                self.assertFalse(evaluate(condition, ctx))
+
+    def test_skipping_a_check_on_merge_group_is_caught(self):
+        job = self.workflow["jobs"]["website-check"]
+        job["if"] = "${{ github.event_name != 'merge_group' && " + job["if"].removeprefix("${{ ")
+        self.assertEqual(docs_ci_skipped_in_merge_group(self.workflow), ["website-check"])
+
+    def test_the_gate_judges_a_merge_group_on_its_docs_checks(self):
+        self.assertTrue(docs_ci_gate_passes(self.gate, "merge_group"))
+        self.assertTrue(docs_ci_gate_passes(self.gate, "merge_group", RUN_HYGIENE="false", HYGIENE_RESULT="skipped"))
+        for env in (
+            {"HYGIENE_RESULT": "failure"},
+            {"HYGIENE_RESULT": "skipped"},
+            {"DETECT_RESULT": "failure"},
+            {"RUN_WEBSITE": "true"},
+            {"RUN_SEMANTIC_VERIFY": ""},
+        ):
+            with self.subTest(env=env):
+                self.assertFalse(docs_ci_gate_passes(self.gate, "merge_group", **env))
+
+    def test_the_gate_before_passed_a_merge_group_whose_docs_check_failed(self):
+        self.assertTrue(
+            docs_ci_gate_passes(
+                DOCS_CI_GATE_BEFORE_637, "merge_group", PRECONDITION_RESULT="success", HYGIENE_RESULT="failure"
+            )
+        )
+
+    def test_detection_diffs_the_merge_group_against_its_base(self):
+        step = next(
+            step
+            for step in self.workflow["jobs"]["detect-doc-changes"]["steps"]
+            if step.get("name") == "Detect docs CI target changes"
+        )
+        self.assertEqual(step["env"]["MERGE_GROUP_BASE"], "${{ github.event.merge_group.base_sha }}")
+        location = subprocess.run(["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True)
+        clean_env = {name: value for name, value in os.environ.items() if name not in location.stdout.split()}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    env=clean_env,
+                ).stdout.strip()
+
+            (repo / "scripts").mkdir()
+            (repo / "scripts" / "detect_docs_ci_changes.py").write_bytes(
+                (ROOT / "scripts" / "detect_docs_ci_changes.py").read_bytes()
+            )
+            git("init", "-q", "-b", "main")
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            base = git("rev-parse", "HEAD")
+
+            def hygiene_selected(*paths: str, script: str = step["run"]) -> str:
+                git("reset", "-q", "--hard", base)
+                for path in paths:
+                    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                    (repo / path).write_text("change\n", encoding="utf-8")
+                    git("add", path)
+                    git("commit", "-q", "-m", f"change {path}")
+                output = repo / "output"
+                env = {**clean_env, "EVENT": "merge_group", "MERGE_GROUP_BASE": base, "PUSH_BEFORE": "", "PUSH_SHA": ""}
+                env["GITHUB_OUTPUT"] = str(output)
+                output.write_text("", encoding="utf-8")
+                subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True, capture_output=True)
+                return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())[
+                    "run_docs_hygiene"
+                ]
+
+            self.assertEqual(hygiene_selected("docs/guide.md"), "true")
+            self.assertEqual(hygiene_selected("crates/a/src/lib.rs"), "false")
+            # A group whose docs commit is not its last one: only a diff from the base sees it.
+            self.assertEqual(hygiene_selected("docs/guide.md", "crates/a/src/lib.rs"), "true")
+            last_commit_only = step["run"].replace('base="$MERGE_GROUP_BASE"', 'base="HEAD^1"')
+            self.assertNotEqual(last_commit_only, step["run"])
+            self.assertEqual(hygiene_selected("docs/guide.md", "crates/a/src/lib.rs", script=last_commit_only), "false")
 
 
 # One path of each kind of Quint input, and paths that are not one.
@@ -3742,6 +4021,132 @@ def draft_needs(
 DRAFT_REASON = "skipped because the PR is a Draft"
 
 
+def codspeed_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 7000, head_repo: str = REPOSITORY) -> dict:
+    payload = {"action": action, "pull_request": {"number": number, "head": {"repo": {"full_name": head_repo}}}}
+    github = {
+        "event_name": "pull_request",
+        "event": payload,
+        "ref": f"refs/pull/{number}/merge",
+        "repository": REPOSITORY,
+        "workflow": "CodSpeed",
+        "run_id": str(run_id),
+        "run_attempt": attempt,
+    }
+    return {"github": github, "inputs": {}}
+
+
+def codspeed_main_run(event: str = "push", run_id: int = 8000) -> dict:
+    github = {
+        "event_name": event,
+        "event": {},
+        "ref": "refs/heads/main",
+        "repository": REPOSITORY,
+        "workflow": "CodSpeed",
+        "run_id": str(run_id),
+        "run_attempt": "1",
+    }
+    return {"github": github, "inputs": {}}
+
+
+class CodspeedWorkflowTests(unittest.TestCase):
+    """CodSpeed stays SHA-pinned, least-privilege, rerun-safe, path-filtered, same-repo only, and off merge_group (#499)."""
+
+    def setUp(self):
+        self.workflow = load("codspeed.yml")
+        self.job = self.workflow["jobs"]["benchmarks"]
+        self.group = self.workflow["concurrency"]["group"]
+        self.cancel = self.workflow["concurrency"]["cancel-in-progress"]
+
+    def test_triggers_runner_and_permissions_match_issue_499(self):
+        on = self.workflow["on"]
+        self.assertEqual(on["push"]["branches"], ["main"])
+        self.assertNotIn("paths", on["push"])
+        pr = on["pull_request"]
+        self.assertEqual(pr["branches"], ["main"])
+        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened"])
+        self.assertIn("workflow_dispatch", on)
+        self.assertNotIn("merge_group", on)
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(self.job["permissions"], {"contents": "read", "id-token": "write"})
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+        run_step = next(step for step in self.job["steps"] if step.get("uses", "").startswith("CodSpeedHQ/action@"))
+        self.assertEqual(run_step["with"]["mode"], "simulation")
+
+    def test_actions_are_40_char_sha_pinned_and_checkout_disables_credentials(self):
+        sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+        uses_steps = [step for step in self.job["steps"] if "uses" in step]
+        self.assertEqual(len(uses_steps), 3)
+        for step in uses_steps:
+            self.assertRegex(step["uses"], sha_pin)
+            if step["uses"].startswith("actions/checkout@"):
+                self.assertIs(step.get("with", {}).get("persist-credentials"), False)
+
+    def test_only_benchmark_inputs_start_a_pr_run(self):
+        paths = self.workflow["on"]["pull_request"]["paths"]
+        for active in (
+            "crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs",
+            "benchmarks/codspeed/benches/typed_actor.rs",
+            "benchmarks/codspeed/Cargo.lock",
+            "Cargo.toml",
+            "rust-toolchain.toml",
+            ".github/workflows/codspeed.yml",
+        ):
+            with self.subTest(path=active):
+                self.assertTrue(_paths_triggered(paths, [active]))
+        for skipped in (
+            ["docs/guides/coding-rules.md"],
+            ["README.md", "website/docs/en/index.md"],
+            ["benchmarks/actor-compare/Cargo.toml"],
+            ["scripts/check_workflows.py"],
+            [".github/workflows/security.yml"],
+        ):
+            with self.subTest(skipped=skipped):
+                self.assertFalse(_paths_triggered(paths, skipped))
+
+    def test_a_fork_pr_starts_no_job(self):
+        condition = str(self.job["if"])
+        self.assertTrue(evaluate(condition, codspeed_run("opened")))
+        self.assertFalse(evaluate(condition, codspeed_run("opened", head_repo="someone/fraktor-rs")))
+        for event in ("push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertTrue(evaluate(condition, codspeed_main_run(event)))
+
+    def test_concurrency_is_rerun_safe_and_cancels_only_older_pr_head(self):
+        older = codspeed_run("synchronize", run_id=7000)
+        self.assertTrue(cancels(self.group, self.cancel, older, codspeed_run("synchronize", run_id=7001)))
+        self.assertFalse(
+            cancels(self.group, self.cancel, older, codspeed_run("synchronize", number=PR + 1, run_id=7001))
+        )
+        current = codspeed_run("synchronize", run_id=7001)
+        self.assertFalse(
+            cancels(self.group, self.cancel, current, codspeed_run("synchronize", attempt="2", run_id=7000))
+        )
+        self.assertFalse(cancels(self.group, self.cancel, current, codspeed_run("reopened", run_id=7002)))
+        # Negative control: naive workflow-ref concurrency cancels the current head on rerun.
+        self.assertTrue(
+            cancels(BEFORE_SECURITY_GROUP, "true", current, codspeed_run("synchronize", attempt="2", run_id=7000))
+        )
+
+    def test_a_push_to_main_never_cancels_the_baseline_run_of_main(self):
+        running = codspeed_main_run("push", run_id=8000)
+        for newer in (codspeed_main_run("push", run_id=8001), codspeed_main_run("workflow_dispatch", run_id=8001)):
+            with self.subTest(event=newer["github"]["event_name"]):
+                self.assertFalse(evaluate(self.cancel, newer))
+                self.assertFalse(cancels(self.group, self.cancel, running, newer))
+        shared = "${{ format('codspeed-{0}', github.ref) }}"
+        self.assertTrue(cancels(shared, BEFORE_CODEQL_CANCEL, running, codspeed_main_run(run_id=8001)))
+
+    def test_later_push_or_backfill_cannot_replace_a_pending_main_baseline(self):
+        # GitHub replaces the pending run in a shared group even with cancel-in-progress disabled.
+        running = codspeed_main_run(run_id=8000)
+        pending = codspeed_main_run(run_id=8001)
+        for event in ("push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                incoming = codspeed_main_run(event, run_id=8002)
+                groups = {evaluate(self.group, run) for run in (running, pending, incoming)}
+                self.assertEqual(len(groups), 3)
+
+
 class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
     """A Draft PR takes no self-hosted runner; ready_for_review and later pushes run the heavy jobs (#640)."""
 
@@ -3876,6 +4281,338 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 unguarded = parse(text.replace(guard, "").replace("!github.event.pull_request.draft && ", ""))
                 started = started_jobs(unguarded, run_context("pull_request", "opened", draft=True))
                 self.assertNotEqual(self_hosted(started), [])
+
+
+LABELER_CONFIG = ROOT / ".github" / "labeler.yml"
+LABELER_PIN = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3"
+LABELER_GLOBS = {
+    "area:actor-classic": [
+        "crates/fraktor-actor/**",
+        "crates/fraktor-actor-kernel/**",
+        "crates/fraktor-actor-kernel-domain/**",
+        "crates/fraktor-actor-port/**",
+        "crates/fraktor-actor-adaptor-*/**",
+        "crates/fraktor-testkit/**",
+    ],
+    "area:actor-typed": [
+        "crates/fraktor-actor-typed/**",
+        "crates/fraktor-actor-typed-domain/**",
+        "crates/fraktor-testkit-typed/**",
+    ],
+    "area:stream": ["crates/fraktor-stream*/**"],
+    "area:remote": ["crates/fraktor-remote*/**"],
+    "area:examples": ["examples/**"],
+    "area:formal-verification": [
+        "**/*.qnt",
+        "quint-verify/**",
+        "tools/lean/**",
+        "specs/**",
+        "mbt-replays/**",
+        "ledger/**",
+    ],
+    "area:benchmarks": ["benchmarks/**"],
+    "area:release": [
+        ".github/release-gate.py",
+        ".github/release_gate_*.py",
+        ".github/crates-io.py",
+        ".github/crates_io_*.py",
+        ".github/workflows/lib-*.yml",
+        ".github/quint/release_path.qnt",
+        "scripts/check_crate_packaging.py",
+    ],
+    "ci": [".github/**", "scripts/**", "renovate.json", "deny.toml"],
+    "documentation": ["docs/**", "website/**", "**/*.md"],
+}
+# The pre-v5 schema: a bare glob list per label. v5 and later read it as no match at all.
+LABELER_V4_CONFIG = """
+area:stream:
+  - 'crates/fraktor-stream*/**'
+"""
+
+
+def labeler_globs(config: object) -> tuple[dict[str, list[str]], list[str]]:
+    """The globs of each label of a v5+ `changed-files` / `any-glob-to-any-file` config, and its shape errors."""
+    if not isinstance(config, dict):
+        return {}, ["the config is not a mapping of labels"]
+    globs, errors = {}, []
+    for label, rules in config.items():
+        found = []
+        for rule in rules if isinstance(rules, list) else [rules]:
+            changed = rule.get("changed-files") if isinstance(rule, dict) else None
+            if not isinstance(changed, list):
+                errors.append(f"{label}: a rule is not `changed-files`")
+                continue
+            for matcher in changed:
+                patterns = matcher.get("any-glob-to-any-file") if isinstance(matcher, dict) else None
+                if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+                    errors.append(f"{label}: a `changed-files` entry is not `any-glob-to-any-file`")
+                    continue
+                found.extend(patterns)
+        globs[label] = found
+    return globs, errors
+
+
+# Run the workflow's own script with a local Octokit double. No credentials or network are needed.
+LABELER_API = r"""
+const assert = require('node:assert/strict');
+const {config, paths, existing, concurrent, runs, override, current,
+       numbers, scheduled, sibling, base} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const run = {head_repository: {id: 7, full_name: 'fork/repo'}, head_branch: 'topic', head_sha: 'abc',
+             pull_requests: numbers.map(number => ({number, base: {ref: 'main'}}))};
+const context = {repo: {owner: 'org', repo: 'repo'}, sha: 'default',
+                 eventName: scheduled ? 'schedule' : 'workflow_run', payload: scheduled ? {} : {workflow_run: run}};
+const head = {repo: {id: 7}, ref: 'topic', sha: 'abc'};
+const labels = new Set(existing);
+function pr(changes, ref = 'main', number = 42) {
+  return {number, state: 'open', base: {ref, sha: 'base'}, head: {...head, ...changes}, labels: [...labels].map(name => ({name}))};
+}
+const writes = [];
+const github = {
+  rest: {
+    repos: {getContent: async args => {
+      assert.deepEqual(args, {...context.repo, path: '.github/labeler.yml', ref: 'default'});
+      return {data: {content: Buffer.from(config).toString('base64')}};
+    }},
+    pulls: {
+      list: Symbol('list'), listFiles: Symbol('listFiles'),
+      get: async args => {
+        assert.deepEqual(args, {...context.repo, pull_number: 42});
+        return {data: pr(current, base)};
+      }
+    },
+    issues: {addLabels: async args => {
+      assert.deepEqual(args, {...context.repo, issue_number: 42, labels: args.labels});
+      assert.ok(args.labels.length);
+      concurrent.forEach(label => labels.add(label));
+      writes.push(args.labels);
+      args.labels.forEach(label => labels.add(label));
+    }}
+  },
+  paginate: async (endpoint, args) => {
+    if (endpoint === github.rest.pulls.list) {
+      const filter = scheduled ? {} : {head: 'fork:topic'};
+      assert.deepEqual(args, {...context.repo, state: 'open', ...filter, per_page: 100});
+      const pulls = [pr(override)];
+      if (sibling) pulls.unshift(pr({}, 'release', 43));
+      return pulls;
+    }
+    assert.equal(endpoint, github.rest.pulls.listFiles);
+    assert.deepEqual(args, {...context.repo, pull_number: 42, per_page: 100});
+    return paths.map(filename => ({filename}));
+  }
+};
+async function label() {
+"""
+
+
+def run_labeler(paths, *, existing=(), concurrent=(), runs=1, override=None, current=None,
+                numbers=(42,), scheduled=False, sibling=False, base="main"):
+    workflow = parse((WORKFLOWS / "labeler.yml").read_text(encoding="utf-8"))
+    script = workflow["jobs"]["label"]["steps"][0]["with"]["script"]
+    inputs = dict(config=LABELER_CONFIG.read_text(), paths=paths, existing=existing, concurrent=concurrent, runs=runs,
+                  override=override, current=current, numbers=numbers, scheduled=scheduled, sibling=sibling, base=base)
+    program = LABELER_API + script + """
+}
+(async () => {
+  for (let i = 0; i < runs; i++) await label();
+  process.stdout.write(JSON.stringify({labels: [...labels].sort(), writes}));
+})();
+"""
+    result = subprocess.run(["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True)
+    return json.loads(result.stdout)
+
+
+def labeler_workflow_errors(workflow: dict) -> list[str]:
+    """Only the default branch workflow may grant the label job write access (#735)."""
+    errors = []
+    on = workflow["on"] or {}
+    if on != {
+        "workflow_run": {"workflows": ["Security"], "types": ["requested"]},
+        "schedule": [{"cron": "37 * * * *"}],
+    }:
+        errors.append(f"unexpected triggers {on}")
+    if workflow.get("permissions") != {}:
+        errors.append("workflow permissions are not empty")
+    jobs = workflow.get("jobs") or {}
+    if len(jobs) != 1:
+        errors.append(f"{len(jobs)} jobs, not one")
+    for name, job in jobs.items():
+        if job.get("if") != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}":
+            errors.append(f"{name}: missing PR guard")
+        if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:
+            errors.append(f"{name}: permissions are not contents: read and pull-requests: write")
+        if job.get("runs-on") != "ubuntu-latest":
+            errors.append(f"{name}: runs on {job.get('runs-on')!r}, not ubuntu-latest")
+        if not isinstance(job.get("timeout-minutes"), int) or job["timeout-minutes"] > 10:
+            errors.append(f"{name}: timeout-minutes is not at most 10")
+        steps = job.get("steps") or []
+        for step in steps:
+            uses = str(step.get("uses", ""))
+            if uses.lower().startswith("actions/checkout"):
+                errors.append(f"{name}: checks out code on workflow_run")
+            if "run" in step:
+                errors.append(f"{name}: runs a shell step on workflow_run")
+            if uses and not re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses):
+                errors.append(f"{name}: {uses} is not pinned to a 40-character SHA")
+        if len(steps) != 1 or steps[0].get("uses") != LABELER_PIN:
+            errors.append(f"{name}: expected only {LABELER_PIN}")
+        elif "${{" in steps[0]["with"]["script"]:
+            errors.append(f"{name}: interpolates expressions into executable code")
+    return errors
+
+
+class LabelerConfig(unittest.TestCase):
+    """`.github/labeler.yml` maps every #501 label through the v5+ `changed-files` schema."""
+
+    def setUp(self):
+        self.text = LABELER_CONFIG.read_text(encoding="utf-8")
+        self.globs, self.errors = labeler_globs(yaml.safe_load(self.text))
+
+    def test_the_config_uses_changed_files_any_glob_to_any_file(self):
+        self.assertEqual(self.errors, [])
+
+    def test_every_label_maps_exactly_the_issue_globs(self):
+        self.assertEqual(self.globs, LABELER_GLOBS)
+
+    def test_paths_take_their_area_labels(self):
+        cases = {
+            "crates/fraktor-actor-kernel/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-adaptor-tokio/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-typed/src/lib.rs": {"area:actor-typed"},
+            "crates/fraktor-stream-typed/src/lib.rs": {"area:stream"},
+            "crates/fraktor-remote-kernel/src/lib.rs": {"area:remote"},
+            "crates/fraktor-actor-kernel/specs/lifecycle.qnt": {"area:actor-classic", "area:formal-verification"},
+            "specs/actor/mailbox.qnt": {"area:formal-verification"},
+            ".github/release-gate.py": {"area:release", "ci"},
+            ".github/workflows/labeler.yml": {"ci"},
+            "README.md": {"documentation"},
+            "crates/fraktor-remote/README.md": {"area:remote", "documentation"},
+            ".hidden/.notes.md": {"documentation"},
+            ".github/quint/release_path.qnt": {"area:formal-verification", "area:release", "ci"},
+            "crates/fraktor-actor-adaptor-a/b/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-typed-other/lib.rs": set(),
+            "Cargo.lock": set(),
+        }
+        for path, labels in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(set(run_labeler([path])["labels"]), labels)
+
+    def test_manual_addition_at_write_time_survives(self):
+        result = run_labeler(["scripts/ci.py"], existing=["enhancement"], concurrent=["bug"])
+        self.assertEqual(result["labels"], ["bug", "ci", "enhancement"])
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_no_matches_send_no_write(self):
+        result = run_labeler(["Cargo.lock"], existing=["bug", "ci"])
+        self.assertEqual(result, {"labels": ["bug", "ci"], "writes": []})
+
+    def test_already_labeled_pr_and_repeated_runs(self):
+        result = run_labeler(["scripts/a", "scripts/b"], existing=["ci", "points:3"], runs=2)
+        self.assertEqual(result["labels"], ["ci", "points:3"])
+        self.assertEqual(result["writes"], [])
+        result = run_labeler(["scripts/a", "scripts/b"], runs=2)
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_an_unrelated_or_stale_fork_head_never_gets_labels(self):
+        for change in ({"repo": {"id": 8}}, {"repo": None}, {"ref": "other"}, {"sha": "old"}):
+            with self.subTest(change=change):
+                self.assertEqual(run_labeler(["scripts/a"], override=change)["writes"], [])
+        self.assertEqual(run_labeler(["scripts/a"], current={"sha": "new"})["writes"], [])
+
+    def test_only_the_originating_pr_gets_labels_for_a_shared_head(self):
+        self.assertEqual(run_labeler(["scripts/a"], sibling=True)["writes"], [["ci"]])
+        for numbers in ((), (99,), (42, 43)):
+            with self.subTest(numbers=numbers):
+                self.assertEqual(run_labeler(["scripts/a"], numbers=numbers, sibling=True)["writes"], [])
+
+    def test_an_unassociated_fork_waits_for_reconciliation(self):
+        self.assertEqual(run_labeler(["scripts/a"], numbers=())["writes"], [])
+
+    def test_retargeting_before_write_skips_both_paths(self):
+        for scheduled in (False, True):
+            with self.subTest(scheduled=scheduled):
+                self.assertEqual(run_labeler(["scripts/a"], scheduled=scheduled, base="release")["writes"], [])
+
+    def test_schedule_recovers_without_a_security_request(self):
+        result = run_labeler(["scripts/a"], scheduled=True, numbers=(), existing=["bug"])
+        self.assertEqual(result, {"labels": ["bug", "ci"], "writes": [["ci"]]})
+
+    def test_security_rerun_needs_no_new_request_to_recover(self):
+        source = load("labeler.yml")["on"]["workflow_run"]
+        self.assertEqual(source["types"], ["requested"])
+        result = run_labeler(["scripts/a"], scheduled=True, numbers=(), runs=2)
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_the_v4_schema_does_not_pass(self):
+        _, errors = labeler_globs(yaml.safe_load(LABELER_V4_CONFIG))
+        self.assertEqual(errors, ["area:stream: a rule is not `changed-files`"])
+
+    def test_an_unquoted_leading_star_glob_is_not_yaml(self):
+        with self.assertRaises(yaml.YAMLError):
+            yaml.safe_load("documentation:\n  - changed-files:\n      - any-glob-to-any-file:\n          - **/*.md\n")
+
+
+class LabelerWorkflowSafety(unittest.TestCase):
+    """labeler.yml runs no PR code on workflow_run and never removes a manual label (#501)."""
+
+    def setUp(self):
+        self.text = (WORKFLOWS / "labeler.yml").read_text(encoding="utf-8")
+        self.workflow = parse(self.text)
+
+    def mutated(self, edit) -> list[str]:
+        workflow = parse(self.text)
+        edit(workflow, next(iter(workflow["jobs"].values())))
+        return labeler_workflow_errors(workflow)
+
+    def test_the_workflow_keeps_every_safety_invariant(self):
+        self.assertEqual(labeler_workflow_errors(self.workflow), [])
+        self.assertIn(f"{LABELER_PIN} # v9.0.0", self.text)
+
+    def test_a_checkout_step_does_not_pass(self):
+        for uses in ("actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "Actions/Checkout@v4"):
+            with self.subTest(uses=uses):
+                errors = self.mutated(lambda _, job: job["steps"].insert(0, {"uses": uses}))
+                self.assertIn("label: checks out code on workflow_run", errors)
+
+    def test_pr_data_cannot_be_interpolated_into_the_script(self):
+        script = "const title = '${{ github.event.pull_request.title }}'"
+        errors = self.mutated(lambda _, job: job["steps"][0]["with"].update(script=script))
+        self.assertIn("label: interpolates expressions into executable code", errors)
+
+    def test_a_merge_group_or_pull_request_trigger_does_not_pass(self):
+        for trigger in ("merge_group", "pull_request", "pull_request_target"):
+            with self.subTest(trigger=trigger):
+                errors = self.mutated(lambda workflow, _: workflow["on"].update({trigger: None}))
+                self.assertEqual(len(errors), 1)
+                self.assertIn(trigger, errors[0])
+
+    def test_wider_permissions_do_not_pass(self):
+        self.assertEqual(
+            self.mutated(lambda workflow, _: workflow.update({"permissions": {"pull-requests": "write"}})),
+            ["workflow permissions are not empty"],
+        )
+        self.assertEqual(
+            self.mutated(lambda _, job: job["permissions"].update({"issues": "write"})),
+            ["label: permissions are not contents: read and pull-requests: write"],
+        )
+
+    def test_a_tag_pin_or_a_self_hosted_runner_does_not_pass(self):
+        self.assertIn(
+            "label: actions/github-script@v9 is not pinned to a 40-character SHA",
+            self.mutated(lambda _, job: job["steps"][0].update({"uses": "actions/github-script@v9"})),
+        )
+        self.assertEqual(
+            self.mutated(lambda _, job: job.update({"runs-on": "self-hosted"})),
+            ["label: runs on 'self-hosted', not ubuntu-latest"],
+        )
+
+    def test_non_pr_runs_cannot_start_the_label_job(self):
+        self.assertIn("label: missing PR guard", self.mutated(lambda _, job: job.pop("if", None)))
+
+    def test_source_covers_all_pr_heads(self):
+        source = load("security.yml")
+        self.assertEqual(source["name"], "Security")
+        self.assertEqual(source["on"]["pull_request"], {"types": DEFAULT_PR_TYPES})
 
 
 if __name__ == "__main__":

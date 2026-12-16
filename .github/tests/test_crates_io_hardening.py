@@ -618,5 +618,21 @@ class HardeningRegressionTest(unittest.TestCase):
         self.assertIn("does not match workspace Cargo.lock", str(ctx.exception))
 
 
+class ContinuationTests(unittest.TestCase):
+    def test_reconcile_first_then_send_only_proven_suffix(self):
+        manifest = crates.Manifest("0.1.1", "3"*64, (("a",), ("b",)), {"a": "1"*64, "b": "2"*64})
+        sent = []
+        rt = crates.Runtime(git=lambda *_: SHA+"\trefs/tags/v0.1.1\n", publisher=sent.append)
+        with mock.patch.object(crates, "precheck_crate", return_value="pending"), mock.patch.object(
+            crates, "confirm_crate", side_effect=crates.Stop("unknown")
+        ) as confirm:
+            with self.assertRaisesRegex(crates.Stop, "unknown"):
+                crates.publish_loop(manifest, SHA, "origin", 1, crates.Deadline(60, lambda: 0), rt, allow_upload=True, start=1)
+            self.assertEqual(sent, [])
+            confirm.side_effect = None
+            crates.publish_loop(manifest, SHA, "origin", 1, crates.Deadline(60, lambda: 0), rt, allow_upload=True, start=1)
+            self.assertEqual(sent, ["b"])
+
+
 if __name__ == "__main__":
     unittest.main()

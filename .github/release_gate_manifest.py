@@ -7,8 +7,9 @@ import posixpath
 import re
 import tomllib
 from dataclasses import dataclass
+from pathlib import Path
 
-from release_workspace import library_packages
+from release_workspace import library_packages, workspace_libraries
 
 NUMERIC = r"0|[1-9][0-9]*"
 IDENT = r"0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*"
@@ -94,7 +95,45 @@ def _is_internal_crate_path(raw: str) -> bool:
     return posixpath.normpath(raw.replace("\\", "/")).startswith("crates/")
 
 
-def _internal_lockstep_deps(parsed: dict) -> dict[str, str]:
+def capture_version_sources(metadata: dict) -> dict:
+    """Read declarations before the verified checkout is removed. Cargo resolves inherited versions."""
+    for name, pkg in workspace_libraries(metadata, GateError).items():
+        path = Path(pkg["manifest_path"])
+        try:
+            package = tomllib.loads(path.read_text(encoding="utf-8"))["package"]
+            version = package["version"]
+        except (OSError, KeyError, TypeError, ValueError) as err:
+            raise GateError(f"cannot read version declaration for {name}") from err
+        inherited = isinstance(version, dict) and version.get("workspace") is True
+        if package.get("name") != name or not (inherited or isinstance(version, str)):
+            raise GateError(f"invalid version declaration for {name}")
+        pkg["inherits_version"] = inherited
+    return metadata
+
+
+def version_members(metadata: dict, expected_version: str) -> set[str]:
+    """Validate the publish graph separately from lockstep membership."""
+    public = set(verify_workspace_metadata(metadata, expected_version))
+    libraries = workspace_libraries(metadata, GateError)
+    if any("inherits_version" not in pkg for pkg in libraries.values()):
+        # Raw --metadata input must still point to readable member manifests.
+        capture_version_sources(metadata)
+    members = set()
+    for name, pkg in libraries.items():
+        inherits = pkg.get("inherits_version")
+        if type(inherits) is not bool:
+            raise GateError(f"missing version declaration for {name}")
+        if not inherits:
+            if name in public:
+                raise GateError(f"release library {name} must inherit workspace.package.version")
+            continue
+        if pkg.get("version") != expected_version:
+            raise GateError(f"workspace version skew for {name}")
+        members.add(name)
+    return members
+
+
+def _internal_lockstep_deps(parsed: dict, members: set[str]) -> dict[str, str]:
     ws = parsed.get("workspace")
     deps = ws.get("dependencies") if isinstance(ws, dict) else None
     if not isinstance(deps, dict):
@@ -106,14 +145,15 @@ def _internal_lockstep_deps(parsed: dict) -> dict[str, str]:
             and isinstance(spec.get("path"), str)
             and _is_internal_crate_path(spec["path"])
             and isinstance(spec.get("version"), str)
+            and spec.get("package", name) in members
         ):
             result[name] = spec["version"]
     return result
 
 
-def _update_workspace_deps(text: str, old_ver: str, new_ver: str) -> str:
+def _update_workspace_deps(text: str, old_ver: str, new_ver: str, members: set[str]) -> str:
     parsed = tomllib.loads(text)
-    targets = _internal_lockstep_deps(parsed)
+    targets = _internal_lockstep_deps(parsed, members)
     if not targets:
         return text
     lines = text.split("\n")
@@ -134,18 +174,18 @@ def _update_workspace_deps(text: str, old_ver: str, new_ver: str) -> str:
             raise GateError(f"{VERSION_FILE}: could not safely rewrite lockstep dep {key!r}")
         lines[idx] = updated_line
     result = "\n".join(lines)
-    after_deps = _internal_lockstep_deps(tomllib.loads(result))
+    after_deps = _internal_lockstep_deps(tomllib.loads(result), members)
     stale = sorted(f"{k}={v!r}" for k, v in after_deps.items() if v not in (new_ver, f"={new_ver}"))
     if stale or set(after_deps) != set(targets):
         raise GateError(f"{VERSION_FILE}: stale internal workspace deps: {', '.join(stale)}")
     return result
 
 
-def set_version(text: str, version: str) -> str:
+def set_version(text: str, version: str, members: set[str]) -> str:
     if parse(version) is None:
         raise GateError(f"{version!r} is not a release version (X.Y.Z)")
     loc = locate_version(text)
-    updated = _update_workspace_deps(text[: loc.start] + version + text[loc.end :], loc.version, version)
+    updated = _update_workspace_deps(text[: loc.start] + version + text[loc.end :], loc.version, version, members)
     if locate_version(updated).version != version:
         raise GateError(f"{VERSION_FILE}: version could not be written")
     return updated
@@ -168,7 +208,7 @@ def verify_lockfile_versions(lock_text: str, version: str, libraries: set[str]) 
     if not isinstance(pkgs, list):
         raise GateError(f"{LOCK_FILE} has no package list")
     local = [p for p in pkgs if isinstance(p, dict) and p.get("source") is None and p.get("name") in libraries]
-    if {p["name"] for p in local} != libraries:
+    if len(local) != len(libraries) or {p["name"] for p in local} != libraries:
         raise GateError(f"{LOCK_FILE} is missing workspace libraries")
     stale = sorted(f"{p.get('name')}={p.get('version')!r}" for p in local if p.get("version") != version)
     if stale:
@@ -181,6 +221,8 @@ def verify_lockfile_delta(
     """Permit only lockstep version updates on local workspace packages (no source)."""
     if before_lock is None or after_lock is None:
         raise GateError(f"{LOCK_FILE} changed but lockfile contents were not supplied")
+    verify_lockfile_versions(before_lock, before_ver, libraries)
+    verify_lockfile_versions(after_lock, after_ver, libraries)
     b_doc, a_doc = _load_lock(before_lock), _load_lock(after_lock)
     if b_doc["version"] != a_doc["version"]:
         raise GateError(f"{LOCK_FILE} format version changed")

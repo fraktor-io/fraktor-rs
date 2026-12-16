@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
-from release_workspace import library_packages
+from release_workspace import library_packages, workspace_libraries
 
 RETRYABLE = frozenset({429, 500, 502, 503, 504})
 
@@ -128,9 +128,9 @@ def parse_retry_after(headers: object, now: datetime | None = None) -> float | N
     return val if val >= 0 else None
 
 
-def compute_publish_order(metadata: dict) -> PublishPlan:
+def compute_publish_order(metadata: dict, *, rehearsal: bool = False) -> PublishPlan:
     """Compute layered topological order (normal + build deps with alphabetical ties)."""
-    pkgs = library_packages(metadata, Stop)
+    pkgs = (workspace_libraries if rehearsal else library_packages)(metadata, Stop)
     deps: dict[str, set[str]] = {}
     for name, pkg in pkgs.items():
         pkg_deps: set[str] = set()

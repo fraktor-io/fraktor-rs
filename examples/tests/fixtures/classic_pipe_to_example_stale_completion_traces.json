@@ -1,0 +1,3 @@
+{
+"restartTest":[{"action":"init","event":"idle","pending":0},{"action":"update","event":"started","pending":1},{"action":"restart","event":"restarted","pending":0},{"action":"update","event":"started","pending":1},{"action":"completeOld","event":"old-reply","pending":0},{"action":"complete(\"unit\")","event":"old-reply","pending":0}]
+}

@@ -43,6 +43,11 @@ def expected_layers(dag: dict[str, set[str]]) -> tuple[tuple[str, ...], ...]:
 
 
 WORKSPACE = offline_metadata(ROOT)
+# Simulate cutover in fixtures while the repository still disables all publication.
+if all(p.get("publish") == [] for p in WORKSPACE["packages"] if "/crates/" in p["manifest_path"]):
+    for package in WORKSPACE["packages"]:
+        if "/crates/" in package["manifest_path"]:
+            package["publish"] = None
 WORKSPACE_DEPS = dependency_graph(WORKSPACE)
 EXPECTED_LAYERS = expected_layers(WORKSPACE_DEPS)
 ALL_CRATES = tuple(crate for layer in EXPECTED_LAYERS for crate in layer)
@@ -99,6 +104,7 @@ def workspace_metadata(
     for pkg in packages:
         name = pkg["name"]
         if name in WORKSPACE_DEPS:
+            pkg["inherits_version"] = True
             pkg["version"] = (version_overrides or {}).get(name, version)
         for dep, kind in (extra_deps or {}).get(name, []):
             pkg["dependencies"].append({"name": dep, "kind": kind})

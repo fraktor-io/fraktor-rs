@@ -21,7 +21,7 @@ def offline_metadata(root: Path) -> dict:
     return json.loads(result.stdout)
 
 
-def library_packages(metadata: dict, error: type[Exception] = ValueError) -> dict[str, dict]:
+def workspace_libraries(metadata: dict, error: type[Exception] = ValueError) -> dict[str, dict]:
     """Use location and target kind because publish is disabled until cutover and examples has a lib."""
     if not isinstance(metadata, dict) or not isinstance(metadata.get("packages"), list):
         raise error("cargo metadata must contain a 'packages' list")
@@ -69,3 +69,28 @@ def library_packages(metadata: dict, error: type[Exception] = ValueError) -> dic
     if not libraries:
         raise error("no workspace libraries under crates/")
     return libraries
+
+
+def library_packages(metadata: dict, error: type[Exception] = ValueError) -> dict[str, dict]:
+    """Require a nonempty crates.io plan closed over normal and build dependencies."""
+    libraries = workspace_libraries(metadata, error)
+    selected = {}
+    for name, pkg in libraries.items():
+        registries = pkg.get("publish", False)
+        if registries is not None:
+            if not isinstance(registries, list) or not all(isinstance(r, str) for r in registries):
+                raise error(f"invalid or missing publish setting for {name}")
+            if "crates-io" not in registries:
+                continue
+        selected[name] = pkg
+    if not selected:
+        raise error("no crates.io libraries selected")
+    members = {p["name"] for p in metadata["packages"] if p["id"] in metadata["workspace_members"]}
+    for name, pkg in selected.items():
+        for dep in pkg.get("dependencies", []):
+            if dep.get("kind") == "dev":
+                continue
+            target = dep["name"]
+            if target not in selected and (target in members or dep.get("path")):
+                raise error(f"{name} depends on private or excluded library {target}")
+    return selected
