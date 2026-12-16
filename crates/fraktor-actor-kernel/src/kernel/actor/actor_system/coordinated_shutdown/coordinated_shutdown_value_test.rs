@@ -847,6 +847,7 @@ fn first_extension_access_after_termination_cleans_up_system_hook_immediately() 
 
 #[test]
 fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
+  let _hook_guard = RunningJvmHookGuard::cleared();
   let reentrant = Arc::new(RecordingShutdownHooks::new());
   let mut system =
     ActorSystem::new("reentrant-hooks", Arc::new(HooksBoundary(Arc::clone(&reentrant) as Arc<dyn ShutdownHooks>)));
@@ -877,6 +878,7 @@ fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
 
 #[test]
 fn explicit_callback_discard_drops_unexecuted_hook_without_leaking() {
+  let _hook_guard = RunningJvmHookGuard::cleared();
   let recording = Arc::new(RecordingShutdownHooks::new());
   let mut system =
     ActorSystem::new("discard-hooks", Arc::new(HooksBoundary(Arc::clone(&recording) as Arc<dyn ShutdownHooks>)));
@@ -896,6 +898,7 @@ fn explicit_callback_discard_drops_unexecuted_hook_without_leaking() {
 
 #[test]
 fn discarded_duplicate_extension_candidate_cancels_its_system_hook() {
+  let _hook_guard = RunningJvmHookGuard::cleared();
   struct RacingHooks {
     next_id: AtomicUsize,
     hooks: Mutex<BTreeMap<ShutdownHookId, HookFn>>,
