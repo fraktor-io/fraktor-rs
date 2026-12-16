@@ -12,6 +12,7 @@ Rust 向けの型付き（Typed ファースト）アクターおよびストリ
 [![Dependabot Alerts](https://img.shields.io/badge/dependabot-alerts-025e8c.svg)](https://github.com/fraktor-io/fraktor-rs/security/dependabot)
 [![Lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
 [![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
 
 > **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクターのカーネルと型付き crate は `std` なしでビルドでき、CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています（ストリームカーネルも `no_std` で構成しています）。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.md) で管理しています。
 
@@ -135,8 +136,14 @@ fn main() {
 
 バンドルの `fraktor-actor` は既定で `std` の feature を有効にしており、`tokio` も選べます。利用者向けの再エクスポートは最初のリリース前に整備する予定のため、現時点では上の例のように定義元の crate パスから import します。
 
+### アクターカーネル分割後の移行手順
+
+- ログや `Message::payload_type_name()` で型名を照合している場合は、カーネルと ask 関連の型名の接頭辞を `fraktor_actor_kernel::kernel::` に変更してください。カーネルの型は `fraktor_actor_kernel` からインポートします。たとえば `AskFuture` は `use fraktor_actor_kernel::kernel::pattern::AskFuture;` と書きます。
+- `fraktor-actor` は実行ホストを自動で登録します。[独自の実行ホストを使う](website/docs/common/architecture.ja.md)場合、`fraktor-actor-kernel/blocking-api` が有効なら、`DeadlineTimer` を実装し、`define_execution_host!(Host, deadlines)` で一度だけ登録してください。無効なら従来の `define_execution_host!(Host)` を使えます。
+
 ## ドキュメント
 
+- 各バージョンの変更点は [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases) で自動生成されるリリースノートにまとめます。
 - 開発ガイド（移植・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.md](docs/guides/README.md)
 - 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)（[English](examples/README.md)）
 - 設計判断: [docs/decisions/](docs/decisions/)

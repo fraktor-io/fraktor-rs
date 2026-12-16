@@ -8,6 +8,8 @@ FIXTURE = Fixture(
     spec="crates/fraktor-actor-typed/specs/typed_behavior_interceptor.qnt",
     out="crates/fraktor-testkit-typed/tests/typed_behavior_interceptor_traces.json",
     runs=(
+        "monitorReturnTest",
+        "monitorFailureTest",
         "transformAndFilterTest",
         "deduplicateSameTransformTest",
         "rejectDifferentTransformStackTest",
@@ -26,8 +28,15 @@ FIXTURE = Fixture(
         "signalCount",
         "lastAction",
         "lastOutcome",
+        "monitorEvents",
     ),
     mutants=(
+        Mutant(
+            "target_before_monitor",
+            (('["monitor", target]', '[target, "monitor"]'),),
+            runs=("monitorReturnTest", "monitorFailureTest"),
+            violates=("monitorBeforeTarget", "receiveMonitored"),
+        ),
         # Bug 1: stacking two different transformMessages matchers does not panic.
         Mutant(
             "different_transform_allowed",

@@ -2005,13 +2005,12 @@ module graph_interpreter_replay {
 
   action executeElement = all {
     state.pendingPayload,
-    // After a postStop error the released source's payload is only dropped by `finishGraph`.
-    not(state.postStopErrorSeen),
     not(state.completed),
     not(state.finished),
     not(state.sinkReleased),
     state' = {
-      ...state, received: state.received.append(7), payloadDrops: state.payloadDrops + 1, lastExecuted: 1, pendingPayload: false, suspended: false,
+      ...state, received: state.received.append(7), payloadDrops: state.payloadDrops + 1,
+      lastExecuted: 1, pendingPayload: false, suspended: state.sourceReleased,
     },
   }
 
@@ -2036,6 +2035,7 @@ module graph_interpreter_replay {
   action executeCompletion = all {
     state.suspended,
     state.sourceReleased,
+    state.sourcePulls > 0,
     not(state.sinkReleased),
     not(state.completed),
     not(state.finished),
@@ -2056,7 +2056,6 @@ module graph_interpreter_replay {
 
   action executeFailingPush = all {
     state.pendingPayload,
-    // After a postStop error the released source's payload is only dropped by `finishGraph`.
     not(state.postStopErrorSeen),
     not(state.completed),
     not(state.finished),
@@ -2096,6 +2095,7 @@ module graph_interpreter_replay {
   action executeFailure = all {
     state.suspended,
     state.sourceReleased,
+    state.sourcePulls == 0,
     not(state.sinkReleased),
     not(state.completed),
     not(state.finished),
@@ -2232,4 +2232,14 @@ module graph_interpreter_replay {
       .expect(replaySafety and state.postStopErrorSeen and state.pendingPayload)
       .then(finishGraph)
       .expect(replaySafety and state.finished and not(state.completed) and state.payloadDrops == 1 and state.received == [])
+
+  run postStopFailureAndDeliveryReplayTest =
+    createFailingPostStopGraph
+      .then(startGraph)
+      .then(queuePull)
+      .then(executePullWithPostStopError)
+      .then(executeElement)
+      .expect(invariant and state.postStopErrorSeen and state.received == [7] and state.payloadDrops == 1 and state.suspended)
+      .then(executeCompletion)
+      .expect(invariant and state.completed and state.completedSignals == 1 and state.payloadDrops == 1)
 }

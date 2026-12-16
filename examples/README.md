@@ -121,6 +121,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 57 | `typed_event_stream` | Typed `EventStream` listeners for `DeadLetter` and the `AllDeadLetters` superclass channel (`DeadLetter`, `Dropped`, `SuppressedDeadLetter`, `UnhandledMessage`) | Intermediate | typed | `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamDocSpec.scala` (`#listen-to-dead-letters`, `#listen-to-super-class`) |
 | 58 | `typed_routers` | Typed `Routers` (`Routers::pool`, `PoolRouter::with_broadcast_predicate`, `Routers::group` with `Receptionist`, and round-robin, consistent-hashing, and random routing strategies) | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala` (`#pool`, `#broadcast`, `#group`, `#strategy`) |
 | 59 | `typed_aggregator` | Generic `aggregator` collecting replies from multiple actors via `message_adapter` and returning partial results on `ActorContext::set_receive_timeout` | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala` (`#behavior`) |
+| 60 | `classic_pipe_to` | Use `AskFuture::pipe_to` to route storage results to the original caller and limit concurrent updates to ten | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#pipeToSelf`), `actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala` |
 
 ### Test Examples (`examples/tests/`)
 

@@ -1,0 +1,3 @@
+{
+"bugPostStopOverridesFailureTest":[{"action":"init","st":{"issCloses":0,"issMat":0,"issMatCompletions":0,"issStopped":false,"ossCloses":0,"ossMat":0,"ossMatCompletions":0,"ossStopped":false}},{"action":"ossFails","st":{"issCloses":0,"issMat":0,"issMatCompletions":0,"issStopped":false,"ossCloses":0,"ossMat":2,"ossMatCompletions":1,"ossStopped":false}},{"action":"bugPostStopOverridesFailure","st":{"issCloses":0,"issMat":0,"issMatCompletions":0,"issStopped":false,"ossCloses":1,"ossMat":1,"ossMatCompletions":2,"ossStopped":true}}]
+}

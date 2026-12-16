@@ -92,7 +92,7 @@ scenarios:
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:31-104
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:219-241
   SCN-SGI-006:
-    quint_runs: [postStopFailureIsolatedAndFinishReleasesAllTest, postStopFailureAndFinishReplayTest]
+    quint_runs: [postStopFailureIsolatedAndFinishReleasesAllTest, postStopFailureAndFinishReplayTest, postStopFailureAndDeliveryReplayTest]
     quint_invariants: [postStopFailureIsolated, completedRequiresIdleAndNoRunning]
     quint_actions: [initStage0, initStage1, markStage0PendingFinalize, finalizeStage0WithPostStopError, finishInterpreter]
     mbt_replays: [mbt-replays/stream-graph-interpreter.json]

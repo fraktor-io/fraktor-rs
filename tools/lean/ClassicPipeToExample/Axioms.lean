@@ -1,0 +1,14 @@
+import HeavyQueueGuard
+import ClassicPipeToExample
+
+#print axioms ClassicPipeToExample.occupiedBound
+#print axioms ClassicPipeToExample.noVacancyIffFull
+#print axioms ClassicPipeToExample.rejectsExactlyWhenFull
+#print axioms ClassicPipeToExample.acceptedUpdate
+#print axioms ClassicPipeToExample.bounded
+#print axioms ClassicPipeToExample.rejectedOnlyAtCapacity
+#print axioms ClassicPipeToExample.failureTakesPrecedence
+#print axioms ClassicPipeToExample.savedOnlyForUnit
+#print axioms ClassicPipeToExample.unexpectedReply
+#print axioms ClassicPipeToExample.releasesOne
+#print axioms ClassicPipeToExample.staleIsolated

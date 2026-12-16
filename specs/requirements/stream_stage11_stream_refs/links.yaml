@@ -46,8 +46,7 @@ scenarios:
     - stream_ref_source_stage::subTimerFires
     - stream_ref_source_stage::redeliverDemand
     - stream_ref_source_stage::deliverSequenceGap
-    mbt_replays:
-    - mbt-replays/stream-ref-source-stage.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:212-259
@@ -66,8 +65,7 @@ scenarios:
     - stream_ref_source_stage::deliverAck
     - stream_ref_source_stage::cancelTimerFires
     - stream_ref_source_stage::termTimerFires
-    mbt_replays:
-    - mbt-replays/stream-ref-source-stage.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:264-270
@@ -89,8 +87,7 @@ scenarios:
     - stream_ref_source_stage::deliverTerminated
     - stream_ref_source_stage::termTimerFires
     - stream_ref_source_stage::lateMessageDropped
-    mbt_replays:
-    - mbt-replays/stream-ref-source-stage.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:277-282
@@ -105,8 +102,7 @@ scenarios:
     quint_actions:
     - stream_ref_source_stage::deliverRemoteFailure
     - stream_ref_source_stage::deliverImpostor
-    mbt_replays:
-    - mbt-replays/stream-ref-source-stage.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:309-321
@@ -126,8 +122,7 @@ scenarios:
     - stream_ref_sink_stage::upstreamFinish
     - stream_ref_sink_stage::partnerTerminates
     - stream_ref_sink_stage::lateMessageDropped
-    mbt_replays:
-    - mbt-replays/stream-ref-sink-stage.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:165-207
@@ -147,8 +142,7 @@ scenarios:
     - stream_ref_sink_stage::partnerTerminates
     - stream_ref_sink_stage::subTimerFires
     - stream_ref_sink_stage::lateMessageDropped
-    mbt_replays:
-    - mbt-replays/stream-ref-sink-stage.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:138-161
@@ -167,8 +161,7 @@ scenarios:
     - stream_ref_sink_stage::partnerCancel
     - stream_ref_sink_stage::partnerTerminates
     - stream_ref_sink_stage::termTimerFires
-    mbt_replays:
-    - mbt-replays/stream-ref-sink-stage.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:179-227
@@ -180,8 +173,7 @@ scenarios:
     - stream_ref_pairing::singleMaterialization
     quint_actions:
     - stream_ref_pairing::materialize
-    mbt_replays:
-    - mbt-replays/stream-ref-pairing.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:33-42
@@ -196,8 +188,7 @@ scenarios:
     - stream_ref_pairing::resolverRoundTrip
     quint_actions:
     - stream_ref_pairing::resolveRef
-    mbt_replays:
-    - mbt-replays/stream-ref-pairing.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala:28-44
@@ -219,8 +210,7 @@ scenarios:
     - stream_ref_pairing::deliverSrcTerminated
     - stream_ref_pairing::snkDeadlineFires
     - stream_ref_pairing::deliverSnkTerminated
-    mbt_replays:
-    - mbt-replays/stream-ref-pairing.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302

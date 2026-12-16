@@ -7,6 +7,8 @@ mod classic_consistent_hashing_router;
 mod classic_graceful_stop;
 mod classic_graceful_stop_mbt_test;
 mod classic_mini_rate_limiter_test;
+mod classic_pipe_to_mbt_test;
+mod classic_pipe_to_restart_test;
 mod classic_testkit_guide;
 mod examples_output;
 mod no_std_minimal_test;

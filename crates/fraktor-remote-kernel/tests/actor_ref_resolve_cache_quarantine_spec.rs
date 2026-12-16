@@ -18,9 +18,9 @@
 //! ActorRefResolveCacheQuarantineSpec.scala` (Pekko v2.0.0) onto `QuarantineAssociation`.
 
 use fraktor_remote_kernel::kernel::quarantine::{
-  InboundPacket, InboundPacketKind, QuarantineAssociation, QuarantineSendOutcome, QuarantineStreamState,
+  InboundPacket, InboundPacketKind, QuarantineAssociation, QuarantineSendOutcome,
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_kernel_domain::{framing::StreamId, quarantine::QuarantineStreamState};
 
 #[test]
 fn not_use_cached_quarantined_association() {

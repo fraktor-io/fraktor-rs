@@ -25,9 +25,9 @@ mod support {
 
 use fraktor_remote_kernel::kernel::quarantine::{
   InboundEnvelopeOrigin, InboundPacket, InboundPacketKind, InboundQuarantineEnvelope, QuarantineAssociation,
-  QuarantineNotice, QuarantineSendOutcome, QuarantineStreamState,
+  QuarantineNotice, QuarantineSendOutcome,
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_kernel_domain::{framing::StreamId, quarantine::QuarantineStreamState};
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
 
@@ -246,6 +246,7 @@ fn remote_quarantine_rejects_each_mutant() {
       &f,
       &tr,
     ),
+    ("bugDropPreHandshakeInboundTest", 2, "checkInboundWith(RequireKnownOrigin)", "/outcome/value/delivered", &tr, &f),
   ];
   for (run, exp_step, exp_act, ptr, exp_actual, exp_mutant) in cases {
     let mut h = Harness::new();

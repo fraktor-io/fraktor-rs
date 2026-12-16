@@ -736,7 +736,15 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let timeout = request.response_timeout();
     if timeout.is_zero() {
       let msg = format!("Timeout length must be positive, question not sent to [{target:?}]");
-      let mapper = request.into_map_response();
+      // AskPattern.scala:144-183 sends even when the future has already failed.
+      // Function references can supply a no-sender placeholder instead of dead letters.
+      let dead = target
+        .classic_ref()
+        .map(|recipient| recipient.no_sender())
+        .filter(ClassicActorRef::is_terminated)
+        .unwrap_or_else(|| no_sender.clone());
+      let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
+      let mapper = Arc::clone(request.send(reply_to).map_response());
       self_classic.tell(AdaptMessage::new(move || mapper(Err(TimeoutException::new(msg)))), no_sender);
       return;
     }

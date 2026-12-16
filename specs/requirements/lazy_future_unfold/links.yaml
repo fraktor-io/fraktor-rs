@@ -43,8 +43,7 @@ scenarios:
     - resourceRestartClose
     - aggregateFlushBoundary
     - completeLazyStage
-    mbt_replays:
-    - mbt-replays/stream-lazy-future-unfold.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:53-67
@@ -59,8 +58,7 @@ scenarios:
     - neverMatHasZeroFactoryCalls
     quint_actions:
     - cancelBeforeLazyTrigger
-    mbt_replays:
-    - mbt-replays/stream-lazy-future-unfold.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:48-52

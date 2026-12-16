@@ -1,0 +1,7 @@
+import NotificationSequence.Proofs
+
+#print axioms NotificationSequence.Proofs.dissociation_refines
+#print axioms NotificationSequence.Proofs.blocking_is_permanent
+#print axioms NotificationSequence.Proofs.watch_processing_refines
+#print axioms NotificationSequence.Proofs.unregister_debug_refines
+#print axioms NotificationSequence.Proofs.classifier_removal_stashes_notifications
