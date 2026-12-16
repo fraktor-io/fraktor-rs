@@ -1,29 +1,31 @@
-# FSM 終了・遷移の純粋判定を Lean 4 で証明する（#1705）
+# Proving FSM termination and transition decisions in Lean 4 (#1705)
 
-`crates/fraktor-actor-kernel-domain/src/fsm/` の純粋判定（`FsmTerminationDecision::decide`・`FsmTransitionDecision::decide`・`FsmMachineState::terminate`・`FsmMachineState::make_transition`）が、Quint 模型 `crates/fraktor-actor/specs/fsm_termination.qnt`（不変条件 5 件・遷移 6 件）と `crates/fraktor-actor/specs/fsm_transition.qnt`（分類 P の不変条件 4 件・遷移 4 件）を満たすことを Lean 4 で証明する。
+English | [日本語](README.ja.md)
 
-停止リスナへの非同期 `Terminated` 通知競合（分類 M）は Quint と MBT の受け持ちであり、ここでは扱わない。
+This target proves in Lean 4 that the pure decision functions in `crates/fraktor-actor-kernel-domain/src/fsm/` (`FsmTerminationDecision::decide`, `FsmTransitionDecision::decide`, `FsmMachineState::terminate`, and `FsmMachineState::make_transition`) satisfy the Quint models `crates/fraktor-actor/specs/fsm_termination.qnt` (5 invariants and 6 transitions) and `crates/fraktor-actor/specs/fsm_transition.qnt` (category P: 4 invariants and 4 transitions).
 
-## 構成
+Asynchronous `Terminated` notification races to stop listeners (category M) are handled by Quint and MBT, and are out of scope here.
 
-| ファイル | 中身 |
+## Structure
+
+| File | Contents |
 |---|---|
-| `Spec.lean` | `fsm_termination.qnt` と `fsm_transition.qnt`（分類 P）から翻訳した仕様と不変条件 |
-| `Proofs.lean` | Aeneas が `fraktor-actor-kernel-domain` から抽出した `RestartHistory.Funs` に対する精緻化・不変条件保存証明（冒頭に Quint 項目との対応表） |
-| `Axioms.lean` | 全定理の公理検査（`propext`・`Classical.choice`・`Quot.sound` のみ） |
-| `mutants.py` | Rust 判定・Spec を 1 箇所ずつ壊して証明が落ちることを確かめる負の対照 |
+| `Spec.lean` | Specification and invariants translated from `fsm_termination.qnt` and `fsm_transition.qnt` (category P) |
+| `Proofs.lean` | Refinement and invariant-preservation proofs against `RestartHistory.Funs` extracted by Aeneas from `fraktor-actor-kernel-domain` (with a mapping table to Quint items at the top) |
+| `Axioms.lean` | Axiom check for all theorems (`propext`, `Classical.choice`, and `Quot.sound` only) |
+| `mutants.py` | Negative control that breaks one place at a time in the Rust decision logic or `Spec` to confirm that the proofs fail |
 
-## 実行
+## Running
 
-手元で流すのは抽出の再生成だけにする（#632）。証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。下の 1 つ目のブロックはその参考で、手元では流さない。
+Locally, run only extraction regeneration (#632). Draft PR CI (`lean-verify.yml`) runs proof and axiom checks. The first block below is for reference only; do not run it locally.
 
 ```sh
-# CI が流す（参考。手元では流さない）
+# Run by CI (reference only; do not run locally)
 tools/lean/scripts/build.sh lake build FsmTransition
 tools/lean/scripts/build.sh lake env lean FsmTransition/Axioms.lean
 ```
 
-`mutants.py` は負の対照を確かめたいときだけ流す。`tools/lean/scripts/build.sh` のロックの中で動く。
+Run `mutants.py` only when you want to verify the negative controls. It runs inside the `tools/lean/scripts/build.sh` lock.
 
 ```sh
 tools/lean/scripts/build.sh run python3 tools/lean/FsmTransition/mutants.py

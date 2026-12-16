@@ -1,64 +1,66 @@
-# 監督の再起動の許可を Lean で証明する（#1687）
+# Proving supervision restart permission in Lean (#1687)
 
-`RestartHistory::request_permission`（`crates/fraktor-actor-kernel-domain/src/supervision/restart_history.rs`）が、Quint の模型 `crates/fraktor-actor/specs/restart_permission.qnt` の `requestWith("none", ...)` と同じ答えを返し、同じ状態に進むことを証明する。模型は Pekko v2.0.0 の `FaultHandling.scala:47-86`（`ChildRestartStats.requestRestartPermission`）の行を名指しして書いてあり、Quint Verify と Rust の再生（`restart_permission_mbt_test.rs`）で確かめている。Rust のコードは、判定だけを集めた依存の無い crate `fraktor-actor-kernel-domain` にあり（#1760、オーナーの決定）、Charon は crate 全体を `--lib` で訳す。kernel は判定を呼ぶだけで、上限の公開の型 `RestartLimit` は kernel に残り、domain の `RetryLimit` を持つ。
+English | [日本語](README.ja.md)
 
-## 中身
+This target proves that `RestartHistory::request_permission` (`crates/fraktor-actor-kernel-domain/src/supervision/restart_history.rs`) returns the same answer and transitions to the same state as `requestWith("none", ...)` in the Quint model `crates/fraktor-actor/specs/restart_permission.qnt`. The model cites exact lines from Pekko v2.0.0 `FaultHandling.scala:47-86` (`ChildRestartStats.requestRestartPermission`) and is verified with Quint Verify and Rust replay (`restart_permission_mbt_test.rs`). The Rust code lives in `fraktor-actor-kernel-domain`, a zero-dependency crate that holds only decision logic (#1760, owner decision), and Charon translates the entire crate with `--lib`. The kernel only calls the decision logic. The public limit type `RestartLimit` remains in the kernel and holds the domain type `RetryLimit`.
 
-| ファイル | 中身 |
+## Contents
+
+| File | Contents |
 |---|---|
-| `Types.lean`・`Funs.lean`・`*External_Template.lean` | Aeneas の出力（手を入れていない）。`extract.sh` で作り直す |
-| `TypesExternal.lean` | `Duration` の型。`CoreTime.lean` の模型を使う |
-| `FunsExternal.lean` | `Option` の `PartialEq` の模型。`Duration` の `eq`・`partial_cmp`・`saturating_sub` の模型は `CoreTime.lean` にある（Rust の文書から書いた） |
-| `Spec.lean` | `restart_permission.qnt` から訳した遷移（`requestRestartPermission`）と不変条件 |
-| `Proofs.lean` | 証明。冒頭に、`.qnt` のどの名前をどの定理に訳したかの表がある |
-| `Axioms.lean` | 定理の使う公理を出す。CI は `propext`・`Classical.choice`・`Quot.sound` 以外があれば落とす |
-| `mutants.py` | Rust のコードか Spec を1か所ずつ壊し、証明が通らないことを確かめる |
+| `Types.lean`, `Funs.lean`, `*External_Template.lean` | Unedited Aeneas outputs. Regenerate with `extract.sh` |
+| `TypesExternal.lean` | `Duration` type. Uses the model in `CoreTime.lean` |
+| `FunsExternal.lean` | `PartialEq` model for `Option`. Models for `Duration` `eq`, `partial_cmp`, and `saturating_sub` live in `CoreTime.lean` (written from Rust documentation) |
+| `Spec.lean` | Transition (`requestRestartPermission`) and invariants translated from `restart_permission.qnt` |
+| `Proofs.lean` | Proofs. Starts with a table mapping `.qnt` names to theorems |
+| `Axioms.lean` | Prints the axioms used by theorems. CI fails if any axiom other than `propext`, `Classical.choice`, or `Quot.sound` appears |
+| `mutants.py` | Breaks one place at a time in the Rust code or `Spec` to confirm that the proofs fail |
 
-## 前提
+## Preconditions
 
-`request_permission_refines` は3つの前提を置く。
+`request_permission_refines` assumes three preconditions.
 
-- 数（`count`）が `u32` の最大値より小さい。模型は上限の無い整数で数え、コードは最大値で止まる。
-- `now` が 0 ではない。模型の時計は 1 から始まる。
-- 保存済みの窓の始まりも 0 ではない（`StartNonZero h`）。定理はこれを次の状態にも保つので、`now` が一度も 0 でなければ成り立つ。時刻 0 で窓を開いた履歴では、次の `now` が 0 でなくてもこの前提を満たさない。
+- `count` is less than `u32::MAX`. The model counts with unbounded integers, while the code stops at the maximum value.
+- `now` is non-zero. The model clock starts at 1.
+- Any stored window start is also non-zero (`StartNonZero h`). The theorem preserves this in the next state, so it holds as long as `now` is never 0. A history whose window opened at time 0 does not satisfy this precondition even if the next `now` is non-zero.
 
-証明はこの3つが成り立つときに限る。Pekko は窓の始まりの 0 を「窓が無い」の印に使う（`FaultHandling.scala:73`）ので、時刻 0 で開いた窓は、Pekko では次の要求で開き直し、fraktor では `Some(0)` として残る。時計は 0 を返しうる（一時停止したテストの実行時の `TokioClock` は、起動の直後に `Duration::ZERO` を返す。`crates/fraktor-actor-adaptor-tokio/src/time_test.rs`）ので、この場合は原典と答えが食い違いうる。
+The proof holds only when these three preconditions are met. Pekko uses 0 for the window start to mark "no window" (`FaultHandling.scala:73`). Because of this, a window opened at time 0 reopens on the next request in Pekko, whereas in `fraktor` it stays `Some(0)`. A clock can return 0 (a paused test `TokioClock` returns `Duration::ZERO` right after startup; see `crates/fraktor-actor-adaptor-tokio/src/time_test.rs`), so the result can diverge from upstream in that case.
 
-## 流し方
+## Running
 
-`tools/lean` の lake の project の `RestartHistory` ライブラリで、ほかの証明と Aeneas の release・Mathlib を共有する（置き方は `syn-check/README.md` と同じ）。Lean の実行は `tools/lean/scripts/build.sh` から流し、どの口も Mac 全体で1つのロックを取ってから動く（Lean は Mac 全体で同時1本、#1697・#632）。
+This target is the `RestartHistory` library in the `tools/lean` Lake project and shares the Aeneas release and Mathlib with the other proofs (setup matches `syn-check/README.md`). Run Lean through `tools/lean/scripts/build.sh`. Every entry point acquires one machine-wide lock on macOS before running (at most one concurrent Lean run per Mac, #1697, #632).
 
-手元で流すのは抽出の再生成だけにする（#632）。
+Locally, run only extraction regeneration (#632).
 
 ```sh
 cd tools/lean
-scripts/build.sh run bash RestartHistory/extract.sh          # 訳し直し（.extract に出る）
+scripts/build.sh run bash RestartHistory/extract.sh          # Regenerate extraction (outputs to .extract)
 cp RestartHistory/.extract/Types.lean RestartHistory/.extract/Funs.lean RestartHistory/
 ```
 
-証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
+Draft PR CI (`lean-verify.yml`) runs proof and axiom checks. The next block is for reference only; do not run it locally.
 
 ```sh
 scripts/build.sh lake build RestartHistory
 scripts/build.sh lake env lean RestartHistory/Axioms.lean
 ```
 
-`mutants.py` は負の対照を確かめたいときだけ流す（`scripts/build.sh run python3 RestartHistory/mutants.py`）。`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通ってロックを取る。
+Run `mutants.py` only when you want to verify the negative controls (`scripts/build.sh run python3 RestartHistory/mutants.py`). Even when invoked directly, `extract.sh` and `mutants.py` acquire the lock through `build.sh`.
 
-## 壊したコードと Spec
+## Mutated code and Spec
 
-`python3 mutants.py` が、下の 9 通りをそれぞれ訳し直して（コードの変異は `crates/fraktor-actor-kernel-domain` のファイルを壊す） `lake build` する。`Proofs.lean` の証明の誤りだけを KILLED と数え、heartbeat の打ち切りは TIMEOUT、生成物や模型の誤りは BUILD-FAILED と分けて出す。9 通りとも KILLED になる。何も変えない対照（`control`）は通る。
+`python3 mutants.py` re-extracts each of the 9 mutations below (code mutations modify files under `crates/fraktor-actor-kernel-domain`) and runs `lake build`. Only proof failures in `Proofs.lean` count as `KILLED`. Heartbeat exhaustion is reported as `TIMEOUT`, and errors in generated outputs or models are reported as `BUILD-FAILED`. All 9 mutations result in `KILLED`. The unmodified `control` passes.
 
-| 名前 | 壊し方 | 原典の行 |
+| Name | Mutation | Upstream line |
 |---|---|---|
-| `boundary-exclusive` | 窓の境界を含めない（`<=` を `<`） | 77 |
-| `no-reset` | 窓を過ぎても数を 1 に戻さない | 82 |
-| `keep-start` | 窓を過ぎても始まりを `now` に替えない | 83 |
-| `plain-no-count` | 窓の無い上限で、拒んだ要求を数えない（#485 の形） | 59 |
-| `zero-allows` | 上限が 1 未満でも拒まない | 58 |
-| `window-unlimited` | 窓があって上限を省いたとき、上限を 1 でなく無限にする | 60 |
-| `unlimited-counts` | 上限も窓も無いときに数える | 61 |
-| `spec-boundary-exclusive` | Spec の側で窓の境界を含めない | 77 |
-| `spec-no-reset` | Spec の側で窓を過ぎても数を 1 に戻さない | 82 |
+| `boundary-exclusive` | Exclude the window boundary (change `<=` to `<`) | 77 |
+| `no-reset` | Do not reset the count to 1 after the window expires | 82 |
+| `keep-start` | Do not update the window start to `now` after the window expires | 83 |
+| `plain-no-count` | Do not count rejected requests when there is a limit without a window (the #485 case) | 59 |
+| `zero-allows` | Do not reject when the limit is below 1 | 58 |
+| `window-unlimited` | Treat an omitted limit with a window as unlimited instead of 1 | 60 |
+| `unlimited-counts` | Count requests when neither a limit nor a window is set | 61 |
+| `spec-boundary-exclusive` | Exclude the window boundary on the `Spec` side | 77 |
+| `spec-no-reset` | Do not reset the count to 1 after the window expires on the `Spec` side | 82 |
 
-`window-unlimited` は、以前は `1#u32` と `4294967295#u32` の単一化で heartbeat が尽きて落ちていた。今は既定の上限を目標から取り、`(1#u32).val = 1` の補題で落ちるので、証明の失敗として数える。
+`window-unlimited` previously failed by exhausting heartbeats while unifying `1#u32` and `4294967295#u32`. It now takes the default limit from the goal and fails on the `(1#u32).val = 1` lemma, so it counts as a proof failure.
