@@ -20,6 +20,8 @@ on:
 # checks the PR on top of the current main, and ci.yml verifies that the
 # group's base is on its first-parent chain.
 
+permissions: {}
+
 # One run per PR. A push cancels the run for the older head; the cancelled
 # suite stays on that older head, and the new head gets a run of its own
 # (#1249). Only a push cancels, so a reopen on the same head waits instead.

@@ -26,6 +26,7 @@ import check_workflows  # noqa: E402
 import check_workflows_check_pr  # noqa: E402
 
 MAIN_PR_CI_BEFORE_694 = """
+permissions: {}
 on:
   pull_request:
     branches: [main]
@@ -41,6 +42,7 @@ jobs:
 """
 
 BUG_PR_MBT_BEFORE_1157 = """
+permissions: {}
 on:
   pull_request:
     branches: [main]
@@ -58,6 +60,7 @@ jobs:
 """
 
 REVIEW_THREADS_BEFORE_1252 = """
+permissions: {}
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -77,6 +80,7 @@ jobs:
 """
 
 CI_BEFORE_1040 = """
+permissions: {}
 on:
   pull_request:
 jobs:
@@ -99,6 +103,7 @@ def rules(text: str) -> list[str]:
 
 
 CI_BEFORE_2477 = """
+permissions: {}
 on:
   pull_request:
   push:
@@ -125,6 +130,15 @@ jobs:
 
 
 class WorkflowLintTests(unittest.TestCase):
+    def test_job_permissions_cannot_replace_a_read_only_workflow_default(self):
+        jobs = "jobs: {publish: {permissions: {contents: write}}}"
+        for default in ("", "permissions:", "permissions: write-all", "permissions: {actions: write}"):
+            with self.subTest(default=default):
+                self.assertEqual(rules(default + "\n" + jobs), ["token-permissions"])
+        for default in ("{}", "{contents: read}", "read-all"):
+            with self.subTest(default=default):
+                self.assertEqual(rules(f"permissions: {default}\n{jobs}"), [])
+
     def test_the_workflows_on_this_branch_pass(self):
         output = io.StringIO()
         with redirect_stdout(output), redirect_stderr(output):
@@ -264,6 +278,7 @@ class WorkflowLintTests(unittest.TestCase):
 
     def test_rust_cache_without_save_if_does_not_pass(self):
         missing = """
+permissions: {}
 on:
   pull_request:
 jobs:
@@ -277,6 +292,7 @@ jobs:
     def test_rust_cache_with_true_or_incomplete_save_if_does_not_pass(self):
         for bad_value in ("true", "${{ github.ref == 'refs/heads/main' }}", "${{ github.event_name == 'push' }}"):
             wf = f"""
+permissions: {{}}
 on:
   pull_request:
 jobs:
@@ -293,6 +309,7 @@ jobs:
     def test_rust_cache_with_main_push_or_false_save_if_passes(self):
         for good_value in (check_workflows.RUST_CACHE_SAVE_IF, "false", "'false'"):
             wf = f"""
+permissions: {{}}
 on:
   pull_request:
 jobs:
@@ -326,6 +343,7 @@ jobs:
 
 # A pull_request_target run holds a write token and the base's secrets, so a checkout hands both to PR code (#501).
 PULL_REQUEST_TARGET = """
+permissions: {{}}
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
