@@ -35,7 +35,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | `no_std` | Primary public modules |
 | :--- | :--- | :--- |
 | `fraktor-actor-port` | Yes (`alloc`) | `ExecutionHost`, `Clock`, `Transport`, `TaskSpawner`, `ThreadFactory`, `DispatcherExecutor`, `DeadlineTimer`, `dns`, `id`, `scheduler`, `supervision`, `sync` |
-| `fraktor-actor-kernel` | Yes (`alloc`) | `kernel` (classic `actor`, `executor`, `message`, `scheduler`, `sync`, and related modules) |
+| `fraktor-actor-kernel` | Yes (`alloc`) | `kernel` (classic `actor`, `executor`, `message`, `actor::scheduler`, `sync`, and related modules) |
 | `fraktor-actor-kernel-domain` | Yes (no Cargo dependencies, uses `alloc`) | Pure domain models and decision logic extracted from `fraktor-actor-kernel` for Lean 4 verification |
 
 ### Actor adaptors and bundle
