@@ -5,6 +5,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
+  "negative_controls": [
+    "wrap-escalated-cause"
+  ],
   "package": "fraktor-actor",
   "target": "escalate_supervision_replay_test",
   "test": "an_escalated_failure_keeps_the_childs_cause",

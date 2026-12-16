@@ -5,6 +5,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
+  "negative_controls": [
+    "user-decider-panic-guardian-survives"
+  ],
   "package": "fraktor-actor",
   "target": "escalate_supervision_replay_test",
   "test": "a_throwing_user_decider_stops_the_user_guardian",

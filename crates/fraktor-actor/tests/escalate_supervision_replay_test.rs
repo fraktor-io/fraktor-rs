@@ -434,3 +434,22 @@ fn replay_rejects_an_escalation_that_wraps_the_cause() {
     })
   );
 }
+
+#[test]
+fn replay_rejects_a_guardian_that_survives_a_throwing_decider() {
+  let mut run = fixed().a_throwing_user_decider_stops_the_user_guardian_test.expect("the run is in the fixture");
+  let failure = run.last_mut().expect("the run reaches the throwing decider");
+  assert_eq!(failure.action, "failC(DPanic, DPanic)");
+  assert!(failure.observed.user_down);
+  failure.observed.user_down = false;
+
+  let events = vec![event("error", "provider", "guardian"), event("error", "user", "userDecider")];
+  assert_eq!(
+    first_difference(&run),
+    Some(Difference {
+      action: "failC(DPanic, DPanic)".to_string(),
+      model: observation((false, false), false, events.clone(), &["p"]),
+      actor_system: observation((false, false), true, events, &["p"]),
+    })
+  );
+}

@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
+  "source": "crates/fraktor-actor/tests/escalate_supervision_replay_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "escalate_supervision_replay_test",
+  "test": "replay_rejects_a_guardian_that_survives_a_throwing_decider",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/escalate_supervision_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}
