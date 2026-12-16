@@ -29,7 +29,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::{Local, Offset, TimeZone};
 
-use fraktor_actor_port::{CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{CompletionSignal, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal};
 
 use crate::{condvar_completion_signal::CondvarCompletionSignal, CondvarSignal};
 
@@ -75,6 +75,10 @@ impl ExecutionHost for StdExecutionHost {
 
   fn context_id(&self) -> Option<usize> {
     Some(THREAD.with(|thread| *thread))
+  }
+
+  fn deadline_timer(&self) -> Option<&dyn DeadlineTimer> {
+    Some(self)
   }
 
   fn wait_time(&self) -> Option<Duration> {

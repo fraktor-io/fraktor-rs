@@ -62,3 +62,9 @@ fn a_host_without_a_clock_or_a_signal_answers_none_for_both() {
   assert_eq!(BareHost.wait_time(), None);
   assert!(BareHost.new_wait_signal().is_none());
 }
+
+#[test]
+fn bare_host_has_no_deadline_timer() {
+  let host: &dyn super::ExecutionHost = &BareHost;
+  assert!(host.deadline_timer().is_none());
+}

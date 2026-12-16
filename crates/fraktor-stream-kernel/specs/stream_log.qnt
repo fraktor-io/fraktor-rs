@@ -287,6 +287,16 @@ module stream_log {
       .then(upstreamFinish)
       .expect(and { invariant, s.extractCalls == 0, s.emitted == 2, s.records.length() == 1, s.phase == COMPLETED })
 
+  run plainLogDisabledElementTest =
+    initWith(ELEMENT_OFF_LEVELS, false, SOURCE_MATERIALIZER, DECIDER_STOP, false)
+      .then(downstreamPull).then(upstreamPush).then(upstreamFinish)
+      .expect(and { invariant, s.extractCalls == 0, s.emitted == 1, s.phase == COMPLETED })
+
+  run plainLogAttributeLevelsTest =
+    initWith(ATTR_LEVELS, false, SOURCE_MATERIALIZER, DECIDER_STOP, false)
+      .then(downstreamPull).then(upstreamPush).then(upstreamFinish)
+      .expect(and { invariant, s.records[0].level == WARNING, s.records[1].level == INFO })
+
   run attributeLevelsAndMarkerTest =
     initWith(ATTR_LEVELS, true, SOURCE_MATERIALIZER, DECIDER_STOP, false)
       .then(downstreamPull).then(upstreamPush)

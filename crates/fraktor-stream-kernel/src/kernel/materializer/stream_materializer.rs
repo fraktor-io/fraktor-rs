@@ -309,6 +309,12 @@ impl StreamMaterializer {
       .ok_or_else(|| StreamError::from_message("IllegalStateException: StreamMaterializer has no StreamSupervisor"))
   }
 
+  /// Returns the [`StreamSupervisor`] attached to this materializer, if any.
+  #[must_use]
+  pub fn supervisor(&self) -> Option<&StreamSupervisor> {
+    self.supervisor.as_ref()
+  }
+
   /// Returns the effective [`StreamAttributes`].
   #[must_use]
   pub const fn attributes(&self) -> &StreamAttributes {

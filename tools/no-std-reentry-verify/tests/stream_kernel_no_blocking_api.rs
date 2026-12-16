@@ -16,7 +16,18 @@
 //! on non-ask `no_std` consumers linking `define_execution_host!(Host)` without
 //! a deadline host.
 
+#[cfg(not(feature = "std"))]
+#[path = "../../../crates/fraktor-stream-kernel/tests/support/bridge_abort.rs"]
+mod bridge_abort;
+
 use std::sync::{Arc, Mutex};
+#[cfg(not(feature = "std"))]
+use std::time::Duration;
+
+#[cfg(not(feature = "std"))]
+use fraktor_actor_port::execution_host;
+#[cfg(not(feature = "std"))]
+use fraktor_stream_kernel::kernel::materializer::StreamMaterializer;
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -60,4 +71,12 @@ fn stream_kernel_runs_with_host_only_execution_host() {
   assert!(steps > 0, "interpreter should execute stream events");
   assert!(completion.is_completed(), "sink should complete");
   assert_eq!(*collected.lock().expect("lock"), vec![10, 20, 30]);
+}
+
+#[cfg(not(feature = "std"))]
+#[test]
+fn missing_deadline_aborts_and_releases_upstream_once() {
+  assert!(execution_host().deadline_timer().is_none());
+  let err = bridge_abort::cancellation_failure(&StreamMaterializer::defaults(), Duration::from_secs(1));
+  assert_eq!(err.to_string(), "AfterDelay requires a host deadline timer");
 }

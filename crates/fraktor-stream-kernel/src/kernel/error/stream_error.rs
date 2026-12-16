@@ -17,7 +17,10 @@
 //! Unified stream failure value (`StreamError`, #1884).
 
 use alloc::{boxed::Box, format, string::String};
-use core::{any::Any, fmt};
+use core::{
+  any::{type_name, Any},
+  fmt,
+};
 
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_port::execution_host;
@@ -34,6 +37,7 @@ use core::error;
 #[derive(Clone)]
 pub struct StreamError {
   inner: Arc<dyn error::Error + Send + Sync + 'static>,
+  type_name: &'static str,
 }
 
 impl StreamError {
@@ -46,7 +50,7 @@ impl StreamError {
       return stream_error.clone();
     }
     let boxed: Box<dyn error::Error + Send + Sync + 'static> = Box::new(error);
-    Self { inner: Arc::from(boxed) }
+    Self { inner: Arc::from(boxed), type_name: type_name::<E>() }
   }
 
   /// Wraps a shared `core::error::Error + Send + Sync + 'static` into a `StreamError`.
@@ -58,7 +62,8 @@ impl StreamError {
     if let Some(stream_error) = error.downcast_ref::<Self>() {
       return stream_error.clone();
     }
-    Self { inner: error }
+    // The concrete type is erased here, so the simple name falls back to `Error`.
+    Self { inner: error, type_name: type_name::<dyn error::Error>() }
   }
 
   /// Creates a message-backed `StreamError`.
@@ -124,6 +129,16 @@ impl StreamError {
   #[must_use]
   pub fn downcast_ref<E: error::Error + 'static>(&self) -> Option<&E> {
     self.inner.downcast_ref::<E>()
+  }
+
+  /// Returns the unqualified type name of the wrapped error (`Logging.simpleName`).
+  ///
+  /// An error wrapped from an already type-erased `Arc<dyn Error>` reports `Error`, because its
+  /// concrete type is no longer known.
+  #[must_use]
+  pub fn simple_type_name(&self) -> &'static str {
+    let base = self.type_name.split('<').next().unwrap_or(self.type_name);
+    base.rsplit("::").next().unwrap_or(base)
   }
 }
 

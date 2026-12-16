@@ -19,12 +19,13 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::any::TypeId;
 
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_stream_kernel_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
 
 use super::{
   AsyncBoundaryAttribute, Attribute, CancellationStrategyAttribute, DispatcherAttribute, InputBufferAttribute,
-  MaxFixedBufferSizeAttribute, NameAttribute, StreamAttributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode,
-  SupervisionStrategyAttribute, SyncProcessingLimitAttribute,
+  LogLevelsAttribute, MaxFixedBufferSizeAttribute, NameAttribute, StreamAttributes, SubscriptionTimeoutAttribute,
+  SubscriptionTimeoutMode, SupervisionStrategyAttribute, SyncProcessingLimitAttribute,
 };
 use crate::kernel::{error::StreamError, stage::CancellationStrategy, supervision::SupervisionDecider, sync::Arc};
 
@@ -100,6 +101,19 @@ impl Attributes {
   #[must_use]
   pub fn cancellation_strategy(strategy: CancellationStrategy) -> Self {
     Self::from_attribute(CancellationStrategyAttribute::new(strategy))
+  }
+
+  /// Creates an `Attributes` with a single [`LogLevelsAttribute`] (`Attributes.logLevels`).
+  #[must_use]
+  pub fn log_levels(on_element: LogLevel, on_finish: LogLevel, on_failure: LogLevel) -> Self {
+    Self::from_attribute(LogLevelsAttribute::new(on_element, on_finish, on_failure))
+  }
+
+  /// Returns the effective [`LogLevelsAttribute`], defaulting to `DefaultLogLevels`
+  /// (`Debug`, `Debug`, `Error`).
+  #[must_use]
+  pub fn effective_log_levels(&self) -> LogLevelsAttribute {
+    self.get::<LogLevelsAttribute>().copied().unwrap_or_default()
   }
 
   /// Returns the effective [`SupervisionDecider`], defaulting to `Supervision.stoppingDecider`.

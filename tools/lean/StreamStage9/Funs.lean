@@ -450,6 +450,68 @@ def
   (len : Std.U32) : Result Bool := do
   ok (len = 0#u32)
 
+/-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::defaults]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 41:2-43:3
+    Visibility: public -/
+def actor_interop.log_levels_policy.LogLevelsPolicy.defaults
+  : Result actor_interop.log_levels_policy.LogLevelsPolicy := do
+  ok
+    {
+      on_element := actor_interop.log_level_kind.LogLevelKind.Debug,
+      on_finish := actor_interop.log_level_kind.LogLevelKind.Debug,
+      on_failure := actor_interop.log_level_kind.LogLevelKind.Error
+    }
+
+/-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::is_enabled]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 47:2-49:3
+    Visibility: public -/
+def actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled
+  (level : actor_interop.log_level_kind.LogLevelKind) : Result Bool := do
+  let b ←
+    match level with
+    | actor_interop.log_level_kind.LogLevelKind.Off => ok true
+    | actor_interop.log_level_kind.LogLevelKind.Error => ok false
+    | actor_interop.log_level_kind.LogLevelKind.Warning => ok false
+    | actor_interop.log_level_kind.LogLevelKind.Info => ok false
+    | actor_interop.log_level_kind.LogLevelKind.Debug => ok false
+  ok (¬ b)
+
+/-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::level_for]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 53:2-59:3
+    Visibility: public -/
+def actor_interop.log_levels_policy.LogLevelsPolicy.level_for
+  (self : actor_interop.log_levels_policy.LogLevelsPolicy)
+  (kind : actor_interop.log_event_kind.LogEventKind) :
+  Result actor_interop.log_level_kind.LogLevelKind
+  := do
+  match kind with
+  | actor_interop.log_event_kind.LogEventKind.Element => ok self.on_element
+  | actor_interop.log_event_kind.LogEventKind.UpstreamFinished =>
+    ok self.on_finish
+  | actor_interop.log_event_kind.LogEventKind.UpstreamFailed =>
+    ok self.on_failure
+  | actor_interop.log_event_kind.LogEventKind.DownstreamFinished =>
+    ok self.on_finish
+
+/-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::should_evaluate_extract]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 63:2-65:3
+    Visibility: public -/
+def actor_interop.log_levels_policy.LogLevelsPolicy.should_evaluate_extract
+  (self : actor_interop.log_levels_policy.LogLevelsPolicy) : Result Bool := do
+  actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled self.on_element
+
+/-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::attaches_cause_object]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 70:2-72:3
+    Visibility: public -/
+def actor_interop.log_levels_policy.LogLevelsPolicy.attaches_cause_object
+  (level : actor_interop.log_level_kind.LogLevelKind) : Result Bool := do
+  match level with
+  | actor_interop.log_level_kind.LogLevelKind.Off => ok false
+  | actor_interop.log_level_kind.LogLevelKind.Error => ok true
+  | actor_interop.log_level_kind.LogLevelKind.Warning => ok false
+  | actor_interop.log_level_kind.LogLevelKind.Info => ok false
+  | actor_interop.log_level_kind.LogLevelKind.Debug => ok false
+
 /-- [fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::{fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::StageActorDispatch}::tell_outcome]:
     Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 37:2-47:3
     Visibility: public -/

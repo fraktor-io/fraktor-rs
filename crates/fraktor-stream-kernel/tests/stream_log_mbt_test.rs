@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays the unmarked Quint log runs through the Flow and Source DSLs.
+
+extern crate fraktor_actor;
+
+#[allow(dead_code, reason = "shared probes expose helpers used by sibling specs")]
+mod support {
+  mod log_probe;
+  mod test_system;
+  mod test_time;
+
+  pub(super) use log_probe::{CapturedLog, LogProbe};
+  pub(super) use test_system::TestSystem;
+}
+
+use std::{
+  collections::BTreeMap,
+  sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
+};
+
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::ActorSystem,
+  logging::{LogClass, LogLevel, LogPublisher},
+};
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  boundary::{ActorOutputBoundary, Subscriber, Subscription},
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
+  materializer::StreamMaterializer,
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use support::{CapturedLog, LogProbe, TestSystem};
+
+#[derive(Deserialize)]
+struct Row {
+  action: String,
+  s: Value,
+}
+
+#[derive(Debug, PartialEq)]
+struct Divergence {
+  step: usize,
+  action: String,
+  actual: Value,
+  expected: Value,
+}
+
+#[derive(Default)]
+struct Output {
+  sub: Mutex<Option<Arc<dyn Subscription>>>,
+  items: Mutex<Vec<i32>>,
+  terminal: Mutex<Option<Result<(), String>>>,
+}
+
+impl Subscriber<i32> for Output {
+  fn on_subscribe(&self, sub: Arc<dyn Subscription>) {
+    *self.sub.lock().unwrap() = Some(sub);
+  }
+
+  fn on_next(&self, item: i32) {
+    self.items.lock().unwrap().push(item);
+  }
+
+  fn on_error(&self, error: StreamError) {
+    *self.terminal.lock().unwrap() = Some(Err(error.to_string()));
+  }
+
+  fn on_complete(&self) {
+    *self.terminal.lock().unwrap() = Some(Ok(()));
+  }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Path {
+  Flow,
+  Source,
+}
+
+const LEVELS: [LogLevel; 5] = [LogLevel::Off, LogLevel::Debug, LogLevel::Info, LogLevel::Warning, LogLevel::Error];
+
+fn level(value: &Value) -> LogLevel {
+  LEVELS[usize::try_from(value.as_u64().unwrap()).unwrap()]
+}
+
+struct Harness {
+  _system: ActorSystem,
+  _mat: StreamMaterializer,
+  probe: LogProbe,
+  origin: String,
+  upstream: Arc<ActorOutputBoundary<i32>>,
+  output: Arc<Output>,
+  calls: Arc<AtomicUsize>,
+  cancelled: Arc<AtomicBool>,
+  next: i32,
+  config: Value,
+  stopped_at: Option<usize>,
+}
+
+impl Harness {
+  fn start(path: Path, config: &Value) -> Self {
+    assert_eq!(config["withMarker"], false);
+    let (mut system, supervisor) = TestSystem::start("LogReplay");
+    let probe = LogProbe::attach(&mut system);
+    let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    let origin = format!("org.apache.pekko.stream.Log({})", supervisor.actor_ref().path());
+    let upstream = ActorOutputBoundary::new();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let flag = cancelled.clone();
+    upstream.set_signal_hooks(Arc::new(|_| {}), Arc::new(move || flag.store(true, Ordering::SeqCst)));
+    let source = Source::from_publisher(upstream.clone());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let throws = config["extractThrows"].as_bool().unwrap();
+    let extract = move |item: &i32| {
+      count.fetch_add(1, Ordering::SeqCst);
+      assert!(!throws, "extract failed");
+      *item
+    };
+    let adapter = || LogPublisher::new(&system.event_stream(), "custom", LogClass::new(0));
+    type Logging = Flow<i32, i32, NotUsed>;
+    let logged = match (path, config["source"] == 1) {
+      | (Path::Flow, false) => source.via_stage(Logging::log_with_extract("probe", extract)),
+      | (Path::Flow, true) => source.via_stage(Logging::log_with_extract_and_adapter("probe", extract, adapter())),
+      | (Path::Source, false) => source.log_with_extract("probe", extract),
+      | (Path::Source, true) => source.log_with_extract_and_adapter("probe", extract, adapter()),
+    };
+    let levels = &config["levels"];
+    let mut attrs =
+      Attributes::log_levels(level(&levels["onElement"]), level(&levels["onFinish"]), level(&levels["onFailure"]));
+    if config["decider"] == 1 {
+      attrs = attrs.and(&Attributes::supervision_strategy(SupervisionDecider::resuming()));
+    }
+    let output = Arc::new(Output::default());
+    let () = logged.with_attributes(attrs).run_with(&Sink::from_subscriber(output.clone()), &mat);
+    Self {
+      _system: system,
+      _mat: mat,
+      probe,
+      origin,
+      upstream,
+      output,
+      calls,
+      cancelled,
+      next: 1,
+      config: config.clone(),
+      stopped_at: None,
+    }
+  }
+
+  fn apply(&mut self, action: &str) {
+    let sub = self.output.sub.lock().unwrap().clone().expect("on_subscribe");
+    match action {
+      | "downstreamPull" => sub.request(1),
+      | "upstreamPush" => {
+        self.upstream.offer_upstream(self.next);
+        self.next += 1;
+      },
+      | "upstreamFinish" => self.upstream.complete_upstream(),
+      | "upstreamFail" => self.upstream.fail_upstream(StreamError::from_message("boom")),
+      | "downstreamCancel" => sub.cancel(),
+      | other => panic!("unexpected action {other}"),
+    }
+  }
+
+  fn record(&self, captured: &CapturedLog) -> Value {
+    let source = if captured.source == "custom" {
+      1
+    } else {
+      assert_eq!(captured.source, self.origin);
+      0
+    };
+    let level = LEVELS.iter().position(|l| *l == captured.level).unwrap();
+    let message = captured.message.strip_prefix("[probe] ").unwrap();
+    let (kind, form) = if message.starts_with("Element: ") {
+      (1, 0)
+    } else if message == "Upstream finished." {
+      (2, 0)
+    } else if message == "Upstream failed." && captured.has_cause {
+      assert_eq!(captured.cause_message.as_deref(), Some("boom"));
+      (3, 1)
+    } else if message.starts_with("Upstream failed, cause: ") && message.ends_with("boom") && !captured.has_cause {
+      (3, 2)
+    } else if message.starts_with("Downstream finished, cause: ") {
+      (4, 0)
+    } else {
+      panic!("unexpected log {captured:?}")
+    };
+    json!({"kind":kind,"level":level,"form":form,"source":source,"marker":false})
+  }
+
+  fn observe(&mut self, expected_logs: usize) -> Value {
+    let logs = self.probe.wait_for(expected_logs);
+    let records: Vec<_> = logs.iter().map(|l| self.record(l)).collect();
+    let elements = records.iter().filter(|r| r["kind"] == 1).count();
+    let terminal = self.output.terminal.lock().unwrap().clone();
+    let (phase, failed_by) = match terminal {
+      | Some(Ok(())) => (1, 0),
+      | Some(Err(error)) if error == "boom" => (2, 2),
+      | Some(Err(error)) => {
+        assert!(error.contains("extract failed"), "{error}");
+        (2, 1)
+      },
+      | None if self.cancelled.load(Ordering::SeqCst) => (3, 0),
+      | None => (0, 0),
+    };
+    if phase != 0 {
+      self.stopped_at.get_or_insert(records.len());
+    }
+    let items = self.output.items.lock().unwrap().clone();
+    assert_eq!(items, (1..=i32::try_from(items.len()).unwrap()).collect::<Vec<_>>());
+    let calls = self.calls.load(Ordering::SeqCst);
+    let skipped = if self.config["decider"] == 1 { calls - items.len() } else { 0 };
+    json!({
+      "levels":self.config["levels"], "source":self.config["source"], "withMarker":false,
+      "decider":self.config["decider"], "extractThrows":self.config["extractThrows"],
+      "nextElem":self.next, "pulled":phase == 0 && self.upstream.remaining_demand() > 0,
+      "emitted":items.len(), "extractCalls":calls, "resumedSkips":skipped,
+      "phase":phase, "failedBy":failed_by, "recordsAtStop":self.stopped_at.unwrap_or(0),
+      "elementRecords":elements, "terminationRecords":records.len()-elements, "records":records,
+    })
+  }
+}
+
+fn replay(path: Path, rows: &[Row]) -> Option<Divergence> {
+  assert!(rows.len() > 1);
+  let mut harness = None;
+  for (step, row) in rows.iter().enumerate() {
+    if row.action.starts_with("initWith(") {
+      harness = Some(Harness::start(path, &row.s));
+    } else {
+      harness.as_mut().expect("initial state").apply(&row.action);
+    }
+    let actual = harness.as_mut().unwrap().observe(row.s["records"].as_array().unwrap().len());
+    if actual != row.s {
+      return Some(Divergence { step, action: row.action.clone(), actual, expected: row.s.clone() });
+    }
+  }
+  None
+}
+
+fn traces(data: &str) -> BTreeMap<String, Vec<Row>> {
+  serde_json::from_str(data).expect("Quint runs")
+}
+
+#[test]
+fn stream_log_runs_replay_on_interpreter() {
+  let runs = traces(include_str!("stream_log_traces.json"));
+  assert_eq!(runs.len(), 8);
+  for (name, rows) in runs {
+    for path in [Path::Flow, Path::Source] {
+      assert_eq!(replay(path, &rows), None, "{path:?} {name}");
+    }
+  }
+}
+
+#[test]
+fn stream_log_rejects_extract_when_off() {
+  let mutant = traces(include_str!("stream_log_extract_when_off_traces.json"));
+  let valid = traces(include_str!("stream_log_traces.json"));
+  let name = "plainLogDisabledElementTest";
+  let actual = valid[name][2].s.clone();
+  assert_eq!(actual["extractCalls"], 0);
+  let mut expected = actual.clone();
+  expected["extractCalls"] = json!(1);
+  for path in [Path::Flow, Path::Source] {
+    let diff = replay(path, &mutant[name]).expect("disabled extraction must diverge");
+    assert_eq!(
+      diff,
+      Divergence { step: 2, action: "upstreamPush".into(), actual: actual.clone(), expected: expected.clone() },
+      "{path:?}"
+    );
+  }
+}

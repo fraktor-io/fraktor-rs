@@ -28,13 +28,16 @@ scenarios:
     - downstreamPull
     - upstreamPush
     - upstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1704
   SCN-SLG-002:
     quint_runs:
     - disabledElementLoggingSkipsExtractTest
+    - plainLogDisabledElementTest
     quint_invariants:
     - offLevelProducesNoRecord
     - extractNotEvaluatedWhenElementLoggingOff
@@ -42,14 +45,19 @@ scenarios:
     - downstreamPull
     - upstreamPush
     - upstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    - mbt-replays/stream-log-extract-when-off.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_extract_when_off
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1671
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1718
   SCN-SLG-003:
     quint_runs:
     - attributeLevelsAndMarkerTest
+    - plainLogAttributeLevelsTest
     quint_invariants:
     - markerOnlyOnElementRecordsWithMarker
     - recordLevelMatchesConfiguredLevel
@@ -57,8 +65,10 @@ scenarios:
     - downstreamPull
     - upstreamPush
     - upstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1791
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1820-1825
@@ -69,8 +79,10 @@ scenarios:
     - failureRecordFormFollowsLevel
     quint_actions:
     - upstreamFail
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1683-1697
   SCN-SLG-005:
@@ -82,8 +94,10 @@ scenarios:
     - downstreamPull
     - upstreamPush
     - upstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1655-1662
   SCN-SLG-006:
@@ -96,8 +110,10 @@ scenarios:
     - downstreamPull
     - upstreamPush
     - upstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1672-1678
   SCN-SLG-007:
@@ -109,8 +125,10 @@ scenarios:
     quint_actions:
     - downstreamPull
     - downstreamCancel
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1706-1716
 negative_control_runs:
@@ -253,7 +271,10 @@ gaps:
 - id: GAP-SLG-001
   kind: unported-stage9
   issue: '#78'
-  note: 段 9A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 9B 以降で実施
+  note: >-
+    The shared replay for #256 and #716 covers unmarked Flow and Source logging only.
+    The marker runs disabledElementLoggingSkipsExtractTest and attributeLevelsAndMarkerTest
+    remain outside that replay, as do marker extraction and marker records.
 - id: GAP-SLG-002
   kind: log-format
   issue: '#78'

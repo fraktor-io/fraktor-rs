@@ -24,3 +24,8 @@ import StreamStage9
 #print axioms StreamStage9.Proofs.ask_reply_wrong_type_does_not_fail_fast
 #print axioms StreamStage9.Proofs.ask_reply_stop_never_skips
 #print axioms StreamStage9.Proofs.watched_stage_renamed_for_ask_is_ask
+#print axioms StreamStage9.Proofs.off_level_is_never_enabled
+#print axioms StreamStage9.Proofs.non_off_levels_are_enabled
+#print axioms StreamStage9.Proofs.only_error_attaches_cause_object
+#print axioms StreamStage9.Proofs.extract_evaluated_iff_element_logging_enabled
+#print axioms StreamStage9.Proofs.default_log_levels_match_pekko

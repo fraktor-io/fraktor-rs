@@ -18,8 +18,14 @@
 //! boundaries (`Flow.scala:529`).
 
 use alloc::{boxed::Box, string::String};
+use core::fmt;
 
-use crate::kernel::{attributes::Attributes, error::StreamError, materializer::StreamMaterializer, sync::Arc};
+use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+
+use crate::kernel::{
+  attributes::Attributes, error::StreamError, materializer::StreamMaterializer, operators::LogStage, sync::Arc,
+  traversal::NotUsed,
+};
 
 type MaterializedFlow<In, Out, Mat> = (Box<dyn FnMut(In) -> Out + Send>, Mat);
 type BoxedFlowFactoryFn<In, Out, Mat> =
@@ -133,5 +139,44 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
     }
     let effective = materializer.default_attributes().and(outer_attrs).and(&self.attributes);
     (self.factory)(materializer, &effective)
+  }
+}
+
+impl<T: Send + 'static> Flow<T, T, NotUsed> {
+  /// Creates a reusable `log` stage logging each element via [`fmt::Display`] (`Flow.log`).
+  #[must_use]
+  pub fn log(name: impl Into<String>) -> LogStage<T>
+  where
+    T: fmt::Display,
+  {
+    LogStage::new(name)
+  }
+
+  /// Creates a reusable `log` stage with a custom value extractor (`Flow.log(name, extract)`).
+  #[must_use]
+  pub fn log_with_extract<U: fmt::Display>(
+    name: impl Into<String>,
+    extract: impl Fn(&T) -> U + Send + Sync + 'static,
+  ) -> LogStage<T> {
+    LogStage::with_extract(name, extract)
+  }
+
+  /// Creates a reusable `log` stage with a custom [`LogPublisher`] (`Flow.log(name)(log)`).
+  #[must_use]
+  pub fn log_with_adapter(name: impl Into<String>, adapter: LogPublisher) -> LogStage<T>
+  where
+    T: fmt::Display,
+  {
+    LogStage::new(name).with_adapter(adapter)
+  }
+
+  /// Creates a reusable `log` stage with both a custom extractor and a custom [`LogPublisher`].
+  #[must_use]
+  pub fn log_with_extract_and_adapter<U: fmt::Display>(
+    name: impl Into<String>,
+    extract: impl Fn(&T) -> U + Send + Sync + 'static,
+    adapter: LogPublisher,
+  ) -> LogStage<T> {
+    LogStage::with_extract(name, extract).with_adapter(adapter)
   }
 }

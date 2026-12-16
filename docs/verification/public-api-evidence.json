@@ -429,6 +429,12 @@
     ],
     "scope": "イベント sink の置き換えと、古い sink の Drop からの読み戻し順を照合する。"
   },
+  "execution-host-deadline-timer": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-std/src/host_test.rs#optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries"
+    ],
+    "scope": "The standard execution host supplies a timer. Across all cancellation subsets of three pending jobs, each uncancelled decision and delivery runs once and cancelled jobs run neither."
+  },
   "explicit-ask-ref": {
     "quint": [
       "crates/fraktor-actor/specs/explicit_ask.qnt#askZero",
@@ -2076,6 +2082,19 @@
       "tools/lean/StreamDomain/Proofs.lean#length_field_accept_iff"
     ],
     "scope": "長さ欄の大きさで最大長と最小チャンクを判定する。計算関数がある場合の負の長さも扱う。"
+  },
+  "stream-log": {
+    "lean": [
+      "tools/lean/StreamStage9/Proofs.lean#off_level_is_never_enabled",
+      "tools/lean/StreamStage9/Proofs.lean#non_off_levels_are_enabled",
+      "tools/lean/StreamStage9/Proofs.lean#only_error_attaches_cause_object",
+      "tools/lean/StreamStage9/Proofs.lean#extract_evaluated_iff_element_logging_enabled",
+      "tools/lean/StreamStage9/Proofs.lean#default_log_levels_match_pekko"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_log.qnt#invariant"
+    ],
+    "scope": "Flow::log, Source::log, Attributes::log_levels, LogStage, and pure LogLevelsPolicy: Off suppression, per-event levels, extract evaluation gating, Error-only cause object attachment, custom adapter routing, supervision, and single termination record."
   },
   "stream-map-async": {
     "mbt": [
