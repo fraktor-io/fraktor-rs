@@ -19,6 +19,7 @@
 use std::{
   collections::VecDeque,
   fmt,
+  panic::panic_any,
   sync::{Condvar, Mutex},
   time::{Duration, Instant},
 };
@@ -66,17 +67,9 @@ impl<T: Send + 'static> TestSubscriber<T> {
   ///
   /// Panics if no [`SubscriberEvent`] arrives within `timeout`.
   pub fn expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T> {
-    let deadline = Instant::now() + timeout;
-    let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-    loop {
-      if let Some(event) = guard.events.pop_front() {
-        return event;
-      }
-      let remaining = deadline.saturating_duration_since(Instant::now());
-      assert!(!remaining.is_zero(), "timeout ({timeout:?}) while expecting SubscriberEvent");
-      let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
-      guard = next_guard;
-    }
+    self
+      .poll_event(timeout)
+      .unwrap_or_else(|| panic!("timeout ({timeout:?}) during expectMsg while waiting for SubscriberEvent"))
   }
 
   /// Pops and returns the next raw [`SubscriberEvent`], waiting up to `DEFAULT_TIMEOUT`.
@@ -91,7 +84,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// Panics if no event arrives before the default timeout or the next event is not
   /// `SubscriberEvent::OnSubscribe`.
   pub fn expect_subscription(&self) -> Arc<dyn Subscription> {
-    let event = self.expect_event();
+    self.expect_subscription_within(DEFAULT_TIMEOUT)
+  }
+
+  fn expect_subscription_within(&self, timeout: Duration) -> Arc<dyn Subscription> {
+    let event = self.expect_event_within(timeout);
     let SubscriberEvent::OnSubscribe(sub) = event else {
       panic!("expected OnSubscribe event");
     };
@@ -105,14 +102,14 @@ impl<T: Send + 'static> TestSubscriber<T> {
 
   /// Ensures a subscription was obtained (waiting for `OnSubscribe` if needed) and calls `request(n)`.
   pub fn request(&self, n: i64) -> &Self {
-    let sub = self.ensure_subscription();
+    let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
     sub.request(n);
     self
   }
 
   /// Ensures a subscription was obtained and calls `cancel()`.
   pub fn cancel(&self) -> &Self {
-    let sub = self.ensure_subscription();
+    let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
     sub.cancel();
     self
   }
@@ -149,7 +146,8 @@ impl<T: Send + 'static> TestSubscriber<T> {
     }
   }
 
-  /// Asserts that the next event is `OnNext` matching `pf`, returning its mapped value.
+  /// Asserts that the next event is `OnNext` matching `pf`, returning its mapped value
+  /// (`TestSubscriber.ManualProbe#expectNextPF`).
   ///
   /// # Panics
   ///
@@ -159,43 +157,47 @@ impl<T: Send + 'static> TestSubscriber<T> {
     self.expect_next_with_timeout_pf(DEFAULT_TIMEOUT, pf)
   }
 
-  /// Asserts that the next event arrives within `timeout` and is `OnNext` matching `pf`,
-  /// returning its mapped value (`TestSubscriber.Probe#expectNextWithTimeoutPF`).
+  /// Asserts that `OnNext` matching `pf` arrives within `max`, returning its mapped value
+  /// (`TestSubscriber.ManualProbe#expectNextWithTimeoutPF`).
   ///
   /// # Panics
   ///
-  /// Panics with a message containing `timeout` if no event arrives within `timeout`, or if the
-  /// next event is not `SubscriberEvent::OnNext` or `pf` returns `None`.
-  pub fn expect_next_with_timeout_pf<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R {
+  /// Panics if no event arrives within `max`, the next event is not `SubscriberEvent::OnNext`, or
+  /// `pf` returns `None`.
+  pub fn expect_next_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R {
+    const HINT: &str = "message matching partial function";
     self.consume_head_subscription();
-    match self.expect_event_within(timeout) {
-      | SubscriberEvent::OnNext(elem) => {
-        pf(&elem).unwrap_or_else(|| panic!("expected message matching partial function"))
+    let event = self.poll_event(max).unwrap_or_else(|| panic!("timeout ({max:?}) during expectMsg: {HINT}"));
+    let unexpected = match &event {
+      | SubscriberEvent::OnNext(elem) => match pf(elem) {
+        | Some(mapped) => return mapped,
+        | None => "OnNext",
       },
-      | SubscriberEvent::OnComplete => panic!("expected OnNext, got OnComplete"),
-      | SubscriberEvent::OnError(err) => panic!("expected OnNext, got OnError({err})"),
-      | SubscriberEvent::OnSubscribe(_) => panic!("expected OnNext, got OnSubscribe"),
-    }
+      | SubscriberEvent::OnComplete => "OnComplete",
+      | SubscriberEvent::OnError(_) => "OnError",
+      | SubscriberEvent::OnSubscribe(_) => "OnSubscribe",
+    };
+    panic!("expected: {HINT} but got unexpected message {unexpected}")
   }
 
-  /// Asserts that the next event is `OnNext` matching `pf` and returns the probe for chaining
-  /// (`TestSubscriber.Probe#expectNextChainingPF`).
+  /// Asserts that `OnNext` matching `pf` arrives within the default timeout and returns the probe
+  /// for chaining (`TestSubscriber.ManualProbe#expectNextChainingPF`).
   ///
   /// # Panics
   ///
   /// Panics under the same conditions as [`Self::expect_next_pf`].
   pub fn expect_next_chaining_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> &Self {
-    self.expect_next_chaining_pf_within(DEFAULT_TIMEOUT, pf)
+    self.expect_next_chaining_with_timeout_pf(DEFAULT_TIMEOUT, pf)
   }
 
-  /// Asserts that the next event arrives within `timeout` and is `OnNext` matching `pf`, and
-  /// returns the probe for chaining (`TestSubscriber.Probe#expectNextChainingPF(max, f)`).
+  /// Asserts that `OnNext` matching `pf` arrives within `max` and returns the probe for chaining
+  /// (`TestSubscriber.ManualProbe#expectNextChainingPF(max, f)`).
   ///
   /// # Panics
   ///
   /// Panics under the same conditions as [`Self::expect_next_with_timeout_pf`].
-  pub fn expect_next_chaining_pf_within<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self {
-    self.expect_next_with_timeout_pf(timeout, pf);
+  pub fn expect_next_chaining_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self {
+    let _mapped: R = self.expect_next_with_timeout_pf(max, pf);
     self
   }
 
@@ -209,32 +211,55 @@ impl<T: Send + 'static> TestSubscriber<T> {
     assert!(guard.events.is_empty(), "expected no message, but {} event(s) were queued", guard.events.len());
   }
 
-  /// Requests all elements until completion (`TestSubscriber.Probe#toStrict`, `StreamTestKitSpec.scala:32-71`).
+  /// Requests all elements and collects them until completion, waiting at most `at_most` in total
+  /// (`TestSubscriber.ManualProbe#toStrict`).
   ///
   /// # Panics
   ///
-  /// Panics if waiting for a subscription or event times out, or if `SubscriberEvent::OnError` is
-  /// received before completion.
-  pub fn to_strict(&self) -> Vec<T>
+  /// Panics if waiting for a subscription or event exceeds `at_most`, or if
+  /// `SubscriberEvent::OnError` is received before completion. The latter carries
+  /// a `(String, StreamError)` panic payload with the diagnostic and the original cause.
+  pub fn to_strict(&self, at_most: Duration) -> Vec<T>
   where
     T: fmt::Debug,
   {
-    let sub = self.ensure_subscription();
+    let deadline = Instant::now() + at_most;
+    let sub = self.ensure_subscription(deadline.saturating_duration_since(Instant::now()));
     sub.request(i64::MAX);
     let mut collected = Vec::new();
     loop {
-      match self.expect_event() {
+      match self.expect_event_within(deadline.saturating_duration_since(Instant::now())) {
         | SubscriberEvent::OnNext(elem) => collected.push(elem),
         | SubscriberEvent::OnComplete => return collected,
         | SubscriberEvent::OnError(err) => {
-          panic!("toStrict received OnError({err}) after collecting {collected:?}");
+          let message = format!(
+            "toStrict received OnError while draining stream! Accumulated elements: {collected:?}, cause: {err}"
+          );
+          eprintln!("{message}");
+          panic_any((message, err));
         },
         | SubscriberEvent::OnSubscribe(_) => {},
       }
     }
   }
 
-  fn ensure_subscription(&self) -> Arc<dyn Subscription> {
+  fn poll_event(&self, timeout: Duration) -> Option<SubscriberEvent<T>> {
+    let deadline = Instant::now() + timeout;
+    let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+      if let Some(event) = guard.events.pop_front() {
+        return Some(event);
+      }
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        return None;
+      }
+      let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
+      guard = next_guard;
+    }
+  }
+
+  fn ensure_subscription(&self, timeout: Duration) -> Arc<dyn Subscription> {
     let existing = {
       let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
       guard.subscription.clone()
@@ -242,7 +267,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
     if let Some(sub) = existing {
       return sub;
     }
-    self.expect_subscription()
+    self.expect_subscription_within(timeout)
   }
 
   fn consume_head_subscription(&self) {
@@ -302,15 +327,15 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
     out
   }
 
-  /// Asserts that the next events are `OnNext` of `elements`, in order
-  /// (`TestSubscriber.Probe#expectNextN(all)`).
+  /// Asserts that the next events are `OnNext` of each element of `all`, in order
+  /// (`TestSubscriber.ManualProbe#expectNextN(all)`).
   ///
   /// # Panics
   ///
-  /// Panics at the first event that is not `OnNext` of the corresponding element, or if waiting
-  /// for an event times out.
-  pub fn expect_next_elements(&self, elements: impl IntoIterator<Item = T>) -> &Self {
-    for expected in elements {
+  /// Panics if an event does not arrive before the default timeout or does not equal the next
+  /// expected `OnNext`.
+  pub fn expect_next_n_elements(&self, all: impl IntoIterator<Item = T>) -> &Self {
+    for expected in all {
       self.expect_next(expected);
     }
     self

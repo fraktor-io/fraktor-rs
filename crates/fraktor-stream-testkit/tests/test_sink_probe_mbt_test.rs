@@ -109,17 +109,17 @@ impl Replay {
         self.check(|probe| probe.expect_next_with_timeout_pf(window, partial(value(argument))));
       },
       | "expectNextChainingPFWithin" => self.check(|probe| {
-        probe.expect_next_chaining_pf_within(window, partial(value(argument)));
+        probe.expect_next_chaining_with_timeout_pf(window, partial(value(argument)));
       }),
       | "expectNextElements" => {
         let elements: Vec<i32> = serde_json::from_str(argument).expect("expectNextElements argument");
         self.check(|probe| {
-          probe.expect_next_elements(elements);
+          probe.expect_next_n_elements(elements);
         });
       },
       | "toStrict" => {
         let mut collected = Vec::new();
-        self.check(|probe| collected = probe.to_strict());
+        self.check(|probe| collected = probe.to_strict(window));
         if self.observed.verdict == "pass" {
           self.observed.collected = collected;
         }
@@ -137,7 +137,13 @@ impl Replay {
           .downcast_ref::<String>()
           .cloned()
           .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_owned()))
-          .unwrap_or_default();
+          .or_else(|| {
+            payload.downcast_ref::<(String, StreamError)>().map(|(message, cause)| {
+              assert!(cause.same_instance(&self.error));
+              message.clone()
+            })
+          })
+          .expect("expected a probe diagnostic");
         let (failure, collected) = classify(&message, &self.observed.collected);
         Observed { verdict: String::from("fail"), failure, collected }
       },
@@ -148,22 +154,24 @@ impl Replay {
 /// The model's failure kind of a probe assertion message, and what `toStrict` reports it collected.
 fn classify(message: &str, collected: &[i32]) -> (String, Vec<i32>) {
   if let Some(rest) = message.strip_prefix("toStrict received OnError") {
-    let list = rest.rsplit_once("after collecting ").map_or("[]", |(_, list)| list);
+    let (_, elements) = rest.split_once("Accumulated elements: ").expect("missing collected elements");
+    let (list, _) = elements.split_once(", cause: ").expect("missing stream error");
     return (String::from("on-error"), serde_json::from_str(list).expect("collected elements in toStrict message"));
   }
-  let failure = if message.starts_with("timeout (") && message.ends_with(") while expecting SubscriberEvent") {
-    "timeout"
-  } else if message == "expected message matching partial function" {
-    "no-match"
-  } else if message.starts_with("expected OnComplete, got OnError(")
-    || message == "expected OnComplete, got OnNext"
-    || message == "expected OnError, got OnNext"
-    || message.contains("expected OnNext(") && message.contains(", got OnNext(")
-  {
-    "mismatch"
-  } else {
-    panic!("unexpected probe assertion: {message}")
-  };
+  let failure =
+    if message.starts_with("timeout (") && message.ends_with(") during expectMsg: message matching partial function") {
+      "timeout"
+    } else if message == "expected: message matching partial function but got unexpected message OnNext" {
+      "no-match"
+    } else if message.starts_with("expected OnComplete, got OnError(")
+      || message == "expected OnComplete, got OnNext"
+      || message == "expected OnError, got OnNext"
+      || message.contains("expected OnNext(") && message.contains(", got OnNext(")
+    {
+      "mismatch"
+    } else {
+      panic!("unexpected probe assertion: {message}")
+    };
   (String::from(failure), collected.to_vec())
 }
 

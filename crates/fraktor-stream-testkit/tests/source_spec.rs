@@ -159,7 +159,7 @@ fn test_subscriber_awaits_async_publisher_from_other_thread() {
     upstream.send_complete();
   });
 
-  assert_eq!(probe.to_strict(), vec![10, 20]);
+  assert_eq!(probe.to_strict(dilated(Duration::from_secs(3))), vec![10, 20]);
   producer.join().expect("producer thread completes");
 }
 

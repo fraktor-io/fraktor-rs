@@ -25,7 +25,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::have_all_events_accessible_from_manual_probes
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
@@ -42,7 +42,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:162-175
@@ -55,7 +55,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
@@ -67,7 +67,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-boundary-demand.json]
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-588
@@ -89,9 +89,10 @@ scenarios:
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
       - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_or_error_with_right_element_and_error
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_error_returns_same_error_instance
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_elements_given_specific_elements_then_complete
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_or_error_with_right_element
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_or_error_with_right_exception
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_error
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_n_given_specific_elements
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:562-574
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
@@ -120,12 +121,12 @@ scenarios:
     rust_tests:
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
       - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_or_error_fails_if_the_next_element_is_not_the_expected_one
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_error_fails_if_no_error_signalled
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_complete_fails_if_error_signalled
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_complete_fails_if_next_element_signalled
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_pf_fails_with_wrong_element
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_chaining_pf_fails_with_wrong_element
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_or_error_fail_if_the_next_element_is_not_the_expected_one
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_error_fail_if_no_error_signalled
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_complete_should_fail_if_error_signalled
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_complete_should_fail_if_next_element_signalled
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_pf_should_fail_with_wrong_element
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_chaining_pf_should_fail_with_wrong_element
     pekko_sources:
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:67
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
@@ -146,8 +147,8 @@ scenarios:
     # Source.tick は未移植のため、Rust の試験では遅れて届く要素をスレッドが Probe へ渡す。
     rust_tests:
       - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_with_timeout_pf_fails_after_timeout_when_element_delayed
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_expect_next_chaining_pf_fails_after_timeout_when_element_delayed
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_with_timeout_pf_should_fail_after_timeout_when_element_delayed
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_chaining_pf_should_fail_after_timeout_when_element_delayed
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:808-813
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:833-836
@@ -161,7 +162,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
       - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
-      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_with_failing_source_panics
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict_with_failing_source
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:919-944
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:36-65
@@ -286,7 +287,7 @@ source_cases:
     case: "#expectNextN given specific elements"
     scenarios: [SCN-SBD-001]
   # Scala の Seq と Java の List を取る expectNextN の多重定義は、Rust では IntoIterator を取る
-  # expect_next_elements 1 つにまとまる。
+  # expect_next_n_elements 1 つにまとまる。
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextN given specific elements for java list"
     scenarios: [SCN-SBD-005]
