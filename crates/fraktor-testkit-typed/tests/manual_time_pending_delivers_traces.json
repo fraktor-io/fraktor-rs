@@ -1,0 +1,3 @@
+{
+"nonRepeatedTicksTest":[{"action":"init","delivered":0,"lastNoMessage":true,"pingPending":false,"stopQueued":false},{"action":"spawnTicker(10, false)","delivered":1,"lastNoMessage":true,"pingPending":false,"stopQueued":false},{"action":"expectNoMessageFor(9)","delivered":1,"lastNoMessage":true,"pingPending":false,"stopQueued":false},{"action":"timePasses(2)","delivered":2,"lastNoMessage":true,"pingPending":false,"stopQueued":false},{"action":"expectNoMessageFor(10)","delivered":2,"lastNoMessage":true,"pingPending":false,"stopQueued":false}]
+}

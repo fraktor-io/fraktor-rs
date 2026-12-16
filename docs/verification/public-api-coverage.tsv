@@ -1021,6 +1021,7 @@ pub const fn fraktor_testkit::test_kit::ReceiveWhile::messages(mut self, message
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::new() -> Self	gap-testkit-state
 pub const fn fraktor_testkit_typed::TestKitSettings::throw_on_shutdown_timeout(&self) -> bool	gap-testkit-state
 pub const fn fraktor_testkit_typed::TestKitSettings::time_factor(&self) -> f64	gap-testkit-state
+pub const fn fraktor_testkit_typed::TestKitSettings::with_expect_no_message_default_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_testkit_typed::TestKitSettings::with_time_factor(time_factor: f64) -> Self	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::cause_type_id(&self) -> Option<TypeId>	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::level(&self) -> LogLevel	gap-testkit-state
@@ -4951,6 +4952,10 @@ pub fn fraktor_testkit::test_kit_extension::TestKitSettings::test_time_factor(&s
 pub fn fraktor_testkit::test_kit_extension::TestTimeFactor::dilated(self, duration: Duration) -> Duration	testkit-time-factor
 pub fn fraktor_testkit::test_kit_extension::TestTimeFactor::from_env() -> Self	gap-testkit-state
 pub fn fraktor_testkit::test_kit_extension::TestTimeFactor::new(factor: f64) -> Self	gap-testkit-state
+pub fn fraktor_testkit_typed::ManualTime::config() -> ActorSystemSetup	typed-manual-time
+pub fn fraktor_testkit_typed::ManualTime::expect_no_message_for<M: Send + Debug + 'static>(&self, duration: Duration, probe: &TestProbe<M>)	typed-manual-time
+pub fn fraktor_testkit_typed::ManualTime::from_system<T: Send + 'static>(system: &ActorSystem<T>) -> Self	typed-manual-time
+pub fn fraktor_testkit_typed::ManualTime::time_passes(&self, amount: Duration)	typed-manual-time
 pub fn fraktor_testkit_typed::TestException::message(&self) -> &str	gap-testkit-state
 pub fn fraktor_testkit_typed::TestException::new(message: impl Into<String>) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::TestKitSettings::default_actor_system_shutdown_timeout(&self) -> Duration	gap-testkit-state
@@ -7321,6 +7326,7 @@ pub struct fraktor_testkit::test_kit::TestProbe	gap-testkit-state
 pub struct fraktor_testkit::test_kit::expected_messages::ClassOf<T>	gap-testkit-state
 pub struct fraktor_testkit::test_kit_extension::TestKitSettings	gap-testkit-state
 pub struct fraktor_testkit::test_kit_extension::TestTimeFactor	gap-testkit-state
+pub struct fraktor_testkit_typed::ManualTime	typed-manual-time
 pub struct fraktor_testkit_typed::TestException	gap-testkit-state
 pub struct fraktor_testkit_typed::TestKitSettings	gap-testkit-state
 pub struct fraktor_testkit_typed::actor_test_kit::ActorTestKit	gap-testkit-state

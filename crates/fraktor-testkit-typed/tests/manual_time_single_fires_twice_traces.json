@@ -1,0 +1,3 @@
+{
+"delayedMessageIsDetectedTest":[{"action":"init","delivered":0,"lastNoMessage":true,"pingPending":false,"stopQueued":false},{"action":"spawnTicker(1, false)","delivered":0,"lastNoMessage":true,"pingPending":false,"stopQueued":false},{"action":"expectNoMessageFor(2)","delivered":2,"lastNoMessage":false,"pingPending":false,"stopQueued":false}]
+}

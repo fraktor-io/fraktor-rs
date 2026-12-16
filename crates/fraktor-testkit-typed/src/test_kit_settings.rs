@@ -36,6 +36,7 @@ const MIN_ENV_TIME_FACTOR: f64 = 1.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TestKitSettings {
   time_factor: f64,
+  expect_no_message_default: Duration,
 }
 
 impl TestKitSettings {
@@ -62,7 +63,16 @@ impl TestKitSettings {
   /// Panics when `time_factor` is not finite and strictly positive.
   pub const fn with_time_factor(time_factor: f64) -> Self {
     assert!(time_factor > 0.0 && time_factor < f64::INFINITY, "the time factor must be a finite positive number");
-    Self { time_factor }
+    Self { time_factor, expect_no_message_default: Duration::from_millis(100) }
+  }
+
+  /// Returns a copy of these settings with `expect-no-message-default` set to
+  /// `timeout` (before dilation).
+  ///
+  /// Mirrors `pekko.actor.testkit.typed.expect-no-message-default`.
+  pub const fn with_expect_no_message_default_timeout(mut self, timeout: Duration) -> Self {
+    self.expect_no_message_default = timeout;
+    self
   }
 
   /// Returns the time factor.
@@ -89,7 +99,7 @@ impl TestKitSettings {
   /// Returns how long `expect_no_message` waits by default
   /// (`expect-no-message-default`).
   pub fn expect_no_message_default_timeout(&self) -> Duration {
-    self.dilated(Duration::from_millis(100))
+    self.dilated(self.expect_no_message_default)
   }
 
   /// Returns how long `LoggingTestKit::expect` waits for the events it
