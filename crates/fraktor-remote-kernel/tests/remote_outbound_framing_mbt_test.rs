@@ -27,6 +27,7 @@ mod support {
 use core::mem::take;
 
 use fraktor_remote_kernel::kernel::{
+  artery::AdvancedSettings,
   connection::OutboundConnection,
   envelope::{EnvelopeHeader, HeaderRef},
   handshake::{HandshakeOutlet, OutboundItem},
@@ -39,7 +40,7 @@ use support::{call, load, mismatch};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag", content = "value")]
 enum Write {
-  Header(u8),
+  Header { magic: String, lane: u8 },
   Frame(usize),
 }
 
@@ -73,22 +74,22 @@ impl Wire {
   fn writes(&self) -> Vec<Write> {
     let mut bytes = self.0.as_slice();
     let mut writes = Vec::new();
+    if !bytes.is_empty() {
+      let (magic, header) = bytes.split_at(TcpMagic::LENGTH);
+      let (&lane, rest) = header.split_first().expect("connection header includes its lane");
+      writes.push(Write::Header { magic: String::from_utf8(magic.to_vec()).expect("ASCII magic in fixture"), lane });
+      bytes = rest;
+    }
     while !bytes.is_empty() {
-      if let Some(header) = bytes.strip_prefix(b"PEKK") {
-        let (&lane, rest) = header.split_first().expect("connection header includes its lane");
-        writes.push(Write::Header(lane));
-        bytes = rest;
-      } else {
-        let (prefix, body) = bytes.split_at(FrameLength::WIDTH);
-        let length = u32::from_le_bytes(prefix.try_into().expect("length prefix")) as usize;
-        let (envelope, rest) = body.split_at(length);
-        let (header, offset) = EnvelopeHeader::decode(envelope).expect("complete envelope");
-        assert_eq!(header.manifest, HeaderRef::Literal("s".into()));
-        assert_eq!((header.serializer, header.origin_uid), (99, 11));
-        assert!(envelope[offset..].iter().all(|byte| *byte == b'x'));
-        writes.push(Write::Frame(length));
-        bytes = rest;
-      }
+      let (prefix, body) = bytes.split_at(FrameLength::WIDTH);
+      let length = u32::from_le_bytes(prefix.try_into().expect("length prefix")) as usize;
+      let (envelope, rest) = body.split_at(length);
+      let (header, offset) = EnvelopeHeader::decode(envelope).expect("complete envelope");
+      assert_eq!(header.manifest, HeaderRef::Literal("s".into()));
+      assert_eq!((header.serializer, header.origin_uid), (99, 11));
+      assert!(envelope[offset..].iter().all(|byte| *byte == b'x'));
+      writes.push(Write::Frame(length));
+      bytes = rest;
     }
     writes
   }
@@ -132,7 +133,7 @@ impl Harness {
       connection: OutboundConnection::with_limits(
         Wire::default(),
         Chunks,
-        TcpMagic::DEFAULT,
+        AdvancedSettings::from_tcp_magic_strings(&["TEST", "PEKK"]).tcp_magic(),
         lane,
         11,
         FrameLimits::new(37, 39),
@@ -183,14 +184,21 @@ fn outbound_limits_replay() {
 
 #[test]
 fn outbound_limits_reject_mutants() {
+  let traces = load::<State>(include_str!("remote_outbound_framing_wrong_magic_traces.json"));
+  let mut harness = Harness::new(StreamId::Ordinary);
+  let diff = mismatch(&traces["bugWriteWrongMagicTest"], |action| harness.apply(action)).expect("wrong header magic");
+  assert_eq!((diff.step, diff.action.as_str()), (1, "pushWith(35, true, 1)"));
+  assert_eq!(diff.actual.outbound.writes, vec![Write::Header { magic: "TEST".into(), lane: 2 }, Write::Frame(35)]);
+  assert_eq!(diff.expected.outbound.writes, vec![Write::Header { magic: "PEKK".into(), lane: 2 }, Write::Frame(35)]);
+
   let traces = load::<State>(include_str!("remote_outbound_framing_write_oversize_traces.json"));
   let mut harness = Harness::new(StreamId::Ordinary);
   let diff = mismatch(&traces["bugWriteOversizeFrameTest"], |action| harness.apply(action)).expect("oversize write");
-  assert_eq!((diff.step, diff.action.as_str()), (1, "pushWith(38, false)"));
+  assert_eq!((diff.step, diff.action.as_str()), (1, "pushWith(38, false, 0)"));
   assert_eq!((diff.actual.outbound.dropped, diff.actual.outbound.writes), (1, vec![]));
   assert_eq!(
     (diff.expected.outbound.dropped, diff.expected.outbound.writes),
-    (0, vec![Write::Header(2), Write::Frame(38)])
+    (0, vec![Write::Header { magic: "TEST".into(), lane: 2 }, Write::Frame(38)])
   );
 
   let traces = load::<State>(include_str!("remote_outbound_framing_revive_rejected_traces.json"));
@@ -200,6 +208,6 @@ fn outbound_limits_reject_mutants() {
   assert_eq!((diff.actual.outbound.dropped, diff.actual.outbound.writes), (1, vec![]));
   assert_eq!(
     (diff.expected.outbound.dropped, diff.expected.outbound.writes),
-    (0, vec![Write::Header(2), Write::Frame(35)])
+    (0, vec![Write::Header { magic: "TEST".into(), lane: 2 }, Write::Frame(35)])
   );
 }
