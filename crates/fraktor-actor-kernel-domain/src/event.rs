@@ -14,12 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The judgments the event stream makes when starting loggers.
+//! Event stream and actor event bus decisions.
 
 mod logger_init_reply;
 mod logger_init_verdict;
+mod notification_sequence;
 mod utc_time_of_day;
 
 pub use logger_init_reply::LoggerInitReply;
 pub use logger_init_verdict::LoggerInitVerdict;
+pub use notification_sequence::NotificationSequence;
 pub use utc_time_of_day::UtcTimeOfDay;

@@ -28,7 +28,6 @@ mod quarantine_association;
 mod quarantine_notice;
 mod quarantine_origin_policy;
 mod quarantine_send_outcome;
-mod quarantine_stream_state;
 
 pub use inbound_envelope_origin::InboundEnvelopeOrigin;
 pub use inbound_packet::InboundPacket;
@@ -40,4 +39,3 @@ pub use quarantine_association::QuarantineAssociation;
 pub use quarantine_notice::QuarantineNotice;
 pub use quarantine_origin_policy::QuarantineOriginPolicy;
 pub use quarantine_send_outcome::QuarantineSendOutcome;
-pub use quarantine_stream_state::QuarantineStreamState;

@@ -29,8 +29,7 @@ scenarios:
     - tailSubscribeAndPull
     - reentrantCallbackAfterMaterialize
     - onUpstreamFinish
-    mbt_replays:
-    - mbt-replays/stream-substream-prefix-tail.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:311-359
@@ -42,8 +41,7 @@ scenarios:
     quint_actions:
     - pushPrefixElement
     - tailSubscriptionTimeoutCancel
-    mbt_replays:
-    - mbt-replays/stream-substream-prefix-tail.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:290-307
@@ -59,8 +57,7 @@ scenarios:
     - pushPrefixElement
     - earlyDownstreamCancel
     - nestedFlowFinishPort
-    mbt_replays:
-    - mbt-replays/stream-substream-prefix-tail.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:65-185
@@ -72,8 +69,7 @@ scenarios:
     quint_actions:
     - selectFlatMapPrefixNoPropagate
     - earlyDownstreamCancel
-    mbt_replays:
-    - mbt-replays/stream-substream-prefix-tail.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:113-129
@@ -85,8 +81,7 @@ scenarios:
     quint_actions:
     - selectFlatMapPrefixPropagate
     - abruptTerminatePostStop
-    mbt_replays:
-    - mbt-replays/stream-substream-prefix-tail.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:57-63
@@ -98,8 +93,7 @@ scenarios:
     quint_actions:
     - selectFlatMapPrefixPropagate
     - onUpstreamFailure
-    mbt_replays:
-    - mbt-replays/stream-substream-prefix-tail.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:87-95
@@ -113,8 +107,7 @@ scenarios:
     - selectFlatMapPrefixPropagate
     - onUpstreamFinish
     - nestedFlowFinishPort
-    mbt_replays:
-    - mbt-replays/stream-substream-prefix-tail.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:80-85

@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-16-issue-721-iterator-completion",
+  "detected_at": "2026-12-16",
+  "summary": "The iterator source needed an extra pull to complete after emitting the last element.",
+  "detection_stage": "post-merge",
+  "detection_method": "mbt",
+  "target": "crates/fraktor-stream-kernel/src/kernel/operators/recover_source.rs",
+  "prevented_before_merge": false,
+  "is_negative_control": false,
+  "issue": 721,
+  "pr": null,
+  "evidence": {
+    "detail": "The production graph delivered both elements but remained active after the second pull in iteratorExhaustionTest.",
+    "commit": "adc3e227e6eabe6e5a84b8da002e9646ee1b6fa4",
+    "command": "cargo test -p fraktor-stream-kernel --test basic_sources_sinks_mbt_test basic_sources_replay",
+    "test": "basic_sources_replay",
+    "log_excerpt": "step: 2, action: IteratorPull, actual: Snapshot { phase: 0, emitted_count: 2, iter_remaining: 0 }, expected: Snapshot { phase: 1, emitted_count: 2, iter_remaining: 0 }"
+  }
+}

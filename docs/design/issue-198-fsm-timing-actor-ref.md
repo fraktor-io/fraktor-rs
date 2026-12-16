@@ -1262,7 +1262,7 @@ This confirms the hypothesis in §6.4 item 1. Removing the guard broke 0 existin
 
 - Add `FsmHandle::set_state_names(&self, names: Vec<S>)` and `FsmHandle::has_state_function(&self, state: &S) -> bool` populated in `Fsm::attach_handle` (`fsm.rs:190-200`) so `TestFsmRef::set_state` knows whether the target state exists.
 - Pre-existing async difference: `TestFsmRef::set_state` reflects the transition after `settle` rather than before throwing (fixed later in #390 per `issue-181-testfsmref.md` §10).
-- Public API / CHANGELOG line for PR and commit bodies (no `CHANGELOG.md` in repo):
+- Public API release note for the PR and commit bodies:
 
 > `fraktor-actor`: FSM timers and state timeouts longer than the new `FSM_TIMER_MAX_DELAY` (10 ms × `i32::MAX`, about 248 days, Pekko's `checkMaxDelay` at its default tick) now panic when they are armed, as Pekko's scheduler rejects them, instead of being accepted and never firing. `TestFsmRef` panics in the calling test after the machine has taken the call, as `TestFSMRef` throws after `setState` has made the transition, and every `TestFsmRef` accessor panics with `underlying actor is terminated` once the machine has stopped.
 

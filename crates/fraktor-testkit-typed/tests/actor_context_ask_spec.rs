@@ -502,3 +502,43 @@ fn actor_context_ask_must_unwrap_error_with_custom_exception_status_reply_messag
     | other => panic!("expected ErrorReport, got {other:?}"),
   }
 }
+
+#[test]
+fn actor_context_ask_zero_timeout_sends_once_and_maps_only_failure() {
+  let mut kit = ActorTestKit::new("ContextZero");
+  let mut remote = ActorTestKit::new("ContextTarget");
+  let plain = remote.create_test_probe::<ActorRef<u32>>();
+  let status = remote.create_test_probe::<ActorRef<StatusReply<u32>>>();
+  let outcomes = kit.create_test_probe::<String>();
+  let plain_ref = plain.actor_ref().clone();
+  let status_ref = status.actor_ref().clone();
+  let report = outcomes.actor_ref().clone();
+  let stopped = kit.system().dead_letters::<ActorRef<u32>>();
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    ctx.ask(&plain_ref, Duration::ZERO, |reply| reply, |result| format!("plain {result:?}"));
+    ctx.ask_with_status(&status_ref, Duration::ZERO, |reply| reply, |result| format!("status {result:?}"));
+    ctx.ask(&stopped, Duration::ZERO, |reply| reply, |result| format!("stopped {result:?}"));
+    let report = report.clone();
+    Behaviors::receive_message(move |event| {
+      report.tell(event);
+      Behaviors::same()
+    })
+  }));
+  for (api, reason) in
+    [("plain", "must be positive"), ("status", "must be positive"), ("stopped", "already been terminated")]
+  {
+    let event = outcomes.receive_message();
+    assert!(event.starts_with(api) && event.contains(reason), "{event}");
+  }
+  let reply = plain.receive_message();
+  assert_eq!(reply, remote.system().dead_letters::<u32>());
+  reply.tell(42);
+  let reply = status.receive_message();
+  assert_eq!(reply, remote.system().dead_letters::<StatusReply<u32>>());
+  reply.tell(StatusReply::success(42));
+  plain.expect_no_message();
+  status.expect_no_message();
+  outcomes.expect_no_message();
+  kit.shutdown_test_kit();
+  remote.shutdown_test_kit();
+}

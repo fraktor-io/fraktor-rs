@@ -89,6 +89,9 @@ def run_check_pr_with_oversized_python(check_pr_text: str) -> subprocess.Complet
         npm_shim = bin_dir / "npm"
         npm_shim.write_text(NPM_AISLOP_SHIM, encoding="utf-8")
         npm_shim.chmod(0o755)
+        rustup_stub = bin_dir / "rustup"
+        rustup_stub.write_text("#!/bin/sh\necho thumbv7em-none-eabihf\n", encoding="utf-8")
+        rustup_stub.chmod(0o755)
         pause_file = root / "pause.json"
         pause_file.write_text('{"active": false}', encoding="utf-8")
 
@@ -110,6 +113,7 @@ def run_check_pr_with_oversized_python(check_pr_text: str) -> subprocess.Complet
             "select_check_pr_jobs.py",
         ):
             shutil.copy(SCRIPTS / name, repo / "scripts" / name)
+        (repo / "scripts" / "select_formal_targets.py").write_text("print('{\"targets\": []}')\n", encoding="utf-8")
         for path in {*(test.path for test in python_tests(REPO)), *RUN_ELSEWHERE}:
             (repo / path).parent.mkdir(parents=True, exist_ok=True)
             (repo / path).write_text("", encoding="utf-8")
@@ -117,7 +121,6 @@ def run_check_pr_with_oversized_python(check_pr_text: str) -> subprocess.Complet
         env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "HOME": temporary,
-            "FRAKTOR_CHECK_PR_QUEUED": "1",
             "FRAKTOR_CHECK_PR_LOG_DIR": str(root / "logs"),
             "FRAKTOR_LOCAL_RUST_PAUSE_FILE": str(pause_file),
             "AISLOP_TEST_CLI": str(AISLOP_CLI),
@@ -135,13 +138,7 @@ def run_check_pr_with_oversized_python(check_pr_text: str) -> subprocess.Complet
         subprocess.run([*git, "commit", "-qm", "oversized python"], cwd=repo, env=env, check=True)
 
         return subprocess.run(
-            ["bash", "scripts/check_pr.sh", "--core-only"],
-            cwd=repo,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
+            ["bash", "scripts/check_pr.sh"], cwd=repo, env=env, capture_output=True, text=True, timeout=60, check=False
         )
 
 

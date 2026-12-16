@@ -10,19 +10,7 @@ if [[ "${FRAKTOR_REQUIRE_LEAN_KERNEL:-0}" == "1" ]] || command -v lake >/dev/nul
     echo "ERROR: FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires lake on PATH" >&2
     exit 1
   fi
-  has_lean_ticket=0
-  if [[ -n "${HEAVY_QUEUE_HELD:-}" && -f "${HEAVY_QUEUE_HELD}" && -f "${HEAVY_QUEUE_HELD}.started" ]]; then
-    if grep -qE '"kind": "lean"|"exclusive": true' "${HEAVY_QUEUE_HELD}"; then
-      has_lean_ticket=1
-    fi
-  fi
-  if [[ "${CI:-}" == "true" || "${GITHUB_ACTIONS:-}" == "true" || "${has_lean_ticket}" == "1" ]]; then
-    (cd tools/doc-semantic-verify/lean && lake build)
-  elif command -v heavy-queue >/dev/null 2>&1; then
-    (cd tools/doc-semantic-verify/lean && heavy-queue run --kind lean -- lake build)
-  else
-    (cd tools/doc-semantic-verify/lean && lake build)
-  fi
+  (cd tools/doc-semantic-verify/lean && lake build)
   uv run --with pyyaml python3 tools/doc-semantic-verify/scripts/check_lean_proofs.py
 else
   echo "doc-semantic-verify: lake not found on PATH; running check_lean_proofs.py --skip-axioms (set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to fail closed)" >&2

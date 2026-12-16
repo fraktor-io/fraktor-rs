@@ -31,14 +31,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, RestartWindow, SupervisorStrategy};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause, RestartWindow, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext as ClassicActorContext, Props as ClassicProps};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_actor_typed::adapter::{
   ClassicActorContextOps, ClassicActorRefOps, TypedActorContextOps, TypedActorRefOps,
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal};
+use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy as TypedStrategy};
 use fraktor_actor_typed::context::ActorContext;
 use fraktor_actor_typed::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
@@ -78,7 +78,7 @@ enum ParentCmd {
   Hello(&'static str),
   SpawnClassic,
   SpawnFailingClassicWatched,
-  SpawnTyped,
+  SpawnTyped { supervised: bool },
   Watch(Child),
   ArmRespawn,
   Stop(Child),
@@ -88,6 +88,7 @@ enum ParentCmd {
 enum TypedChildMsg {
   Hello(&'static str),
   Fail,
+  Throw(Arc<TestException>),
 }
 
 #[derive(Default)]
@@ -97,6 +98,7 @@ struct Shared {
   classic_starts: AtomicUsize,
   adapted_starts: AtomicUsize,
   respawn: AtomicBool,
+  thrown: Mutex<Option<Arc<TestException>>>,
   signals: Mutex<Vec<String>>,
   handled: Mutex<Vec<String>>,
 }
@@ -160,6 +162,7 @@ fn typed_child(shared: Arc<Shared>) -> Behavior<TypedChildMsg> {
       shared.handled(label);
       Ok(Behaviors::same())
     },
+    | TypedChildMsg::Throw(cause) => panic_any(cause),
     | TypedChildMsg::Fail => Err(ActorError::from(TestException::new("typed child fails"))),
   })
 }
@@ -182,14 +185,22 @@ fn watch(context: &mut dyn ActorContext<ParentCmd>, shared: &Arc<Shared>, child:
   }
 }
 
-fn signal_name(shared: &Shared, terminated: &ActorRef<Infallible>, failed: bool) -> (Child, String) {
+fn signal_name(shared: &Shared, terminated: &ActorRef<Infallible>, cause: Option<&FailureCause>) -> (Child, String) {
   let classic = shared.classic.lock().unwrap().clone();
   let child = if terminated.classic_ref() == classic { Child::Classic } else { Child::Typed };
   let name = match child {
     | Child::Classic => "classic",
     | Child::Typed => "typed",
   };
-  let kind = if failed { "ChildFailed" } else { "Terminated" };
+  if let (Child::Typed, Some(cause)) = (child, cause) {
+    let thrown = shared.thrown.lock().unwrap().clone();
+    if let Some(original) = thrown {
+      let same = cause.with_ref::<Arc<TestException>, _>(|value| Arc::ptr_eq(value, &original)).unwrap();
+      let identity = if same == Some(true) { "original" } else { "replaced" };
+      return (child, format!("ChildFailed(typed,{identity})"));
+    }
+  }
+  let kind = if cause.is_some() { "ChildFailed" } else { "Terminated" };
   (child, format!("{kind}({name})"))
 }
 
@@ -214,8 +225,13 @@ fn parent_receive(shared: Arc<Shared>) -> Behavior<ParentCmd> {
           start_classic(context, &shared, failing_classic_child());
           watch(context, &shared, Child::Classic);
         },
-        | ParentCmd::SpawnTyped => {
-          let child = context.spawn_anonymous(typed_child(Arc::clone(&shared)));
+        | ParentCmd::SpawnTyped { supervised } => {
+          let behavior = typed_child(Arc::clone(&shared));
+          let behavior =
+            if supervised { Behaviors::supervise(behavior).on_failure_any(TypedStrategy::stop()) } else { behavior };
+          let child = context.spawn_anonymous(behavior);
+          let previous = shared.thrown.lock().unwrap().take();
+          drop(previous);
           *shared.typed.lock().unwrap() = Some(child);
         },
         | ParentCmd::Watch(child) => watch(context, &shared, child),
@@ -226,12 +242,12 @@ fn parent_receive(shared: Arc<Shared>) -> Behavior<ParentCmd> {
       Behaviors::same()
     },
     move |context, signal| {
-      let (terminated, failed) = match signal {
-        | Signal::Terminated(terminated) => (terminated.actor_ref().clone(), false),
-        | Signal::ChildFailed(child_failed) => (child_failed.actor_ref().clone(), true),
+      let (terminated, cause) = match signal {
+        | Signal::Terminated(terminated) => (terminated.actor_ref(), None),
+        | Signal::ChildFailed(child_failed) => (child_failed.actor_ref(), Some(child_failed.cause())),
         | _ => return Behaviors::unhandled(),
       };
-      let (child, name) = signal_name(&on_signal, &terminated, failed);
+      let (child, name) = signal_name(&on_signal, terminated, cause);
       on_signal.signals.lock().unwrap().push(name);
       if matches!(child, Child::Classic) && on_signal.respawn.load(Ordering::SeqCst) {
         // Re-enters the context from inside the signal.
@@ -334,7 +350,14 @@ impl Harness {
       },
       | "spawnClassic" => self.parent.tell(ParentCmd::SpawnClassic),
       | "spawnFailingClassicWatched" => self.parent.tell(ParentCmd::SpawnFailingClassicWatched),
-      | "spawnTyped" => self.parent.tell(ParentCmd::SpawnTyped),
+      | "spawnTyped" => self.parent.tell(ParentCmd::SpawnTyped { supervised: false }),
+      | "spawnSupervisedTyped" => self.parent.tell(ParentCmd::SpawnTyped { supervised: true }),
+      | "throwTypedCause" => {
+        let cause = Arc::new(TestException::new("boom"));
+        let previous = self.shared.thrown.lock().unwrap().replace(Arc::clone(&cause));
+        drop(previous);
+        self.shared.typed().tell(TypedChildMsg::Throw(cause));
+      },
       | "watch(Classic)" => self.parent.tell(ParentCmd::Watch(Child::Classic)),
       | "watch(Typed)" => self.parent.tell(ParentCmd::Watch(Child::Typed)),
       | "armRespawn" => self.parent.tell(ParentCmd::ArmRespawn),
@@ -395,7 +418,10 @@ impl Harness {
 type Divergence = Box<(String, usize, String, Snapshot, Snapshot)>;
 
 fn replay(json: &str) -> Result<(), Divergence> {
-  let traces: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).expect("valid trace json");
+  replay_traces(serde_json::from_str(json).expect("valid trace json"))
+}
+
+fn replay_traces(traces: BTreeMap<String, Vec<Frame>>) -> Result<(), Divergence> {
   for (name, frames) in traces {
     let mut harness = Harness::new();
     for (index, frame) in frames.into_iter().enumerate() {
@@ -425,6 +451,24 @@ fn typed_classic_adapter_replays_the_runs() {
   if let Err(divergence) = replay(json) {
     let (run, step, action, expected, actual) = *divergence;
     panic!("run {run} diverged at step {step} ({action}): expected {expected:?}, got {actual:?}");
+  }
+}
+
+#[test]
+fn typed_classic_adapter_rejects_replacing_typed_cause() {
+  let json = include_str!("typed_classic_adapter_replaces_typed_cause_traces.json");
+  let mut traces: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).unwrap();
+  for name in ["watchTypedCauseTest", "watchSupervisedTypedCauseTest"] {
+    let frames = traces.remove(name).expect("missing cause trace");
+    let divergence = replay_traces(BTreeMap::from([(name.to_owned(), frames)])).expect_err("cause must diverge");
+    let (run, step, action, mut expected, actual) = *divergence;
+    assert_eq!(run, name);
+    assert_eq!(step, 3);
+    assert_eq!(action, "throwTypedCause");
+    assert_eq!(expected.signals, ["ChildFailed(typed,replaced)"]);
+    assert_eq!(actual.signals, ["ChildFailed(typed,original)"]);
+    expected.signals.clone_from(&actual.signals);
+    assert_eq!(actual, expected);
   }
 }
 

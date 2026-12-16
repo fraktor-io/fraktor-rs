@@ -45,6 +45,8 @@ module actor_context_adapter_real_system {
   var askCount: int
   var deliveredReplies: int
   var deliveredTimeouts: int
+  var zeroRequests: int
+  var terminatedFailures: int
   var immediateFailures: int
   var ignoredLateCompletions: int
 
@@ -68,6 +70,8 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = deliveredTimeouts,
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions,
+    zeroRequests' = zeroRequests,
+    terminatedFailures' = terminatedFailures,
   }
 
   action keepAdapters = all {
@@ -102,6 +106,8 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = 0,
     immediateFailures' = 0,
     ignoredLateCompletions' = 0,
+    zeroRequests' = 0,
+    terminatedFailures' = 0,
     lastClass' = "",
     lastAskId' = 0,
   }
@@ -254,6 +260,8 @@ module actor_context_adapter_real_system {
       deliveredTimeouts' = deliveredTimeouts,
       immediateFailures' = immediateFailures,
       ignoredLateCompletions' = ignoredLateCompletions,
+      zeroRequests' = zeroRequests,
+      terminatedFailures' = terminatedFailures,
       lastClass' = "",
       lastAskId' = id,
       keepAdapters,
@@ -271,6 +279,8 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = deliveredTimeouts,
     immediateFailures' = immediateFailures + 1,
     ignoredLateCompletions' = ignoredLateCompletions,
+    zeroRequests' = zeroRequests,
+    terminatedFailures' = terminatedFailures + 1,
     lastClass' = "",
     lastAskId' = 0,
     keepAdapters,
@@ -291,6 +301,8 @@ module actor_context_adapter_real_system {
       deliveredTimeouts' = deliveredTimeouts,
       immediateFailures' = immediateFailures,
       ignoredLateCompletions' = ignoredLateCompletions,
+      zeroRequests' = zeroRequests,
+      terminatedFailures' = terminatedFailures,
       lastClass' = "",
       lastAskId' = id,
       keepAdapters,
@@ -308,13 +320,16 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = deliveredTimeouts,
     immediateFailures' = immediateFailures + 1,
     ignoredLateCompletions' = ignoredLateCompletions,
+    zeroRequests' = zeroRequests,
+    terminatedFailures' = terminatedFailures + 1,
     lastClass' = "",
     lastAskId' = 0,
     keepAdapters,
   }
 
-  // `context.ask` with zero timeout fails immediately (Future.failed) without
-  // panicking the asking actor.
+  // AskPattern.scala:144-183 sends even with a failed future. Dead letters
+  // receive any reply, so there is no pending slot, callback or timer to cancel.
+  // Count the request and the mapped failure after the caller drains its mailbox.
   action askZeroTimeout: bool = all {
     actorAlive,
     ask1' = ask1,
@@ -325,6 +340,8 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = deliveredTimeouts,
     immediateFailures' = immediateFailures + 1,
     ignoredLateCompletions' = ignoredLateCompletions,
+    zeroRequests' = zeroRequests + 1,
+    terminatedFailures' = terminatedFailures,
     lastClass' = "",
     lastAskId' = 0,
     keepAdapters,
@@ -343,6 +360,8 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = deliveredTimeouts,
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions,
+    zeroRequests' = zeroRequests,
+    terminatedFailures' = terminatedFailures,
     lastClass' = "",
     lastAskId' = id,
     keepAdapters,
@@ -361,6 +380,8 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = deliveredTimeouts + 1,
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions,
+    zeroRequests' = zeroRequests,
+    terminatedFailures' = terminatedFailures,
     lastClass' = "",
     lastAskId' = id,
     keepAdapters,
@@ -378,6 +399,8 @@ module actor_context_adapter_real_system {
     deliveredTimeouts' = deliveredTimeouts,
     immediateFailures' = immediateFailures,
     ignoredLateCompletions' = ignoredLateCompletions + 1,
+    zeroRequests' = zeroRequests,
+    terminatedFailures' = terminatedFailures,
     lastClass' = "",
     lastAskId' = id,
     keepAdapters,
@@ -429,12 +452,16 @@ module actor_context_adapter_real_system {
   val deadLettersOnlyAfterStop: bool =
     (actorAlive and (spawnedAdapterVersion == 0 or spawnedAdapterAlive)) implies deadLetterCount == 0
 
+  val zeroTimeoutStillSends: bool =
+    immediateFailures == terminatedFailures + zeroRequests
+
   val invariant: bool = all {
     sharedRefMatchesRegistration,
     spawnedAdapterBounded,
     adapterVersionsBounded,
     askAllocationConsistent,
     askOneShotConsistent,
+    zeroTimeoutStillSends,
     deadLettersOnlyAfterStop,
   }
 

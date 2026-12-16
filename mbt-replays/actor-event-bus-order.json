@@ -9,6 +9,7 @@
     "actor-event-bus-order-publish-from-subscriber",
     "actor-event-bus-order-stop-keeps-classifier",
     "actor-event-bus-order-subscription-order",
+    "actor-event-bus-order-unsubscribe-defers-debug",
     "actor-event-bus-order-unsubscribe-keeps-watch"
   ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
