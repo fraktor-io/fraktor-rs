@@ -35,7 +35,9 @@ jobs:
         with:
           ref: refs/heads/main
           persist-credentials: false
-          sparse-checkout: tools/xtask/draft-ready
+          sparse-checkout: |
+            tools/xtask/draft-ready
+            tools/xtask/draft-ready-domain
       - name: Build from main
         run: cargo build --locked
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -50,4 +52,6 @@ jobs:
           DRAFT_READY_READ_TOKEN: ${{ github.token }}
           DRAFT_READY_WRITE_TOKEN: ${{ steps.app.outputs.token }}
           AUTO_READY_MODE: ${{ vars.AUTO_READY_MODE }}
+          # Empty defaults to 10. Zero or invalid values block regular promotions.
+          DRAFT_READY_MAX_ACTIVE_READY: ${{ vars.DRAFT_READY_MAX_ACTIVE_READY }}
         run: ./target/debug/draft-ready

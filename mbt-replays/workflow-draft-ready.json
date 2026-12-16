@@ -16,6 +16,7 @@
     "workflow-draft-ready-negative"
   ],
   "target_files": [
+    "tools/xtask/draft-ready-domain/src/admission.rs",
     "tools/xtask/draft-ready/src/lib.rs",
     "tools/xtask/draft-ready/src/main.rs"
   ]

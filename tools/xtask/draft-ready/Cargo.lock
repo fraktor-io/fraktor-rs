@@ -3,6 +3,18 @@
 version = 4
 
 [[package]]
+name = "draft-ready"
+version = "0.0.0"
+dependencies = [
+ "draft-ready-domain",
+ "serde_json",
+]
+
+[[package]]
+name = "draft-ready-domain"
+version = "0.0.0"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -90,13 +102,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "draft-ready"
-version = "0.0.0"
-dependencies = [
- "serde_json",
-]
 
 [[package]]
 name = "zmij"

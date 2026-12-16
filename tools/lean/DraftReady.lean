@@ -107,4 +107,55 @@ theorem skip_continues (act : Bool) (next : Read) :
 theorem merge_required (v : View) (h : v.merge ≠ .mergeable) : eligible v = false := by
   simp [eligible, h]
 
+inductive Label where
+  | regular | bug | security
+
+def active (queued green : Bool) : Label → Bool
+  | .regular => !queued && !green
+  | _ => false
+
+theorem excluded (queued green : Bool) (label : Label) :
+    active true green label = false ∧ active queued green .bug = false ∧
+    active queued green .security = false := by
+  cases label <;> simp [active]
+
+def slots (cap : Option Nat) (busy : Nat) := cap.getD 0 - busy
+
+def reserve (left : Nat) : Label → Bool × Nat
+  | .regular => (left != 0, left - 1)
+  | _ => (true, left)
+
+theorem bypass (left : Nat) :
+    reserve left .bug = (true, left) ∧ reserve left .security = (true, left) := by
+  exact ⟨rfl, rfl⟩
+
+theorem closed (busy : Nat) :
+    reserve (slots none busy) .regular = (false, 0) ∧
+    reserve (slots (some 0) busy) .regular = (false, 0) := by
+  simp [slots, reserve]
+
+theorem at_capacity (cap busy : Nat) (h : cap ≤ busy) :
+    reserve (slots (some cap) busy) .regular = (false, 0) := by
+  simp [slots, reserve, Nat.sub_eq_zero_of_le h]
+
+def regularWrites : Nat → List Label → Nat
+  | _, [] => 0
+  | left, l :: ls =>
+    let (grant, next) := reserve left l
+    match l with
+    | .regular => regularWrites next ls + grant.toNat
+    | _ => regularWrites next ls
+
+theorem scan_bound (ls : List Label) (left : Nat) :
+    regularWrites left ls ≤ left := by
+  induction ls generalizing left with
+  | nil => exact Nat.zero_le _
+  | cons l ls ih =>
+    cases l with
+    | bug | security => exact ih left
+    | regular =>
+      cases left with
+      | zero => exact ih 0
+      | succ n => exact Nat.succ_le_succ (ih n)
+
 end DraftReady

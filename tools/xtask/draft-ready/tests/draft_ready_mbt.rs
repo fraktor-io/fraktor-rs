@@ -86,6 +86,20 @@ struct Step {
   stopped: bool,
 }
 
+fn listing(ids: impl IntoIterator<Item = String>) -> Nodes {
+  ids
+    .into_iter()
+    .enumerate()
+    .map(|(i, id)| {
+      let pr = json!({
+        "number": i + 1, "createdAt": "2026-01-01T00:00:00Z",
+        "isDraft": true, "isInMergeQueue": false, "labels": {"totalCount": 0, "nodes": []}
+      });
+      (id, pr)
+    })
+    .collect()
+}
+
 fn replay(rows: &[Value]) -> Vec<Step> {
   let mut reads = vec![0; rows.len()];
   let mut writes = vec![0; rows.len()];
@@ -94,7 +108,8 @@ fn replay(rows: &[Value]) -> Vec<Step> {
   for batch in rows.chunk_by(|a, b| a["view"]["act"] == b["view"]["act"]) {
     let mut last = None;
     let outcome = reconcile(
-      (offset..offset + batch.len()).map(|i| i.to_string()),
+      listing((offset..offset + batch.len()).map(|i| i.to_string())),
+      "",
       batch[0]["view"]["act"].as_bool().unwrap(),
       |id| {
         let i = id.parse::<usize>().unwrap();
@@ -152,6 +167,9 @@ fn expected(rows: &[Value], i: usize) -> Step {
 fn draft_ready_replays() {
   let rows = trace(include_str!("decisions.json"));
   assert_eq!(rows.len(), 34);
+  for row in &rows {
+    assert!(matches_scan(&row["admission"]), "{row}");
+  }
   for run in [&rows[..], &rows[32..]] {
     let observed = replay(run);
     for (i, step) in observed.iter().enumerate() {
@@ -166,6 +184,21 @@ fn draft_ready_replays() {
 #[test]
 fn rejects_ignored_hold_and_retry_after_timeout() {
   let rows = trace(include_str!("decisions.json"));
+  for (i, field) in [
+    (0, "first"),
+    (0, "bug"),
+    (0, "security"),
+    (1, "first"),
+    (2, "first"),
+    (3, "first"),
+    (4, "first"),
+    (5, "first"),
+    (6, "second"),
+  ] {
+    let mut changed = rows[i]["admission"].clone();
+    changed[field] = json!(!changed[field].as_bool().unwrap());
+    assert!(!matches_scan(&changed), "accepted altered row {i} field {field}");
+  }
   let mut without_hold = rows.clone();
   without_hold[4]["view"]["held"] = json!(false);
   let divergence = replay(&without_hold).into_iter().enumerate().find_map(|(i, actual)| {
@@ -230,7 +263,8 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
   for key in ["held", "returned", "draft", "fraktor", "light", "merge"] {
     let mut reads = 0;
     reconcile(
-      ["a".into()],
+      listing(["a".into()]),
+      "",
       true,
       |_| {
         reads += 1;
@@ -246,7 +280,8 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
     assert_eq!(reads, 2);
   }
   let result = reconcile(
-    ["a".into(), "b".into()],
+    listing(["a".into(), "b".into()]),
+    "",
     true,
     |id| {
       assert_eq!(id, "a");
@@ -336,4 +371,128 @@ fn status_context_and_mergeability_are_independent_vetoes() {
   }
   s.pr.as_object_mut().unwrap().remove("mergeable");
   assert!(!s.eligible());
+}
+
+fn matches_scan(scan: &Value) -> bool {
+  let expected: Vec<_> = [("bug", "2"), ("security", "3"), ("first", "1"), ("second", "4")]
+    .into_iter()
+    .filter(|(field, _)| scan[*field] == true)
+    .map(|(_, id)| id)
+    .collect();
+  let actual = admissions(scan["raw"].as_str().unwrap(), scan["ready"].as_str().unwrap(), false);
+  actual == expected
+}
+
+fn admissions(raw: &str, ready: &str, older_four: bool) -> Vec<String> {
+  let labels = ["regular", "Bug", "SECURITY", "regular"];
+  let mut writes = vec![];
+  let mut prs = listing(["4", "3", "2", "1", "5"].map(String::from));
+  for (id, p) in &mut prs {
+    let i = id.parse::<usize>().unwrap();
+    p["number"] = json!(i);
+    if older_four && i == 4 {
+      p["createdAt"] = json!("2025-01-01T00:00:00Z");
+    }
+    if i == 5 {
+      p["isDraft"] = json!(false);
+      p["isInMergeQueue"] = json!(ready == "queue");
+      p["labels"] = json!({"totalCount":1,"nodes":[{"name":ready}]});
+    } else {
+      p["labels"] = json!({"totalCount":1,"nodes":[{"name":labels[i-1]}]});
+    }
+  }
+  reconcile(
+    prs,
+    raw,
+    true,
+    |id| {
+      let mut s = clean();
+      if id == "5" {
+        assert!(!matches!(ready, "queue" | "bug" | "security"));
+        if ready == "incomplete" {
+          return Err(Failure::Skip);
+        }
+        s.pr["isDraft"] = json!(false);
+        s.pr["isInMergeQueue"] = json!(false);
+        let mut check = job("Run CI / check", "Main PR CI");
+        match ready {
+          | "docs" => {
+            s.checks.insert("docs-check".into(), job("Run CI / docs-check", "Main PR CI"));
+            check["conclusion"] = json!("SKIPPED");
+          },
+          | "pending" => check["status"] = json!("IN_PROGRESS"),
+          | "skipped" => check["conclusion"] = json!("SKIPPED"),
+          | "stale" => s.pr["headRefOid"] = json!("other"),
+          | _ => (),
+        }
+        s.checks.insert("check".into(), check);
+        return Ok(s);
+      }
+      let label = labels[id.parse::<usize>().unwrap() - 1];
+      s.labels.insert("label".into(), json!({"name":label}));
+      Ok(s)
+    },
+    |id| {
+      writes.push(id.to_owned());
+      Ok(())
+    },
+  )
+  .unwrap();
+  writes
+}
+
+#[test]
+fn admission_limits() {
+  for raw in ["0", "bad", "-1", "+1", "1.5", " 1", "4294967296"] {
+    assert_eq!(admissions(raw, "clean", false), ["2", "3"], "{raw}");
+  }
+  for ready in ["incomplete", "skipped", "stale", "pending"] {
+    assert_eq!(admissions("1", ready, false), ["2", "3"], "{ready}");
+  }
+  assert_eq!(admissions("1", "docs", false), ["2", "3", "1"]);
+  assert_eq!(admissions("1", "clean", true), ["2", "3", "4"]);
+}
+
+#[test]
+fn incomplete_inventory_prevents_writes_and_shadow_never_mutates() {
+  let mut prs = listing(["1".into(), "2".into()]);
+  prs.get_mut("2").unwrap()["labels"]["totalCount"] = json!(2);
+  assert_eq!(reconcile(prs, "1", true, |_| Ok(clean()), |_| panic!()), Err(Failure::Stop));
+  let prs = listing(["1".into(), "2".into()]);
+  let mut reads = 0;
+  reconcile(
+    prs,
+    "1",
+    false,
+    |_| {
+      reads += 1;
+      Ok(clean())
+    },
+    |_| panic!(),
+  )
+  .unwrap();
+  assert_eq!(reads, 4);
+}
+
+#[test]
+fn incomplete_label_pages_isolate_drafts_and_reserve_ready_slots() {
+  for draft in [false, true] {
+    let mut prs = listing(["1".into(), "2".into(), "3".into()]);
+    let large = prs.get_mut("1").unwrap();
+    large["isDraft"] = json!(draft);
+    large["labels"] = json!({"totalCount":101,"nodes":vec![json!({"name":"other"});100]});
+    let mut writes = Vec::new();
+    let result = reconcile(
+      prs,
+      "2",
+      true,
+      |id| if id == "1" { Err(Failure::Skip) } else { Ok(clean()) },
+      |id| {
+        writes.push(id.to_owned());
+        Ok(())
+      },
+    );
+    assert_eq!(result, Ok(()), "draft={draft}");
+    assert_eq!(writes, if draft { vec!["2", "3"] } else { vec!["2"] });
+  }
 }

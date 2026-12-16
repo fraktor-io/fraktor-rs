@@ -11,3 +11,8 @@ import DraftReady
 #print axioms DraftReady.ambiguous_stops
 #print axioms DraftReady.skip_continues
 #print axioms DraftReady.merge_required
+#print axioms DraftReady.excluded
+#print axioms DraftReady.bypass
+#print axioms DraftReady.closed
+#print axioms DraftReady.at_capacity
+#print axioms DraftReady.scan_bound
