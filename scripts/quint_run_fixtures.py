@@ -3,9 +3,8 @@
 Every fixture step pairs an action from the run's `.then(...)` chain with
 the ITF state it produced. Mutants get their own fixtures and omit the run's
 expectations and any steps they cannot take. A mutant that names the
-invariant term it breaks is also simulated: the spec's `invariant` and that
-term must both fail at the same first state right after the named action, and
-`invariant` must hold on the spec itself.
+invariant term it breaks is also simulated: the spec's `invariant` must fail
+on it right after the named action, and hold on the spec itself.
 
 Run `python3 scripts/quint_run_fixtures.py` to write the fixtures with the
 pinned Quint CLI. Add `--check` to compare them or a fixture name to select one.
@@ -24,6 +23,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -178,33 +179,61 @@ def failing_trace(fixture: Fixture, spec: Path, invariant: str) -> list[dict] | 
     raise SystemExit(f"quint run --invariant={invariant} on {fixture.spec} gave no result:\n{output}")
 
 
-def violation_errors(fixture: Fixture) -> list[str]:
+def fixture_jobs(env: Mapping[str, str] | None = None) -> int:
+    """Worker count for violation_errors: QUINT_FIXTURE_JOBS or min(2, cpu_count)."""
+    source = os.environ if env is None else env
+    raw = source.get("QUINT_FIXTURE_JOBS")
+    if raw is None:
+        return min(2, os.cpu_count() or 1)
+    if not re.fullmatch(r"[1-9][0-9]*", raw):
+        raise SystemExit(f"QUINT_FIXTURE_JOBS must be a positive integer (got {raw!r})")
+    return int(raw)
+
+
+def _violation_traces(fixture: Fixture, tasks: list[tuple[str, str]], workers: int) -> list[list[dict] | None]:
+    def run(task: tuple[str, str]) -> list[dict] | None:
+        source, invariant = task
+        with spec_copy(fixture, source) as spec:
+            return failing_trace(fixture, spec, invariant)
+
+    if workers == 1:
+        return [run(task) for task in tasks]
+    with ThreadPoolExecutor(max_workers=min(workers, len(tasks))) as executor:
+        return list(executor.map(run, tasks))
+
+
+def violation_errors(fixture: Fixture, jobs: int | None = None) -> list[str]:
     """How the fixture's spec and its mutants that name a broken term depart from what `violates` says."""
     mutants = [mutant for mutant in fixture.mutants if mutant.violates]
     if not mutants:
         return []
+    workers = fixture_jobs() if jobs is None else jobs
     source = (ROOT / fixture.spec).read_text()
+    tasks = [(source, "invariant")]
+    for mutant in mutants:
+        term, _ = mutant.violates
+        mutated = mutant.apply(fixture.spec, source)
+        tasks.extend(((mutated, "invariant"), (mutated, term)))
+
+    traces = iter(_violation_traces(fixture, tasks, workers))
     errors = []
-    with spec_copy(fixture, source) as spec:
-        if (trace := failing_trace(fixture, spec, "invariant")) is not None:
-            errors.append(f"{fixture.spec}: invariant must hold, but fails after {trace[-1]['mbt::actionTaken']}")
+    if (trace := next(traces)) is not None:
+        errors.append(f"{fixture.spec}: invariant must hold, but fails after {trace[-1]['mbt::actionTaken']}")
     for mutant in mutants:
         term, action = mutant.violates
-        with spec_copy(fixture, mutant.apply(fixture.spec, source)) as spec:
-            inv_trace = failing_trace(fixture, spec, "invariant")
-            term_trace = failing_trace(fixture, spec, term)
-            for name, trace in (("invariant", inv_trace), (term, term_trace)):
-                found = None if trace is None else trace[-1]["mbt::actionTaken"]
-                if found != action:
-                    outcome = "holds" if found is None else f"fails after {found}"
-                    errors.append(
-                        f"mutant {mutant.name} of {fixture.spec}: {name} must fail after {action}, but {outcome}"
-                    )
-            if inv_trace is not None and term_trace is not None and inv_trace != term_trace:
+        inv_trace, term_trace = next(traces), next(traces)
+        for name, trace in (("invariant", inv_trace), (term, term_trace)):
+            found = None if trace is None else trace[-1]["mbt::actionTaken"]
+            if found != action:
+                outcome = "holds" if found is None else f"fails after {found}"
                 errors.append(
-                    f"mutant {mutant.name} of {fixture.spec}: {term} fails at step {len(term_trace) - 1} "
-                    f"on a different state than invariant (step {len(inv_trace) - 1})"
+                    f"mutant {mutant.name} of {fixture.spec}: {name} must fail after {action}, but {outcome}"
                 )
+        if inv_trace is not None and term_trace is not None and inv_trace != term_trace:
+            errors.append(
+                f"mutant {mutant.name} of {fixture.spec}: {term} fails at step {len(term_trace) - 1} "
+                f"on a different state than invariant (step {len(inv_trace) - 1})"
+            )
     return errors
 
 
@@ -218,6 +247,7 @@ def shard_of(names: list[str], shard: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    jobs = fixture_jobs()
     fixtures = load_fixtures()
     check = "--check" in argv
     shards = [arg.removeprefix("--shard=") for arg in argv if arg.startswith("--shard=")]
@@ -242,7 +272,7 @@ def main(argv: list[str]) -> int:
                     failed = True
             else:
                 path.write_text(text)
-        for error in violation_errors(fixture):
+        for error in violation_errors(fixture, jobs=jobs):
             print(error, file=sys.stderr)
             failed = True
     return 1 if failed else 0
