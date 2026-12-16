@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use workflow_verify::observe;
 
-fn replay(workflow: &str, fault: &str) -> Result<(), usize> {
+type Mismatch = (usize, Option<Value>, Option<Value>);
+
+fn replay(workflow: &str, fault: &str) -> Result<(), Mismatch> {
   let traces: Value = serde_json::from_str(include_str!("workflows.json")).unwrap();
   let trace = &traces[workflow];
   let expected = trace["expected"].as_array().unwrap();
   assert!(!expected.is_empty());
   let actual = observe(workflow, &trace["inputs"], fault);
-  for (index, observation) in expected.iter().enumerate() {
-    if actual.get(index) != Some(observation) {
-      eprintln!("{workflow} step {index} expected {observation}, got {:?}", actual.get(index));
-      return Err(index);
+  for index in 0..expected.len().max(actual.len()) {
+    if expected.get(index) != actual.get(index) {
+      return Err((index, expected.get(index).cloned(), actual.get(index).cloned()));
     }
-  }
-  if actual.len() != expected.len() {
-    return Err(expected.len());
   }
   Ok(())
 }
@@ -28,7 +26,7 @@ fn merge_line_replays() {
 
 #[test]
 fn merge_line_rejects_ignore_hold() {
-  assert_eq!(replay("merge_line", "ignore_hold"), Err(9));
+  assert_eq!(replay("merge_line", "ignore_hold"), Err((9, Some(json!([true, false])), Some(json!([true, true])))));
 }
 
 #[test]
@@ -38,7 +36,10 @@ fn review_gate_replays() {
 
 #[test]
 fn review_gate_rejects_extend_grace() {
-  assert_eq!(replay("review_gate", "extend_grace"), Err(1));
+  assert_eq!(
+    replay("review_gate", "extend_grace"),
+    Err((1, Some(json!(["ready", true])), Some(json!(["wait", false]))))
+  );
 }
 
 #[test]
@@ -48,7 +49,7 @@ fn review_scan_replays() {
 
 #[test]
 fn review_scan_rejects_stale_confirmation() {
-  assert_eq!(replay("review_scan", "stale_confirmation"), Err(0));
+  assert_eq!(replay("review_scan", "stale_confirmation"), Err((0, Some(json!(false)), Some(json!(true)))));
 }
 
 #[test]
@@ -58,5 +59,8 @@ fn release_path_replays() {
 
 #[test]
 fn release_path_rejects_republish_confirmed() {
-  assert_eq!(replay("release_path", "republish_confirmed"), Err(3));
+  assert_eq!(
+    replay("release_path", "republish_confirmed"),
+    Err((3, Some(json!(["right", "Confirmed"])), Some(json!(["left", "Published"]))))
+  );
 }

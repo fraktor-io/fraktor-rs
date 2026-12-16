@@ -13,6 +13,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / ".github/tests")]
 
 import merge_line as line
 import merge_line_github as github
+import merge_line_graphql as graphql
 from merge_line_test import REPO, AdaptorReadLine, both_gates, pr, pr_node, run_check, status_at
 
 
@@ -109,13 +110,27 @@ def scan(before, after, fault):
 
     def switch(args):
         if "cursor=more-threads" in args:
-            if fault != "stale_confirmation":
-                first["isResolved"] = 1 not in after
+            first["isResolved"] = 1 not in after
             final["isResolved"] = 101 not in after
         return fake(args)
 
+    resolutions = graphql._resolutions
+    initial = None
+
+    def stale_confirmation(page, number):
+        nonlocal initial
+        if initial is None:
+            initial = resolutions(page, number)
+        return initial
+
+    confirmation = (
+        patch.object(graphql, "_resolutions", stale_confirmation)
+        if fault == "stale_confirmation"
+        else contextlib.nullcontext()
+    )
     try:
-        return arms(github.read_line(switch, REPO).pulls)
+        with confirmation:
+            return arms(github.read_line(switch, REPO).pulls)
     except RuntimeError as error:
         if "review threads changed during pagination" not in str(error):
             raise
