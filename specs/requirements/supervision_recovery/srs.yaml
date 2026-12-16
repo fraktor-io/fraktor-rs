@@ -4,9 +4,9 @@ domain_code: SSR
 requirements:
 - id: SRS-SSR-000
   parent: null
-  title: Pekko v2.0.0 との Supervision・回復・エラー変換・wireTap 互換および try_* 拡張
-  description: 直列演算子の監督指示（Stop・Resume・Restart）、recover/recoverWith/onErrorComplete/onErrorContinue/mapError/wireTap
-    の振る舞いが Pekko v2.0.0 と一致すること。
+  title: Pekko v2.0.0 compatibility for Supervision, recovery, error mapping, wireTap, and try_* extensions
+  description: Supervision directives (Stop, Resume, Restart) for linear operators and the behavior of
+    recover/recoverWith/onErrorComplete/onErrorContinue/mapError/wireTap match Apache Pekko v2.0.0.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-106
@@ -16,8 +16,9 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:902-1158
 - id: SRS-SSR-001
   parent: SRS-SSR-000
-  title: Supervision 指示（Stop・Resume・Restart）と onErrorContinue
-  description: 演算子内のユーザー関数失敗時に decider が返す Stop・Resume・Restart と onErrorContinue の振る舞いが原典と同じであること。
+  title: Supervision directives (Stop, Resume, Restart) and onErrorContinue
+  description: Stop, Resume, and Restart returned by the decider on user function failure, as well as onErrorContinue,
+    behave identically to upstream Pekko.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-106
@@ -25,8 +26,9 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1021-1059
 - id: SRS-SSR-002
   parent: SRS-SSR-000
-  title: recover・recoverWithRetries・onErrorComplete・mapError・wireTap 異常隔離
-  description: 上流失敗時の代替要素放出・代替 Source 切替とリトライ上限・正常完了変換・エラー変換・wireTap 副作用例外隔離が原典と同じであること。
+  title: recover, recoverWithRetries, onErrorComplete, mapError, and wireTap fault isolation
+  description: Fallback element emission on upstream failure, alternative Source switching with retry limits,
+    normal completion conversion, error mapping, and wireTap side-effect exception isolation match upstream Pekko.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:279-352
