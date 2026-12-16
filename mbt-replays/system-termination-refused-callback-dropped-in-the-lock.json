@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor/specs/system_termination.qnt",
   "source": "crates/fraktor-actor/tests/system_termination_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "system_termination_mbt_test",
   "test": "system_termination_replay_rejects_the_refused_callback_dropped_in_the_lock_mutant",
