@@ -378,7 +378,7 @@ fn traces() -> BTreeMap<String, Vec<Step>> {
   serde_json::from_str(include_str!("supervision_recovery_traces.json")).unwrap()
 }
 
-fn operator(route: &str, calls: Arc<AtomicUsize>) -> Box<dyn FlowStage<Mat = NotUsed>> {
+fn operator(route: &str, calls: Arc<AtomicUsize>, mapper_calls: Arc<AtomicUsize>) -> Box<dyn FlowStage<Mat = NotUsed>> {
   match route {
     | "stop" => supervised_map(SupervisionDecider::stopping()),
     | "resume" => counting_first(SupervisionDecider::resuming(), &calls, 1),
@@ -391,7 +391,10 @@ fn operator(route: &str, calls: Arc<AtomicUsize>) -> Box<dyn FlowStage<Mat = Not
     )),
     | "recover" => Box::new(RecoverStage::<i32>::new(|_| Some(0))),
     | "complete" => Box::new(OnErrorCompleteStage::<i32>::all()),
-    | "map" => Box::new(MapErrorStage::<i32>::new(|_| Some(StreamError::from_message("mapped")))),
+    | "map" => Box::new(MapErrorStage::<i32>::new(move |_| {
+      mapper_calls.fetch_add(1, Ordering::SeqCst);
+      Some(StreamError::from_message("mapped"))
+    })),
     | "tap" => Box::new(WireTapStage::new(move |_: &i32| {
       calls.fetch_add(1, Ordering::SeqCst);
       panic!("tap")
@@ -429,11 +432,10 @@ fn differences(
   .collect()
 }
 
-fn observe(pipe: &Pipeline, st: &State, calls: usize) -> Vec<Difference> {
+fn observe(pipe: &Pipeline, st: &State, calls: usize, mapper_calls: usize) -> Vec<Difference> {
   let signals = pipe.signals();
   let mut phase = 0;
   let mut emitted = 0;
-  let mut mapped = false;
   for signal in &signals {
     assert_eq!(phase, 0, "signal after termination");
     match signal {
@@ -445,7 +447,6 @@ fn observe(pipe: &Pipeline, st: &State, calls: usize) -> Vec<Difference> {
       | Signal::Complete => phase = 1,
       | Signal::Error(error) => {
         assert_eq!(error, if st.route == "map" { "mapped" } else { "boom" });
-        mapped = error == "mapped";
         phase = 2;
       },
     }
@@ -455,13 +456,15 @@ fn observe(pipe: &Pipeline, st: &State, calls: usize) -> Vec<Difference> {
   } else {
     assert!(pipe.cancels().is_empty());
   }
-  differences(st, phase, emitted, calls, 0, mapped)
+  assert_eq!(mapper_calls, usize::from(st.route == "map" && phase == 2));
+  differences(st, phase, emitted, calls, 0, mapper_calls == 1)
 }
 
 // Immediately failing alternatives run in one interpreter turn. Each factory
 // invocation records the failure it received before the next switch.
 fn retry_trace(steps: &[Step]) -> Option<Divergence> {
   let limit = steps[0].st.max_retries;
+  let budget = usize::try_from(limit).expect("bounded retry trace");
   let switches = Arc::new(Mutex::new(Vec::new()));
   let log = switches.clone();
   let stage = RecoverWithStage::<i32>::with_retries(limit, move |error| {
@@ -472,12 +475,18 @@ fn retry_trace(steps: &[Step]) -> Option<Divergence> {
       log.push((attempt, cause));
       attempt
     };
+    // A failed alternative retries synchronously inside this interpreter turn.
+    if attempt > budget {
+      return None;
+    }
     Some(RecoverSource::failed(StreamError::from_message(format!("retry {attempt}"))))
   });
   let mut pipe = Pipeline::new(vec![Box::new(stage)], CancellationStrategy::default());
   for (index, step) in steps.iter().enumerate() {
     if index == 1 {
       pipe.fail(StreamError::from_message("initial"));
+      let count = switches.lock().unwrap().len();
+      assert!(count <= budget, "factory called {count} times with limit {limit}");
     }
     let (phase, attempts) = match step.action.as_str() {
       | "start(\"retry\", 1)" | "start(\"retry\", 2)" if index == 0 => {
@@ -493,6 +502,7 @@ fn retry_trace(steps: &[Step]) -> Option<Divergence> {
       },
       | "recoverWithExhausted" | "bugRecoverWithExceedsBudget" => {
         let count = switches.lock().unwrap().len();
+        assert_eq!(count, budget);
         assert_eq!(count, index - 1);
         assert_eq!(pipe.signals(), vec![Signal::Error(format!("retry {count}"))]);
         (2, count)
@@ -515,7 +525,9 @@ fn first_divergence(steps: &[Step]) -> Option<Divergence> {
     return retry_trace(steps);
   }
   let calls = Arc::new(AtomicUsize::new(0));
-  let mut pipe = Pipeline::new(vec![operator(&init.route, calls.clone())], CancellationStrategy::default());
+  let mapper_calls = Arc::new(AtomicUsize::new(0));
+  let stage = operator(&init.route, calls.clone(), mapper_calls.clone());
+  let mut pipe = Pipeline::new(vec![stage], CancellationStrategy::default());
   for (index, step) in steps.iter().enumerate() {
     if index > 0 {
       match step.action.as_str() {
@@ -530,13 +542,12 @@ fn first_divergence(steps: &[Step]) -> Option<Divergence> {
         | "bugResumeResetsAcc"
         | "bugRestartKeepsDirtyAcc"
         | "bugWireTapFailsStage" => pipe.send(1),
-        | "recoverMatch" | "onErrorCompleteMatch" | "mapErrorTransform" | "bugMapErrorWithoutFailure" => {
-          pipe.fail(StreamError::from_message("ex"))
-        },
+        | "bugMapErrorWithoutFailure" => pipe.complete(),
+        | "recoverMatch" | "onErrorCompleteMatch" | "mapErrorTransform" => pipe.fail(StreamError::from_message("ex")),
         | action => panic!("unexpected action {action}"),
       }
     }
-    let diff = observe(&pipe, &step.st, calls.load(Ordering::SeqCst));
+    let diff = observe(&pipe, &step.st, calls.load(Ordering::SeqCst), mapper_calls.load(Ordering::SeqCst));
     if !diff.is_empty() {
       return Some((index, diff));
     }
@@ -565,7 +576,7 @@ fn supervision_recovery_rejects_mutants() {
     ("bugRestartKeepsDirtyAcc", 2, vec![diff("calls", 1, 2)]),
     ("bugRecoverWithExceedsBudget", 2, vec![diff("phase", 0, 2), diff("attempts", 2, 1)]),
     ("bugWireTapFailsStage", 1, vec![diff("phase", 2, 0), diff("emittedCount", 0, 1)]),
-    ("bugMapErrorWithoutFailure", 1, vec![diff("phase", 1, 2)]),
+    ("bugMapErrorWithoutFailure", 1, vec![diff("errorMapped", 1, 0)]),
   ];
   let traces = traces();
   assert_eq!(traces.keys().filter(|name| name.starts_with("bug")).count(), cases.len());
