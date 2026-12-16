@@ -36,7 +36,7 @@ use crate::kernel::{
       actor_system_extensions::ExtensionAccess, actor_system_value::ActorSystem, weak_actor_system::WeakActorSystem,
       FatalErrorSettings, InvalidActorSystemNameException, SystemPlatform,
     },
-    extension::{ExtensionCreationTimeout, ExtensionPreparation, LibraryExtension},
+    extension::{ExtensionCreationTimeout, ExtensionError, ExtensionPreparation, LibraryExtension},
     logging::LoggersSetup,
     scheduler::{LightArrayRevolverScheduler, SystemScheduler},
     setup::ActorSystemSetup,
@@ -315,13 +315,26 @@ impl ActorSystem {
 
   /// Creates the extensions libraries registered at link time, or
   /// terminates the system and panics with the failure.
-  pub(super) fn with_library_extensions(mut self) -> Self {
-    if let Err(error) = LibraryExtension::load_all_into(&mut self) {
-      self.terminate();
+  pub(super) fn with_library_extensions(self) -> Self {
+    self.try_with_library_extensions(|_| Ok(())).unwrap_or_else(|error| {
       panic!("the library extensions failed to load: {error}");
+    })
+  }
+
+  /// Creates the extensions libraries registered at link time and runs
+  /// `after_library_extensions`, terminating the system on failure and
+  /// marking startup initialization complete on success.
+  pub(super) fn try_with_library_extensions(
+    mut self,
+    after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>,
+  ) -> Result<Self, ExtensionError> {
+    let created = LibraryExtension::load_all_into(&mut self).and_then(|()| after_library_extensions(&mut self));
+    if let Err(error) = created {
+      self.terminate();
+      return Err(error);
     }
     self.executor.mark_initialized();
-    self
+    Ok(self)
   }
 
   /// Creates a running actor system with `setup`, as
@@ -390,3 +403,7 @@ impl ActorSystem {
     ActorPath::from_root(root)
   }
 }
+
+#[cfg(test)]
+#[path = "actor_system_startup_test.rs"]
+mod tests;
