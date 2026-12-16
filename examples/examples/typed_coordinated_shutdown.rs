@@ -25,7 +25,7 @@ use std::{
   error::Error,
   future::ready,
   io::{self, Write},
-  sync::{mpsc, Arc, Mutex},
+  sync::{Arc, Mutex},
   thread,
   time::{Duration, Instant},
 };
@@ -65,17 +65,21 @@ where
 
 fn demo_custom_reason_shutdown(out: &mut dyn Write) -> io::Result<()> {
   let log: EventLog = Arc::new(Mutex::new(Vec::new()));
-  let (worker_tx, worker_rx) = mpsc::channel();
+  let worker_slot = Arc::new(Mutex::new(None));
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system = ActorSystem::with_setup(
-    worker_guardian(Arc::clone(&log), worker_tx),
+    worker_guardian(Arc::clone(&log), Arc::clone(&worker_slot)),
     "typed-coordinated-shutdown-custom",
     Arc::new(ChannelBoundary::new()),
     setup,
   );
   system.run_until_idle();
 
-  let worker = worker_rx.try_recv().map_err(|err| io::Error::other(format!("worker did not start: {err}")))?;
+  let worker = worker_slot
+    .lock()
+    .map_err(|err| io::Error::other(format!("worker slot lock poisoned: {err}")))?
+    .take()
+    .ok_or_else(|| io::Error::other("worker did not start"))?;
   let classic_worker = worker.to_classic().ok_or_else(|| io::Error::other("typed worker has no classic reference"))?;
 
   let shutdown = system

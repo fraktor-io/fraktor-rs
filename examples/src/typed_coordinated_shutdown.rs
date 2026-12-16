@@ -5,7 +5,7 @@
 mod user_initiated_shutdown;
 mod worker_command;
 
-use std::sync::{mpsc::Sender, Arc, Mutex};
+use std::sync::{Arc, Mutex};
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -43,10 +43,15 @@ pub fn managed_worker(log: Arc<Mutex<Vec<String>>>) -> Behavior<WorkerCommand> {
 }
 
 /// Guardian behavior that spawns `managed_worker` as a child and publishes its reference.
-pub fn worker_guardian(log: Arc<Mutex<Vec<String>>>, worker_tx: Sender<ActorRef<WorkerCommand>>) -> Behavior<()> {
+pub fn worker_guardian(
+  log: Arc<Mutex<Vec<String>>>,
+  worker_slot: Arc<Mutex<Option<ActorRef<WorkerCommand>>>>,
+) -> Behavior<()> {
   Behaviors::setup(move |ctx| {
-    let worker = ctx.spawn(managed_worker(log), "worker");
-    let _sent = worker_tx.send(worker);
+    let worker = ctx.spawn(managed_worker(Arc::clone(&log)), "worker");
+    if let Ok(mut slot) = worker_slot.lock() {
+      *slot = Some(worker);
+    }
     Behaviors::empty()
   })
 }

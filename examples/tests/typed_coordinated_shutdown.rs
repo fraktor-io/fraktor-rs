@@ -5,7 +5,7 @@
 use std::{
   error::Error,
   future::ready,
-  sync::{mpsc, Arc, Mutex},
+  sync::{Arc, Mutex},
   thread,
   time::{Duration, Instant},
 };
@@ -47,16 +47,16 @@ fn drive_until<T: Send + 'static>(system: &mut ActorSystem<T>, done: impl Fn(&Ac
 #[test]
 fn custom_reason_runs_phases_in_order_skips_cancelled_task_and_stops_typed_worker() {
   let log = Arc::new(Mutex::new(Vec::new()));
-  let (worker_tx, worker_rx) = mpsc::channel();
+  let worker_slot = Arc::new(Mutex::new(None));
   let mut system = ActorSystem::with_setup(
-    worker_guardian(Arc::clone(&log), worker_tx),
+    worker_guardian(Arc::clone(&log), Arc::clone(&worker_slot)),
     "typed-cs-custom-test",
     Arc::new(ChannelBoundary::new()),
     quiet_setup(),
   );
   system.run_until_idle();
 
-  let worker = worker_rx.try_recv().expect("worker should start");
+  let worker = worker_slot.lock().expect("worker slot lock").take().expect("worker should start");
   let classic_worker = worker.to_classic().expect("local typed worker has classic ref");
   let shutdown = system.classic_system_mut().register_extension(&CoordinatedShutdownId).expect("extension registers");
 
