@@ -4300,6 +4300,11 @@ pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::active_inter
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::new(stream_name: impl Into<String>, active_interpreters: Vec<InterpreterSnapshot>, new_interpreters: Vec<InterpreterSnapshot>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::new_interpreters(&self) -> &[InterpreterSnapshot]	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::stream_name(&self) -> &str	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::fold(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self where Out: Clone + Sync	stream-linear-transform-fold
+pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::fold_while(zero: Out, keep_going: impl Fn(&Out) -> bool + Send + Sync + 'static, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self where Out: Clone + Sync	stream-linear-transform-fold
+pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::reduce(f: impl Fn(&T, T) -> T + Send + Sync + 'static) -> Self	stream-linear-transform-fold
+pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::scan(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self where Out: Clone + Sync	stream-linear-transform-fold
+pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::stateful_map<S: Send + 'static>(create: impl Fn() -> S + Send + Sync + 'static, f: impl Fn(&S, In) -> (S, Out) + Send + Sync + 'static, close: impl Fn(S) -> Option<Out> + Send + Sync + 'static) -> Self	stream-linear-transform-fold
 pub fn fraktor_stream_kernel::kernel::operators::BatchStage::conflate(aggregate: impl Fn(&T, T) -> T + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::BatchStage::conflate_with_seed(seed: impl Fn(In) -> Out + Send + Sync + 'static, aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::BatchStage::new(max: i64, seed: impl Fn(In) -> Out + Send + Sync + 'static, aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -7136,6 +7141,7 @@ pub struct fraktor_stream_kernel::kernel::materializer::LogicSnapshot	gap-stream
 pub struct fraktor_stream_kernel::kernel::materializer::MaterializerState	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::StreamMaterializer	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::StreamSnapshot	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::operators::AccumulateStage<In, Out>	stream-linear-transform-fold
 pub struct fraktor_stream_kernel::kernel::operators::BatchStage<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::BufferStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnCancelStage<T>	gap-stream-runtime

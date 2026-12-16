@@ -42,7 +42,7 @@ type Finish<S, Out> = dyn Fn(S) -> Result<Option<Out>, StreamError> + Send + Syn
 /// A reusable linear stage with a fresh accumulator per materialization.
 /// Callbacks borrow the previous value so supervision can resume after a failed update.
 pub struct AccumulateStage<In, Out> {
-  install:  Arc<Install>,
+  install: Arc<Install>,
   elements: PhantomData<fn(In) -> Out>,
 }
 
@@ -57,7 +57,8 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
   #[must_use]
   pub fn scan(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self
   where
-    Out: Clone + Sync, {
+    Out: Clone + Sync,
+  {
     Self::build(
       "scan",
       move || (zero.clone(), Some(zero.clone())),
@@ -74,7 +75,8 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
   #[must_use]
   pub fn fold(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self
   where
-    Out: Clone + Sync, {
+    Out: Clone + Sync,
+  {
     Self::fold_while(zero, |_| true, f)
   }
 
@@ -86,7 +88,8 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
     f: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
   ) -> Self
   where
-    Out: Clone + Sync, {
+    Out: Clone + Sync,
+  {
     Self::build(
       "fold",
       move || (zero.clone(), None),
@@ -199,12 +202,12 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for AccumulateStage<In, 
 }
 
 struct Accumulator<In, S, Out> {
-  state:           Option<S>,
-  seed:            Arc<Seed<S, Out>>,
-  advance:         Arc<Advance<In, S, Out>>,
-  finish:          Arc<Finish<S, Out>>,
-  close_on_stop:   bool,
-  decider:         SupervisionDecider,
+  state: Option<S>,
+  seed: Arc<Seed<S, Out>>,
+  advance: Arc<Advance<In, S, Out>>,
+  finish: Arc<Finish<S, Out>>,
+  close_on_stop: bool,
+  decider: SupervisionDecider,
   pending_failure: Option<(Out, StreamError)>,
 }
 
@@ -219,7 +222,11 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
   }
 
   fn close(&mut self) -> Result<Option<Out>, StreamError> {
-    if self.close_on_stop { self.finish_state() } else { Ok(None) }
+    if self.close_on_stop {
+      self.finish_state()
+    } else {
+      Ok(None)
+    }
   }
 
   fn finish_state(&mut self) -> Result<Option<Out>, StreamError> {

@@ -2083,6 +2083,15 @@
     ],
     "scope": "長さ欄の大きさで最大長と最小チャンクを判定する。計算関数がある場合の負の長さも扱う。"
   },
+  "stream-linear-transform-fold": {
+    "mbt": [
+      "stream-linear-transform-fold"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/linear_transform_fold.qnt#invariant"
+    ],
+    "scope": "Scan seed demand, full and early fold results, empty and nonempty reduction, and stateful map completion tails."
+  },
   "stream-log": {
     "lean": [
       "tools/lean/StreamStage9/Proofs.lean#off_level_is_never_enabled",

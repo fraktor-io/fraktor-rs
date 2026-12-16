@@ -76,6 +76,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
     rust_tests:
     - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::empty_upstream_waits_for_demand_before_scan_seed_or_fold_result
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::restarted_scan_emits_a_new_seed_and_restarted_fold_discards_prior_inputs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659
@@ -92,6 +94,11 @@ scenarios:
     mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
     rust_tests:
     - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::simultaneous_materializations_close_independent_states_once_on_cancel_and_finish
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::upstream_failure_waits_for_tail_demand_or_discards_tail_on_cancel
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::failed_update_resumes_with_old_state_or_closes_it_before_restart
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::stopping_on_update_failure_emits_tail_and_cancels_input
+    - crates/fraktor-stream-kernel/tests/linear_transform_fold_mbt_test.rs::dropping_a_running_materialization_closes_its_last_state_once
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625
 negative_control_runs:
