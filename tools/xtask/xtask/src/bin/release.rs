@@ -275,26 +275,33 @@ fn member_selected(p: &Value, root: &std::path::Path, path: &str) -> Check<bool>
 
   Ok(publish)
 }
-fn dependencies(input: &Value) -> Check<String> {
-  let root = std::path::Path::new(field(input, "workspace_root")?);
-  if !root.is_absolute() {
-    return Err("invalid workspace root");
+fn metadata_path(raw: &str) -> Check<String> {
+  let path = raw.replace('\\', "/");
+  let drive = matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', b'/', ..]);
+  if !(path.starts_with('/') || drive) || path.split('/').any(|part| matches!(part, ".." | ".")) {
+    return Err("invalid metadata path");
   }
+  Ok(path)
+}
+fn dependencies(input: &Value) -> Check<String> {
+  let workspace = metadata_path(field(input, "workspace_root")?)?;
+  let root = std::path::Path::new(&workspace);
   let members = input["workspace_members"].as_array().ok_or("missing members")?;
   let packages = input["packages"].as_array().ok_or("missing packages")?;
   let mut paths = BTreeMap::new();
   for id in members {
     let mut found = packages.iter().filter(|p| p["id"] == *id);
     let p = found.next().ok_or("missing member")?;
-    let path = field(p, "manifest_path")?.strip_suffix("/Cargo.toml").ok_or("invalid path")?;
-    if !std::path::Path::new(path).starts_with(root) || path.split('/').any(|part| part == "..") {
+    let manifest = metadata_path(field(p, "manifest_path")?)?;
+    let path = manifest.strip_suffix("/Cargo.toml").ok_or("invalid path")?;
+    if !std::path::Path::new(path).starts_with(root) {
       return Err("invalid member path");
     }
     let publish = member_selected(p, root, path)?;
     if field(p, "name")?.is_empty()
       || !id.is_string()
       || found.next().is_some()
-      || paths.insert(path, (p, publish)).is_some()
+      || paths.insert(path.to_owned(), (p, publish)).is_some()
     {
       return Err("duplicate member");
     }
@@ -309,7 +316,7 @@ fn dependencies(input: &Value) -> Check<String> {
   }
   Ok("ok".into())
 }
-fn check_dependency(d: &Value, paths: &BTreeMap<&str, (&Value, bool)>) -> Check<()> {
+fn check_dependency(d: &Value, paths: &BTreeMap<String, (&Value, bool)>) -> Check<()> {
   let external = match d.get("source") {
     | Some(Value::Null) => false,
     | Some(Value::String(s)) if s.starts_with("registry+") || s.starts_with("git+") || s.starts_with("sparse+") => true,
@@ -318,8 +325,9 @@ fn check_dependency(d: &Value, paths: &BTreeMap<&str, (&Value, bool)>) -> Check<
   if field(d, "name")?.is_empty() || (!d["path"].is_null() && !d["path"].is_string()) {
     return Err("invalid dependency");
   }
-  let path = d["path"].as_str();
+  let path = d["path"].as_str().map(metadata_path).transpose()?;
   let selected = path
+    .as_deref()
     .and_then(|s| paths.get(s))
     .is_some_and(|(q, enabled)| *enabled && q["name"].is_string() && q["name"] == d["name"]);
   if !dependency_allowed(d["kind"] == "dev", external, path.is_some(), selected) {

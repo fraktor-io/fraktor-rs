@@ -241,17 +241,17 @@ impl Driver for Cli {
     Ok(())
   }
 }
-#[quint_run(spec = "release.qnt", max_samples = 1, max_steps = 6)]
+#[quint_run(spec = "../specs/release.qnt", max_samples = 1, max_steps = 6)]
 fn cancellation_replay() -> impl Driver {
   Cli::default()
 }
-#[quint_run(spec = "release.qnt", max_samples = 1, max_steps = 6)]
+#[quint_run(spec = "../specs/release.qnt", max_samples = 1, max_steps = 6)]
 #[should_panic(expected = "State invariant failed")]
 fn advancing_the_audit_base_loses_work() -> impl Driver {
   Cli { mutated: true, ..Cli::default() }
 }
 
-#[quint_run(spec = "release.qnt", max_samples = 1, max_steps = 6)]
+#[quint_run(spec = "../specs/release.qnt", max_samples = 1, max_steps = 6)]
 #[should_panic(expected = "State invariant failed")]
 fn replaying_a_completed_release_is_detected() -> impl Driver {
   Cli { forget_completion: true, ..Cli::default() }
@@ -283,7 +283,8 @@ fn digest(s: &str) -> String {
 fn write_lock(h: &History, v: &str) {
   for (name, decl) in [("core", "version.workspace = true"), ("private", "version = \"1.0.0\"\npublish = false")] {
     let dir = h.root.join("crates").join(name);
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/lib.rs"), "").unwrap();
     fs::write(dir.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\n{decl}\n")).unwrap();
   }
   fs::write(
@@ -695,11 +696,11 @@ impl Driver for Recovery {
     Ok(())
   }
 }
-#[quint_run(spec = "recovery.qnt", max_samples = 1, max_steps = 8)]
+#[quint_run(spec = "../specs/recovery.qnt", max_samples = 1, max_steps = 8)]
 fn recovery_trace() -> impl Driver {
   Recovery::default()
 }
-#[quint_run(spec = "recovery.qnt", max_samples = 1, max_steps = 8)]
+#[quint_run(spec = "../specs/recovery.qnt", max_samples = 1, max_steps = 8)]
 #[should_panic(expected = "State invariant failed")]
 fn recovery_origin_substitution_detected() -> impl Driver {
   Recovery { mutant: true, ..Recovery::default() }
@@ -734,7 +735,8 @@ fn recovery_history() -> History {
   let mut lock = fs::read_to_string(h.root.join("Cargo.lock")).unwrap();
   for name in ["support", "tail"] {
     let dir = h.root.join("crates").join(name);
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/lib.rs"), "").unwrap();
     fs::write(dir.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion.workspace = true\n")).unwrap();
     lock.push_str(&format!("[[package]]\nname = \"{name}\"\nversion = \"1.0.1\"\n"));
   }
@@ -790,7 +792,7 @@ fn same_sha_wrong_count_is_rejected() {
   assert_eq!(h.invoke(&query(&h), &["recovery"]), "reject");
 }
 
-#[quint_run(spec = "recovery.qnt", max_samples = 1, max_steps = 8)]
+#[quint_run(spec = "../specs/recovery.qnt", max_samples = 1, max_steps = 8)]
 #[should_panic(expected = "State invariant failed")]
 fn replay_ignoring_substitution_diverges() -> impl Driver {
   Recovery { ignore_substitution: true, ..Recovery::default() }
@@ -835,4 +837,56 @@ fn query_manifest_is_pinned_before_intent_and_registry() {
   assert_eq!(h.invoke(&request, &["recovery"]), "reject");
   fs::remove_file(file).unwrap();
   assert_eq!(h.invoke(&request, &["recovery"]), "reject");
+}
+
+fn inventory_for(declaration: &str, source: &str) -> String {
+  let h = collision();
+  let dir = h.root.join("crates/core");
+  fs::rename(dir.join("src/lib.rs"), dir.join(source)).unwrap();
+  fs::write(dir.join("Cargo.toml"), format!("[package]\nname=\"cfg-if\"\nversion.workspace=true\n{declaration}\n"))
+    .unwrap();
+  let sha = fixture_commit(&h);
+  let mut graph: Value = serde_json::from_slice(&fs::read(saved().join("after.json")).unwrap()).unwrap();
+  graph["packages"].as_array_mut().unwrap().retain(|p| p["source"].is_null());
+  h.invoke(&graph, &["inventory", &sha])
+}
+
+#[test]
+fn regression_publish_declarations() {
+  for decl in ["", "publish=true", "publish=[\"crates-io\"]"] {
+    assert!(inventory_for(decl, "src/lib.rs").ends_with("public=1"), "{decl}");
+  }
+  for decl in ["publish=false", "publish=[]", "publish=[\"internal\"]"] {
+    assert!(inventory_for(decl, "src/lib.rs").ends_with("public=0"), "{decl}");
+  }
+  for decl in ["publish=1", "publish=[\"crates-io\",1]"] {
+    assert_eq!(inventory_for(decl, "src/lib.rs"), "reject");
+  }
+}
+
+#[test]
+fn regression_library_discovery() {
+  assert!(inventory_for("", "src/main.rs").ends_with("public=0"));
+  assert!(inventory_for("autolib=false", "src/lib.rs").ends_with("public=0"));
+  assert!(inventory_for("autolib=false\n[lib]\npath=\"src/custom.rs\"", "src/custom.rs").ends_with("public=1"));
+}
+
+#[test]
+fn regression_windows_metadata() {
+  let h = collision();
+  let mut graph: Value = serde_json::from_slice(&fs::read(saved().join("after.json")).unwrap()).unwrap();
+  graph["workspace_root"] = json!(r"C:\ws");
+  for pkg in graph["packages"].as_array_mut().unwrap().iter_mut().filter(|p| p["source"].is_null()) {
+    let path = pkg["manifest_path"].as_str().unwrap().strip_prefix("/workspace/").unwrap();
+    pkg["manifest_path"] = json!(format!(r"C:\ws\{}", path.replace('/', r"\")));
+  }
+  assert_eq!(h.invoke(&graph, &["graph", &h.bump]), "ok");
+  let mut m = json!({"workspace_root":r"C:\ws","workspace_members":["a","b"],"packages":[
+    {"id":"a","name":"top","targets":[{"kind":["lib"]}],"manifest_path":r"C:\ws\crates\a\Cargo.toml","publish":null,"dependencies":[{"name":"log","source":null,"path":"C:/ws/crates/b"}]},
+    {"id":"b","name":"log","targets":[{"kind":["lib"]}],"manifest_path":r"C:\ws\crates\b\Cargo.toml","publish":null,"dependencies":[]}]});
+  assert_eq!(h.invoke(&m, &["dependencies"]), "ok");
+  for bad in [r"C:\ws\crates\..\a\Cargo.toml", r"C:\ws-other\crates\a\Cargo.toml", r"C:\ws\crates\a\other.toml"] {
+    m["packages"][0]["manifest_path"] = json!(bad);
+    assert_eq!(h.invoke(&m, &["dependencies"]), "reject");
+  }
 }

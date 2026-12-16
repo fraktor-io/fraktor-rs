@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use toml_edit::Document;
+use xtask_release_domain::eligible;
 
 use super::{git, Check};
 #[derive(Default)]
@@ -30,10 +31,33 @@ fn members(sha: &str) -> Check<Members> {
     }
     let public = match pkg.get("publish") {
       | None => true,
-      | Some(v) if v.as_bool() == Some(false) => false,
-      | Some(v) => v.as_array().ok_or("invalid publish")?.iter().any(|s| s.as_str() == Some("crates-io")),
+      | Some(v) => match v.as_bool() {
+        | Some(flag) => flag,
+        | None => {
+          let registries = v.as_array().ok_or("invalid publish")?;
+          if !registries.iter().all(|s| s.is_str()) {
+            return Err("invalid registry name");
+          }
+          registries.iter().any(|s| s.as_str() == Some("crates-io"))
+        },
+      },
     };
-    if public && path.starts_with("crates/") {
+    let auto = match pkg.get("autolib") {
+      | None => true,
+      | Some(v) => v.as_bool().ok_or("invalid autolib")?,
+    };
+    let library = match doc.get("lib") {
+      | Some(lib) => {
+        lib.as_table_like().ok_or("invalid library target")?;
+        true
+      },
+      | None if auto => {
+        let dir = path.strip_suffix("Cargo.toml").ok_or("invalid manifest path")?;
+        git(&["ls-tree", sha, "--", &format!(":(literal){dir}src/lib.rs")])?.contains(" blob ")
+      },
+      | None => false,
+    };
+    if eligible(path.starts_with("crates/"), library, public) {
       if !inherited {
         return Err("public package has a fixed version");
       }

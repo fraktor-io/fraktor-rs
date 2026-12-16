@@ -1,5 +1,5 @@
 {
-  "spec": "tools/xtask/xtask/review_scan.qnt",
+  "spec": "tools/xtask/specs/review_scan.qnt",
   "main": "review_scan",
   "invariant": "safe",
   "max_steps": 9,
