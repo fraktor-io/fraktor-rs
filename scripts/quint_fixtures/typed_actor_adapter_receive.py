@@ -17,7 +17,15 @@ FIXTURE = Fixture(
         "childReceivesTest",
         "erasedPayloadTest",
     ),
-    fields=("behaviorVersion", "lastHandledBy", "lastOrder", "unhandledCount", "lastLogger", "childDelivered", "payload"),
+    fields=(
+        "behaviorVersion",
+        "lastHandledBy",
+        "lastOrder",
+        "unhandledCount",
+        "lastLogger",
+        "childDelivered",
+        "payload",
+    ),
     mutants=(
         Mutant(
             "empty_decline",
