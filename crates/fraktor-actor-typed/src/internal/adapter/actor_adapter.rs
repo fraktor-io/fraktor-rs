@@ -143,8 +143,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// mailbox selector becomes `bounded-capacity:<N>`, a mailbox selector from
   /// configuration names its id, the first [`DispatcherSelector`] selects the
   /// default dispatcher, a configured dispatcher path, or
-  /// `DISPATCHER_SAME_AS_PARENT`, and the first non-empty
-  /// [`ActorTags`](crate::props::ActorTags) is attached to `Deploy.tags`.
+  /// `DISPATCHER_SAME_AS_PARENT`, and the first
+  /// [`ActorTags`](crate::props::ActorTags) sets `Deploy.tags` if nonempty.
+  /// An empty first set shadows later sets.
   pub(crate) fn props_with(behavior: Behavior<T>, props: &TypedProps) -> Props {
     Self::apply_typed_props(Self::props(behavior), props)
   }

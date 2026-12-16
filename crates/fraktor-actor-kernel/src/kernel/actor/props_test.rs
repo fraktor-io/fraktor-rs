@@ -546,7 +546,32 @@ fn deploy_tags_round_trip_through_props_and_affect_equality() {
   assert_eq!(props.deploy().tags, tags);
   assert_ne!(props.deploy(), Deploy::default());
   assert_eq!(props.deploy(), Deploy::default().with_tags(tags.clone()));
+  assert_eq!(props.clone().with_dispatcher("other").deploy().tags, tags);
+}
 
-  let layered = Props::new(|| NoOp).with_deploy(&Deploy::default().with_tags(tags.clone()));
-  assert_eq!(layered.deploy().tags, tags);
+#[test]
+fn explicit_with_deploy_clears_both_tag_sets() {
+  let props = Props::new(|| NoOp).with_tags(BTreeSet::from([String::from("a")]));
+  let deploy = Deploy::default().with_tags(BTreeSet::from([String::from("b")]));
+  assert!(props.clone().with_deploy(&deploy).deploy().tags.is_empty());
+  assert!(props.with_deploy(&Deploy::default()).deploy().tags.is_empty());
+  assert!(Props::new(|| NoOp).with_deploy(&deploy).deploy().tags.is_empty());
+}
+
+#[test]
+fn deployment_lookup_preserves_props_tags() {
+  let tags = BTreeSet::from([String::from("a")]);
+  let props = Props::new(|| NoOp).with_tags(tags.clone());
+  let deploy = Deploy::default().with_tags(BTreeSet::from([String::from("b")]));
+  assert_eq!(deploy.applied_props_with_parent(props, None).deploy().tags, tags);
+}
+
+#[test]
+fn router_lookup_preserves_head_and_routee_tags() {
+  let tags = BTreeSet::from([String::from("a")]);
+  let props = Props::new(|| NoOp).with_tags(tags.clone()).with_router(RouterConfig::new(PoolKind::Random, 2));
+  let deploy = Deploy::default().with_tags(BTreeSet::from([String::from("b")]));
+  let routed = deploy.applied_props_with_parent(props, None);
+  assert_eq!(routed.for_router_head("head", || NoOp).deploy().tags, tags);
+  assert_eq!(routed.without_router().deploy().tags, tags);
 }

@@ -130,11 +130,8 @@ impl Deploy {
       | Some(name) => props.with_mailbox(name),
       | None => props,
     };
-    if self.tags.is_empty() {
-      props
-    } else {
-      props.with_tags(self.tags.clone())
-    }
+    // Deploy.withFallback builds a six-argument Deploy with empty tags.
+    props.with_tags(BTreeSet::new())
   }
 
   /// Returns `props` with the dispatcher and mailbox this deployment
@@ -156,14 +153,9 @@ impl Deploy {
       | DispatcherSelection::FromProps => props,
       | DispatcherSelection::UseDefault => props.with_dispatcher(DEFAULT_DISPATCHER_ID),
     };
-    let props = match mailbox.given() {
+    match mailbox.given() {
       | Some(name) => props.with_mailbox(name),
       | None => props,
-    };
-    if self.tags.is_empty() {
-      props
-    } else {
-      props.with_tags(self.tags.clone())
     }
   }
 

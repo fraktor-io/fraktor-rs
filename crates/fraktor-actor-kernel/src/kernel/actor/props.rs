@@ -337,7 +337,7 @@ impl Props {
 
   /// Records the actor tags attached to this recipe's deployment.
   ///
-  /// Mirrors `Props.withDeploy(deploy.withTags(tags))`.
+  /// Mirrors `Props.withActorTags(tags)`.
   #[must_use]
   pub fn with_tags(mut self, tags: BTreeSet<String>) -> Self {
     self.tags = tags;
@@ -490,6 +490,7 @@ impl Props {
   ///   unset from this recipe's pool or `FromConfig` (a balancing pool only
   ///   the strategy); a consistent-hashing router takes the hash mapping of
   ///   the same kind; `FromConfig`, a group and a user's router replace it.
+  /// - The resulting deployment has no tags, even if either input had tags.
   /// - The path is `deploy`'s, the scope is `deploy`'s unless it gives none,
   ///   and the configuration takes each key from `deploy` when it holds it
   ///   ([`DeploymentSection::with_fallback`]).

@@ -3401,7 +3401,7 @@ pub fn fraktor_actor_typed::props::Props::with_dispatcher_from_config(self, path
 pub fn fraktor_actor_typed::props::Props::with_dispatcher_same_as_parent(self) -> Self	typed-props-head-dispatcher
 pub fn fraktor_actor_typed::props::Props::with_mailbox(self, selector: MailboxSelector) -> Self	typed-props-head-mailbox
 pub fn fraktor_actor_typed::props::Props::with_mailbox_from_config(self, path: impl Into<String>) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed::props::Props::with_tags(mut self, tags: ActorTags) -> Self	data-value
+pub fn fraktor_actor_typed::props::Props::with_tags(self, tags: ActorTags) -> Self	data-value
 pub fn fraktor_actor_typed::props::Props::without_dispatchers(&self) -> Self	typed-props-drop-dispatchers
 pub fn fraktor_actor_typed::props::Props::without_mailboxes(&self) -> Self	typed-props-drop-mailboxes
 pub fn fraktor_actor_typed::props::Props::without_tags(&self) -> Self	data-value
@@ -5625,8 +5625,10 @@ pub fraktor_actor_typed::props::MailboxSelector::Bounded(usize)	gap-typed-runtim
 pub fraktor_actor_typed::props::MailboxSelector::FromConfig(String)	gap-typed-runtime
 pub fraktor_actor_typed::props::PropsEntry::Dispatcher(DispatcherSelector)	data-value
 pub fraktor_actor_typed::props::PropsEntry::Mailbox(MailboxSelector)	data-value
+pub fraktor_actor_typed::props::PropsEntry::Tags(ActorTags)	data-value
 pub fraktor_actor_typed::props::PropsEntryKind::Dispatcher	data-value
 pub fraktor_actor_typed::props::PropsEntryKind::Mailbox	data-value
+pub fraktor_actor_typed::props::PropsEntryKind::Tags	data-value
 pub fraktor_actor_typed::timer::TimerMode::FixedDelayMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedDelayModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime

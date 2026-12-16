@@ -9743,6 +9743,16 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/props_adapter_spec.rs
+    tests_not_counted:
+    - test: tags_alone_are_enumerated
+      kind: auxiliary
+      reason: "Checks the Rust entries slice against the length of a tag-only chain (#754)."
+    - test: tags_preserve_mixed_order_and_filtering
+      kind: auxiliary
+      reason: "Checks Rust equality and filtering when tag and selector nodes are interleaved (#754)."
+    - test: empty_head_tags_shadow_older_tags
+      kind: auxiliary
+      reason: "Covers an empty first tag set beyond the six PropsAdapterSpec examples (#754)."
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/PropsSpec.scala
   name: actor-typed-tests:PropsSpec

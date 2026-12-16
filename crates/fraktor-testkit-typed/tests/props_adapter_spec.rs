@@ -76,3 +76,32 @@ fn props_adapter_adapts_tags() {
   let pa = PropsAdapter::props(Behaviors::empty::<()>(), &props);
   assert_eq!(pa.deploy().tags, BTreeSet::from([String::from("my-tag")]));
 }
+
+#[test]
+fn tags_alone_are_enumerated() {
+  let props = Props::from(ActorTags::create("a"));
+  assert_eq!(props.len(), 1);
+  assert_eq!(props.entries().len(), props.len());
+}
+
+#[test]
+fn tags_preserve_mixed_order_and_filtering() {
+  let tagged = Props::from(ActorTags::create("a"));
+  let mailbox = Props::empty().with_mailbox_from_config("box");
+  let mixed = tagged.clone().with_mailbox_from_config("box");
+  assert_ne!(mixed, mailbox.clone().with_tags(ActorTags::create("a")));
+  let chain = mixed.clone().with_dispatcher_default().with_tags(ActorTags::create("b"));
+  assert_eq!(chain.entries().len(), 4);
+  assert_eq!(&chain.entries()[2..], mixed.entries());
+  assert_eq!(chain.all_tags(), vec![ActorTags::create("b"), ActorTags::create("a")]);
+  assert_eq!(chain.without_tags(), mailbox.with_dispatcher_default());
+  assert_eq!(chain.without_dispatchers(), mixed.with_tags(ActorTags::create("b")));
+  assert_eq!(chain.without_mailboxes(), tagged.with_dispatcher_default().with_tags(ActorTags::create("b")));
+}
+
+#[test]
+fn empty_head_tags_shadow_older_tags() {
+  let props = Props::from(ActorTags::create("old")).with_tags(ActorTags::new(BTreeSet::new()));
+  assert!(props.first_tags().unwrap().is_empty());
+  assert!(PropsAdapter::props(Behaviors::empty::<()>(), &props).deploy().tags.is_empty());
+}

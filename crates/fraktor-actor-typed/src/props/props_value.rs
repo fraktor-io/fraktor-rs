@@ -30,7 +30,6 @@ use crate::props::{ActorTags, DispatcherSelector, MailboxSelector, PropsEntry, P
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Props {
   entries: Vec<PropsEntry>,
-  tags: Vec<ActorTags>,
 }
 
 impl Props {
@@ -46,13 +45,13 @@ impl Props {
   /// (`EmptyProps`).
   #[must_use]
   pub fn is_empty(&self) -> bool {
-    self.entries.is_empty() && self.tags.is_empty()
+    self.entries.is_empty()
   }
 
   /// Returns the number of configuration nodes in this chain.
   #[must_use]
   pub fn len(&self) -> usize {
-    self.entries.len() + self.tags.len()
+    self.entries.len()
   }
 
   /// Returns the head-first slice of configuration nodes in this chain.
@@ -120,9 +119,8 @@ impl Props {
   ///
   /// Mirrors prepending an [`ActorTags`] node onto a `Props` chain.
   #[must_use]
-  pub fn with_tags(mut self, tags: ActorTags) -> Self {
-    self.tags.insert(0, tags);
-    self
+  pub fn with_tags(self, tags: ActorTags) -> Self {
+    self.prepend(PropsEntry::Tags(tags))
   }
 
   fn kinds(&self) -> Vec<PropsEntryKind> {
@@ -139,7 +137,7 @@ impl Props {
     let idx = PropsLookup::first_index_of(&kinds, PropsEntryKind::Dispatcher)?;
     match &self.entries[idx] {
       | PropsEntry::Dispatcher(selector) => Some(selector),
-      | PropsEntry::Mailbox(_) => None,
+      | PropsEntry::Mailbox(_) | PropsEntry::Tags(_) => None,
     }
   }
 
@@ -162,7 +160,7 @@ impl Props {
       .iter()
       .filter_map(|entry| match entry {
         | PropsEntry::Dispatcher(selector) => Some(selector.clone()),
-        | PropsEntry::Mailbox(_) => None,
+        | PropsEntry::Mailbox(_) | PropsEntry::Tags(_) => None,
       })
       .collect()
   }
@@ -174,7 +172,7 @@ impl Props {
   #[must_use]
   pub fn without_dispatchers(&self) -> Self {
     let entries = self.entries.iter().filter(|entry| entry.kind() != PropsEntryKind::Dispatcher).cloned().collect();
-    Self { entries, tags: self.tags.clone() }
+    Self { entries }
   }
 
   /// Returns the first [`MailboxSelector`] in the chain, or `None` when none
@@ -187,7 +185,7 @@ impl Props {
     let idx = PropsLookup::first_index_of(&kinds, PropsEntryKind::Mailbox)?;
     match &self.entries[idx] {
       | PropsEntry::Mailbox(selector) => Some(selector),
-      | PropsEntry::Dispatcher(_) => None,
+      | PropsEntry::Dispatcher(_) | PropsEntry::Tags(_) => None,
     }
   }
 
@@ -207,7 +205,7 @@ impl Props {
       .iter()
       .filter_map(|entry| match entry {
         | PropsEntry::Mailbox(selector) => Some(selector.clone()),
-        | PropsEntry::Dispatcher(_) => None,
+        | PropsEntry::Dispatcher(_) | PropsEntry::Tags(_) => None,
       })
       .collect()
   }
@@ -219,7 +217,7 @@ impl Props {
   #[must_use]
   pub fn without_mailboxes(&self) -> Self {
     let entries = self.entries.iter().filter(|entry| entry.kind() != PropsEntryKind::Mailbox).cloned().collect();
-    Self { entries, tags: self.tags.clone() }
+    Self { entries }
   }
 
   /// Returns the first [`ActorTags`] node in the chain, or `None` when none
@@ -228,7 +226,11 @@ impl Props {
   /// Mirrors `Props.firstOrElse[ActorTags]`.
   #[must_use]
   pub fn first_tags(&self) -> Option<&ActorTags> {
-    self.tags.first()
+    let idx = PropsLookup::first_index_of(&self.kinds(), PropsEntryKind::Tags)?;
+    match &self.entries[idx] {
+      | PropsEntry::Tags(tags) => Some(tags),
+      | PropsEntry::Dispatcher(_) | PropsEntry::Mailbox(_) => None,
+    }
   }
 
   /// Returns all [`ActorTags`] nodes in head-to-tail order.
@@ -236,7 +238,14 @@ impl Props {
   /// Mirrors `Props.allOf[ActorTags]`.
   #[must_use]
   pub fn all_tags(&self) -> Vec<ActorTags> {
-    self.tags.clone()
+    self
+      .entries
+      .iter()
+      .filter_map(|entry| match entry {
+        | PropsEntry::Tags(tags) => Some(tags.clone()),
+        | PropsEntry::Dispatcher(_) | PropsEntry::Mailbox(_) => None,
+      })
+      .collect()
   }
 
   /// Returns a copy of these props with all [`ActorTags`] nodes removed,
@@ -245,7 +254,8 @@ impl Props {
   /// Mirrors `Props.filterNot[ActorTags]`.
   #[must_use]
   pub fn without_tags(&self) -> Self {
-    Self { entries: self.entries.clone(), tags: Vec::new() }
+    let entries = self.entries.iter().filter(|entry| entry.kind() != PropsEntryKind::Tags).cloned().collect();
+    Self { entries }
   }
 }
 
