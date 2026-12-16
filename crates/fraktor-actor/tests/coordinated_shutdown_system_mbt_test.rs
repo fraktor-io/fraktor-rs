@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs of `specs/coordinated_shutdown_system.qnt` on an
-//! actor system (#1261, #47).
+//! actor system (#1261, #47, #144).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
+use fraktor_actor_port::ProcessExit;
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -55,10 +56,14 @@ struct SystemState {
   terminate_actor_system: bool,
   run_by_shutdown_hook: bool,
   jvm_shutdown_hooks: bool,
+  exit_process: bool,
+  exit_code: i64,
   config_rejected: bool,
   waits_for_actor: bool,
   reason: ModelReason,
   terminated: bool,
+  process_exited: bool,
+  exited_code: i64,
   run_done: bool,
   system_hook_registered: bool,
   user_hook_registered: bool,
@@ -87,10 +92,13 @@ struct Traces {
   user_hook_with_run_by_hook_on_terminate_on_test: Vec<Step>,
   user_hook_with_run_by_hook_on_jvm_hooks_off_test: Vec<Step>,
   access_extension_after_termination_test: Vec<Step>,
+  exit_process_after_terminate_test: Vec<Step>,
+  exit_process_immediate_when_terminate_off_test: Vec<Step>,
   unwired_test: Vec<Step>,
   bug_registers_system_hook_when_jvm_hooks_off_test: Vec<Step>,
   bug_leaks_system_hook_on_termination_test: Vec<Step>,
   bug_post_termination_extension_leaks_hook_test: Vec<Step>,
+  exit_process_bug_exits_when_off_test: Vec<Step>,
 }
 
 /// What the replay reads of the system after each step, in the model's terms.
@@ -98,6 +106,8 @@ struct Traces {
 struct Observed {
   reason: ModelReason,
   terminated: bool,
+  process_exited: bool,
+  exited_code: i64,
   run_done: bool,
   hooks_count: usize,
   extension_accessed_after_termination: bool,
@@ -144,14 +154,19 @@ impl ShutdownHooks for ReplayShutdownHooks {
   }
 }
 
-struct ReplayHookBoundary {
+struct ReplayBoundary {
   inner: ChannelBoundary,
   hooks: Arc<ReplayShutdownHooks>,
+  exit: Arc<RecordingExit>,
 }
 
-impl ShardBoundary for ReplayHookBoundary {
+impl ShardBoundary for ReplayBoundary {
   fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
     Some(Arc::clone(&self.hooks) as Arc<dyn ShutdownHooks>)
+  }
+
+  fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
+    Some(Arc::clone(&self.exit) as Arc<dyn ProcessExit>)
   }
 
   fn post(&self, envelope: Envelope) {
@@ -184,19 +199,43 @@ fn reason_of(co: &CoordinatedShutdown) -> ModelReason {
   }
 }
 
+#[derive(Default)]
+struct RecordingExit {
+  code: Mutex<Option<i32>>,
+}
+
+impl RecordingExit {
+  fn observed(&self) -> (bool, i64) {
+    match *self.code.lock().unwrap() {
+      | Some(code) => (true, i64::from(code)),
+      | None => (false, 0),
+    }
+  }
+}
+
+impl ProcessExit for RecordingExit {
+  fn exit(&self, exit_code: i32) {
+    *self.code.lock().unwrap() = Some(exit_code);
+  }
+}
+
 fn observe(
   system: &ActorSystem,
   co: &CoordinatedShutdown,
   hooks: &ReplayShutdownHooks,
+  exit: &RecordingExit,
   extension_accessed_after_termination: bool,
 ) -> Observed {
   let reason = reason_of(co);
   // A run that has started answers its completion to a later call without
   // starting another.
   let run_done = reason != ModelReason::Unset && co.run(UnknownReason).is_completed();
+  let (process_exited, exited_code) = exit.observed();
   Observed {
     reason,
     terminated: system.when_terminated().is_completed(),
+    process_exited,
+    exited_code,
     run_done,
     hooks_count: hooks.count(),
     extension_accessed_after_termination,
@@ -213,6 +252,8 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
     run_by_actor_system_terminate: first.run_by_terminate,
     terminate_actor_system: first.terminate_actor_system,
     run_by_shutdown_hook: first.run_by_shutdown_hook,
+    exit_process: first.exit_process,
+    exit_code: i32::try_from(first.exit_code).expect("model exit code fits i32"),
     ..CoordinatedShutdownConfig::default()
   };
   let settings = match CoordinatedShutdownSettings::try_from(config) {
@@ -226,9 +267,11 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
     },
   };
   let hooks = Arc::new(ReplayShutdownHooks::new());
+  let exit = Arc::new(RecordingExit::default());
   let setup =
     ActorSystemSetup::empty().with_setup(settings).with_setup(ShutdownHooksSettings::new(first.jvm_shutdown_hooks));
-  let boundary = Arc::new(ReplayHookBoundary { inner: ChannelBoundary::new(), hooks: Arc::clone(&hooks) });
+  let boundary =
+    Arc::new(ReplayBoundary { inner: ChannelBoundary::new(), hooks: Arc::clone(&hooks), exit: Arc::clone(&exit) });
   let mut system = ActorSystem::with_setup("coordinatedShutdownSystem", boundary, setup);
   let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
   let actor = system.function_ref("watched", |_: Option<&ActorRef>, _: Message| {});
@@ -249,11 +292,14 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
       | "initHookOnTerminateOff"
       | "initHookOnTerminateOn"
       | "initHookOnJvmHooksOff"
+      | "initExitAfterTerminate"
+      | "initExitImmediate"
       | "initUnwired"
       | "initBugRegistersSystemHookWhenJvmHooksOff"
       | "idle" => {},
       | "terminate" | "terminateBugLeaksSystemHook" => drop(system.terminate()),
       | "runCustom" => drop(co.run(CustomReason)),
+      | "runCustomBugExitsWhenOff" => drop(co.run(CustomReason)),
       | "stopActor" => system.stop(&actor),
       | "addUserHook" => {
         user_hook = Some(co.add_cancellable_jvm_shutdown_hook(|| {}));
@@ -273,11 +319,13 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
     let model = Observed {
       reason: step.system.reason,
       terminated: step.system.terminated,
+      process_exited: step.system.process_exited,
+      exited_code: step.system.exited_code,
       run_done: step.system.run_done,
       hooks_count: model_hooks_count(&step.system),
       extension_accessed_after_termination: step.system.extension_accessed_after_termination,
     };
-    let actual = observe(&system, &co, &hooks, extension_accessed_after_termination);
+    let actual = observe(&system, &co, &hooks, &exit, extension_accessed_after_termination);
     if actual != model {
       return Err(Difference { action: step.action.clone(), model, actual });
     }
@@ -302,6 +350,8 @@ fn coordinated_shutdown_system_replays_every_run_of_the_spec() {
     traces.user_hook_with_run_by_hook_on_terminate_on_test,
     traces.user_hook_with_run_by_hook_on_jvm_hooks_off_test,
     traces.access_extension_after_termination_test,
+    traces.exit_process_after_terminate_test,
+    traces.exit_process_immediate_when_terminate_off_test,
   ] {
     assert!(!trace.is_empty());
     replay(&trace).unwrap();
@@ -330,4 +380,9 @@ fn coordinated_shutdown_system_rejects_a_run_that_leaves_the_system_running() {
   assert_eq!(diff3.action, "accessExtensionBugReRegistersSystemHook");
   assert_eq!(diff3.model.hooks_count, 1);
   assert_eq!(diff3.actual.hooks_count, 0);
+
+  let exit_diff = replay(&traces.exit_process_bug_exits_when_off_test).unwrap_err();
+  assert_eq!(exit_diff.action, "runCustomBugExitsWhenOff");
+  assert!(exit_diff.model.process_exited);
+  assert!(!exit_diff.actual.process_exited);
 }

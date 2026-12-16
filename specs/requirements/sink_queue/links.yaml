@@ -28,8 +28,7 @@ scenarios:
     - processPullAction
     - endProcess
     - upstreamPush
-    mbt_replays:
-    - mbt-replays/stream-sink-queue.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:315-343
@@ -42,8 +41,7 @@ scenarios:
     - pullCall
     - processPullAction
     - endProcess
-    mbt_replays:
-    - mbt-replays/stream-sink-queue.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:317-320
@@ -61,8 +59,7 @@ scenarios:
     - endProcess
     - upstreamFinish
     - pullAfterStop
-    mbt_replays:
-    - mbt-replays/stream-sink-queue.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:345-350
@@ -79,8 +76,7 @@ scenarios:
     - endProcess
     - upstreamPush
     - upstreamFail
-    mbt_replays:
-    - mbt-replays/stream-sink-queue.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:329-337
@@ -96,8 +92,7 @@ scenarios:
     - reentrantPull
     - endProcess
     - cancelOrAbruptStop
-    mbt_replays:
-    - mbt-replays/stream-sink-queue.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:326
@@ -115,8 +110,7 @@ scenarios:
     - reentrantPull
     - endProcess
     - upstreamPush
-    mbt_replays:
-    - mbt-replays/stream-sink-queue.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:365-375

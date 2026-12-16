@@ -64,6 +64,7 @@ module typed_classic_adapter {
   var adaptedCrashed: bool
   var typedRawCrashed: bool
   var droppedSent: int
+  var watchedThrows: int
   var lastClassicFailure: str
   var lastClassicDirective: str
   var lastTypedDirective: str
@@ -104,6 +105,7 @@ module typed_classic_adapter {
     respawnArmed' = false,
     adaptedCrashed' = false,
     typedRawCrashed' = false,
+    watchedThrows' = 0,
     droppedSent' = 0,
     lastClassicFailure' = NoFailure,
     lastClassicDirective' = NoDirective,
@@ -155,6 +157,7 @@ module typed_classic_adapter {
     respawnArmed' = respawnArmed,
     adaptedCrashed' = adaptedCrashed,
     typedRawCrashed' = typedRawCrashed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -189,6 +192,7 @@ module typed_classic_adapter {
       respawnArmed' = respawnArmed,
       adaptedCrashed' = adaptedCrashed,
       typedRawCrashed' = typedRawCrashed,
+      watchedThrows' = watchedThrows,
       droppedSent' = droppedSent,
       lastTypedDirective' = lastTypedDirective,
     }
@@ -206,6 +210,7 @@ module typed_classic_adapter {
     respawnArmed' = respawnArmed,
     adaptedCrashed' = adaptedCrashed,
     typedRawCrashed' = typedRawCrashed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -214,6 +219,10 @@ module typed_classic_adapter {
     typedTracked' = true,
     adaptedStarts' = adaptedStarts,
   }
+
+  // WatchSpec.scala:100-162. Stop supervision changes how the child fails,
+  // but leaves the same observable spawn and termination states.
+  action spawnSupervisedTyped = spawnTyped
 
   action watch(child: str): bool = all {
     Children.contains(child),
@@ -228,6 +237,7 @@ module typed_classic_adapter {
     respawnArmed' = respawnArmed,
     adaptedCrashed' = adaptedCrashed,
     typedRawCrashed' = typedRawCrashed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -249,6 +259,7 @@ module typed_classic_adapter {
     handled' = handled,
     adaptedCrashed' = adaptedCrashed,
     typedRawCrashed' = typedRawCrashed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -271,6 +282,7 @@ module typed_classic_adapter {
     typedStatus' = typedStatus,
     signals' = signals,
     respawnArmed' = respawnArmed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -283,6 +295,7 @@ module typed_classic_adapter {
   // A `toTyped` reference to `adapted` sends a message and is dropped before
   // the system runs: the message is still delivered.
   action tellThroughDroppedRef: bool = all {
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent + 1,
     handled' = handled.append("adapted:dropped"),
     adaptedCrashed' = adaptedCrashed,
@@ -314,6 +327,7 @@ module typed_classic_adapter {
     typedStatus' = typedStatus,
     signals' = signals,
     respawnArmed' = respawnArmed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -337,6 +351,7 @@ module typed_classic_adapter {
     typedStatus' = typedStatus,
     signals' = signals,
     respawnArmed' = respawnArmed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -348,14 +363,15 @@ module typed_classic_adapter {
 
   // The typed child fails: on a raw message of another type, or by its
   // behavior. Its parent stops it.
-  action failTypedChild(raw: bool): bool = {
+  action failTypedWith(thrown: bool): bool = {
     // The parent tells its typed child by what it remembered of it.
     val directive = if (typedTracked) decide(Typed, MessageFailure) else decide(Classic, MessageFailure)
     val isWatched = watched.contains(Typed)
+    val signal = if (thrown) "ChildFailed(typed,original)" else signalOf(Typed, true)
     all {
       typedStatus == Running,
       lastTypedDirective' = directive,
-      signals' = if (isWatched) signals.append(signalOf(Typed, true)) else signals,
+      signals' = if (isWatched) signals.append(signal) else signals,
       recorded' = recorded.exclude(Set(Typed)),
       watched' = watched.exclude(Set(Typed)),
       typedStatus' = if (directive == Stop) Stopped else Running,
@@ -365,6 +381,7 @@ module typed_classic_adapter {
       classicStatus' = classicStatus,
       classicStarts' = classicStarts,
       respawnArmed' = respawnArmed,
+      watchedThrows' = if (isWatched and thrown) watchedThrows + 1 else watchedThrows,
       droppedSent' = droppedSent,
       lastClassicFailure' = lastClassicFailure,
       lastClassicDirective' = lastClassicDirective,
@@ -373,6 +390,10 @@ module typed_classic_adapter {
       adaptedStarts' = adaptedStarts,
     }
   }
+
+  action failTypedChild(raw: bool): bool = failTypedWith(false)
+
+  action throwTypedCause = failTypedWith(true)
 
   // The classic child is told to fail and, behind that, a raw message.
   action failClassicThenTell: bool = {
@@ -407,6 +428,7 @@ module typed_classic_adapter {
       respawnArmed' = respawnArmed,
       adaptedCrashed' = adaptedCrashed,
       typedRawCrashed' = typedRawCrashed,
+      watchedThrows' = watchedThrows,
       droppedSent' = droppedSent,
       lastTypedDirective' = lastTypedDirective,
     }
@@ -433,6 +455,7 @@ module typed_classic_adapter {
     respawnArmed' = respawnArmed,
     adaptedCrashed' = adaptedCrashed,
     typedRawCrashed' = typedRawCrashed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -448,6 +471,7 @@ module typed_classic_adapter {
     respawnArmed' = respawnArmed,
     adaptedCrashed' = adaptedCrashed,
     typedRawCrashed' = typedRawCrashed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -463,6 +487,7 @@ module typed_classic_adapter {
     respawnArmed' = respawnArmed,
     adaptedCrashed' = adaptedCrashed,
     typedRawCrashed' = typedRawCrashed,
+    watchedThrows' = watchedThrows,
     droppedSent' = droppedSent,
     lastClassicFailure' = lastClassicFailure,
     lastClassicDirective' = lastClassicDirective,
@@ -476,6 +501,8 @@ module typed_classic_adapter {
     spawnClassic,
     spawnFailingClassicWatched,
     spawnTyped,
+    spawnSupervisedTyped,
+    throwTypedCause,
     nondet child = Children.oneOf()
     watch(child),
     armRespawn,
@@ -493,7 +520,10 @@ module typed_classic_adapter {
     restartAdapted,
   }
 
+  val preservesTypedCause = countOf(signals, "ChildFailed(typed,original)") == watchedThrows
+
   val invariant = all {
+    preservesTypedCause,
     Set(Absent, Running, Stopped).contains(classicStatus),
     Set(Absent, Running, Stopped).contains(typedStatus),
     classicStarts >= 0,
@@ -515,6 +545,14 @@ module typed_classic_adapter {
     // A watch made inside the `Terminated` signal survives the termination.
     respawned implies watched.contains(Classic),
   }
+
+  run watchTypedCauseTest =
+    init.then(spawnTyped).then(watch(Typed)).then(throwTypedCause)
+      .expect(typedStatus == Stopped and signals == ["ChildFailed(typed,original)"])
+
+  run watchSupervisedTypedCauseTest =
+    init.then(spawnSupervisedTyped).then(watch(Typed)).then(throwTypedCause)
+      .expect(typedStatus == Stopped and signals == ["ChildFailed(typed,original)"])
 
   run deliversRawAndCarriedTest =
     init

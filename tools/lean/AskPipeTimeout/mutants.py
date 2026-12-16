@@ -1,8 +1,8 @@
 """Break AskLifecycle (crate fraktor-actor-kernel-domain) or the translated Spec one way at a time
 and check that the proofs no longer build (#1703).
 
-usage: python3 mutants.py [name ...]   (run from tools/lean/AskPipeTimeout; it enters heavy-queue
-through ../scripts/build.sh, #1697)
+usage: python3 mutants.py [name ...]   (run from tools/lean/AskPipeTimeout; it takes the
+machine-wide Lean lock through ../scripts/build.sh, #1697)
 """
 
 import os
@@ -191,7 +191,7 @@ def run(name, target, old, new):
 
 if __name__ == "__main__":
     build = os.path.join(LEAN, "scripts", "build.sh")
-    if subprocess.run([build, "in-ticket"]).returncode != 0:
+    if subprocess.run([build, "holds-lock"]).returncode != 0:
         os.execv(build, [build, "run", sys.executable, os.path.abspath(__file__), *sys.argv[1:]])
     failed = False
     for name in sys.argv[1:] or list(MUTANTS):

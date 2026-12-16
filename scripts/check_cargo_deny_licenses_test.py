@@ -204,6 +204,9 @@ class CheckPrCargoDenyGateTest(unittest.TestCase):
             scripts_dir.mkdir(parents=True)
             bin_dir.mkdir()
             self._populate_minimal_bin(bin_dir)
+            for name, body in (("cargo", "exit 0"), ("rustup", "echo thumbv7em-none-eabihf")):
+                (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+                (bin_dir / name).chmod(0o755)
             self.assertIsNone(shutil.which("cargo-deny", path=str(bin_dir)))
             shutil.copy(SCRIPTS / "check_pr.sh", scripts_dir / "check_pr.sh")
             (scripts_dir / "local_rust_pause_guard.py").write_text("pass\n", encoding="utf-8")
@@ -216,15 +219,9 @@ class CheckPrCargoDenyGateTest(unittest.TestCase):
                 "import sys; sys.exit(2)\n", encoding="utf-8"
             )
             (scripts_dir / "check_cargo_deny_licenses.py").write_text("import sys; sys.exit(2)\n", encoding="utf-8")
-            env = {
-                "PATH": str(bin_dir),
-                "HOME": str(root),
-                "FRAKTOR_CHECK_PR_QUEUED": "1",
-                "KACHE_DISABLED": "1",
-                **extra_env,
-            }
+            env = {"PATH": str(bin_dir), "HOME": str(root), "KACHE_DISABLED": "1", **extra_env}
             return subprocess.run(
-                [str(bin_dir / "bash"), str(scripts_dir / "check_pr.sh"), "--core-only"],
+                [str(bin_dir / "bash"), str(scripts_dir / "check_pr.sh")],
                 cwd=repo,
                 env=env,
                 capture_output=True,
@@ -233,18 +230,10 @@ class CheckPrCargoDenyGateTest(unittest.TestCase):
                 check=False,
             )
 
-    def test_local_run_without_hqrc_jobs_fails_closed_when_cargo_deny_missing(self) -> None:
+    def test_a_run_without_cargo_deny_fails_closed(self) -> None:
         result = self._run_check_pr_core({})
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-
-    def test_remote_container_with_hqrc_jobs_defers_to_host_when_cargo_deny_missing(self) -> None:
-        result = self._run_check_pr_core({"HQRC_JOBS": "4"})
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("heavy-queue-remote-check container", result.stdout)
-
-    def test_ci_run_never_skips_even_if_hqrc_jobs_is_set(self) -> None:
-        result = self._run_check_pr_core({"HQRC_JOBS": "4", "CI": "true"})
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("dependency licenses (cargo-deny", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

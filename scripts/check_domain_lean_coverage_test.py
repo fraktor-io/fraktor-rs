@@ -7,12 +7,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_domain_lean_coverage  # noqa: E402
@@ -34,6 +36,11 @@ class DomainLeanCoverageTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        base_env = mock.patch.dict(os.environ)
+        base_env.start()
+        self.addCleanup(base_env.stop)
+        for name in ("GITHUB_EVENT_NAME", "MBT_BASE_SHA"):
+            os.environ.pop(name, None)
         self.write(f"{SRC}/lib.rs", "#![no_std]\n//! Domain.\npub mod executor;\n")
         self.write(
             f"{SRC}/executor.rs",
@@ -56,10 +63,11 @@ class DomainLeanCoverageTest(unittest.TestCase):
         for name, body in self.targets.items():
             self.write(f"{TARGETS_DIR}/{name}.json", json.dumps(body))
 
-    def run_main(self, root: Path) -> tuple[int, str]:
+    def run_main(self, root: Path, extra_args: list[str] | None = None) -> tuple[int, str]:
         stderr = io.StringIO()
+        argv = ["--root", str(root), *(extra_args or [])]
         with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
-            code = check_domain_lean_coverage.main(["--root", str(root)])
+            code = check_domain_lean_coverage.main(argv)
         return code, stderr.getvalue()
 
     def test_real_repository_has_no_violations(self) -> None:
@@ -419,6 +427,173 @@ class DomainLeanCoverageTest(unittest.TestCase):
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn("contains `sorry`", err)
+
+    def test_proofs_lean_importing_split_proof_modules_passes_and_checks_sorry(self) -> None:
+        self.write(PROOFS, "import HeavyQueueGuard\nimport PoolDrain.Matches\n")
+        self.write("tools/lean/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\n")
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", GOOD_PROOFS)
+        self.assertEqual(self.run_main(self.root), (0, ""))
+
+        self.write("tools/lean/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\ntheorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Matches.lean contains `sorry`", err)
+
+        self.write("tools/lean/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\n")
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "def helper : Nat := 0\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("states no theorem", err)
+
+    def test_escaped_module_names_resolve_like_plain_names(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        for module in ("PoolDrain.Sub.Extra", "PoolDrain.Sub.«Extra»", "«PoolDrain».«Sub».Extra"):
+            self.write(PROOFS, f"import {module}\n{GOOD_PROOFS}")
+            code, err = self.run_main(self.root)
+            self.assertEqual(code, 1, module)
+            self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+
+    def test_escaped_dotted_component_keeps_the_full_file_name(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Extra.Proof.lean", "theorem bad : False := by sorry\n")
+        self.write(PROOFS, f"import PoolDrain.Sub.«Extra.Proof»\n{GOOD_PROOFS}")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Sub/Extra.Proof.lean contains `sorry`", err)
+
+    def test_unicode_identifier_import_resolves_to_its_file(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Proof₁.lean", "theorem bad : False := by sorry\n")
+        self.write(PROOFS, f"import PoolDrain.Sub.Proof₁\n{GOOD_PROOFS}")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Sub/Proof₁.lean contains `sorry`", err)
+
+    def test_imports_are_followed_through_non_proof_files(self) -> None:
+        self.write(PROOFS, f"import PoolDrain.Spec\n{GOOD_PROOFS}")
+        self.write("tools/lean/PoolDrain/Spec.lean", "import PoolDrain.Sub.Extra\ndef admit (n : Nat) : Nat := n\n")
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+        self.assertNotIn("tools/lean/PoolDrain/Spec.lean", err)
+
+    def test_import_clauses_sharing_a_line_are_all_followed(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        for header in (
+            "import HeavyQueueGuard import PoolDrain.Sub.Extra",
+            "import HeavyQueueGuard\nimport PoolDrain.Sub.Extra",
+        ):
+            self.write(PROOFS, f"{header}\n{GOOD_PROOFS}")
+            code, err = self.run_main(self.root)
+            self.assertEqual(code, 1, header)
+            self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+
+    def test_nested_proof_module_imported_by_library_root_is_checked(self) -> None:
+        self.write("tools/lean/PoolDrain.lean", "import PoolDrain.Proofs\nimport PoolDrain.Nested.Deep\n")
+        self.write("tools/lean/PoolDrain/Nested/Deep.lean", GOOD_PROOFS)
+        self.assertEqual(self.run_main(self.root), (0, ""))
+
+        self.write("tools/lean/PoolDrain/Nested/Deep.lean", "theorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Nested/Deep.lean contains `sorry`", err)
+        self.assertNotIn("tools/lean/PoolDrain.lean", err)
+
+    def test_proofs_lean_cyclic_missing_and_external_imports(self) -> None:
+        self.write("tools/lean/OtherTarget/Proofs.lean", GOOD_PROOFS)
+        self.write(PROOFS, "import PoolDrain.Missing\nimport OtherTarget.Proofs\nimport PoolDrain.CycleA\n")
+        self.write("tools/lean/PoolDrain/CycleA.lean", "import PoolDrain.CycleB\n")
+        self.write("tools/lean/PoolDrain/CycleB.lean", "import PoolDrain.CycleA\nimport PoolDrain.Proofs\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("states no theorem", err)
+
+        self.write(
+            "tools/lean/PoolDrain/CycleB.lean", f"import PoolDrain.CycleA\nimport PoolDrain.Proofs\n{GOOD_PROOFS}"
+        )
+        self.assertEqual(self.run_main(self.root), (0, ""))
+
+        self.write("tools/lean/PoolDrain/CycleB.lean", "import PoolDrain.CycleA\ntheorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/CycleB.lean contains `sorry`", err)
+
+    def test_proofs_lean_with_sibling_split_proof_and_spec_file(self) -> None:
+        self.write(PROOFS, f"import PoolDrain.Spec\n{GOOD_PROOFS}")
+        self.write("tools/lean/PoolDrain/Spec.lean", "def admit (n : Nat) : Nat := n\n")
+        self.write("tools/lean/PoolDrain/ExtraProofs.lean", "theorem extra : True := trivial\n")
+        self.assertEqual(self.run_main(self.root), (0, ""))
+
+        self.write("tools/lean/PoolDrain/ExtraProofs.lean", "theorem extra_bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/ExtraProofs.lean contains `sorry`", err)
+
+    def test_unreadable_base_fails_closed_even_with_baseline_exemption(self) -> None:
+        preexisting = f"{STREAM_SRC}/graph_ops/legacy_bounds.rs"
+        self.write(preexisting, "pub struct LegacyBounds;\n")
+        self.write(BASELINE, json.dumps({"uncovered_files": [preexisting]}))
+
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read git base", err)
+        self.assertIn(f"{preexisting}: no target", err)
+
+        code, err = self.run_main(self.root, ["--base", ""])
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read git base", err)
+        self.assertIn(f"{preexisting}: no target", err)
+
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=self.root, check=True)
+
+        code, err = self.run_main(self.root, ["--base", "nonexistent-ref"])
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read git base 'nonexistent-ref'", err)
+        self.assertIn(f"{preexisting}: no target", err)
+
+        self.assertEqual(self.run_main(self.root, ["--base", "HEAD"]), (0, ""))
+
+    def test_unreadable_baseline_blob_at_base_fails_closed(self) -> None:
+        self.write(BASELINE, json.dumps({"uncovered_files": []}))
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=self.root, check=True)
+        self.assertEqual(self.run_main(self.root, ["--base", "HEAD"]), (0, ""))
+
+        blob = subprocess.run(
+            ["git", "rev-parse", f"HEAD:{BASELINE}"], cwd=self.root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASELINE}: cannot read HEAD:{BASELINE}", err)
+
+    def test_valid_base_without_baseline_file_rejects_new_exemptions(self) -> None:
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=self.root, check=True)
+
+        self.assertEqual(self.run_main(self.root, ["--base", "HEAD"]), (0, ""))
+
+        added = f"{STREAM_SRC}/graph_ops/new_exempt.rs"
+        self.write(added, "pub struct NewExempt;\n")
+        self.write(BASELINE, json.dumps({"uncovered_files": [added]}))
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASELINE}: added baseline entry {added}", err)
+        self.assertIn(f"{added}: no target", err)
 
     def test_new_file_in_real_tree_without_registration_fails(self) -> None:
         tree = self.root / "real"

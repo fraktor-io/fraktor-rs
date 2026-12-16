@@ -1,4 +1,4 @@
-"""Regenerates crates/fraktor-actor/tests/termination_callback_end_traces.json (#707, #836).
+"""Regenerates crates/fraktor-actor/tests/termination_callback_end_traces.json (#707, #836, #578).
 
 Spec: crates/fraktor-actor/specs/termination_callback_end.qnt, the runs in
 RUNS (every run except the ones that show a defect) and the defect runs in
@@ -6,8 +6,8 @@ BUG_RUNS, which the replay must reject (the negative control), with seed 0x707 a
 the quint pinned in package-lock.json. The fixture maps each run to its
 states, keeping only the fields its replay in
 crates/fraktor-actor/tests/termination_callback_end_replay_test.rs reads.
-Every field is a string, a boolean or a list of strings, so the fixture is
-plain JSON.
+Every field is a string, a boolean, a list of strings, or the report count
+(an ITF integer), so the fixture stays plain JSON.
 
     python3 scripts/termination_callback_end_traces.py          # rewrite the fixture
     python3 scripts/termination_callback_end_traces.py --check  # fail if it differs
@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC = "crates/fraktor-actor/specs/termination_callback_end.qnt"
 FIXTURE = ROOT / "crates/fraktor-actor/tests/termination_callback_end_traces.json"
 SEED = "0x707"
-FIELDS = ("input", "notified", "completed", "wakes")
+FIELDS = ("input", "notified", "completed", "wakes", "registered", "ranCallbacks", "reports", "escaped")
 RUNS = (
     "endFromACallbackTest",
     "endFromACallbackWithoutASiblingTest",
@@ -34,9 +34,17 @@ RUNS = (
     "terminateFromACallbackTest",
     "terminateFromACallbackWithoutASiblingTest",
     "terminateThenGoOnTest",
+    "registerOnTerminationFailureReportedTest",
 )
-# The defects of #707 and #836: the end completes inside the callback.
-BUG_RUNS = ("bugEndsInsideTheCallbackTest", "bugTerminateEndsInsideTheCallbackTest")
+# The defects of #707 and #836: the end completes inside the callback. The
+# defects of #578: the end drops a failing registerOnTermination callback
+# without a report, or raises what it threw to the caller.
+BUG_RUNS = (
+    "bugEndsInsideTheCallbackTest",
+    "bugTerminateEndsInsideTheCallbackTest",
+    "bugRegisterOnTerminationFailureUnreportedTest",
+    "bugRegisterOnTerminationFailureRethrownTest",
+)
 
 
 def generate() -> str:

@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lean_verify_ci  # noqa: E402
 from check_direct_spin_mutex import detect_base_ref  # noqa: E402
 from check_mbt_gate_scan import lex_rust  # noqa: E402
-from lean_proof_source import AMBIGUOUS_INTERPOLATION, read_lean_proofs  # noqa: E402
+from lean_proof_source import AMBIGUOUS_INTERPOLATION, mask_lean_source, read_lean_proofs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DOMAIN_CRATES_GLOB = "*-domain"
@@ -36,6 +36,7 @@ NON_PROOF_LEAN_FILES = frozenset(
     {
         "Axioms.lean",
         "Generated.lean",
+        "Spec.lean",
         "Types.lean",
         "Funs.lean",
         "TypesExternal.lean",
@@ -44,6 +45,10 @@ NON_PROOF_LEAN_FILES = frozenset(
         "FunsExternal_Template.lean",
     }
 )
+
+LEAN_MODULE_COMPONENT = r"(?:«[^»\n]*»|[^\s.«»]+)"
+LEAN_IMPORT_RE = re.compile(rf"(?<![\w.'])import\s+(?:all\s+)?({LEAN_MODULE_COMPONENT}(?:\.{LEAN_MODULE_COMPONENT})*)")
+LEAN_MODULE_COMPONENT_RE = re.compile(r"«([^»\n]*)»|([^.«»]+)")
 
 RUST_WIRING_ITEM_RE = re.compile(
     r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*|use\s+[^;]+|extern\s+crate\s+[^;]+)\s*;"
@@ -138,20 +143,43 @@ def load_targets(root: Path) -> list[Target]:
     ]
 
 
-def proof_files_for_target(root: Path, target: Target) -> list[Path]:
-    default_proofs = root / target.proofs_path
-    if default_proofs.is_file():
-        return [default_proofs]
-    target_dir = root / lean_verify_ci.LEAN_DIR / target.name
-    if not target_dir.is_dir():
-        return []
-    return sorted(
-        path
-        for path in target_dir.glob("*.lean")
-        if path.is_file()
+def _is_proof_lean_file(path: Path, root: Path, target_dir_resolved: Path, target: Target) -> bool:
+    return (
+        path.is_file()
+        and path.resolve().is_relative_to(target_dir_resolved)
         and path.name not in NON_PROOF_LEAN_FILES
         and path.relative_to(root).as_posix() not in target.excluded_lean_files
     )
+
+
+def proof_files_for_target(root: Path, target: Target) -> list[Path]:
+    lean_dir = root / lean_verify_ci.LEAN_DIR
+    target_dir = lean_dir / target.name
+    if not target_dir.is_dir():
+        return []
+    target_dir_resolved = target_dir.resolve()
+    library_root = lean_dir / f"{target.name}.lean"
+    queue = sorted(target_dir.glob("*.lean"))
+    if library_root.is_file():
+        queue.insert(0, library_root)
+    seen = {path.resolve() for path in queue}
+    proofs = [path for path in queue if _is_proof_lean_file(path, root, target_dir_resolved, target)]
+    while queue:
+        current = queue.pop(0)
+        masked = mask_lean_source(current.read_text(encoding="utf-8"))
+        for module in LEAN_IMPORT_RE.findall(masked):
+            components = [escaped or plain for escaped, plain in LEAN_MODULE_COMPONENT_RE.findall(module)]
+            candidate = lean_dir.joinpath(*components[:-1], f"{components[-1]}.lean")
+            if not candidate.is_file() or not candidate.resolve().is_relative_to(target_dir_resolved):
+                continue
+            resolved = candidate.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            queue.append(candidate)
+            if _is_proof_lean_file(candidate, root, target_dir_resolved, target):
+                proofs.append(candidate)
+    return sorted(proofs)
 
 
 def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
@@ -208,23 +236,46 @@ def load_baseline(path: Path) -> set[str]:
     return parse_baseline(path.read_text(encoding="utf-8"), path.as_posix())
 
 
-def _read_base_file(root: Path, base: str, rel: str) -> str | None:
-    result = subprocess.run(
-        ["git", "-C", str(root), "show", f"{base}:{rel}"], capture_output=True, text=True, check=False
-    )
-    return result.stdout if result.returncode == 0 else None
+def _git_run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
 
 
 def _check_baseline_growth(
     root: Path, baseline: set[str], baseline_rel: str, base_ref: str | None
 ) -> tuple[set[str], list[str]]:
+    if base_ref is not None and not base_ref.strip():
+        return set(), [
+            f"{baseline_rel}: cannot read git base {base_ref!r}: empty revision\n"
+            f"  fix: pass a valid local git commit to --base or omit --base"
+        ]
     resolved_base = detect_base_ref(root, base_ref)
     if not resolved_base:
         return baseline, []
-    base_text = _read_base_file(root, resolved_base, baseline_rel)
-    if base_text is None:
-        return baseline, []
-    base_baseline = parse_baseline(base_text, f"{resolved_base}:{baseline_rel}")
+    commit_check = _git_run(root, "rev-parse", "--verify", f"{resolved_base}^{{commit}}")
+    if commit_check.returncode != 0:
+        detail = commit_check.stderr.strip() or f"git rev-parse exited with status {commit_check.returncode}"
+        return set(), [
+            f"{baseline_rel}: cannot read git base {resolved_base!r}: {detail}\n"
+            f"  fix: pass a valid local git commit to --base or fetch the base revision before running the check"
+        ]
+    tree_check = _git_run(root, "ls-tree", resolved_base, "--", baseline_rel)
+    if tree_check.returncode != 0:
+        detail = tree_check.stderr.strip() or f"git ls-tree exited with status {tree_check.returncode}"
+        return set(), [
+            f"{baseline_rel}: cannot list {baseline_rel} at {resolved_base!r}: {detail}\n"
+            f"  fix: ensure git can read the tree of {resolved_base!r}"
+        ]
+    if not tree_check.stdout.strip():
+        base_baseline: set[str] = set()
+    else:
+        show = _git_run(root, "show", f"{resolved_base}:{baseline_rel}")
+        if show.returncode != 0:
+            detail = show.stderr.strip() or f"git show exited with status {show.returncode}"
+            return set(), [
+                f"{baseline_rel}: cannot read {resolved_base}:{baseline_rel}: {detail}\n"
+                f"  fix: ensure git can read {baseline_rel} at {resolved_base!r}"
+            ]
+        base_baseline = parse_baseline(show.stdout, f"{resolved_base}:{baseline_rel}")
     growth_errors = [
         f"{baseline_rel}: added baseline entry {path}; baseline is strictly non-increasing\n"
         f'  fix: register "{path}" in rust_paths of {lean_verify_ci.target_file("<Name>")} '

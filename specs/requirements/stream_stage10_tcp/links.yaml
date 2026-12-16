@@ -35,8 +35,7 @@ scenarios:
     - peerClosed
     - closedEvent
     - downstreamCancel
-    mbt_replays:
-    - mbt-replays/stream-io-tcp.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:354-441
@@ -54,8 +53,7 @@ scenarios:
     - writeAck
     - upstreamFinish
     - closedEvent
-    mbt_replays:
-    - mbt-replays/stream-io-tcp.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:316-331
@@ -73,8 +71,7 @@ scenarios:
     - abortOnFailure
     - connectFails
     - connectionLost
-    mbt_replays:
-    - mbt-replays/stream-io-tcp.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:309-315

@@ -17,21 +17,22 @@
 //! Port of Pekko v2.0.0
 //! `actor-typed-tests/.../actor/typed/ActorSystemSpec.scala`.
 //!
-//! Two of the three cases are ported here: L32-48 (`settings.toString`
-//! does not name the user) and L56-62 (`Drop` terminates the typed
-//! `ActorSystem` automatically, mirroring Scala's `Using`). L50-54
-//! (`ActorSystem::close`) stays unported.
+//! All three cases are ported here: L32-48 (`settings.toString` does not name
+//! the user), L50-54 (`ActorSystem::close` terminates the system), and L56-62
+//! (`Drop` terminates the typed `ActorSystem` automatically, mirroring Scala's
+//! `Using`).
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::WakeSignal;
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors, context::ActorContext, props::Props};
 
 /// The setup that stands for the original's
 /// `pekko.test.java.property.home = "${user.home}"`.
@@ -124,6 +125,15 @@ fn not_include_username_in_to_string() {
   let _terminated = system.terminate();
 }
 
+// ActorSystemSpec.scala L50-54: "close method terminates ActorSystem"
+#[test]
+fn close_method_terminates_actor_system() {
+  let mut system =
+    ActorSystem::new(Behaviors::empty::<String>(), "close-terminates-system", Arc::new(ChannelBoundary::new()));
+  system.close().expect("close ends the system within its limit");
+  assert!(system.when_terminated().is_completed(), "close must terminate ActorSystem");
+}
+
 // ActorSystemSpec.scala L56-62:
 // "Scala's Using automatically terminates ActorSystem"
 #[test]
@@ -135,4 +145,31 @@ fn drop_automatically_terminates_actor_system() {
   };
 
   assert!(when_terminated.is_completed(), "dropping ActorSystem must terminate it");
+}
+
+// ActorSystemSpec.scala L50-54, with children still stopping on a pinned dispatcher.
+#[test]
+fn close_method_awaits_the_stop_of_actors_on_a_pinned_dispatcher() {
+  for round in 0..50 {
+    let executors =
+      ChannelBoundary::new().default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
+    let setup = ActorSystemSetup::empty()
+      .with_setup(std_dispatcher_prerequisites())
+      .with_setup(Dispatchers::with_defaults().with_pinned("close-pinned", executors));
+    let guardian = Behaviors::setup(|context: &mut dyn ActorContext<String>| {
+      for n in 0..8 {
+        context.spawn_with_props(
+          Behaviors::empty::<()>(),
+          &format!("c{n}"),
+          Props::empty().with_dispatcher_from_config("close-pinned"),
+        );
+      }
+      Behaviors::empty()
+    });
+    let mut system =
+      ActorSystem::with_setup(guardian, "close-pinned-children", Arc::new(ChannelBoundary::new()), setup);
+    system.run_until_idle();
+    system.close().expect("close ends the system within its limit");
+    assert!(system.when_terminated().is_completed(), "close returned before the system terminated in round {round}");
+  }
 }

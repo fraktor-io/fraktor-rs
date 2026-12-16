@@ -1,0 +1,3 @@
+{
+"bugDuplicateSubscribeReturnsTrueTest":[{"action":"initLookup","bus":{"watched":[],"stoppedSubscribers":[],"stoppedClassifiers":[]},"outcome":{"changed":false,"deliveries":[],"deadLetters":[]}},{"action":"subscribe(0, 0)","bus":{"watched":[],"stoppedSubscribers":[],"stoppedClassifiers":[]},"outcome":{"changed":true,"deliveries":[],"deadLetters":[]}},{"action":"bugSubscribeReturnsTrue(0, 0)","bus":{"watched":[],"stoppedSubscribers":[],"stoppedClassifiers":[]},"outcome":{"changed":true,"deliveries":[],"deadLetters":[]}}]
+}

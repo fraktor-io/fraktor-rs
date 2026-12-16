@@ -46,6 +46,11 @@ pub enum Signal {
   /// that does not own one passes it on (`Supervision.scala:240-253`), and it
   /// reaches the behavior, which usually leaves it unhandled.
   Supervisor(SupervisorSignal),
+  /// A signal poison pill used with
+  /// [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor).
+  ///
+  /// Mirrors `org.apache.pekko.actor.typed.internal.PoisonPill`.
+  PoisonPill,
 }
 
 impl Signal {
@@ -57,7 +62,11 @@ impl Signal {
     match self {
       | Self::Terminated(terminated) => Some(terminated),
       | Self::ChildFailed(child_failed) => Some(child_failed.terminated()),
-      | Self::PreRestart | Self::PostStop | Self::MessageAdaptionFailure(_) | Self::Supervisor(_) => None,
+      | Self::PreRestart
+      | Self::PostStop
+      | Self::MessageAdaptionFailure(_)
+      | Self::Supervisor(_)
+      | Self::PoisonPill => None,
     }
   }
 }

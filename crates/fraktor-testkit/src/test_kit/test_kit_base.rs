@@ -90,6 +90,12 @@ pub(crate) struct TestKitBase {
 }
 
 impl TestKitBase {
+  /// Returns the next unique test actor identifier shared across classic and
+  /// typed testkits.
+  pub(crate) fn next_test_actor_id() -> usize {
+    TEST_ACTOR_ID.fetch_add(1, Ordering::Relaxed)
+  }
+
   /// Creates the test actor named `name`, or the default name, in `system`.
   ///
   /// Mirrors `TestKitBase.testActor`: the actor starts below `/system` with a
@@ -104,8 +110,7 @@ impl TestKitBase {
     let calling_thread = system.lookup_dispatcher(CALLING_THREAD_DISPATCHER_ID).is_ok();
     let system = system.downgrade();
     let queue = Arc::new(TestActorQueue::new());
-    let label =
-      format!("{}-{}", name.unwrap_or(DEFAULT_TEST_ACTOR_NAME), TEST_ACTOR_ID.fetch_add(1, Ordering::Relaxed));
+    let label = format!("{}-{}", name.unwrap_or(DEFAULT_TEST_ACTOR_NAME), Self::next_test_actor_id());
     let test_actor = spawn_test_actor(&system, &label, Arc::clone(&queue), calling_thread);
     let base = Self {
       system,

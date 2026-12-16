@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from release_test_support import (
+    ALL_CRATES,
     GITHUB,
     REPOSITORY,
     VERSION_FILE,
@@ -113,9 +114,9 @@ class LocateAndSetVersionTest(unittest.TestCase):
 
 
 class WorkspaceMetadataTest(unittest.TestCase):
-    def test_accepts_22_lockstep_crates_excluding_examples(self):
+    def test_accepts_lockstep_crates_excluding_examples(self):
         crates = gate.verify_workspace_metadata(workspace_metadata("0.1.1"), "0.1.1")
-        self.assertEqual(len(crates), 22)
+        self.assertEqual(crates, sorted(ALL_CRATES))
         self.assertIn("fraktor-stream-typed", crates)
         self.assertNotIn("fraktor-examples", crates)
 
@@ -125,11 +126,17 @@ class WorkspaceMetadataTest(unittest.TestCase):
             gate.verify_workspace_metadata(skewed, "0.1.1")
         self.assertIn("fraktor-actor-port", str(ctx.exception))
 
-    def test_rejects_unexpected_crate_count(self):
+    def test_rejects_missing_workspace_member(self):
         missing_one = workspace_metadata("0.1.1", drop_crates={"fraktor-testkit-typed"})
         with self.assertRaises(gate.GateError) as ctx:
             gate.verify_workspace_metadata(missing_one, "0.1.1")
-        self.assertIn("expected 22", str(ctx.exception))
+        self.assertIn("missing workspace member", str(ctx.exception))
+
+    def test_rejects_missing_library_targets(self):
+        meta = workspace_metadata()
+        next(pkg for pkg in meta["packages"] if pkg["name"] in ALL_CRATES)["targets"] = []
+        with self.assertRaisesRegex(gate.GateError, "invalid Cargo targets"):
+            gate.verify_workspace_metadata(meta, "0.1.0")
 
     def test_rejects_duplicate_crate_rows_in_metadata(self):
         meta = workspace_metadata("0.1.1", drop_crates={"fraktor-testkit-typed"})
@@ -237,13 +244,13 @@ class CheckCandidateTest(unittest.TestCase):
             with self.subTest(label):
                 bad_after = a_lock.replace("version = 4\n", fmt + "\n", 1)
                 with self.assertRaises(gate.GateError) as ctx:
-                    gate.verify_lockfile_delta(b_lock, bad_after, "0.1.0", "0.1.1")
+                    gate.verify_lockfile_delta(b_lock, bad_after, "0.1.0", "0.1.1", set(ALL_CRATES))
                 self.assertIn("format version", str(ctx.exception))
                 bad_both = b_lock.replace("version = 4\n", fmt + "\n", 1)
                 with self.assertRaises(gate.GateError):
-                    gate.verify_lockfile_delta(bad_both, bad_after, "0.1.0", "0.1.1")
+                    gate.verify_lockfile_delta(bad_both, bad_after, "0.1.0", "0.1.1", set(ALL_CRATES))
                 with self.assertRaises(gate.GateError):
-                    gate.verify_lockfile_versions(bad_after, "0.1.1")
+                    gate.verify_lockfile_versions(bad_after, "0.1.1", set(ALL_CRATES))
 
     def test_requires_workspace_metadata_before_approval(self):
         cand = gate.Candidate(
@@ -307,7 +314,7 @@ class CheckCandidateTest(unittest.TestCase):
             gate.check_candidate("tag", cand_extra_table)
 
         ex_entry = '\n[[package]]\nname = "fraktor-examples"\nversion = "0.1.0"\n'
-        gate.verify_lockfile_delta(b_lock + ex_entry, a_lock + ex_entry, "0.1.0", "0.1.1")
+        gate.verify_lockfile_delta(b_lock + ex_entry, a_lock + ex_entry, "0.1.0", "0.1.1", set(ALL_CRATES))
 
     def test_annotated_and_lightweight_tag_resolution_in_release_mode(self):
         annotated_ok = gate.remote_tags(f"{'9' * 40}\trefs/tags/v0.1.1\n{SHA}\trefs/tags/v0.1.1^{{}}\n")

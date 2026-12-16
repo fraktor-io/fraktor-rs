@@ -30,6 +30,7 @@ from pathlib import Path
 
 import yaml
 from excluded_approvals import ledger_loader
+from ledger_case_fields import NOT_COUNTED, _docs_paths
 
 LEDGER = os.path.join("ledger", "nodes.yaml")
 GOALS_DIR = os.path.join("docs", "goals")
@@ -246,8 +247,8 @@ def evaluate(response: str | None) -> dict:
     return {"exit_code": exit_code, "goal": goal_id, "output": output}
 
 
-def _load_goal_members(ledger_path: Path) -> tuple[dict[str, list[str]] | None, str]:
-    """Load ledger/nodes.yaml once and group active + retired node IDs by goal."""
+def _load_ledger_doc(ledger_path: Path) -> tuple[dict | None, str]:
+    """Load ledger/nodes.yaml once and return the top-level mapping."""
     if not ledger_path.is_file():
         return None, f"台帳が無い: {ledger_path}"
     try:
@@ -257,23 +258,56 @@ def _load_goal_members(ledger_path: Path) -> tuple[dict[str, list[str]] | None, 
         return None, f"台帳を読めない ({ledger_path}): {error}"
     if not isinstance(doc, dict):
         return None, f"台帳のトップレベルがマッピングではない: {ledger_path}"
+    return doc, ""
+
+
+def _goal_members_from_doc(doc: dict) -> dict[str, list[str]]:
+    """Group active + retired node IDs by goal from a loaded ledger document."""
     members_by_goal: dict[str, list[str]] = {}
-    for entry in doc.get("nodes") or []:
-        if isinstance(entry, dict) and isinstance(entry.get("goal"), str) and isinstance(entry.get("id"), str):
-            members_by_goal.setdefault(entry["goal"], []).append(entry["id"])
-    retired = doc.get("retired")
-    if isinstance(retired, list):
-        for entry in retired:
+    for section in ("nodes", "retired"):
+        entries = doc.get(section)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
             if isinstance(entry, dict) and isinstance(entry.get("goal"), str) and isinstance(entry.get("id"), str):
                 members_by_goal.setdefault(entry["goal"], []).append(entry["id"])
-    return members_by_goal, ""
+    return members_by_goal
 
 
-def check_docs(goals_dir: Path = Path(GOALS_DIR), ledger_path: Path = Path(LEDGER)) -> tuple[int, list[str]]:
-    """Validate all non-.ja.md goal documents in-process against ledger/nodes.yaml."""
-    members_by_goal, error = _load_goal_members(ledger_path)
-    if members_by_goal is None:
+def _iter_not_counted_reasons(doc: dict):
+    """Yield (node_id, index, reason) for rust.tests_not_counted entries in nodes and retired."""
+    for section in ("nodes", "retired"):
+        entries = doc.get(section)
+        if not isinstance(entries, list):
+            continue
+        for node in entries:
+            rust = node.get("rust") if isinstance(node, dict) else None
+            not_counted = rust.get(NOT_COUNTED) if isinstance(rust, dict) else None
+            if not isinstance(not_counted, list):
+                continue
+            node_id = node.get("id")
+            for index, entry in enumerate(not_counted):
+                reason = entry.get("reason") if isinstance(entry, dict) else None
+                if isinstance(reason, str) and reason.strip():
+                    yield node_id, index, reason
+
+
+def _check_not_counted_doc_refs(doc: dict, repo_root: Path) -> list[str]:
+    """Validate every docs/ path referenced in rust.tests_not_counted.reason."""
+    errors: list[str] = []
+    for node_id, index, reason in _iter_not_counted_reasons(doc):
+        _docs_paths(reason, repo_root, f"{node_id}: rust.{NOT_COUNTED}[{index}].reason ", errors)
+    return errors
+
+
+def check_docs(
+    goals_dir: Path = Path(GOALS_DIR), ledger_path: Path = Path(LEDGER), repo_root: Path | None = None
+) -> tuple[int, list[str]]:
+    """Validate all non-.ja.md goal documents and tests_not_counted docs/ refs against ledger/nodes.yaml."""
+    doc, error = _load_ledger_doc(ledger_path)
+    if doc is None:
         return 0, [error]
+    members_by_goal = _goal_members_from_doc(doc)
     docs = [p for p in sorted(goals_dir.glob("*.md")) if not p.name.endswith(".ja.md")]
     if not docs:
         return 0, [f"no goal documents under {goals_dir}"]
@@ -300,6 +334,8 @@ def check_docs(goals_dir: Path = Path(GOALS_DIR), ledger_path: Path = Path(LEDGE
             errors.append(
                 f"{doc_path} ({goal_id}): table ids {sorted(doc_ids)} do not match ledger {sorted(member_ids)}"
             )
+    resolved_root = Path(".") if repo_root is None else repo_root
+    errors.extend(_check_not_counted_doc_refs(doc, resolved_root))
     return len(docs), errors
 
 
@@ -308,12 +344,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-docs", action="store_true")
     parser.add_argument("--goals-dir", default=GOALS_DIR)
     parser.add_argument("--ledger", default=LEDGER)
+    parser.add_argument("--repo-root", default=None)
     args, unknown = parser.parse_known_args(argv)
     if args.check_docs:
         if unknown:
             print(f"error: unknown arguments: {' '.join(unknown)}", file=sys.stderr)
             return FAIL_EXIT
-        checked, errors = check_docs(Path(args.goals_dir), Path(args.ledger))
+        repo_root = Path(args.repo_root) if args.repo_root is not None else None
+        checked, errors = check_docs(Path(args.goals_dir), Path(args.ledger), repo_root=repo_root)
         if errors:
             for item in errors:
                 print(f"error: {item}", file=sys.stderr)

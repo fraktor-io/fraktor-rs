@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor/specs/dispatch_failure_reporting.qnt",
   "source": "crates/fraktor-actor/tests/dispatch_failure_reporting_replay_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "dispatch_failure_reporting_replay_test",
   "job": "check",

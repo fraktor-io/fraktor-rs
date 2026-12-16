@@ -7,6 +7,7 @@ quint:
   step_action: step
   model_internal:
   - init
+  - start
   - step
   - idle
 pekko:
@@ -22,6 +23,8 @@ scenarios:
   SCN-SCL-001:
     quint_runs:
     - immediatePropagateFailureTest
+    - onCompleteOnceTest
+    - onCompleteFailureTest
     quint_invariants:
     - strategyOutcomeMatchesPekko
     - onCompleteAtMostOnce
@@ -31,8 +34,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_rejects_broken_modes
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_excludes_bug_modes
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::propagate_failure_propagates_failure
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::fail_stage_fails_if_no_failure_cancellation
     - crates/fraktor-stream-testkit/tests/flow_on_complete_spec.rs::yield_the_first_error
@@ -42,6 +45,7 @@ scenarios:
   SCN-SCL-002:
     quint_runs:
     - afterDelaySuppressedByCompleteTest
+    - afterDelayExpiresTest
     quint_invariants:
     - alternateTerminalSuppressesDelay
     quint_actions:
@@ -51,7 +55,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_applies_given_strategy_after_delay
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_prevents_further_elements_from_coming_through
     pekko_sources:
@@ -59,7 +63,9 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:768-795
   SCN-SCL-003:
     quint_runs:
-    - doOnFirstRestartAndDoOnCancelTest
+    - doOnFirstRestartTest
+    - doOnCancelNormalTest
+    - doOnCancelFailureTest
     quint_invariants:
     - doOnCancelClassifiesNormalCause
     - doOnCancelAtMostOnce
@@ -71,7 +77,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/flow_do_on_first_spec.rs::restart_and_continue_with_pass_through_once_f_succeeds_on_retry
     - crates/fraktor-stream-testkit/tests/flow_do_on_cancel_spec.rs::be_invoked_once_on_downstream_cancellation_on_failure
     pekko_sources:
@@ -83,36 +89,36 @@ negative_control_runs:
     - EARS-SCL-001
     breaks:
     - strategyOutcomeMatchesPekko
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugDelayOverridesTerminalTest:
     ears_ids:
     - EARS-SCL-002
     breaks:
     - alternateTerminalSuppressesDelay
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugDoOnCancelMisclassifiesFailureTest:
     ears_ids:
     - EARS-SCL-003
     breaks:
     - doOnCancelClassifiesNormalCause
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugOnCompleteFiresTwiceTest:
     ears_ids:
     - EARS-SCL-005
     breaks:
     - onCompleteAtMostOnce
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugDoOnFirstFiresTwiceWithoutRestartTest:
     ears_ids:
     - EARS-SCL-004
     breaks:
     - doOnFirstBoundedByRestarts
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
   case: be invoked once on normal cancellation

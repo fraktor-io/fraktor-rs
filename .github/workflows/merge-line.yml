@@ -1,12 +1,19 @@
 name: Merge Line
-run-name: ${{ format('Merge Line ({0}, {1})', vars.MERGE_LINE_MODE == 'act' && 'act' || 'shadow', github.event_name) }}
+run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE == 'act' && 'act' || 'shadow', vars.MERGE_LINE_STAGE == '1' && '1' || '2', github.event_name) }}
 
-# Moves the merge line (#569, version 1): open non-draft PRs to main from this repository,
+# Moves the merge line (#569, #584): open non-draft PRs to main from this repository,
 # `bug` label first, then larger change first, then oldest created first. PRs with a failed
 # or running required check, an unresolved review thread, a conflict or the `merge-hold`
-# label are skipped. The first remaining PR that contains the current main and has a clean
-# merge state gets auto-merge pinned to its head commit, and the first two green PRs behind
-# main get update-branch. Nothing moves while any PR is in the merge queue.
+# label are skipped. Every remaining PR with a ready merge state and no auto-merge yet gets
+# auto-merge pinned to its head commit; a PR behind main is armed too, because its merge group
+# runs the checks on main plus the PR, and no branch is updated. The owner of a conflicting PR
+# gets one comment per head. A head the merge queue removed with a failure is skipped until a
+# new push (a rerun of the PR checks on the same head is not enough) and carries the
+# `queue:ejected` label meanwhile. The job summary lists armed PRs that touch the same files.
+#
+# The repository variable MERGE_LINE_STAGE=1 switches back to version 1: only the first ready
+# PR that contains main is armed, the first two green PRs behind main get update-branch, and
+# nothing moves while any PR is in the merge queue. Anything else is stage 2.
 #
 # The repository variable MERGE_LINE_MODE selects the mode. Anything other than `act` is
 # shadow mode: the decisions go to the job summary and nothing on GitHub changes. Act mode
@@ -61,9 +68,9 @@ jobs:
           permission-pull-requests: write
           permission-workflows: write
           permission-checks: read
-          permission-statuses: read
       - name: Decide the next move of the merge line
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           MODE: ${{ vars.MERGE_LINE_MODE == 'act' && 'act' || 'shadow' }}
-        run: python3 scripts/merge_line_github.py --mode "$MODE"
+          STAGE: ${{ vars.MERGE_LINE_STAGE == '1' && '1' || '2' }}
+        run: python3 scripts/merge_line_github.py --mode "$MODE" --stage "$STAGE"

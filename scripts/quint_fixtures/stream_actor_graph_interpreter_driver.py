@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt` (#122)."""
+"""Fixture for `crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt` (#122, #355, #356, #511)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,13 @@ FIXTURE = stream_fixture(
         "stageTimerAutoFireTest",
         "boundaryDemandAndCancelTest",
         "syncLimitResumeTest",
+        "timerSyncLimitResumeTest",
+        "cancelQueuedPullTest",
+        "cancelAsyncPullTest",
+        "cancelBehindSourceTest",
+        "cancelBehindSourceWithTimerTest",
         "timerDueFiresOnResumeTest",
+        "shortCircuitTimerOnResumeTest",
         "abruptShutdownAbortsLiveGraphTest",
     ),
     fields=(
@@ -24,12 +30,16 @@ FIXTURE = stream_fixture(
         "boundaryDemand",
         "boundaryCancelled",
         "currentLimit",
+        "pendingEvents",
         "resumePending",
         "deliveredCount",
         "timerFires",
         "aborted",
         "postStopCount",
         "lastAction",
+        "shortCircuit",
+        "resumeFireTimers",
+        "starvedDueTimer",
     ),
     mutants=(
         Mutant(
@@ -48,15 +58,107 @@ FIXTURE = stream_fixture(
             name="starve_timer_on_resume",
             edits=(
                 (
-                    "timerArmed' = if (timerDue) false else timerArmed,\n"
-                    "    timerDue' = false,\n"
-                    "    timerFires' = if (timerDue and timerFires < 2) timerFires + 1 else timerFires,",
-                    "timerArmed' = timerArmed,\n    timerDue' = timerDue,\n    timerFires' = timerFires,",
+                    "    val res = driveTurn(SYNC_LIMIT, resumeFireTimers, timerDue,",
+                    "    val res = driveTurn(SYNC_LIMIT, false, timerDue,",
                 ),
             ),
             runs=("timerDueFiresOnResumeTest",),
             skips=(("timerDueFiresOnResumeTest", ("completeGraph",)),),
             violates=("noStarvedTimerOnResume", "handleResume"),
+        ),
+        Mutant(
+            name="starve_timer_behind_short_circuit",
+            edits=(
+                (
+                    "val timersFirst = resumeFireTimers and timerDue\n",
+                    "val timersFirst = resumeFireTimers and timerDue and shortCircuit < 2\n",
+                ),
+            ),
+            runs=("shortCircuitTimerOnResumeTest",),
+            skips=(("shortCircuitTimerOnResumeTest", ("completeGraph",)),),
+            violates=("noStarvedTimerOnResume", "handleResume"),
+        ),
+        Mutant(
+            name="skip_backlog_after_timer",
+            edits=(
+                (
+                    "val drained = if (timersFirst or shortCircuit < 2) 1 else 2\n",
+                    "val drained = if (timersFirst) 0 else if (shortCircuit < 2) 1 else 2\n",
+                ),
+            ),
+            runs=("shortCircuitTimerOnResumeTest",),
+            skips=(("shortCircuitTimerOnResumeTest", ("completeGraph",)),),
+        ),
+        Mutant(
+            name="lost_timer_cancel_wake",
+            edits=(
+                ("val cancelWake = cancelWakePending", "val cancelWake = cancelWakePending and not(res.timerFired)"),
+                (
+                    ".then(deliverAsyncWake).expect(not(wakeScheduled) and asyncPending == 1 "
+                    "and currentLimit == 0 and resumePending)",
+                    "",
+                ),
+            ),
+            runs=("cancelBehindSourceWithTimerTest",),
+        ),
+        Mutant(
+            name="dropped_cancel",
+            edits=(
+                ("val cancelWake = cancelWakePending", "val cancelWake = false"),
+                (
+                    ".then(deliverAsyncWake).expect(currentLimit == 0 and resumePending and postStopCount == 0)\n"
+                    "    .then(handleResume)",
+                    "",
+                ),
+            ),
+            runs=("cancelBehindSourceTest",),
+        ),
+        Mutant(
+            name="stale_cancelled_pull",
+            edits=(
+                (
+                    "currentLimit' = SYNC_LIMIT - 2, pendingEvents' = 0,",
+                    "currentLimit' = SYNC_LIMIT - 2, pendingEvents' = pendingEvents,",
+                ),
+            ),
+            runs=("cancelQueuedPullTest",),
+            violates=("stoppedClearsDriverState", "handleResume"),
+        ),
+        Mutant(
+            name="undercharged_async_budget",
+            edits=(
+                (
+                    "      currentLimit' = res.rem,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = (resumePending or res.resumePending),\n"
+                    "      resumeFireTimers' = if (not(resumePending) and res.resumePending) true else resumeFireTimers,",
+                    "      currentLimit' = SYNC_LIMIT - 1,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = resumePending,\n"
+                    "      resumeFireTimers' = resumeFireTimers,",
+                ),
+            ),
+            runs=("syncLimitResumeTest",),
+            skips=(("syncLimitResumeTest", ("handleResume", "completeGraph")),),
+            violates=("noLostAsyncWake", "deliverAsyncWake"),
+        ),
+        Mutant(
+            name="undercharged_timer_budget",
+            edits=(
+                (
+                    "      currentLimit' = res.rem,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = (resumePending or res.resumePending),\n"
+                    "      resumeFireTimers' = if (not(resumePending) and res.resumePending) false else resumeFireTimers,",
+                    "      currentLimit' = SYNC_LIMIT - 1,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = resumePending,\n"
+                    "      resumeFireTimers' = resumeFireTimers,",
+                ),
+            ),
+            runs=("timerSyncLimitResumeTest",),
+            skips=(("timerSyncLimitResumeTest", ("handleResume", "completeGraph")),),
+            violates=("suspendedRequiresResume", "deliverTimerTick"),
         ),
     ),
 )

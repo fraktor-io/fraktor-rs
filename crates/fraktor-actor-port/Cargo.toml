@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-actor-port"
 version = "0.2.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "no_std port traits defining the environment boundary for the fraktor-rs actor kernel"
+keywords = ["actor", "no-std", "ports", "traits", "fraktor"]
+categories = ["concurrency", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 

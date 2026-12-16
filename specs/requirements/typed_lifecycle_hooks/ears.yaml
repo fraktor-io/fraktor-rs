@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_lifecycle_hooks
+domain_code: TLH
+requirements:
+- id: EARS-TLH-001
+  parent: SRS-TLH-001
+  pattern: event_driven
+  text: close を呼んだとき、ActorSystem は別のディスパッチャの子を含むすべてのアクターが止まり whenTerminated が完了してから戻り、期限までに終わらなければ誤りを返さなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/ActorSystem.scala:150-168
+- id: EARS-TLH-002
+  parent: SRS-TLH-002
+  pattern: event_driven
+  text: PoisonPill を受け取ったとき、アクターはプロトコルの型によらずそれをシグナルとして扱い停止しなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:117-118
+- id: EARS-TLH-003
+  parent: SRS-TLH-003
+  pattern: event_driven
+  text: stopped の振る舞いが PostStop を解釈するとき、アクターは直前の振る舞いの PostStop が正常に終わった場合に限りコールバックを一度だけ走らせなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/Behavior.scala:309-312
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:346-365
+- id: EARS-TLH-004
+  parent: SRS-TLH-004
+  pattern: event_driven
+  text: with_mdc を入れ子にした振る舞いがメッセージを処理するとき、アクターは外側の MDC を使い、処理が戻っても panic しても MDC を消さなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/WithMdcBehaviorInterceptor.scala:51-105

@@ -72,5 +72,8 @@ FIXTURE = actor_fixture(
             ),
             ("partialUnsubscribeEndsWatchTest",),
         ),
+        Mutant("bug_duplicate_subscribe_returns_true", (), ("bugDuplicateSubscribeReturnsTrueTest",)),
+        Mutant("bug_missing_unsubscribe_returns_true", (), ("bugMissingUnsubscribeReturnsTrueTest",)),
+        Mutant("bug_publish_drops_delivery", (), ("bugPublishDropsDeliveryTest",)),
     ),
 )

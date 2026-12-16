@@ -18,10 +18,15 @@
 
 extern crate fraktor_actor;
 
+use std::sync::{Arc, Mutex};
+
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  graph_ops::{BidiFlow, Broadcast, FlowShape, GraphDsl, GraphFlow, GraphFragment, Merge},
-  stage::MaterializationEnv,
+  attributes::{Attributes, DispatcherAttribute},
+  error::StreamError,
+  graph_ops::{
+    BidiFlow, BidiShape, Broadcast, FlowShape, GraphDsl, GraphFlow, GraphFragment, GraphStage, Inlet, Merge, Outlet,
+  },
+  stage::{CancellationStrategy, CreateContext, MaterializationEnv, StageLogic},
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{GraphSeqResult, GraphSeqSink, GraphVecSource};
@@ -163,11 +168,92 @@ fn combine_materialization_values() {
   assert_eq!(observed, [3, 12]);
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct ObservedBidiAttrs {
+  name: Option<String>,
+  is_async: bool,
+  dispatcher: Option<String>,
+  cancellation: CancellationStrategy,
+}
+
+struct AttributeObservingBidi {
+  observed: Arc<Mutex<Option<ObservedBidiAttrs>>>,
+}
+
+impl GraphStage for AttributeObservingBidi {
+  type Mat = NotUsed;
+  type Shape = BidiShape<i32, i32, i32, i32>;
+
+  fn inlet_count(&self) -> usize {
+    2
+  }
+
+  fn outlet_count(&self) -> usize {
+    2
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    BidiShape::new(
+      FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
+      FlowShape::new(Inlet::new(stage, 1), Outlet::new(stage, 1)),
+    )
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let attrs = cx.inherited();
+    let entry = ObservedBidiAttrs {
+      name: attrs.name_lifted(),
+      is_async: attrs.is_async(),
+      dispatcher: attrs.get::<DispatcherAttribute>().map(|d| d.dispatcher().to_owned()),
+      cancellation: attrs.effective_cancellation_strategy(),
+    };
+    *self.observed.lock().unwrap() = Some(entry);
+    Ok((StageLogic::new(in_connections, out_connections), NotUsed))
+  }
+}
+
 #[test]
 fn suitably_override_attribute_handling_methods() {
   let flow = bidi().async_boundary().add_attributes(Attributes::none()).named("name");
   assert_eq!(flow.attributes().name_lifted().as_deref(), Some("name"));
   assert!(flow.attributes().is_async());
+
+  let observed = Arc::new(Mutex::new(None));
+  let inner_bidi = BidiFlow::from_stage(AttributeObservingBidi { observed: observed.clone() })
+    .async_boundary()
+    .add_attributes(Attributes::dispatcher("inner-disp"))
+    .add_attributes(Attributes::cancellation_strategy(CancellationStrategy::FailStage))
+    .named("inner");
+  let outer_bidi =
+    BidiFlow::new(move |b| inner_bidi.add_to(b)).add_attributes(Attributes::dispatcher("outer-disp")).named("outer");
+
+  let mut b = GraphDsl::new();
+  let (shape, mat) = outer_bidi.add_to(&mut b).unwrap();
+  let top_src = b.add(GraphVecSource::new(Vec::<i32>::new()));
+  let top_sink = b.add(GraphSeqSink::<i32>::new());
+  let bottom_src = b.add(GraphVecSource::new(Vec::<i32>::new()));
+  let bottom_sink = b.add(GraphSeqSink::<i32>::new());
+  b.connect(top_src, shape.top().inlet()).unwrap();
+  b.connect(shape.top().outlet(), top_sink).unwrap();
+  b.connect(bottom_src, shape.bottom().inlet()).unwrap();
+  b.connect(shape.bottom().outlet(), bottom_sink).unwrap();
+
+  let closed = b.build(mat).unwrap().named("closed");
+  let _ = closed.materialize(&MaterializationEnv::empty()).unwrap();
+  assert_eq!(
+    *observed.lock().unwrap(),
+    Some(ObservedBidiAttrs {
+      name: Some(String::from("closed-outer-inner")),
+      is_async: true,
+      dispatcher: Some(String::from("inner-disp")),
+      cancellation: CancellationStrategy::FailStage,
+    }),
+  );
 }
 
 #[test]

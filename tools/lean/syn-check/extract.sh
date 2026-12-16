@@ -3,8 +3,8 @@
 # The tools come from tools/lean/.aeneas (the Aeneas release, as in lean-verify.yml), or from AENEAS_DIR.
 set -eu
 LEAN=$(cd "$(dirname "$0")" && pwd)
-# Charon and Aeneas run inside a heavy-queue ticket (#1697).
-"$LEAN/../scripts/build.sh" in-ticket || exec "$LEAN/../scripts/build.sh" run bash "$LEAN/extract.sh" "$@"
+# Charon and Aeneas run under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
+"$LEAN/../scripts/build.sh" holds-lock || exec "$LEAN/../scripts/build.sh" run bash "$LEAN/extract.sh" "$@"
 JUDGE=$LEAN/../../syn-check/judge
 # Both paths are made absolute here, before the cd below.
 AENEAS_DIR=$(cd "${AENEAS_DIR:-$LEAN/../.aeneas}" && pwd)
