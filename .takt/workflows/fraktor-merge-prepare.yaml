@@ -191,9 +191,11 @@ steps:
         as: status
         rerun_from: "{effect:rerun_ci.rerun_ci.rerun}"
     rules:
-      - condition: when(context.refresh_ci.status.headSha == effect.caccia.caccia.headSha && context.refresh_ci.status.ci.passed == true)
+      - condition: when(context.refresh_ci.status.headSha != effect.caccia.caccia.headSha)
+        next: refresh_head_changed
+      - condition: when(context.refresh_ci.status.ci.passed == true)
         next: wait_ci
-      - condition: when(context.refresh_ci.status.headSha == effect.caccia.caccia.headSha && context.refresh_ci.status.ci.finished == false)
+      - condition: when(context.refresh_ci.status.ci.finished == false)
         next: wait_ci
       - condition: when(context.collect_ci_failure.failure.complete == false)
         next: ci_stopped
@@ -205,6 +207,16 @@ steps:
         next: rerun_ci
       - condition: when(true)
         next: ci_stopped
+  - name: refresh_head_changed
+    description: Stop recovery when the investigation concerns an earlier PR head.
+    mode: system
+    effects:
+      - type: comment_pr
+        pr: "{context:identify.pr.number}"
+        body: "TAKT preparation stopped: PR head changed from {effect:caccia.caccia.headSha} to {context:refresh_ci.status.headSha} during CI investigation. Prepare the new head again."
+    rules:
+      - condition: when(true)
+        next: ABORT
   - name: fix_ci
     description: Fix the demonstrated root cause of the CI failure and verify it with tests and builds.
     capabilities: edit
