@@ -114,7 +114,7 @@ struct World {
   subscribers: Vec<ActorRef>,
   received: Arc<Mutex<Vec<i64>>>,
   senders: SenderLog,
-  debug_log:   Arc<Mutex<Vec<String>>>,
+  debug_log: Arc<Mutex<Vec<String>>>,
 }
 
 impl World {
@@ -701,15 +701,15 @@ fn rust_rejects_traces_that_keep_the_watch_until_the_last_pair() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_keep_the_subscriber_in_a_classifier_after_unsubscribe_all() {
   let config = Config {
-    test_name:  String::from("actor_event_bus_order_stepBugUnsubscribeAllKeepsClassifier"),
+    test_name: String::from("actor_event_bus_order_stepBugUnsubscribeAllKeepsClassifier"),
     gen_config: RunConfig {
-      spec:        String::from(SPEC),
-      main:        None,
-      init:        None,
-      step:        Some(String::from("stepBugUnsubscribeAllKeepsClassifier")),
+      spec: String::from(SPEC),
+      main: None,
+      init: None,
+      step: Some(String::from("stepBugUnsubscribeAllKeepsClassifier")),
       max_samples: Some(SAMPLES),
-      max_steps:   Some(STEPS),
-      seed:        String::from(SEED),
+      max_steps: Some(STEPS),
+      seed: String::from(SEED),
     },
   };
   assert_all_rejected([rejected_as_named(
