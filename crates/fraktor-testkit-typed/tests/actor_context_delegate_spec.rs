@@ -17,7 +17,6 @@
 // Ported from Pekko v2.0.0,
 // actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextDelegateSpec.scala.
 
-#[path = "support/plain_context.rs"]
 mod plain_context;
 
 use plain_context::PlainContext;

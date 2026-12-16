@@ -18,7 +18,6 @@
 //! directly against real `fraktor-actor-typed` `ActorContext::delegate` and
 //! `ActorRefResolver` (#264).
 
-#[path = "support/plain_context.rs"]
 mod plain_context;
 
 use plain_context::PlainContext;
