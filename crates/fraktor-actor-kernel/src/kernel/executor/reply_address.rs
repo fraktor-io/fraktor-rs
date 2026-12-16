@@ -184,7 +184,7 @@ impl SharedTables {
       return match removed {
         | Some(Some((expire, handle))) => {
           if let Some(handle) = handle {
-            drop(handle.cancel());
+            handle.cancel();
           }
           drop(expire);
           true
@@ -265,7 +265,7 @@ impl SharedTables {
     drop(discarded);
     for (expire, handle) in discarded_custom {
       if let Some(handle) = handle {
-        drop(handle.cancel());
+        handle.cancel();
       }
       drop(expire);
     }
@@ -313,7 +313,7 @@ impl SharedTables {
     };
     if let Some((old_expire, old_handle)) = prev {
       if let Some(handle) = old_handle {
-        drop(handle.cancel());
+        handle.cancel();
       }
       drop(old_expire);
     }
@@ -328,7 +328,7 @@ impl SharedTables {
           Some(cancellable)
         });
         if let Some(stale) = stale {
-          drop(stale.cancel());
+          stale.cancel();
         }
         Some(key)
       },
@@ -336,7 +336,7 @@ impl SharedTables {
         let removed = self.inner.with(|state| state.custom_scatter_gather_timeouts.remove(&key));
         if let Some((expire, handle)) = removed {
           if let Some(handle) = handle {
-            drop(handle.cancel());
+            handle.cancel();
           }
           drop(expire);
         }

@@ -907,6 +907,8 @@ impl PendingUnsubscriberDebug {
   }
 }
 
+pub(super) type CustomScatterGatherTimeoutEntry = (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>);
+
 /// Mutable system-wide tables guarded by [`SharedTables`]'s rank-2 lock.
 ///
 /// Methods on `ExecutorState` never touch [`ActorTree`], [`Mailbox`],
@@ -1015,8 +1017,7 @@ pub(super) struct ExecutorState {
   pub(super) fsm_state_extra_slots: BTreeMap<ActorKey, Vec<FsmTimerSlot>>,
   pub(super) scatter_gather_timeouts: BTreeMap<(Duration, ScatterGatherTimeoutKey), ScatterGatherTimeout>,
   pub(super) scatter_gather_timeout_deadlines: BTreeMap<ScatterGatherTimeoutKey, Duration>,
-  pub(super) custom_scatter_gather_timeouts:
-    BTreeMap<ScatterGatherTimeoutKey, (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>)>,
+  pub(super) custom_scatter_gather_timeouts: BTreeMap<ScatterGatherTimeoutKey, CustomScatterGatherTimeoutEntry>,
   /// Lowered by every timer put in `receive_timeout_index`,
   /// `fsm_timer_index`, or `scatter_gather_timeouts`.
   pub(super) timer_floor: Arc<TimerFloor>,
@@ -2533,7 +2534,7 @@ impl SharedTables {
       let generation = s.clock_generation;
       let (old_clock, _) = self.clock.with(|slot| mem::replace(slot, (Some(clock), generation)));
       let mut dropped = Vec::new();
-      if let Some(previous_now) = previous_now {
+      if let Some(previous_now) = previous_now.filter(|_| self.custom_scheduler.is_none()) {
         let delta_nanos = (installed_now.as_nanos() as i128).saturating_sub(previous_now.as_nanos() as i128);
         s.rebase_receive_timeouts(previous_now, installed_now);
         s.rebase_fsm_timers(previous_now, installed_now, delta_nanos, &mut dropped);
@@ -8015,19 +8016,19 @@ impl SharedTables {
         custom_scatter_gather_timeouts,
       )
     });
-    for (_, (_, handle)) in receive_timeout_tasks {
+    for (_, handle) in receive_timeout_tasks.into_values() {
       if let Some(handle) = handle {
-        drop(handle.cancel());
+        handle.cancel();
       }
     }
-    for (_, timer) in &mut fsm_timers {
+    for timer in fsm_timers.values_mut() {
       if let Some(handle) = timer.take_cancellable() {
-        drop(handle.cancel());
+        handle.cancel();
       }
     }
-    for (_, (expire, handle)) in custom_scatter_gather_timeouts {
+    for (expire, handle) in custom_scatter_gather_timeouts.into_values() {
       if let Some(handle) = handle {
-        drop(handle.cancel());
+        handle.cancel();
       }
       drop(expire);
     }

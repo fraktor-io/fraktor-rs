@@ -621,7 +621,7 @@ impl Scheduler for CapturingScheduler {
 
 #[test]
 fn lazy_dispatcher_schedules_shutdown_through_custom_scheduler() {
-  let factory = Arc::new(RecordingFactory::new());
+  let factory = Arc::new(HeldFactory::default());
   let custom = Arc::new(CapturingScheduler(Mutex::new(Vec::new())));
   let custom_dyn: Arc<dyn Scheduler> = Arc::clone(&custom) as Arc<dyn Scheduler>;
   let dispatcher = LazyDispatcherExecutor::new(

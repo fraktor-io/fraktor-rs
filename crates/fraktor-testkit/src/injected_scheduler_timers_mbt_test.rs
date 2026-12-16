@@ -24,7 +24,7 @@
 //! the spec in which advancing the system clock fires scheduled receive
 //! timeouts without calling `time_passes` (the pre-#575 divergence).
 
-use core::time::Duration;
+use core::{result, time::Duration};
 use std::io;
 use std::sync::{
   atomic::{AtomicBool, AtomicI64, Ordering},
@@ -81,7 +81,7 @@ struct ObservedActorState {
 struct MbtTimeoutActor(Arc<ObservedActorState>);
 
 impl Actor for MbtTimeoutActor {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if message.is::<ReceiveTimeout>() {
       self.0.timeouts.fetch_add(1, Ordering::SeqCst);
     } else if let Some(&SetTimeoutCmd(setting)) = message.downcast_ref::<SetTimeoutCmd>() {
@@ -98,7 +98,7 @@ impl Actor for MbtTimeoutActor {
     Ok(())
   }
 
-  fn post_stop(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+  fn post_stop(&mut self, _context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
     self.0.alive.store(false, Ordering::SeqCst);
     Ok(())
   }

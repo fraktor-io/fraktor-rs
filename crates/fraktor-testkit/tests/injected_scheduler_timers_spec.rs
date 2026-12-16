@@ -71,12 +71,14 @@ impl ShardBoundary for ClocklessBoundary {
   }
 }
 
+fn manual_setup(manual: &Arc<ManualScheduler>) -> ActorSystemSetup {
+  let installed = Arc::clone(manual);
+  ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&installed) as Arc<dyn Scheduler>))
+}
+
 fn manual_system(name: &str) -> (ActorSystem, Arc<ManualScheduler>, Arc<ControlledClock>) {
   let manual = Arc::new(ManualScheduler::new());
-  let installed = Arc::clone(&manual);
-  let setup =
-    ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&installed) as Arc<dyn Scheduler>));
-  let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+  let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), manual_setup(&manual));
   let clock = Arc::new(ControlledClock::default());
   system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   (system, manual, clock)
@@ -169,21 +171,17 @@ fn receive_timeout_fires_only_on_manual_time_passes_and_respects_reschedule_and_
   assert_eq!(timeouts.lock().unwrap().len(), 2);
   system.terminate_and_run();
 
-  // Finite receive timeout also works without a monotonic clock when a custom scheduler is installed.
   let clockless_manual = Arc::new(ManualScheduler::new());
-  let installed = Arc::clone(&clockless_manual);
-  let setup =
-    ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&installed) as Arc<dyn Scheduler>));
   let mut clockless = ActorSystem::with_setup(
     "InjectedClocklessReceiveTimeout",
     Arc::new(ClocklessBoundary(ChannelBoundary::new())),
-    setup,
+    manual_setup(&clockless_manual),
   );
   let clockless_timeouts = Arc::new(Mutex::new(Vec::new()));
   let recorded = Arc::clone(&clockless_timeouts);
   let _actor = clockless.actor_of(Props::new(move || TimeoutRecorder {
     initial: ReceiveTimeoutSetting::Finite(delay),
-    timeouts: Arc::clone(&recorded),
+    timeouts: recorded.clone(),
   }));
   clockless.run_until_idle();
   clockless_manual.time_passes(delay);
@@ -206,22 +204,20 @@ fn build_fsm(state_timeouts: Arc<AtomicUsize>, named_fires: Arc<AtomicUsize>) ->
   fsm.start_with(0, ());
   fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
     if message.is::<ArmStateTimeout>() {
-      Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_millis(50))))
-    } else if message.is::<ArmNamed>() {
+      return Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_millis(50))));
+    }
+    if message.is::<ArmNamed>() {
       view.start_timer_with_fixed_delay("repeat", Message::new(NamedFire), Duration::from_millis(30));
-      Some(FsmState::stay())
     } else if message.is::<CancelNamed>() {
       view.cancel_timer("repeat");
-      Some(FsmState::stay())
     } else if message.is::<NamedFire>() {
       named_fires.fetch_add(1, Ordering::SeqCst);
-      Some(FsmState::stay())
     } else if message.is::<StateTimeout>() {
       state_timeouts.fetch_add(1, Ordering::SeqCst);
-      Some(FsmState::stay())
     } else {
-      None
+      return None;
     }
+    Some(FsmState::stay())
   });
   fsm
 }

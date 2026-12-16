@@ -213,7 +213,7 @@ impl SharedTables {
       (version, cancelled)
     });
     if let Some((_, Some(handle))) = cancelled {
-      drop(handle.cancel());
+      handle.cancel();
     }
     version
   }
@@ -324,7 +324,7 @@ impl SharedTables {
       s.receive_timeout_tasks.remove(&key)
     });
     if let Some((_, Some(handle))) = cancelled {
-      drop(handle.cancel());
+      handle.cancel();
     }
   }
 
@@ -354,7 +354,7 @@ impl SharedTables {
       (old, target.map(|target| (token, timeout, target, shared)))
     });
     if let Some((_, Some(handle))) = old {
-      drop(handle.cancel());
+      handle.cancel();
     }
     let Some((token, timeout, target, shared)) = plan else {
       return Ok(());
@@ -377,7 +377,7 @@ impl SharedTables {
           Some(cancellable)
         });
         if let Some(stale) = stale {
-          drop(stale.cancel());
+          stale.cancel();
         }
         Ok(())
       },

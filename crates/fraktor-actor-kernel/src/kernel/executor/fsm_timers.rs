@@ -145,7 +145,7 @@ impl FsmScheduledTimer {
 fn cancel_fsm_scheduled(old: Option<FsmScheduledTimer>) {
   if let Some(mut old) = old {
     if let Some(handle) = old.take_cancellable() {
-      drop(handle.cancel());
+      handle.cancel();
     }
     drop(old);
   }
@@ -502,7 +502,12 @@ impl SharedTables {
     request: FsmTimerRequest,
     scheduler: &Arc<dyn Scheduler>,
   ) -> Result<(), string::String> {
-    let FsmTimerRequest { mode, message, delay, started_at: _, instance_id, generation } = request;
+    let FsmTimerRequest { mode, message, delay, started_at, instance_id, generation } = request;
+    let effective_mode = if delay == Duration::ZERO { FsmTimerMode::Single } else { mode };
+    let initial_delay = match (started_at, self.now_opt()) {
+      | (Some(started), Some(now)) => delay.saturating_sub(now.saturating_sub(started)),
+      | _ => delay,
+    };
     let armed = self.inner.with(|s| {
       let entry = s.actors.get(&key)?;
       let target = entry.self_ref.clone();
@@ -515,7 +520,7 @@ impl SharedTables {
           delay,
           expected_run_nanos: 0,
           seq,
-          mode,
+          mode: effective_mode,
           message,
           instance_id,
           generation,
@@ -536,10 +541,10 @@ impl SharedTables {
     let task: Arc<dyn SchedulerTask> =
       Arc::from(Box::new(FsmSchedulerTask { shared, key, slot: slot.clone(), seq }) as Box<dyn SchedulerTask>);
     let executor = Arc::clone(&self.default_task_executor);
-    let scheduled = match mode {
-      | FsmTimerMode::Single => scheduler.schedule_once(delay, task, executor),
-      | FsmTimerMode::FixedDelay => scheduler.schedule_with_fixed_delay(delay, delay, task, executor),
-      | FsmTimerMode::FixedRate => scheduler.schedule_at_fixed_rate(delay, delay, task, executor),
+    let scheduled = match effective_mode {
+      | FsmTimerMode::Single => scheduler.schedule_once(initial_delay, task, executor),
+      | FsmTimerMode::FixedDelay => scheduler.schedule_with_fixed_delay(initial_delay, delay, task, executor),
+      | FsmTimerMode::FixedRate => scheduler.schedule_at_fixed_rate(initial_delay, delay, task, executor),
     };
     match scheduled {
       | Ok(cancellable) => {
@@ -552,7 +557,7 @@ impl SharedTables {
           Some(cancellable)
         });
         if let Some(stale) = stale {
-          drop(stale.cancel());
+          stale.cancel();
         }
         Ok(())
       },
@@ -620,7 +625,7 @@ struct FsmSchedulerTask {
 impl SchedulerTask for FsmSchedulerTask {
   fn run(&self) {
     if let Some(shared) = self.shared.upgrade() {
-      drop(shared.fire_scheduled_fsm_timer(self.key, &self.slot, self.seq));
+      shared.fire_scheduled_fsm_timer(self.key, &self.slot, self.seq);
     }
   }
 
