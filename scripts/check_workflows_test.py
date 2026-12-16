@@ -726,7 +726,7 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
         wf_path = check_workflows.WORKFLOWS / "lean-verify.yml"
         workflow = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
         runs_on = workflow["jobs"]["verify"]["runs-on"]
-        expected_self_hosted = ["self-hosted", "linux", "ARM64", "fraktor-lean"]
+        expected_self_hosted = ["self-hosted", "linux", "fraktor-lean"]
 
         self.assertEqual(
             self.eval_lean_verify_runs_on(

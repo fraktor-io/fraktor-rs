@@ -74,7 +74,7 @@ flowchart TD
 | [`docs-ci.yml`](docs-ci.yml) (`Docs CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch` | 全ジョブ `ubuntu-latest` | ドキュメントの公開衛生検査、Web サイトのビルドと検証、ドキュメント意味検証を、`pull_request` と `merge_group` では変更に応じて選んで独立実行する | `Docs CI Gate` |
 | [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知・ゲートは `ubuntu-latest`。同一リポジトリ PR のシャードと変更スペックフル検証は `[self-hosted, linux, fraktor, fraktor-pr]`（フォーク PR は `ubuntu-latest`）。`merge_group` のシャードと変更スペックフル検証、および定期フル実行（`max-parallel: 3`）は `[self-hosted, linux, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で、`pull_request` と `merge_group` の両方で実行する | `Quint Verify Gate` |
 | [`quint-result-record.yml`](quint-result-record.yml) (`Quint Result Record`) | `workflow_run`（`Quint Verify`、`completed`） | `ubuntu-latest` | 同一リポジトリの PR で Quint Verify が通した spec を、`refs/heads/main` スコープの Actions キャッシュに記録する（`scripts/quint_result_record.py`）。同じ入力の後続実行はその spec を飛ばす（#597） | なし（実行後の記録係） |
-| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch`、`schedule`（`0 18 * * 0`、週次） | 変更検知・ゲートは `ubuntu-latest`。`verify` は同一リポジトリ PR・`merge_group`・`push: main`・定期実行で `[self-hosted, linux, ARM64, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
+| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch`、`schedule`（`0 18 * * 0`、週次） | 変更検知・ゲートは `ubuntu-latest`。`verify` は同一リポジトリ PR・`merge_group`・`push: main`・定期実行で `[self-hosted, linux, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
 | [`bug-pr-mbt.yml`](bug-pr-mbt.yml) (`Bug PR MBT`) | `pull_request`（`main`: `opened`, `reopened`, `synchronize`）、`merge_group`（`checks_requested`） | `ubuntu-latest` | `bug` Issue を閉じる PR を判定し、MBT 証跡を報告（`scripts/bug_pr_mbt.py`）するとともに、シフトレフト記述を強制検証（`scripts/bug_pr_shift_left.py --enforce`）する | `Bug PR MBT evidence` |
 | [`requirements-trace.yml`](requirements-trace.yml) (`Requirements trace`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`、要件・crate・ledger・replay・検証ツールにパス限定）、`merge_group`（`checks_requested`） | `ubuntu-latest` | 今回の変更が要件トレーサビリティの新たな切れ目を増やしていないかを差分で検査する | なし（`Requirements trace (changed)`、非必須） |
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |
@@ -153,10 +153,10 @@ GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です
 
 ### 6. セルフホストランナーのアーキテクチャ
 
-`fraktor` プールには ARM64 と X64 の枠を混在させられます（#598、#845）。セルフホストのジョブはすべて `scripts/workflow_triggers_test.py` の `SELF_HOSTED_RUNNERS` でどちらかの側に分類します。分類のないセルフホストジョブがあるとこの試験が落ちます。
+`fraktor` と `fraktor-lean` のプールには ARM64 と X64 の枠を混在させられます（#598、#845）。セルフホストのジョブはすべて `scripts/workflow_triggers_test.py` の `SELF_HOSTED_RUNNERS` でどちらかの側に分類します。分類のないセルフホストジョブがあるとこの試験が落ちます。
 
-- **アーキテクチャ非依存**のジョブは `[self-hosted, linux, fraktor]`（同一リポジトリの `pull_request` では `fraktor-pr` を追加）を求めるので、どちらのアーキテクチャの枠でも動きます。`ci.yml`・`main-pr-ci.yml`・`quint-verify.yml` のすべてのセルフホストジョブが対象です。
-- **ARM64 限定**のジョブは、Lean の `verify`（専用の `fraktor-lean` 枠）のみが後続の `lean-verify.yml` 解除 PR まで残ります。
+- **アーキテクチャ非依存**のジョブは CPU ラベルを指定せず（`[self-hosted, linux, fraktor]`、同一リポジトリの `pull_request` では `fraktor-pr` を追加、Lean の `verify` は `[self-hosted, linux, fraktor-lean]`）、どちらのアーキテクチャの枠でも動きます。`ci.yml`・`main-pr-ci.yml`・`quint-verify.yml`・`lean-verify.yml` のすべてのセルフホストジョブが対象です。
+- **ARM64 限定**のジョブは現在ありません。将来 ARM64 実機が必須となるジョブを追加する場合のみ `ARM64` ラベルを残します。
 
 ### 6. Draft PR は GitHub ホストの検査だけを流す
 

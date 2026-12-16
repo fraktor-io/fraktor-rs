@@ -2324,7 +2324,7 @@ SELF_HOSTED_RUNNERS = {
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
-    ("lean-verify.yml", "verify", ""): (ARM64_ONLY, "the fraktor-lean slot, whose image carries the Lean toolchain"),
+    ("lean-verify.yml", "verify", ""): (INDEPENDENT, "fraktor-lean pool supports ARM64 and X64 with runner.arch-keyed caches (#845)"),
 }
 
 # The matrix rows whose value runs-on reads; quint's matrix is built by ci_quint_parts.
@@ -2403,11 +2403,13 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
                 continue
             key = RUNNER_ROWS[(workflow, job_id)][0] if (workflow, job_id) in RUNNER_ROWS else None
             matrix = {key: row} if key else {}
+            expected_merge = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_LABELS
+            expected_pr = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_PR_LABELS
             with self.subTest(workflow=workflow, job=job_id, row=row):
-                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), COMMON_LABELS)
+                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), expected_merge)
                 if workflow != "main-pr-ci.yml":
                     pr = {**ci_context("pull_request"), "matrix": matrix}
-                    self.assertEqual(evaluate(runs_on, pr), COMMON_PR_LABELS)
+                    self.assertEqual(evaluate(runs_on, pr), expected_pr)
 
     def test_every_quint_part_picks_a_side(self):
         parts = {row for workflow, job_id, row in SELF_HOSTED_RUNNERS if job_id == "quint"}
@@ -2420,11 +2422,11 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
             runner_label_gaps(self.workflows),
         )
 
-    def test_dropping_arm64_from_an_arm64_only_job_is_caught(self):
+    def test_re_adding_arm64_to_lean_verify_is_caught(self):
         job = self.workflows["lean-verify.yml"]["jobs"]["verify"]
-        job["runs-on"] = job["runs-on"].replace('"ARM64", ', "")
+        job["runs-on"] = job["runs-on"].replace('"linux", "fraktor-lean"', '"linux", "ARM64", "fraktor-lean"')
         self.assertIn(
-            "lean-verify.yml verify on pull_request: ARM64-only job does not ask for ARM64",
+            "lean-verify.yml verify on pull_request: architecture-independent job asks for ARM64",
             runner_label_gaps(self.workflows),
         )
 
@@ -3328,7 +3330,7 @@ EVERY_INPUT_CHANGED = {
     "changes": {"should_run": "true", "full_count": "1", "full_minutes": "30"},
     "quint-full-specs": {},
 }
-LEAN_LABELS = ["self-hosted", "linux", "ARM64", "fraktor-lean"]
+LEAN_LABELS = ["self-hosted", "linux", "fraktor-lean"]
 HEAVY_PR_RUNNERS = {
     "ci.yml": {
         "check": [COMMON_PR_LABELS],
