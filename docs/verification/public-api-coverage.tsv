@@ -4599,10 +4599,14 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_error(&self) -> S
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event(&self) -> SubscriberEvent<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next(&self, expected: T) -> &Self	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-test-sink-probe
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_pf_within<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-test-sink-probe
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_elements(&self, elements: impl IntoIterator<Item = T>) -> &Self	stream-test-sink-probe
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_n(&self, count: usize) -> Vec<T>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_or_complete(&self, expected: T) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_or_error(&self, expected: T, expected_error: &StreamError) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> R	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_with_timeout_pf<R>(&self, timeout: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R	stream-test-sink-probe
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_no_message(&self)	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_subscription(&self) -> Arc<dyn Subscription>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Self>	gap-testkit-state
