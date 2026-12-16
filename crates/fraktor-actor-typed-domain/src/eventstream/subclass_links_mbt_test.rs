@@ -20,6 +20,7 @@
 //! without a JSON library, which this dependency-free crate cannot use.
 
 use alloc::{
+  boxed::Box,
   string::{String, ToString},
   vec::Vec,
 };
@@ -147,12 +148,19 @@ impl Json {
   }
 }
 
-/// The run and the action where the replay left the model.
-type Mismatch = (String, String);
+#[derive(Debug)]
+struct Mismatch {
+  run: String,
+  action: String,
+  model_routes: Vec<(i64, i64)>,
+  routes: Vec<(i64, i64)>,
+  model_added: Vec<(i64, i64, bool, bool)>,
+  added: Vec<(i64, i64, bool, bool)>,
+}
 
 /// Replays one run: each `declare` of the model is a `declare` of the same
 /// links, and the routes it adds and every route afterwards must match.
-fn replay_run(run: &str, frames: &[Json]) -> Result<(), Mismatch> {
+fn replay_run(run: &str, frames: &[Json]) -> Result<(), Box<Mismatch>> {
   let mut links = SubclassLinks::<i64>::new();
   let mut routes: Vec<(i64, i64)> = Vec::new();
   for frame in frames {
@@ -184,22 +192,30 @@ fn replay_run(run: &str, frames: &[Json]) -> Result<(), Mismatch> {
     added.sort_unstable();
     let every_route_reaches = model_routes.iter().all(|&(from, to)| links.reaches(from, to));
     if added != model_added || routes != model_routes || !every_route_reaches {
-      return Err((run.to_string(), action.to_string()));
+      return Err(Box::new(Mismatch {
+        run: run.to_string(),
+        action: action.to_string(),
+        model_routes,
+        routes,
+        model_added,
+        added,
+      }));
     }
   }
   Ok(())
 }
 
-fn replay_fixture(json: &str) -> Result<(), Mismatch> {
+fn replay_fixture(json: &str) -> Result<(), Box<Mismatch>> {
   let fixture = Reader { text: json.as_bytes(), at: 0 }.value();
   let Json::Object(runs) = fixture else { panic!("an object of runs") };
   assert!(!runs.is_empty(), "the fixture holds runs");
   runs.iter().try_for_each(|(run, frames)| replay_run(run, frames.list()))
 }
 
-fn diverges_at(json: &str, run: &str, action: &str) {
+fn diverges_at(json: &str, run: &str, action: &str) -> Box<Mismatch> {
   let mismatch = replay_fixture(json).expect_err("the mutant's runs must diverge from SubclassLinks");
-  assert_eq!((mismatch.0.as_str(), mismatch.1.as_str()), (run, action));
+  assert_eq!((mismatch.run.as_str(), mismatch.action.as_str()), (run, action));
+  mismatch
 }
 
 #[test]
@@ -211,17 +227,29 @@ fn typed_event_subclass_links_replays_the_runs() {
 #[test]
 fn typed_event_subclass_links_rejects_skipping_routes_above_the_parent() {
   let json = include_str!("../../tests/typed_event_subclass_links_skips_above_traces.json");
-  diverges_at(json, "declareBelowFirstTest", "declare(2, 1)");
+  let mismatch = diverges_at(json, "declareBelowFirstTest", "declare(2, 1)");
+  assert_eq!(mismatch.model_routes, [(1, 0), (2, 1), (3, 1), (3, 2)]);
+  assert_eq!(mismatch.routes, [(1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2)]);
+  assert_eq!(mismatch.model_added, [(2, 1, false, false), (3, 1, true, false)]);
+  assert_eq!(mismatch.added, [(2, 0, false, true), (2, 1, false, false), (3, 0, true, true), (3, 1, true, false)]);
 }
 
 #[test]
 fn typed_event_subclass_links_rejects_skipping_routes_below_the_child() {
   let json = include_str!("../../tests/typed_event_subclass_links_skips_below_traces.json");
-  diverges_at(json, "declareChainTest", "declare(1, 0)");
+  let mismatch = diverges_at(json, "declareChainTest", "declare(1, 0)");
+  assert_eq!(mismatch.model_routes, [(1, 0), (2, 1)]);
+  assert_eq!(mismatch.routes, [(1, 0), (2, 0), (2, 1)]);
+  assert_eq!(mismatch.model_added, [(1, 0, false, false)]);
+  assert_eq!(mismatch.added, [(1, 0, false, false), (2, 0, true, false)]);
 }
 
 #[test]
 fn typed_event_subclass_links_rejects_keeping_self_routes() {
   let json = include_str!("../../tests/typed_event_subclass_links_keeps_self_routes_traces.json");
-  diverges_at(json, "declareCycleTest", "declare(1, 0)");
+  let mismatch = diverges_at(json, "declareCycleTest", "declare(1, 0)");
+  assert_eq!(mismatch.model_routes, [(0, 0), (0, 1), (1, 0), (1, 1)]);
+  assert_eq!(mismatch.routes, [(0, 1), (1, 0)]);
+  assert_eq!(mismatch.model_added, [(0, 0, true, false), (1, 0, false, false), (1, 1, false, true)]);
+  assert_eq!(mismatch.added, [(1, 0, false, false)]);
 }
