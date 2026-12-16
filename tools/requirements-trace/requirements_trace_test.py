@@ -731,6 +731,10 @@ class SnapshotTests(unittest.TestCase):
         spec = 'class ResizerSpec {\n  "backoff" in within(10.seconds) {\n  }\n}\n'
         self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 2, "name": "backoff"}])
 
+    def test_unconfigured_domain_ignores_other_domains_wrappers(self):
+        spec = '"remote" in withAssociation { }\n"stream" in assertAllStagesStopped { }\n"plain" in { }'
+        self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 3, "name": "plain"}])
+
     def test_with_association_cases_keep_their_declaration_lines(self):
         spec = (
             '"idle" in withAssociation { (_, address) => }\n'
@@ -738,7 +742,8 @@ class SnapshotTests(unittest.TestCase):
             '  (system, address) => }\n'
             '"unrelated" in withAssociationExtra { }\n'
         )
-        self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 1, "name": "idle"}, {"line": 2, "name": "echo"}])
+        cases = trace_snapshot.spec_cases(spec, case_wrappers=("withAssociation",))
+        self.assertEqual(cases, [{"line": 1, "name": "idle"}, {"line": 2, "name": "echo"}])
 
     def test_cases_with_multiline_tagged_as_are_read(self):
         spec = 'class S {\n  "wrapped case" taggedAs\n  TimingTest in {\n  }\n}\n'
