@@ -8,7 +8,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -79,6 +81,39 @@ class LostNotice(unittest.TestCase):
         git(self.repo, "add", "-N", "crates/a/src/new.rs")
         self.assertIn(("A", None, "crates/a/src/new.rs"), o.changed_rust_files(self.repo, self.base))
         self.assertEqual(self.errors(), [])
+
+
+class OriginalApacheNotice(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        self.rel = "crates/a/src/helper/replay.rs"
+        self.child = self.repo / self.rel
+        self.child.parent.mkdir(parents=True)
+        self.header = "// SPDX-License-Identifier: Apache-2.0\n\n"
+        self.source = "actor/src/main/scala/org/apache/pekko/ExampleHelper.scala"
+        self.notice = "Example Authors（ExampleHelper.scala）"
+        self.declaration = "pub struct ExampleHelper;\n"
+
+    def errors(self):
+        from origin_pekko import PekkoIndex
+
+        index = PekkoIndex(frozenset([self.source]), {}, {"ExampleHelper": [self.source]}, {},
+                           {self.source: ["Example Authors"]})
+        with patch("classify_file_origin.ledger_index", return_value={}), \
+                patch("origin_pekko.open_pekko", return_value=nullcontext(index)):
+            return o.third_party_errors(self.repo, [self.rel], self.repo)
+
+    def test_direct_notice_conflicts_with_spdx_only(self):
+        self.child.write_text(self.header + self.declaration)
+        self.assertEqual(self.errors(), [f"origin-conflict {self.rel}: original-apache requires {self.notice}"])
+
+    def test_inherited_notice_conflicts_with_spdx_only(self):
+        self.child.write_text(self.header + "fn replay() {}\n")
+        self.assertEqual(self.errors(), [])
+        self.child.parent.with_suffix(".rs").write_text(apply_header(self.declaration, "pekko"))
+        self.assertEqual(self.errors(), [f"origin-conflict {self.rel}: original-apache requires {self.notice}"])
 
 
 class AddedManifestRow(unittest.TestCase):
