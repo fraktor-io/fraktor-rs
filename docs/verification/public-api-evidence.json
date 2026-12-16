@@ -480,6 +480,20 @@
     ],
     "scope": "無期限の待機に入る前に、弱い登録を行う呼び手と生成を始めた側の実行文脈が既知で別であることを確かめる。"
   },
+  "extension-linked-startup": {
+    "mbt": [
+      "extension-registry"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/extension_registry.qnt#bootLinked",
+      "crates/fraktor-actor/specs/extension_registry.qnt#autoloadLibraryTest",
+      "crates/fraktor-actor/specs/extension_registry.qnt#collect",
+      "crates/fraktor-actor/specs/extension_registry.qnt#expectEntries",
+      "crates/fraktor-actor/specs/extension_registry.qnt#validateWasm",
+      "crates/fraktor-actor/specs/extension_registry.qnt#wasmBeforeIds"
+    ],
+    "scope": "The registry replay checks linked startup, collection by static address, repeated declarations and manifest validation before ID evaluation. tools/wasm-registration/replay.sh checks final Wasm linking and constructor retention with 16 codegen units."
+  },
   "extension-preparation-order": {
     "lean": [
       "tools/lean/ExtensionRegistration/Preparation.lean#then_keeps_first_preparations",

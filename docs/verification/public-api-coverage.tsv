@@ -54,6 +54,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::new(timeout: Duration) -> Self	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::registered_by_library(register: RegisterFn) -> Self	gap-actor-executor
+pub const fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::new() -> Self	extension-linked-startup
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Debug::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Error::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Info::marker(&self) -> Option<&LogMarker>	gap-actor-event
@@ -1966,6 +1967,13 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::the
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::extension<E: ExtensionId>(mut self, id: E) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::library_extension<E: ExtensionId>(mut self, id: E) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::new() -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::collect(&'static self)	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::expect_entries(entries: &'static [&'static Self])	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collect(&mut self, entry: &'static LibraryExtension)	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collected(&self) -> &[&'static LibraryExtension]	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expect_entries(&mut self, entries: &'static [&'static LibraryExtension])	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expected(&self) -> Option<&'static [&'static LibraryExtension]>	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::load_into(&self, system: &mut ActorSystem) -> Result<(), ExtensionError>	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::of<A: 'static>() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_id(self) -> TypeId	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_name(self) -> &'static str	gap-actor-event
@@ -6362,6 +6370,7 @@ pub fraktor_testkit_typed::behavior_test_kit::Effect::Watched(ActorRef<Infallibl
 pub fraktor_testkit_typed::behavior_test_kit::Effect::WatchedWith(ActorRef<Infallible>, T)	gap-testkit-state
 pub fraktor_testkit_typed::behavior_test_kit::Effect::WatchedWithErased(WatchedWithErased)	gap-testkit-state
 pub macro fraktor_actor_kernel::library_extension!	gap-data-types
+pub macro fraktor_actor_kernel::wasm_library_extensions!	extension-linked-startup
 pub macro fraktor_actor_port::define_execution_host!	gap-ports
 pub mod fraktor_actor::adaptor	namespace
 pub mod fraktor_actor_adaptor_std::dns	namespace
@@ -6662,6 +6671,7 @@ pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionError	gap-ac
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation	typed-extension-initialization
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::extension::LibraryExtension	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::extension::WasmManifest	extension-linked-startup
 pub struct fraktor_actor_kernel::kernel::actor::logging::ActorLogClass	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Debug	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::DefaultLogger	gap-actor-event

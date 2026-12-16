@@ -30,7 +30,9 @@ mod support {
 }
 
 use std::{
+  cell::RefCell,
   iter::repeat_n,
+  ptr,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -43,7 +45,7 @@ use fraktor_actor_kernel::{
       coordinated_shutdown::{CoordinatedShutdown, CoordinatedShutdownId},
       ActorSystem,
     },
-    extension::{Extension, ExtensionError, ExtensionId},
+    extension::{Extension, ExtensionError, ExtensionId, LibraryExtension, WasmManifest},
   },
   library_extension,
 };
@@ -80,6 +82,7 @@ library_extension!(LinkedId);
 enum Mode {
   #[default]
   Fresh,
+  Wasm,
   Live,
   Startup,
   PreparedStartup,
@@ -128,6 +131,8 @@ struct Startup {
 #[derive(Debug, Default, Deserialize, Eq, PartialEq)]
 struct Snapshot {
   mode: Mode,
+  #[serde(default)]
+  wasm: WasmState,
   registry: Registry,
   startup: Startup,
 }
@@ -163,6 +168,11 @@ struct Traces {
   no_wait_signal_test: Vec<Step>,
   local_coordinator_registration_test: Vec<Step>,
   foreign_coordinator_registration_test: Vec<Step>,
+  wasm_repeated_test: Vec<Step>,
+  wasm_lost_test: Vec<Step>,
+  wasm_duplicate_test: Vec<Step>,
+  wasm_omitted_test: Vec<Step>,
+  wasm_empty_test: Vec<Step>,
   autoload_library_test: Vec<Step>,
   autoload_listed_test: Vec<Step>,
   duplicate_startup_test: Vec<Step>,
@@ -186,7 +196,7 @@ struct Traces {
 }
 
 impl Traces {
-  fn runs(self) -> [(&'static str, Vec<Step>); 42] {
+  fn runs(self) -> [(&'static str, Vec<Step>); 47] {
     [
       ("concurrentRegistrationTest", self.concurrent_registration_test),
       ("failedRegistrationTest", self.failed_registration_test),
@@ -210,6 +220,11 @@ impl Traces {
       ("noWaitSignalTest", self.no_wait_signal_test),
       ("localCoordinatorRegistrationTest", self.local_coordinator_registration_test),
       ("foreignCoordinatorRegistrationTest", self.foreign_coordinator_registration_test),
+      ("wasmRepeatedTest", self.wasm_repeated_test),
+      ("wasmLostTest", self.wasm_lost_test),
+      ("wasmDuplicateTest", self.wasm_duplicate_test),
+      ("wasmOmittedTest", self.wasm_omitted_test),
+      ("wasmEmptyTest", self.wasm_empty_test),
       ("autoloadLibraryTest", self.autoload_library_test),
       ("autoloadListedTest", self.autoload_listed_test),
       ("duplicateStartupTest", self.duplicate_startup_test),
@@ -328,10 +343,77 @@ impl CoordinatorReplay {
   }
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+struct WasmState {
+  collected: Vec<u8>,
+  declared: bool,
+  expected: Vec<u8>,
+  result: String,
+  evaluated: Vec<u8>,
+}
+
+thread_local! {
+  static EVALUATED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+fn observed_id(entry: u8) -> LinkedId {
+  EVALUATED.with_borrow_mut(|ids| ids.push(entry));
+  LinkedId
+}
+
+static FIRST: LibraryExtension =
+  LibraryExtension::registered_by_library(|system| system.register_extension(&observed_id(1)).map(|_| ()));
+static SECOND: LibraryExtension =
+  LibraryExtension::registered_by_library(|system| system.register_extension(&observed_id(2)).map(|_| ()));
+static BOTH: [&LibraryExtension; 2] = [&FIRST, &SECOND];
+static DUPLICATE: [&LibraryExtension; 2] = [&FIRST, &FIRST];
+
+struct WasmReplay {
+  manifest: WasmManifest,
+  state: WasmState,
+}
+
+impl WasmReplay {
+  fn entry_number(entry: &LibraryExtension) -> u8 {
+    if ptr::eq(entry, &FIRST) {
+      1
+    } else {
+      assert!(ptr::eq(entry, &SECOND));
+      2
+    }
+  }
+
+  fn apply(&mut self, name: &str, args: &str) {
+    match name {
+      | "collect" => self.manifest.collect(BOTH[args.parse::<usize>().expect("entry") - 1]),
+      | "expectEntries" => self.manifest.expect_entries(match args {
+        | "[1, 2]" => &BOTH,
+        | "[1, 1]" => &DUPLICATE,
+        | "[]" => &[],
+        | _ => panic!("unknown manifest {args}"),
+      }),
+      | "validateWasm" => {
+        let mut system = ActorSystem::new("wasm-manifest", Arc::new(Boundary::default()));
+        EVALUATED.with_borrow_mut(Vec::clear);
+        let loaded = self.manifest.load_into(&mut system);
+        self.state.evaluated = EVALUATED.take();
+        drop(system.terminate());
+        self.state.result = if loaded.is_ok() { "loaded" } else { "rejected" }.into();
+      },
+      | _ => panic!("unknown Wasm action {name}"),
+    }
+    self.state.collected = self.manifest.collected().iter().copied().map(Self::entry_number).collect();
+    self.state.declared = self.manifest.expected().is_some();
+    self.state.expected =
+      self.manifest.expected().unwrap_or_default().iter().copied().map(Self::entry_number).collect();
+  }
+}
+
 #[derive(Default)]
 enum Replay {
   #[default]
   Fresh,
+  Wasm(Box<WasmReplay>),
   Live(Box<LiveReplay>),
   Coordinator(Box<CoordinatorReplay>),
   Startup(StartupReplay),
@@ -352,6 +434,16 @@ impl Replay {
     });
     match (name, args) {
       | ("init", "") => self.require_fresh(),
+      | ("collect" | "expectEntries" | "validateWasm", args) => {
+        if matches!(self, Self::Fresh) {
+          *self = Self::Wasm(Box::new(WasmReplay {
+            manifest: WasmManifest::new(),
+            state: WasmState { result: "pending".into(), ..WasmState::default() },
+          }));
+        }
+        let Self::Wasm(replay) = self else { panic!("expected a Wasm registry") };
+        replay.apply(name, args);
+      },
       | ("open", "") => {
         self.require_fresh();
         *self = Self::Live(Box::new(LiveReplay::new(exercise_timeout)));
@@ -434,6 +526,7 @@ impl Replay {
   fn observe(&mut self) -> Snapshot {
     match self {
       | Self::Fresh => Snapshot::default(),
+      | Self::Wasm(replay) => Snapshot { mode: Mode::Wasm, wasm: replay.state.clone(), ..Snapshot::default() },
       | Self::Live(live) => Snapshot { mode: Mode::Live, registry: live.observe(), ..Snapshot::default() },
       | Self::Coordinator(coordinator) => coordinator.observe(),
       | Self::Startup(startup) => Snapshot { mode: Mode::Startup, startup: startup.observe(), ..Snapshot::default() },
@@ -502,6 +595,7 @@ fn extension_registry_rejects_negative_runs() {
   assert_eq!(diff.runtime.registry.contender, Reply::None);
 
   reject_broken_preparation();
+  reject_broken_wasm();
 
   let steps =
     single_run(include_str!("extension_registry_duplicate_factory_traces.json"), "concurrentRegistrationTest");
@@ -717,4 +811,21 @@ fn reject_foreign_coordinator() {
   diff.runtime.registry.owner = Reply::Instance(1);
   diff.runtime.registry.entry = Entry::Ready(1);
   assert_eq!(diff.model, diff.runtime, "a foreign coordinator must not be published as success");
+}
+
+fn reject_broken_wasm() {
+  let repeated = single_run(include_str!("extension_registry_wasm_collect_twice_traces.json"), "wasmRepeatedTest");
+  let mut diff = reject(repeated, "collect(2)");
+  assert_eq!(diff.frame, 3);
+  assert_eq!(diff.runtime.wasm.collected, [2, 1]);
+  diff.runtime.wasm.collected.push(2);
+  assert_eq!(diff.model, diff.runtime);
+
+  let early = single_run(include_str!("extension_registry_wasm_early_id_traces.json"), "wasmLostTest");
+  let mut diff = reject(early, "validateWasm");
+  assert_eq!(diff.frame, 3);
+  assert_eq!(diff.runtime.wasm.result, "rejected");
+  assert!(diff.runtime.wasm.evaluated.is_empty());
+  diff.runtime.wasm.evaluated.push(1);
+  assert_eq!(diff.model, diff.runtime);
 }

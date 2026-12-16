@@ -3,7 +3,16 @@
 
 from quint_fixtures import Fixture, Mutant
 
+
+def project_state(_field, value):
+    """Keep native traces unchanged when the Wasm registry is idle."""
+    if value["wasm"] == {"collected": [], "declared": False, "expected": [], "result": "pending", "evaluated": []}:
+        del value["wasm"]
+    return value
+
+
 FIXTURE = Fixture(
+    project=project_state,
     spec="crates/fraktor-actor/specs/extension_registry.qnt",
     out="crates/fraktor-actor-kernel/tests/extension_registry_traces.json",
     runs=(
@@ -29,6 +38,11 @@ FIXTURE = Fixture(
         "noWaitSignalTest",
         "localCoordinatorRegistrationTest",
         "foreignCoordinatorRegistrationTest",
+        "wasmRepeatedTest",
+        "wasmLostTest",
+        "wasmDuplicateTest",
+        "wasmOmittedTest",
+        "wasmEmptyTest",
         "autoloadLibraryTest",
         "autoloadListedTest",
         "duplicateStartupTest",
@@ -52,6 +66,16 @@ FIXTURE = Fixture(
     ),
     fields=("state",),
     mutants=(
+        Mutant(
+            "wasm_collect_twice",
+            (("if (countId(seen, id) == 0) seen.append(id) else seen", "seen.append(id)"),),
+            ("wasmRepeatedTest",),
+        ),
+        Mutant(
+            "wasm_early_id",
+            (("evaluated: if (manifestMatches) state.wasm.collected else []", "evaluated: state.wasm.collected"),),
+            ("wasmLostTest",),
+        ),
         Mutant(
             "expire_typed_waiter",
             (
