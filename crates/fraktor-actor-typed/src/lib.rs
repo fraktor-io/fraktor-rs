@@ -35,6 +35,7 @@ pub mod internal;
 pub mod logging;
 pub mod pattern;
 pub mod props;
+pub mod pubsub;
 pub mod receptionist;
 pub mod routing;
 pub mod scheduler;

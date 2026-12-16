@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/local_pubsub_topic.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/local_pubsub_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-testkit-typed/tests/local_pubsub_topic_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "local-pubsub-topic-missing-deregister-on-termination",
+    "local-pubsub-topic-missing-dropped-when-empty",
+    "local-pubsub-topic-duplicate-subscribe-double-delivery"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "local_pubsub_mbt_test",
+  "test": "local_pubsub_topic_replays_the_runs",
+  "job": "check",
+  "step": "cargo test"
+}

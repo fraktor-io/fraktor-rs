@@ -344,6 +344,12 @@ pub const fn fraktor_actor_typed::logging::TraceLogEvent::timestamp(&self) -> Op
 pub const fn fraktor_actor_typed::props::DispatcherSelector::kind_code(&self) -> u8	data-value
 pub const fn fraktor_actor_typed::props::PropsEntry::dispatcher_code(&self) -> u8	data-value
 pub const fn fraktor_actor_typed::props::PropsEntry::kind(&self) -> PropsEntryKind	data-value
+pub const fn fraktor_actor_typed::pubsub::Topic::get_topic_stats<T>(reply_to: ActorRef<TopicStats>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::Topic::publish<T>(message: T) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::Topic::subscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
 pub const fn fraktor_actor_typed_domain::behavior::NextBehaviorStep::of(tag: BehaviorTag) -> Self	typed-next-behavior-step
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_pending_poll_end(self) -> (Self, PipePollEnd)	pipe-poll-state
@@ -3445,6 +3451,7 @@ pub fn fraktor_actor_typed::props::Props::without_tags(&self) -> Self	data-value
 pub fn fraktor_actor_typed::props::PropsLookup::count_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> usize	typed-props-count-kind
 pub fn fraktor_actor_typed::props::PropsLookup::first_index_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> Option<usize>	typed-props-scan-index
 pub fn fraktor_actor_typed::props::PropsLookup::resolve_dispatcher_code(codes: &[u8]) -> u8	typed-props-dispatcher-code
+pub fn fraktor_actor_typed::pubsub::Topic::create<T: Clone + Send + 'static>(topic_name: impl Into<String>) -> Behavior<TopicCommand<T>>	typed-pubsub-topic
 pub fn fraktor_actor_typed::receptionist::Deregistered::is_for_key<T>(&self, key: &ServiceKey<T>) -> bool	data-value
 pub fn fraktor_actor_typed::receptionist::Deregistered::key(&self) -> &ServiceKeyId	data-value
 pub fn fraktor_actor_typed::receptionist::Deregistered::new<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> Self	data-value
@@ -6446,6 +6453,7 @@ pub mod fraktor_actor_typed::internal::timer	namespace
 pub mod fraktor_actor_typed::logging	namespace
 pub mod fraktor_actor_typed::pattern	namespace
 pub mod fraktor_actor_typed::props	namespace
+pub mod fraktor_actor_typed::pubsub	namespace
 pub mod fraktor_actor_typed::receptionist	namespace
 pub mod fraktor_actor_typed::routing	namespace
 pub mod fraktor_actor_typed::scheduler	namespace
@@ -6919,6 +6927,9 @@ pub struct fraktor_actor_typed::pattern::TypedStatusAskFuture<Res>	typed-ask-pat
 pub struct fraktor_actor_typed::props::ActorTags	data-value
 pub struct fraktor_actor_typed::props::Props	gap-typed-runtime
 pub struct fraktor_actor_typed::props::PropsLookup	data-value
+pub struct fraktor_actor_typed::pubsub::Topic	typed-pubsub-topic
+pub struct fraktor_actor_typed::pubsub::TopicCommand<T>	typed-pubsub-topic
+pub struct fraktor_actor_typed::pubsub::TopicStats	typed-pubsub-topic
 pub struct fraktor_actor_typed::receptionist::Deregistered	data-value
 pub struct fraktor_actor_typed::receptionist::Listing	data-value
 pub struct fraktor_actor_typed::receptionist::Receptionist	data-value
