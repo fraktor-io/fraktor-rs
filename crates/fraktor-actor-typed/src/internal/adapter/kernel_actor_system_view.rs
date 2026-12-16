@@ -61,6 +61,10 @@ impl ActorSystemView for KernelActorSystemView {
     false
   }
 
+  fn is_initialized(&self) -> bool {
+    self.system.is_initialized()
+  }
+
   fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
     Receptionist::for_system(&self.system).actor_ref().clone()
   }

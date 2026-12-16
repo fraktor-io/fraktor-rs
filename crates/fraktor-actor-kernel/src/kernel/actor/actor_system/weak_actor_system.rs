@@ -884,6 +884,20 @@ impl WeakActorSystem {
     }
   }
 
+  /// Returns whether the actor system has finished startup initialization.
+  ///
+  /// Mirrors the initialization check of `ActorSystemImpl.assertInitialized`.
+  pub fn is_initialized(&self) -> bool {
+    self.upgrade().is_initialized()
+  }
+
+  /// Panics if the actor system has not finished startup initialization.
+  ///
+  /// Mirrors `ActorSystemImpl.assertInitialized`.
+  pub fn assert_initialized(&self) {
+    assert!(self.is_initialized(), "ActorSystem is not yet initialized");
+  }
+
   /// Waits at most `max` for work for the system: a mailbox with a message
   /// to handle, a message at the boundary, or a message that one of the
   /// system's function references handled. Returns whether work came,

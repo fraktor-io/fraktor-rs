@@ -1240,6 +1240,7 @@ pub(crate) struct SharedTables {
   /// Makes the locks of the system's mailboxes and queues, as the setup's
   /// `DispatcherPrerequisites` names them.
   pub(super) locks: Arc<dyn LockFactory>,
+  initialized: AtomicBool,
   pub(super) inner: LockCell<ExecutorState>,
 }
 
@@ -1515,6 +1516,7 @@ impl Executor {
         termination,
         reservations: Arc::new(ReservationTracker::new()),
         inner: LockCell::new(locks.new_lock(), "SharedTables::inner", state),
+        initialized: AtomicBool::new(false),
         locks,
       };
       if let Some(settings) = setup.get::<DispatchSettings>() {
@@ -1533,6 +1535,17 @@ impl Executor {
       shared
     });
     Self { shared }
+  }
+
+  /// Marks this actor system executor as initialized after startup and library
+  /// extension loading complete.
+  pub(crate) fn mark_initialized(&self) {
+    self.shared.initialized.store(true, Ordering::Release);
+  }
+
+  /// Returns whether actor system initialization has completed.
+  pub(crate) fn is_initialized(&self) -> bool {
+    self.shared.initialized.load(Ordering::Acquire)
   }
 }
 

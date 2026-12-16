@@ -42,7 +42,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{CoordinatedShutdo
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::extension::{
   ExtensionCreationTimeout, ExtensionEntry, ExtensionError, ExtensionId, ExtensionRegistrationMode, ExtensionStartup,
-  ExtensionWaiter, LibraryExtension, PendingExtension,
+  ExtensionWaiter, PendingExtension,
 };
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::execution_host::ignore_unwind;
@@ -345,13 +345,8 @@ impl ActorSystem {
     boundary: Arc<dyn ShardBoundary>,
     startup: ExtensionStartup,
   ) -> Result<Self, ExtensionError> {
-    let mut system = Self::start(name, boundary, ActorSystemSetup::empty(), None);
-    let created = LibraryExtension::load_all_into(&mut system).and_then(|()| startup.run(&mut system));
-    if let Err(error) = created {
-      system.terminate();
-      return Err(error);
-    }
-    Ok(system)
+    Self::start(name, boundary, ActorSystemSetup::empty(), None)
+      .try_with_library_extensions(|system| startup.run(system))
   }
 
   /// Creates the extension of `id` in this system, or returns the instance
