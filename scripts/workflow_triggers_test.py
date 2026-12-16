@@ -230,6 +230,83 @@ class SecurityRuns(unittest.TestCase):
         self.assertIn("synchronize", self.workflow["on"]["pull_request"]["types"])
         self.assertIn("push", self.workflow["on"])
 
+    def test_draft_retry_runs_both_scans_without_using_the_old_diff(self):
+        jobs = self.workflow["jobs"]
+        trivy = jobs["trivy"]
+        steps = {step.get("id"): step for step in trivy["steps"]}
+        retry = security_run("synchronize", attempt="2")
+        retry["github"]["event"]["pull_request"]["draft"] = True
+        self.assertTrue(evaluate(trivy["if"], retry))
+        self.assertFalse(evaluate(steps["scope"]["if"], retry))
+        self.assertTrue(evaluate(steps["vulnerabilities"]["if"], retry))
+        self.assertTrue(evaluate(jobs["cargo-audit"]["if"].replace("cancelled()", "false"), retry))
+
+    def test_security_scan_scope(self):
+        jobs = self.workflow["jobs"]
+        trivy, audit = jobs["trivy"], jobs["cargo-audit"]
+        steps = {step.get("id"): step for step in trivy["steps"]}
+        audit_if = audit["if"].replace("cancelled()", "false")
+        context = security_run("ready_for_review")
+        pr = context["github"]["event"]["pull_request"]
+        for draft in (True, False):
+            pr["draft"] = draft
+            self.assertEqual(evaluate(trivy["if"], context), not draft)
+            self.assertEqual(evaluate(audit_if, context), not draft)
+        self.assertTrue(evaluate(steps["vulnerabilities"]["if"], context))
+        self.assertEqual(steps["secrets"]["if"], "${{ !cancelled() }}")
+        self.assertEqual(audit["needs"], "trivy")
+        for event in ("push", "schedule", "workflow_dispatch"):
+            self.assertIn(event, self.workflow["on"])
+            run = {"github": {"event_name": event}}
+            self.assertFalse(evaluate(steps["scope"]["if"], run))
+            self.assertTrue(evaluate(trivy["if"], run))
+            self.assertTrue(evaluate(steps["vulnerabilities"]["if"], run))
+            self.assertTrue(evaluate(audit_if, run))
+
+    def test_security_changed_paths(self):
+        trivy = self.workflow["jobs"]["trivy"]
+        steps = {step.get("id"): step for step in trivy["steps"]}
+        audit_if = self.workflow["jobs"]["cargo-audit"]["if"].replace("cancelled()", "false")
+        context = security_run("ready_for_review")
+        self.assertTrue(evaluate(steps["scope"]["if"], context))
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org", *args],
+                               cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+
+            git("init", "-q")
+            git("config", "commit.gpgsign", "false")
+            git("commit", "--allow-empty", "-m", "base")
+            output = Path(tmp, "output")
+            env = dict(os.environ, GITHUB_OUTPUT=str(output), BASE="HEAD^", HEAD_SHA="HEAD")
+            for path, full, cargo in (
+                ("README.md", False, False), ("src/lib.rs", False, False),
+                ("Cargo.lock", True, True), ("tools/a/Cargo.lock", True, True),
+                (".github/workflows/security.yml", True, True), ("scripts/check_cargo_audit.py", False, True),
+                ("scripts/check_cargo_deny_licenses.py", False, True),
+                ("containers/Containerfile", True, False), ("dev.Dockerfile", True, False),
+                ("charts/templates/helpers.tpl", True, False), ("go.mod", True, False),
+                ("app/pom.xml", True, False), ("gradle.lockfile", True, False),
+                ("app/Dockerfile.md", True, False), (".github/actions/build/README.md", True, False),
+                ("future.manifest", True, False), ("spec.qnt", False, False),
+                ("website/requirements.txt", True, False), (".github/workflows/ci.yml", True, False),
+                ("package-lock.json", True, False), (".trivy/config.yaml", True, False),
+            ):
+                file = Path(tmp, path)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+                git("add", "-f", path)
+                git("commit", "-m", path)
+                output.write_text("")
+                subprocess.run(["bash", "-ec", steps["scope"]["run"]], cwd=tmp, env=env, check=True)
+                outputs = dict(line.split("=") for line in output.read_text().splitlines())
+                context["steps"] = {"scope": {"outputs": outputs}}
+                skip = evaluate(trivy["outputs"]["skip_audit"], context)
+                context["needs"] = {"trivy": {"outputs": {"skip_audit": skip}}}
+                with self.subTest(path=path):
+                    self.assertEqual(evaluate(steps["vulnerabilities"]["if"], context), full)
+                    self.assertEqual(evaluate(audit_if, context), cargo)
+
     def test_a_push_cancels_the_run_of_the_older_head_of_the_same_pr_only(self):
         older = security_run("synchronize", run_id=4000)
         self.assertTrue(cancels(self.group, self.cancel, older, security_run("synchronize", run_id=4001)))
@@ -4013,7 +4090,7 @@ class LabelerWorkflowSafety(unittest.TestCase):
     def test_source_covers_all_pr_heads(self):
         source = load("security.yml")
         self.assertEqual(source["name"], "Security")
-        self.assertEqual(source["on"]["pull_request"], {"types": DEFAULT_PR_TYPES})
+        self.assertEqual(source["on"]["pull_request"], {"types": [*DEFAULT_PR_TYPES, "ready_for_review"]})
 
 
 if __name__ == "__main__":
