@@ -19,7 +19,7 @@
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal},
+  behavior::{BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal},
   context::ActorContext,
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
@@ -37,7 +37,7 @@ impl BehaviorInterceptor<(), ()> for PassThroughInterceptor {
     ctx: &mut dyn ActorContext<()>,
     message: (),
     target: &ReceiveTarget<'_, ()>,
-  ) -> Result<Behavior<()>, ActorError> {
+  ) -> Result<PartialReceive<()>, ActorError> {
     target.apply(ctx, message)
   }
 }
