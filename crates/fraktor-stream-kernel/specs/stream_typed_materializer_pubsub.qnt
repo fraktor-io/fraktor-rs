@@ -14,6 +14,11 @@
 //   1) In-flight / deferred Topic.Subscribe registration before first publish (single-source model)
 //   2) Unexecuted Drop after enqueue (owning actor stop -> abrupt termination; PubSub cancel / overflow drop / fail)
 //   3) Re-entrant callback (stream completion triggering actor stop or PubSub publish loop)
+//   4) Panicking shutdown hook: RetainedRegistry::shutdown_all runs each stream's abort hook
+//      through the execution host's catch, so one panicking on_error does not keep the other
+//      streams from failing abruptly, and discards the panic as tryAbort does
+//      (ActorGraphInterpreter.scala:887-912,1063-1080). A no_std
+//      host catches nothing (docs/pekko-differences/497-512-no-std-shutdown-hook-panic.yaml)
 module stream_typed_materializer_pubsub {
   // Typed Materializer lifecycle
   var systemAlive: bool
@@ -23,6 +28,7 @@ module stream_typed_materializer_pubsub {
   var boundStreamsAbruptlyFailed: int
   var boundLifecycleChildAlive: bool  // BoundMaterializerActor, the materializer's lifecycle child
   var shutdownCallbackPanicked: bool  // true once a downstream shutdown callback unwound with a panic
+  var shutdownPanicEscaped: bool      // true once such a panic unwound out of Materializer.shutdown
 
   // PubSub.source & PubSub.sink state (single-source model: assumes no other subscribers on topic)
   var pubSubOverflowStrategy: str  // "dropHead" | "dropBuffer" | "fail"
@@ -55,6 +61,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = 0,
     boundLifecycleChildAlive' = true,
     shutdownCallbackPanicked' = false,
+    shutdownPanicEscaped' = false,
     reentrantDoubleAbrupt' = false,
   }
 
@@ -85,6 +92,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -108,6 +116,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = false,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -131,6 +140,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = false,
   }
 
@@ -158,6 +168,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = false,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -165,6 +176,10 @@ module stream_typed_materializer_pubsub {
   // (#387 / #407 / #409): PoisonPill is enqueued to BoundMaterializerActor before invoking
   // StreamMaterializer::shutdown callbacks, so the lifecycle child still terminates even when
   // the callback unwinds.
+  // Rust abnormal transition (4) (#497 / #512): RetainedRegistry::shutdown_all catches each
+  // panicking abort hook, aborts every other stream, and discards the panic as Pekko's tryAbort
+  // does (ActorGraphInterpreter.scala:906-909), so every running stream fails abruptly and
+  // shutdown returns.
   action boundMaterializerShutdownPanickingCallback: bool = all {
     boundActorAlive,
     boundMatActive,
@@ -185,6 +200,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = false,
     shutdownCallbackPanicked' = true,
+    shutdownPanicEscaped' = false,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -208,6 +224,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -231,6 +248,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -285,6 +303,7 @@ module stream_typed_materializer_pubsub {
         pubSubDeadLetters + 1,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -308,6 +327,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -330,6 +350,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -352,6 +373,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -372,6 +394,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -400,10 +423,14 @@ module stream_typed_materializer_pubsub {
     pubSubDelivered + pubSubBuffered + pubSubDroppedOnCancel + pubSubDroppedOnOverflow + pubSubDeadLetters == pubSubPublished
   val noReentrantDoubleAbrupt = not(reentrantDoubleAbrupt)
   val stoppedMaterializerReleasesLifecycleChild = not(boundMatActive) implies not(boundLifecycleChildAlive)
+  val stoppedMaterializerHasNoRunningStreams = not(boundMatActive) implies boundRunningStreams == 0
+  val shutdownDiscardsHookPanic = not(shutdownPanicEscaped)
 
   val invariant = and {
     deadBoundActorStopsMaterializerAndStreams,
     stoppedMaterializerReleasesLifecycleChild,
+    stoppedMaterializerHasNoRunningStreams,
+    shutdownDiscardsHookPanic,
     pubSubBufferWithinBound,
     cancelledPubSubHasEmptyBuffer,
     pubSubConservation,
@@ -430,6 +457,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -452,6 +480,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -478,6 +507,60 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = true,
+    shutdownPanicEscaped' = false,
+    reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
+  }
+
+  // Mutant for the plain hook loop before #497 / #512: the first panicking on_error unwinds
+  // RetainedRegistry::shutdown_all and the other streams are never aborted. The model keeps those
+  // never-aborted streams counted as running (the registry itself had already dropped them).
+  action bugShutdownPanicStopsAtFirstStream: bool = all {
+    boundActorAlive,
+    boundMatActive,
+    boundRunningStreams > 1,
+    systemAlive' = systemAlive,
+    boundActorAlive' = boundActorAlive,
+    boundMatActive' = false,
+    boundRunningStreams' = boundRunningStreams - 1,
+    boundStreamsAbruptlyFailed' = boundStreamsAbruptlyFailed + 1,
+    pubSubOverflowStrategy' = pubSubOverflowStrategy,
+    topicAlive' = topicAlive,
+    pubSubSourceState' = pubSubSourceState,
+    pubSubBuffered' = pubSubBuffered,
+    pubSubDelivered' = pubSubDelivered,
+    pubSubDroppedOnCancel' = pubSubDroppedOnCancel,
+    pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
+    pubSubPublished' = pubSubPublished,
+    pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = false,
+    shutdownCallbackPanicked' = true,
+    shutdownPanicEscaped' = false,
+    reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
+  }
+
+  // Mutant restoring the rethrow of 59e5d9f2: every stream is aborted, but the first hook panic is
+  // raised again to the caller of shutdown instead of being discarded.
+  action bugShutdownRethrowsHookPanic: bool = all {
+    boundActorAlive,
+    boundMatActive,
+    boundRunningStreams > 0,
+    systemAlive' = systemAlive,
+    boundActorAlive' = boundActorAlive,
+    boundMatActive' = false,
+    boundRunningStreams' = 0,
+    boundStreamsAbruptlyFailed' = boundStreamsAbruptlyFailed + boundRunningStreams,
+    pubSubOverflowStrategy' = pubSubOverflowStrategy,
+    topicAlive' = topicAlive,
+    pubSubSourceState' = pubSubSourceState,
+    pubSubBuffered' = pubSubBuffered,
+    pubSubDelivered' = pubSubDelivered,
+    pubSubDroppedOnCancel' = pubSubDroppedOnCancel,
+    pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
+    pubSubPublished' = pubSubPublished,
+    pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = false,
+    shutdownCallbackPanicked' = true,
+    shutdownPanicEscaped' = true,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -500,6 +583,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -521,6 +605,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -542,6 +627,7 @@ module stream_typed_materializer_pubsub {
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
     shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    shutdownPanicEscaped' = shutdownPanicEscaped,
     reentrantDoubleAbrupt' = true,
   }
 
@@ -585,6 +671,21 @@ module stream_typed_materializer_pubsub {
         shutdownCallbackPanicked,
         boundRunningStreams == 0,
         boundStreamsAbruptlyFailed == 1,
+      })
+
+  run boundMaterializerShutdownPanickingCallbackTwoStreamsTest =
+    initWith("dropHead")
+      .then(materializeOnBoundActor)
+      .then(materializeOnBoundActor)
+      .then(boundMaterializerShutdownPanickingCallback)
+      .then(reentrantStopIdempotent)
+      .then(boundActorStops)
+      .expect(and {
+        invariant,
+        not(boundLifecycleChildAlive),
+        shutdownCallbackPanicked,
+        boundRunningStreams == 0,
+        boundStreamsAbruptlyFailed == 2,
       })
 
   run pubSubSourceAndSinkDeliveryTest =
@@ -687,6 +788,30 @@ module stream_typed_materializer_pubsub {
       .expect(and {
         shutdownCallbackPanicked,
         not(stoppedMaterializerReleasesLifecycleChild),
+        not(invariant),
+      })
+
+  run bugShutdownPanicStopsAtFirstStreamTest =
+    initWith("dropHead")
+      .then(materializeOnBoundActor)
+      .then(materializeOnBoundActor)
+      .then(bugShutdownPanicStopsAtFirstStream)
+      .expect(and {
+        shutdownCallbackPanicked,
+        boundStreamsAbruptlyFailed == 1,
+        not(stoppedMaterializerHasNoRunningStreams),
+        not(invariant),
+      })
+
+  run bugShutdownRethrowsHookPanicTest =
+    initWith("dropHead")
+      .then(materializeOnBoundActor)
+      .then(materializeOnBoundActor)
+      .then(bugShutdownRethrowsHookPanic)
+      .expect(and {
+        shutdownCallbackPanicked,
+        boundStreamsAbruptlyFailed == 2,
+        not(shutdownDiscardsHookPanic),
         not(invariant),
       })
 

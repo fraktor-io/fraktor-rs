@@ -31,13 +31,10 @@ from merge_line import (  # noqa: E402
     ACT,
     CONFLICTING,
     EJECTED_LABEL,
-    FAILURE,
     HOLD_LABEL,
     PARALLEL,
-    PENDING,
     SERIAL,
     SHADOW,
-    SUCCESS,
     Action,
     Decision,
     Pull,
@@ -47,9 +44,17 @@ from merge_line import (  # noqa: E402
     review_gate,
     summary,
 )
+from merge_line_checks import (
+    REVIEW_APPS,
+    RUN_CONCLUSIONS,
+    coderabbit_state,
+    latest_check,
+    ready_since,
+    required_checks,
+    review_start,
+)
 
 BUG_LABEL = "bug"
-OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 NOT_EJECTED = {"merged", "manual"}
 TRANSIENT = re.compile(r"error connecting|TLS handshake|timed out|timeout|connection reset|EOF|HTTP 50[234]", re.I)
 
@@ -67,7 +72,7 @@ PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable merg
   __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
   ... on PullRequestCommit{commit{oid}}}}
  commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt app{slug}}}
+  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt}}
   ... on StatusContext{context state createdAt description creator{login}}}}}}}}"""
 
 ARM = (
@@ -101,61 +106,6 @@ def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[fl
     return call
 
 
-def required_checks(contexts: list[dict], required: frozenset[str], ready_since: str = "") -> str:
-    """success, pending or failure over the required checks; a required check not reported yet
-    is pending (its gate job is created only when the jobs it needs finish). Only the newest
-    context of each name counts, so a failed run that was rerun no longer decides. A context
-    that started before the PR last became ready (`ready_since`) is not counted: a Draft run
-    passes the gates with the heavy checks skipped (#640, #646)."""
-    newest: dict[str, dict] = {}
-    for c in contexts:
-        name = c.get("name") or c.get("context")
-        if ready_since and _started(c) and _started(c) < ready_since:
-            continue
-        if name in required and (name not in newest or _age(c) > _age(newest[name])):
-            newest[name] = c
-    if len(newest) < len(required):
-        states = [FAILURE] if any(_state(c) == FAILURE for c in newest.values()) else [PENDING]
-    else:
-        states = [_state(c) for c in newest.values()]
-    if FAILURE in states:
-        return FAILURE
-    return SUCCESS if all(s == SUCCESS for s in states) else PENDING
-
-
-def _age(c: dict) -> tuple[int, str]:
-    """Newer sorts larger. A CheckRun by databaseId first (a queued rerun has no time yet), then
-    startedAt or completedAt; a StatusContext by createdAt."""
-    if c["__typename"] == "CheckRun":
-        return (c.get("databaseId") or 0, c.get("startedAt") or c.get("completedAt") or "")
-    return (0, c.get("createdAt") or "")
-
-
-def _started(c: dict) -> str:
-    """When the run behind a context started. A check run takes its suite's creation, the event
-    that started the workflow run: a Draft run still going when the PR becomes ready creates its
-    gate after the ready event, yet its suite is older (#646). Without a suite, its own start;
-    "" for a queued check run, which is newer than any event."""
-    if c["__typename"] == "CheckRun":
-        suite = (c.get("checkSuite") or {}).get("createdAt")
-        return suite or c.get("startedAt") or c.get("completedAt") or ""
-    return c.get("createdAt") or ""
-
-
-def ready_since(events: list[dict]) -> str:
-    """When the PR last became ready for review, or "" for a PR that was never a Draft. The
-    events come from a connection of their own, so no other timeline event pushes them out."""
-    return max((e["createdAt"] for e in events), default="")
-
-
-def _state(c: dict) -> str:
-    if c["__typename"] == "CheckRun":
-        if c["status"] != "COMPLETED":
-            return PENDING
-        return SUCCESS if c["conclusion"] in OK_CONCLUSIONS else FAILURE
-    return {"SUCCESS": SUCCESS, "FAILURE": FAILURE, "ERROR": FAILURE}.get(c["state"], PENDING)
-
-
 def required_names(run: Runner, repo: str) -> frozenset[str]:
     """The required status checks of main's branch protection; none readable fails the run."""
     raw = json.loads(run(["api", f"repos/{repo}/branches/main", "--jq", ".protection.required_status_checks.contexts"]))
@@ -168,7 +118,10 @@ def graphql(run: Runner, query: str, **variables: str) -> dict:
     args = ["api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         args += ["-f", f"{key}={value}"]
-    return json.loads(run(args))["data"]
+    response = json.loads(run(args))
+    if response.get("errors") or not isinstance(response.get("data"), dict):
+        raise RuntimeError("incomplete GraphQL response")
+    return response["data"]
 
 
 @dataclass(frozen=True)
@@ -190,6 +143,67 @@ def list_open(run: Runner, owner: str, name: str) -> list[dict]:
         cursor = page["pageInfo"]["endCursor"]
 
 
+def review_app(run: Runner, repo: str, head: str, check: dict) -> dict:
+    """Match the repository check run to the GraphQL snapshot before trusting its app."""
+    run_id = check["databaseId"]
+    detail = json.loads(run(["api", f"repos/{repo}/check-runs/{run_id}"]))
+    if (
+        not isinstance(detail, dict)
+        or detail.get("message")
+        or detail.get("errors")
+        or detail.get("id") != run_id
+        or detail.get("head_sha") != head
+        or detail.get("name") != check["name"]
+    ):
+        raise RuntimeError(f"cannot verify review check run {run_id}")
+    app = detail.get("app")
+    slug = app.get("slug") if isinstance(app, dict) else None
+    if not isinstance(slug, str) or not slug or any(char.isspace() for char in slug):
+        raise RuntimeError(f"missing app identity for review check run {run_id}")
+    return app
+
+
+def verify_checks(run: Runner, repo: str, pr: dict, required: frozenset[str]) -> None:
+    """Validate ordering evidence before selecting the newest required and review checks."""
+    commit = pr["commits"]["nodes"][0]["commit"]
+    head = pr["headRefOid"]
+    if not head or commit["oid"] != head:
+        raise RuntimeError("head changed while reading review checks")
+    contexts = (commit.get("statusCheckRollup") or {}).get("contexts")
+    if not contexts or contexts["totalCount"] != len(contexts["nodes"]):
+        raise RuntimeError("incomplete check contexts")
+    seen = set()
+    for check in contexts["nodes"]:
+        if check["__typename"] == "StatusContext":
+            if check["context"] in required and not check.get("createdAt"):
+                raise RuntimeError("missing required status timestamp")
+            if check["context"] == "CodeRabbit" and (
+                not (check.get("creator") or {}).get("login")
+                or not check.get("createdAt")
+                or check.get("state") not in {"PENDING", "SUCCESS", "FAILURE", "ERROR", "EXPECTED"}
+            ):
+                raise RuntimeError("incomplete CodeRabbit status")
+            continue
+        if check["__typename"] != "CheckRun" or not check.get("name"):
+            raise RuntimeError("unknown check context")
+        if check["name"] not in REVIEW_APPS and check["name"] not in required:
+            continue
+        run_id = check.get("databaseId")
+        suite = check.get("checkSuite")
+        if type(run_id) is not int or run_id <= 0 or run_id in seen:
+            raise RuntimeError("missing or ambiguous check run ID")
+        if check["name"] in REVIEW_APPS and not (suite or {}).get("createdAt"):
+            raise RuntimeError("missing or ambiguous review run")
+        seen.add(run_id)
+        if check.get("status") == "COMPLETED":
+            if check.get("conclusion") not in RUN_CONCLUSIONS:
+                raise RuntimeError("unknown check conclusion")
+        elif check.get("status") not in {"QUEUED", "REQUESTED", "WAITING", "PENDING", "IN_PROGRESS"}:
+            raise RuntimeError("unknown check run status")
+        if check["name"] in REVIEW_APPS:
+            suite["app"] = review_app(run, repo, head, check)
+
+
 def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     """The open non-draft PRs to main from this repository, their node ids for the mutations, and
     the PRs in the merge queue that are not in the line (fork or draft), read before filtering."""
@@ -204,6 +218,8 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     raw = graphql(run, query, owner=owner, name=name)["repository"]
     required = required_names(run, repo)
     now = dt.datetime.now(dt.timezone.utc)
+    for n in numbers:
+        verify_checks(run, repo, raw[f"p{n}"], required)
     pulls = [to_pull(raw[f"p{n}"], required, now) for n in numbers]
     candidates = base_candidates(pulls, outside, stage)
     if candidates:
@@ -260,57 +276,6 @@ def conflict_noted(run: Runner, repo: str, number: int, head: str) -> bool:
     return bool(out.strip())
 
 
-def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
-    """Approximate the push with the first suite, bounded by the latest force push and ready event."""
-    suites = [(c.get("checkSuite") or {}).get("createdAt") for c in contexts]
-    pushed = min((at for at in suites if at), default=commit.get("committedDate") or r["createdAt"])
-    ready = ready_since(r["ready"]["nodes"]) or r["createdAt"]
-    force_push = max((e["createdAt"] for e in r["lastForcePush"]["nodes"]), default="")
-    return max(pushed, ready, force_push)
-
-
-def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
-    checks = [
-        c
-        for c in contexts
-        if c.get("name") == name and ((c.get("checkSuite") or {}).get("app") or {}).get("slug") == app
-    ]
-    return max(checks, key=_age, default=None)
-
-
-def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
-    check = latest_check(contexts, "CodeRabbit", "coderabbitai")
-    statuses = [
-        c
-        for c in contexts
-        if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
-    ]
-    status = max(statuses, key=_age, default=None)
-    if (check and check["status"] != "COMPLETED") or (status and status["state"] == "PENDING"):
-        return PENDING
-    if any(
-        (review.get("author") or {}).get("login") == "coderabbitai"
-        and (review.get("commit") or {}).get("oid") == r["headRefOid"]
-        and review["submittedAt"]
-        for review in r["reviews"]["nodes"]
-    ):
-        return SUCCESS
-    if check:
-        if check["conclusion"] in {"SUCCESS", "SKIPPED"}:
-            return SUCCESS
-        message = check.get("title")
-    else:
-        if not status:
-            return None
-        if status["state"] == "SUCCESS":
-            return SUCCESS
-        message = status.get("description")
-    text = (message or "").lower()
-    if "rate limit" in text or "skipped" in text:
-        return SUCCESS
-    return FAILURE
-
-
 def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
     head_commits = r["commits"]["nodes"]
     head_commit = head_commits[0]["commit"] if head_commits else {}
@@ -326,7 +291,7 @@ def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
         if connection["totalCount"] > len(connection["nodes"]):
             raise RuntimeError(f"#{r['number']} has {connection['totalCount']} {what}; only the first 100 were read")
     labels = {label["name"] for label in r["labels"]["nodes"]}
-    bugbot = latest_check(contexts["nodes"], "Cursor Bugbot", "cursor")
+    bugbot = latest_check(contexts["nodes"], "Cursor Bugbot")
     return Pull(
         number=r["number"],
         head=r["headRefOid"],

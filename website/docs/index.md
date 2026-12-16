@@ -13,9 +13,13 @@ Start here for project-wide concepts, crate structure, and compatibility policie
 - [Pekko Differences](common/pekko-differences.md) — Compatibility policy, intentional Rust and `no_std` adaptations, and how differences are tracked.
 - [Glossary](common/glossary.md) — Core actor, stream, and remote terminology.
 
-## Site status
+## User documentation
 
-This site hosts the Common documentation layer alongside bilingual English and Japanese routing and automated isolation and link verification. User and Developer documentation sections will be added in upcoming milestones.
+- [Getting started](user/getting-started.md) — Add dependencies and run your first typed actor program.
+- [Guides](user/guides.md) — Task-oriented guides for adaptors, request-response messaging, supervision, timers, stashing, testing, streams, and `no_std`.
+- [Concepts](user/concepts.md) — Typed actors, supervision hierarchies, Port & Adaptor boundaries, reactive streams, and verification.
+- [Examples](user/examples.md) — Catalog of runnable examples and integration tests in `fraktor-examples`.
+- [API reference](user/api-reference.md) — Workspace crate map, import conventions, and rustdoc generation.
 
 ## Repository
 
