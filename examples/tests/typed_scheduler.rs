@@ -44,6 +44,7 @@ fn typed_scheduler_runs_one_off_and_recurring_tasks_and_stops_on_cancel() {
   let target = system.guardian().clone();
 
   target.tell(TickCommand::ScheduleSelfOnce { delay: Duration::from_millis(50), label: "once" });
+  system.run_until_idle();
   drive_for(&mut system, &clock, Duration::from_millis(50));
 
   let delay_target = target.clone();

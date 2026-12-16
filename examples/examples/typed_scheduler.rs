@@ -44,6 +44,7 @@ fn run_one_off_schedules(
   let target = system.guardian().clone();
 
   target.tell(TickCommand::ScheduleSelfOnce { delay: Duration::from_millis(50), label: "foo" });
+  system.run_until_idle();
   drive_for(system, clock, Duration::from_millis(50));
 
   let thunk_target = target;

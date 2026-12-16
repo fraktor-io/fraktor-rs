@@ -76,7 +76,8 @@ fn custom_reason_runs_phases_in_order_skips_cancelled_task_and_stops_typed_worke
     })
     .expect("add_cancellable_task succeeds");
   assert!(cancellable.cancel(), "first cancellation succeeds");
-  assert!(!cancellable.cancel(), "second cancellation returns false");
+  assert!(cancellable.is_cancelled(), "task reports cancelled");
+  assert!(cancellable.cancel(), "CoordinatedShutdown cancel returns true idempotently");
 
   shutdown
     .add_actor_termination_task(
