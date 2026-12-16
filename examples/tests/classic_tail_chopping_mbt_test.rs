@@ -27,8 +27,8 @@ const TICK: Duration = Duration::from_millis(10);
 
 #[derive(Deserialize)]
 struct Step {
-  action: String,
-  seen: Vec<String>,
+  action:  String,
+  seen:    Vec<String>,
   stopped: bool,
 }
 
@@ -39,7 +39,18 @@ fn replica(system: &mut ActorSystem, name: &'static str, events: Sender<(ActorRe
   })
 }
 
-fn replay(steps: &[Step]) -> Vec<Vec<&'static str>> {
+struct Observation {
+  seen:    Vec<&'static str>,
+  stopped: bool,
+}
+
+impl Observation {
+  fn matches(&self, step: &Step) -> bool {
+    self.seen == step.seen && self.stopped == step.stopped
+  }
+}
+
+fn replay(steps: &[Step]) -> Vec<Observation> {
   let setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64))
     .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
@@ -87,8 +98,7 @@ fn replay(steps: &[Step]) -> Vec<Vec<&'static str>> {
       assert_eq!(sender, actor);
       seen.push(event);
     }
-    assert_eq!(system.is_actor_terminated(&actor), step.stopped, "{}", step.action);
-    states.push(seen.clone());
+    states.push(Observation { seen: seen.clone(), stopped: system.is_actor_terminated(&actor) });
   }
   let terminated = system.terminate();
   system.run_until_idle();
@@ -103,7 +113,8 @@ fn classic_tail_chopping_replays() {
   assert_eq!(traces.len(), 4);
   for (name, steps) in traces {
     for (step, observed) in steps.iter().zip(replay(&steps)) {
-      assert_eq!(observed, step.seen, "{name}: {}", step.action);
+      assert_eq!(observed.seen, step.seen, "{name}: {}", step.action);
+      assert_eq!(observed.stopped, step.stopped, "{name}: {}", step.action);
     }
   }
 }
@@ -112,10 +123,44 @@ fn classic_tail_chopping_replays() {
 fn classic_tail_chopping_rejects_reply_after_stop() {
   let traces: BTreeMap<String, Vec<Step>> =
     serde_json::from_str(include_str!("fixtures/classic_tail_chopping_example_reply_after_stop_traces.json")).unwrap();
-  let steps = &traces["backupTest"];
-  let observed = replay(steps);
-  let first = steps.iter().zip(&observed).position(|(step, actual)| step.seen != *actual).unwrap();
-  assert_eq!(steps[first].action, r#"reply("primary")"#);
-  assert_eq!(steps[first].seen, ["primary", "backup", "backup-reply", "primary-reply"]);
-  assert_eq!(observed[first], ["primary", "backup", "backup-reply"]);
+  let (first, step, actual) = first_difference(&traces["backupTest"]);
+  assert_eq!(first, 4);
+  assert_eq!(step.action, r#"reply("primary")"#);
+  assert_eq!(step.seen, ["primary", "backup", "backup-reply", "primary-reply"]);
+  assert_eq!(actual.seen, ["primary", "backup", "backup-reply"]);
+  assert!(step.stopped && actual.stopped);
+}
+
+fn first_difference(steps: &[Step]) -> (usize, &Step, Observation) {
+  let (index, (step, actual)) = steps
+    .iter()
+    .zip(replay(steps))
+    .enumerate()
+    .find(|(_, (step, actual))| !actual.matches(step))
+    .expect("mutant must diverge from the actor");
+  (index, step, actual)
+}
+
+#[test]
+fn classic_tail_chopping_rejects_early_backup() {
+  let traces: BTreeMap<String, Vec<Step>> =
+    serde_json::from_str(include_str!("fixtures/classic_tail_chopping_example_early_backup_traces.json")).unwrap();
+  let (first, step, actual) = first_difference(&traces["timeoutTest"]);
+  assert_eq!(first, 1);
+  assert_eq!(step.action, "tick");
+  assert_eq!(step.seen, ["primary", "backup"]);
+  assert_eq!(actual.seen, ["primary"]);
+  assert!(!step.stopped && !actual.stopped);
+}
+
+#[test]
+fn classic_tail_chopping_rejects_early_timeout() {
+  let traces: BTreeMap<String, Vec<Step>> =
+    serde_json::from_str(include_str!("fixtures/classic_tail_chopping_example_early_timeout_traces.json")).unwrap();
+  let (first, step, actual) = first_difference(&traces["timeoutTest"]);
+  assert_eq!(first, 4);
+  assert_eq!(step.action, "tick");
+  assert_eq!(step.seen, ["primary", "backup", "timeout"]);
+  assert_eq!(actual.seen, ["primary", "backup"]);
+  assert!(step.stopped && !actual.stopped);
 }
