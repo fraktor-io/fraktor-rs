@@ -360,7 +360,7 @@ impl SharedTables {
           return Err(format!("Dispatcher [{id}] has no executor to run tasks on"));
         };
         let name = format!("{}-{terminal}", self.root.root().address().system());
-        let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.scheduler_weak());
+        let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.active_scheduler_weak());
         Ok(Arc::new(self.dispatcher_execution_context.on_pinned(dispatcher)))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
@@ -439,7 +439,7 @@ impl SharedTables {
         format!("{system}-{id}"),
         Arc::clone(factory),
         dispatchers.shutdown_timeout_of(id),
-        self.scheduler_weak(),
+        self.active_scheduler_weak(),
         interceptor,
       )
     };
@@ -875,7 +875,7 @@ impl SharedTables {
     let system = self.root.root().address().system().to_string();
     let shutdown_timeout = self.inner.with(|s| s.dispatchers.shutdown_timeout_of(&id));
     let dispatcher =
-      LazyDispatcherExecutor::new(format!("{system}-{id}"), factory, shutdown_timeout, self.scheduler_weak());
+      LazyDispatcherExecutor::new(format!("{system}-{id}"), factory, shutdown_timeout, self.active_scheduler_weak());
     let slot = pool.add_dispatcher(dispatcher);
     let (chosen, duplicate) = self.inner.with(|s| {
       if let Some(&existing) = s.pool_slots.get(&id) {

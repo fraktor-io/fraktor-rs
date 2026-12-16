@@ -101,7 +101,10 @@ use crate::kernel::{
     deploy::Deployer,
     dispatch_settings::{CapacityLimit, DispatchSettings, MailboxKind},
     logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, Info, LogEvent, Warning},
-    scheduler::{LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, SystemScheduler, TaskExecutor},
+    scheduler::{
+      Cancellable, LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, SystemScheduler, TaskExecutor,
+      WeakScheduler,
+    },
     supervision::{
       run_actor_hook, ActorError, CauseLink, Directive, ErrorCause, FailureCause, FailureDescriptions, FailureKind,
       HookOutcome, SupervisorStrategy,
@@ -1001,16 +1004,19 @@ pub(super) struct ExecutorState {
   /// How to make a fallback executor for a configured dispatcher that has no
   /// explicit executor registration, matching `defaultDispatcherConfig` (#1753).
   pub(super) default_executor_factory: Option<DefaultExecutorFallback>,
-  self_shared: Weak<SharedTables>,
+  pub(super) self_shared: Weak<SharedTables>,
   pub(super) receive_timeouts: BTreeMap<ActorKey, ReceiveTimeoutState>,
   pub(super) receive_timeout_index: ReceiveTimeoutIndex,
   pub(super) receive_timeout_indexed: ReceiveTimeoutIndexed,
+  pub(super) receive_timeout_tasks: BTreeMap<ActorKey, (u64, Option<Arc<dyn Cancellable>>)>,
   pub(super) fsm_timers: BTreeMap<(ActorKey, FsmTimerSlot), FsmScheduledTimer>,
   pub(super) fsm_timer_index: BTreeMap<(Duration, u64), (ActorKey, FsmTimerSlot)>,
   #[cfg(feature = "test-support")]
   pub(super) fsm_state_extra_slots: BTreeMap<ActorKey, Vec<FsmTimerSlot>>,
   pub(super) scatter_gather_timeouts: BTreeMap<(Duration, ScatterGatherTimeoutKey), ScatterGatherTimeout>,
   pub(super) scatter_gather_timeout_deadlines: BTreeMap<ScatterGatherTimeoutKey, Duration>,
+  pub(super) custom_scatter_gather_timeouts:
+    BTreeMap<ScatterGatherTimeoutKey, (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>)>,
   /// Lowered by every timer put in `receive_timeout_index`,
   /// `fsm_timer_index`, or `scatter_gather_timeouts`.
   pub(super) timer_floor: Arc<TimerFloor>,
@@ -1189,8 +1195,8 @@ pub(crate) struct SharedTables {
   dead_letters: Arc<ActorRef>,
   dead_letters_shared: Arc<DeadLettersShared>,
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
-  custom_scheduler: Option<Arc<dyn Scheduler>>,
-  default_task_executor: Arc<dyn TaskExecutor>,
+  pub(super) custom_scheduler: Option<Arc<dyn Scheduler>>,
+  pub(super) default_task_executor: Arc<dyn TaskExecutor>,
   dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
   pub(super) dispatcher_execution_context: Arc<DispatcherExecutionContext>,
   internal_task_executor: Arc<InternalTaskExecutor>,
@@ -1351,12 +1357,16 @@ impl Executor {
     let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
     let default_task_executor: Arc<dyn TaskExecutor> = dispatcher_task_executor.clone();
     let default_pool_name = format!("{}-{DEFAULT_DISPATCHER_ID}", root.root().address().system());
+    let dispatcher_scheduler = custom_scheduler
+      .as_ref()
+      .map(|custom| WeakScheduler::custom(Arc::downgrade(custom)))
+      .unwrap_or_else(|| WeakScheduler::wheel(Arc::downgrade(&scheduler)));
     let dispatcher_execution_context = Arc::new(DispatcherExecutionContext::new(
       default_pool_name,
       Arc::downgrade(&manual),
       Arc::clone(&event_sink),
       boundary.default_dispatcher_executor_factory(),
-      Arc::downgrade(&scheduler),
+      dispatcher_scheduler,
     ));
     let internal_task_executor = InternalTaskExecutor::new(
       Arc::clone(&boundary),
@@ -1418,12 +1428,14 @@ impl Executor {
       receive_timeouts: BTreeMap::new(),
       receive_timeout_index: BTreeMap::new(),
       receive_timeout_indexed: BTreeMap::new(),
+      receive_timeout_tasks: BTreeMap::new(),
       fsm_timers: Default::default(),
       fsm_timer_index: BTreeMap::new(),
       #[cfg(feature = "test-support")]
       fsm_state_extra_slots: BTreeMap::new(),
       scatter_gather_timeouts: BTreeMap::new(),
       scatter_gather_timeout_deadlines: BTreeMap::new(),
+      custom_scatter_gather_timeouts: BTreeMap::new(),
       timer_floor: Arc::clone(&timer_floor),
       discarded_scatter_gather_timeouts: BTreeSet::new(),
       #[cfg(feature = "blocking-api")]
@@ -2945,6 +2957,15 @@ impl SharedTables {
   /// Returns a weak handle to the system's scheduler.
   pub(crate) fn scheduler_weak(&self) -> Weak<LightArrayRevolverScheduler> {
     Arc::downgrade(&self.scheduler)
+  }
+
+  /// Returns a weak handle to the active scheduler (custom when installed,
+  /// otherwise the revolving wheel).
+  pub(crate) fn active_scheduler_weak(&self) -> WeakScheduler {
+    match &self.custom_scheduler {
+      | Some(custom) => WeakScheduler::custom(Arc::downgrade(custom)),
+      | None => WeakScheduler::wheel(Arc::downgrade(&self.scheduler)),
+    }
   }
 
   /// Returns the system's default task executor for scheduled tasks.
@@ -7972,21 +7993,45 @@ impl SharedTables {
     self.tree.clear();
     self.queued_notices.store(0, Ordering::Relaxed);
     self.manual.clear_pending_dwms();
-    let dropped_rest = self.inner.with(|s| {
+    let (dropped_rest, receive_timeout_tasks, mut fsm_timers, custom_scatter_gather_timeouts) = self.inner.with(|s| {
       let ref_parents = mem::take(&mut s.ref_parents);
       s.active_runs = 0;
       let nc_watched_by = mem::take(&mut s.non_cell_watched_by);
       let receive_timeouts = mem::take(&mut s.receive_timeouts);
+      let receive_timeout_tasks = mem::take(&mut s.receive_timeout_tasks);
       s.receive_timeout_index.clear();
       s.receive_timeout_indexed.clear();
       let fsm_timers = mem::take(&mut s.fsm_timers);
       s.fsm_timer_index.clear();
       #[cfg(feature = "test-support")]
       s.fsm_state_extra_slots.clear();
+      let custom_scatter_gather_timeouts = mem::take(&mut s.custom_scatter_gather_timeouts);
       s.running.clear();
       let callbacks = (mem::take(&mut s.termination_callbacks), mem::take(&mut s.termination_callback_queue));
-      (ref_parents, nc_watched_by, receive_timeouts, fsm_timers, callbacks)
+      (
+        (ref_parents, nc_watched_by, receive_timeouts, callbacks),
+        receive_timeout_tasks,
+        fsm_timers,
+        custom_scatter_gather_timeouts,
+      )
     });
+    for (_, (_, handle)) in receive_timeout_tasks {
+      if let Some(handle) = handle {
+        drop(handle.cancel());
+      }
+    }
+    for (_, timer) in &mut fsm_timers {
+      if let Some(handle) = timer.take_cancellable() {
+        drop(handle.cancel());
+      }
+    }
+    for (_, (expire, handle)) in custom_scatter_gather_timeouts {
+      if let Some(handle) = handle {
+        drop(handle.cancel());
+      }
+      drop(expire);
+    }
+    drop(fsm_timers);
     drop(dropped_rest);
     // The boundary's own code (`close`, `poll`, and the `Drop` of what
     // `poll` returns) runs last: every table is already closed and released

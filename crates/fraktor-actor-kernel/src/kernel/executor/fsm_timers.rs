@@ -24,9 +24,12 @@
 //! [`SharedTables`].
 
 use alloc::{
-  string::{String, ToString},
+  boxed::Box,
+  string::{self, String, ToString},
   vec::Vec,
 };
+#[cfg(feature = "test-support")]
+use core::iter;
 use core::time::Duration;
 
 use super::clock_generation::ClockGeneration;
@@ -34,18 +37,16 @@ use super::executor_value::{ActorKey, ExecutorState, SharedTables};
 use super::ShardBoundary;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  actor::scheduler::{fixed_rate_next_deadline, wheel_deadline_rounded},
-  actor::{FsmTimerMark, FsmTimerMode, Identify, Kill, PoisonPill},
+  actor::scheduler::{
+    fixed_rate_next_deadline, wheel_deadline_rounded, Cancellable, RepeatControl, Scheduler, SchedulerTask,
+  },
+  actor::{FsmTimerMark, FsmTimerMode, Identify, Kill, PoisonPill, StateTimeout},
   message::Message,
-  sync::Arc,
+  sync::{Arc, Weak},
 };
 use fraktor_actor_port::Clock;
 
-use crate::kernel::actor::StateTimeout;
 /// The slot of one FSM timer of one actor in the executor's FSM table.
-use alloc::string;
-#[cfg(feature = "test-support")]
-use core::iter;
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum FsmTimerSlot {
   /// The state timer.
@@ -131,6 +132,23 @@ pub(super) struct FsmScheduledTimer {
   /// by a stopped actor can still be sent to it once, which the
   /// system's dead letters then report.
   target: ActorRef,
+  /// Handle returned by an injected custom scheduler, if one scheduled this timer.
+  cancellable: Option<Arc<dyn Cancellable>>,
+}
+
+impl FsmScheduledTimer {
+  pub(super) fn take_cancellable(&mut self) -> Option<Arc<dyn Cancellable>> {
+    self.cancellable.take()
+  }
+}
+
+fn cancel_fsm_scheduled(old: Option<FsmScheduledTimer>) {
+  if let Some(mut old) = old {
+    if let Some(handle) = old.take_cancellable() {
+      drop(handle.cancel());
+    }
+    drop(old);
+  }
 }
 
 impl ExecutorState {
@@ -213,9 +231,14 @@ impl SharedTables {
     slot: FsmTimerSlot,
     request: FsmTimerRequest,
   ) -> Result<(), string::String> {
+    if let Some(scheduler) = &self.custom_scheduler {
+      let old = self.inner.with(|s| s.remove_fsm_timer(key, &slot));
+      cancel_fsm_scheduled(old);
+      return self.insert_fsm_timer_with_custom_scheduler(key, slot, request, scheduler);
+    }
     let FsmTimerRequest { mode, message, delay, started_at, instance_id, generation } = request;
     let old = self.inner.with(|s| s.remove_fsm_timer(key, &slot));
-    drop(old);
+    cancel_fsm_scheduled(old);
     let Some(now) = self.now_opt() else {
       return Err(string::String::from(
         "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none",
@@ -253,7 +276,18 @@ impl SharedTables {
       let seq = s.timer_seq;
       let prev = s.fsm_timers.insert(
         (key, slot.clone()),
-        FsmScheduledTimer { deadline, delay, expected_run_nanos, seq, mode, message, instance_id, generation, target },
+        FsmScheduledTimer {
+          deadline,
+          delay,
+          expected_run_nanos,
+          seq,
+          mode,
+          message,
+          instance_id,
+          generation,
+          target,
+          cancellable: None,
+        },
       );
       s.timer_floor.lower(deadline);
       s.fsm_timer_index.insert((deadline, seq), (key, slot.clone()));
@@ -343,7 +377,7 @@ impl SharedTables {
   pub(crate) fn cancel_fsm_named_timer(&self, key: ActorKey, name: &str, instance_id: u64) {
     let removed =
       self.inner.with(|s| s.remove_fsm_timer(key, &FsmTimerSlot::Named { instance_id, name: name.to_string() }));
-    drop(removed);
+    cancel_fsm_scheduled(removed);
   }
 
   /// Cancels the state timer of `key`'s actor.
@@ -363,7 +397,7 @@ impl SharedTables {
       }
       s.remove_fsm_timer(key, &FsmTimerSlot::State)
     });
-    drop(removed);
+    cancel_fsm_scheduled(removed);
   }
 
   /// Fires the earliest FSM timer when its deadline has come by `now`, read
@@ -416,6 +450,7 @@ impl SharedTables {
               instance_id: timer.instance_id,
               generation: timer.generation,
               target: timer.target.clone(),
+              cancellable: None,
             },
           );
           #[cfg(feature = "test-support")]
@@ -432,22 +467,167 @@ impl SharedTables {
     let Some((slot, timer)) = entry else {
       return true;
     };
+    self.deliver_fsm_timer(&slot, timer.target, timer.message, timer.instance_id, timer.generation);
+    true
+  }
+
+  fn deliver_fsm_timer(
+    &self,
+    slot: &FsmTimerSlot,
+    target: ActorRef,
+    message: Message,
+    instance_id: u64,
+    generation: u64,
+  ) {
     let mark = match slot.timer_name() {
-      | None => FsmTimerMark::StateTimeout { instance_id: timer.instance_id, generation: timer.generation },
-      | Some(name) => {
-        FsmTimerMark::Named { instance_id: timer.instance_id, name: String::from(name), generation: timer.generation }
-      },
+      | None => FsmTimerMark::StateTimeout { instance_id, generation },
+      | Some(name) => FsmTimerMark::Named { instance_id, name: String::from(name), generation },
     };
-    if timer.message.is::<PoisonPill>() || timer.message.is::<Kill>() || timer.message.is::<Identify>() {
+    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Identify>() {
       let sender = self.dead_letters();
-      timer.target.send_message(timer.message, sender);
-      return true;
+      target.send_message(message, sender);
+      return;
     }
     let sender = match slot.timer_name() {
-      | None => timer.target.clone(),
+      | None => target.clone(),
       | Some(_) => self.dead_letters(),
     };
-    timer.target.send_message(Message::new(mark), sender);
-    true
+    target.send_message(Message::new(mark), sender);
+  }
+
+  fn insert_fsm_timer_with_custom_scheduler(
+    &self,
+    key: ActorKey,
+    slot: FsmTimerSlot,
+    request: FsmTimerRequest,
+    scheduler: &Arc<dyn Scheduler>,
+  ) -> Result<(), string::String> {
+    let FsmTimerRequest { mode, message, delay, started_at: _, instance_id, generation } = request;
+    let armed = self.inner.with(|s| {
+      let entry = s.actors.get(&key)?;
+      let target = entry.self_ref.clone();
+      s.timer_seq += 1;
+      let seq = s.timer_seq;
+      let prev = s.fsm_timers.insert(
+        (key, slot.clone()),
+        FsmScheduledTimer {
+          deadline: Duration::ZERO,
+          delay,
+          expected_run_nanos: 0,
+          seq,
+          mode,
+          message,
+          instance_id,
+          generation,
+          target,
+          cancellable: None,
+        },
+      );
+      #[cfg(feature = "test-support")]
+      if matches!(slot, FsmTimerSlot::StateExtra { .. }) {
+        s.track_state_extra(key, &slot);
+      }
+      Some((seq, s.self_shared.clone(), prev))
+    });
+    let Some((seq, shared, replaced)) = armed else {
+      return Ok(());
+    };
+    cancel_fsm_scheduled(replaced);
+    let task: Arc<dyn SchedulerTask> =
+      Arc::from(Box::new(FsmSchedulerTask { shared, key, slot: slot.clone(), seq }) as Box<dyn SchedulerTask>);
+    let executor = Arc::clone(&self.default_task_executor);
+    let scheduled = match mode {
+      | FsmTimerMode::Single => scheduler.schedule_once(delay, task, executor),
+      | FsmTimerMode::FixedDelay => scheduler.schedule_with_fixed_delay(delay, delay, task, executor),
+      | FsmTimerMode::FixedRate => scheduler.schedule_at_fixed_rate(delay, delay, task, executor),
+    };
+    match scheduled {
+      | Ok(cancellable) => {
+        let stale = self.inner.with(|s| {
+          if let Some(timer) = s.fsm_timers.get_mut(&(key, slot.clone())) {
+            if timer.seq == seq {
+              return timer.cancellable.replace(cancellable);
+            }
+          }
+          Some(cancellable)
+        });
+        if let Some(stale) = stale {
+          drop(stale.cancel());
+        }
+        Ok(())
+      },
+      | Err(error) => {
+        let removed = self.inner.with(|s| {
+          if s.fsm_timers.get(&(key, slot.clone())).is_some_and(|timer| timer.seq == seq) {
+            s.remove_fsm_timer(key, &slot)
+          } else {
+            None
+          }
+        });
+        cancel_fsm_scheduled(removed);
+        Err(error.to_string())
+      },
+    }
+  }
+
+  fn fire_scheduled_fsm_timer(&self, key: ActorKey, slot: &FsmTimerSlot, seq: u64) -> RepeatControl {
+    let outcome = self.inner.with(|s| {
+      let matches = s.fsm_timers.get(&(key, slot.clone())).is_some_and(|timer| timer.seq == seq);
+      if !matches {
+        return None;
+      }
+      let alive = s.actors.contains_key(&key);
+      let repeating =
+        s.fsm_timers.get(&(key, slot.clone())).is_some_and(|timer| !matches!(timer.mode, FsmTimerMode::Single));
+      if alive && repeating {
+        let timer = s.fsm_timers.get(&(key, slot.clone()))?;
+        Some((
+          timer.target.clone(),
+          timer.message.clone(),
+          timer.instance_id,
+          timer.generation,
+          None,
+          RepeatControl::Continue,
+        ))
+      } else {
+        let removed = s.remove_fsm_timer(key, slot)?;
+        Some((
+          removed.target.clone(),
+          removed.message.clone(),
+          removed.instance_id,
+          removed.generation,
+          Some(removed),
+          RepeatControl::Stop,
+        ))
+      }
+    });
+    let Some((target, message, instance_id, generation, removed, control)) = outcome else {
+      return RepeatControl::Stop;
+    };
+    drop(removed);
+    self.deliver_fsm_timer(slot, target, message, instance_id, generation);
+    control
+  }
+}
+
+struct FsmSchedulerTask {
+  shared: Weak<SharedTables>,
+  key: ActorKey,
+  slot: FsmTimerSlot,
+  seq: u64,
+}
+
+impl SchedulerTask for FsmSchedulerTask {
+  fn run(&self) {
+    if let Some(shared) = self.shared.upgrade() {
+      drop(shared.fire_scheduled_fsm_timer(self.key, &self.slot, self.seq));
+    }
+  }
+
+  fn run_repeating(&self) -> RepeatControl {
+    match self.shared.upgrade() {
+      | Some(shared) => shared.fire_scheduled_fsm_timer(self.key, &self.slot, self.seq),
+      | None => RepeatControl::Stop,
+    }
   }
 }
