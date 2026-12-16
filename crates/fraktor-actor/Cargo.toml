@@ -377,3 +377,7 @@ path = "tests/top_level_attach_mbt_test.rs"
 [[test]]
 name = "user_guardian_child_terminated_spec"
 path = "tests/user_guardian_child_terminated_spec.rs"
+
+[[test]]
+name = "primitive_serializer_bounds_and_null_mbt_test"
+path = "tests/primitive_serializer_bounds_and_null_mbt_test.rs"

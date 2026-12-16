@@ -592,6 +592,8 @@ enum Pace {
   Idle,
   /// Runs a model actor's mailbox only when the model steps that actor.
   Stepped,
+  /// Steps the same mailboxes but compares every state without draining pending work.
+  EveryStep,
 }
 
 struct World {
@@ -769,7 +771,7 @@ impl World {
   /// model runs now, so that the child's start waits for the child's own step.
   fn supervise(&mut self, child: &str, before: &ModelWorld) {
     let parent = parent_of(child);
-    if self.pace == Pace::Stepped && parent != ROOT && before.actors[parent].sys.is_empty() {
+    if self.pace != Pace::Idle && parent != ROOT && before.actors[parent].sys.is_empty() {
       self.step(parent);
     }
   }
@@ -817,7 +819,7 @@ impl World {
         self.root = Some(root);
       },
       | "sysStep" | "runSys" | "runSysWith" | "runSysPostStopFail" | "runChildTermWithRespawn" | "receive" => {
-        if self.pace == Pace::Stepped {
+        if self.pace != Pace::Idle {
           self.step(name);
         }
         return false;
@@ -832,7 +834,7 @@ impl World {
     }
     match self.pace {
       | Pace::Idle => self.system.run_until_idle(),
-      | Pace::Stepped => self.settle(),
+      | Pace::Stepped | Pace::EveryStep => self.settle(),
     }
     true
   }
@@ -956,8 +958,12 @@ fn replay(run: &str, steps: &[Step]) -> Result<(), Divergence> {
   } else {
     Pace::Idle
   };
+  replay_with_pace(run, steps, pace)
+}
+
+fn replay_with_pace(run: &str, steps: &[Step], pace: Pace) -> Result<(), Divergence> {
   assert!(
-    pace == Pace::Stepped || steps.last().is_none_or(|step| step.w.child_sends.is_empty()),
+    pace != Pace::Idle || steps.last().is_none_or(|step| step.w.child_sends.is_empty()),
     "{run}: only a stepped run shows the order of the sends to the children"
   );
   let shared: Shared = Arc::new(Mutex::new(Script::of(run, steps)));
@@ -985,7 +991,8 @@ fn replay(run: &str, steps: &[Step]) -> Result<(), Divergence> {
       });
     }
     let hook_step = step.action.starts_with("runChildTermWithRespawn(");
-    if !hook_step
+    if pace != Pace::EveryStep
+      && !hook_step
       && steps
         .get(index + 1)
         .is_some_and(|next| !is_input(&next.action) && !next.action.starts_with("runChildTermWithRespawn("))
@@ -1300,4 +1307,29 @@ fn actor_termination_replay_rejects_name_release_after_the_hook() {
   assert_eq!((held(model, "c1"), held(model, "p").2), (("Free".to_string(), 1, false), false), "{}", divergence.detail);
   // The system releases the name first, so the hook creates c1 again under p.
   assert_eq!((held(system, "c1").1, held(system, "p").2), (2, true), "{}", divergence.detail);
+}
+
+#[test]
+fn smoke_spawn_replays_on_the_system() {
+  let runs = load(include_str!("../../../../../fraktor-actor/tests/actor_termination_smoke_traces.json"));
+  let steps = &runs["smokeSpawnTest"];
+  assert_eq!(steps.len(), 3);
+  replay_with_pace("smokeSpawnTest", steps, Pace::EveryStep).expect("the guardian retains the started child");
+}
+
+#[test]
+fn smoke_spawn_rejects_a_missing_root_child() {
+  for (index, action) in [(1, r#"spawn("p")"#), (2, r#"sysStep("p", true)"#)] {
+    let mut runs = load(include_str!("../../../../../fraktor-actor/tests/actor_termination_smoke_traces.json"));
+    let mut steps = runs.remove("smokeSpawnTest").unwrap();
+    assert!(steps[index].w.root_children.remove("p"));
+    let divergence =
+      replay_with_pace("smokeSpawnTest", &steps, Pace::EveryStep).expect_err("the child is absent from the model");
+    assert_eq!(divergence.index, index);
+    assert_eq!(divergence.action, action);
+    assert_eq!(divergence.parts, ["rootChildren"]);
+    let (model, system) = divergence.states.as_deref().unwrap();
+    assert!(!model.root_children.contains("p"));
+    assert!(system.root_children.contains("p"));
+  }
 }
