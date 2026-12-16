@@ -714,6 +714,8 @@ pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::index(&
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::is_stopped(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::concat(parallelism: NonZeroUsize) -> Self	stream-substream-flatten-concat
+pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::merge(breadth: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(self) -> OverflowStrategyKind	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::empty() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::failed(error: StreamError) -> Self	gap-stream-runtime
@@ -7180,6 +7182,7 @@ pub struct fraktor_stream_kernel::kernel::operators::BufferStage<T>	gap-stream-r
 pub struct fraktor_stream_kernel::kernel::operators::DoOnCancelStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnFirstStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::ExpandStage<In, Out>	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::operators::FlattenStage<T>	stream-substream-flatten-concat
 pub struct fraktor_stream_kernel::kernel::operators::ForeachSink<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::LogStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::MapErrorStage<T>	gap-stream-runtime

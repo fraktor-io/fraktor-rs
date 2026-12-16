@@ -76,6 +76,8 @@ module substream_flatten_concat {
   // Select FlattenConcat ordered mode before processing
   action selectConcatOrderMode: bool = all {
     concatOrderMode == 0,
+    not(upstreamPulled),
+    not(upstreamClosed),
     slotOccupancy(slot0, slot1) == 0,
     not(stageCompleted),
     not(stageFailed),
@@ -121,6 +123,7 @@ module substream_flatten_concat {
     not(stageCompleted),
     not(stageFailed),
     not(upstreamClosed),
+    upstreamPulled,
     slotOccupancy(slot0, slot1) < CAPACITY,
     val nextS0 = if (slot0 == SLOT_EMPTY) SLOT_SUBSINK else slot0
     val nextS1 = if (slot0 == SLOT_EMPTY) slot1 else SLOT_SUBSINK
@@ -148,6 +151,7 @@ module substream_flatten_concat {
     not(stageCompleted),
     not(stageFailed),
     not(upstreamClosed),
+    upstreamPulled,
     slotOccupancy(slot0, slot1) < CAPACITY,
     val nextS0 = if (slot0 == SLOT_EMPTY) SLOT_PENDING_FUTURE else slot0
     val nextS1 = if (slot0 == SLOT_EMPTY) slot1 else SLOT_PENDING_FUTURE
@@ -516,9 +520,11 @@ module substream_flatten_concat {
 
   run stopCancelsAllInflightTest =
     init
+      .then(downstreamPull)
       .then(addPendingFutureSource)
       .then(attachSubSinkSource)
       .then(stopOrFailCancelsAllInflight)
+      .then(idle)
       .expect(and {
         invariant,
         stageFailed,
@@ -527,9 +533,11 @@ module substream_flatten_concat {
 
   run dropQueuedInflightOnCancelTest =
     init
+      .then(downstreamPull)
       .then(addPendingFutureSource)
       .then(attachSubSinkSource)
       .then(dropQueuedInflightOnCancel)
+      .then(idle)
       .expect(and {
         invariant,
         droppedBeforeExecution,
@@ -540,6 +548,7 @@ module substream_flatten_concat {
   // --- Negative-control runs ---
   run bugExceedCapacityTest =
     init
+      .then(downstreamPull)
       .then(attachSubSinkSource)
       .then(attachSubSinkSource)
       .then(bugExceedCapacity)
@@ -565,13 +574,17 @@ module substream_flatten_concat {
 
   run bugStopLeaksInflightTest =
     init
+      .then(downstreamPull)
       .then(addPendingFutureSource)
       .then(bugStopLeaksInflight)
       .expect(not(stopDrainsAllInflightSources) and not(invariant))
 
   run bugReentrantDoublePushTest =
     init
+      .then(downstreamPull)
       .then(attachSubSinkSource)
+      .then(attachSubSinkSource)
+      .then(emitFromActiveSource)
       .then(bugReentrantDoublePush)
       .expect(not(noReentrantDoublePush) and not(invariant))
 }
