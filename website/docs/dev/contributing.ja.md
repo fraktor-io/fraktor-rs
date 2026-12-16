@@ -9,7 +9,7 @@
 - 不具合報告: `.github/ISSUE_TEMPLATE/bug_report.md`
 - 機能追加・テスト・設計・ドキュメント: `.github/ISSUE_TEMPLATE/enhancement_request.md`
 
-該当内容がないセクションは `(none)` と記入します。適切なラベル（不具合には `bug` と重大度ラベル、その他は `enhancement`、`test`、`ci`、`architecture`、`documentation` など）とマイルストーンを設定します。
+該当する内容がない欄には `(none)` と記入します。テンプレートには `bug` または `enhancement` が設定されています。必要に応じて `test`、`ci`、`architecture`、`documentation` などのラベルを付けます。不具合には重大度ラベル、すべての Issue にはマイルストーンが必要です。トリアージ権限がない場合は、不足しているラベルとマイルストーンの設定をメンテナーに依頼してください。
 
 8 ストーリーポイント、変更ファイル約 30 件、変更行数約 1,500 行のいずれかを超える場合は、機能ごとに Issue を分けます。各 Pull Request は一時的な互換コードを使わず、単独で検査に通るようにします。
 
@@ -41,7 +41,8 @@
 - `port-adaptor-boundary` と `cfg-std-forbid`: `kernel` から `std` を排除し、`adaptor` を具象カーネル API 型から分離します。
 - `ambiguous-suffix`: 型・モジュール・ファイル名に `Manager`、`Util`、`Facade`、`Service`、`Runtime`、`Engine` の接尾辞を使いません。
 - `rustdoc`: `///` と `//!` のドキュメントコメントは英語で書き、コードフェンスに `ignore` を付けません。
-- `tell-self-sender` と `lock-callback`: `tell` や `send_message` で受信者自身を送信者に渡さず、ロック保持中に外部オブジェクトを drop したりコールバックを実行したりしません。
+- `tell-self-sender`: `tell` や `send_message` では受信者自身を送信者に指定しません。受信者がデッドレター宛先の場合と、テスト、ベンチマーク、サンプルの各ファイルは対象外です。
+- `lock-callback`: ロックを保持したまま外部オブジェクトを drop したり、コールバックを実行したりしません。
 
 ## コミットと Pull Request
 
@@ -58,8 +59,8 @@
 レビュー指摘は「修正 → ローカル検証 → プッシュ → 返信してスレッド解決」の順序で対応します。
 
 - コードやドキュメントを変更したスレッドでは、返信の先頭に修正キーワード（`Fixed`、`Resolved`、`Addressed`、`Updated`、`Implemented`、`Applied`）を置き、第 1 文にプッシュ済みコミット SHA を記載します。
-- 変更不要または別 Issue へ送る場合は、説明キーワード（`Acknowledged`、`Confirmed`、`Verified`、`Explained`、`Kept as-is`、`No change`、`Out of scope`、`Deferred`）で始め、後続 Issue 番号がある場合は明記します。
-- 投稿後は `python3 scripts/check_thread_fix_commits.py --repo fraktor-io/fraktor-rs --pr <N>` で返信形式をローカル検証できます。
+- 変更不要または別 Issue へ送る場合は、説明キーワード（`Acknowledged`、`Confirmed`、`Verified`、`Explained`、`Kept as-is`、`No change`、`Out of scope`、`Deferred`）で始め、対応を延期する場合は後続 Issue の番号を明記します。
+- `python3 scripts/check_thread_fix_commits.py --repo fraktor-io/fraktor-rs --pr <N>` は、解決済みスレッドで修正を報告した返信のコミット参照を検査します。説明のみの返信は対象外です。返信の書式は手動で確認し、特に `Deferred` で始める返信には後続 Issue の番号があることを確かめてください。
 
 ## 関連ガイド
 

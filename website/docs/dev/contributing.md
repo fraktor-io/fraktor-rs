@@ -9,7 +9,7 @@ Match your work to an existing GitHub issue or open a new one before writing cod
 - Bug reports: `.github/ISSUE_TEMPLATE/bug_report.md`
 - Features, tests, design, and documentation: `.github/ISSUE_TEMPLATE/enhancement_request.md`
 
-Fill empty template sections with `(none)`. Apply the appropriate labels (`bug` with a severity label for defects, or `enhancement`, `test`, `ci`, `architecture`, or `documentation`) and assign a repository milestone.
+Fill empty sections with `(none)`. The templates supply `bug` or `enhancement`. Add other labels such as `test`, `ci`, `architecture` or `documentation` as appropriate. Bugs also require a severity label, and every issue needs a milestone. If you lack triage access, ask a maintainer to assign any missing labels and the milestone.
 
 Keep pull requests small and vertically sliced. If a task spans more than 8 story points, roughly 30 files, or roughly 1,500 changed lines, split it into independent issues that each land as a green pull request without compatibility shims.
 
@@ -41,7 +41,8 @@ Enforce strict boundaries between crate layers:
 - `port-adaptor-boundary` and `cfg-std-forbid`: Keep `kernel` free of `std` and keep `adaptor` decoupled from concrete kernel API types.
 - `ambiguous-suffix`: Avoid type, module, or file names ending in `Manager`, `Util`, `Facade`, `Service`, `Runtime`, or `Engine`.
 - `rustdoc`: Write all `///` and `//!` doc comments in English and never mark doc code fences with `ignore`.
-- `tell-self-sender` and `lock-callback`: Never pass the recipient as the sender in `tell` or `send_message`, and never drop external objects or invoke callbacks while holding a lock.
+- `tell-self-sender`: Do not pass the recipient as the sender in `tell` or `send_message`. This rule exempts dead-letter recipients and files for tests, benchmarks and examples.
+- `lock-callback`: Never drop external objects or invoke callbacks while holding a lock.
 
 ## Commits and pull requests
 
@@ -59,7 +60,7 @@ Follow the fixed order for every review finding: fix the code, verify locally, p
 
 - When a thread required a code or documentation change, start your reply with a fix keyword (`Fixed`, `Resolved`, `Addressed`, `Updated`, `Implemented`, or `Applied`) and cite the pushed commit SHA in the first sentence.
 - When no change is needed or the item is deferred to a follow-up issue, start with an explanation keyword (`Acknowledged`, `Confirmed`, `Verified`, `Explained`, `Kept as-is`, `No change`, `Out of scope`, or `Deferred`) and cite the tracking issue if deferred.
-- Verify your thread replies locally with `python3 scripts/check_thread_fix_commits.py --repo fraktor-io/fraktor-rs --pr <N>`.
+- Run `python3 scripts/check_thread_fix_commits.py --repo fraktor-io/fraktor-rs --pr <N>` to check commit references in fix replies on resolved threads. The script skips explanation replies. Check the reply format manually, including the tracking issue number in each `Deferred` reply.
 
 ## Related guides
 

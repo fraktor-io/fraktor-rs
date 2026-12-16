@@ -6,7 +6,7 @@ English | [日本語](testing-and-verification.ja.md)
 
 For documentation-only changes, run `bash scripts/check_fast_gates.sh` from the repository root. For site changes, also [build and verify both languages](development-setup.md).
 
-For Rust changes, check formatting, run Clippy and run the tests you changed locally. Run `quint test` and Apalache for changed `.qnt` files. Regenerate the Lean extraction when you change Rust code covered by a Lean target.
+For Rust changes, check formatting, run Clippy and run the tests you changed locally. Run `npx quint test` and Apalache for changed `.qnt` files. Regenerate the Lean extraction when you change Rust code covered by a Lean target.
 
 Leave the full `scripts/check_pr.sh` run and Lean proof checks to PR CI. CI uses the diff to select changed crates, their dependents and affected Quint and Lean targets.
 
@@ -32,7 +32,7 @@ Behavioral changes involving state transitions, ordering, locking, retries, reen
 Every pull request that closes a `bug` issue must include a `## Shift-Left Analysis` section validated by `scripts/bug_pr_shift_left.py`:
 
 - Write `Stage #<N>:` naming the earliest catching stage (`Design`, `Spec`, `Quint`, `Static Analysis`, `Test Strength`, `Review`, or `CI/Ops`).
-- Write `Added check #<N>:` with the added check path or follow-up issue number (or `Reason not added #<N>:` if no check applies).
+- For `Added check #<N>:`, give the check file’s path enclosed in backticks or cite a follow-up issue number. The path must appear in the PR diff. If no check applies, explain why under `Reason not added #<N>:`.
 - Classify the escape cause into the four verification categories (missing spec transition, unseparated pure logic or missing Lean proof, missing real-path MBT wiring, or risks outside Quint and Lean such as locking and `unsafe` code) and land the corresponding strengthening change in the same pull request.
 
 ## Related guides

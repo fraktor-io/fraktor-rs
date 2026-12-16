@@ -6,7 +6,7 @@
 
 ドキュメントだけを変更した場合は、リポジトリのルートで `bash scripts/check_fast_gates.sh` を実行します。サイトの変更には[英日両版のビルドと検査](development-setup.ja.md)も必要です。
 
-Rust の変更では、フォーマット、Clippy、変更したテストをローカルで確認します。`.qnt` を変更したら `quint test` と Apalache を実行します。Lean の検証対象に含まれる Rust コードを変更した場合は、抽出結果を再生成します。
+Rust の変更では、フォーマット、Clippy、変更したテストをローカルで確認します。`.qnt` を変更したら `npx quint test` と Apalache を実行します。Lean の検証対象に含まれる Rust コードを変更した場合は、抽出結果を再生成します。
 
 `scripts/check_pr.sh` の全工程と Lean の証明検査は PR の CI で実行します。CI は変更したクレートとその依存元、対象となる Quint・Lean の検証項目を差分から選びます。
 
@@ -32,7 +32,7 @@ Apache Pekko v2.0.0 の仕様移植および Rust テスト追加では次の基
 `bug` Issue を閉じるすべての Pull Request には、`scripts/bug_pr_shift_left.py` で検証される `## Shift-Left Analysis` セクションを記載します。
 
 - `Stage #<N>:` に最も早く検出できた工程（`Design`、`Spec`、`Quint`、`Static Analysis`、`Test Strength`、`Review`、`CI/Ops` のいずれか）を 1 つ記載します。
-- `Added check #<N>:` に追加した検査ファイルパスまたは後続 Issue 番号を記載します（追加しない場合は `Reason not added #<N>:` に理由を記載します）。
+- `Added check #<N>:` には、この PR の差分に含まれる検査ファイルのパスをバッククォートで囲んで記載するか、後続 Issue の番号を記載します。検査を追加しない場合は `Reason not added #<N>:` に理由を記載します。
 - 逸脱原因を 4 分類（仕様の遷移不足、純粋ロジック未分離または Lean 証明不足、実経路 MBT 未接続、Quint/Lean 外の並行・ロック・`unsafe` 要因）へ整理し、対応する強化策を同一 Pull Request で反映します。
 
 ## 関連ガイド
