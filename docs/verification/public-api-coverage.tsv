@@ -997,6 +997,9 @@ pub const fn fraktor_stream_testkit::testkit::GraphInterpreterSpecKit::interpret
 pub const fn fraktor_stream_testkit::testkit::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
 pub const fn fraktor_stream_testkit::testkit::GraphTerminalSource::completed(lazy: bool) -> Self	gap-testkit-state
 pub const fn fraktor_stream_testkit::testkit::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	gap-testkit-state
+pub const fn fraktor_stream_testkit::testkit::Script::completed(&self) -> bool	stream-scripted-test-harness
+pub const fn fraktor_stream_testkit::testkit::Script::pending_outs(&self) -> isize	stream-scripted-test-harness
+pub const fn fraktor_stream_testkit::testkit::Script::some_outs_pending(&self) -> bool	stream-scripted-test-harness
 pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::max(mut self, max: Duration) -> Self	gap-testkit-state
@@ -4575,6 +4578,8 @@ pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::from_source_stage_to_
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::manual(operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>, attributes: &Attributes) -> Self	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::manual_flow<F: FlowStage>(flow: &F, attributes: &Attributes) -> (Self, F::Mat)	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::manual_to_sink<Snk: SinkStage>(operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>, sink: &Snk, attributes: &Attributes) -> (Self, Snk::Mat)	stream-blueprint-test-harness
+pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::poll_signal(&mut self) -> Option<ProbeSignal<T>>	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::poll_upstream_signal(&mut self) -> Option<UpstreamSignal>	stream-scripted-test-harness
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::request(&mut self, n: u64) -> &mut Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::request_next(&mut self, expected: T) -> &mut Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::run_async_inputs(&mut self) -> usize	stream-probe-test-harness
@@ -4588,6 +4593,19 @@ pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::send_error(&mut self,
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::send_next(&mut self, element: S) -> &mut Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::shutdown(&mut self)	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::upstream_cancelled(&self) -> bool	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::Script::complete(&self) -> Self	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::consume_output(&self, out: Out) -> Self	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::debug(&self) -> String	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::expected_output_count(&self) -> usize	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::finished(&self) -> bool	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::new(phases: impl IntoIterator<Item = (Vec<In>, Vec<Out>)>) -> Self	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::pending_ins(&self) -> usize	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::provide_input(&self) -> (In, Self)	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::Script::some_ins_pending(&self) -> bool	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::ScriptRunner::new(script: Script<In, Out>, operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>, maximum_overrun: usize, maximum_request: usize, maximum_buffer: usize) -> Self	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::ScriptRunner::run(mut self)	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::ScriptRunner::run_script(script: Script<In, Out>, operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>)	stream-scripted-test-harness
+pub fn fraktor_stream_testkit::testkit::ScriptRunner::with_seed(script: Script<In, Out>, operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>, maximum_overrun: usize, maximum_request: usize, maximum_buffer: usize, seed: u64) -> Self	stream-scripted-test-harness
 pub fn fraktor_stream_testkit::testkit::StreamTestKit::assert_all_stages_stopped<R>(materializer: &StreamMaterializer, block: impl FnOnce() -> R) -> R	stream-all-stages-stopped-test-harness
 pub fn fraktor_stream_testkit::testkit::StreamTestKit::assert_all_stages_stopped_within<R>(materializer: &StreamMaterializer, timeout: Duration, block: impl FnOnce() -> R) -> R	stream-all-stages-stopped-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::failure(&self, error: StreamError)	stream-future-test-harness
@@ -7168,6 +7186,8 @@ pub struct fraktor_stream_testkit::testkit::GraphTerminalSource<T>	gap-testkit-s
 pub struct fraktor_stream_testkit::testkit::GraphTwoStreamsSetup	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::GraphVecSource<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::LinearStreamProbe<S, T>	gap-testkit-state
+pub struct fraktor_stream_testkit::testkit::Script<In, Out>	stream-scripted-test-harness
+pub struct fraktor_stream_testkit::testkit::ScriptRunner<In, Out>	stream-scripted-test-harness
 pub struct fraktor_stream_testkit::testkit::StreamTestKit	stream-all-stages-stopped-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromise<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromiseFuture<T>	stream-future-test-harness

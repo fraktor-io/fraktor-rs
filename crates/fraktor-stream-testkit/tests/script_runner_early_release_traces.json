@@ -1,0 +1,3 @@
+{
+"phaseTest":[{"action":"init","s":{"closing":false,"demand":0,"done":false,"ins":2,"outs":0,"pulls":0,"remaining":3}},{"action":"first","s":{"closing":false,"demand":0,"done":false,"ins":1,"outs":1,"pulls":0,"remaining":3}},{"action":"last","s":{"closing":false,"demand":0,"done":false,"ins":0,"outs":1,"pulls":0,"remaining":3}},{"action":"consume","s":{"closing":false,"demand":0,"done":false,"ins":0,"outs":0,"pulls":0,"remaining":3}},{"action":"finish","s":{"closing":false,"demand":0,"done":true,"ins":0,"outs":-1,"pulls":0,"remaining":3}}]
+}

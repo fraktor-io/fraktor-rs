@@ -83,6 +83,7 @@ mod resizable_multi_reader_ring_buffer_spec;
 mod retry_flow_spec;
 mod reverse_arrow_spec;
 mod runnable_graph_spec;
+mod script_runner_test;
 mod source_spec;
 mod source_with_context_spec;
 mod stream_dispatcher_spec;

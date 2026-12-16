@@ -29312,10 +29312,10 @@ nodes:
     module: stream-testkit
     class: ScriptedTest
     test_cases_approx: 0
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "#677 ScriptRunner still uses manual pulls. See docs/pekko-differences/677-scripted-test.yaml."
   needs:
     testkit: ['receive-while', 'stream-testkit']
     premise_flags: []
@@ -29323,13 +29323,59 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 0
+    ported: 0
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/script_runner_test.rs
+    tests_not_counted:
+    - test: script_allows_a_phase_outputs_only_after_its_last_input
+      kind: auxiliary
+      reason: "#677 checks phase output release and completion cursors in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_a_phase_without_input
+      kind: auxiliary
+      reason: "#677 checks a phase without inputs in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_an_output_while_none_is_pending
+      kind: auxiliary
+      reason: "#677 checks output before release in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_an_unexpected_output
+      kind: auxiliary
+      reason: "#677 checks an unexpected output value in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_a_premature_completion
+      kind: auxiliary
+      reason: "#677 checks premature completion in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_rejects_input_beyond_the_script
+      kind: auxiliary
+      reason: "#677 checks input after exhaustion in the ScriptedTest helper, which declares no upstream cases."
+    - test: run_script_passes_for_an_operator_that_follows_the_script
+      kind: auxiliary
+      reason: "#677 checks the default runner in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_passes_for_many_random_schedules
+      kind: auxiliary
+      reason: "#677 checks seeded demand schedules in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_fails_when_the_operator_produces_an_unexpected_element
+      kind: auxiliary
+      reason: "#677 checks a mismatched operator in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_fails_when_the_operator_completes_prematurely
+      kind: auxiliary
+      reason: "#677 checks a short output stream in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_transitions_share_elements_but_advance_independent_cursors
+      kind: auxiliary
+      reason: "#677 checks shared phase storage in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_rejects_empty_overrun_ranges
+      kind: auxiliary
+      reason: "#677 checks invalid overrun bounds in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_rejects_zero_request_but_allows_one
+      kind: auxiliary
+      reason: "#677 checks request bounds in the ScriptedTest helper, which declares no upstream cases."
+    - test: script_runner_stops_a_live_stage_before_reporting_a_mismatch
+      kind: auxiliary
+      reason: "#677 checks post-stop on mismatch in the ScriptedTest helper, which declares no upstream cases."
+    - test: input_boundary_prefetches_and_replenishes_while_manual_probe_pulls_one_at_a_time
+      kind: auxiliary
+      reason: "#677 compares Rust boundary demand with manual pulls. ScriptedTest declares no upstream test for this."
   goal: null
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamSpec.scala
   name: stream-testkit:StreamSpec

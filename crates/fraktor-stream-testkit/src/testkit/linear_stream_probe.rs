@@ -400,6 +400,19 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     self.interpreter.run_async_inputs(ASYNC_INPUT_LIMIT, EVENT_LIMIT)
   }
 
+  /// Pops the next downstream signal without waiting, or returns `None` if none is queued
+  /// (one step of `TestSubscriber.receiveWhile`).
+  pub fn poll_signal(&mut self) -> Option<ProbeSignal<T>> {
+    self.next_signal()
+  }
+
+  /// Pops the next upstream signal without waiting, or returns `None` if none is queued
+  /// (one step of `TestPublisher.receiveWhile`).
+  pub fn poll_upstream_signal(&mut self) -> Option<UpstreamSignal> {
+    self.run_async_inputs();
+    lock(&self.upstream_log).pop_front()
+  }
+
   /// `TestSubscriber.expectNext(element)`.
   ///
   /// # Panics

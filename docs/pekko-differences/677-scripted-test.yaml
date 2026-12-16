@@ -1,0 +1,17 @@
+category: Temporary
+topic: ScriptedTest input prefetch and batched replenishment
+pekko_source: 'Pekko v2.0.0 ScriptedTest.scala:138-145,179-187,250-260 and ChainSetup.scala:36-40,50-56'
+current_behavior: >-
+  Pekko runs the chain with materializer settings. ScriptRunner uses LinearStreamProbe::manual
+  and pulls one input at a time. A prefetch or replenishment error can therefore escape the runner.
+  In the Rust comparison, both paths map inputs 1 through 4 to outputs 2 through 5.
+  With a four-element input buffer, the boundary requests 4 at subscription and 2 twice more
+  for a total of 8 after four inputs. The manual probe starts at 0 and requests 4 in total.
+  This comparison does not establish JVM equivalence. No permanent exception has been approved.
+issue: '#677'
+resolution_plan: >-
+  Run ScriptRunner through the configured input boundary and verify its request sequence
+  against Pekko with the same buffer settings and inputs. Keep the manual comparison and
+  require the runner to detect both an incorrect initial request and an incorrect refill batch
+  before removing this entry and marking ScriptedTest green.
+status: open
