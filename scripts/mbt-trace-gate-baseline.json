@@ -1,12 +1,6 @@
 [
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
     "issue": "#2175",
     "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
@@ -14,12 +8,6 @@
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/escalate_supervision.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt",
     "issue": "#2175",
     "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
   },

@@ -5,6 +5,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
+  "negative_controls": [
+    "mailbox-dead-letter-routing-mutants"
+  ],
   "package": "fraktor-actor",
   "target": "mailbox_dead_letter_replay_test",
   "test": "overflow_tells_match_quint",

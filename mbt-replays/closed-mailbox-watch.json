@@ -5,6 +5,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
+  "negative_controls": [
+    "closed-mailbox-routing-mutants"
+  ],
   "package": "fraktor-actor",
   "target": "closed_mailbox_routing_replay_test",
   "test": "closed_child_matches_quint",
