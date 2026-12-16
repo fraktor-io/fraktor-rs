@@ -17,8 +17,7 @@ def run(spec, name):
     with tempfile.TemporaryDirectory() as tmp:
         path = HERE / "specs" / f"{spec}.qnt"
         subprocess.run(
-            [QUINT, "test", path, "--seed=0x561", f"--match=^{name}$", f"--out-itf={tmp}/{{test}}.json"],
-            check=True,
+            [QUINT, "test", path, "--seed=0x561", f"--match=^{name}$", f"--out-itf={tmp}/{{test}}.json"], check=True
         )
         return json.loads(Path(tmp, f"{name}.json").read_text())["states"]
 
@@ -33,7 +32,9 @@ def merge_line():
 def review_gate():
     source = (HERE / "specs/review_gate.qnt").read_text()
     samples = [json.loads(f"[{args}]") for args in re.findall(r"sample\((\d+,[^)]+)\)", source)]
-    return [[samples[int(s["phase"]["#bigint"])][1:], [s["review"], s["arm"]]] for s in run("review_gate", "boundaryTest")]
+    return [
+        [samples[int(s["phase"]["#bigint"])][1:], [s["review"], s["arm"]]] for s in run("review_gate", "boundaryTest")
+    ]
 
 
 def review_scan():

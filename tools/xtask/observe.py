@@ -68,15 +68,16 @@ def snapshot(action):
     elif action in ("resolved", "retry", "duplicate", "hold", "conflict", "staleHead"):
         fake, _, _, _ = adapter.paged_checks()
         first = first_pull(fake)
-        if action == "duplicate":
-            first["autoMergeRequest"] = {}
-        if action == "hold":
-            first["labels"] = pr_node(1, labels=["merge-hold"])["labels"]
-        if action == "conflict":
-            first.update(mergeable="CONFLICTING", mergeStateStatus="DIRTY")
-            fake.routes["issues/1/comments"] = []
-        if action == "staleHead":
-            first["headRefOid"] = pr(2).head
+        match action:
+            case "duplicate":
+                first["autoMergeRequest"] = {}
+            case "hold":
+                first["labels"] = pr_node(1, labels=["merge-hold"])["labels"]
+            case "conflict":
+                first.update(mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+                fake.routes["issues/1/comments"] = []
+            case "staleHead":
+                first["headRefOid"] = pr(2).head
     else:
         raise ValueError(action)
     return fake
@@ -89,9 +90,10 @@ def merge_line(actions, fault):
         try:
             pulls = github.read_line(snapshot(action), REPO).pulls
         except RuntimeError as error:
-            if not any(reason in str(error) for reason in (
-                "inconsistent page", "head changed while reading pages", "no required status checks"
-            )):
+            if not any(
+                reason in str(error)
+                for reason in ("inconsistent page", "head changed while reading pages", "no required status checks")
+            ):
                 raise
             yield [False, False]
         else:
