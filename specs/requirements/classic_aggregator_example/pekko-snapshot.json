@@ -1,0 +1,26 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala": {
+      "lines": 66
+    },
+    "actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala": {
+      "cases": [
+        {
+          "line": 86,
+          "name": "collect replies"
+        },
+        {
+          "line": 97,
+          "name": "timeout if not all replies received"
+        },
+        {
+          "line": 108,
+          "name": "test usage example"
+        }
+      ],
+      "lines": 126
+    }
+  },
+  "ref": "v2.0.0"
+}
