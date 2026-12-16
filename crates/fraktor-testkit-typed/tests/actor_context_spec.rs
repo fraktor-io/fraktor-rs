@@ -136,7 +136,7 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for Tap {
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     target.apply(ctx, message)
   }
 }

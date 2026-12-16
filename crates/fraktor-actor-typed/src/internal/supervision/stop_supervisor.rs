@@ -26,7 +26,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{
-    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PreStartTarget, ReceiveTarget, Signal, SignalTarget,
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive, PreStartTarget, ReceiveTarget, Signal,
+    SignalTarget,
   },
   context::ActorContext,
   internal::supervision::{FailureMatcher, SupervisorSignal},
@@ -77,10 +78,10 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for StopSupervisor<T> {
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     match FailureMatcher::run_intercepted(|| target.apply(ctx, message)) {
-      | Ok(behavior) => Ok(behavior),
-      | Err(error) => self.handle_error(ctx, error),
+      | Ok(received) => Ok(received),
+      | Err(error) => self.handle_error(ctx, error).map(PartialReceive::Handled),
     }
   }
 

@@ -34,8 +34,8 @@ use spin::Mutex;
 use crate::{
   actor_ref::ActorRef,
   behavior::{
-    AnyBehaviorInterceptor, BackoffSupervisorStrategy, Behavior, BehaviorInterceptor, Behaviors, PreStartTarget,
-    ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
+    AnyBehaviorInterceptor, BackoffSupervisorStrategy, Behavior, BehaviorInterceptor, Behaviors, PartialReceive,
+    PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
   context::ActorContext,
   internal::supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
@@ -629,16 +629,16 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for RestartSupervisor<T> {
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     if self.is_restarting() {
       self.stash_input(ctx, StashedInput::Message(message));
-      return Ok(Behaviors::same());
+      return Ok(PartialReceive::Handled(Behaviors::same()));
     }
     match FailureMatcher::run_intercepted(|| target.apply(ctx, message)) {
-      | Ok(behavior) => Ok(behavior),
+      | Ok(received) => Ok(received),
       | Err(error) => {
         let failed = target.behavior().clone();
-        self.handle_runtime_failure(ctx, error, Some(&failed))
+        self.handle_runtime_failure(ctx, error, Some(&failed)).map(PartialReceive::Handled)
       },
     }
   }

@@ -20,7 +20,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   actor_ref::ActorRef,
-  behavior::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, ReceiveTarget},
+  behavior::{AnyBehaviorInterceptor, BehaviorInterceptor, PartialReceive, ReceiveTarget},
   context::ActorContext,
 };
 
@@ -44,7 +44,7 @@ impl<T: Clone + Send + 'static> BehaviorInterceptor<T, T> for MonitorInterceptor
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     self.monitor.tell(message.clone());
     target.apply(ctx, message)
   }

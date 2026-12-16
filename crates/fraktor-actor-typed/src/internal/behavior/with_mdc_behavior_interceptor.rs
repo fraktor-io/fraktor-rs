@@ -22,7 +22,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{
-    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PreStartTarget, ReceiveTarget, Signal, SignalTarget,
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive, PreStartTarget, ReceiveTarget, Signal,
+    SignalTarget,
   },
   context::ActorContext,
 };
@@ -83,7 +84,7 @@ impl<T: Send + 'static> BehaviorInterceptor<T, T> for WithMdcBehaviorInterceptor
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     // The guard comes first: `mdcForMessage` runs inside Pekko's try/finally.
     let scope = MdcScope { ctx };
     let merged = self.merged_mdc((self.mdc_for_message)(&message));

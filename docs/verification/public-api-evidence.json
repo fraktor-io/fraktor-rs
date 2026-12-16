@@ -2546,9 +2546,11 @@
   "typed-partial-receive": {
     "pbt": [
       "crates/fraktor-testkit-typed/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves",
+      "crates/fraktor-testkit-typed/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_an_intercepted_declining_behavior_leaves",
+      "crates/fraktor-testkit-typed/tests/receive_partial_spec.rs#interception_must_not_reconstruct_consumed_or_converted_messages",
       "crates/fraktor-testkit-typed/tests/receive_partial_spec.rs#a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back"
     ],
-    "scope": "On a real ActorSystem, Behaviors::empty and each of receive_partial, try_receive_partial, receive_message_partial and try_receive_message_partial publish an UnhandledMessage carrying the very non-Clone message they gave back, and publish nothing for a message they handle. Through BehaviorTestKit, each of the five turns a message it gave back from Behavior::interpret_message into the unhandled behavior via PartialReceive::into_behavior."
+    "scope": "On a real ActorSystem, Behaviors::empty and each of receive_partial, try_receive_partial, receive_message_partial and try_receive_message_partial—both directly and wrapped by BehaviorInterceptor::around_receive and ReceiveTarget::apply (including built-in supervisors)—publish an UnhandledMessage carrying the very non-Clone message they gave back, and publish nothing for a message they handle. Through BehaviorTestKit, each of the five turns a message it gave back from Behavior::interpret_message into the unhandled behavior via PartialReceive::into_behavior."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",

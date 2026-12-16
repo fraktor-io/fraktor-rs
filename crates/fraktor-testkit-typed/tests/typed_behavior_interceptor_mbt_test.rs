@@ -30,7 +30,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, MessageTransformer, ReceiveTarget, Signal},
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, MessageTransformer, PartialReceive, ReceiveTarget, Signal},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{
@@ -98,7 +98,7 @@ impl BehaviorInterceptor<OuterMsg, Box<dyn Any + Send>> for ForwardToAnyIntercep
     ctx: &mut dyn ActorContext<OuterMsg>,
     message: OuterMsg,
     target: &ReceiveTarget<'_, Box<dyn Any + Send>>,
-  ) -> Result<Behavior<Box<dyn Any + Send>>, ActorError> {
+  ) -> Result<PartialReceive<Box<dyn Any + Send>>, ActorError> {
     target.apply(ctx, Box::new(message))
   }
 }

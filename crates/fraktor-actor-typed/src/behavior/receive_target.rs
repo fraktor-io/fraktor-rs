@@ -22,7 +22,7 @@ use core::any::{Any, TypeId};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{Behavior, Signal},
+  behavior::{Behavior, PartialReceive, Signal},
   context::ActorContext,
   internal::context::{ErasedContextView, RewrapBehaviorFn},
 };
@@ -40,8 +40,8 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
     Self { nested, rewrap }
   }
 
-  /// Lets the intercepted behavior handle `message`, and returns its next
-  /// behavior.
+  /// Lets the intercepted behavior handle `message`, and returns either the
+  /// next behavior or `message` itself when the behavior declines it.
   ///
   /// # Errors
   ///
@@ -50,18 +50,18 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
   /// # Panics
   ///
   /// Panics when `ctx` does not provide an erased context view.
-  pub fn apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<Behavior<T>, ActorError> {
+  pub fn apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<PartialReceive<T>, ActorError> {
     if let Some(erased) = ctx.as_erased_context() {
       let mut view =
         ErasedContextView::<T>::with_nested(erased, self.nested, self.rewrap, TypeId::of::<O>() != TypeId::of::<T>());
-      return Ok(self.nested.interpret_message(&mut view, message)?.into_behavior());
+      return self.nested.interpret_message(&mut view, message);
     }
     if TypeId::of::<O>() == TypeId::of::<T>() {
       let nested: Behavior<O> =
         *(Box::new(self.nested.clone()) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals T");
       let message_o: O = *(Box::new(message) as Box<dyn Any>).downcast::<O>().expect("O equals T");
-      let next = nested.interpret_message(ctx, message_o)?.into_behavior();
-      return Ok(*(Box::new(next) as Box<dyn Any>).downcast::<Behavior<T>>().expect("O equals T"));
+      let next = nested.interpret_message(ctx, message_o)?;
+      return Ok(*(Box::new(next) as Box<dyn Any>).downcast::<PartialReceive<T>>().expect("O equals T"));
     }
     panic!("ActorContext must support erased context view for heterogeneous interception");
   }

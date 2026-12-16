@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget},
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
   context::ActorContext,
   eventstream::UnhandledMessage,
   internal::{context::RewrapBehaviorFn, supervision::SupervisorSignal},
@@ -132,7 +132,7 @@ impl BehaviorInterceptor<Command> for SignalRecorder {
     ctx: &mut dyn ActorContext<Command>,
     message: Command,
     target: &ReceiveTarget<'_, Command>,
-  ) -> Result<Behavior<Command>, ActorError> {
+  ) -> Result<PartialReceive<Command>, ActorError> {
     target.apply(ctx, message)
   }
 

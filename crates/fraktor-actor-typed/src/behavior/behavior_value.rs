@@ -313,13 +313,15 @@ impl<T: 'static> Behavior<T> {
   /// Panics when this behavior is `same`, `unhandled` or deferred, which
   /// cannot handle an input before they are resolved or started.
   pub fn interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<PartialReceive<T>, ActorError> {
-    match &self.kind {
-      | Kind::Empty => Ok(PartialReceive::Unhandled(message)),
-      | Kind::Receive(behavior) => match behavior.receive_partial(ctx, message)? {
-        | PartialReceive::Handled(next) => Ok(PartialReceive::Handled(next.start(ctx)?)),
-        | unhandled @ PartialReceive::Unhandled(_) => Ok(unhandled),
-      },
-      | _ => Ok(PartialReceive::Handled(self.interpret(ctx, Input::Message(message))?)),
+    let received = match &self.kind {
+      | Kind::Empty => return Ok(PartialReceive::Unhandled(message)),
+      | Kind::Receive(behavior) => behavior.receive_partial(ctx, message)?,
+      | Kind::Intercepted(behavior) => behavior.receive(ctx, message)?,
+      | _ => return self.interpret(ctx, Input::Message(message)).map(PartialReceive::Handled),
+    };
+    match received {
+      | PartialReceive::Handled(next) => next.start(ctx).map(PartialReceive::Handled),
+      | unhandled @ PartialReceive::Unhandled(_) => Ok(unhandled),
     }
   }
 
@@ -403,7 +405,7 @@ impl<T: 'static> Behavior<T> {
       },
       | Kind::Intercepted(behavior) => {
         let next = match input {
-          | Input::Message(message) => behavior.receive(ctx, message)?,
+          | Input::Message(message) => behavior.receive(ctx, message)?.into_behavior(),
           | Input::Signal(signal) => behavior.receive_signal(ctx, signal)?,
         };
         next.start(ctx)

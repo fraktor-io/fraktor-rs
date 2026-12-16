@@ -30,8 +30,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PoisonPill, PoisonPillInterceptor,
-    PreStartTarget, ReceiveTarget, Signal, SignalTarget, SupervisorStrategy,
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, PoisonPill,
+    PoisonPillInterceptor, PreStartTarget, ReceiveTarget, Signal, SignalTarget, SupervisorStrategy,
   },
   context::ActorContext,
 };
@@ -60,7 +60,7 @@ impl BehaviorInterceptor<String> for SnitchingInterceptor {
     ctx: &mut dyn ActorContext<String>,
     message: String,
     target: &ReceiveTarget<'_, String>,
-  ) -> Result<Behavior<String>, ActorError> {
+  ) -> Result<PartialReceive<String>, ActorError> {
     self.probe.tell(format!("before {message}"));
     let next = target.apply(ctx, message.clone())?;
     self.probe.tell(format!("after {message}"));
@@ -83,7 +83,7 @@ impl BehaviorInterceptor<String> for SameTypeInterceptor {
     ctx: &mut dyn ActorContext<String>,
     message: String,
     target: &ReceiveTarget<'_, String>,
-  ) -> Result<Behavior<String>, ActorError> {
+  ) -> Result<PartialReceive<String>, ActorError> {
     let depth = self.active_depth.fetch_add(1, Ordering::SeqCst) + 1;
     self.max_depth.fetch_max(depth, Ordering::SeqCst);
     let result = target.apply(ctx, message);
@@ -116,7 +116,7 @@ impl BehaviorInterceptor<Box<dyn Any + Send>, InternalProtocol> for ProtocolTran
     ctx: &mut dyn ActorContext<Box<dyn Any + Send>>,
     message: Box<dyn Any + Send>,
     target: &ReceiveTarget<'_, InternalProtocol>,
-  ) -> Result<Behavior<InternalProtocol>, ActorError> {
+  ) -> Result<PartialReceive<InternalProtocol>, ActorError> {
     let wrapped = match message.downcast::<Command>() {
       | Ok(cmd) => InternalProtocol::WrappedCommand(*cmd),
       | Err(other) => match other.downcast::<ExternalResponse>() {
@@ -136,7 +136,7 @@ impl BehaviorInterceptor<Command, Box<dyn Any + Send>> for CommandToAnyIntercept
     ctx: &mut dyn ActorContext<Command>,
     message: Command,
     target: &ReceiveTarget<'_, Box<dyn Any + Send>>,
-  ) -> Result<Behavior<Box<dyn Any + Send>>, ActorError> {
+  ) -> Result<PartialReceive<Box<dyn Any + Send>>, ActorError> {
     target.apply(ctx, Box::new(message))
   }
 }
@@ -283,7 +283,7 @@ fn allow_an_interceptor_to_replace_started_behavior() {
       ctx: &mut dyn ActorContext<String>,
       msg: String,
       target: &ReceiveTarget<'_, String>,
-    ) -> Result<Behavior<String>, ActorError> {
+    ) -> Result<PartialReceive<String>, ActorError> {
       target.apply(ctx, msg)
     }
   }
@@ -393,13 +393,13 @@ fn be_useful_for_implementing_custom_message_based_poison_pill() {
       ctx: &mut dyn ActorContext<Box<dyn Any + Send>>,
       msg: Box<dyn Any + Send>,
       target: &ReceiveTarget<'_, Msg>,
-    ) -> Result<Behavior<Msg>, ActorError> {
+    ) -> Result<PartialReceive<Msg>, ActorError> {
       if msg.is::<MyPoisonPill>() {
-        return Ok(Behaviors::stopped());
+        return Ok(PartialReceive::Handled(Behaviors::stopped()));
       }
       match msg.downcast::<Msg>() {
         | Ok(msg) => target.apply(ctx, *msg),
-        | Err(_) => Ok(Behaviors::unhandled()),
+        | Err(_) => Ok(PartialReceive::Handled(Behaviors::unhandled())),
       }
     }
   }
@@ -410,7 +410,7 @@ fn be_useful_for_implementing_custom_message_based_poison_pill() {
       ctx: &mut dyn ActorContext<Msg>,
       msg: Msg,
       target: &ReceiveTarget<'_, Box<dyn Any + Send>>,
-    ) -> Result<Behavior<Box<dyn Any + Send>>, ActorError> {
+    ) -> Result<PartialReceive<Box<dyn Any + Send>>, ActorError> {
       target.apply(ctx, Box::new(msg))
     }
   }
@@ -438,7 +438,7 @@ fn be_able_to_intercept_message_subclasses() {
       ctx: &mut dyn ActorContext<Message>,
       msg: Message,
       target: &ReceiveTarget<'_, Message>,
-    ) -> Result<Behavior<Message>, ActorError> {
+    ) -> Result<PartialReceive<Message>, ActorError> {
       self.0.tell(msg.clone());
       target.apply(ctx, msg)
     }
@@ -473,7 +473,7 @@ fn intercept_post_stop() {
       ctx: &mut dyn ActorContext<String>,
       msg: String,
       target: &ReceiveTarget<'_, String>,
-    ) -> Result<Behavior<String>, ActorError> {
+    ) -> Result<PartialReceive<String>, ActorError> {
       target.apply(ctx, msg)
     }
     fn around_signal(
@@ -541,7 +541,7 @@ fn protocol_transformer_interceptor_must_be_possible_to_combine_with_another_int
       ctx: &mut dyn ActorContext<Command>,
       msg: Command,
       target: &ReceiveTarget<'_, Command>,
-    ) -> Result<Behavior<Command>, ActorError> {
+    ) -> Result<PartialReceive<Command>, ActorError> {
       assert!(ctx.as_erased_context().is_some());
       target.apply(ctx, Command(msg.0.to_uppercase()))
     }

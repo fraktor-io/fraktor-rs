@@ -20,7 +20,11 @@
 //! A Scala partial function is a function that returns
 //! [`PartialReceive::Unhandled`] where the original's is not defined.
 
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, PartialReceive};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed::{
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, SupervisorStrategy},
+  context::ActorContext,
+};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, behavior_test_kit::BehaviorTestKit};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,4 +134,87 @@ fn an_immutable_partial_must_correctly_install_the_receive_handler() {
 
   actor.tell(Command::Command2);
   probe.expect_message(Command::Command2);
+}
+
+struct PassThroughInterceptor;
+
+impl BehaviorInterceptor<Request> for PassThroughInterceptor {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<Request>,
+    message: Request,
+    target: &ReceiveTarget<'_, Request>,
+  ) -> Result<PartialReceive<Request>, ActorError> {
+    target.apply(ctx, message)
+  }
+}
+
+#[test]
+fn an_unhandled_message_event_must_carry_the_message_an_intercepted_declining_behavior_leaves() {
+  type Wrap = fn(Behavior<Request>) -> Behavior<Request>;
+
+  let kit = ActorTestKit::new("ReceivePartialSpecIntercepted");
+  let unhandled = kit.create_unhandled_message_probe();
+
+  let wrappers: [(&str, Wrap); 5] = [
+    ("pass through", |behavior| Behaviors::intercept(|| PassThroughInterceptor, behavior)),
+    ("restart", |behavior| Behaviors::supervise(behavior).on_failure_any(SupervisorStrategy::restart())),
+    ("stacked", |behavior| {
+      Behaviors::intercept(
+        || PassThroughInterceptor,
+        Behaviors::supervise(behavior).on_failure_any(SupervisorStrategy::restart()),
+      )
+    }),
+    ("resume", |behavior| Behaviors::supervise(behavior).on_failure_any(SupervisorStrategy::resume())),
+    ("stop", |behavior| Behaviors::supervise(behavior).on_failure_any(SupervisorStrategy::stop())),
+  ];
+  let mut id = 0;
+  for (label, wrap) in wrappers {
+    for (name, behavior) in declining_behaviors() {
+      let actor = kit.spawn(wrap(behavior));
+      if name != "empty" {
+        actor.tell(Request::Handle);
+      }
+      id += 1;
+      actor.tell(Request::Decline(id));
+      let event = unhandled.receive_message();
+      assert_eq!(
+        event.with_message::<Request, _>(|request| *request == Request::Decline(id)),
+        Some(true),
+        "{label} / {name}"
+      );
+    }
+  }
+  let rewritten = Behaviors::empty::<Request>().transform_messages(|_: Request| Some(Request::Decline(77)));
+  kit.spawn(rewritten).tell(Request::Decline(76));
+  let event = unhandled.receive_message();
+  assert_eq!(event.with_message::<Request, _>(|request| *request == Request::Decline(77)), Some(true));
+  unhandled.expect_no_message();
+}
+
+#[test]
+fn interception_must_not_reconstruct_consumed_or_converted_messages() {
+  let kit = ActorTestKit::new("ConsumedOrConverted");
+  let unhandled = kit.create_unhandled_message_probe();
+
+  for (case, request) in
+    [("handle", Request::Handle), ("decline-0", Request::Decline(0)), ("decline-17", Request::Decline(17))]
+  {
+    let consumed = Behaviors::receive_message(|_: Request| Behaviors::unhandled());
+    kit.spawn(Behaviors::intercept(|| PassThroughInterceptor, consumed)).tell(request);
+    let event = unhandled.receive_message();
+    assert_eq!(event.with_message::<Request, _>(|_| ()), None, "consumed {case} must stay empty");
+  }
+
+  for (request, mapped) in
+    [(Request::Handle, 0_usize), (Request::Decline(17), 42_usize), (Request::Decline(99), 100_usize)]
+  {
+    let converted = Behaviors::empty::<usize>().transform_messages(move |_: Request| Some(mapped));
+    kit.spawn(converted).tell(request);
+    let event = unhandled.receive_message();
+    assert_eq!(event.with_message::<Request, _>(|_| ()), None, "converted {mapped} must not carry Request");
+    assert_eq!(event.with_message::<usize, _>(|_| ()), None, "converted {mapped} must not carry usize");
+  }
+
+  unhandled.expect_no_message();
 }
