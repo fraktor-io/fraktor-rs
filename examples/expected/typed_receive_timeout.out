@@ -1,0 +1,4 @@
+setup: timeout=30ms
+received: Hello -> timeout=100ms
+received: Ping (resets timeout)
+received: IdleTimeout -> cancelled

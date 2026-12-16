@@ -213,6 +213,10 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
     "typed_event_stream",
     "typed_routers",
     "typed_aggregator",
+    "typed_coordinated_shutdown",
+    "typed_scheduler",
+    "typed_graceful_stop",
+    "typed_receive_timeout",
   ];
 
   for example in examples {

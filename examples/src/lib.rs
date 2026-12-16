@@ -33,9 +33,13 @@ pub mod no_std_minimal;
 #[cfg(feature = "std")]
 pub mod typed_aggregator;
 #[cfg(feature = "std")]
+pub mod typed_coordinated_shutdown;
+#[cfg(feature = "std")]
 mod typed_dispatcher_selection;
 #[cfg(feature = "std")]
 pub mod typed_event_stream;
+#[cfg(feature = "std")]
+pub mod typed_graceful_stop;
 #[cfg(feature = "std")]
 pub mod typed_iot_tutorial;
 #[cfg(feature = "std")]
@@ -53,9 +57,13 @@ pub mod typed_per_session_child;
 #[cfg(feature = "std")]
 pub mod typed_pipe_to_self;
 #[cfg(feature = "std")]
+pub mod typed_receive_timeout;
+#[cfg(feature = "std")]
 pub mod typed_receptionist;
 #[cfg(feature = "std")]
 pub mod typed_routers;
+#[cfg(feature = "std")]
+pub mod typed_scheduler;
 #[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]
