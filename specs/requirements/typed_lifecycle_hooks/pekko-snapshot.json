@@ -1,0 +1,112 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorSystemSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "not include username in toString"
+        },
+        {
+          "line": 50,
+          "name": "close method terminates ActorSystem"
+        },
+        {
+          "line": 56,
+          "name": "Scala's Using automatically terminates ActorSystem"
+        }
+      ],
+      "lines": 64
+    },
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala": {
+      "cases": [
+        {
+          "line": 109,
+          "name": "intercept messages"
+        },
+        {
+          "line": 126,
+          "name": "intercept messages only using the outermost of the same interceptor (initially)"
+        },
+        {
+          "line": 144,
+          "name": "intercept messages only using the latest of the same interceptor (recursively)"
+        },
+        {
+          "line": 168,
+          "name": "intercept messages keeping all different interceptors (initially)"
+        },
+        {
+          "line": 188,
+          "name": "intercept messages keeping all different interceptors (recursively)"
+        },
+        {
+          "line": 209,
+          "name": "allow an interceptor to replace started behavior"
+        },
+        {
+          "line": 236,
+          "name": "intercept with nested setup"
+        },
+        {
+          "line": 260,
+          "name": "intercept with recursively setup"
+        },
+        {
+          "line": 293,
+          "name": "not allow intercept setup(same)"
+        },
+        {
+          "line": 306,
+          "name": "be useful for implementing signal based PoisonPill"
+        },
+        {
+          "line": 329,
+          "name": "be useful for implementing custom message based PoisonPill"
+        },
+        {
+          "line": 365,
+          "name": "be able to intercept message subclasses"
+        },
+        {
+          "line": 400,
+          "name": "intercept PostStop"
+        },
+        {
+          "line": 429,
+          "name": "not grow stack when nesting same interceptor"
+        },
+        {
+          "line": 460,
+          "name": "be possible to combine with another interceptor"
+        },
+        {
+          "line": 481,
+          "name": "be possible to combine with transformMessages"
+        },
+        {
+          "line": 493,
+          "name": "be possible to combine with MDC"
+        },
+        {
+          "line": 513,
+          "name": "be possible to combine with PoisonPillInterceptor"
+        }
+      ],
+      "lines": 525
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/ActorSystem.scala": {
+      "lines": 354
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/Behavior.scala": {
+      "lines": 326
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/WithMdcBehaviorInterceptor.scala": {
+      "lines": 118
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala": {
+      "lines": 366
+    }
+  },
+  "ref": "v2.0.0"
+}

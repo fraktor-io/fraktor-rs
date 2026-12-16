@@ -8,6 +8,8 @@ import re
 import tomllib
 from dataclasses import dataclass
 
+from release_workspace import library_packages
+
 NUMERIC = r"0|[1-9][0-9]*"
 IDENT = r"0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*"
 VERSION = re.compile(rf"({NUMERIC})\.({NUMERIC})\.({NUMERIC})(?:-((?:{IDENT})(?:\.(?:{IDENT}))*))?")
@@ -15,8 +17,6 @@ VERSION_FILE = "Cargo.toml"
 LOCK_FILE = "Cargo.lock"
 WORKSPACE_PACKAGE_HEADER = "[workspace.package]"
 WORKSPACE_DEPS_HEADER = "[workspace.dependencies]"
-EXPECTED_CRATE_COUNT = 22
-EXCLUDED_CRATES = frozenset({"fraktor-examples"})
 
 VERSION_LINE = re.compile(r'version = "([^"\\]*)"')
 VERSION_KEY = re.compile(r'[ \t]*(?:version(?=[ \t=.])|"version"|\'version\')')
@@ -162,22 +162,22 @@ def _load_lock(text: str) -> dict:
     return doc
 
 
-def verify_lockfile_versions(lock_text: str, version: str) -> None:
+def verify_lockfile_versions(lock_text: str, version: str, libraries: set[str]) -> None:
     """Require every local workspace package in the lockfile to be locked at the release version."""
     pkgs = _load_lock(lock_text).get("package")
     if not isinstance(pkgs, list):
         raise GateError(f"{LOCK_FILE} has no package list")
-    local = [
-        p for p in pkgs if isinstance(p, dict) and p.get("source") is None and p.get("name") not in EXCLUDED_CRATES
-    ]
-    if not local:
-        raise GateError(f"{LOCK_FILE} has no local workspace packages")
+    local = [p for p in pkgs if isinstance(p, dict) and p.get("source") is None and p.get("name") in libraries]
+    if {p["name"] for p in local} != libraries:
+        raise GateError(f"{LOCK_FILE} is missing workspace libraries")
     stale = sorted(f"{p.get('name')}={p.get('version')!r}" for p in local if p.get("version") != version)
     if stale:
         raise GateError(f"{LOCK_FILE} is stale for release {version}: {', '.join(stale)}")
 
 
-def verify_lockfile_delta(before_lock: str | None, after_lock: str | None, before_ver: str, after_ver: str) -> None:
+def verify_lockfile_delta(
+    before_lock: str | None, after_lock: str | None, before_ver: str, after_ver: str, libraries: set[str]
+) -> None:
     """Permit only lockstep version updates on local workspace packages (no source)."""
     if before_lock is None or after_lock is None:
         raise GateError(f"{LOCK_FILE} changed but lockfile contents were not supplied")
@@ -188,9 +188,7 @@ def verify_lockfile_delta(before_lock: str | None, after_lock: str | None, befor
     if not isinstance(b_pkgs, list) or not isinstance(a_pkgs, list) or len(b_pkgs) != len(a_pkgs):
         raise GateError(f"{LOCK_FILE} package set changed")
     local_names = {
-        p.get("name")
-        for p in b_pkgs
-        if isinstance(p, dict) and p.get("source") is None and p.get("name") not in EXCLUDED_CRATES
+        p.get("name") for p in b_pkgs if isinstance(p, dict) and p.get("source") is None and p.get("name") in libraries
     }
 
     def _norm(pkg: dict) -> dict:
@@ -212,34 +210,8 @@ def verify_lockfile_delta(before_lock: str | None, after_lock: str | None, befor
         raise GateError(f"{LOCK_FILE} contains non-lockstep dependency or checksum changes")
 
 
-def verify_workspace_metadata(
-    metadata: dict,
-    expected_version: str,
-    expected_count: int = EXPECTED_CRATE_COUNT,
-    excluded: frozenset[str] = EXCLUDED_CRATES,
-) -> list[str]:
-    if not isinstance(metadata, dict) or not isinstance(metadata.get("packages"), list):
-        raise GateError("cargo metadata must contain a 'packages' list")
-    raw_members = metadata.get("workspace_members")
-    members = set(raw_members) if isinstance(raw_members, list) else None
-    libs, seen_ids, seen_names = [], set(), set()
-    for pkg in metadata["packages"]:
-        if not isinstance(pkg, dict) or (members is not None and pkg.get("id") not in members):
-            continue
-        name = pkg.get("name")
-        if not isinstance(name, str) or name in excluded:
-            continue
-        pkg_id = pkg.get("id")
-        if pkg_id is not None and pkg_id in seen_ids:
-            raise GateError(f"duplicate package id {pkg_id!r} in cargo metadata")
-        if name in seen_names:
-            raise GateError(f"duplicate crate name {name!r} in cargo metadata")
-        if pkg_id is not None:
-            seen_ids.add(pkg_id)
-        seen_names.add(name)
-        libs.append(pkg)
-    if len(libs) != expected_count:
-        raise GateError(f"expected {expected_count} library crates, found {len(libs)}")
+def verify_workspace_metadata(metadata: dict, expected_version: str) -> list[str]:
+    libs = library_packages(metadata, GateError).values()
     skewed = sorted(f"{p['name']}={p.get('version')!r}" for p in libs if p.get("version") != expected_version)
     if skewed:
         raise GateError(f"workspace version skew ({expected_version}): {', '.join(skewed)}")

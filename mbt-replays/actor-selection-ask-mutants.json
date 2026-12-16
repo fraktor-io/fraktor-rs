@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor/specs/actor_selection_ask.qnt",
   "source": "crates/fraktor-actor/tests/actor_selection_ask_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
   "package": "fraktor-actor",
   "target": "actor_selection_ask_mbt",
   "test": "the_selection_rejects_each_mutant_at_the_command_it_changes",

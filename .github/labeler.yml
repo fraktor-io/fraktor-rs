@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# Keep the mapping in the JSON subset of YAML so the workflow can parse it without dependencies.
+# Use literal paths, * within a component, **/ for zero or more directories and /** for all descendants.
+{
+  "area:actor-classic": [{"changed-files": [{"any-glob-to-any-file": [
+    "crates/fraktor-actor/**",
+    "crates/fraktor-actor-kernel/**",
+    "crates/fraktor-actor-kernel-domain/**",
+    "crates/fraktor-actor-port/**",
+    "crates/fraktor-actor-adaptor-*/**",
+    "crates/fraktor-testkit/**"
+  ]}]}],
+  "area:actor-typed": [{"changed-files": [{"any-glob-to-any-file": [
+    "crates/fraktor-actor-typed/**",
+    "crates/fraktor-actor-typed-domain/**",
+    "crates/fraktor-testkit-typed/**"
+  ]}]}],
+  "area:stream": [{"changed-files": [{"any-glob-to-any-file": [
+    "crates/fraktor-stream*/**"
+  ]}]}],
+  "area:remote": [{"changed-files": [{"any-glob-to-any-file": [
+    "crates/fraktor-remote*/**"
+  ]}]}],
+  "area:examples": [{"changed-files": [{"any-glob-to-any-file": [
+    "examples/**"
+  ]}]}],
+  "area:formal-verification": [{"changed-files": [{"any-glob-to-any-file": [
+    "**/*.qnt",
+    "quint-verify/**",
+    "tools/lean/**",
+    "specs/**",
+    "mbt-replays/**",
+    "ledger/**"
+  ]}]}],
+  "area:benchmarks": [{"changed-files": [{"any-glob-to-any-file": [
+    "benchmarks/**"
+  ]}]}],
+  "area:release": [{"changed-files": [{"any-glob-to-any-file": [
+    ".github/release-gate.py",
+    ".github/release_gate_*.py",
+    ".github/crates-io.py",
+    ".github/crates_io_*.py",
+    ".github/workflows/lib-*.yml",
+    ".github/quint/release_path.qnt",
+    "scripts/check_crate_packaging.py"
+  ]}]}],
+  "ci": [{"changed-files": [{"any-glob-to-any-file": [
+    ".github/**",
+    "scripts/**",
+    "renovate.json",
+    "deny.toml"
+  ]}]}],
+  "documentation": [{"changed-files": [{"any-glob-to-any-file": [
+    "docs/**",
+    "website/**",
+    "**/*.md"
+  ]}]}]
+}

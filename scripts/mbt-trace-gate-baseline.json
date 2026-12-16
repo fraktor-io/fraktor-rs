@@ -1,65 +1,5 @@
 [
   {
-    "code": "MBT_FILE_WITHOUT_TRACE",
-    "path": "crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs",
-    "issue": "#1889",
-    "reason": "stage 4 MBT from #2280 (Refs #1889) replays a hand-written scenario; the spec is pre-registered and reads no Quint trace yet"
-  },
-  {
-    "code": "MBT_FILE_WITHOUT_TRACE",
-    "path": "crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs",
-    "issue": "#1889",
-    "reason": "stage 4 MBT from #2280 (Refs #1889) replays a hand-written scenario; the spec is pre-registered and reads no Quint trace yet"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor-typed/specs/typed_try_receive_result.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/actor_selection_ask.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/actor_timers.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/ask_deadline_delivery.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/bounded_blocking_queue_iterator.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/calling_thread_dispatch.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
     "issue": "#2175",
@@ -79,55 +19,13 @@
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/death_watch_debug.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/dispatch_failure_reporting.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/escalate_supervision.qnt",
     "issue": "#2175",
     "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/event_stream_subchannel.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/fsm_timing.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/hot_swap.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/optimal_size_exploring_resizer.qnt",
     "issue": "#2175",
     "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
   },
@@ -211,20 +109,8 @@
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/ask_watch.qnt",
-    "issue": "#1898",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-stream-kernel/specs/async_callback_map.qnt",
     "issue": "#1893",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt",
-    "issue": "#1889",
     "reason": "stream spec pre-registered without any replay, so without a negative control"
   },
   {
@@ -235,116 +121,8 @@
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/bounded_queue.qnt",
-    "issue": "#1896",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt",
-    "issue": "#1889",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/hub.qnt",
-    "issue": "#1896",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-stream-kernel/specs/kill_switch.qnt",
     "issue": "#1896",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt",
-    "issue": "#1893",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/linear_transform_fold.qnt",
-    "issue": "#1889",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/monitor_watch_termination.qnt",
-    "issue": "#1896",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/sink_queue.qnt",
-    "issue": "#1896",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/stream_ref_pairing.qnt",
-    "issue": "#1901",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/stream_ref_sink_stage.qnt",
-    "issue": "#1901",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/stream_ref_source_stage.qnt",
-    "issue": "#1901",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/substream_flatten_concat.qnt",
-    "issue": "#1895",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/substream_groupby_split.qnt",
-    "issue": "#1895",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/substream_lifecycle.qnt",
-    "issue": "#1895",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/substream_prefix_tail.qnt",
-    "issue": "#1895",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/supervision_recovery.qnt",
-    "issue": "#1889",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/switch_map.qnt",
-    "issue": "#1896",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/window_limit_ops.qnt",
-    "issue": "#1889",
-    "reason": "stream spec pre-registered without any replay, so without a negative control"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-stream-kernel/specs/zip_unzip_alignment.qnt",
-    "issue": "#1891",
     "reason": "stream spec pre-registered without any replay, so without a negative control"
   },
   {
@@ -361,20 +139,8 @@
   },
   {
     "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-ask-watch.json",
-    "issue": "#1898",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
     "path": "mbt-replays/stream-async-callback-map.json",
     "issue": "#1893",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-basic-sources-sinks.json",
-    "issue": "#1889",
     "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
   },
   {
@@ -385,152 +151,8 @@
   },
   {
     "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-bounded-queue.json",
-    "issue": "#1896",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-cancellation-lifecycle.json",
-    "issue": "#1889",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-hub.json",
-    "issue": "#1896",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-io-stream-converters-negative.json",
-    "issue": "#1900",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-io-stream-converters.json",
-    "issue": "#1900",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-io-tcp-negative.json",
-    "issue": "#1900",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-io-tcp.json",
-    "issue": "#1900",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-io-tls-negative.json",
-    "issue": "#1900",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-io-tls.json",
-    "issue": "#1900",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
     "path": "mbt-replays/stream-kill-switch.json",
     "issue": "#1896",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-lazy-future-unfold.json",
-    "issue": "#1893",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-linear-transform-fold.json",
-    "issue": "#1889",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-monitor-watch-termination.json",
-    "issue": "#1896",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-ref-pairing.json",
-    "issue": "#1901",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-ref-sink-stage.json",
-    "issue": "#1901",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-ref-source-stage.json",
-    "issue": "#1901",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-sink-queue.json",
-    "issue": "#1896",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-substream-flatten-concat.json",
-    "issue": "#1895",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-substream-groupby-split.json",
-    "issue": "#1895",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-substream-lifecycle.json",
-    "issue": "#1895",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-substream-prefix-tail.json",
-    "issue": "#1895",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-supervision-recovery.json",
-    "issue": "#1889",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-switch-map.json",
-    "issue": "#1896",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-window-limit-ops.json",
-    "issue": "#1889",
-    "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
-  },
-  {
-    "code": "TRACE_NOT_LOADED",
-    "path": "mbt-replays/stream-zip-unzip-alignment.json",
-    "issue": "#1891",
     "reason": "stream 1:1 MBT replay not yet written; the spec is pre-registered"
   }
 ]

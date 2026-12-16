@@ -200,8 +200,9 @@ impl StreamMaterializer {
       env = env.with_timers(registry.clone());
     }
     let (interpreter, mat) = graph.materialize(&env)?;
-    let dispatcher = graph.island_dispatcher().or_else(|| self.default_attributes.get::<DispatcherAttribute>());
-    let _actor = self.host_interpreter(interpreter, timers, dispatcher)?;
+    let dispatcher =
+      graph.island_dispatcher().or_else(|| self.default_attributes.get::<DispatcherAttribute>().cloned());
+    let _actor = self.host_interpreter(interpreter, timers, dispatcher.as_ref())?;
     Ok(mat)
   }
 

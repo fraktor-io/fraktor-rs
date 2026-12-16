@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "crates/fraktor-stream-kernel-domain/src/lifecycle/iterator_completion.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/StreamIteratorCompletion.lean",
+    "tools/lean/StreamIteratorCompletion/*"
+  ],
+  "axioms_file": "StreamIteratorCompletion/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-stream-kernel-domain",
+    "start_from": "crate::lifecycle::iterator_completion::IteratorCompletion::after_push",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "StreamIteratorCompletion.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "StreamIteratorCompletion.lean",
+        "committed": "tools/lean/StreamIteratorCompletion/Generated.lean"
+      }
+    ]
+  }
+}

@@ -54,7 +54,8 @@ use crate::kernel::{
   tests::{assert_all_rejected, UnwindCatcher},
 };
 
-type Delivered = Vec<(String, String, u32)>;
+// Only the parent can observe whether the terminated child incarnation has been removed.
+type Delivered = Vec<(String, String, Option<bool>, u32)>;
 
 #[derive(Debug, Deserialize)]
 struct Tag {
@@ -97,6 +98,7 @@ struct Traces {
   external_watcher_notified_on_stop_test: Vec<Step>,
   external_dwn_ignored_while_terminated_queued_test: Vec<Step>,
   restart_silent_until_retry_limit_test: Vec<Step>,
+  supervisor_restart_silent_until_retry_limit_test: Vec<Step>,
   recreated_child_terminates_test: Vec<Step>,
   queued_child_incarnations_both_deliver_test: Vec<Step>,
   queued_child_incarnations_unwatch_old_test: Vec<Step>,
@@ -110,6 +112,7 @@ struct Traces {
   deliver_external_dwn_while_terminated_queued_test: Vec<Step>,
   drop_terminated_on_deliver_dwn_test: Vec<Step>,
   restart_child_notifies_test: Vec<Step>,
+  supervisor_restart_limit_drop_terminated_test: Vec<Step>,
   receive_terminated_by_name_test: Vec<Step>,
   dead_letters_watch_answer_test: Vec<Step>,
 }
@@ -133,6 +136,7 @@ impl Traces {
       ("externalWatcherNotifiedOnStopTest", self.external_watcher_notified_on_stop_test),
       ("externalDwnIgnoredWhileTerminatedQueuedTest", self.external_dwn_ignored_while_terminated_queued_test),
       ("restartSilentUntilRetryLimitTest", self.restart_silent_until_retry_limit_test),
+      ("supervisorRestartSilentUntilRetryLimitTest", self.supervisor_restart_silent_until_retry_limit_test),
       ("recreatedChildTerminatesTest", self.recreated_child_terminates_test),
       ("queuedChildIncarnationsBothDeliverTest", self.queued_child_incarnations_both_deliver_test),
       ("queuedChildIncarnationsUnwatchOldTest", self.queued_child_incarnations_unwatch_old_test),
@@ -146,6 +150,7 @@ impl Traces {
       ("deliverExternalDwnWhileTerminatedQueuedTest", self.deliver_external_dwn_while_terminated_queued_test),
       ("dropTerminatedOnDeliverDwnTest", self.drop_terminated_on_deliver_dwn_test),
       ("restartChildNotifiesTest", self.restart_child_notifies_test),
+      ("supervisorRestartLimitDropTerminatedTest", self.supervisor_restart_limit_drop_terminated_test),
       ("receiveTerminatedByNameTest", self.receive_terminated_by_name_test),
       ("deadLettersWatchAnswerTest", self.dead_letters_watch_answer_test),
     ]
@@ -189,14 +194,17 @@ impl Observed {
       delivered: step
         .delivered
         .iter()
-        .map(|(watcher, watchee, _, uid)| (watcher.clone(), watchee.clone(), *uid))
+        .map(|(watcher, watchee, freed, uid)| {
+          let child_freed = (watcher == "p" && watchee == "c").then_some(*freed);
+          (watcher.clone(), watchee.clone(), child_freed, *uid)
+        })
         .collect(),
       dead_letters: step.dead_letters.iter().map(|event| format!("{}({})", event.tag, event.value)).collect(),
     }
   }
 
   fn received(&self, watcher: &str, watchee: &str, uid: u32) -> bool {
-    self.delivered.iter().any(|(by, of, generation)| by == watcher && of == watchee && *generation == uid)
+    self.delivered.iter().any(|(by, of, _, generation)| by == watcher && of == watchee && *generation == uid)
   }
 
   /// Number of queued normal messages (pending `Terminated`) in `watcher`.
@@ -240,12 +248,15 @@ struct Cell {
 const FAIL: &str = "fail";
 
 impl Actor for Cell {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     assert!(message != FAIL, "{} fails (expected)", self.name);
     if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      let target = terminated.target().watch_key();
+      let child_freed = (self.name == "p").then(|| context.child("c").is_none_or(|child| child.watch_key() != target));
       let mut events = self.events.lock().unwrap();
-      let (watchee, uid) = events.names.get(&terminated.target().watch_key()).copied().unwrap_or(("unknown", 0));
-      events.delivered.push((self.name.to_string(), watchee.to_string(), uid));
+      let (watchee, uid) = events.names.get(&target).copied().unwrap_or(("unknown", 0));
+      let freed = child_freed.filter(|_| watchee == "c");
+      events.delivered.push((self.name.to_string(), watchee.to_string(), freed, uid));
     }
     Ok(())
   }
@@ -608,10 +619,24 @@ fn replay(run: &str, steps: &[Step]) -> Result<(), Box<Divergence>> {
 #[test]
 fn death_watch_runs_replay_on_the_executor() {
   let runs = Traces::load(include_str!("../../../../fraktor-actor/tests/death_watch_traces.json")).runs();
-  assert_eq!(runs.len(), 16, "every replayed run is in the fixture");
+  assert_eq!(runs.len(), 17, "every replayed run is in the fixture");
   for (run, steps) in runs {
     replay(run, &steps).unwrap_or_else(|divergence| panic!("{}", divergence.describe()));
   }
+}
+
+#[test]
+fn death_watch_replay_rejects_supervisor_delivery_before_child_cleanup() {
+  let traces = Traces::load(include_str!("../../../../fraktor-actor/tests/death_watch_traces.json"));
+  let mut steps = traces.supervisor_restart_silent_until_retry_limit_test;
+  let delivery = steps.last_mut().unwrap();
+  assert_eq!(delivery.action, r#"receiveTerminated("p")"#);
+  assert!(delivery.delivered[0].2);
+  delivery.delivered[0].2 = false;
+  let divergence = replay("supervisorRestartSilentUntilRetryLimitTest", &steps).unwrap_err();
+  assert_eq!(divergence.index, steps.len() - 1);
+  assert_eq!(divergence.model.delivered[0].2, Some(false));
+  assert_eq!(divergence.executor.delivered[0].2, Some(true));
 }
 
 /// A run of a broken mode of the model, which the executors must reject at
@@ -741,6 +766,26 @@ fn death_watch_replay_rejects_notice_on_restart() {
     at: r#"receiveTerminated("w")"#,
     differs: |model, executor| {
       executor.child_restarts == 1 && model.received("w", "c", 1) && !executor.received("w", "c", 1)
+    },
+  };
+  assert_all_rejected([control.verdict()]);
+}
+
+#[test]
+fn death_watch_replay_rejects_supervisor_restart_limit_drop_terminated() {
+  let control = Control {
+    name: "supervisor_restart_limit_drop_terminated",
+    traces: include_str!(
+      "../../../../fraktor-actor/tests/death_watch_supervisor_restart_limit_drop_terminated_traces.json"
+    ),
+    at: r#"deliverDwnDropTerminatedFault("p")"#,
+    differs: |model, executor| {
+      !model.child_held
+        && !executor.child_held
+        && model.child_restarts == 2
+        && executor.child_restarts == 2
+        && !model.received("p", "c", 1)
+        && executor.received("p", "c", 1)
     },
   };
   assert_all_rejected([control.verdict()]);

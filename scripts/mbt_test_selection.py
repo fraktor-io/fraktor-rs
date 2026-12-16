@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import mbt_registry
+from mbt_test_selection_build import test_binaries
 from mbt_test_sharding import owned_by_shard, parse_shard, parse_unit_owners, shard_items
 from mbt_test_sharding import sharded_command as build_sharded_command
 
@@ -266,21 +267,6 @@ def package_name(manifest):
     return tomllib.loads(Path(manifest).read_text(encoding="utf-8"))["package"]["name"]
 
 
-def test_binaries(cargo_args):
-    output = subprocess.run(
-        ["cargo", "test", *cargo_args, "--no-run", "--message-format=json-render-diagnostics"],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-    binaries = []
-    for line in output.splitlines():
-        message = json.loads(line) if line.startswith("{") else {}
-        if message.get("reason") == "compiler-artifact" and message["profile"]["test"] and message.get("executable"):
-            binaries.append(message)
-    return binaries
-
-
 def listed(executable, cwd, *args):
     output = subprocess.run(
         [executable, *args, "--list", "--format", "terse"], check=True, cwd=cwd, stdout=subprocess.PIPE, text=True
@@ -332,13 +318,17 @@ def list_binary(message, libtest_args, root, shard=None):
 def collect(command, root, shard=None):
     cargo_args, libtest_args = split_command(command)
     try:
-        return [list_binary(message, libtest_args, root, shard=shard) for message in test_binaries(cargo_args)], None
+        try:
+            artifacts = test_binaries(cargo_args)
+        except subprocess.CalledProcessError as error:
+            return [], f"CalledProcessError: {error}", error.returncode
+        return [list_binary(message, libtest_args, root, shard=shard) for message in artifacts], None, 0
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
-        return [], f"{type(error).__name__}: {error}"
+        return [], f"{type(error).__name__}: {error}", 0
 
 
 def run(job, step, directory, command, root, shard=None, unit_owners=None):
-    binaries, error = collect(command, root, shard=shard)
+    binaries, error, build_status = collect(command, root, shard=shard)
     if error:
         print(
             f"::error::MBT test selection: the list of `{' '.join(command)}` in step `{step}` failed: {error}",
@@ -359,7 +349,7 @@ def run(job, step, directory, command, root, shard=None, unit_owners=None):
         if not selected:
             return 0
         return subprocess.run(sharded_command(command, selected)).returncode
-    return subprocess.run(command).returncode
+    return subprocess.run(command).returncode or build_status
 
 
 def default_directory():

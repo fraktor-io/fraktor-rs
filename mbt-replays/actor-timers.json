@@ -1,5 +1,12 @@
 {
   "source": "crates/fraktor-actor/tests/actor_timers_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "actor-timers-mutants"
+  ],
   "package": "fraktor-actor",
   "target": "actor_timers_mbt_test",
   "job": "check",

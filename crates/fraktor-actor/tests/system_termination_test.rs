@@ -39,7 +39,9 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, RejectedExecutionException, WeakActorSystem};
-use fraktor_actor_kernel::kernel::actor::logging::{Info, InitializeLogger, LogEvent, LogLevel, LoggerInitialized};
+use fraktor_actor_kernel::kernel::actor::logging::{
+  Error, EventSink, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitialized,
+};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, DeadLetter, FunctionRef, Kill, PoisonPill, Props, RegisterTerminationHook, Terminated,
@@ -49,6 +51,8 @@ use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
 
 /// A record kept outside every system, so ending a system cannot empty it.
+use core::any::{Any, TypeId};
+use core::mem;
 use core::slice;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 #[derive(Clone, Default)]
@@ -436,6 +440,7 @@ impl Actor for OwnsFunctionRef {
 }
 
 fn assert_parent_stop_completes(mut system: ActorSystem, panic_in_callback: bool) {
+  let errors = ErrorRecorder::installed_on(&system);
   let lifetime = Arc::new(Mutex::new(Weak::new()));
   // Only the actor owns the lifetime marker. The factory and the test keep a weak reference.
   let parent = system.actor_of(Props::new({
@@ -496,13 +501,10 @@ fn assert_parent_stop_completes(mut system: ActorSystem, panic_in_callback: bool
   drop(parent);
   let outcome = panic::catch_unwind(AssertUnwindSafe(|| system.run_until_idle()));
   assert!(callback_entered.load(Ordering::SeqCst), "the owned ref callback must be exercised");
-  if panic_in_callback {
-    let returned = outcome.expect_err("the owned ref callback panic must reach the caller");
-    let returned = returned.downcast_ref::<Arc<()>>().expect("the original payload type must be preserved");
-    assert!(Arc::ptr_eq(returned, &payload), "the caller must get the original payload");
-  } else {
-    outcome.expect("the stop must return normally");
-  }
+  // A callback panic is reported, never raised to the caller (#578).
+  outcome.expect("the stop must return normally");
+  let expected_reports = if panic_in_callback { vec![dispatcher_report::<Arc<()>>(None)] } else { Vec::new() };
+  assert_eq!(errors.take(), expected_reports, "a callback panic is reported once");
   // Observe before another executor lend can shut the system down and drop the actor.
   let notices_received = notices.load(Ordering::SeqCst);
   let callbacks_run = parent_callbacks.load(Ordering::SeqCst);
@@ -700,17 +702,77 @@ fn still_runs_messages(system: &mut ActorSystem) -> bool {
   !system.is_terminated() && received.load(Ordering::SeqCst) == 1
 }
 
-// #637: a termination callback that panics does not cut the parent's stop
+/// The log source of Pekko's default dispatcher, whose `reportFailure`
+/// publishes a termination callback's failure (`AbstractDispatcher.scala:220-224`).
+const DISPATCHER_LOG_SOURCE: &str = "org.apache.pekko.dispatch.Dispatcher";
+
+/// One `Error` event the system published.
+#[derive(Debug, PartialEq, Eq)]
+struct ReportedError {
+  source: String,
+  message: Option<String>,
+  cause_type: Option<TypeId>,
+}
+
+/// Records every `Error` event the system publishes.
+#[derive(Clone, Default)]
+struct ErrorRecorder(Arc<Mutex<Vec<ReportedError>>>);
+
+impl ErrorRecorder {
+  fn installed_on(system: &ActorSystem) -> Self {
+    let recorder = Self::default();
+    system.set_event_sink(Arc::new(recorder.clone()));
+    recorder
+  }
+
+  fn take(&self) -> Vec<ReportedError> {
+    mem::take(&mut *self.0.lock().expect("the recorded errors"))
+  }
+}
+
+impl EventSink for ErrorRecorder {
+  fn publish(&self, event: &dyn LogEvent) {
+    if event.level() == LogLevel::Error {
+      self.0.lock().expect("the recorded errors").push(ReportedError {
+        source: event.log_source().to_string(),
+        message: event.message().map(str::to_string),
+        cause_type: event.cause_type_id(),
+      });
+    }
+  }
+
+  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+    self
+  }
+}
+
+/// The report Pekko's dispatcher publishes for a callback that threw `T`:
+/// `reportFailure` logs `Error(t, getClass.getName, getClass, t.getMessage)`
+/// (`AbstractDispatcher.scala:220-224`).
+fn dispatcher_report<T: 'static>(message: Option<&str>) -> ReportedError {
+  ReportedError {
+    source: DISPATCHER_LOG_SOURCE.to_string(),
+    message: message.map(str::to_string),
+    cause_type: Some(TypeId::of::<T>()),
+  }
+}
+
+// #637, #578: a termination callback that panics does not cut the parent's stop
 // short. `finishTerminate` runs its `try`/`finally` chain to the end before
 // the exception leaves (`dungeon/FaultHandling.scala:247-276`), and Pekko
 // promises that a function reference ends with its parent and that each
 // watcher is told once. So the sibling `second` still ends, the other
 // callback on the failed notice still runs, and the notice of `extra`, which
-// the failing callback queued by stopping it, still runs, all before the
-// first value reaches the caller. The failure is not fatal to the system.
+// the failing callback queued by stopping it, still runs. The failure never
+// reaches the caller that drove the stop: Pekko runs each callback through
+// `Future.andThen`, which hands what it throws to the dispatcher's
+// `reportFailure` (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`),
+// so the system publishes one `Error` instead (#578). The failure is not fatal
+// to the system.
 #[test]
 fn issue637_a_panicking_termination_callback_leaves_every_other_notice_and_the_system_running() {
   let mut system = owned_ref_stop_system_with_catcher();
+  let errors = ErrorRecorder::installed_on(&system);
   let owned = Arc::new(Mutex::new(Vec::new()));
   let parent = system.actor_of(Props::new({
     let owned = owned.clone();
@@ -765,20 +827,31 @@ fn issue637_a_panicking_termination_callback_leaves_every_other_notice_and_the_s
 
   system.stop(&parent);
   let outcome = panic::catch_unwind(AssertUnwindSafe(|| system.run_until_idle()));
-  let returned = outcome.expect_err("the callback's panic must reach the caller");
-  let returned = returned.downcast_ref::<Arc<()>>().expect("the original payload type must be preserved");
-  assert!(Arc::ptr_eq(returned, &payload), "the caller must get the original payload");
+  assert!(outcome.is_ok(), "the callback's panic must not reach the caller");
+  assert_eq!(errors.take(), [dispatcher_report::<Arc<()>>(None)], "the failure is reported once");
   assert_eq!(log.entries(), ["first", "extra", "second", "parent"]);
   assert_eq!(function_notices.load(Ordering::SeqCst), 1);
   assert!(still_runs_messages(&mut system), "a failed termination callback must not end the system");
 }
 
-// #637: the same holds for a top-level function reference that the system
-// stops directly, where no mailbox run surrounds the callback: the callback
-// registered after the failing one still runs before the value comes back.
+// #637, #578: the same holds for a top-level function reference that the
+// system stops directly, where no mailbox run surrounds the callback: the
+// callback registered after the failing one still runs, the stop returns, and
+// the failure is reported once.
 #[test]
 fn issue637_a_panicking_callback_on_a_direct_stop_ends_the_reference_once() {
   let mut system = owned_ref_stop_system_with_catcher();
+  let errors = ErrorRecorder::installed_on(&system);
+  let streamed = Log::default();
+  let listener = system.function_ref("error-listener", {
+    let streamed = streamed.clone();
+    move |_: Option<&ActorRef>, message: Message| {
+      if let Some(error) = message.downcast_ref::<Error>().filter(|error| error.log_source() == DISPATCHER_LOG_SOURCE) {
+        streamed.push(error.message().unwrap_or_default());
+      }
+    }
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
   let reference = system.function_ref("direct", |_, _| {});
   let notices = Arc::new(AtomicUsize::new(0));
   let watcher = system.function_ref("direct-watcher", {
@@ -812,9 +885,14 @@ fn issue637_a_panicking_callback_on_a_direct_stop_ends_the_reference_once() {
   });
 
   let outcome = panic::catch_unwind(AssertUnwindSafe(|| system.stop(&reference)));
-  let returned = outcome.expect_err("the callback's panic must reach the caller of stop");
-  assert_eq!(returned.downcast_ref::<&str>(), Some(&"direct stop callback"));
+  assert!(outcome.is_ok(), "the callback's panic must not reach the caller of stop");
+  assert_eq!(
+    errors.take(),
+    [dispatcher_report::<&str>(Some("direct stop callback"))],
+    "the failure is reported once, with its message"
+  );
   system.run_until_idle();
+  assert_eq!(streamed.entries(), ["direct stop callback"], "the event stream gets the report once");
   system.stop(&reference);
   system.run_until_idle();
   assert_eq!(
@@ -823,6 +901,57 @@ fn issue637_a_panicking_callback_on_a_direct_stop_ends_the_reference_once() {
     "(failing callback runs, the next callback runs, watcher notices)"
   );
   assert!(still_runs_messages(&mut system), "a failed termination callback must not end the system");
+}
+
+// #578: a `registerOnTermination` callback that panics does not stop the
+// others, and the call that drives the end returns. Pekko chains each callback
+// with `Future.andThen` on the system dispatcher (`ActorSystem.scala:1031`,
+// `:1335-1363`), which hands what a callback throws to `reportFailure`, and
+// that publishes one `Error` (`AbstractDispatcher.scala:220-224`).
+#[test]
+fn issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns() {
+  let mut system = owned_ref_stop_system_with_catcher();
+  let errors = ErrorRecorder::installed_on(&system);
+  let mut outside = new_system("Issue578Outside");
+  let streamed = Log::default();
+  let listener = outside.function_ref("error-listener", {
+    let streamed = streamed.clone();
+    move |_: Option<&ActorRef>, message: Message| {
+      if let Some(error) = message.downcast_ref::<Error>().filter(|error| error.log_source() == DISPATCHER_LOG_SOURCE) {
+        streamed.push(error.message().unwrap_or_default());
+      }
+    }
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
+  let ran = Log::default();
+  system
+    .register_on_termination({
+      let ran = ran.clone();
+      move || ran.push("registered first")
+    })
+    .expect("registration before the end");
+  system
+    .register_on_termination({
+      let ran = ran.clone();
+      move || {
+        ran.push("registered second");
+        panic!("system termination callback");
+      }
+    })
+    .expect("registration before the end");
+
+  let outcome = panic::catch_unwind(AssertUnwindSafe(|| system.terminate_and_run()));
+
+  assert!(outcome.is_ok(), "the callback's panic must not reach the caller that drove the end");
+  assert_eq!(ran.entries(), ["registered second", "registered first"]);
+  assert_eq!(
+    errors.take(),
+    [dispatcher_report::<&str>(Some("system termination callback"))],
+    "the failure is reported once, with its message"
+  );
+  assert!(system.is_terminated());
+  outside.run_until_idle();
+  assert_eq!(streamed.entries(), ["system termination callback"], "the event stream gets the report once");
 }
 
 // #637, control: without a catcher the kernel cannot catch the panic, so it

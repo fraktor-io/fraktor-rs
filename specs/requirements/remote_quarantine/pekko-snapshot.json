@@ -62,14 +62,47 @@
           "name": "eliminate quarantined association when not used - echo test"
         },
         {
-          "line": 99,
+          "line": 96,
           "name": "eliminate quarantined association when not used - echo test (harmless=true)"
         }
       ],
       "lines": 159
     },
     "remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala": {
-      "cases": [],
+      "cases": [
+        {
+          "line": 78,
+          "name": "be stopped when they are idle"
+        },
+        {
+          "line": 91,
+          "name": "still be resumable after they have been stopped"
+        },
+        {
+          "line": 113,
+          "name": "eliminate quarantined association when not used"
+        },
+        {
+          "line": 137,
+          "name": "eliminate quarantined association when not used (harmless=true)"
+        },
+        {
+          "line": 157,
+          "name": "eliminate quarantined association when not used - echo test"
+        },
+        {
+          "line": 184,
+          "name": "eliminate quarantined association when not used - echo test (harmless=true)"
+        },
+        {
+          "line": 211,
+          "name": "remove inbound compression after quarantine"
+        },
+        {
+          "line": 230,
+          "name": "remove inbound compression after restart with same host:port"
+        }
+      ],
       "lines": 305
     }
   },

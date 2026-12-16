@@ -1,0 +1,14 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/SystemTerminateDecision.lean",
+    "tools/lean/SystemTerminateDecision/*"
+  ],
+  "axioms_file": "SystemTerminateDecision/Axioms.lean",
+  "extract": null
+}

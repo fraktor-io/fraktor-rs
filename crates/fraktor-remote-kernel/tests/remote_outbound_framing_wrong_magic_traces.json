@@ -1,0 +1,3 @@
+{
+"bugWriteWrongMagicTest":[{"action":"init","outbound":{"attempts":0,"dropped":0,"lane":2,"writes":[]}},{"action":"pushWith(35, true, 1)","outbound":{"attempts":1,"dropped":0,"lane":2,"writes":[{"tag":"Header","value":{"lane":2,"magic":"PEKK"}},{"tag":"Frame","value":35}]}}]
+}

@@ -31,9 +31,19 @@
 // `CoordinatedShutdownSpec.scala:585-663,761-807`) with `ShutdownHooks` system
 // hook registration/cleanup, user hook registration/cancellation, and
 // post-termination extension access.
+//
+// Extended in #144 (`CoordinatedShutdown.scala:188,224-231,238-276`) with
+// `exit-jvm`: the `actor-system-terminate` task exits the process with the
+// configured exit code. A running process shutdown hook (`runningJvmHook`)
+// holds back only the exit that follows termination; with termination off the
+// process exits at once (`:271-273`). While that hook runs, the system hook is
+// not cleaned up either. When termination outlasts the phase timeout, a
+// waiter exits before termination completes (`:250-262`), but only on a host
+// whose wait clock can measure that timeout (`waitClock`).
 module coordinated_shutdown_system {
   type Reason = NoReason | TerminateReason | CustomReason
   type Mode = Wired | Unwired
+  type TerminateDecision = DoNothing | ExitImmediately | TerminateOnly | TerminateAndExit
 
   type System = {
     mode: Mode,
@@ -41,12 +51,20 @@ module coordinated_shutdown_system {
     terminateActorSystem: bool,
     runByShutdownHook: bool,
     jvmShutdownHooks: bool,
+    exitProcess: bool,
+    runningShutdownHook: bool,
+    exitCode: int,
+    waitClock: bool,
+    timeoutFirst: bool,
     configRejected: bool,
     waitsForActor: bool,
     actorAlive: bool,
     reason: Reason,
     terminated: bool,
     directTerminated: bool,
+    processExited: bool,
+    exitedCode: int,
+    exitedBeforeTermination: bool,
     runDone: bool,
     systemHookRegistered: bool,
     userHookRegistered: bool,
@@ -58,23 +76,49 @@ module coordinated_shutdown_system {
   pure def configValid(runByTerminate: bool, terminateActorSystem: bool): bool =
     runByTerminate implies terminateActorSystem
 
+  pure def shouldExitNow(exitProcess: bool, runningShutdownHook: bool): bool =
+    exitProcess and not(runningShutdownHook)
+
+  pure def decideSystemTerminate(
+    terminateActorSystem: bool,
+    exitProcess: bool,
+    runningShutdownHook: bool,
+  ): TerminateDecision = {
+    if (terminateActorSystem)
+      if (shouldExitNow(exitProcess, runningShutdownHook)) TerminateAndExit else TerminateOnly
+    else if (exitProcess) ExitImmediately
+    else DoNothing
+  }
+
   pure def started(s: System): bool = s.reason != NoReason
+
+  // Termination removes the system hook unless a process shutdown hook is
+  // running (`cleanupActorSystemJvmHook`, `CoordinatedShutdown.scala:224-231`).
+  pure def hookAfterTermination(s: System): bool =
+    s.runningShutdownHook and s.systemHookRegistered
 
   pure def hooksCount(s: System): int =
     (if (s.systemHookRegistered) 1 else 0) + (if (s.userHookRegistered) 1 else 0)
 
-  // The run has opened its phases: it ends once no task waits, ends the
-  // system when terminate-actor-system is on, and cleans up the system hook
-  // once terminated.
+  // The run has opened its phases: it ends once no task waits, applies
+  // decideSystemTerminate for actor-system termination and process exit, and
+  // cleans up the system hook once terminated.
   pure def settle(s: System): System =
     if (s.configRejected)
       s
     else if (s.mode == Wired and started(s) and not(s.waitsForActor and s.actorAlive)) {
-      val nowTerminated = s.terminated or s.terminateActorSystem
+      val decision = decideSystemTerminate(s.terminateActorSystem, s.exitProcess, s.runningShutdownHook)
+      val willTerminate = (decision == TerminateOnly) or (decision == TerminateAndExit)
+      val willExit = (decision == ExitImmediately) or (decision == TerminateAndExit)
+      val nowTerminated = s.terminated or willTerminate
+      val waiterExits = decision == TerminateAndExit and s.waitClock and s.timeoutFirst
       {
         ...s,
         terminated: nowTerminated,
-        systemHookRegistered: if (nowTerminated) false else s.systemHookRegistered,
+        systemHookRegistered: if (nowTerminated) hookAfterTermination(s) else s.systemHookRegistered,
+        processExited: s.processExited or willExit,
+        exitedCode: if (not(s.processExited) and willExit) s.exitCode else s.exitedCode,
+        exitedBeforeTermination: s.exitedBeforeTermination or (not(s.processExited) and waiterExits),
         runDone: true,
       }
     } else if (s.mode == Unwired and started(s))
@@ -84,11 +128,16 @@ module coordinated_shutdown_system {
   pure def startRun(s: System, reason: Reason): System =
     settle(if (started(s)) s else { ...s, reason: reason })
 
-  action initWith(
+  action initFull(
     runByTerminate: bool,
     terminateActorSystem: bool,
     runByShutdownHook: bool,
     jvmShutdownHooks: bool,
+    exitProcess: bool,
+    runningShutdownHook: bool,
+    exitCode: int,
+    waitClock: bool,
+    timeoutFirst: bool,
     waitsForActor: bool,
     mode: Mode,
   ): bool = {
@@ -99,18 +148,48 @@ module coordinated_shutdown_system {
       terminateActorSystem: terminateActorSystem,
       runByShutdownHook: runByShutdownHook,
       jvmShutdownHooks: jvmShutdownHooks,
+      exitProcess: exitProcess,
+      runningShutdownHook: runningShutdownHook,
+      exitCode: exitCode,
+      waitClock: waitClock,
+      timeoutFirst: timeoutFirst,
       configRejected: rejected,
       waitsForActor: waitsForActor,
       actorAlive: not(rejected),
       reason: NoReason,
       terminated: false,
       directTerminated: false,
+      processExited: false,
+      exitedCode: 0,
+      exitedBeforeTermination: false,
       runDone: false,
       systemHookRegistered: not(rejected) and runByShutdownHook and jvmShutdownHooks,
       userHookRegistered: false,
       extensionAccessedAfterTermination: false,
     }
   }
+
+  action initWith(
+    runByTerminate: bool,
+    terminateActorSystem: bool,
+    runByShutdownHook: bool,
+    jvmShutdownHooks: bool,
+    waitsForActor: bool,
+    mode: Mode,
+  ): bool =
+    initFull(runByTerminate, terminateActorSystem, runByShutdownHook, jvmShutdownHooks, false, false, 0, true, false, waitsForActor, mode)
+
+  // exit-jvm inits keep the default hook settings (both on).
+  action initWithExit(
+    runByTerminate: bool,
+    terminateActorSystem: bool,
+    exitProcess: bool,
+    runningShutdownHook: bool,
+    exitCode: int,
+    waitsForActor: bool,
+    mode: Mode,
+  ): bool =
+    initFull(runByTerminate, terminateActorSystem, true, true, exitProcess, runningShutdownHook, exitCode, true, false, waitsForActor, mode)
 
   action initWaiting = initWith(true, true, true, true, true, Wired)
   action initNoTask = initWith(true, true, true, true, false, Wired)
@@ -123,6 +202,13 @@ module coordinated_shutdown_system {
   action initHookOnTerminateOn = initWith(true, true, true, true, false, Wired)
   action initHookOnJvmHooksOff = initWith(true, true, true, false, false, Wired)
   action initUnwired = initWith(true, true, true, true, false, Unwired)
+  action initExitAfterTerminate = initWithExit(true, true, true, false, 17, false, Wired)
+  action initExitImmediate = initWithExit(false, false, true, false, 23, false, Wired)
+  action initExitHookRunning = initWithExit(true, true, true, true, 42, false, Wired)
+  action initExitImmediateHookRunning = initWithExit(false, false, true, true, 31, false, Wired)
+  // Termination outlasts the actor-system-terminate phase timeout.
+  action initExitOnPhaseTimeout = initFull(true, true, true, true, true, false, 19, true, true, false, Wired)
+  action initExitWithoutWaitClock = initFull(true, true, true, true, true, false, 29, false, true, false, Wired)
 
   action terminate = all {
     not(system.configRejected),
@@ -134,7 +220,7 @@ module coordinated_shutdown_system {
         terminated: true,
         directTerminated: true,
         actorAlive: false,
-        systemHookRegistered: false,
+        systemHookRegistered: hookAfterTermination(system),
       }),
   }
 
@@ -195,6 +281,12 @@ module coordinated_shutdown_system {
     initConflictingConfig,
     initHookOffTerminateOff,
     initHookOnJvmHooksOff,
+    initExitAfterTerminate,
+    initExitImmediate,
+    initExitHookRunning,
+    initExitImmediateHookRunning,
+    initExitOnPhaseTimeout,
+    initExitWithoutWaitClock,
   }
 
   // Negative-control broken transitions (never wired into init or step).
@@ -202,6 +294,18 @@ module coordinated_shutdown_system {
     not(system.configRejected),
     not(system.terminated),
     system' = { ...startRun(system, CustomReason), terminated: true, systemHookRegistered: false },
+  }
+
+  action runCustomBugExitsWhenOff = all {
+    not(system.configRejected),
+    not(system.terminated),
+    system' = { ...startRun(system, CustomReason), processExited: true, exitedCode: system.exitCode },
+  }
+
+  action runCustomBugExitsDuringHook = all {
+    not(system.configRejected),
+    not(system.terminated),
+    system' = { ...startRun(system, CustomReason), processExited: true, exitedCode: system.exitCode },
   }
 
   action stopActorBugTerminatesWhenOff = all {
@@ -218,12 +322,20 @@ module coordinated_shutdown_system {
       terminateActorSystem: false,
       runByShutdownHook: true,
       jvmShutdownHooks: true,
+      exitProcess: false,
+      runningShutdownHook: false,
+      exitCode: 0,
+      waitClock: true,
+      timeoutFirst: false,
       configRejected: false,
       waitsForActor: false,
       actorAlive: true,
       reason: NoReason,
       terminated: false,
       directTerminated: false,
+      processExited: false,
+      exitedCode: 0,
+      exitedBeforeTermination: false,
       runDone: false,
       systemHookRegistered: true,
       userHookRegistered: false,
@@ -233,9 +345,11 @@ module coordinated_shutdown_system {
   action initBugRegistersSystemHookWhenJvmHooksOff =
     system' = {
       mode: Wired, runByTerminate: true, terminateActorSystem: true,
-      runByShutdownHook: true, jvmShutdownHooks: false, configRejected: false,
+      runByShutdownHook: true, jvmShutdownHooks: false, exitProcess: false,
+      runningShutdownHook: false, exitCode: 0, waitClock: true, timeoutFirst: false, configRejected: false,
       waitsForActor: false, actorAlive: true, reason: NoReason,
-      terminated: false, directTerminated: false, runDone: false,
+      terminated: false, directTerminated: false, processExited: false,
+      exitedCode: 0, exitedBeforeTermination: false, runDone: false,
       systemHookRegistered: true, userHookRegistered: false,
       extensionAccessedAfterTermination: false,
     }
@@ -261,6 +375,7 @@ module coordinated_shutdown_system {
         and not(started(system))
         and not(system.terminated)
         and not(system.directTerminated)
+        and not(system.processExited)
         and not(system.runDone)
         and not(system.systemHookRegistered)
         and not(system.userHookRegistered)
@@ -280,8 +395,22 @@ module coordinated_shutdown_system {
     // Before termination, the system hook is registered iff both flags are enabled.
     (not(system.configRejected) and not(system.terminated))
       implies (system.systemHookRegistered == (system.runByShutdownHook and system.jvmShutdownHooks)),
-    // After termination, the system hook is always removed.
-    system.terminated implies not(system.systemHookRegistered),
+    // After termination, the system hook is removed unless a shutdown hook is running.
+    (system.terminated and not(system.runningShutdownHook)) implies not(system.systemHookRegistered),
+    // Process exit never follows termination while a shutdown hook is running.
+    (system.runningShutdownHook and system.terminateActorSystem) implies not(system.processExited),
+    // Process exit never happens when exit-process is off.
+    not(system.exitProcess) implies not(system.processExited),
+    // A completed run exits with the configured exit code iff exit-process is on
+    // and no shutdown hook holds back the exit after termination.
+    (system.runDone and system.exitProcess and not(system.terminateActorSystem and system.runningShutdownHook)) implies (
+      system.processExited and system.exitedCode == system.exitCode
+    ),
+    // The process exits before termination only after a measured phase timeout.
+    system.exitedBeforeTermination implies (system.waitClock and system.timeoutFirst),
+    // A measured phase timeout exits before termination completes.
+    (system.runDone and system.processExited and system.terminateActorSystem and system.waitClock and system.timeoutFirst)
+      implies system.exitedBeforeTermination,
   }
 
   run terminateWaitsForTheActorTest =
@@ -354,10 +483,43 @@ module coordinated_shutdown_system {
       .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
       .then(accessExtensionAfterTermination).expect(system.extensionAccessedAfterTermination and hooksCount(system) == 0 and invariant)
 
+  // exit-jvm process termination (#144).
+  run exitProcessAfterTerminateTest =
+    initExitAfterTerminate
+      .then(runCustom).expect(system.terminated and system.processExited and system.exitedCode == 17 and system.runDone and invariant)
+
+  run exitProcessImmediateWhenTerminateOffTest =
+    initExitImmediate
+      .then(runCustom).expect(not(system.terminated) and system.processExited and system.exitedCode == 23 and system.runDone and invariant)
+
+  run exitProcessSkippedWhenHookRunningTest =
+    initExitHookRunning
+      .then(runCustom).expect(system.terminated and not(system.processExited) and system.systemHookRegistered and system.runDone and invariant)
+
+  run exitProcessImmediateWhileHookRunningTest =
+    initExitImmediateHookRunning
+      .then(runCustom).expect(not(system.terminated) and system.processExited and system.exitedCode == 31 and system.runDone and invariant)
+
+  run exitProcessOnPhaseTimeoutTest =
+    initExitOnPhaseTimeout
+      .then(runCustom).expect(system.terminated and system.exitedCode == 19 and system.exitedBeforeTermination and invariant)
+
+  run exitProcessWaitsWithoutWaitClockTest =
+    initExitWithoutWaitClock
+      .then(runCustom).expect(system.terminated and system.exitedCode == 29 and not(system.exitedBeforeTermination) and invariant)
+
   // Negative controls: each broken behavior violates invariant.
   run unwiredTest =
     initUnwired
       .then(runCustom).expect(system.runDone and not(system.terminated) and not(invariant))
+
+  run exitProcessBugExitsWhenOffTest =
+    initNoTask
+      .then(runCustomBugExitsWhenOff).expect(system.runDone and system.processExited and not(invariant))
+
+  run exitProcessBugExitsDuringHookTest =
+    initExitHookRunning
+      .then(runCustomBugExitsDuringHook).expect(system.runDone and system.processExited and not(invariant))
 
   run terminateOffBugTerminatesOnRunTest =
     initNoTerminateNoTask

@@ -1087,7 +1087,7 @@ def section_drop.discard_fate
   | section_drop.PathFate.Dropped => ok section_drop.PathFate.Dropped
 
 /-- [syn_check_judge::section_drop::path_is_safe]:
-    Source: 'judge/src/section_drop.rs', lines 105:0-111:1
+    Source: 'judge/src/section_drop.rs', lines 109:0-115:1
     Visibility: public -/
 def section_drop.path_is_safe
   (rule : section_drop.Rule) (fate : section_drop.PathFate) : Result Bool := do
@@ -1097,7 +1097,7 @@ def section_drop.path_is_safe
   | section_drop.PathFate.Dropped => ok false
 
 /-- [syn_check_judge::section_drop::has_unsafe_path]: loop 0:
-    Source: 'judge/src/section_drop.rs', lines 96:2-103:1
+    Source: 'judge/src/section_drop.rs', lines 100:2-107:1
     Visibility: public -/
 @[rust_loop]
 def section_drop.has_unsafe_path_loop
@@ -1118,7 +1118,7 @@ def section_drop.has_unsafe_path_loop
 partial_fixpoint
 
 /-- [syn_check_judge::section_drop::has_unsafe_path]:
-    Source: 'judge/src/section_drop.rs', lines 94:0-103:1
+    Source: 'judge/src/section_drop.rs', lines 98:0-107:1
     Visibility: public -/
 @[reducible]
 def section_drop.has_unsafe_path
@@ -1128,7 +1128,7 @@ def section_drop.has_unsafe_path
   section_drop.has_unsafe_path_loop rule paths 0#usize
 
 /-- [syn_check_judge::section_drop::same_trait]:
-    Source: 'judge/src/section_drop.rs', lines 169:0-171:1 -/
+    Source: 'judge/src/section_drop.rs', lines 173:0-175:1 -/
 def section_drop.same_trait
   (a : replaced_drop.Trait) (b : replaced_drop.Trait) : Result Bool := do
   match a with
@@ -1153,7 +1153,7 @@ def section_drop.same_trait
   | replaced_drop.Trait.Other => ok false
 
 /-- [syn_check_judge::section_drop::is_closure_trait]: loop 0:
-    Source: 'judge/src/section_drop.rs', lines 160:2-167:1
+    Source: 'judge/src/section_drop.rs', lines 164:2-171:1
     Visibility: public -/
 @[rust_loop]
 def section_drop.is_closure_trait_loop
@@ -1172,7 +1172,7 @@ def section_drop.is_closure_trait_loop
 partial_fixpoint
 
 /-- [syn_check_judge::section_drop::is_closure_trait]:
-    Source: 'judge/src/section_drop.rs', lines 158:0-167:1
+    Source: 'judge/src/section_drop.rs', lines 162:0-171:1
     Visibility: public -/
 @[reducible]
 def section_drop.is_closure_trait
@@ -1180,7 +1180,7 @@ def section_drop.is_closure_trait
   section_drop.is_closure_trait_loop rule t 0#usize
 
 /-- [syn_check_judge::section_drop::bounds_have_closure]: loop 0:
-    Source: 'judge/src/section_drop.rs', lines 149:2-156:1
+    Source: 'judge/src/section_drop.rs', lines 153:2-160:1
     Visibility: public -/
 @[rust_loop]
 def section_drop.bounds_have_closure_loop
@@ -1202,7 +1202,7 @@ def section_drop.bounds_have_closure_loop
 partial_fixpoint
 
 /-- [syn_check_judge::section_drop::bounds_have_closure]:
-    Source: 'judge/src/section_drop.rs', lines 147:0-156:1
+    Source: 'judge/src/section_drop.rs', lines 151:0-160:1
     Visibility: public -/
 @[reducible]
 def section_drop.bounds_have_closure
@@ -1212,7 +1212,7 @@ def section_drop.bounds_have_closure
   section_drop.bounds_have_closure_loop rule bounds 0#usize
 
 /-- [syn_check_judge::section_drop::generic_matches]:
-    Source: 'judge/src/section_drop.rs', lines 143:0-145:1
+    Source: 'judge/src/section_drop.rs', lines 147:0-149:1
     Visibility: public -/
 def section_drop.generic_matches
   (rule : section_drop.Rule) (generic : replaced_drop.Generic)
@@ -1226,7 +1226,7 @@ def section_drop.generic_matches
   else ok false
 
 /-- [syn_check_judge::section_drop::generic_is_closure]: loop 0:
-    Source: 'judge/src/section_drop.rs', lines 134:2-141:1
+    Source: 'judge/src/section_drop.rs', lines 138:2-145:1
     Visibility: public -/
 @[rust_loop]
 def section_drop.generic_is_closure_loop
@@ -1248,7 +1248,7 @@ def section_drop.generic_is_closure_loop
 partial_fixpoint
 
 /-- [syn_check_judge::section_drop::generic_is_closure]:
-    Source: 'judge/src/section_drop.rs', lines 132:0-141:1
+    Source: 'judge/src/section_drop.rs', lines 136:0-145:1
     Visibility: public -/
 @[reducible]
 def section_drop.generic_is_closure
@@ -1259,7 +1259,7 @@ def section_drop.generic_is_closure
   section_drop.generic_is_closure_loop rule generics «name» 0#usize
 
 /-- [syn_check_judge::section_drop::node_is_closure]:
-    Source: 'judge/src/section_drop.rs', lines 124:0-130:1
+    Source: 'judge/src/section_drop.rs', lines 128:0-134:1
     Visibility: public -/
 def section_drop.node_is_closure
   (rule : section_drop.Rule) (generics : Slice replaced_drop.Generic)
@@ -1274,7 +1274,7 @@ def section_drop.node_is_closure
   | replaced_drop.TyNode.Other => ok false
 
 /-- [syn_check_judge::section_drop::ty_is_closure]: loop 0:
-    Source: 'judge/src/section_drop.rs', lines 115:2-122:1
+    Source: 'judge/src/section_drop.rs', lines 119:2-126:1
     Visibility: public -/
 @[rust_loop]
 def section_drop.ty_is_closure_loop
@@ -1296,7 +1296,7 @@ def section_drop.ty_is_closure_loop
 partial_fixpoint
 
 /-- [syn_check_judge::section_drop::ty_is_closure]:
-    Source: 'judge/src/section_drop.rs', lines 113:0-122:1
+    Source: 'judge/src/section_drop.rs', lines 117:0-126:1
     Visibility: public -/
 @[reducible]
 def section_drop.ty_is_closure
@@ -1307,7 +1307,7 @@ def section_drop.ty_is_closure
   section_drop.ty_is_closure_loop rule generics ty 0#usize
 
 /-- [syn_check_judge::section_drop::param_is_owned_closure]:
-    Source: 'judge/src/section_drop.rs', lines 87:0-92:1
+    Source: 'judge/src/section_drop.rs', lines 91:0-96:1
     Visibility: public -/
 def section_drop.param_is_owned_closure
   (rule : section_drop.Rule) (check : section_drop.SectionCheck) :
@@ -1327,7 +1327,7 @@ def section_drop.param_is_owned_closure
     section_drop.ty_is_closure rule s s1
 
 /-- [syn_check_judge::section_drop::judge]:
-    Source: 'judge/src/section_drop.rs', lines 77:0-85:1
+    Source: 'judge/src/section_drop.rs', lines 77:0-89:1
     Visibility: public -/
 def section_drop.judge
   (rule : section_drop.Rule) (check : section_drop.SectionCheck) :

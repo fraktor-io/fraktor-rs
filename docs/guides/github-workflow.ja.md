@@ -111,10 +111,10 @@
 
 ## 6. ローカル検査と作業環境の衛生
 
-- **PR 前のローカル検査**。新しい PR を作る前に `bash scripts/check_pr.sh` を実行する。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。`check_pr.sh` が軽量ゲートと Rust の検査を遠隔またはローカルで実行し、その後に Quint と Lean の対象を検証する。[PR 前の検査](enforcement.ja.md#pr-前の検査)
-- **開いている PR の修正**。push 前に、変更箇所に絞った `cargo test`、変更した仕様の `quint test`、変更した証明の Lean ターゲットなど、該当する試験を実行する。差分の `check_fast_gates.sh` も通す。PR 全体の検査は更新後の CI で確認する。
-- **重い処理は `heavy-queue run` で包む**：
-  - `cargo` のビルドと試験、Quint（`typecheck`/`test`/`run`）、aislop、Docker ビルドは `heavy-queue run -- <コマンド>` で実行する（性能計測・ベンチは `--exclusive`）。Lean（`lake build`・`lake env lean`・Charon・Aeneas）は `tools/lean/scripts/build.sh`（内部で `heavy-queue run --kind lean --`）、`check_pr.sh` の Lean の段の `lake build` と公理の監査は `heavy-queue-lean-verify`（遠隔の機械で流し、使えないときは自分で `heavy-queue run --kind lean` に戻る。Charon・Aeneas の再抽出は Mac の `build.sh`）、`quint verify`（Apalache）は `heavy-queue-quint-verify --`（フォールバック時は `heavy-queue run --kind apalache -- timeout 300 ...`）を使う。順番待ちの外で重い処理を裏で流しっぱなしにしない。
+- **PR 前のローカル検査**。新しい PR を作る前に手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。重い検査（`scripts/check_pr.sh` の全体・Lean の証明の検査）は PR の CI で流す。PR を Draft で開き、CI が緑になったら `gh pr ready` を実行する。[PR 前の検査](enforcement.ja.md#pr-前の検査)
+- **開いている PR の修正**。push 前に、変更箇所に絞った `cargo test`、変更した仕様の `quint test`、Lean の対象の Rust を変えたときの抽出の再生成など、該当する試験を実行する。差分の `check_fast_gates.sh` も通す。PR 全体の検査は更新後の CI で確認する。
+- **重い検査は PR の CI で流す**：
+  - Lean の抽出の再生成（Charon・Aeneas）は `tools/lean/scripts/build.sh` か対象の `extract.sh` から流す。機械全体で1つのロックを取るので、2本目の Lean は1本目が終わるまで待つ。Lean の証明の検査（`lake build`・公理の監査）は手元では流さず、Draft の PR の CI で流す（#632）。変えた `.qnt` の `quint verify`（Apalache）は時間の上限を付けて流す（`timeout 300 ...`）。重い処理を裏で流しっぱなしにしない。
   - 待機が長時間になる場合は `nohup ... > <ログ> 2>&1 &` で切り離して流し、停止するときは自分が起動した PID のみを指定する（`pkill -f` は他の作業ツリーのプロセスを巻き込むため禁止）。
   - 出どころ：オーナー・レビュー担当（2026-12-06、2026-12-07）、事故再発防止（2026-12-03）
 - **`target/` と `CARGO_TARGET_DIR`**：
@@ -128,4 +128,4 @@
 
 ## 7. 性能改善の検証
 
-Actor の性能改善では、同じ機械・条件で変更前後を交互に 5 回計測する。`bash scripts/bench_actor_compare.sh` は `heavy-queue run --exclusive` でベンチマークを実行する。`ping_pong`、`tell_throughput`、`mpsc_contention`、`spawn_lifecycle` の結果と条件を PR 本文に書く。マージ後は `main` で他の Actor 実装との比較を再計測する。[比較ベンチマークのスクリプト](../../scripts/bench_actor_compare.sh)
+Actor の性能改善では、同じ機械・条件で変更前後を交互に 5 回計測する。`bash scripts/bench_actor_compare.sh` でベンチマークを実行する。ほかの重い処理が動いていない機械で流す。`ping_pong`、`tell_throughput`、`mpsc_contention`、`spawn_lifecycle` の結果と条件を PR 本文に書く。マージ後は `main` で他の Actor 実装との比較を再計測する。[比較ベンチマークのスクリプト](../../scripts/bench_actor_compare.sh)

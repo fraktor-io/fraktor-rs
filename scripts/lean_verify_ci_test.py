@@ -357,7 +357,12 @@ class DiffSyncAxiomsAndGateTests(unittest.TestCase):
         # Negative control (#576): the verify job used to skip every merge group.
         wf = yaml.safe_load((ROOT / ".github/workflows/lean-verify.yml").read_text(encoding="utf-8"))
         jobs = wf["jobs"]
-        self.assertEqual(jobs["verify"]["if"], "needs.changes.outputs.should_run == 'true'")
+        # The Draft guard (#640) skips a Draft pull_request only.
+        self.assertEqual(
+            jobs["verify"]["if"],
+            "needs.changes.outputs.should_run == 'true'"
+            " && !(github.event_name == 'pull_request' && github.event.pull_request.draft)",
+        )
         self.assertEqual(jobs["gate"]["needs"], ["changes", "verify"])
         self.assertNotIn("merge-group-precondition", jobs)
         self.assertNotIn("record-precondition", jobs)

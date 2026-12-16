@@ -354,9 +354,10 @@ def instrumented(spec):
         spec,
         [
             ("  var w: World\n", "  var w: World\n  var last: str\n"),
+            ("  action step = {", LABELS + "  action step = {"),
             (
                 "  action init = {\n    nondet afo = Bool.oneOf()\n    nondet fnRoot = Bool.oneOf()\n    initWithRoot(Fixed, afo, fnRoot)\n  }",
-                LABELS + "  action init = {\n    nondet afo = Bool.oneOf()\n    nondet fnRoot = Bool.oneOf()\n"
+                "  action init = {\n    nondet afo = Bool.oneOf()\n    nondet fnRoot = Bool.oneOf()\n"
                 '    all { initWithRoot(Fixed, afo, fnRoot), last\' = "init" }\n  }',
             ),
             (
@@ -371,7 +372,7 @@ def instrumented(spec):
     )
     defs = "".join(f"  val {name} = {expr}\n" for name, expr in witnesses.items())
     cut = head.index("\n}\n")
-    return head[:cut] + "\n\n" + defs + "}\n", actions, list(witnesses)
+    return head[:cut] + "\n\n" + defs + head[cut + 1 :], actions, list(witnesses)
 
 
 def check_witnesses(model, work, args):
