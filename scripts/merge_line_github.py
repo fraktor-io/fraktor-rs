@@ -53,34 +53,16 @@ from merge_line_checks import (
     required_checks,
     review_start,
 )
+from merge_line_graphql import Runner, list_open, read_details
 
 BUG_LABEL = "bug"
 NOT_EJECTED = {"merged", "manual"}
 TRANSIENT = re.compile(r"error connecting|TLS handshake|timed out|timeout|connection reset|EOF|HTTP 50[234]", re.I)
 
-LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
- pullRequests(states:OPEN,baseRefName:"main",first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
-  pageInfo{hasNextPage endCursor} nodes{number isDraft isCrossRepository isInMergeQueue}}}}"""
-
-PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
- autoMergeRequest{enabledAt}
- ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
- lastForcePush:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}
- reviews(last:100){nodes{author{login} commit{oid} submittedAt}}
- labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
- timelineItems(last:100,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{
-  __typename ... on RemovedFromMergeQueueEvent{createdAt reason} ... on HeadRefForcePushedEvent{afterCommit{oid}}
-  ... on PullRequestCommit{commit{oid}}}}
- commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){totalCount nodes{__typename
-  ... on CheckRun{name status conclusion startedAt completedAt databaseId title checkSuite{createdAt}}
-  ... on StatusContext{context state createdAt description creator{login}}}}}}}}"""
-
 ARM = (
     "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge("
     "input:{pullRequestId:$id,expectedHeadOid:$head,mergeMethod:SQUASH}){clientMutationId}}"
 )
-
-Runner = Callable[[list[str]], str]
 
 
 def gh(args: list[str]) -> str:
@@ -114,33 +96,11 @@ def required_names(run: Runner, repo: str) -> frozenset[str]:
     return frozenset(raw)
 
 
-def graphql(run: Runner, query: str, **variables: str) -> dict:
-    args = ["api", "graphql", "-f", f"query={query}"]
-    for key, value in variables.items():
-        args += ["-f", f"{key}={value}"]
-    response = json.loads(run(args))
-    if response.get("errors") or not isinstance(response.get("data"), dict):
-        raise RuntimeError("incomplete GraphQL response")
-    return response["data"]
-
-
 @dataclass(frozen=True)
 class Line:
     pulls: list[Pull]
     node_ids: dict[int, str]
     queued_outside: tuple[int, ...]
-
-
-def list_open(run: Runner, owner: str, name: str) -> list[dict]:
-    """Every open PR to main, all pages."""
-    nodes, cursor = [], None
-    while True:
-        variables = {"owner": owner, "name": name} | ({"cursor": cursor} if cursor else {})
-        page = graphql(run, LIST_QUERY, **variables)["repository"]["pullRequests"]
-        nodes += page["nodes"]
-        if not page["pageInfo"]["hasNextPage"]:
-            return nodes
-        cursor = page["pageInfo"]["endCursor"]
 
 
 def review_app(run: Runner, repo: str, head: str, check: dict) -> dict:
@@ -209,13 +169,12 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     the PRs in the merge queue that are not in the line (fork or draft), read before filtering."""
     owner, name = repo.split("/")
     listed = list_open(run, owner, name)
-    numbers = [p["number"] for p in listed if not p["isDraft"] and not p["isCrossRepository"]]
+    heads = {p["number"]: p["headRefOid"] for p in listed if not p["isDraft"] and not p["isCrossRepository"]}
+    numbers = heads.keys()
     outside = tuple(p["number"] for p in listed if p["isInMergeQueue"] and p["number"] not in numbers)
     if not numbers:
         return Line([], {}, outside)
-    fields = " ".join(f"p{n}:pullRequest(number:{n}){{{PR_FIELDS}}}" for n in numbers)
-    query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}"
-    raw = graphql(run, query, owner=owner, name=name)["repository"]
+    raw = read_details(run, repo, heads)
     required = required_names(run, repo)
     now = dt.datetime.now(dt.timezone.utc)
     for n in numbers:
@@ -283,13 +242,8 @@ def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
         raise RuntimeError(f"#{r['number']} head changed while reading checks")
     rollup = head_commit.get("statusCheckRollup") or {}
     contexts = rollup.get("contexts") or {"totalCount": 0, "nodes": []}
-    for what, connection in (
-        ("check contexts", contexts),
-        ("labels", r["labels"]),
-        ("review threads", r["reviewThreads"]),
-    ):
-        if connection["totalCount"] > len(connection["nodes"]):
-            raise RuntimeError(f"#{r['number']} has {connection['totalCount']} {what}; only the first 100 were read")
+    if r["labels"]["totalCount"] != len(r["labels"]["nodes"]):
+        raise RuntimeError(f"#{r['number']} incomplete labels")
     labels = {label["name"] for label in r["labels"]["nodes"]}
     bugbot = latest_check(contexts["nodes"], "Cursor Bugbot")
     return Pull(

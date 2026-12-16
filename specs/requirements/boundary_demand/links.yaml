@@ -10,6 +10,7 @@ quint:
       model_internal: [init, step, idle]
 pekko:
   ref: v2.0.0
+  case_wrappers: [assertAllStagesStopped]
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
 ledger:
   nodes:
@@ -25,12 +26,14 @@ scenarios:
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
       - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::to_strict
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::have_all_events_accessible_from_manual_probes
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-525
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-594
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:33-55
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82
   SCN-SBD-002:
     quint_runs: [boundary_demand::inputBoundaryPrefetchAndBatchReplenishTest]
@@ -116,6 +119,7 @@ scenarios:
       - test_sink_probe::expectNextChainingPF
     mbt_replays: [mbt-replays/stream-test-sink-probe.json]
     rust_tests:
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
       - crates/fraktor-stream-testkit/tests/test_sink_probe_mbt_test.rs::test_sink_probe_runs_replay
       - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_or_error_fail_if_the_next_element_is_not_the_expected_one
       - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_error_fail_if_no_error_signalled
@@ -124,6 +128,7 @@ scenarios:
       - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_pf_should_fail_with_wrong_element
       - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::expect_next_chaining_pf_should_fail_with_wrong_element
     pekko_sources:
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:67
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:729-740
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:800-813
@@ -209,6 +214,13 @@ source_cases:
     case: produce element
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+    case: have all events accessible from manual probes
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+    case: handle gracefully partial function that is not suitable
+    scenarios: [SCN-SBD-006]
+    gaps: [GAP-SBD-002]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
     case: properly update pendingRequest in expectRequest
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
@@ -279,3 +291,12 @@ source_cases:
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#expectNextN given specific elements for java list"
     scenarios: [SCN-SBD-005]
+
+gaps:
+  - id: GAP-SBD-002
+    kind: missing-in-quint
+    issue: "#677"
+    note: >-
+      TestPublisherSubscriberSpec.scala:66 checks rejection of an unmatched publisher
+      event by expectEventPF. The Rust test checks both probes, but SCN-SBD-006
+      models only the subscriber rejection at line 67.

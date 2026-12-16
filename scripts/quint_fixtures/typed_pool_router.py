@@ -58,7 +58,7 @@ FIXTURE = Fixture(
                 ("poolStopped' = not(remains),", "poolStopped' = false,"),
             ),
             runs=("stopsAfterLastChildTest",),
-            violates=("stopsWhenLastChildHandled", "handleTerminated"),
+            violates=("routeesAreKnownChildren", "handleTerminated"),
         ),
         # A key that stays with its owner after the owner stopped is lost.
         Mutant(

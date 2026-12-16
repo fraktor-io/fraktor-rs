@@ -100,6 +100,14 @@
     "stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala": {
       "cases": [
         {
+          "line": 33,
+          "name": "have all events accessible from manual probes"
+        },
+        {
+          "line": 57,
+          "name": "handle gracefully partial function that is not suitable"
+        },
+        {
           "line": 72,
           "name": "properly update pendingRequest in expectRequest"
         }

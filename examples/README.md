@@ -125,6 +125,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 61 | `classic_dispatcher_selection` | Selecting a classic child's dispatcher with `Props::with_dispatcher` (implicit default, explicit `DEFAULT_DISPATCHER_ID`, named dispatcher) and comparing worker threads; a child without a name stays on the default dispatcher even when its parent runs elsewhere | Beginner | classic | `docs/src/test/scala/docs/dispatcher/DispatcherDocSpec.scala` (`#defining-dispatcher-in-code`) |
 | 62 | `classic_mailbox_selection` | Selecting a named bounded mailbox for a classic child with `Props::with_mailbox` and printing the numbers each child receives | Beginner | classic | `docs/src/test/scala/docs/dispatcher/DispatcherDocSpec.scala` (`#defining-mailbox-in-code`) |
 | 63 | `classic_logging` | Logging at DEBUG, INFO and WARNING from a classic actor through `Props::diagnostic` and checking the events with `EventFilter` and `FraktorSpec::intercept` | Beginner | classic | `docs/src/test/scala/docs/event/LoggingDocSpec.scala` (`#my-actor`) |
+| 64 | `classic_aggregator` | Collect hotel quotes in price order. Return the available quotes after a receive timeout if a hotel stays silent. | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala` (`#behavior`) |
 
 ### Test Examples (`examples/tests/`)
 

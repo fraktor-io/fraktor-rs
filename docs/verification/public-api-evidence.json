@@ -2172,6 +2172,10 @@
     "exclude": "test-harness",
     "reason": "試験用の線形グラフを組み立て、グラフが静止するまで駆動するテストキットの入口。実行した stage の公開経路は個別に記録する。"
   },
+  "stream-all-stages-stopped-test-harness": {
+    "exclude": "test-harness",
+    "reason": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: runs a test block, then waits until the materializer retains no running stream. stream_test_kit_all_stages_stopped_test.rs covers the pass path, a stream that stops after the block, and a negative control with a stream left running (#677)."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"
@@ -2466,6 +2470,10 @@
     ],
     "scope": "Refuse a virtual nodes factor below 1 and select the routee owning the hash key of a message on the classic consistent hash ring the typed logic routes with."
   },
+  "typed-consumed-unhandled-test-harness": {
+    "exclude": "test-harness",
+    "reason": "BehaviorTestKit's count of messages a behavior left unhandled after consuming them by value (#514). actor_context_delegate_spec checks the recording path; typed-context-delegate covers the real system's empty UnhandledMessage."
+  },
   "typed-context-delegate": {
     "mbt": [
       "typed-context-delegate-resolver"
@@ -2475,7 +2483,7 @@
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateUnhandledPublishesAndSwitches",
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateFailureResumesTypedSupervisor"
     ],
-    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled, and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
+    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled (with an empty typed envelope when the delegator consumed the message, on every ActorContext implementation), and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
   },
   "typed-event-subclass-links": {
     "lean": [

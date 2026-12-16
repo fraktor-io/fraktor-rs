@@ -36,8 +36,16 @@ class ClassifyTests(unittest.TestCase):
     def test_a_spec_runs_without_the_registration(self):
         self.assertEqual(quint_changes.classify({"crates/a/specs/a.qnt"}), (True, False))
 
-    def test_the_workflow_runs_without_the_registration(self):
-        self.assertEqual(quint_changes.classify({".github/workflows/quint-verify.yml"}), (True, False))
+    def test_the_recorded_pass_files_and_workflows_disable_the_recorded_passes(self):
+        """Code from the tested tree decides what a recorded pass skips, so its change runs every spec (#597)."""
+        for path in (
+            ".github/workflows/quint-verify.yml",
+            ".github/workflows/quint-result-record.yml",
+            "scripts/quint_result_cache.py",
+            "scripts/quint_result_record.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(quint_changes.classify({path}), (True, True))
 
     def test_the_registration_runs_with_the_registration(self):
         for path in ("quint-verify.json", "quint-verify/a.json", "scripts/mbt_registry.py"):
@@ -156,13 +164,24 @@ class MainMovedTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_the_empty_shard_plan_stops_at_every_registry_change(self):
+        """registry_changed runs every spec, so the base planner must not mark a shard empty (#597)."""
+        workflow = (ROOT / ".github/workflows/quint-verify.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("      - name: Check whether the base can plan empty shards") :]
+        guard = step[step.index("git diff --quiet") :]
+        guard = guard[: guard.index("; then")].split()
+        for pattern in quint_changes.REGISTRY:
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern.removesuffix("/*"), guard)
+
     def test_the_workflow_takes_the_base_from_this_script(self):
         workflow = (ROOT / ".github/workflows/quint-verify.yml").read_text(encoding="utf-8")
         code = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
         self.assertNotIn("pull_request.base.sha", code)
         self.assertIn("python3 scripts/quint_changes.py --event", workflow)
         self.assertIn(
-            "base-ref: ${{ needs.changes.outputs.registry_changed != 'true' && needs.changes.outputs.base || '' }}",
+            "base-ref: ${{ needs.changes.outputs.pr_run == '' && needs.changes.outputs.registry_changed != 'true'"
+            " && needs.changes.outputs.base || '' }}",
             workflow,
         )
 

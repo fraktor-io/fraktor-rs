@@ -43,7 +43,7 @@ FIXTURE = stream_fixture(
                 ),
             ),
             runs=("fromPartialReplaceAttributesTest",),
-            violates=("mostSpecificDispWins", "materialize"),
+            violates=("asyncReachesStage", "materialize"),
         ),
         # Inherited supervision is dropped: the stage keeps the default stopping decider.
         Mutant(

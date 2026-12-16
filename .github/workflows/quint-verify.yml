@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+# The versions every Quint Verify step uses. A recorded pass (#597) is keyed by
+# these and by the action's commit, read from this file.
+env:
+  QUINT_VERSION: "0.35.0"
+  APALACHE_VERSION: "0.62.4"
+
 # One run per PR. A push cancels the run for the older head; the cancelled
 # suite stays on that older head (#1249). Only a push cancels, so a reopen on
 # the same head waits instead. A re-run keeps the head of its first attempt,
@@ -40,15 +46,22 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # actions: read lists the recorded passes (#597).
+    permissions:
+      contents: read
+      actions: read
     outputs:
       plan: ${{ steps.shards.outputs.plan }}
       should_run: ${{ steps.filter.outputs.should_run }}
       registry_changed: ${{ steps.filter.outputs.registry_changed }}
       base: ${{ steps.filter.outputs.base }}
-      empty_shards: ${{ steps.empty.outputs.empty_shards || '[]' }}
-      full_count: ${{ steps.full.outputs.count }}
-      full_minutes: ${{ steps.full.outputs.minutes }}
-      full_manifest: ${{ steps.full.outputs.manifest }}
+      empty_shards: ${{ steps.cache.outputs.empty_shards || steps.empty.outputs.empty_shards || '[]' }}
+      pr_run: ${{ steps.cache.outputs.pr_run }}
+      pr_shards: ${{ steps.cache.outputs.pr_shards || '[1, 2, 3, 4, 5, 6, 7]' }}
+      full_run: ${{ steps.cache.outputs.full_run }}
+      full_count: ${{ steps.cache.outputs.full_count || steps.full.outputs.count }}
+      full_minutes: ${{ steps.cache.outputs.full_minutes || steps.full.outputs.minutes }}
+      full_manifest: ${{ steps.cache.outputs.full_manifest || steps.full.outputs.manifest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +104,9 @@ jobs:
           if [[ -z "$base" || -e .quint-verify-ci || -L .quint-verify-ci ]]; then
             exit 0
           fi
+          # Every path of quint_changes.REGISTRY: a registry change runs every spec on every shard.
           if ! git diff --quiet --no-renames "$base" HEAD -- .github/workflows/quint-verify.yml \
+              .github/workflows/quint-result-record.yml scripts/quint_result_cache.py scripts/quint_result_record.py \
               scripts/quint_changes.py scripts/quint_empty_shards.py scripts/quint_pr_shards.py scripts/mbt_registry.py quint-verify.json quint-verify; then
             exit 0
           fi
@@ -99,9 +114,13 @@ jobs:
           if [[ -n "$changed" ]]; then
             echo "base=$base" >> "$GITHUB_OUTPUT"
           fi
+      # The recorded-pass lookup also needs the selector, in a merge group and
+      # a pull request from this repository.
       - name: Check out the PR action's selector
         id: selector
-        if: steps.plan.outputs.base != ''
+        if: >-
+          steps.plan.outputs.base != '' || github.event_name == 'merge_group'
+          || github.event.pull_request.head.repo.full_name == github.repository
         # Leave time for change detection and Full selection if this optional fetch stalls.
         timeout-minutes: 1
         continue-on-error: true
@@ -115,7 +134,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Find empty PR shards before setting up Quint and Apalache
         id: empty
-        if: steps.selector.outcome == 'success'
+        if: steps.selector.outcome == 'success' && steps.plan.outputs.base != ''
         env:
           BASE: ${{ steps.plan.outputs.base }}
         shell: bash
@@ -166,10 +185,40 @@ jobs:
           fi
           python3 scripts/quint_full_frame.py --base "$base" --output "$RUNNER_TEMP/quint-full.json" --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # A spec whose inputs already passed, recorded in the main cache scope by
+      # Quint Result Record, is left out of the PR shards and the full job and
+      # named in the log with its key (#597). A fork pull request neither reads
+      # nor writes the records, and a change to the registration, the planner,
+      # the recorded-pass files or either workflow (registry_changed) runs
+      # every spec without them. Without the selector, or with an unreadable
+      # record list, every planned spec runs.
+      - name: Leave out the specs with a recorded pass
+        id: cache
+        if: >-
+          (github.event_name == 'merge_group'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && steps.filter.outputs.registry_changed == 'false'
+          && (steps.filter.outputs.should_run == 'true' || steps.full.outputs.count != '0')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHOULD_RUN: ${{ steps.filter.outputs.should_run }}
+          BASE_REF: ${{ steps.filter.outputs.base }}
+        run: |
+          pr=()
+          if [[ "$SHOULD_RUN" == true ]]; then
+            pr=(--pr --base-ref "$BASE_REF")
+          fi
+          python3 scripts/quint_result_cache.py lookup "${pr[@]}" \
+            --full-manifest "$RUNNER_TEMP/quint-full.json" --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+
   quint-verify-pr:
     name: Quint Verify (PR, shard ${{ matrix.shard }}/7)
     needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
+    if: >-
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+      && needs.changes.outputs.should_run == 'true' && needs.changes.outputs.pr_shards != '[]'
+      && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # Run shards on self-hosted runners of either architecture (#598): merge
     # groups use the fraktor pool, same-repo PRs its fraktor-pr runners, and
     # fork PRs fall back to ubuntu-latest. A merge group checks the specs its
@@ -178,7 +227,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        # Only the shards left with a spec to run once recorded passes are left out (#597).
+        shard: ${{ fromJSON(needs.changes.outputs.pr_shards) }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -198,16 +248,44 @@ jobs:
           SHARD: ${{ matrix.shard }}
           BASE: ${{ needs.changes.outputs.base }}
           PLAN: ${{ needs.changes.outputs.plan }}
-        run: python3 scripts/quint_pr_shards.py --base "$BASE" --plan "$PLAN" --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120 --output "$RUNNER_TEMP/quint-verify.json"
-      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
+          RUN_PLAN: ${{ needs.changes.outputs.pr_run }}
+        run: python3 scripts/quint_pr_shards.py --base "$BASE" --plan "$PLAN" --run-plan "$RUN_PLAN" --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120 --output "$RUNNER_TEMP/quint-verify.json"
+      # With a run plan the manifest holds exactly the specs to run, so an
+      # empty base-ref makes the action run all of them.
+      - id: verify
+        uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         if: ${{ !contains(fromJSON(needs.changes.outputs.empty_shards || '[]'), matrix.shard) }}
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
           mode: pr
-          quint-version: "0.35.0"
-          apalache-version: "0.62.4"
-          base-ref: ${{ needs.changes.outputs.registry_changed != 'true' && needs.changes.outputs.base || '' }}
+          quint-version: ${{ env.QUINT_VERSION }}
+          apalache-version: ${{ env.APALACHE_VERSION }}
+          base-ref: ${{ needs.changes.outputs.pr_run == '' && needs.changes.outputs.registry_changed != 'true' && needs.changes.outputs.base || '' }}
           working-directory: .
+      # Quint Result Record reads this after the run, from the default branch,
+      # and records only what the job's conclusion and the tested commit confirm.
+      - name: Name the specs this shard verified
+        if: >-
+          steps.verify.outcome == 'success' && needs.changes.outputs.pr_run != ''
+          && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          RUN_PLAN: ${{ needs.changes.outputs.pr_run }}
+          SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: >-
+          python3 scripts/quint_result_cache.py evidence --mode pr --manifest "$RUNNER_TEMP/quint-verify.json"
+          --plan "$RUN_PLAN" --shard "$SHARD" --output "$RUNNER_TEMP/quint-pass/evidence.json"
+      - name: Upload the verified specs
+        if: >-
+          steps.verify.outcome == 'success' && needs.changes.outputs.pr_run != ''
+          && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quint-pass-pr-${{ matrix.shard }}
+          path: ${{ runner.temp }}/quint-pass/evidence.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
 
   # Runs the specs the PR changes with full_max_steps and full_timeout_sec
   # (#1463): #1462 deadlocked only past the PR depth and #1476 ran past its
@@ -228,13 +306,34 @@ jobs:
         env:
           MANIFEST: ${{ needs.changes.outputs.full_manifest }}
         run: printf '%s\n' "$MANIFEST" > "$RUNNER_TEMP/quint-full.json"
-      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
+      - id: verify
+        uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-full.json
           mode: full
-          quint-version: "0.35.0"
-          apalache-version: "0.62.4"
+          quint-version: ${{ env.QUINT_VERSION }}
+          apalache-version: ${{ env.APALACHE_VERSION }}
           working-directory: .
+      - name: Name the specs this job verified
+        if: >-
+          steps.verify.outcome == 'success' && needs.changes.outputs.full_run != ''
+          && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          FULL_RUN: ${{ needs.changes.outputs.full_run }}
+        run: >-
+          python3 scripts/quint_result_cache.py evidence --mode full --manifest "$RUNNER_TEMP/quint-full.json"
+          --plan "$FULL_RUN" --output "$RUNNER_TEMP/quint-pass/evidence.json"
+      - name: Upload the verified specs
+        if: >-
+          steps.verify.outcome == 'success' && needs.changes.outputs.full_run != ''
+          && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quint-pass-full
+          path: ${{ runner.temp }}/quint-pass/evidence.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
 
   gate:
     name: Quint Verify Gate
@@ -252,6 +351,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           SHOULD_RUN: ${{ needs.changes.outputs.should_run }}
+          PR_SHARDS: ${{ needs.changes.outputs.pr_shards }}
           FULL_COUNT: ${{ needs.changes.outputs.full_count }}
           VERIFY_RESULT: ${{ needs.quint-verify-pr.result }}
           FULL_RESULT: ${{ needs.quint-verify-full-changed.result }}
@@ -276,7 +376,8 @@ jobs:
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
             exit 0
           fi
-          if [[ "$SHOULD_RUN" == true && "$VERIFY_RESULT" != success ]]; then
+          # Recorded passes can leave no PR shard to run (#597).
+          if [[ "$SHOULD_RUN" == true && "$PR_SHARDS" != '[]' && "$VERIFY_RESULT" != success ]]; then
             printf 'Quint Verify (PR) required but returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
             exit 1
           fi
@@ -364,6 +465,6 @@ jobs:
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
           mode: full
-          quint-version: "0.35.0"
-          apalache-version: "0.62.4"
+          quint-version: ${{ env.QUINT_VERSION }}
+          apalache-version: ${{ env.APALACHE_VERSION }}
           working-directory: .

@@ -14,90 +14,101 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Full port of Pekko v2.0.0 `TestPublisherSubscriberSpec.scala` (3 cases)
-//! wired through `Source::from_publisher` and `Sink::from_subscriber` / `TestSink::probe`.
+//! Port of Pekko v2.0.0 `TestPublisherSubscriberSpec.scala` (3 cases), following the upstream
+//! bodies line by line. Upstream configures `initial-input-buffer-size = 2` and
+//! `max-input-buffer-size = 2` (`TestPublisherSubscriberSpec.scala:27-30`).
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use fraktor_stream_kernel::kernel::{
   attributes::StreamAttributes,
+  boundary::Publisher,
   dsl::{Sink, Source},
   materializer::StreamMaterializer,
 };
-use fraktor_stream_testkit::testkit::{PublisherEvent, SubscriberEvent, TestPublisher, TestSink, TestSubscriber};
+use fraktor_stream_testkit::testkit::{PublisherEvent, StreamTestKit, SubscriberEvent, TestPublisher, TestSubscriber};
 
-/// Case 1 (`TestPublisherSubscriberSpec.scala:30-55`):
-/// "TestPublisher and TestSubscriber must have all events accessible from manual probes".
+fn materializer() -> StreamMaterializer {
+  let attributes = StreamAttributes::default().with_input_buffer(2, 2).expect("valid input buffer");
+  StreamMaterializer::new(attributes)
+}
+
+/// `TestPublisherSubscriberSpec.scala:33-55`.
 #[test]
 fn have_all_events_accessible_from_manual_probes() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
-  let upstream = TestPublisher::<i32>::manual_probe();
-  let downstream = TestSubscriber::<i32>::manual_probe();
-  let () = Source::from_publisher(upstream.clone()).run_with(&Sink::from_subscriber(downstream.clone()), &mat);
+  let mat = materializer();
+  StreamTestKit::assert_all_stages_stopped(&mat, || {
+    let upstream = TestPublisher::<i32>::manual_probe();
+    let downstream = TestSubscriber::<i32>::manual_probe();
+    Source::from_publisher(upstream.clone()).run_with(&Sink::as_publisher(false), &mat).subscribe(downstream.clone());
 
-  let SubscriberEvent::OnSubscribe(sub) = downstream.expect_event() else {
-    panic!("expected OnSubscribe");
-  };
-  assert_eq!(upstream.expect_event(), PublisherEvent::Subscribe);
+    upstream.expect_subscription();
+    let SubscriberEvent::OnSubscribe(downstream_subscription) = downstream.expect_event() else {
+      panic!("expected OnSubscribe");
+    };
 
-  sub.request(1);
-  assert_eq!(upstream.expect_event(), PublisherEvent::RequestMore(1));
-  upstream.send_next(1);
-  assert!(matches!(downstream.expect_event(), SubscriberEvent::OnNext(1)));
+    upstream.send_next(1);
+    downstream_subscription.request(1);
+    let requested = upstream.expect_event_pf(|event| match event {
+      | PublisherEvent::RequestMore(e) => Some(*e),
+      | _ => None,
+    });
+    assert_eq!(requested, 1);
+    let SubscriberEvent::OnNext(element) = downstream.expect_event() else {
+      panic!("expected OnNext");
+    };
+    assert_eq!(element, 1);
 
-  sub.request(1);
-  assert_eq!(upstream.expect_event(), PublisherEvent::RequestMore(1));
-  upstream.send_next(2);
-  assert!(matches!(downstream.expect_event(), SubscriberEvent::OnNext(2)));
+    upstream.send_next(1);
+    downstream_subscription.request(1);
+    assert_eq!(downstream.expect_next_pf(|&e| Some(e)), 1);
 
-  upstream.send_complete();
-  assert!(matches!(downstream.expect_event(), SubscriberEvent::OnComplete));
+    upstream.send_complete();
+    assert!(matches!(downstream.expect_event(), SubscriberEvent::OnComplete));
+  });
 }
 
-/// Case 2 (`TestPublisherSubscriberSpec.scala:57-70`):
-/// "TestPublisher and TestSubscriber must handle gracefully partial function that is not suitable".
+/// `TestPublisherSubscriberSpec.scala:57-70`.
 #[test]
 fn handle_gracefully_partial_function_that_is_not_suitable() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
-  let upstream = TestPublisher::<i32>::probe();
-  let downstream = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
+  let mat = materializer();
+  StreamTestKit::assert_all_stages_stopped(&mat, || {
+    let upstream = TestPublisher::<i32>::manual_probe();
+    let downstream = TestSubscriber::<i32>::manual_probe();
+    Source::from_publisher(upstream.clone()).run_with(&Sink::as_publisher(false), &mat).subscribe(downstream.clone());
+    upstream.expect_subscription();
+    let SubscriberEvent::OnSubscribe(downstream_subscription) = downstream.expect_event() else {
+      panic!("expected OnSubscribe");
+    };
 
-  downstream.request(1);
-  let pub_mismatch = catch_unwind(AssertUnwindSafe(|| {
-    upstream.expect_event_pf(|ev| matches!(ev, PublisherEvent::CancelSubscription).then_some(()));
-  }));
-  assert!(pub_mismatch.is_err(), "unsuitable partial function on publisher must fail");
+    upstream.send_next(1);
+    downstream_subscription.request(1);
+    let publisher_mismatch = catch_unwind(AssertUnwindSafe(|| {
+      upstream.expect_event_pf(|event| matches!(event, PublisherEvent::Subscribe).then_some(()));
+    }));
+    assert!(publisher_mismatch.is_err(), "an unsuitable partial function on the publisher must fail");
+    // Upstream `expectNextPF[String] { case e: String => e }` never matches an `Int` element.
+    let subscriber_mismatch = catch_unwind(AssertUnwindSafe(|| {
+      downstream.expect_next_pf(|_: &i32| None::<String>);
+    }));
+    assert!(subscriber_mismatch.is_err(), "an unsuitable partial function on the subscriber must fail");
 
-  upstream.send_next(1);
-  let sub_mismatch = catch_unwind(AssertUnwindSafe(|| {
-    let _ = downstream.expect_next_pf(|&x| (x == 99).then_some(x));
-  }));
-  assert!(sub_mismatch.is_err(), "unsuitable partial function on subscriber must fail");
-
-  upstream.send_complete();
-  downstream.expect_complete();
+    upstream.send_complete();
+  });
 }
 
-/// Case 3 (`TestPublisherSubscriberSpec.scala:72-82`):
-/// "TestPublisher and TestSubscriber must properly update pendingRequest in expectRequest".
+/// `TestPublisherSubscriberSpec.scala:72-83`.
 #[test]
 fn properly_update_pending_request_in_expect_request() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = materializer();
   let upstream = TestPublisher::<i32>::probe();
-  let downstream = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
+  let downstream = TestSubscriber::<i32>::manual_probe();
 
-  downstream.request(3);
-  assert_eq!(upstream.expect_request(), 3);
-  assert_eq!(upstream.pending_request(), 3);
+  let () = Source::from_publisher(upstream.clone()).run_with(&Sink::from_subscriber(downstream.clone()), &mat);
 
+  downstream.expect_subscription().request(10);
+
+  assert_eq!(upstream.expect_request(), 10);
   upstream.send_next(1);
-  assert_eq!(upstream.pending_request(), 2);
   downstream.expect_next(1);
-
-  downstream.request(2);
-  assert_eq!(upstream.expect_request(), 2);
-  assert_eq!(upstream.pending_request(), 4);
-
-  upstream.send_complete();
-  downstream.expect_complete();
 }

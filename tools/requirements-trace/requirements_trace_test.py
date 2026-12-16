@@ -669,6 +669,21 @@ class FindingsTests(unittest.TestCase):
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_invalid_case_wrappers_report_a_finding_and_skip_only_that_domain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = Fixture(Path(tmp))
+            valid = rt.contexts(Tree(fx.root))
+            for value in (None, "wrapper", [None], ["bad name"]):
+                with self.subTest(value=value):
+                    fx.links["pekko"]["case_wrappers"] = value
+                    fx.save()
+                    invalid = rt.contexts(Tree(fx.root))
+                    out = io.StringIO()
+                    self.assertEqual(trace_snapshot.verify(fx.root, invalid + valid, fx.pekko, out), 1)
+                    self.assertIn("case_wrappers", out.getvalue())
+                    self.assertTrue(any("case_wrappers" in f.render() for f in rt.findings(Tree(fx.root))))
+                    self.assertEqual(trace_snapshot.write(fx.root, invalid, fx.pekko, io.StringIO()), 1)
+
     def test_verify_fails_when_the_source_moved(self):
         with tempfile.TemporaryDirectory() as tmp:
             fx = Fixture(Path(tmp))
@@ -706,9 +721,19 @@ class SnapshotTests(unittest.TestCase):
         intercept = '  "creating a top-level actor" in EventFilter[Ex](occurrences = 1).intercept {\n  }\n'
         self.assertEqual(trace_snapshot.spec_cases(intercept), [{"line": 1, "name": "creating a top-level actor"}])
 
+    def test_assert_all_stages_stopped_case_is_read_with_its_line(self):
+        spec = 'class StreamSpec {\n  "manual probes" in assertAllStagesStopped {\n  }\n}\n'
+        self.assertEqual(trace_snapshot.spec_cases(spec), [])
+        cases = trace_snapshot.spec_cases(spec, case_wrappers=("assertAllStagesStopped",))
+        self.assertEqual(cases, [{"line": 2, "name": "manual probes"}])
+
     def test_within_case_is_read_with_its_line(self):
         spec = 'class ResizerSpec {\n  "backoff" in within(10.seconds) {\n  }\n}\n'
         self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 2, "name": "backoff"}])
+
+    def test_unconfigured_domain_ignores_other_domains_wrappers(self):
+        spec = '"remote" in withAssociation { }\n"stream" in assertAllStagesStopped { }\n"plain" in { }'
+        self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 3, "name": "plain"}])
 
     def test_with_association_cases_keep_their_declaration_lines(self):
         spec = (
@@ -717,7 +742,8 @@ class SnapshotTests(unittest.TestCase):
             '  (system, address) => }\n'
             '"unrelated" in withAssociationExtra { }\n'
         )
-        self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 1, "name": "idle"}, {"line": 2, "name": "echo"}])
+        cases = trace_snapshot.spec_cases(spec, case_wrappers=("withAssociation",))
+        self.assertEqual(cases, [{"line": 1, "name": "idle"}, {"line": 2, "name": "echo"}])
 
     def test_cases_with_multiline_tagged_as_are_read(self):
         spec = 'class S {\n  "wrapped case" taggedAs\n  TimingTest in {\n  }\n}\n'

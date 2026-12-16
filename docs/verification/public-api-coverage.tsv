@@ -3196,6 +3196,7 @@ pub fn fraktor_actor_typed::context::ActorContext::message_adapter<U: Send + 'st
 pub fn fraktor_actor_typed::context::ActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<T>) -> ActorRef<Box<dyn Any + Send>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::now_monotonic(&self) -> Duration	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::on_unhandled(&mut self, message: T)	gap-typed-runtime
+pub fn fraktor_actor_typed::context::ActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
 pub fn fraktor_actor_typed::context::ActorContext::pipe_to_self<V: Send + 'static, E: Send + 'static>(&mut self, future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, E>) -> T + Send + 'static)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::ActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<T>)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::ActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
@@ -4578,6 +4579,8 @@ pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::send_error(&mut self,
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::send_next(&mut self, element: S) -> &mut Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::shutdown(&mut self)	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::upstream_cancelled(&self) -> bool	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::StreamTestKit::assert_all_stages_stopped<R>(materializer: &StreamMaterializer, block: impl FnOnce() -> R) -> R	stream-all-stages-stopped-test-harness
+pub fn fraktor_stream_testkit::testkit::StreamTestKit::assert_all_stages_stopped_within<R>(materializer: &StreamMaterializer, timeout: Duration, block: impl FnOnce() -> R) -> R	stream-all-stages-stopped-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::failure(&self, error: StreamError)	stream-future-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::future(&self) -> TestPromiseFuture<T>	stream-future-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::is_completed(&self) -> bool	stream-future-test-harness
@@ -4985,6 +4988,7 @@ pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::child_inbo
 pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::child_test_kit<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &mut BehaviorTestKit<U>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::clear_log(&self)	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::clear_unhandled(&mut self)	gap-testkit-state
+pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::consumed_unhandled_count(&self) -> usize	typed-consumed-unhandled-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::dead_letters(&self) -> &TestInbox<T>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::log_entries(&self) -> Vec<CapturedLogEvent>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::new(name: &str) -> Self	gap-testkit-state
@@ -7151,6 +7155,7 @@ pub struct fraktor_stream_testkit::testkit::GraphTerminalSource<T>	gap-testkit-s
 pub struct fraktor_stream_testkit::testkit::GraphTwoStreamsSetup	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::GraphVecSource<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::LinearStreamProbe<S, T>	gap-testkit-state
+pub struct fraktor_stream_testkit::testkit::StreamTestKit	stream-all-stages-stopped-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromise<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromiseFuture<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPublisher<T>	gap-testkit-state

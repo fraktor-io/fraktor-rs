@@ -268,7 +268,11 @@ def force_pushed(oid):
 
 
 def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None, timeline=None, ready=()):
-    contexts = {"totalCount": len(checks) if total is None else total, "nodes": list(checks)}
+    contexts = {
+        "totalCount": len(checks) if total is None else total,
+        "nodes": [dict(check, id=f"check-{i}") for i, check in enumerate(checks)],
+        "pageInfo": {"hasNextPage": False, "endCursor": None},
+    }
     return {
         "id": f"PR_{n}",
         "number": n,
@@ -283,7 +287,11 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
         "lastForcePush": {"nodes": []},
         "reviews": {"nodes": []},
-        "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
+        "reviewThreads": {
+            "totalCount": len(threads),
+            "nodes": [{"id": f"thread-{i}", "isResolved": resolved} for i, resolved in enumerate(threads)],
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+        },
         "timelineItems": {"nodes": [committed(f"{n:040d}")] if timeline is None else list(timeline)},
         "ready": {"nodes": list(ready)},
         "commits": {"nodes": [{"commit": {"oid": f"{n:040d}", "statusCheckRollup": {"contexts": contexts}}}]},
@@ -291,7 +299,7 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
 
 
 def listed(n, draft=False, fork=False, queued=False):
-    return {"number": n, "isDraft": draft, "isCrossRepository": fork, "isInMergeQueue": queued}
+    return {"number": n, "headRefOid": pr(n).head, "isDraft": draft, "isCrossRepository": fork, "isInMergeQueue": queued}
 
 
 def page(nodes, after=None):
@@ -822,7 +830,7 @@ class AdaptorReadLine(unittest.TestCase):
         self.assertFalse(any("compare/" in " ".join(args) for args in fake.calls))
         self.assertEqual([(a.kind, a.pr) for a in decide(line.pulls, line.queued_outside).actions], [("arm", 1)])
 
-    def test_labels_or_review_threads_past_the_first_hundred_fail_the_run(self):
+    def test_incomplete_labels_or_review_threads_fail_the_run(self):
         for field in ("labels", "reviewThreads"):
             node = pr_node(1, checks=both_gates())
             node[field]["totalCount"] = 101
@@ -839,9 +847,221 @@ class AdaptorReadLine(unittest.TestCase):
         self.assertEqual(len(compares), 1)
         self.assertIn(f"compare/{'m' * 40}...{1:040d}?per_page=1", compares[0][1])
 
-    def test_check_contexts_past_the_first_hundred_fail_the_run(self):
-        with self.assertRaises(RuntimeError):
-            io.read_line(self.fake(first=pr_node(1, checks=both_gates(), total=101)), REPO)
+    def paged_checks(self):
+        first = pr_node(1, checks=[run_check(name="Optional")] * 99 + both_gates()[1:], total=108)
+        start = first["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]
+        start["pageInfo"] = {"hasNextPage": True, "endCursor": "next-checks"}
+        last = pr_node(1, checks=[run_check(name="Optional")] * 7 + both_gates()[:1], total=108)
+        end = last["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]
+        for i, node in enumerate(end["nodes"], 100):
+            node["id"] = f"check-{i}"
+        fake = self.fake(first=first)
+        fake.routes["cursor=next-checks"] = {"data": {"repository": {"pullRequest": last}}}
+        return fake, start, last, end
+
+    def test_all_108_checks_decide_including_last_page_gate_and_rerun(self):
+        fake, _, _, end = self.paged_checks()
+        self.assertEqual(decide(io.read_line(fake, REPO).pulls).actions[0].kind, "arm")
+        end["nodes"][0].update(run_check(None, "IN_PROGRESS"), databaseId=15)
+        self.assertFalse(decide(io.read_line(fake, REPO).pulls).actions)
+
+    def test_overall_status_crosses_the_hundred_check_boundary(self):
+        first = pr_node(1, checks=both_gates() + [run_check(name="Optional")] * 98)
+        start = first["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]
+        self.assertEqual(decide(io.read_line(self.fake(first=first), REPO).pulls).actions[0].kind, "arm")
+        start.update(totalCount=101, pageInfo={"hasNextPage": True, "endCursor": "more-checks"})
+        overall = dict(
+            status_at("FAILURE", "2026-12-15T16:00:00Z"),
+            context="PR readiness",
+            id="overall",
+            description="#685 Merge conflict, 2 unresolved review threads",
+        )
+        last = pr_node(1, total=101)
+        last["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"] = [overall]
+        first.update(mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+        first["reviewThreads"] = pr_node(1, threads=[False, False])["reviewThreads"]
+        fake = self.fake(first=first)
+        fake.routes["cursor=more-checks"] = {"data": {"repository": {"pullRequest": last}}}
+        blocked = io.read_line(fake, REPO).pulls[0]
+        self.assertEqual((blocked.checks, blocked.unresolved, blocked.mergeable), (SUCCESS, 2, CONFLICTING))
+        self.assertFalse(any(a.kind == "arm" for a in decide([blocked]).actions))
+        first.update(mergeable="MERGEABLE", mergeStateStatus="CLEAN")
+        first["reviewThreads"] = pr_node(1, threads=[True, True])["reviewThreads"]
+        overall.update(state="SUCCESS", description="Ready")
+        self.assertEqual(decide(io.read_line(fake, REPO).pulls).actions[0].kind, "arm")
+        self.assertEqual(sum("cursor=more-checks" in args for args in fake.calls), 2)
+
+    def paged_threads(self):
+        first = pr_node(1, checks=both_gates(), threads=[True] * 100)
+        first["reviewThreads"].update(totalCount=101, pageInfo={"hasNextPage": True, "endCursor": "more-threads"})
+        last = pr_node(1, threads=[False])
+        last["reviewThreads"]["totalCount"] = 101
+        last["reviewThreads"]["nodes"][0]["id"] = "thread-100"
+        fake = self.fake(first=first)
+        fake.routes["cursor=more-threads"] = {"data": {"repository": {"pullRequest": last}}}
+        fake.routes["pullRequest(number:1){number headRefOid reviewThreads"] = {
+            "data": {"repository": {"pullRequest": first}}
+        }
+        return fake, last
+
+    def test_reopened_first_thread_and_resolved_last_thread_cannot_appear_clear(self):
+        fake, last = self.paged_threads()
+        first = fake.routes["p1:pullRequest"]["data"]["repository"]["p1"]
+        one = first["reviewThreads"]["nodes"][0]
+        final = last["reviewThreads"]["nodes"][0]
+
+        def switch(args):
+            if "cursor=more-threads" in args and not final["isResolved"]:
+                one["isResolved"] = False
+                final["isResolved"] = True
+            return fake(args)
+
+        with mock.patch.object(io, "decide", wraps=decide) as choose:
+            self.assert_stops_before_apply(switch)
+            choose.assert_not_called()
+        self.assertEqual(sum("cursor=more-threads" in call for call in fake.calls), 2)
+        blocked = io.read_line(fake, REPO)
+        self.assertEqual(blocked.pulls[0].unresolved, 1)
+        self.assertFalse(decide(blocked.pulls).actions)
+        one["isResolved"] = True
+        recovered = io.read_line(fake, REPO)
+        self.assertEqual(decide(recovered.pulls).actions[0].kind, "arm")
+
+    def test_thread_confirmation_rejects_changed_or_unavailable_evidence(self):
+        for problem in ("head", "total", "id", "resolution", "invalid", "partial", "missing"):
+            with self.subTest(problem=problem):
+                fake, last = self.paged_threads()
+                last["reviewThreads"]["nodes"][0]["isResolved"] = True
+                calls = 0
+
+                def change(args):
+                    nonlocal calls
+                    if "cursor=more-threads" in args:
+                        calls += 1
+                        if calls == 2:
+                            threads = last["reviewThreads"]
+                            if problem == "head":
+                                last["headRefOid"] = pr(2).head
+                            elif problem == "total":
+                                threads["totalCount"] += 1
+                            elif problem == "id":
+                                threads["nodes"][0]["id"] = "replacement"
+                            elif problem == "resolution":
+                                threads["nodes"][0]["isResolved"] = False
+                            elif problem == "invalid":
+                                threads["nodes"][0]["isResolved"] = 1
+                            elif problem == "partial":
+                                return json.dumps({"errors": [{"message": "partial"}], "data": {}})
+                            else:
+                                raise RuntimeError("cannot read confirmation")
+                    return fake(args)
+
+                self.assert_stops_before_apply(change)
+                self.assertEqual(calls, 2)
+
+    def test_confirmation_checks_middle_pages_and_accepts_reordering(self):
+        for changed in (False, True):
+            fake, middle = self.paged_threads()
+            first = fake.routes["p1:pullRequest"]["data"]["repository"]["p1"]
+            first["reviewThreads"]["totalCount"] = 201
+            middle["reviewThreads"] = {
+                "totalCount": 201,
+                "nodes": [{"id": f"thread-{i}", "isResolved": True} for i in range(100, 200)],
+                "pageInfo": {"hasNextPage": True, "endCursor": "final-threads"},
+            }
+            last = pr_node(1, threads=[True])
+            last["reviewThreads"]["totalCount"] = 201
+            last["reviewThreads"]["nodes"][0]["id"] = "thread-200"
+            fake.routes = {"cursor=final-threads": {"data": {"repository": {"pullRequest": last}}}, **fake.routes}
+
+            def reorder(args):
+                if "cursor=final-threads" in args:
+                    middle["reviewThreads"]["nodes"].reverse()
+                    middle["reviewThreads"]["nodes"][0]["isResolved"] = not changed
+                return fake(args)
+
+            if changed:
+                self.assert_stops_before_apply(reorder)
+            else:
+                self.assertEqual(decide(io.read_line(reorder, REPO).pulls).actions[0].kind, "arm")
+            self.assertEqual(sum("cursor=final-threads" in args for args in fake.calls), 2)
+
+    def test_stable_clear_threads_need_only_one_extra_traversal(self):
+        fake, last = self.paged_threads()
+        last["reviewThreads"]["nodes"][0]["isResolved"] = True
+        result = decide(io.read_line(fake, REPO).pulls)
+        self.assertEqual(result.actions[0].kind, "arm")
+        self.assertEqual(sum("cursor=more-threads" in call for call in fake.calls), 2)
+        self.assertEqual(sum("reviewThreads(" in " ".join(call) for call in fake.calls), 4)
+
+    def test_thread_101_blocks_then_resolves_then_reopens(self):
+        fake, last = self.paged_threads()
+        for resolved in (False, True, False):
+            last["reviewThreads"]["nodes"][0]["isResolved"] = resolved
+            line = io.read_line(fake, REPO)
+            self.assertEqual(line.pulls[0].unresolved, int(not resolved))
+            self.assertEqual(bool(decide(line.pulls).actions), resolved)
+
+    def test_invalid_thread_page_stops_before_apply(self):
+        for change in ({"id": "thread-0"}, {"isResolved": None}, {"isResolved": "false"}):
+            fake, last = self.paged_threads()
+            last["reviewThreads"]["nodes"][0].update(change)
+            self.assert_stops_before_apply(fake)
+        fake, last = self.paged_threads()
+        last["headRefOid"] = pr(2).head
+        self.assert_stops_before_apply(fake)
+
+    def test_head_changed_after_listing_stops_before_apply(self):
+        fake = self.fake()
+        fake.routes["pullRequests(states:OPEN"]["data"]["repository"]["pullRequests"]["nodes"][0]["headRefOid"] = pr(2).head
+        self.assert_stops_before_apply(fake)
+
+    def test_incomplete_pages_stop_before_apply(self):
+        for change in (
+            {"totalCount": 109},
+            {"nodes": []},
+            {"pageInfo": None},
+            {"pageInfo": {"hasNextPage": True, "endCursor": "extra"}},
+        ):
+            with self.subTest(change=change):
+                fake, _, _, end = self.paged_checks()
+                end.update(change)
+                self.assert_stops_before_apply(fake)
+
+    def test_missing_or_repeated_check_identity_stops_before_apply(self):
+        for identity in (None, "check-0", "check-101"):
+            fake, _, _, end = self.paged_checks()
+            end["nodes"][0]["id"] = identity
+            self.assert_stops_before_apply(fake)
+
+    def test_inconsistent_check_continuations_stop_before_apply(self):
+        for continuation in (False, True):
+            fake, start, _, end = self.paged_checks()
+            end["nodes"].pop()
+            if continuation:
+                end["pageInfo"] = start["pageInfo"]
+            self.assert_stops_before_apply(fake)
+        for more in (False, True):
+            fake, start, _, _ = self.paged_checks()
+            start["pageInfo"] = {"hasNextPage": more, "endCursor": None}
+            self.assert_stops_before_apply(fake)
+
+    def test_partial_or_stale_next_page_stops_before_apply(self):
+        fake, _, _, _ = self.paged_checks()
+        fake.routes["cursor=next-checks"]["errors"] = [{"message": "partial"}]
+        self.assert_stops_before_apply(fake)
+        for change in ({"number": 2}, {"headRefOid": pr(2).head}, {"commits": pr_node(2)["commits"]}):
+            fake, _, last, _ = self.paged_checks()
+            last.update(change)
+            self.assert_stops_before_apply(fake)
+        fake, _, last, _ = self.paged_checks()
+        last["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = None
+        self.assert_stops_before_apply(fake)
+
+    def test_missing_page_info_stops_even_when_count_matches(self):
+        first = pr_node(1, checks=both_gates())
+        del first["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["pageInfo"]
+        self.assert_stops_before_apply(self.fake(first=first))
 
     def test_no_readable_required_check_fails_the_run(self):
         fake = self.fake()

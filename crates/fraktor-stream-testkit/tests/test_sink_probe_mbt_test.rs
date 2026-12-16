@@ -34,17 +34,17 @@ use serde::Deserialize;
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
 struct TraceRow {
-  action:    String,
-  verdict:   String,
-  failure:   String,
+  action: String,
+  verdict: String,
+  failure: String,
   collected: Vec<i32>,
 }
 
 /// The verdict of the last assertion, in the units of the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Observed {
-  verdict:   String,
-  failure:   String,
+  verdict: String,
+  failure: String,
   collected: Vec<i32>,
 }
 
@@ -67,8 +67,8 @@ impl Subscription for NoopSubscription {
 }
 
 struct Replay {
-  probe:    Arc<TestSubscriber<i32>>,
-  error:    StreamError,
+  probe: Arc<TestSubscriber<i32>>,
+  error: StreamError,
   observed: Observed,
 }
 
