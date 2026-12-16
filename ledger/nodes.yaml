@@ -10086,10 +10086,10 @@ nodes:
     module: actor-typed-tests
     class: SpawnProtocolDocSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: 'Ported 1 of 1 case ("be able to spawn actors") with SpawnProtocol as ActorSystem guardian and ctx.ask (#426).'
   needs:
     testkit: ['actor-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']
@@ -10097,14 +10097,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/spawn_protocol_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/SpawnProtocolDocTest.java
   name: actor-typed-tests:SpawnProtocolDocTest
   kind: test
@@ -10139,10 +10140,10 @@ nodes:
     module: actor-typed-tests
     class: SpawnProtocolSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: 'Ported all 6 of 6 cases (4 SpawnProtocolSpec + 2 StubbedSpawnProtocolSpec) with SpawnProtocol, Quint spec, and real-path MBT (#426).'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'receive-message', 'behavior-test-kit', 'test-inbox', 'log-capturing']
     premise_flags: []
@@ -10150,14 +10151,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/spawn_protocol_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/StashBufferInstrumentationPointsSpec.scala
   name: actor-typed-tests:StashBufferInstrumentationPointsSpec
   # v2.0.0 追加（#556）。

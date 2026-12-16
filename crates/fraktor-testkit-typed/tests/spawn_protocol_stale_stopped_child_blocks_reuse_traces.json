@@ -1,0 +1,3 @@
+{
+"stopChildFreesNameForReuseTest":[{"action":"init","children":[],"anonSeq":0,"lastReplyName":"","lastSpawnKind":"none","spawnCount":0},{"action":"spawnNamed(\"child\")","children":["child"],"anonSeq":0,"lastReplyName":"child","lastSpawnKind":"named","spawnCount":1},{"action":"spawnNamed(\"child\")","children":["child","child-1"],"anonSeq":0,"lastReplyName":"child-1","lastSpawnKind":"named","spawnCount":2},{"action":"stopChild(\"child-1\")","children":["child","child-1"],"anonSeq":0,"lastReplyName":"child-1","lastSpawnKind":"named","spawnCount":2},{"action":"spawnNamed(\"child\")","children":["child","child-1","child-2"],"anonSeq":0,"lastReplyName":"child-2","lastSpawnKind":"named","spawnCount":3}]
+}
