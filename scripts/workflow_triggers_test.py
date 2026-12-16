@@ -1503,9 +1503,11 @@ class QuintNetReport(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, "gh issue create")
                 number = max(issues, default=0) + 1
                 body = args[args.index("--body") + 1]
+                milestone = args[args.index("--milestone") + 1]
                 issues[number] = {
                     "body": body,
                     "title": title,
+                    "milestone": milestone,
                     "state": "open",
                     "user": self.actions_user,
                     "comments": [],
@@ -1599,6 +1601,7 @@ class QuintNetReport(unittest.TestCase):
         created += self.report_run(48873353399, [second], {second["id"]: messages}, issues=issues, sha=second_sha)
 
         self.assertEqual(len(created), 1, "one issue should cover both commits")
+        self.assertEqual(issues[1]["milestone"], "Foundation: Crate Architecture, CI, Verification & Docs")
         self.assertEqual(issues[1]["body"], created[0])
         (comment,) = issues[1]["comments"]
         self.assertIn(second_sha, comment)

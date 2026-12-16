@@ -17,10 +17,14 @@
   - その他は `test`（試験・MBT・負の対照・RED）、`ci`、`architecture`（crate 構造・依存の向き）、`enhancement`、`documentation`、`question`、`ledger-*` など既存のラベルを必ず付ける。
   - 出どころ：オーナー（2026-12-04「gh issueはちゃんとラベルつけてね」）、オーナー（2026-11-29）
 - **マイルストーン必須**：
-  - `2: actor（classic）の Pekko 互換`（actor の移植・bug・MBT）
-  - `3: 基盤：crate 構造・CI・検証の仕組み`（crate 構造・CI・検証基盤・文書）
-  - `4: actor-typed の Pekko 互換`
-  - `5: stream の Pekko 互換`
+  - `2: Classic Actor: Pekko Parity`（actor の移植・bug・MBT）
+  - `3: Foundation: Crate Architecture, CI, Verification & Docs`（crate 構造・CI・検証基盤・文書）
+  - `4: Typed Actor: Pekko Parity`
+  - `5: Stream: Pekko Parity`
+  - `6: Remote: Pekko Parity`
+  - `7: Examples & Samples`
+  - `8: WebAssembly (Wasm) support`
+  - `9: CI Tooling: Rust xtask, Quint, MBT & Lean 4`
   - `gh issue create --milestone <題>` または `gh issue edit <N> --milestone <題>` で付与する。
   - 出どころ：オーナー（2026-12-05「gh issueにマイルストーンがないな。作ってほしい」）
 - **着手前の Issue 照合と積み残しの切り出し**：

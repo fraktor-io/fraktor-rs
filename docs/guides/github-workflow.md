@@ -17,10 +17,14 @@ For exact local and CI verification commands, see the [Rule-to-Enforcement Mappi
   - Other issues must carry appropriate existing labels such as `test` (tests, MBT, negative controls, RED), `ci`, `architecture` (crate structure, dependency direction), `enhancement`, `documentation`, `question`, or `ledger-*`.
   - Source: Owner (2026-12-04, 2026-11-29).
 - **Milestones are required**:
-  - Milestone 2: Classic `actor` Pekko compatibility (actor porting, bugs, MBT)
-  - Milestone 3: Foundation — crate structure, CI, verification infrastructure, and docs
-  - Milestone 4: `actor-typed` Pekko compatibility
-  - Milestone 5: `stream` Pekko compatibility
+  - `2: Classic Actor: Pekko Parity` (actor porting, bugs, MBT)
+  - `3: Foundation: Crate Architecture, CI, Verification & Docs` (crate structure, CI, verification infrastructure, docs)
+  - `4: Typed Actor: Pekko Parity`
+  - `5: Stream: Pekko Parity`
+  - `6: Remote: Pekko Parity`
+  - `7: Examples & Samples`
+  - `8: WebAssembly (Wasm) support`
+  - `9: CI Tooling: Rust xtask, Quint, MBT & Lean 4`
   - Attach a milestone with `gh issue create --milestone <title>` or `gh issue edit <N> --milestone <title>` using the exact repository milestone title.
   - Source: Owner (2026-12-05).
 - **Pre-work issue matching and splitting follow-ups**:

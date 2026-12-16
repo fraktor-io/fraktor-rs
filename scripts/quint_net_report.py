@@ -32,7 +32,7 @@ SWITCH_FILE = "scripts/ci_quint_parts.py"
 SWITCH = re.compile(r"^MERGE_GROUP_SELECTIVE = (True|False)$")
 NET_PARTS = ("quint (specs)", "quint (fixtures)", "quint (mutants)")
 LABELS = ("bug", "severity:major", "ci")
-MILESTONE = "基盤：crate 構造・CI・検証の仕組み"
+MILESTONE = "Foundation: Crate Architecture, CI, Verification & Docs"
 QUINT_PARTS = (*NET_PARTS, "quint (mbt)")
 TIMEOUT_ANNOTATION = re.compile(r"The job has exceeded the maximum execution time of (?:(\d+)h)?(\d+)m(\d+)s")
 ANNOTATION_TIMEOUT_SECONDS = 15
