@@ -35,7 +35,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system =
-    ActorSystem::with_setup(Behaviors::<()>::empty(), "typed-receive-timeout", Arc::new(ChannelBoundary::new()), setup);
+    ActorSystem::with_setup(Behaviors::empty::<()>(), "typed-receive-timeout", Arc::new(ChannelBoundary::new()), setup);
   let clock = Arc::new(ManualClock::new());
   system.classic().set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 

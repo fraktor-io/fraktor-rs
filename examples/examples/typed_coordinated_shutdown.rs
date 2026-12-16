@@ -145,7 +145,7 @@ fn demo_system_terminate_shutdown(out: &mut dyn Write) -> io::Result<()> {
   let log: EventLog = Arc::new(Mutex::new(Vec::new()));
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system = ActorSystem::with_setup(
-    Behaviors::<()>::empty(),
+    Behaviors::empty::<()>(),
     "typed-coordinated-shutdown-terminate",
     Arc::new(ChannelBoundary::new()),
     setup,

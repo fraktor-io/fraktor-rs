@@ -117,7 +117,7 @@ fn custom_reason_runs_phases_in_order_skips_cancelled_task_and_stops_typed_worke
 fn system_terminate_triggers_coordinated_shutdown_with_terminate_reason() {
   let log = Arc::new(Mutex::new(Vec::new()));
   let mut system = ActorSystem::with_setup(
-    Behaviors::<()>::empty(),
+    Behaviors::empty::<()>(),
     "typed-cs-terminate-test",
     Arc::new(ChannelBoundary::new()),
     quiet_setup(),
@@ -141,7 +141,7 @@ fn system_terminate_triggers_coordinated_shutdown_with_terminate_reason() {
 #[test]
 fn add_task_rejects_unknown_phase_and_empty_task_name() {
   let mut system = ActorSystem::with_setup(
-    Behaviors::<()>::empty(),
+    Behaviors::empty::<()>(),
     "typed-cs-negative-test",
     Arc::new(ChannelBoundary::new()),
     quiet_setup(),
