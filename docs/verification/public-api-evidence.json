@@ -2893,5 +2893,16 @@
   "typed-spawn-props-test-harness": {
     "exclude": "test-harness",
     "reason": "ActorTestKit の guardian に props つきの spawn を頼む試験キットの入口。DispatcherSelector と MailboxSelector の選択は dispatcher_selector_spec・mailbox_selector_spec などが実際のスレッド名と mailbox の振る舞いで確かめ、spawn に失敗したときの Spawn failed のログと停止した actor は dispatcher_selector_spec で確かめる。"
+  },
+  "typed-manual-time": {
+    "mbt": [
+      "manual-time"
+    ],
+    "quint": [
+      "crates/fraktor-testkit-typed/specs/manual_time.qnt#firingsNotAhead",
+      "crates/fraktor-testkit-typed/specs/manual_time.qnt#pendingRegistersNothing",
+      "crates/fraktor-testkit-typed/specs/manual_time.qnt#singleFiresOnce"
+    ],
+    "scope": "ManualTime の time_passes が待っている開始を届けてから時計を進め、expect_no_message_for が進めた後に届く通知を見つけることを、単発・繰り返しのタイマと actor の中からの進行で照合する。"
   }
 }

@@ -1,0 +1,6 @@
+{
+"nonRepeatedTicksTest":[{"action":"init","delivered":0,"lastNoMessage":true},{"action":"spawnTicker(10, false)","delivered":0,"lastNoMessage":true},{"action":"expectNoMessageFor(9)","delivered":0,"lastNoMessage":true},{"action":"timePasses(2)","delivered":1,"lastNoMessage":true},{"action":"expectNoMessageFor(10)","delivered":1,"lastNoMessage":true}],
+"repeatedTicksTest":[{"action":"init","delivered":0,"lastNoMessage":true},{"action":"spawnTicker(10, true)","delivered":0,"lastNoMessage":true},{"action":"expectNoMessageFor(9)","delivered":0,"lastNoMessage":true},{"action":"timePasses(1)","delivered":1,"lastNoMessage":true},{"action":"expectNoMessageFor(9)","delivered":1,"lastNoMessage":true},{"action":"timePasses(1)","delivered":2,"lastNoMessage":true}],
+"delayedMessageIsDetectedTest":[{"action":"init","delivered":0,"lastNoMessage":true},{"action":"spawnTicker(1, false)","delivered":0,"lastNoMessage":true},{"action":"expectNoMessageFor(2)","delivered":1,"lastNoMessage":false}],
+"timePassesFromActorTest":[{"action":"init","delivered":0,"lastNoMessage":true},{"action":"spawnTicker(10, true)","delivered":0,"lastNoMessage":true},{"action":"timePasses(1)","delivered":0,"lastNoMessage":true},{"action":"timePassesFromActor(9)","delivered":1,"lastNoMessage":true},{"action":"expectNoMessageFor(9)","delivered":1,"lastNoMessage":true}]
+}

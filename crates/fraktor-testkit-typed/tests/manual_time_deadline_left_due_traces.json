@@ -1,0 +1,3 @@
+{
+"repeatedTicksTest":[{"action":"init","delivered":0,"lastNoMessage":true},{"action":"spawnTicker(10, true)","delivered":0,"lastNoMessage":true},{"action":"expectNoMessageFor(9)","delivered":0,"lastNoMessage":true},{"action":"timePasses(1)","delivered":1,"lastNoMessage":true},{"action":"expectNoMessageFor(9)","delivered":2,"lastNoMessage":false},{"action":"timePasses(1)","delivered":3,"lastNoMessage":false}]
+}

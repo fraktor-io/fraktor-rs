@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use syn::ext::IdentExt;
 use syn::{
   Block, Expr, Fields, GenericArgument, ImplItem, Item, Macro, Pat, Path, PathArguments, QSelf, ReturnType, Signature,
   Stmt, Token, Type, UseTree, punctuated::Punctuated,
@@ -105,8 +106,82 @@ struct FileIndex<'a> {
 #[derive(Clone, Default)]
 struct ScopeEnv {
   bindings: HashMap<String, Option<String>>,
+  manual_clocks: HashSet<String>,
+  imports_manual_time: bool,
+  testkit_shadowed: bool,
   local_free_fns: HashMap<String, Vec<FnId>>,
   has_glob_use: bool,
+}
+
+fn is_conditional(attrs: &[syn::Attribute]) -> bool {
+  attrs.iter().any(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"))
+}
+
+fn clock_use(tree: &UseTree, prefix: &str, record: &mut impl FnMut(&str, bool)) {
+  match tree {
+    | UseTree::Path(path) => {
+      let next = format!("{prefix}{}::", path.ident.unraw());
+      clock_use(&path.tree, &next, record);
+    },
+    | UseTree::Group(group) => {
+      for member in &group.items {
+        clock_use(member, prefix, record);
+      }
+    },
+    | UseTree::Name(name) => {
+      let ident = name.ident.unraw().to_string();
+      if ident == "self" {
+        record(prefix.trim_end_matches("::").rsplit("::").next().unwrap_or_default(), false);
+      } else {
+        record(&ident, prefix == "fraktor_testkit_typed::" && ident == "ManualTime");
+      }
+    },
+    | UseTree::Rename(rename) => record(&rename.rename.unraw().to_string(), false),
+    | UseTree::Glob(_) => record("*", false),
+  }
+}
+
+impl ScopeEnv {
+  // Item declarations apply to the entire scope, including calls before the declaration.
+  fn bind_clock_items<'a>(&mut self, items: impl Iterator<Item = &'a Item>) {
+    let mut imported = false;
+    let mut shadowed = false;
+    let mut crate_shadowed = false;
+    let mut record = |name: &str, direct: bool| match name {
+      | "ManualTime" if direct => imported = true,
+      | "ManualTime" | "*" => shadowed = true,
+      | "fraktor_testkit_typed" => crate_shadowed = true,
+      | _ => {},
+    };
+    for item in items {
+      let ident = match item {
+        | Item::Use(i) => {
+          let conditional = is_conditional(&i.attrs);
+          clock_use(&i.tree, "", &mut |name, direct| record(name, direct && !conditional));
+          continue;
+        },
+        | Item::Struct(i) => &i.ident,
+        | Item::Enum(i) => &i.ident,
+        | Item::Type(i) => &i.ident,
+        | Item::Trait(i) => &i.ident,
+        | Item::Union(i) => &i.ident,
+        | Item::Mod(i) => &i.ident,
+        | Item::ExternCrate(i) => i.rename.as_ref().map_or(&i.ident, |(_, alias)| alias),
+        | _ => continue,
+      };
+      record(&ident.unraw().to_string(), false);
+    }
+    self.testkit_shadowed |= crate_shadowed;
+    let visible = if imported { !self.testkit_shadowed } else { self.imports_manual_time };
+    self.imports_manual_time = visible && !shadowed;
+  }
+
+  fn bind_clock_block(&mut self, block: &Block) {
+    self.bind_clock_items(block.stmts.iter().filter_map(|stmt| match stmt {
+      | Stmt::Item(item) => Some(item),
+      | _ => None,
+    }));
+  }
 }
 
 struct CandidateCall {
@@ -116,7 +191,7 @@ struct CandidateCall {
 }
 
 /// Returns `(line, col)` pairs (1-based line, 0-based char column) for calls
-/// to `WAIT_NAMES` that resolve strictly to local non-wall-clock helpers.
+/// to local non-wall-clock helpers or direct ManualTime advances.
 pub fn non_wall_clock_call_sites(source: &str) -> Vec<(usize, usize)> {
   let Ok(file) = syn::parse_file(source) else {
     return Vec::new();
@@ -129,19 +204,29 @@ pub fn non_wall_clock_call_sites(source: &str) -> Vec<(usize, usize)> {
   };
   index.collect_items(&file.items, 0, true, &ScopeEnv::default());
   let has_wait_def = index.fns.iter().any(|info| WAIT_NAMES.contains(&info.name.as_str()));
-  if !has_wait_def {
+  if !has_wait_def && !source.contains("expect_no_message_for") {
     return Vec::new();
   }
 
   let mut wall_clock = HashSet::new();
   let mut edges: HashMap<FnId, Vec<FnId>> = HashMap::new();
   let mut candidates = Vec::new();
+  let mut manual_sites = Vec::new();
 
   for info in &index.fns {
     let mut env = info.item_env.clone();
     bind_sig_inputs(info.sig, info.owner.as_deref(), &mut env);
-    let mut walker =
-      BodyWalker { index: &index, current: info, is_wall_clock: false, edges: Vec::new(), candidates: &mut candidates };
+    if info.sig.generics.type_params().any(|param| param.ident.unraw() == "ManualTime") {
+      env.imports_manual_time = false;
+    }
+    let mut walker = BodyWalker {
+      index: &index,
+      current: info,
+      is_wall_clock: false,
+      edges: Vec::new(),
+      candidates: &mut candidates,
+      manual_sites: &mut manual_sites,
+    };
     walker.walk_block(info.block, &env);
     if walker.is_wall_clock {
       wall_clock.insert(info.id);
@@ -156,6 +241,7 @@ pub fn non_wall_clock_call_sites(source: &str) -> Vec<(usize, usize)> {
     .filter(|site| !site.targets.is_empty() && site.targets.iter().all(|id| !wall_clock.contains(id)))
     .map(|site| (site.line, site.col))
     .collect();
+  safe.extend(manual_sites);
   safe.sort_unstable();
   safe.dedup();
   safe
@@ -176,6 +262,9 @@ fn propagate_wall_clock(wall_clock: &mut HashSet<FnId>, edges: &HashMap<FnId, Ve
 
 impl<'a> FileIndex<'a> {
   fn collect_items(&mut self, items: &'a [Item], mod_id: ModId, is_mod_top: bool, item_env: &ScopeEnv) {
+    let mut scope = item_env.clone();
+    scope.bind_clock_items(items.iter());
+    let item_env = &scope;
     for item in items {
       match item {
         | Item::Struct(item_struct) => {
@@ -190,6 +279,11 @@ impl<'a> FileIndex<'a> {
           }
         },
         | Item::Impl(item_impl) => {
+          let mut impl_env = item_env.clone();
+          if item_impl.generics.type_params().any(|param| param.ident.unraw() == "ManualTime") {
+            impl_env.imports_manual_time = false;
+          }
+          let item_env = &impl_env;
           let owner = unwrap_type(&item_impl.self_ty, None);
           if let Some(ref owner_name) = owner {
             self.known_types.insert((mod_id, owner_name.clone()));
@@ -244,6 +338,7 @@ impl<'a> FileIndex<'a> {
 
   fn collect_block(&mut self, block: &'a Block, mod_id: ModId, parent_item_env: &ScopeEnv) {
     let mut block_env = parent_item_env.clone();
+    block_env.bind_clock_block(block);
     let mut nested_fn_ids: Vec<(FnId, &'a Block)> = Vec::new();
     let mut block_fns: HashMap<String, Vec<FnId>> = HashMap::new();
     for stmt in &block.stmts {
@@ -419,11 +514,13 @@ struct BodyWalker<'a, 'b> {
   is_wall_clock: bool,
   edges: Vec<FnId>,
   candidates: &'b mut Vec<CandidateCall>,
+  manual_sites: &'b mut Vec<(usize, usize)>,
 }
 
 impl<'a, 'b> BodyWalker<'a, 'b> {
   fn walk_block(&mut self, block: &Block, parent_env: &ScopeEnv) {
     let mut env = parent_env.clone();
+    env.bind_clock_block(block);
     let mut block_fns: HashMap<String, Vec<FnId>> = HashMap::new();
     for stmt in &block.stmts {
       if let Stmt::Item(Item::Use(item_use)) = stmt {
@@ -452,6 +549,12 @@ impl<'a, 'b> BodyWalker<'a, 'b> {
             self.resolve_expr_type(&init.expr, &env)
           });
           bind_local_pat(&local.pat, resolved_init, self.current.owner.as_deref(), &mut env);
+          if env.imports_manual_time
+            && !is_conditional(&local.attrs)
+            && let Some(name) = manual_clock_binding(local)
+          {
+            env.manual_clocks.insert(name);
+          }
         },
         | Stmt::Item(_) => {},
         | Stmt::Expr(expr, _) => self.walk_expr(expr, &env),
@@ -504,7 +607,7 @@ impl<'a, 'b> BodyWalker<'a, 'b> {
           let mut arm_env = env.clone();
           bind_pat_unknown(&arm.pat, &mut arm_env);
           if let Some((_, guard)) = &arm.guard {
-            self.walk_expr(guard, &arm_env);
+            self.walk_cond(guard, env, &mut arm_env);
           }
           self.walk_expr(&arm.body, &arm_env);
         }
@@ -522,6 +625,18 @@ impl<'a, 'b> BodyWalker<'a, 'b> {
           self.walk_expr(arg, env);
         }
         let name = mc.method.to_string();
+        if name == "expect_no_message_for" && mc.args.len() == 2 {
+          if let Expr::Path(receiver) = mc.receiver.as_ref()
+            && receiver.qself.is_none()
+            && receiver.path.get_ident().is_some_and(|id| env.manual_clocks.contains(&id.unraw().to_string()))
+          {
+            let loc = mc.method.span().start();
+            self.manual_sites.push((loc.line, loc.column));
+          } else {
+            self.is_wall_clock = true;
+          }
+          return;
+        }
         if name == "elapsed" {
           self.is_wall_clock = true;
           return;
@@ -872,30 +987,46 @@ fn bind_sig_inputs(sig: &Signature, owner: Option<&str>, env: &mut ScopeEnv) {
   }
 }
 
+fn manual_clock_binding(local: &syn::Local) -> Option<String> {
+  let Pat::Ident(binding) = &local.pat else { return None };
+  if binding.mutability.is_some() || binding.by_ref.is_some() || binding.subpat.is_some() {
+    return None;
+  }
+  let Expr::Call(call) = local.init.as_ref()?.expr.as_ref() else { return None };
+  let Expr::Path(path) = call.func.as_ref() else { return None };
+  (path.qself.is_none()
+    && path.path.leading_colon.is_none()
+    && call.args.len() == 1
+    && path.path.segments.iter().map(|segment| segment.ident.to_string()).eq(["ManualTime", "from_system"]))
+  .then(|| binding.ident.unraw().to_string())
+}
+
 fn bind_local_pat(pat: &Pat, inferred: Option<String>, owner: Option<&str>, env: &mut ScopeEnv) {
+  bind_pat_unknown(pat, env);
   match pat {
     | Pat::Type(pt) => {
       if let Pat::Ident(pi) = pt.pat.as_ref() {
         env.bindings.insert(pi.ident.to_string(), unwrap_type(&pt.ty, owner));
-      } else {
-        bind_pat_unknown(&pt.pat, env);
       }
     },
     | Pat::Ident(pi) => {
       env.bindings.insert(pi.ident.to_string(), inferred);
     },
-    | _ => bind_pat_unknown(pat, env),
+    | _ => {},
   }
 }
 
 fn bind_pat_unknown(pat: &Pat, env: &mut ScopeEnv) {
   match pat {
     | Pat::Ident(pi) => {
+      env.manual_clocks.remove(&pi.ident.unraw().to_string());
       env.bindings.insert(pi.ident.to_string(), None);
       if let Some((_, sub)) = &pi.subpat {
         bind_pat_unknown(sub, env);
       }
     },
+    // An opaque pattern can introduce bindings that are invisible before expansion.
+    | Pat::Macro(_) => env.manual_clocks.clear(),
     | Pat::Tuple(t) => t.elems.iter().for_each(|p| bind_pat_unknown(p, env)),
     | Pat::TupleStruct(ts) => ts.elems.iter().for_each(|p| bind_pat_unknown(p, env)),
     | Pat::Struct(s) => s.fields.iter().for_each(|f| bind_pat_unknown(&f.pat, env)),

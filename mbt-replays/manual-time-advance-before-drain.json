@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/manual_time.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/manual_time_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "manual_time_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "manual_time_rejects_advancing_before_the_drain",
+  "fixtures": [
+    "crates/fraktor-testkit-typed/tests/manual_time_advance_before_drain_traces.json",
+    "crates/fraktor-testkit-typed/tests/manual_time_traces.json"
+  ]
+}

@@ -84,6 +84,275 @@ fn waits() {
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_manual_time_advance_passes_and_the_probe_wait_still_fails(self) -> None:
+        self.write(
+            "crates/actor/tests/manual_time.rs",
+            """
+use fraktor_testkit_typed::ManualTime;
+fn manual() {
+  let manual_time = ManualTime::from_system(kit.system());
+  manual_time.expect_no_message_for(Duration::from_millis(9), &probe);
+}
+fn expect_no_message_for(duration: Duration, probe: &TestProbe<String>) {
+  probe.expect_no_message_within(duration);
+}
+fn field() {
+  let manual_time = ManualTime::from_system(kit.system());
+  other.manual_time.expect_no_message_for(Duration::from_millis(9), &probe);
+}
+fn outside(manual_time: &OtherClock) {
+  { let manual_time = ManualTime::from_system(kit.system()); }
+  manual_time.expect_no_message_for(Duration::from_millis(9), &probe);
+}
+fn unknown(manual_time: &OtherClock) {
+  manual_time.expect_no_message_for(Duration::from_millis(9), &probe);
+}
+fn forwarded() {
+  expect_no_message_for(Duration::from_millis(9), &probe);
+}
+fn probe_wait() {
+  probe.expect_no_message_for(Duration::from_millis(9));
+}
+""",
+        )
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.count("unscaled"), 5, result.stderr)
+        self.assertIn("field: expect_no_message_for(Duration::from_millis(9))", result.stderr)
+        self.assertIn("outside: expect_no_message_for(Duration::from_millis(9))", result.stderr)
+        self.assertIn("unknown: expect_no_message_for(Duration::from_millis(9))", result.stderr)
+        self.assertIn("forwarded: expect_no_message_for(Duration::from_millis(9))", result.stderr)
+        self.assertIn("probe_wait: expect_no_message_for(Duration::from_millis(9))", result.stderr)
+
+    def test_manual_clock_binding_survives_finished_scopes_without_local_wait_definitions(self) -> None:
+        from check_test_time_factor import scan, scan_repository
+
+        for inner in (
+            "if let Some(clock) = next { use_it(clock); } work();",
+            "let f = |clock: OtherClock| clock.read();",
+        ):
+            with self.subTest(inner=inner):
+                source = f"""
+use fraktor_testkit_typed::ManualTime;
+fn check() {{
+  let clock = ManualTime::from_system(kit.system());
+  {inner}
+  clock.expect_no_message_for(Duration::from_millis(9), &probe);
+}}
+"""
+                self.write("crates/actor/tests/outer.rs", source)
+                self.assertEqual((scan(source), scan_repository(self.root)), ([], {}))
+
+    def test_raw_and_plain_clock_names_share_one_binding(self) -> None:
+        from check_test_time_factor import scan, scan_repository
+
+        path = "crates/actor/tests/clock.rs"
+        for outer, inner in (("clock", "r#clock"), ("r#clock", "clock")):
+            with self.subTest(outer=outer):
+                source = f"""
+use fraktor_testkit_typed::ManualTime;
+fn check() {{
+  let {outer} = ManualTime::from_system(kit.system());
+  with_probe(|probe| {{ {inner}.expect_no_message_for(Duration::from_millis(9), probe); }});
+  {{
+    let {inner} = other;
+    {outer}.expect_no_message_for(Duration::from_millis(9), &probe);
+  }}
+  {inner}.expect_no_message_for(Duration::from_millis(9), &probe);
+}}
+"""
+                self.write(path, source)
+                direct = scan(source)
+                self.assertEqual(scan_repository(self.root).get(path, []), direct)
+                self.assertEqual([site.line for site in direct], [8])
+
+    def test_manual_clock_shadowing_and_restoration(self) -> None:
+        wait = "clock.expect_no_message_for(Duration::from_millis(9), &probe);"
+        for shadow in (
+            "let check = |clock: OtherClock| { WAIT };",
+            "for clock in clocks { WAIT }",
+            "{ let (clock, _) = clocks; WAIT }",
+            "{ let Clocks { clock } = clocks; WAIT }",
+            "if let Some(clock) = maybe_real_clock { WAIT }",
+            "if let Some(Clocks { clock }) = next { WAIT }",
+            "for Clocks { clock } in clocks { WAIT }",
+            "if let Some(clock) = take({val}) { WAIT }",
+            "let check = |Clocks { clock }: Clocks| { WAIT };",
+            "match pair { Clocks { clock } => { WAIT } }",
+            "{ let clock = probe; WAIT }",
+        ):
+            with self.subTest(shadow=shadow):
+                self.write(
+                    "crates/actor/tests/shadow.rs",
+                    f"""
+use fraktor_testkit_typed::ManualTime;
+fn check() {{
+  let clock = ManualTime::from_system(kit.system());
+  {wait}
+  {shadow.replace("WAIT", wait)}
+  {wait}
+}}
+""",
+                )
+                result = self.check()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stderr.count("unscaled"), 1, result.stderr)
+                self.assertIn("shadow.rs:6:", result.stderr)
+
+    def test_only_a_direct_manual_clock_initializer_exempts_a_captured_receiver(self) -> None:
+        self.write(
+            "crates/actor/tests/capture.rs",
+            """
+use fraktor_testkit_typed::ManualTime;
+fn capture() {
+  let clock = ManualTime::from_system(kit.system());
+  with_probe(|probe| { clock.expect_no_message_for(Duration::from_millis(9), probe); });
+}
+fn converted() {
+  let clock = ManualTime::from_system(kit.system()).into_other();
+  clock.expect_no_message_for(Duration::from_millis(9), &probe);
+}
+""",
+        )
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr.count("unscaled"), 1, result.stderr)
+        self.assertIn("converted: expect_no_message_for(Duration::from_millis(9))", result.stderr)
+
+    def test_manual_clock_requires_an_unambiguous_testkit_import(self) -> None:
+        from check_test_time_factor import scan, scan_repository
+
+        path = "crates/actor/tests/origin.rs"
+        direct = "use fraktor_testkit_typed::ManualTime;"
+        for declaration, inner, constructor in (
+            ("", "", "ManualTime"),
+            ("use other::Clock as ManualTime;", "", "ManualTime"),
+            ("use other::ManualTime;", "", "ManualTime"),
+            ("use other::Clock as fraktor_testkit_typed; " + direct, "", "ManualTime"),
+            ("use fraktor_testkit_typed::{ManualTime as ManualTime};", "", "ManualTime"),
+            ("struct ManualTime;", "", "ManualTime"),
+            ("use fraktor_testkit_typed::ManualTime as Alias;", "", "Alias"),
+            ("use fraktor_testkit_typed::ManualTime as Alias;", "struct ManualTime;", "ManualTime"),
+            (direct, "use other::Clock as ManualTime;", "ManualTime"),
+            (direct, "type ManualTime = OtherClock;", "ManualTime"),
+            (direct, "mod fraktor_testkit_typed {} " + direct, "ManualTime"),
+            ("mod fraktor_testkit_typed {} " + direct, "", "ManualTime"),
+        ):
+            with self.subTest(declaration=declaration, inner=inner, constructor=constructor):
+                source = f"""
+{declaration}
+fn check() {{
+  {{
+    let clock = {constructor}::from_system(kit.system());
+    clock.expect_no_message_for(Duration::from_millis(9), &probe);
+    {inner}
+  }}
+}}
+"""
+                self.write(path, source)
+                sites = scan(source)
+                self.assertEqual([site.line for site in sites], [6])
+                self.assertEqual(scan_repository(self.root), {path: sites})
+
+    def test_conditional_imports_cannot_prove_a_manual_clock(self) -> None:
+        from check_test_time_factor import scan, scan_repository
+
+        path = "crates/actor/tests/conditional_import.rs"
+        for attribute in ("#[cfg(any())]", "#[cfg_attr(all(), cfg(any()))]"):
+            for outer, inner in (
+                ("other", "fraktor_testkit_typed::ManualTime"),
+                ("other", "fraktor_testkit_typed::{ActorTestKit, ManualTime}"),
+                ("fraktor_testkit_typed", "other::{Clock as ManualTime}"),
+                ("fraktor_testkit_typed", "fraktor_testkit_typed::ManualTime"),
+            ):
+                with self.subTest(attribute=attribute, outer=outer, inner=inner):
+                    source = f"""
+use {outer}::ManualTime;
+fn check() {{
+  {attribute} use {inner};
+  let clock = ManualTime::from_system(kit.system());
+  clock.expect_no_message_for(Duration::from_millis(9), &probe);
+}}
+"""
+                    self.write(path, source)
+                    sites = scan(source)
+                    batch = scan_repository(self.root)
+                    self.assertEqual([site.line for site in sites], [6])
+                    self.assertEqual(batch, {path: sites})
+
+    def test_match_guard_binding_is_local_to_its_arm(self) -> None:
+        from check_test_time_factor import scan, scan_repository
+
+        path = "crates/actor/tests/guard.rs"
+        source = """
+use fraktor_testkit_typed::ManualTime;
+fn check() {
+  let clock = ManualTime::from_system(kit.system());
+  match event {
+    Some(value) if let Some(clock) = value => {
+      clock.expect_no_message_for(Duration::from_millis(9), &probe);
+    }
+    _ => {
+      clock.expect_no_message_for(Duration::from_millis(9), &probe);
+    }
+  }
+  clock.expect_no_message_for(Duration::from_millis(9), &probe);
+}
+"""
+        self.write(path, source)
+        sites = scan(source)
+        batch = scan_repository(self.root)
+        self.assertEqual([site.line for site in sites], [7])
+        self.assertEqual(batch, {path: sites})
+
+    def test_conditional_or_macro_patterns_cannot_guarantee_a_manual_clock(self) -> None:
+        from check_test_time_factor import scan, scan_repository
+
+        path = "crates/actor/tests/bindings.rs"
+        manual = "ManualTime::from_system(kit.system())"
+        for bindings in (
+            f"let clock = other; #[cfg(any())] let clock = {manual};",
+            f"let clock = other; #[cfg_attr(all(), cfg(any()))] let clock = {manual};",
+            f"let clock = {manual}; #[cfg(all())] let clock = other;",
+            f"let clock = {manual}; let bind!(clock) = other;",
+        ):
+            with self.subTest(bindings=bindings):
+                source = f"""
+use fraktor_testkit_typed::ManualTime;
+fn check() {{
+  {bindings}
+  clock.expect_no_message_for(Duration::from_millis(9), &probe);
+}}
+"""
+                self.write(path, source)
+                sites = scan(source)
+                batch = scan_repository(self.root)
+                self.assertEqual([site.line for site in sites], [5])
+                self.assertEqual(batch, {path: sites})
+
+    def test_inner_type_shadow_does_not_change_a_captured_clock_or_leak_out(self) -> None:
+        from check_test_time_factor import scan, scan_repository
+
+        path = "crates/actor/tests/scope.rs"
+        source = """
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
+fn check() {
+  let r#clock = ManualTime::from_system(kit.system());
+  {
+    struct ManualTime;
+    with_probe(|probe| { clock.expect_no_message_for(Duration::from_millis(9), probe); });
+    let clock = ManualTime::from_system(kit.system());
+    r#clock.expect_no_message_for(Duration::from_millis(9), &probe);
+  }
+  let restored = ManualTime::from_system(kit.system());
+  restored.expect_no_message_for(Duration::from_millis(9), &probe);
+}
+"""
+        self.write(path, source)
+        sites = scan(source)
+        self.assertEqual([site.line for site in sites], [9])
+        self.assertEqual(scan_repository(self.root), {path: sites})
+
     def test_one_scaled_argument_cannot_hide_an_unscaled_interval(self) -> None:
         self.write(
             "crates/actor/tests/waits.rs",
@@ -130,12 +399,21 @@ fn raw() {
         path = "crates/actor/tests/waits.rs"
         self.baseline.write_text(json.dumps({path: {"waits: sleep(Duration::from_millis(50))": 1}}), encoding="utf-8")
         self.write(path, "fn waits() { thread::sleep(Duration::from_millis(50)); }\n")
+        self.git("init", "-q", "-b", "main")
+        self.git("add", ".")
+        self.git("commit", "-qm", "record the existing 50 ms wait")
         self.assertEqual(self.check().returncode, 0)
         self.write(path, "fn waits() { thread::sleep(Duration::from_millis(60)); }\n")
         result = self.check()
         self.assertEqual(result.returncode, 1)
         self.assertIn("Duration::from_millis(60)", result.stderr)
         self.assertIn("shrink", result.stderr)
+        allowances = json.loads(self.baseline.read_text(encoding="utf-8"))
+        allowances[path]["waits: sleep(Duration::from_millis(60))"] = 1
+        self.baseline.write_text(json.dumps(allowances), encoding="utf-8")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"added allowance for {path}", result.stderr)
 
     def test_a_new_baseline_entry_fails_even_when_the_wait_matches(self) -> None:
         self.git("init", "-q", "-b", "main")

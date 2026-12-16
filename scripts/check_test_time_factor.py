@@ -216,13 +216,17 @@ def _call_line_col(code: str, offset: int) -> tuple[int, int]:
     return line, col
 
 
+def needs_wait_analysis(source: str) -> bool:
+    return "expect_no_message_for" in source or bool(LOCAL_WAIT_DEF.search(source))
+
+
 def scan(source: str, safe_sites: set[tuple[int, int]] | None = None) -> list[Violation]:
     if not DURATION.search(source):
         return []
     code = strip_comments_and_literals(source)
     close = closing_delimiters(code)
     calls = [match for match in CALL.finditer(code) if match.end() - 1 in close]
-    if safe_sites is None and any(call["name"] in WAIT_ARGUMENTS for call in calls) and LOCAL_WAIT_DEF.search(code):
+    if safe_sites is None and any(call["name"] in WAIT_ARGUMENTS for call in calls) and needs_wait_analysis(code):
         safe_sites = _safe_local_sites(source)
     if safe_sites:
         calls = [
@@ -264,7 +268,7 @@ def scan_repository(root: Path) -> dict[str, list[Violation]]:
         for path in sorted((root / "crates").rglob("*.rs"))
         if is_test_file(path.relative_to(root / "crates"))
     ]
-    needs_ast = {str(path): text for path, text in files if DURATION.search(text) and LOCAL_WAIT_DEF.search(text)}
+    needs_ast = {str(path): text for path, text in files if DURATION.search(text) and needs_wait_analysis(text)}
     safe_by_path = _safe_local_sites_batch(needs_ast)
     return {
         path.relative_to(root).as_posix(): violations

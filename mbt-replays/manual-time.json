@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/manual_time.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/manual_time_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "manual_time_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "manual_time_replays_positive_runs",
+  "fixture": "crates/fraktor-testkit-typed/tests/manual_time_traces.json",
+  "negative_controls": [
+    "manual-time-advance-before-drain",
+    "manual-time-checks-before-delivery"
+  ]
+}

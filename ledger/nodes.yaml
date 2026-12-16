@@ -562,7 +562,7 @@ nodes:
     module: actor-testkit-typed
     class: ManualTimeSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -573,14 +573,23 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 2
+    ported: 1
+    passing: 1
+    excluded:
+    - name: detect a delayed message with the Java DSL
+      reason: >-
+        ManualTimeSpec.scala:116-120 exercises the Java adapters for the same delayed-message
+        check as lines 112-114. Rust has one DSL. Exclude the adapter case only while the
+        Rust test below verifies that a message delivered during the probe wait is detected.
+      alternative: crates/fraktor-testkit-typed/tests/manual_time_spec.rs::manual_time_expect_no_message_for_detects_a_delayed_message_with_the_scala_dsl
+      approved_by: "owner (2026-12-15)"
+      approved_at: '2026-12-15'
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/manual_time_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/ManualTimerExampleSpec.scala
   name: actor-testkit-typed:ManualTimerExampleSpec
   kind: test
@@ -588,7 +597,7 @@ nodes:
     module: actor-testkit-typed
     class: ManualTimerExampleSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -599,14 +608,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/manual_timer_example_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/jdocs/org/apache/pekko/actor/testkit/typed/javadsl/ManualTimerExampleTest.java
   name: actor-testkit-typed:ManualTimerExampleTest
   kind: test
@@ -10113,7 +10123,7 @@ nodes:
     module: actor-typed-tests
     class: SchedulerSpec
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -10124,14 +10134,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/scheduler_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/SchedulerTest.java
   name: actor-typed-tests:SchedulerTest
   kind: test
