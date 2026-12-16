@@ -2955,6 +2955,34 @@
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
   },
+  "remote-artery-immutable-long-map": {
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/immutable_long_map_spec.rs#have_correct_behavior_for_random_operations"
+    ],
+    "scope": "Sorted-array immutable i64 map preserving binary-search lookup, immutable update/remove, ordering, and value equality."
+  },
+  "remote-artery-lru-bounded-cache": {
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/lru_bounded_cache_spec.rs#evict_oldest_when_full",
+      "crates/fraktor-remote-kernel/tests/lru_bounded_cache_spec.rs#work_with_a_lower_age_threshold",
+      "crates/fraktor-remote-kernel/tests/lru_bounded_cache_spec.rs#maintain_a_good_average_probe_distance"
+    ],
+    "scope": "Bounded Robin-Hood hash cache with backward-shift deletion, age-based eviction, cacheability hooks, and probe-distance stats."
+  },
+  "remote-artery-send-queue": {
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/send_queue_spec.rs#deliver_bursts_of_messages",
+      "crates/fraktor-remote-kernel/tests/send_queue_spec.rs#support_multiple_producers",
+      "crates/fraktor-remote-kernel/tests/send_queue_spec.rs#deliver_first_message"
+    ],
+    "scope": "Demand-driven bounded Artery send queue supporting pre-injection buffering, wakeup signaling, multi-producer delivery, and post-stop draining."
+  },
+  "remote-artery-system-uid": {
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/system_uid_spec.rs#be_different_for_different_systems"
+    ],
+    "scope": "Stable 64-bit Artery system UID generation, test-only-uid override, local-only generation, and longAddressUid projection."
+  },
   "remote-tcp-magic-settings": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#first_occurrence_loop_spec",

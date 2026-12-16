@@ -377,6 +377,23 @@ pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Sel
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::entries(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::max_probe_distance(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::new(entries: usize, max_probe_distance: usize, average_probe_distance: f64) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::empty() -> Self	remote-artery-immutable-long-map
+pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::is_empty(&self) -> bool	remote-artery-immutable-long-map
+pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::size(&self) -> usize	remote-artery-immutable-long-map
+pub const fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::probe_distance_of(&self, ideal_slot: usize, actual_slot: usize) -> usize	remote-artery-lru-bounded-cache
+pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::is_enabled(&self) -> bool	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::needs_wakeup(&self) -> bool	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::new() -> Self	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::request(&mut self, count: usize)	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::take_wakeup(&mut self) -> bool	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::capacity(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::from_raw(uid: u64) -> Self	remote-artery-system-uid
+pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::long_address_uid(self, artery_enabled: bool) -> u64	remote-artery-system-uid
+pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::value(self) -> u64	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -1307,6 +1324,8 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
+pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::DecodeResult	data-value
@@ -3585,6 +3604,33 @@ pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_s
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	data-value
+pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::contains(&self, key: i64) -> bool	remote-artery-immutable-long-map
+pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: i64) -> Option<&V>	remote-artery-immutable-long-map
+pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
+pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::remove(&self, key: i64) -> Self where V: Clone	remote-artery-immutable-long-map
+pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::updated(&self, key: i64, value: V) -> Self where V: Clone	remote-artery-immutable-long-map
+pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::get(&self, key: &K) -> Option<&V>	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::get_or_compute(&mut self, key: K) -> V	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::new(capacity: usize, evict_age_threshold: usize, policy: P) -> Result<Self, LruBoundedCacheError>	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::stats(&self) -> CacheStatistics	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::compute(&mut self, key: &K) -> V	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::hash(&self, key: &K) -> i32	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_key_cacheable(&self, key: &K) -> bool	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_value_cacheable(&self, value: &V) -> bool	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::SendQueue::drain_demanded(&mut self) -> Vec<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueue::inject(&mut self, queue: SendQueueBuffer<T>) -> Result<bool, SendQueueError>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueue::offer(&mut self, message: T) -> Result<(), (SendQueueError, T)>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueue::poll_next(&mut self) -> Option<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueue::stop(&mut self) -> Vec<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::drain_all(&mut self) -> Vec<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::is_empty(&self) -> bool	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::len(&self) -> usize	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::new(capacity: usize) -> Self	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::offer(&mut self, message: T) -> Result<(), T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::poll(&mut self) -> Option<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SystemUid::generate(hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
+pub fn fraktor_remote_kernel::kernel::artery::SystemUid::local(timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
+pub fn fraktor_remote_kernel::kernel::artery::SystemUid::resolve(test_only_uid: Option<u64>, hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress(&self, entry: &T) -> Option<u32>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
@@ -5807,6 +5853,13 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThreshold	data-value
+pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
+pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
+pub fraktor_remote_kernel::kernel::artery::SendQueueError::AlreadyInjected	data-value
+pub fraktor_remote_kernel::kernel::artery::SendQueueError::Full	data-value
+pub fraktor_remote_kernel::kernel::artery::SendQueueError::NotInjected	data-value
+pub fraktor_remote_kernel::kernel::artery::SendQueueError::Stopped	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16	data-value
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
@@ -7000,6 +7053,12 @@ pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-v
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
 pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
+pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
+pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
+pub struct fraktor_remote_kernel::kernel::artery::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
+pub struct fraktor_remote_kernel::kernel::artery::SendQueue<T>	remote-artery-send-queue
+pub struct fraktor_remote_kernel::kernel::artery::SendQueueBuffer<T>	remote-artery-send-queue
+pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime
@@ -7491,6 +7550,7 @@ pub trait fraktor_actor_typed::internal::timer::TimerSchedulerImpl<T: 'static>: 
 pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
 pub trait fraktor_actor_typed::logging::LoggerOps: ActorLogger	typed-log-is-enabled-for-classic-level-code
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
+pub trait fraktor_remote_kernel::kernel::artery::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime
