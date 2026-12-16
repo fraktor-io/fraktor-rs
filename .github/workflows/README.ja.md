@@ -18,14 +18,15 @@ flowchart TD
         Lean_PR["lean-verify.yml (Charon, Aeneas, Lean 4 証明)"]
         Aux_PR["bug-pr-mbt.yml, requirements-trace.yml, security.yml, codeql.yml, codspeed.yml, ledger-domain-differential.yml"]
         Record["record-precondition (docs-ci.yml、同一リポジトリ PR のみ: docs-ci 入力 SHA-256 を記録)"]
-        Label_PR["labeler.yml (pull_request_target: ベースの設定でパスラベル付け、チェックアウトなし)"]
+        Label_PR["labeler.yml (既定ブランチの設定でパスラベルを追加)"]
 
         PR_Event --> Main_PR
         PR_Event --> Docs_PR
         PR_Event --> Quint_PR
         PR_Event --> Lean_PR
         PR_Event --> Aux_PR
-        PR_Event --> Label_PR
+        Aux_PR -->|Security requested| Label_PR
+        Hourly["schedule (37 * * * *)"] --> Label_PR
         Docs_PR --> Record
     end
 
@@ -65,9 +66,9 @@ flowchart TD
     end
 ```
 
-## 全 20 ワークフロー一覧
+## 全 21 ワークフロー一覧
 
-`.github/workflows/` 配下の全 20 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
+`.github/workflows/` 配下の全 21 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
 
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
@@ -88,9 +89,10 @@ flowchart TD
 | [`requirements-trace-daily.yml`](requirements-trace-daily.yml) (`Requirements trace daily`) | `schedule`（`0 1 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | 固定した Apache Pekko 原典ベースラインに対してリポジトリ全体の要件トレーサビリティを日次検査し（`tools/requirements-trace/trace_daily.py`）、単一の追跡 Issue と集計表を更新する | なし（日次監査） |
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request`（`tools/ledger-domain/**`、`ledger/tools/**`、本ファイルにパス限定）、`workflow_dispatch` | `ubuntu-24.04` | Rust 版台帳ドメインモデルと Python 版台帳ツールの出力を 3 シード（各 20,000 ノード）で差分テストし、乖離を防ぐ | なし（パス限定検査） |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule`（`0 0 * * 1`、週次）、`workflow_dispatch` | `ubuntu-latest` | 読み取り専用の `render` ジョブで `docs/baseline/v2.0.0-spec-port-gaps.md` を再生成し、`contents: write` を分離した `publish` ジョブで `chore/spec-port-gaps-refresh-<run-id>-<attempt>` ブランチを push する | なし（週次更新ブランチ生成） |
+| [`linux-coverage.yml`](linux-coverage.yml) (`Linux line coverage`) | 手動実行（`workflow_dispatch`）。`coverage` ジョブは `main` ブランチでのみ実行 | `ubuntu-24.04` | ワークスペースの単体テストと統合テストで Rust の行カバレッジを測定し、HTML と LCOV のレポートを 14 日間保存する | なし |
 | [`line-count.yml`](line-count.yml) (`Line count`) | `push`（`main`）、`schedule`（`23 4 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | SHA-256 検証済みの固定バイナリ `tokei`（`v12.1.2`）で `.gitignore` を尊重しつつ行数集計（`Cargo.lock`・`package-lock.json`・`uv.lock` を除外）する。読み取り専用の `line-count` ジョブが Markdown 集計表を `$GITHUB_STEP_SUMMARY` に出力し、`loc.json` をアーティファクトとしてアップロードする。`main` のときだけ `publish-badges` ジョブが トークンを持たないステップで `scripts/render_loc_badges.py` により Shields.io エンドポイント JSON を作り、`loc.json` と `loc-rust.json` だけを持つ 1 コミットの orphan ブランチ `badges` を force-push する。実行中の run は取り消さず、コミットがもう `main` の先頭でない再実行は push を省く | なし（可観測性） |
 | [`scorecard.yml`](scorecard.yml) (`Scorecard`) | `branch_protection_rule`、`schedule`（`41 2 * * 1`、週次）、`push`（`main`）、`workflow_dispatch` | `ubuntu-latest` | OpenSSF Scorecard（`ossf/scorecard-action` `v2.6.0`）で既定ブランチだけをサプライチェーン分析し、署名付きの結果を Scorecard API に公開する（`publish_results: true`）。`results.sarif` を保持期間 5 日のアーティファクトとしてアップロードし、GitHub のコードスキャンにも送る。ジョブは Scorecard の公開制約（`env`・`defaults` なし、`run` ステップなし、許可済みアクションのみ）を守る | なし（サプライチェーン監査） |
-| [`labeler.yml`](labeler.yml) (`Labeler`) | `pull_request_target`（`opened`、`synchronize`、`reopened`） | `ubuntu-latest` | ベースコミットの [`../labeler.yml`](../labeler.yml) と変更パスを照合し、該当するラベルがあれば `issues.addLabels` で追加する。PR のコードはチェックアウトも実行もしない | なし（必須ではないラベル付け） |
+| [`labeler.yml`](labeler.yml) (`Labeler`) | `Security` の `workflow_run`（`requested`、PR のみ）と毎時37分の `schedule` | `ubuntu-latest` | 既定ブランチの実行時 SHA にある [`../labeler.yml`](../labeler.yml) と各 PR の変更パスを照合し、不足ラベルだけを追加 | なし（必須ではないラベル付け） |
 
 ## 設計の詳細
 
@@ -125,7 +127,8 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 - **事前条件アーティファクトの制限**: `docs-ci.yml` の `record-precondition` も `head.repo.full_name == github.repository` を条件としており、フォーク PR が公式な事前条件アーティファクトを登録することはできません。
 - **最小権限と `persist-credentials: false`**: ワークフロー既定の `permissions` を `contents: read` または `{}` に限定し、書き込み権限は狭いジョブだけに付与しています（`quint-net.yml` と `requirements-trace-daily.yml` の `issues: write`、`spec-port-gaps.yml` の `publish` ジョブと `line-count.yml` の `publish-badges` ジョブの `contents: write`（後者は `GIT_ASKPASS` ヘルパー経由で push し、トークンを URL やコマンド引数に載せない）、`merge-group-sweep.yml` の `actions: write`、`codeql.yml` の `analyze` ジョブの `actions: read` と `security-events: write`、`labeler.yml` の `label` ジョブの `pull-requests: write`、`scorecard.yml` の `analysis` ジョブの `security-events: write` と `id-token: write`、`codspeed.yml` の `benchmarks` ジョブの `id-token: write`（CodSpeed への OIDC アップロード））。`merge-line.yml` は `GITHUB_TOKEN` を読み取り専用のままにし、変更は act モードで作る GitHub App のインストールトークンだけで行います。`codeql.yml`、`codspeed.yml`、`docs-ci.yml`、`ignored-tests.yml`、`line-count.yml`、`merge-group-sweep.yml`、`merge-line.yml`、`quint-net.yml`、`requirements-trace.yml`、`requirements-trace-daily.yml`、`scorecard.yml`、`security.yml`、`spec-port-gaps.yml` のチェックアウト、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の一部ジョブでは `persist-credentials: false` を指定して `.git/config` へ認証情報を残しません。一方、`lean-verify.yml`、`ledger-domain-differential.yml`、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の残りのチェックアウトは `persist-credentials: false` を省略しており、ジョブ終了時のクリーンアップまで既定の認証情報を保持します。
 - **コミット SHA ピン留めとバイナリダイジェスト検証**: フルコミット SHA で固定しているのは、`docs-ci.yml` の `record-precondition` ジョブと `line-count.yml`・`scorecard.yml` の `actions/upload-artifact@ea165f8d...`、`security.yml`・`codeql.yml`・`codspeed.yml`・`line-count.yml`・`scorecard.yml` の `actions/checkout@11d5960a...`、`codspeed.yml` の `CodSpeedHQ/action@ca909ca8...` と `Swatinem/rust-cache@d1527c8f...`、`line-count.yml` の `actions/download-artifact@d3f86a10...`、`security.yml` の `aquasecurity/trivy-action@ed142fd0...`、`scorecard.yml` の `ossf/scorecard-action@23f22cd4...` と `github/codeql-action/upload-sarif@536ab0cf...`、`codeql.yml` の `github/codeql-action/{init,analyze}@536ab0cf...`、`labeler.yml` の `actions/github-script@3a2844b7...`（`v9.0.0`）、`quint-verify.yml` の `j5ik2o/ci/actions/quint-verify@e6ce0887...` です。それ以外のアーティファクト操作はメジャーバージョンタグ参照を使っており、`ci.yml` は `actions/upload-artifact@v7`、`lean-verify.yml` の `verify` ジョブは `actions/upload-artifact@v4`、`spec-port-gaps.yml` は `actions/upload-artifact@v4` と `actions/download-artifact@v4` を指定しています。また `.github/actions/quint-evaluator/action.yml` の `quint_evaluator`、`lean-verify.yml` の Aeneas・Lean リリース、`line-count.yml` の `tokei` `v12.1.2`、`security.yml` の `cargo-audit` `v0.23.0` は、固定した SHA-256 ダイジェストで検証します。
-- **PR のコードを扱わない `pull_request_target`**：フォークからの PR でも書き込み権限を持つため、`labeler.yml` は PR のコードをチェックアウトせず、変更パスをデータとしてのみ扱います。`actions/github-script` は `pull_request.base.sha` から設定を取得します。`actions/labeler` v7 は `sync-labels: false` でもラベル全体を置き換えるため、最後の読み取り後に付いたラベルを消すことがあります。そこで、一致したラベルだけを `POST /repos/{owner}/{repo}/issues/{issue_number}/labels` で追加します。`scripts/check_workflows.py` はチェックアウトを禁止し、`scripts/workflow_triggers_test.py` は権限、再実行時の並列制御、書き込み直前に付いたラベルの保持を検証します。
+- **PR のラベル付け**。PR の作成・更新・再開で `Security` の実行要求が届くと、`Labeler` は関連する PR 番号が一つだけで、base ブランチと head のリポジトリ ID・ブランチ・SHA が一致する場合に限り、その PR を処理します。設定は既定ブランチの `context.sha` から取得します。PR のコードや設定、実行成果物は読み込まず、変更パスをデータとして扱います。
+- **ラベルの再同期**。マージ競合や CI スキップで `Security` が起動しない場合があります。再実行では `requested` が届かず、フォークでは関連番号が空の場合もあります。毎時37分に既定ブランチで全オープン PR を個別に再照合します。スケジュールが遅延・欠落した場合は次回の実行で補います。どちらの経路でも追加直前に PR が開いていて head と base が変わっていないことを確認し、`issues.addLabels` で不足分だけを追加します。既存ラベルは削除せず、手動で外したラベルも条件に合えば再び付きます。
 
 ### 5. ワークフローの静的自己検証とキャッシュ衛生
 

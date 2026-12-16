@@ -23,6 +23,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -176,27 +178,50 @@ def failing_action(fixture: Fixture, spec: Path, invariant: str) -> str | None:
     raise SystemExit(f"quint run --invariant={invariant} on {fixture.spec} gave no result:\n{output}")
 
 
-def violation_errors(fixture: Fixture) -> list[str]:
+def fixture_jobs(env: Mapping[str, str] | None = None) -> int:
+    """Worker count for violation_errors: QUINT_FIXTURE_JOBS or min(2, cpu_count)."""
+    source = os.environ if env is None else env
+    raw = source.get("QUINT_FIXTURE_JOBS")
+    if raw is None:
+        return min(2, os.cpu_count() or 1)
+    if not re.fullmatch(r"[1-9][0-9]*", raw):
+        raise SystemExit(f"QUINT_FIXTURE_JOBS must be a positive integer (got {raw!r})")
+    return int(raw)
+
+
+def _check_violation_task(fixture: Fixture, task: tuple[str | None, str, str | None, str]) -> str | None:
+    mutant_name, invariant, expected_action, spec_source = task
+    with spec_copy(fixture, spec_source) as spec:
+        found = failing_action(fixture, spec, invariant)
+    if mutant_name is None:
+        if found is not None:
+            return f"{fixture.spec}: invariant must hold, but fails after {found}"
+        return None
+    if found != expected_action:
+        outcome = "holds" if found is None else f"fails after {found}"
+        return f"mutant {mutant_name} of {fixture.spec}: {invariant} must fail after {expected_action}, but {outcome}"
+    return None
+
+
+def violation_errors(fixture: Fixture, jobs: int | None = None) -> list[str]:
     """How the fixture's spec and its mutants that name a broken term depart from what `violates` says."""
     mutants = [mutant for mutant in fixture.mutants if mutant.violates]
     if not mutants:
         return []
+    workers = fixture_jobs() if jobs is None else jobs
     source = (ROOT / fixture.spec).read_text()
-    errors = []
-    with spec_copy(fixture, source) as spec:
-        if (found := failing_action(fixture, spec, "invariant")) is not None:
-            errors.append(f"{fixture.spec}: invariant must hold, but fails after {found}")
+    tasks: list[tuple[str | None, str, str | None, str]] = [(None, "invariant", None, source)]
     for mutant in mutants:
         term, action = mutant.violates
-        with spec_copy(fixture, mutant.apply(fixture.spec, source)) as spec:
-            for invariant in ("invariant", term):
-                found = failing_action(fixture, spec, invariant)
-                if found != action:
-                    outcome = "holds" if found is None else f"fails after {found}"
-                    errors.append(
-                        f"mutant {mutant.name} of {fixture.spec}: {invariant} must fail after {action}, but {outcome}"
-                    )
-    return errors
+        mutated = mutant.apply(fixture.spec, source)
+        tasks.append((mutant.name, "invariant", action, mutated))
+        tasks.append((mutant.name, term, action, mutated))
+    if workers == 1 or len(tasks) <= 1:
+        results = [_check_violation_task(fixture, task) for task in tasks]
+    else:
+        with ThreadPoolExecutor(max_workers=min(workers, len(tasks))) as executor:
+            results = list(executor.map(lambda task: _check_violation_task(fixture, task), tasks))
+    return [error for error in results if error is not None]
 
 
 def shard_of(names: list[str], shard: str) -> list[str]:
@@ -209,6 +234,7 @@ def shard_of(names: list[str], shard: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    jobs = fixture_jobs()
     fixtures = load_fixtures()
     check = "--check" in argv
     shards = [arg.removeprefix("--shard=") for arg in argv if arg.startswith("--shard=")]
@@ -233,7 +259,7 @@ def main(argv: list[str]) -> int:
                     failed = True
             else:
                 path.write_text(text)
-        for error in violation_errors(fixture):
+        for error in violation_errors(fixture, jobs=jobs):
             print(error, file=sys.stderr)
             failed = True
     return 1 if failed else 0
