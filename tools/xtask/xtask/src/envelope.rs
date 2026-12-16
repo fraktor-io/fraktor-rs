@@ -61,7 +61,7 @@ struct Graph {
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
-  trusted:  Event,
+  context:  Event,
   old:      Graph,
   new:      Graph,
   proposal: Option<String>,
@@ -113,7 +113,7 @@ fn inventory<'a>(g: &'a Graph, map: &'a BTreeMap<String, String>) -> Inventory<'
 
 pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<String> {
   let mut input: Input = serde_json::from_reader(io::stdin().lock()).ok()?;
-  let binding = input.trusted.run_binding();
+  let binding = input.context.run_binding();
   if !bound(binding, RunBinding { event, base, head, ..binding })
     || input.old.revision != base
     || input.new.revision != head

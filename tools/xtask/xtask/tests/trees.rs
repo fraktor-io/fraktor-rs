@@ -62,7 +62,7 @@ fn node(path: &str) -> Value {
 
 fn input(base: &str, head: &str) -> Value {
   json!({
-      "trusted": {
+      "context": {
           "event": "merge_group",
           "base": base,
           "head": head,
@@ -85,7 +85,7 @@ fn init(tag: &str) -> PathBuf {
 }
 
 fn route(d: &Path, data: &Value) -> String {
-  let t = &data["trusted"];
+  let t = &data["context"];
   call(d, "trees", t["event"].as_str().unwrap(), t["base"].as_str().unwrap(), t["head"].as_str().unwrap(), data)
     .unwrap()
     .split_whitespace()
@@ -109,18 +109,18 @@ fn combined_history() {
   }
   let mut pr = input(&base, &merged);
   pr["new"]["nodes"] = json!([node(TOOL)]);
-  pr["trusted"]["event"] = json!("pull_request");
-  pr["trusted"]["stage"] = json!("ready");
-  pr["trusted"]["source"] = json!(first);
+  pr["context"]["event"] = json!("pull_request");
+  pr["context"]["stage"] = json!("ready");
+  pr["context"]["source"] = json!(first);
   assert_eq!(route(d, &pr), "tools");
   let mut wrong = pr.clone();
-  wrong["trusted"]["source"] = json!(group);
+  wrong["context"]["source"] = json!(group);
   assert!(call(d, "trees", "pull_request", &base, &merged, &wrong).is_none());
-  pr["trusted"]["stage"] = json!("draft");
+  pr["context"]["stage"] = json!("draft");
   let draft = call(d, "trees", "pull_request", &base, &merged, &pr).unwrap();
   assert!(draft.contains("fast-gates") && !draft.contains("tools-locked"));
-  pr["trusted"]["stage"] = json!("ready");
-  pr["trusted"]["base"] = json!(first);
+  pr["context"]["stage"] = json!("ready");
+  pr["context"]["base"] = json!(first);
   pr["old"]["revision"] = json!(first);
   assert!(call(d, "trees", "pull_request", &first, &merged, &pr).is_none());
   let mut broken = i.clone();
@@ -225,8 +225,8 @@ fn unbound_pr_rejected() {
   let side = tree(d, TOOL, &[&base]);
   let group = tree(d, PRODUCT, &[&base, &side]);
   let mut i = input(&base, &group);
-  i["trusted"]["event"] = json!("pull_request");
-  i["trusted"]["stage"] = json!("ready");
+  i["context"]["event"] = json!("pull_request");
+  i["context"]["stage"] = json!("ready");
   assert!(call(d, "trees", "pull_request", &base, &group, &i).is_none());
   fs::remove_dir_all(dir).unwrap();
 }
@@ -263,10 +263,10 @@ fn real_site_and_draft() {
   let merge = git(d, &["commit-tree", &oid, "-p", &base, "-p", &f, "-m", "test"]);
   let mut data = input(&base, &merge);
   data["new"]["nodes"] = json!([node(site)]);
-  data["trusted"]["event"] = json!("pull_request");
-  data["trusted"]["source"] = json!(f);
+  data["context"]["event"] = json!("pull_request");
+  data["context"]["source"] = json!(f);
   for stage in ["ready", "draft"] {
-    data["trusted"]["stage"] = json!(stage);
+    data["context"]["stage"] = json!(stage);
     let result = call(d, "trees", "pull_request", &base, &merge, &data).unwrap();
     assert!(result.contains("docs-check") && result.contains("docs-ci/website") && !result.contains("fast-gates"));
   }
