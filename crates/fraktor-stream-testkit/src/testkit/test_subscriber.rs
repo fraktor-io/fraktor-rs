@@ -235,6 +235,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
           let message = format!(
             "toStrict received OnError while draining stream! Accumulated elements: {collected:?}, cause: {err}"
           );
+          eprintln!("{message}");
           panic_any((message, err));
         },
         | SubscriberEvent::OnSubscribe(_) => {},
