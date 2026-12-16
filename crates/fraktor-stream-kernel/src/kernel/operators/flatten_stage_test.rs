@@ -19,13 +19,15 @@
 extern crate fraktor_actor;
 
 use std::{
+  boxed::Box,
   collections::{BTreeMap, VecDeque},
   format,
   num::NonZeroUsize,
-  prelude::v1::*,
+  string::String,
   sync::{Arc, Mutex, Weak},
   task::{Poll, Waker},
   vec,
+  vec::Vec,
 };
 
 use fraktor_stream_kernel_domain::port::PortPhase;
