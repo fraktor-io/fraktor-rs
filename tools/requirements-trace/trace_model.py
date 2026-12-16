@@ -9,6 +9,7 @@ base と head の両方で同じ規則を当て、差だけを PR の責任に�
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from pathlib import Path
 
 import yaml
 from gherkin.parser import Parser
+from gherkin.token_matcher import TokenMatcher
 from gherkin.token_scanner import TokenScanner
 
 REQUIREMENTS = "specs/requirements"
@@ -137,8 +139,22 @@ def _scenario_nodes(children: list[dict]) -> Iterator[dict]:
             yield from _scenario_nodes(child["rule"].get("children", []))
 
 
+def _explicit_feature_language(text: str) -> str | None:
+    """feature 先頭のコメントから Gherkin パーサと同じ規則で明示の `# language:` を取り出す。"""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not stripped.startswith("#"):
+            return None
+        if match := TokenMatcher.LANGUAGE_RE.match(line):
+            return match.group(1)
+    return None
+
+
 def parse_feature(text: str) -> tuple[list[Scenario], str | None, str | None]:
-    """Gherkin を公式の parser で読む。返すのはシナリオ、言語、構文の誤り。"""
+    """Gherkin を公式の parser で読む。返すのはシナリオ、明示の言語、構文の誤り。"""
+    explicit = _explicit_feature_language(text)
     try:
         document = Parser().parse(TokenScanner(text))
     except Exception as error:  # gherkin は誤りの種類ごとに別の例外を投げる
@@ -157,7 +173,8 @@ def parse_feature(text: str) -> tuple[list[Scenario], str | None, str | None]:
                 [*(_step_text(s) for s in node.get("steps", [])), *_examples_text(node)],
             )
         )
-    return scenarios, feature.get("language"), None
+    parsed_language = feature.get("language")
+    return scenarios, (parsed_language if explicit is not None and explicit == parsed_language else None), None
 
 
 @dataclass
@@ -275,10 +292,98 @@ def load_domain(tree: Tree, name: str) -> Domain:
     return Domain(name, srs, ears, links, tree.read(f"{base}/scenarios.feature"), snapshot, errors)
 
 
-def load_patterns(tree: Tree) -> dict[str, dict]:
-    text = tree.read(EARS_PATTERNS)
-    loaded = yaml.load(text, Loader=UniqueKeyLoader) if text else None
-    return {p["id"]: p for p in (loaded or {}).get("patterns", [])}
+@dataclass(frozen=True)
+class PatternCatalog:
+    """ears-patterns.yaml から読んだ方言ごとの EARS 定型表と読み込みの誤り。"""
+
+    dialects: tuple[str, ...]
+    by_dialect: dict[str, dict[str, dict]]
+    errors: tuple[str, ...]
+
+
+def _parse_catalog_dialects(loaded: dict, errors: list[str]) -> tuple[str | None, list[str]]:
+    default_dialect = loaded.get("default_dialect", "ja")
+    if not isinstance(default_dialect, str) or not default_dialect.strip():
+        errors.append(f"{EARS_PATTERNS} の default_dialect が空でない文字列でない")
+        return None, []
+    raw_dialects = loaded.get("dialects")
+    if raw_dialects is None:
+        return default_dialect, [default_dialect]
+    if not isinstance(raw_dialects, list) or not raw_dialects:
+        errors.append(f"{EARS_PATTERNS} の dialects が空でない一覧でない")
+        return default_dialect, []
+    dialects: list[str] = []
+    for item in raw_dialects:
+        if not isinstance(item, str) or not item.strip():
+            errors.append(f"{EARS_PATTERNS} の dialects に空でない文字列でない要素がある")
+        elif item in dialects:
+            errors.append(f"{EARS_PATTERNS} の dialects に {item!r} が重複している")
+        else:
+            dialects.append(item)
+    if default_dialect not in dialects:
+        errors.append(f"{EARS_PATTERNS} の default_dialect {default_dialect!r} が dialects に無い")
+    return default_dialect, dialects
+
+
+def _validate_pattern_entry(pid: str, dialect: str, entry: object, errors: list[str]) -> dict | None:
+    if not isinstance(entry, dict):
+        errors.append(f"{EARS_PATTERNS} の定型 {pid}（{dialect}）が対応表でない")
+        return None
+    regex = entry.get("regex")
+    if not isinstance(regex, str) or not regex.strip():
+        errors.append(f"{EARS_PATTERNS} の定型 {pid}（{dialect}）の regex が空でない文字列でない")
+        return None
+    try:
+        re.compile(regex)
+    except re.error as error:
+        errors.append(f"{EARS_PATTERNS} の定型 {pid}（{dialect}）の regex が不正: {error}")
+        return None
+    return entry
+
+
+def load_patterns(tree: Tree) -> PatternCatalog:
+    errors: list[str] = []
+    loaded = _load_yaml(tree, EARS_PATTERNS, errors)
+    if errors:
+        return PatternCatalog((), {}, tuple(errors))
+    default_dialect, dialects = _parse_catalog_dialects(loaded, errors)
+    by_dialect: dict[str, dict[str, dict]] = {d: {} for d in dialects}
+    rows = loaded.get("patterns")
+    if not isinstance(rows, list) or not rows:
+        errors.append(f"{EARS_PATTERNS} の patterns が空でない一覧でない")
+        return PatternCatalog(tuple(dialects), by_dialect, tuple(errors))
+    seen_ids: set[str] = set()
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            errors.append(f"{EARS_PATTERNS} の patterns[{index}] が対応表でない")
+            continue
+        pid = row.get("id")
+        if not isinstance(pid, str) or not pid.strip():
+            errors.append(f"{EARS_PATTERNS} の patterns[{index}] の id が空でない文字列でない")
+            continue
+        if pid in seen_ids:
+            errors.append(f"{EARS_PATTERNS} の定型 id {pid!r} が重複している")
+            continue
+        seen_ids.add(pid)
+        variants = row.get("dialects")
+        if variants is not None and not isinstance(variants, dict):
+            errors.append(f"{EARS_PATTERNS} の定型 {pid} の dialects が対応表でない")
+            variants = None
+        if isinstance(variants, dict):
+            for extra in sorted(set(variants) - set(dialects)):
+                errors.append(f"{EARS_PATTERNS} の定型 {pid} に未宣言の方言 {extra!r} がある")
+        for dialect in dialects:
+            if isinstance(variants, dict) and dialect in variants:
+                entry = variants[dialect]
+            elif dialect == default_dialect:
+                entry = row
+            else:
+                errors.append(f"{EARS_PATTERNS} の定型 {pid} に方言 {dialect!r} の定義が無い")
+                continue
+            validated = _validate_pattern_entry(pid, dialect, entry, errors)
+            if validated is not None:
+                by_dialect[dialect][pid] = validated
+    return PatternCatalog(tuple(dialects), by_dialect, tuple(errors))
 
 
 def load_exclusions(tree: Tree) -> list[dict]:

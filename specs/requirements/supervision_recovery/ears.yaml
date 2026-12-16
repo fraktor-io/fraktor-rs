@@ -5,7 +5,7 @@ requirements:
 - id: EARS-SSR-001
   parent: SRS-SSR-001
   pattern: event_driven
-  text: 演算子内のユーザー関数が失敗し decider が Stop を返すとき、ステージは即座に失敗終了して後続要素を処理しないようにしなければならない。
+  text: When a user function inside an operator fails and the decider returns Stop, the stage shall terminate immediately with failure and not process subsequent elements.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:29
@@ -13,7 +13,7 @@ requirements:
 - id: EARS-SSR-002
   parent: SRS-SSR-001
   pattern: event_driven
-  text: 演算子内のユーザー関数が失敗し decider が Resume を返すとき、ステージは失敗要素のみを破棄して蓄積状態を保ったまま継続しなければならない。
+  text: When a user function inside an operator fails and the decider returns Resume, the stage shall drop only the failing element and continue while preserving accumulated state.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:41
@@ -21,7 +21,7 @@ requirements:
 - id: EARS-SSR-003
   parent: SRS-SSR-001
   pattern: event_driven
-  text: 状態付き演算子で decider が Restart を返すとき、ステージは失敗要素を破棄して蓄積状態を初期状態へ再構築してから継続しなければならない。
+  text: When the decider returns Restart in a stateful operator, the stage shall drop the failing element, reset accumulated state to its initial state, and continue.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:55
@@ -29,14 +29,14 @@ requirements:
 - id: EARS-SSR-004
   parent: SRS-SSR-001
   pattern: event_driven
-  text: onErrorContinue が一致する失敗を受けるとき、ステージは errorConsumer を 1 回呼び出して Resume により継続しなければならない。
+  text: When onErrorContinue receives a matching failure, the stage shall invoke errorConsumer once and continue via Resume.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1021-1059
 - id: EARS-SSR-005
   parent: SRS-SSR-002
   pattern: event_driven
-  text: recover または onErrorComplete が一致する上流失敗を受けるとき、ステージは代替要素放出または空完了により正常完了しなければならない。
+  text: When recover or onErrorComplete receives a matching upstream failure, the stage shall complete normally by emitting the fallback element or completing empty.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:279-326
@@ -44,21 +44,21 @@ requirements:
 - id: EARS-SSR-006
   parent: SRS-SSR-002
   pattern: event_driven
-  text: recoverWithRetries が上流失敗を受けるとき、ステージは上限未満なら代替 Source へ切替し上限到達時は元の失敗で終了しなければならない。
+  text: When recoverWithRetries receives an upstream failure, the stage shall switch to the alternative Source while below the retry limit and fail with the original error once the limit is reached.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2355-2435
 - id: EARS-SSR-007
   parent: SRS-SSR-002
   pattern: event_driven
-  text: mapError が一致する上流失敗を受けるとき、ステージは変換後のエラーで失敗終了しなければならない。
+  text: When mapError receives a matching upstream failure, the stage shall terminate with the transformed error.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:327-352
 - id: EARS-SSR-008
   parent: SRS-SSR-002
   pattern: event_driven
-  text: wireTap の副作用関数が失敗するとき、ステージは後続ステージを失敗させずに要素配送を継続しなければならない。
+  text: When the wireTap side-effect function fails, the stage shall continue delivering elements without failing downstream stages.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1139-1155
@@ -66,7 +66,7 @@ requirements:
 - id: EARS-SSR-009
   parent: SRS-SSR-001
   pattern: optional
-  text: try_* Result 拡張 API が有効な場合、ステージは std と no_std の両方で Err 値を原典と同一の decider 経路へ渡さなければならない。
+  text: Where the try_* Result extension API is enabled, the stage shall route Err values through the same decider path as upstream Pekko in both std and no_std.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-74

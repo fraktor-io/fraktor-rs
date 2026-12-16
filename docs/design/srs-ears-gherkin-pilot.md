@@ -26,26 +26,28 @@ ID には領域の略称（`domain_code`）を入れ、全体の採番表は置�
 
 ## 2. 書く言語と EARS の定型
 
-既定は日本語。Gherkin は `# language: ja`（`機能`・`シナリオ`・`前提`・`もし`・`ならば`・`かつ`）を使う。ID・タグ・`.qnt` の名前・パスは ASCII にする。
+`#775` の英語統一移行では、`specs/requirements/ears-patterns.yaml` の `default_dialect` と `dialects` で許可する方言をデータ駆動で管理する。移行期間（W01〜W26）は `ja`（`# language: ja`：`機能`・`シナリオ`・`前提`・`もし`・`ならば`・`かつ`）と `en`（`# language: en`：`Feature`・`Scenario`・`Given`・`When`・`Then`・`And`）の両方を受け入れ、最終波（W27）で `ja` を表から外して `en` のみに収束させる。ID・タグ・`.qnt` の名前・パスは ASCII にする。
 
-EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、行を足せば増やせる。検証機は、各 EARS の文が宣言した定型の regex だけに合い、ほかの定型には合わないことを確かめる。
+各領域の `scenarios.feature` は先頭に明示の `# language: <dialect>` を置かなければならない。検証機は明示ヘッダが無いファイル、表に無い方言、重複 ID や方言定義の欠落がある表を Fail-Closed で落とす。EARS の照合は領域が宣言した方言の regex 集合だけを使い、失敗しても別言語へフォールバックしない。履歴コミット（`default_dialect` / `dialects` の無い旧形式の表）は `ja` のみとして読む。
 
-| id | 名前 | 定型 |
+EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、5 つの固有 ID を維持する。検証機は、各 EARS の文が宣言した定型の regex だけに合い、ほかの定型には合わないことを確かめる。
+
+| id | 日本語定型（`ja`） | 英語定型（`en`） |
 |---|---|---|
-| `ubiquitous` | 常時 | `<主語>は、常に<応答>なければならない。` |
-| `event_driven` | 事象 | `<契機>とき、<主語>は<応答>なければならない。` |
-| `state_driven` | 状態 | `<状態>の間、<主語>は<応答>なければならない。` |
-| `unwanted` | 望ましくない振る舞い | `もし<条件>場合、<主語>は<応答>なければならない。` |
-| `optional` | 任意の機能（仮） | `<機能>が有効な場合、<主語>は<応答>なければならない。` |
+| `ubiquitous` | `<主語>は、常に<応答>なければならない。` | `The <subject> shall <response>.` |
+| `event_driven` | `<契機>とき、<主語>は<応答>なければならない。` | `When <event>, the <subject> shall <response>.` |
+| `state_driven` | `<状態>の間、<主語>は<応答>なければならない。` | `While <state>, the <subject> shall <response>.` |
+| `unwanted` | `もし<条件>場合、<主語>は<応答>なければならない。` | `If <condition>, then the <subject> shall <response>.` |
+| `optional`（仮） | `<機能>が有効な場合、<主語>は<応答>なければならない。` | `Where <feature> is enabled, the <subject> shall <response>.` |
 
-語尾は「なければならない。」にそろえる。「送らなければならない」のように、サ変動詞でない動詞も自然に書けるからである。1 文に句点は 1 つだけにする。`もし` で始まる文は `unwanted` だけに合う。`optional` は death_watch に該当する要求が無いので仮置きにし、次の領域（`death_watch_debug` の `debug.lifecycle` など）の実物を見て決める（運用担当 2026-12-07）。
+日本語では語尾を「なければならない。」にそろえ、1 文に句点は 1 つだけ、`もし` で始まる文は `unwanted` だけに合う。英語では 5 つの語頭（`The `・`When `・`While `・`If `・`Where `）を互いに素にし、`shall <response>.` を必須としつつ、ドット区切り識別子（`debug.lifecycle`・`Source.future` など）や否定・時間・個数の表現を許容する。`optional` は `provisional: true` を維持する。
 
-| 観点 | 日本語（採用） | 英語のキーワード（`When` / `While` / `If ... then` / `Where` / `shall`） |
+| 観点 | 日本語（移行前・`ja`） | 英語（移行先・`en`、`#775`） |
 |---|---|---|
-| 読む人 | オーナー・運用担当・オーナーの議論と `docs/design/` が日本語なので、意図のずれに気づきやすい | 頭の中で訳す手間が増える |
-| 機械の検査 | 語頭と語尾を固定すれば regex で検査できる。助詞の揺れは定型で抑える | 既存のテンプレートがそのまま使える |
-| Gherkin | 公式の `# language: ja` が使える | 既定の `en` |
-| 原典との照合 | 原典の試験名・型名はコードの表記のまま残す | 原典の文言を引きやすい |
+| 読む人 | 日本語の設計文書と照合しやすい | 国際的なコントリビュータがそのまま読める（英語優先方針に一致） |
+| 機械の検査 | 語頭と語尾を固定して regex で検査する | 互いに素な 5 語頭と `shall` で厳密に 1 定型へ照合する |
+| Gherkin | 公式の `# language: ja` | 明示の `# language: en`（ヘッダ省略は不許可） |
+| 原典との照合 | 原典の試験名・型名はコードの表記のまま残す | 原典の文言・用語と直接対応させやすい |
 
 ## 3. 結び（`links.yaml`）
 
@@ -80,7 +82,7 @@ EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、行を�
 | 規則 | 落とすもの | #1826 の受け入れ条件 |
 |---|---|---|
 | `ears-pattern` | EARS の文が宣言した定型だけに合うのでない | (a) |
-| `gherkin-syntax` | Gherkin を公式の parser（`gherkin-official`）で読めない、`ja` でない | (b) |
+| `gherkin-syntax` | Gherkin を公式の parser（`gherkin-official`）で読めない、明示の `# language:` が無い、または `ears-patterns.yaml` が許可する方言でない | (b) |
 | `scenario-tags` | シナリオに `@SCN-*` が 1 つでない、`@EARS-*` が無いか存在しない、`@status:*` が 1 つでない | (b) |
 | `srs-parent`・`ears-parent`・`id` | 親の無い EARS・SRS、最上位が 1 つでない、ID が領域の形でない | (c) |
 | `ears-scenario` | シナリオの無い EARS | (c) |

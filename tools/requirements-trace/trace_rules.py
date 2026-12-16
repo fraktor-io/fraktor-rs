@@ -14,7 +14,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from trace_model import Domain, Finding, Tree, parse_feature
+from trace_model import EARS_PATTERNS, Domain, Finding, PatternCatalog, Tree, parse_feature
 from trace_quint import QuintSymbols, quint_symbols
 
 STATUSES = {"reverse-draft", "reviewed"}
@@ -43,7 +43,7 @@ def _quint_entries(quint: dict) -> tuple[bool, list[dict], list[int]]:
 class Context:
     """規則が共有する読みもの。ドメインごとに1つ作る。"""
 
-    def __init__(self, tree: Tree, domain: Domain, patterns: dict[str, dict]):
+    def __init__(self, tree: Tree, domain: Domain, patterns: PatternCatalog):
         self.tree = tree
         self.domain = domain
         self.patterns = patterns
@@ -117,6 +117,8 @@ def case_wrapper_error(ctx: Context) -> str | None:
 
 
 def check_load(ctx: Context) -> Iterator[Finding]:
+    for error in ctx.patterns.errors:
+        yield ctx.finding("load", EARS_PATTERNS, error)
     if error := case_wrapper_error(ctx):
         yield ctx.finding("load", "pekko.case_wrappers", error)
     for error in ctx.domain.load_errors:
@@ -167,17 +169,21 @@ def check_ids(ctx: Context) -> Iterator[Finding]:
 
 
 def check_ears(ctx: Context) -> Iterator[Finding]:
-    compiled = {pid: re.compile(p["regex"]) for pid, p in ctx.patterns.items()}
+    dialect_patterns = ctx.patterns.by_dialect.get(ctx.language) if ctx.language is not None else None
+    compiled = (
+        {pid: re.compile(p["regex"]) for pid, p in dialect_patterns.items()} if dialect_patterns is not None else None
+    )
     covered = {e for s in ctx.scenarios for e in s.tagged("EARS-")}
     for ears_id, item in ctx.ears.items():
-        declared, text = item.get("pattern"), str(item.get("text", ""))
-        matched = [pid for pid, regex in compiled.items() if regex.fullmatch(text)]
-        if declared not in compiled:
-            yield ctx.finding("ears-pattern", ears_id, f"pattern {declared!r} は ears-patterns.yaml の表に無い")
-        elif matched != [declared]:
-            yield ctx.finding(
-                "ears-pattern", ears_id, f"文が定型 {declared} だけに合うのでない（合う定型: {matched or 'なし'}）"
-            )
+        if compiled is not None:
+            declared, text = item.get("pattern"), str(item.get("text", ""))
+            matched = [pid for pid, regex in compiled.items() if regex.fullmatch(text)]
+            if declared not in compiled:
+                yield ctx.finding("ears-pattern", ears_id, f"pattern {declared!r} は ears-patterns.yaml の表に無い")
+            elif matched != [declared]:
+                yield ctx.finding(
+                    "ears-pattern", ears_id, f"文が定型 {declared} だけに合うのでない（合う定型: {matched or 'なし'}）"
+                )
         if item.get("parent") not in ctx.srs:
             yield ctx.finding("ears-parent", ears_id, f"親 {item.get('parent')!r} が srs.yaml に無い")
         if ears_id not in covered:
@@ -188,8 +194,17 @@ def check_feature(ctx: Context) -> Iterator[Finding]:
     if ctx.feature_error:
         yield ctx.finding("gherkin-syntax", "scenarios.feature", ctx.feature_error)
         return
-    if ctx.language != "ja":
-        yield ctx.finding("gherkin-syntax", "language", f"# language: ja でない（{ctx.language}）")
+    allowed = ctx.patterns.dialects
+    if ctx.language is None:
+        yield ctx.finding(
+            "gherkin-syntax", "language", f"# language: が無い（許可された方言: {', '.join(allowed) or 'なし'}）"
+        )
+    elif ctx.language not in allowed:
+        yield ctx.finding(
+            "gherkin-syntax",
+            "language",
+            f"# language: {ctx.language} は許可されていない（許可された方言: {', '.join(allowed) or 'なし'}）",
+        )
     seen: set[str] = set()
     for scenario in ctx.scenarios:
         key = scenario.scenario_id or f"line {scenario.line}"

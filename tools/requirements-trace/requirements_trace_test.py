@@ -835,17 +835,198 @@ class PatternTableTests(unittest.TestCase):
     def test_each_example_matches_only_its_own_pattern(self):
         import re
 
-        table = yaml.safe_load(PATTERNS.read_text(encoding="utf-8"))["patterns"]
+        from trace_model import load_patterns
+
+        catalog = load_patterns(Tree(HERE.parents[1]))
+        self.assertEqual(catalog.errors, ())
+        self.assertEqual(catalog.dialects, ("ja", "en"))
         examples = {
-            "ubiquitous": "アクターは、常に自分自身を監視しないようにしなければならない。",
-            "event_driven": "子が停止したとき、システムは親へ知らせなければならない。",
-            "state_driven": "停止処理中の間、アクターは監視一覧を空に保たなければならない。",
-            "unwanted": "もし監視していない相手の通知を受けた場合、アクターは捨てなければならない。",
-            "optional": "debug.lifecycle が有効な場合、アクターは監視の記録を出さなければならない。",
+            "ja": {
+                "ubiquitous": "アクターは、常に自分自身を監視しないようにしなければならない。",
+                "event_driven": "子が停止したとき、システムは親へ知らせなければならない。",
+                "state_driven": "停止処理中の間、アクターは監視一覧を空に保たなければならない。",
+                "unwanted": "もし監視していない相手の通知を受けた場合、アクターは捨てなければならない。",
+                "optional": "debug.lifecycle が有効な場合、アクターは監視の記録を出さなければならない。",
+            },
+            "en": {
+                "ubiquitous": "The actor shall never watch itself.",
+                "event_driven": "When a child terminates within 0.5s, the system shall notify 1 parent via ActorRef.tell.",
+                "state_driven": "While stopping, the actor shall keep its watch set empty.",
+                "unwanted": "If a notification arrives for an unwatched actor, then the actor shall ignore it.",
+                "optional": "Where debug.lifecycle is enabled, the actor shall log lifecycle events.",
+            },
         }
-        for pattern_id, text in examples.items():
-            matched = [p["id"] for p in table if re.fullmatch(p["regex"], text)]
-            self.assertEqual(matched, [pattern_id], text)
+        for dialect, dialect_examples in examples.items():
+            table = catalog.by_dialect[dialect]
+            self.assertEqual(set(table), set(dialect_examples))
+            for pattern_id, text in dialect_examples.items():
+                matched = [pid for pid, row in table.items() if re.fullmatch(row["regex"], text)]
+                self.assertEqual(matched, [pattern_id], f"{dialect}: {text}")
+
+
+class EnglishDialectTests(unittest.TestCase):
+    ENGLISH_FEATURE = """# SPDX-License-Identifier: Apache-2.0
+# language: en
+Feature: mini
+
+  @SCN-MN-001 @EARS-MN-001 @status:reverse-draft
+  Scenario: incrementing never produces a negative count
+    Given n is 0
+    When n is incremented
+    Then n is non-negative
+"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.fx = Fixture(Path(self.tmp))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def _switch_to_english(self):
+        self.fx.write("specs/requirements/mini/scenarios.feature", self.ENGLISH_FEATURE)
+        self.fx.ears["requirements"][0]["text"] = "When n is incremented, the system shall keep n non-negative."
+        self.fx.save()
+
+    def test_english_domain_passes_and_preserves_step_count(self):
+        self._switch_to_english()
+        self.assertEqual([f.render() for f in rt.findings(Tree(self.fx.root))], [])
+        scenarios, language, error = parse_feature(self.ENGLISH_FEATURE)
+        self.assertIsNone(error)
+        self.assertEqual(language, "en")
+        self.assertEqual([len(s.steps) for s in scenarios], [3])
+
+    def test_missing_language_header_fails_closed(self):
+        no_header = self.ENGLISH_FEATURE.replace("# language: en\n", "")
+        self.fx.write("specs/requirements/mini/scenarios.feature", no_header)
+        self.fx.ears["requirements"][0]["text"] = "When n is incremented, the system shall keep n non-negative."
+        self.fx.save()
+        found = {(f.rule, f.key) for f in rt.findings(Tree(self.fx.root))}
+        self.assertIn(("gherkin-syntax", "language"), found)
+
+    def test_unsupported_and_unknown_dialects_fail_closed(self):
+        french = """# SPDX-License-Identifier: Apache-2.0
+# language: fr
+Fonctionnalité: mini
+
+  @SCN-MN-001 @EARS-MN-001 @status:reverse-draft
+  Scénario: augmenter ne devient jamais négatif
+    Soit n égal à 0
+    Quand on augmente n
+    Alors n est positif ou nul
+"""
+        self.fx.write("specs/requirements/mini/scenarios.feature", french)
+        found = {(f.rule, f.key) for f in rt.findings(Tree(self.fx.root))}
+        self.assertIn(("gherkin-syntax", "language"), found)
+
+        unknown = self.ENGLISH_FEATURE.replace("# language: en", "# language: xx")
+        self.fx.write("specs/requirements/mini/scenarios.feature", unknown)
+        self.assertIn("gherkin-syntax", self.fx.rules())
+
+        for invalid_header in ("# language: en2", "# language: 123"):
+            with self.subTest(header=invalid_header):
+                self._switch_to_english()
+                self.fx.write(
+                    "specs/requirements/mini/scenarios.feature",
+                    self.ENGLISH_FEATURE.replace("# language: en", invalid_header),
+                )
+                found = {(f.rule, f.key) for f in rt.findings(Tree(self.fx.root))}
+                self.assertIn(("gherkin-syntax", "language"), found)
+
+    def test_mixed_language_statements_never_fall_back(self):
+        # English feature + Japanese EARS must fail ears-pattern
+        self.fx.write("specs/requirements/mini/scenarios.feature", self.ENGLISH_FEATURE)
+        self.assertIn("ears-pattern", self.fx.rules())
+
+        # Japanese feature + English EARS must fail ears-pattern
+        self.fx.write("specs/requirements/mini/scenarios.feature", FEATURE)
+        self.fx.ears["requirements"][0]["text"] = "When n is incremented, the system shall keep n non-negative."
+        self.fx.save()
+        self.assertIn("ears-pattern", self.fx.rules())
+
+    def test_english_negative_controls_wrong_pattern_missing_response_and_ambiguous_match(self):
+        self._switch_to_english()
+        # Wrong pattern
+        self.fx.ears["requirements"][0]["text"] = "If n is incremented, then the system shall keep n non-negative."
+        self.fx.save()
+        self.assertIn("ears-pattern", self.fx.rules())
+
+        # Missing response
+        self.fx.ears["requirements"][0]["text"] = "When n is incremented, the system shall ."
+        self.fx.save()
+        self.assertIn("ears-pattern", self.fx.rules())
+
+        # Ambiguous match (two English patterns match the same statement)
+        self.fx.ears["requirements"][0]["text"] = "When n is incremented, the system shall keep n non-negative."
+        self.fx.save()
+        self.fx.edit(
+            "specs/requirements/ears-patterns.yaml",
+            "regex: '^While \\S(?:.*\\S)?, the \\S(?:.*\\S)? shall \\S(?:.*\\S)?\\.$'",
+            "regex: '^When \\S(?:.*\\S)?, the \\S(?:.*\\S)? shall \\S(?:.*\\S)?\\.$'",
+        )
+        self.assertIn("ears-pattern", self.fx.rules())
+
+    def test_english_missing_tag_malformed_step_and_broken_run_fail(self):
+        self._switch_to_english()
+        self.fx.edit("specs/requirements/mini/scenarios.feature", " @EARS-MN-001", "")
+        self.assertIn("scenario-tags", self.fx.rules())
+
+        self._switch_to_english()
+        self.fx.edit("specs/requirements/mini/scenarios.feature", "    When n is incremented\n", "  Background:\n")
+        self.assertIn("gherkin-syntax", self.fx.rules())
+
+        self._switch_to_english()
+        self.fx.links["scenarios"]["SCN-MN-001"]["quint_runs"] = ["missingRunTest"]
+        self.fx.save()
+        self.assertIn("quint-symbol", self.fx.rules())
+
+    def test_catalog_rejects_duplicate_ids_and_missing_variants(self):
+        raw = PATTERNS.read_text(encoding="utf-8")
+        # Duplicate pattern ID
+        dup = raw + (
+            "  - id: optional\n"
+            "    name: duplicate\n"
+            "    template: dup\n"
+            "    regex: '^dup$'\n"
+            "    dialects:\n"
+            "      en:\n"
+            "        name: dup\n"
+            "        template: dup\n"
+            "        regex: '^dup$'\n"
+        )
+        self.fx.write("specs/requirements/ears-patterns.yaml", dup)
+        self.assertIn("load", self.fx.rules())
+
+        # Missing English variant on a pattern
+        loaded = yaml.safe_load(raw)
+        loaded["patterns"][0].pop("dialects", None)
+        self.fx.write("specs/requirements/ears-patterns.yaml", yaml.safe_dump(loaded, allow_unicode=True))
+        self.assertIn("load", self.fx.rules())
+
+    def test_historical_unmarked_catalog_works_as_japanese_only_across_base_and_head(self):
+        unmarked = (
+            "patterns:\n"
+            "  - id: event_driven\n"
+            "    name: 事象\n"
+            "    template: <契機>とき、<主語>は<応答>なければならない。\n"
+            "    regex: '^(?!もし)[^。]+とき、[^。]+は[^。]+なければならない。$'\n"
+        )
+        self.fx.write("specs/requirements/ears-patterns.yaml", unmarked)
+        shutil.rmtree(self.fx.pekko)
+        git(self.fx.root, "init", "-q")
+        git(self.fx.root, "add", ".")
+        git(self.fx.root, "commit", "-qm", "base-unmarked")
+        base = git(self.fx.root, "rev-parse", "HEAD").strip()
+
+        # Unmarked base validates Japanese cleanly, rejects English
+        self.assertEqual([f.render() for f in rt.findings(Tree(self.fx.root))], [])
+        self.fx.write("specs/requirements/mini/scenarios.feature", self.ENGLISH_FEATURE)
+        self.assertIn("gherkin-syntax", self.fx.rules())
+
+        # Head upgrades catalog and translates domain to English; check_changed passes
+        self.fx.write("specs/requirements/ears-patterns.yaml", PATTERNS.read_text(encoding="utf-8"))
+        self._switch_to_english()
+        self.assertEqual(rt.check_changed(self.fx.root, base, io.StringIO()), 0)
 
 
 class MultiSpecAndSyntaxTests(unittest.TestCase):
