@@ -16,4 +16,7 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask-domain
       - run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
       - run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
