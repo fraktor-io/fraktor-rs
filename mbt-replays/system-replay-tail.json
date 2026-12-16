@@ -5,6 +5,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
+  "negative_controls": [
+    "system-replay-dropped-tail"
+  ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",
   "test": "kernel_crate::kernel::executor::executor_value::tests::closed_mailbox_system_messages::system_replay_tail_mbt_test::replay_tail_matches_quint",

@@ -1017,20 +1017,18 @@ fn initial_world_state(pinned_attached: bool, shared_attached: bool) -> WorldSta
   }
 }
 
-fn replay_all_diffs(steps: &[Step], stop_on_first: bool) -> Vec<Difference> {
+fn first_difference(steps: &[Step]) -> Option<Difference> {
   let mut harness = Harness::new();
-  let mut diffs = Vec::new();
-  for step in steps {
+  let difference = steps.iter().find_map(|step| {
     harness.step(&step.action);
-    if harness.observed != step.w {
-      diffs.push(Difference { action: step.action.clone(), model: step.w.clone(), actual: harness.observed.clone() });
-      if stop_on_first {
-        break;
-      }
-    }
-  }
+    (harness.observed != step.w).then(|| Difference {
+      action: step.action.clone(),
+      model: step.w.clone(),
+      actual: harness.observed.clone(),
+    })
+  });
   harness.finish();
-  diffs
+  difference
 }
 
 #[derive(Default, Deserialize)]
@@ -1065,7 +1063,7 @@ fn supervisor_misc_lifecycle_runs_replay_on_the_system() {
     ("childTerminatedRecreateThenParentStopTest", traces.child_terminated_recreate_then_parent_stop_test),
   ] {
     assert!(!steps.is_empty(), "run {name} must not be empty");
-    if let Some(diff) = replay_all_diffs(&steps, true).into_iter().next() {
+    if let Some(diff) = first_difference(&steps) {
       panic!("run {name} diverged at {}: model={:?}, actual={:?}", diff.action, diff.model, diff.actual);
     }
   }
@@ -1073,12 +1071,20 @@ fn supervisor_misc_lifecycle_runs_replay_on_the_system() {
 
 fn assert_mutant_diverges(mutant: &str, target: &str, steps: &[Step], check: fn(&Difference) -> bool) {
   assert!(!steps.is_empty(), "mutant {mutant} must not be empty");
-  let diffs = replay_all_diffs(steps, false);
-  let target_diff = diffs
-    .iter()
-    .find(|d| d.action == target)
-    .unwrap_or_else(|| panic!("mutant {mutant} did not diverge at {target}: {diffs:?}"));
-  assert!(check(target_diff), "mutant {mutant} field mismatch at {target}: {:?}", target_diff);
+  let diff = first_difference(steps).unwrap_or_else(|| panic!("mutant {mutant} matched the system"));
+  assert_eq!(diff.action, target, "mutant {mutant}: {diff:?}");
+  assert!(check(&diff), "mutant {mutant} field mismatch at {target}: {diff:?}");
+}
+
+#[test]
+fn supervisor_misc_lifecycle_reports_an_earlier_difference_before_stress_ping() {
+  let mut steps = load_traces(include_str!("supervisor_misc_lifecycle_stress_processes_while_suspended_traces.json"))
+    .stress_processes_while_suspended_breaks_invariant_test;
+  assert_eq!(steps[1].action, "stressFail(SRestart)");
+  steps[1].w.stress.pongs_received = 1;
+  let diff = first_difference(&steps).expect("the suspended child has not replied");
+  assert_eq!(diff.action, "stressFail(SRestart)");
+  assert_eq!((diff.model.stress.pongs_received, diff.actual.stress.pongs_received), (1, 0));
 }
 
 #[test]
@@ -1126,12 +1132,12 @@ fn supervisor_misc_lifecycle_replay_rejects_each_broken_mode() {
     ),
     (
       "pinned_detaches_on_restart",
-      "queryDispatcherStatus(Pinned)",
+      "killAndRestartOnDispatcher(Pinned)",
       load_traces(include_str!("supervisor_misc_lifecycle_pinned_detaches_on_restart_traces.json"))
         .pinned_detaches_on_restart_breaks_invariant_test,
       |d| {
-        d.actual.dispatcher.pinned_attached != d.model.dispatcher.pinned_attached
-          && d.actual.dispatcher.pinned_status_ok != d.model.dispatcher.pinned_status_ok
+        (d.model.dispatcher.pinned_attached, d.actual.dispatcher.pinned_attached) == (false, true)
+          && (d.model.dispatcher.pinned_status_ok, d.actual.dispatcher.pinned_status_ok) == (0, 0)
       },
     ),
     (
