@@ -24,8 +24,7 @@ module linear_transform_fold {
   // Defect flags
   var skippedPullOnMiss: bool
 
-  action init: bool =
-    nondet mode = oneOf(Set(0, 1, 2, 3, 4, 5, 6))
+  action start(mode: int): bool =
     all {
       opMode' = mode,
       phase' = 0,
@@ -33,17 +32,20 @@ module linear_transform_fold {
       outCount' = 0,
       emittedZero' = false,
       hasAcc' = false,
-      pullPending' = true,
+      pullPending' = (mode != 3),
       statefulTailEmitted' = false,
       skippedPullOnMiss' = false,
     }
 
+  action init: bool =
+    nondet mode = oneOf(Set(0, 1, 2, 3, 4, 5, 6))
+    start(mode)
+
   // Ops.scala:60-147,231-278, MapConcat.scala:33-88 — match emits, miss re-pulls immediately.
-  action transformStep: bool = all {
-    opMode == 0,
+  action transformStep(matched: bool): bool = all {
+    opMode == 0 or (opMode == 1 and not(matched)) or (opMode == 2 and matched),
     phase == 0,
     inCount < 3,
-    nondet matched = oneOf(Set(true, false))
     all {
       opMode' = opMode, phase' = 0,
       inCount' = inCount + 1,
@@ -163,6 +165,23 @@ module linear_transform_fold {
     statefulTailEmitted' = true, skippedPullOnMiss' = skippedPullOnMiss,
   }
 
+  // An ordinary upstream finish cannot bypass the initial scan output.
+  action finish: bool = all {
+    phase == 0,
+    opMode < 3 or (opMode == 3 and emittedZero),
+    opMode' = opMode, phase' = 1, inCount' = inCount, outCount' = outCount,
+    emittedZero' = emittedZero, hasAcc' = hasAcc, pullPending' = false,
+    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
+  }
+
+  // FoldWhile checks its predicate against the updated accumulator.
+  action foldStop: bool = all {
+    opMode == 4, phase == 0, inCount < 3,
+    opMode' = opMode, phase' = 1, inCount' = inCount + 1, outCount' = 1,
+    emittedZero' = false, hasAcc' = true, pullPending' = false,
+    statefulTailEmitted' = false, skippedPullOnMiss' = false,
+  }
+
   action idle: bool = all {
     phase != 0,
     opMode' = opMode, phase' = phase, inCount' = inCount, outCount' = outCount,
@@ -171,7 +190,8 @@ module linear_transform_fold {
   }
 
   action step = any {
-    transformStep,
+    transformStep(false),
+    transformStep(true),
     collectFirstMatch,
     collectWhileMiss,
     scanEmitZero,
@@ -182,6 +202,8 @@ module linear_transform_fold {
     reduceComplete,
     statefulMapStep,
     statefulMapComplete,
+    foldStop,
+    finish,
     idle,
   }
 
@@ -260,125 +282,97 @@ module linear_transform_fold {
   // --- Witness runs ---
 
   run transformAndCollectTest =
-    all {
-      opMode' = 0, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
-      .then(transformStep)
+    start(0)
+      .then(transformStep(false))
       .expect(inCount == 1 and pullPending and invariant)
+      .then(transformStep(true))
+      .then(finish)
+      .expect(outCount == 1 and invariant)
 
   run collectFirstAndWhileTest =
-    all {
-      opMode' = 1, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(1)
+      .then(transformStep(false))
       .then(collectFirstMatch)
+      .then(idle)
       .expect(phase == 1 and outCount == 1 and invariant)
 
   run collectWhileStopsOnMissTest =
-    all {
-      opMode' = 2, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(2)
+      .then(transformStep(true))
       .then(collectWhileMiss)
+      .then(idle)
       .expect(phase == 1 and invariant)
 
   run scanEmitsZeroThenStepsTest =
-    all {
-      opMode' = 3, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(3)
       .then(scanEmitZero)
       .then(scanStep)
       .expect(emittedZero and outCount == 2 and invariant)
+      .then(scanStep)
+      .then(finish)
 
   run foldAndReduceTest =
-    all {
-      opMode' = 4, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(4)
+      .then(foldStep)
       .then(foldStep)
       .then(foldComplete)
       .expect(phase == 1 and outCount == 1 and invariant)
 
   run reduceNonEmptyAndEmptyTest =
-    all {
-      opMode' = 5, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(5)
+      .then(reduceStep)
       .then(reduceStep)
       .then(reduceComplete)
       .expect(phase == 1 and outCount == 1 and invariant)
 
   run statefulMapLifecycleTest =
-    all {
-      opMode' = 6, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(6)
       .then(statefulMapStep)
       .then(statefulMapComplete)
       .expect(phase == 1 and outCount == 2 and statefulTailEmitted and invariant)
 
+  run statefulMapTwoInputsTest =
+    start(6)
+      .then(statefulMapStep)
+      .then(statefulMapStep)
+      .then(statefulMapComplete)
+      .expect(phase == 1 and outCount == 3 and statefulTailEmitted and invariant)
+
+  run emptyReduceTest = start(5).then(reduceComplete).expect(phase == 2 and invariant)
+  run emptyFoldTest = start(4).then(foldComplete).expect(outCount == 1 and invariant)
+  run foldWhileTest = start(4).then(foldStep).then(foldStop).then(idle).expect(phase == 1 and invariant)
+  run emptyScanTest = start(3).then(scanEmitZero).then(finish).expect(outCount == 1 and invariant)
+
   // --- Negative-control runs ---
 
   run bugFilterMissSkipsPullTest =
-    all {
-      opMode' = 0, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(0)
       .then(bugFilterMissSkipsPull)
       .expect(not(filterMissAlwaysRepulls))
 
   run bugCollectFirstEmitsTwiceTest =
-    all {
-      opMode' = 1, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(1)
       .then(bugCollectFirstEmitsTwice)
       .expect(not(collectFirstAtMostOneOut))
 
   run bugScanSkipsZeroTest =
-    all {
-      opMode' = 3, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(3)
       .then(bugScanSkipsZero)
       .expect(not(scanEmitsZeroBeforeElements))
 
   run bugFoldCompletesWithoutOutputTest =
-    all {
-      opMode' = 4, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(4)
       .then(bugFoldCompletesWithoutOutput)
       .expect(not(foldEmitsExactlyOnceOnComplete))
 
   run bugReduceCompletesEmptyTest =
-    all {
-      opMode' = 5, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(5)
       .then(bugReduceCompletesEmpty)
       .expect(not(reduceEmptyAlwaysFails))
 
   run bugStatefulMapDropsOnCompleteTailTest =
-    all {
-      opMode' = 6, phase' = 0, inCount' = 0, outCount' = 0,
-      emittedZero' = false, hasAcc' = false, pullPending' = true,
-      statefulTailEmitted' = false, skippedPullOnMiss' = false,
-    }
+    start(6)
+      .then(statefulMapStep)
       .then(bugStatefulMapDropsOnCompleteTail)
       .expect(not(statefulMapTailEmittedAtComplete))
 }
