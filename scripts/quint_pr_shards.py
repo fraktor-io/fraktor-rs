@@ -38,6 +38,16 @@ def validate(groups, all_specs, plan):
         raise ValueError("Quint の全件判定または分割が検出ジョブと一致しません")
 
 
+def planned(group, shard, run_plan):
+    """The entries of `group` that the recorded-pass plan of change detection runs (#597)."""
+    if not run_plan:
+        return group
+    names = {item["spec"] for item in json.loads(run_plan)[str(shard + 1)]}
+    if not names <= {entry["spec"] for entry in group}:
+        raise ValueError(f"The run plan names specs outside shard {shard + 1}: {sorted(names)}")
+    return [entry for entry in group if entry["spec"] in names]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
@@ -45,6 +55,7 @@ def main():
     parser.add_argument("--shards", type=int, choices=[SHARDS], required=True)
     parser.add_argument("--cutoff-sec", type=int, required=True)
     parser.add_argument("--plan")
+    parser.add_argument("--run-plan", default="", help="pr_run of change detection; empty runs the whole shard")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     tree = registry.WorkTree(Path.cwd())
@@ -55,7 +66,7 @@ def main():
         print("plan=" + fingerprint(groups, all_specs))
     else:
         validate(groups, all_specs, args.plan)
-        registry.write_json(args.output, {"specs": groups[args.shard]})
+        registry.write_json(args.output, {"specs": planned(groups[args.shard], args.shard, args.run_plan)})
 
 
 if __name__ == "__main__":

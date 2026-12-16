@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Operators that connect streams and actors: `Source.actorRef`, `Source.actorRefWithBackpressure`,
-//! `Sink.actorRef`, and `Sink.actorRefWithBackpressure` (#1898).
+//! `Sink.actorRef`, `Sink.actorRefWithBackpressure` (#1898), `Flow.ask`, and `Flow.watch` (#255).
 
 mod actor_ref_backpressure_sink;
 mod actor_ref_backpressure_source;
@@ -32,6 +32,7 @@ mod numeric_ack;
 mod plain_sink_core;
 mod source_core;
 mod source_element;
+mod watch_stage;
 
 pub use actor_ref_backpressure_sink::ActorRefBackpressureSink;
 pub use actor_ref_backpressure_source::ActorRefBackpressureSource;
@@ -47,3 +48,4 @@ pub use failure_matcher::FailureMatcher;
 use plain_sink_core::PlainSinkCore;
 use source_core::SourceCore;
 use source_element::SourceElement;
+pub use watch_stage::WatchStage;

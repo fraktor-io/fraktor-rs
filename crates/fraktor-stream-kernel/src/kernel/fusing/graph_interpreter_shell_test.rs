@@ -210,3 +210,33 @@ fn arm_wake_arms_a_delay_beyond_the_scheduler_limit_at_a_shorter_delay() {
   });
   assert!(shut_down.is_none());
 }
+
+#[test]
+fn complete_and_try_abort_clear_timers_scheduled_during_post_stop() {
+  for abort in [false, true] {
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    let timers = StageTimerRegistry::new(SharedClock::new(clock));
+    let mut stage = StageLogic::new(vec![], vec![]);
+    timers.install(&mut stage, 0, Box::new(Idle));
+    let handle = timers.stage_timers(0);
+    stage.set_pre_start(|cx| {
+      cx.set_keep_going(true);
+      Ok(())
+    });
+    stage.set_post_stop(move || {
+      handle.schedule_once(TimerKey::new(2), Duration::from_millis(10));
+    });
+    let mut shell =
+      GraphInterpreterShell::with_interpreter(1, "post-stop-timer", GraphInterpreter::new(vec![stage], vec![]))
+        .with_timers(timers.clone());
+    shell.init();
+    timers.stage_timers(0).schedule_once(TimerKey::new(1), Duration::from_millis(5));
+    assert_eq!(timers.queued(), 1);
+    if abort {
+      shell.try_abort(StreamError::from_message("abort"));
+    } else {
+      shell.complete();
+    }
+    assert_eq!(timers.queued(), 0, "abort={abort}: timers scheduled in post_stop must not remain queued");
+  }
+}

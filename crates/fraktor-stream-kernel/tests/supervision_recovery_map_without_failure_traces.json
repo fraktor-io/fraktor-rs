@@ -1,0 +1,3 @@
+{
+"bugMapErrorWithoutFailureTest":[{"action":"start(\"map\", 0)","st":{"attempts":0,"calls":0,"emittedCount":0,"errorMapped":false,"maxRetries":0,"phase":0,"route":"map"}},{"action":"bugMapErrorWithoutFailure","st":{"attempts":0,"calls":0,"emittedCount":0,"errorMapped":true,"maxRetries":0,"phase":1,"route":"map"}}]
+}

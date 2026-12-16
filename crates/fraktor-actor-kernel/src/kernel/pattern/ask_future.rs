@@ -34,7 +34,7 @@ use crate::kernel::actor::actor_system::WaitDeadline;
 use crate::kernel::actor::ActorSelection;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{
-  AskDeadline, AskError, AskFailure, AskHandle, AskTimer, NonPositiveAskTimeoutError, StopOnUnwind,
+  AskDeadline, AskError, AskFailure, AskHandle, AskStart, AskTimer, NonPositiveAskTimeoutError, StopOnUnwind,
 };
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
@@ -210,7 +210,7 @@ impl ActorRef {
   }
 
   /// Asks with the question `build` makes from the address the reply goes
-  /// to, and is the one place that decides how an ask with a deadline starts.
+  /// to; [`AskStart`] decides how it starts.
   ///
   /// Mirrors `AskableActorRef.internalAsk` and
   /// `ExplicitlyAskableActorRef.internalAsk` (`AskSupport.scala` L369-381,
@@ -230,13 +230,14 @@ impl ActorRef {
     sender: Option<&ActorRef>,
     build: impl FnOnce(ActorRef) -> Message,
   ) -> AskFuture {
-    if self.is_terminated() {
-      return self.ask_terminated(build(self.no_sender()), sender);
-    }
-    if timeout.duration().is_zero() {
-      let message = build(self.no_sender());
-      let cause = NonPositiveAskTimeoutError::new(self, message.payload_type_name(), sender);
-      return AskFuture::new(AskHandle::not_sent(Arc::new(cause)));
+    match self.ask_start(timeout) {
+      | AskStart::RecipientTerminated => return self.ask_terminated(build(self.no_sender()), sender),
+      | AskStart::NonPositiveTimeout => {
+        let message = build(self.no_sender());
+        let cause = NonPositiveAskTimeoutError::new(self, message.payload_type_name(), sender);
+        return AskFuture::new(AskHandle::not_sent(Arc::new(cause)));
+      },
+      | AskStart::Send => {},
     }
     let prefix = self.path().name().replace('/', "_");
     let deadline = AskDeadline::from_timeout(timeout, self, deadline_type, sender);
@@ -251,6 +252,11 @@ impl ActorRef {
       unwind.disarm();
     }
     AskFuture::new(handle)
+  }
+
+  /// How an ask to this recipient with `timeout` starts.
+  fn ask_start(&self, timeout: Timeout) -> AskStart {
+    AskStart::decide(self.is_terminated(), timeout.duration().is_zero())
   }
 
   /// Sends the question to this recipient, which has already been terminated,

@@ -16,10 +16,16 @@
 
 //! Stage 1 port of Pekko v2.0.0 `StreamTestKitSpec.scala` (`TestSink.Probe` core cases).
 
-use fraktor_stream_kernel::kernel::{
-  attributes::StreamAttributes, dsl::Source, error::StreamError, materializer::StreamMaterializer,
+use std::{
+  env,
+  panic::{self, AssertUnwindSafe},
+  time::Duration,
 };
-use fraktor_stream_testkit::testkit::TestSink;
+
+use fraktor_stream_kernel::kernel::{
+  attributes::StreamAttributes, boundary::Subscriber, dsl::Source, error::StreamError, materializer::StreamMaterializer,
+};
+use fraktor_stream_testkit::testkit::{TestSink, TestSubscriber};
 
 #[test]
 fn probe_to_strict_collects_all_elements() {
@@ -29,11 +35,15 @@ fn probe_to_strict_collects_all_elements() {
 }
 
 #[test]
-#[should_panic(expected = "toStrict received OnError")]
 fn probe_to_strict_with_failing_source_panics() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let probe = Source::<i32>::failed(StreamError::from_message("boom")).run_with(&TestSink::probe(), &mat);
-  let _ = probe.to_strict();
+  let probe =
+    Source::from_vec_then_fail(vec![1, 2], StreamError::from_message("boom")).run_with(&TestSink::probe(), &mat);
+  let message = assertion_message(|| {
+    probe.to_strict();
+  });
+  assert!(message.starts_with("toStrict received OnError"), "{message}");
+  assert!(message.contains("[1, 2]"), "{message}");
 }
 
 #[test]
@@ -80,4 +90,120 @@ fn probe_expect_next_pf_and_expect_next_n() {
   let rest = probe.expect_next_n(3);
   assert_eq!(rest, vec![20, 30, 40]);
   probe.expect_complete();
+}
+
+#[test]
+fn probe_expect_next_or_error_fails_if_the_next_element_is_not_the_expected_one() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let err = StreamError::from_message("expected-err");
+  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat);
+  let message = assertion_message(|| {
+    probe.request(4).expect_next_or_error(100, &err);
+  });
+  assert!(message.contains("OnNext(1)"), "{message}");
+}
+
+#[test]
+fn probe_expect_error_fails_if_no_error_signalled() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat);
+  let message = assertion_message(|| {
+    probe.request(1).expect_error();
+  });
+  assert!(message.contains("OnNext"), "{message}");
+}
+
+#[test]
+fn probe_expect_complete_fails_if_error_signalled() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let probe = Source::<i32>::failed(StreamError::from_message("boom")).run_with(&TestSink::probe(), &mat);
+  let message = assertion_message(|| {
+    probe.request(1).expect_complete();
+  });
+  assert!(message.contains("OnError"), "{message}");
+}
+
+#[test]
+fn probe_expect_complete_fails_if_next_element_signalled() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat);
+  let message = assertion_message(|| {
+    probe.request(1).expect_complete();
+  });
+  assert!(message.contains("OnNext"), "{message}");
+}
+
+#[test]
+fn probe_expect_next_pf_fails_with_wrong_element() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let probe = Source::single(1).run_with(&TestSink::probe(), &mat);
+  let message = assertion_message(|| {
+    probe.request(1).expect_next_pf(|&n| (n == 2).then_some(()));
+  });
+  assert!(message.contains("message matching partial function"), "{message}");
+}
+
+#[test]
+fn probe_expect_next_with_timeout_pf_fails_after_timeout_when_element_delayed() {
+  assert_timeout_before_delivery(|probe, timeout| {
+    probe.expect_next_with_timeout_pf(timeout, |&n| (n == 1).then_some(()));
+  });
+}
+
+#[test]
+fn probe_expect_next_chaining_pf_passes_and_chains() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let probe = Source::from_vec(vec![1, 2]).run_with(&TestSink::probe(), &mat);
+  probe.request(2).expect_next_chaining_pf(|&n| (n == 1).then_some(())).expect_next(2);
+}
+
+#[test]
+fn probe_expect_next_chaining_pf_fails_with_wrong_element() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let probe = Source::single(1).run_with(&TestSink::probe(), &mat);
+  let message = assertion_message(|| {
+    probe.request(1).expect_next_chaining_pf(|&n| (n == 2).then_some(()));
+  });
+  assert!(message.contains("message matching partial function"), "{message}");
+}
+
+#[test]
+fn probe_expect_next_chaining_pf_fails_after_timeout_when_element_delayed() {
+  assert_timeout_before_delivery(|probe, timeout| {
+    probe.expect_next_chaining_pf_within(timeout, |&n| (n == 1).then_some(()));
+  });
+}
+
+#[test]
+fn probe_expect_next_elements_given_specific_elements_then_complete() {
+  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat);
+  probe.request(4).expect_next_elements(vec![1, 2, 3, 4]).expect_complete();
+}
+
+fn assertion_message(check: impl FnOnce()) -> String {
+  let payload = panic::catch_unwind(AssertUnwindSafe(check)).expect_err("the probe assertion must fail");
+  payload
+    .downcast_ref::<String>()
+    .cloned()
+    .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+    .unwrap_or_default()
+}
+
+fn assert_timeout_before_delivery(expect: impl FnOnce(&TestSubscriber<i32>, Duration)) {
+  let timeout = dilated(Duration::from_millis(100));
+  let probe = TestSubscriber::<i32>::probe();
+  let message = assertion_message(|| expect(&probe, timeout));
+  assert!(message.starts_with("timeout ("), "{message}");
+  probe.on_next(1);
+  probe.expect_next(1);
+}
+
+fn dilated(duration: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|value| value.trim().parse::<f64>().ok())
+    .filter(|factor| factor.is_finite() && *factor > 0.0)
+    .map_or(1.0, |factor| factor.max(1.0));
+  Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }

@@ -41,6 +41,11 @@ JA_NAV_LABELS: dict[str, str] = {
     "Concepts": "コンセプト",
     "Examples": "サンプル",
     "API reference": "API リファレンス",
+    "Development": "開発",
+    "Contributing": "コントリビューション",
+    "Development setup": "開発環境セットアップ",
+    "Testing and verification": "テストと検証",
+    "Documentation policy": "ドキュメント方針",
 }
 
 SITE_URL_RE = re.compile(r'^(site_url\s*=\s*")([^"]+)(")$', re.MULTILINE)

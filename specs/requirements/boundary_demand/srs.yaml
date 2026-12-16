@@ -34,3 +34,15 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-603
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82
+  - id: SRS-SBD-003
+    parent: SRS-SBD-000
+    title: TestSink.Probe の期待の合否と時間切れ
+    description: TestSink.Probe の期待は、次の信号が期待した要素・失敗・完了と一致するときだけ通り、一致しない要素や終端信号、時間内に届かない要素、完了前の失敗では AssertionError で試験を失敗させること。toStrict はそれまでに集めた要素を失敗の報告に含めること。
+    status: reverse-draft
+    sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:562-574
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:609-617
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:729-740
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:800-860
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:919-944
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:36-208

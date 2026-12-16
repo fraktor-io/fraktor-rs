@@ -144,11 +144,11 @@ impl GraphInterpreterShell {
   pub fn complete(&mut self) {
     self.completed = true;
     self.post_stop_invoked = true;
-    if let Some(timers) = self.timers.as_ref() {
-      timers.clear_all();
-    }
     if let Some(interpreter) = self.interpreter.as_mut() {
       interpreter.finish();
+    }
+    if let Some(timers) = self.timers.as_ref() {
+      timers.clear_all();
     }
   }
 
@@ -159,11 +159,11 @@ impl GraphInterpreterShell {
       self.completed = true;
       self.aborted_with = Some(error.clone());
       self.post_stop_invoked = true;
-      if let Some(timers) = self.timers.as_ref() {
-        timers.clear_all();
-      }
       if let Some(interpreter) = self.interpreter.as_mut() {
         interpreter.try_abort(error);
+      }
+      if let Some(timers) = self.timers.as_ref() {
+        timers.clear_all();
       }
     }
   }

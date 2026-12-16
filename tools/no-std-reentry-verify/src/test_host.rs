@@ -23,15 +23,15 @@
 //! not unpredictable ones; with `std` the std adaptor's host, as the bundle
 //! links it.
 
+#[cfg(feature = "std")]
 use fraktor_actor_port::define_execution_host;
 #[cfg(not(feature = "std"))]
 mod without_std {
-  use fraktor_actor_port::define_execution_host;
   use alloc::boxed::Box;
   use core::any::Any;
   use core::sync::atomic::{AtomicU32, Ordering};
 
-  use fraktor_actor_port::ExecutionHost;
+  use fraktor_actor_port::{define_execution_host, ExecutionHost};
 
   static NEXT_DRAW: AtomicU32 = AtomicU32::new(1);
 

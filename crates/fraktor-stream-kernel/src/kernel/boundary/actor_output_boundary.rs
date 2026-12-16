@@ -142,7 +142,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
     if terminal || cancelled {
       let cleared = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
       drop(cleared);
-      if cancelled && !terminal {
+      if cancelled {
         cancel_probe();
       }
       return;

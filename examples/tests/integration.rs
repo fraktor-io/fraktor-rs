@@ -2,6 +2,7 @@
 
 //! Consolidated integration test harness for `fraktor-examples`.
 
+mod classic_aggregator_mbt_test;
 mod classic_backoff_supervisor;
 mod classic_consistent_hashing_router;
 mod classic_dispatcher_selection;

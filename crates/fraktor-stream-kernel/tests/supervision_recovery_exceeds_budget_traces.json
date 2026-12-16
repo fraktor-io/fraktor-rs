@@ -1,0 +1,3 @@
+{
+"bugRecoverWithExceedsBudgetTest":[{"action":"start(\"retry\", 1)","st":{"attempts":0,"calls":0,"emittedCount":0,"errorMapped":false,"maxRetries":1,"phase":0,"route":"retry"}},{"action":"recoverWithSwitch","st":{"attempts":1,"calls":0,"emittedCount":0,"errorMapped":false,"maxRetries":1,"phase":0,"route":"retry"}},{"action":"bugRecoverWithExceedsBudget","st":{"attempts":2,"calls":0,"emittedCount":0,"errorMapped":false,"maxRetries":1,"phase":0,"route":"retry"}}]
+}
