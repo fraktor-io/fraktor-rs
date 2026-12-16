@@ -249,13 +249,79 @@ class SecurityRuns(unittest.TestCase):
             cancels(BEFORE_SECURITY_GROUP, "true", current, security_run("synchronize", attempt="2", run_id=4000))
         )
 
-    def test_one_runner_job_per_run_and_the_secrets_scan_runs_after_a_failed_scan(self):
-        self.assertEqual(runner_jobs(self.workflow), 1)
+    def test_one_trivy_runner_job_per_run_and_the_secrets_scan_runs_after_a_failed_scan(self):
+        self.assertEqual(runner_jobs({"jobs": {"trivy": self.workflow["jobs"]["trivy"]}}), 1)
         steps = {step.get("id"): step for step in self.workflow["jobs"]["trivy"]["steps"]}
         self.assertIn("!cancelled()", steps["secrets"]["if"])
         before = load("security.yml")
         before["jobs"]["trivy"]["strategy"] = {"matrix": BEFORE_SECURITY_MATRIX}
-        self.assertEqual(runner_jobs(before), 2)
+        self.assertEqual(runner_jobs({"jobs": {"trivy": before["jobs"]["trivy"]}}), 2)
+
+
+PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+SHA256_CHECK = re.compile(r'echo "\$CARGO_AUDIT_SHA256  \$archive" \| sha256sum --check --strict\n(?:.*\n)*tar ')
+
+
+def cargo_audit_violations(workflow: dict) -> list[str]:
+    """Supply-chain shape of the Security workflow's cargo-audit job (#505)."""
+    job = workflow["jobs"].get("cargo-audit")
+    if job is None:
+        return ["no cargo-audit job"]
+    found = []
+    if job.get("runs-on") != "ubuntu-latest":
+        found.append("runs-on is not ubuntu-latest")
+    if job.get("permissions") != {"contents": "read"}:
+        found.append("permissions are not contents: read")
+    if "merge_group" in workflow["on"]:
+        found.append("merge_group trigger")
+    steps = job["steps"]
+    for step in steps:
+        uses = step.get("uses")
+        if uses and not PINNED_ACTION.match(uses):
+            found.append(f"action not pinned to a commit SHA: {uses}")
+        if uses and uses.startswith("actions/checkout@") and (step.get("with") or {}).get("persist-credentials") is not False:
+            found.append("checkout persists credentials")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(job.get("env", {}).get("CARGO_AUDIT_SHA256", ""))):
+        found.append("no SHA-256 digest for cargo-audit")
+    install = "\n".join(str(step.get("run", "")) for step in steps)
+    if not SHA256_CHECK.search(install):
+        found.append("archive is not checked against the digest before extraction")
+    if "python3 scripts/check_cargo_audit.py" not in install:
+        found.append("does not run scripts/check_cargo_audit.py")
+    return found
+
+
+class SecurityCargoAudit(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("security.yml")
+
+    def test_the_cargo_audit_job_is_pinned_and_least_privilege(self):
+        self.assertEqual(cargo_audit_violations(self.workflow), [])
+        self.assertEqual(self.workflow["jobs"]["cargo-audit"]["timeout-minutes"], 15)
+
+    def test_the_trivy_job_is_kept(self):
+        self.assertIn("trivy", self.workflow["jobs"])
+
+    def test_each_weakened_job_is_caught(self):
+        mutants = {
+            "runs-on is not ubuntu-latest": lambda job, wf: job.update({"runs-on": "self-hosted"}),
+            "permissions are not contents: read": lambda job, wf: job.update({"permissions": {"contents": "write"}}),
+            "merge_group trigger": lambda job, wf: wf["on"].update({"merge_group": None}),
+            "action not pinned to a commit SHA: actions/checkout@v4": lambda job, wf: job["steps"][0].update(
+                {"uses": "actions/checkout@v4"}
+            ),
+            "checkout persists credentials": lambda job, wf: job["steps"][0].pop("with"),
+            "no SHA-256 digest for cargo-audit": lambda job, wf: job["env"].pop("CARGO_AUDIT_SHA256"),
+            "archive is not checked against the digest before extraction": lambda job, wf: job["steps"][1].update(
+                {"run": job["steps"][1]["run"].replace("sha256sum --check --strict", "true")}
+            ),
+            "does not run scripts/check_cargo_audit.py": lambda job, wf: job["steps"][2].update({"run": "true"}),
+        }
+        for expected, mutate in mutants.items():
+            with self.subTest(expected):
+                workflow = load("security.yml")
+                mutate(workflow["jobs"]["cargo-audit"], workflow)
+                self.assertIn(expected, cargo_audit_violations(workflow))
 
 
 DEFAULT_PR_TYPES = ["opened", "synchronize", "reopened"]

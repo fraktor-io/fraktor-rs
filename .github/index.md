@@ -12,7 +12,7 @@ For the full 20-workflow catalog, architecture diagram, and design rationale, re
 
 | Path | Type | Purpose |
 |---|---|---|
-| [`workflows/`](workflows/README.md) | Directory | 20 GitHub Actions workflow definitions covering PR CI, Merge Queue preconditions, Docs CI, Quint and Lean formal verification, security scans, OpenSSF Scorecard analysis, PR path labeling, CodSpeed benchmarks, observability, and scheduled audits. See [workflows/README.md](workflows/README.md). |
+| [`workflows/`](workflows/README.md) | Directory | 20 GitHub Actions workflow definitions covering PR CI, Merge Queue preconditions, Docs CI, Quint and Lean formal verification, security scans (Trivy and `cargo-audit`), OpenSSF Scorecard analysis, PR path labeling, CodSpeed benchmarks, observability, and scheduled audits. See [workflows/README.md](workflows/README.md). |
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | Directory | Composite action that caches and fetches the pinned `quint_evaluator` Rust binary for Linux `X64` and `ARM64` with SHA-256 verification for both the archive and executable. |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | Directory | Structured issue forms (`bug_report.md`, `enhancement_request.md`) and `config.yml` (`blank_issues_enabled: false`). |
 | [`tests/`](tests/) | Directory | Offline unit and regression tests for release scripts: `release_test_support.py`, `test_crates_io.py`, `test_crates_io_hardening.py`, and `test_release_gate.py`. |

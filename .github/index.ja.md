@@ -12,7 +12,7 @@
 
 | パス | 種別 | 役割 |
 |---|---|---|
-| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン、OpenSSF Scorecard 分析、PR のパスラベル付け、CodSpeed ベンチマーク、可観測性、定期監査を扱う 20 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
+| [`workflows/`](workflows/README.ja.md) | ディレクトリ | PR CI、マージキュー事前条件検証、Docs CI、Quint・Lean 形式検証、セキュリティスキャン（Trivy と `cargo-audit`）、OpenSSF Scorecard 分析、PR のパスラベル付け、CodSpeed ベンチマーク、可観測性、定期監査を扱う 20 本のワークフロー定義。詳細は [workflows/README.ja.md](workflows/README.ja.md) を参照。 |
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | ディレクトリ | Linux `X64`・`ARM64` 向けに固定バージョンの `quint_evaluator` バイナリをキャッシュ・取得する複合アクション。アーカイブと実行ファイルの両方を SHA-256 で照合する。 |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | ディレクトリ | Issue 作成用のテンプレート（`bug_report.md`、`enhancement_request.md`）と `config.yml`（`blank_issues_enabled: false`）。 |
 | [`tests/`](tests/) | ディレクトリ | リリース用スクリプトのオフライン単体テストと回帰テスト。`release_test_support.py`、`test_crates_io.py`、`test_crates_io_hardening.py`、`test_release_gate.py` を置く。 |
