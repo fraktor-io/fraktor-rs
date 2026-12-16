@@ -5,6 +5,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "fixture",
+  "negative_controls": [
+    "no-user-hook"
+  ],
   "package": "fraktor-actor",
   "target": "escalate_supervision_replay_test",
   "test": "the_user_hook_runs_for_every_top_level_end",
