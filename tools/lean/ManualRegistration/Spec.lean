@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 namespace ManualRegistration
 
 /-- Nanoseconds up to the largest representable duration. A missing period is a one-shot. -/

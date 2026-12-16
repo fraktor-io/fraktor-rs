@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ManualRegistration.Spec
 
 /-! Source: crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt,

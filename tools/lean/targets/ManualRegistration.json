@@ -6,7 +6,7 @@
     "tools/lean/ManualRegistration.lean",
     "tools/lean/ManualRegistration/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "ManualRegistration/Axioms.lean",
   "extract": null,
   "depends_on": []
 }
