@@ -165,8 +165,8 @@ jobs:
             echo '::error::The checkout is not the merge group head.'
             exit 1
           fi
-          git fetch --no-tags --depth=100 origin "$HEAD_SHA"
-          first_parents=$(git rev-list --first-parent --skip=1 "$HEAD_SHA")
+          git fetch --no-tags --depth=100 origin "$checkout_sha"
+          first_parents=$(git rev-list --first-parent --skip=1 "$checkout_sha")
           printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
           if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
             echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
@@ -794,8 +794,8 @@ jobs:
             echo '::error::The checkout is not the merge group head.'
             exit 1
           fi
-          git fetch --no-tags --depth=100 origin "$HEAD_SHA"
-          first_parents=$(git rev-list --first-parent --skip=1 "$HEAD_SHA")
+          git fetch --no-tags --depth=100 origin "$checkout_sha"
+          first_parents=$(git rev-list --first-parent --skip=1 "$checkout_sha")
           printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
           if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
             echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
@@ -1020,7 +1020,7 @@ jobs:
         env:
           ALSO_LINK: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
         run: |
-          rustup target add thumbv7em-none-eabihf ${ALSO_LINK}
+          rustup target add thumbv7em-none-eabihf ${ALSO_LINK:+"$ALSO_LINK"}
           python3 tools/execution-host-link-check/check_test.py
           python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target "$ALSO_LINK"}
 
