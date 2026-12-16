@@ -17,19 +17,20 @@
 //! Expands `fraktor_actor_kernel::library_extension!` in a crate that does not
 //! depend on linkme.
 //!
-//! fraktor-testkit lists only fraktor-actor among the crates the macro's
-//! expansion could name, so the expansion compiles only through the paths
-//! of fraktor-actor itself (#277, #1044). The test then checks that the
-//! registration reaches a system the test creates with nothing listed.
+//! Both anonymous and named registrations must reach a system with no explicit startup list.
 
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
+use fraktor_actor_kernel::{
+  kernel::actor::{
+    actor_system::ActorSystem,
+    extension::{Extension, ExtensionError, ExtensionId},
+  },
+  library_extension,
+};
 
 /// An extension registered from this crate.
-use fraktor_actor_kernel::library_extension;
 struct RegisteredHere;
 
 impl Extension for RegisteredHere {}
@@ -47,11 +48,26 @@ impl ExtensionId for RegisteredHereId {
 
 library_extension!(RegisteredHereId);
 
+struct Named;
+impl Extension for Named {}
+
+struct NamedId;
+impl ExtensionId for NamedId {
+  type Ext = Named;
+
+  fn create_extension(&self, _system: &mut ActorSystem) -> Result<Named, ExtensionError> {
+    Ok(Named)
+  }
+}
+
+library_extension!(pub NAMED => NamedId);
+
 #[test]
 fn a_registration_from_another_crate_reaches_a_new_system() {
   let system = ActorSystem::new("another-crate", Arc::new(ChannelBoundary::new()));
 
   assert!(system.has_extension(&RegisteredHereId));
+  assert!(system.has_extension(&NamedId));
 
   system.terminate();
 }

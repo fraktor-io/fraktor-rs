@@ -36,6 +36,7 @@ mod library_extension;
 mod pending_extension;
 
 pub use extension_creation_timeout::ExtensionCreationTimeout;
+pub(crate) use extension_entry::ExtensionEntry;
 pub use extension_error::ExtensionError;
 pub use extension_id::ExtensionId;
 pub use extension_preparation::ExtensionPreparation;
@@ -44,10 +45,9 @@ pub use extension_startup::ExtensionStartup;
 pub use extension_trait::Extension;
 pub(crate) use extension_waiter::ExtensionWaiter;
 pub use library_extension::LibraryExtension;
+#[cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))]
 #[doc(hidden)]
 pub use library_extension::LIBRARY_EXTENSIONS;
-
-pub(crate) use extension_entry::ExtensionEntry;
 pub(crate) use pending_extension::PendingExtension;
 
 #[cfg(test)]
