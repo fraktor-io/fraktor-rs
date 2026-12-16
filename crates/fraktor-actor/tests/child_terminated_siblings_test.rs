@@ -43,7 +43,6 @@ use fraktor_actor_kernel::kernel::message::Message;
 /// the children the hook was given, in the order it was given them.
 use core::mem;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use std::panic;
 type HookCall = (String, Vec<String>);
 type HookLog = Arc<Mutex<Vec<HookCall>>>;
 type Children = Arc<Mutex<Vec<ActorRef>>>;
@@ -186,7 +185,15 @@ fn traces() -> Traces {
 }
 
 type Script = Arc<Mutex<Vec<Step>>>;
-type Mismatches = Arc<Mutex<Vec<String>>>;
+#[derive(Debug, PartialEq, Eq)]
+struct Difference {
+  input: String,
+  target: String,
+  model: Vec<ModelCall>,
+  actual: Vec<ModelCall>,
+}
+
+type Mismatches = Arc<Mutex<Vec<Difference>>>;
 
 fn observed(log: &HookLog) -> Vec<ModelCall> {
   calls(log)
@@ -219,15 +226,16 @@ impl Actor for Scripted {
       match step.input.as_str() {
         | "stop" => system.stop(&child_named(&self.children, &step.target)),
         | "parent_run" => system.run_until_idle(),
-        | input => {
-          self.mismatches.lock().unwrap().push(format!("no nested replay for {input}"));
-          return Ok(());
-        },
+        | input => panic!("invalid nested input {input}"),
       }
-      let seen = observed(&self.log);
-      if seen != step.calls {
-        let entry = format!("{} {}: hook calls {seen:?}, model {:?}", step.input, step.target, step.calls);
-        self.mismatches.lock().unwrap().push(entry);
+      let actual = observed(&self.log);
+      if actual != step.calls {
+        self.mismatches.lock().unwrap().push(Difference {
+          input: step.input,
+          target: step.target,
+          model: step.calls,
+          actual,
+        });
       }
     }
     Ok(())
@@ -243,7 +251,7 @@ fn assert_handled_children_stopped(system: &ActorSystem, children: &Children, st
 
 /// Replays one run of child_terminated_siblings.qnt on a parent with the
 /// children `a` and `b`, and compares the hook calls after every step.
-fn replay(name: &str, steps: Vec<Step>) {
+fn replay(name: &str, steps: Vec<Step>) -> Result<(), Difference> {
   let mut system = ActorSystem::new(name, Arc::new(ChannelBoundary::new()));
   let log: HookLog = HookLog::default();
   let children: Children = Children::default();
@@ -286,27 +294,29 @@ fn replay(name: &str, steps: Vec<Step>) {
           if next.input == "end_receive" {
             break next;
           }
+          assert!(matches!(next.input.as_str(), "stop" | "parent_run"), "invalid nested input {}", next.input);
           nested.push(next);
         };
         assert_eq!(end.target, step.target, "the run ends the receive it began");
         *scripts[step.target.as_str()].lock().unwrap() = nested;
         child_named(&children, &step.target).tell("go", system.dead_letters());
         system.run_until_idle();
-        assert_eq!(
-          mismatches.lock().unwrap().as_slice(),
-          &[] as &[String],
-          "steps inside the receive of {}",
-          step.target
-        );
+        if let Some(diff) = mismatches.lock().unwrap().drain(..).next() {
+          return Err(diff);
+        }
         assert_eq!(observed(&log), end.calls, "end_receive {}", end.target);
         assert_handled_children_stopped(&system, &children, &end);
         continue;
       },
       | input => panic!("unknown input {input}"),
     }
-    assert_eq!(observed(&log), step.calls, "{} {}", step.input, step.target);
+    let actual = observed(&log);
+    if actual != step.calls {
+      return Err(Difference { input: step.input, target: step.target, model: step.calls, actual });
+    }
     assert_handled_children_stopped(&system, &children, &step);
   }
+  Ok(())
 }
 
 #[test]
@@ -314,7 +324,7 @@ fn replay_running_sibling_test() {
   let steps = traces().running_sibling_test;
   let inputs: Vec<_> = steps.iter().map(|step| step.input.as_str()).collect();
   assert_eq!(inputs, ["ready", "begin_receive", "stop", "parent_run", "end_receive"]);
-  replay("ChildTerminatedReplayRunning", steps);
+  replay("ChildTerminatedReplayRunning", steps).unwrap();
 }
 
 #[test]
@@ -322,17 +332,16 @@ fn replay_queued_sibling_test() {
   let steps = traces().queued_sibling_test;
   let inputs: Vec<_> = steps.iter().map(|step| step.input.as_str()).collect();
   assert_eq!(inputs, ["ready", "stop", "stop", "parent_run"]);
-  replay("ChildTerminatedReplayQueued", steps);
+  replay("ChildTerminatedReplayQueued", steps).unwrap();
 }
 
-/// Replays a mutant's run, written by
-/// scripts/child_terminated_siblings_traces.py, and returns the message of the
-/// check that rejected it.
-fn rejection(name: &str, fixture: &str, run: fn(Traces) -> Vec<Step>) -> String {
+fn rejection(name: &str, fixture: &str, run: fn(Traces) -> Vec<Step>) -> Difference {
   let steps = run(itf::from_str(fixture).expect("decode the mutant's traces"));
-  let error = panic::catch_unwind(panic::AssertUnwindSafe(|| replay(name, steps)))
-    .expect_err("the real parent replays the mutant's run");
-  error.downcast_ref::<String>().cloned().unwrap_or_default()
+  replay(name, steps).expect_err("the real parent must reject the mutant")
+}
+
+fn hook(child: &str, siblings: &[&str]) -> ModelCall {
+  ModelCall { child: child.into(), siblings: siblings.iter().map(|name| name.to_string()).collect() }
 }
 
 // Negative controls (#856): each mutant leaves the hook's children wrong in
@@ -340,30 +349,39 @@ fn rejection(name: &str, fixture: &str, run: fn(Traces) -> Vec<Step>) -> String 
 // differs.
 #[test]
 fn replay_rejects_a_hook_that_leaves_out_a_running_sibling() {
-  let message = rejection(
+  let diff = rejection(
     "ChildTerminatedRejectsRunningLeftOut",
     include_str!("child_terminated_siblings_running_sibling_left_out_traces.json"),
     |traces| traces.running_sibling_test,
   );
-  assert!(message.contains("steps inside the receive of a"), "{message}");
+  assert_eq!(diff.input, "parent_run");
+  assert_eq!(diff.target, "");
+  assert_eq!(diff.model, [hook("b", &[])]);
+  assert_eq!(diff.actual, [hook("b", &["a"])]);
 }
 
 #[test]
 fn replay_rejects_a_hook_that_leaves_out_a_queued_sibling() {
-  let message = rejection(
+  let diff = rejection(
     "ChildTerminatedRejectsQueuedLeftOut",
     include_str!("child_terminated_siblings_queued_sibling_left_out_traces.json"),
     |traces| traces.queued_sibling_test,
   );
-  assert!(message.contains("failed: parent_run "), "{message}");
+  assert_eq!(diff.input, "parent_run");
+  assert_eq!(diff.target, "");
+  assert_eq!(diff.model, [hook("a", &[]), hook("b", &[])]);
+  assert_eq!(diff.actual, [hook("a", &["b"]), hook("b", &[])]);
 }
 
 #[test]
 fn replay_rejects_a_hook_that_keeps_the_terminated_child() {
-  let message = rejection(
+  let diff = rejection(
     "ChildTerminatedRejectsTerminatedKept",
     include_str!("child_terminated_siblings_terminated_child_kept_traces.json"),
     |traces| traces.queued_sibling_test,
   );
-  assert!(message.contains("failed: parent_run "), "{message}");
+  assert_eq!(diff.input, "parent_run");
+  assert_eq!(diff.target, "");
+  assert_eq!(diff.model, [hook("a", &["a", "b"]), hook("b", &["b"])]);
+  assert_eq!(diff.actual, [hook("a", &["b"]), hook("b", &[])]);
 }
