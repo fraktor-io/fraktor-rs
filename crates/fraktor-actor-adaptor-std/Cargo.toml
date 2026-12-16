@@ -19,7 +19,7 @@ workspace = true
 
 [dependencies]
 # Local time zone offsets for log timestamps (Pekko `Helpers.timestamp`, #304).
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-concatenated", "tzdb-bundle-platform"] }
 fraktor-actor-port = { workspace = true }
 getrandom = "0.3"
 

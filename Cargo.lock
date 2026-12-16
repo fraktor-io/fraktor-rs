@@ -215,7 +215,6 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 name = "fraktor-actor"
 version = "0.0.0"
 dependencies = [
- "chrono",
  "critical-section",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-adaptor-tokio",
@@ -223,6 +222,7 @@ dependencies = [
  "fraktor-actor-port",
  "fraktor-testkit",
  "itf",
+ "jiff 1.0.3",
  "quint-connect",
  "serde",
  "tokio",
@@ -233,9 +233,9 @@ dependencies = [
 name = "fraktor-actor-adaptor-std"
 version = "0.0.0"
 dependencies = [
- "chrono",
  "fraktor-actor-port",
  "getrandom 0.3.4",
+ "jiff 1.0.3",
  "libc",
  "serde",
  "serde_json",

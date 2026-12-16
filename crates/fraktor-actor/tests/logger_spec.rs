@@ -60,7 +60,6 @@ use std::{
   time::{Duration, SystemTime},
 };
 
-use chrono::{DateTime, Local, TimeZone, Timelike, Utc};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -76,6 +75,7 @@ use fraktor_actor_kernel::kernel::{
   text::helpers::current_time_millis_to_utc_string,
 };
 use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit::TestProbe};
+use jiff::{civil::date, tz::TimeZone, Timestamp};
 
 use core::any::Any;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -365,7 +365,11 @@ fn std_out_logger_must_format_timestamp_to_with_system_default_time_zone() {
   let event = Info::new(String::from("test"), 0, "test");
   let millis = event.timestamp().expect("the standard library host has a wall clock");
   // This was the format in Akka 2.4 and earlier.
-  let expected = Local.timestamp_millis_opt(millis).unwrap().format("%m/%d/%Y %H:%M:%S%.3f").to_string();
+  let expected = Timestamp::from_millisecond(millis)
+    .unwrap()
+    .to_zoned_datetime(TimeZone::system())
+    .strftime("%m/%d/%Y %H:%M:%S%.3f")
+    .to_string();
   assert_eq!(log.timestamp(&event), expected);
 }
 
@@ -388,19 +392,19 @@ fn std_out_logger_must_include_the_cause_message_in_the_log_message_even_excepti
 
 #[test]
 fn ticket_3080_must_format_current_time_millis_to_a_valid_utc_string() {
-  let timestamp: DateTime<Utc> = SystemTime::now().into();
-  let expected = timestamp.format("%H:%M:%S.%3fUTC").to_string();
-  assert_eq!(current_time_millis_to_utc_string(timestamp.timestamp_millis()), expected);
+  let timestamp = Timestamp::try_from(SystemTime::now()).unwrap();
+  let expected = timestamp.strftime("%H:%M:%S%.3fUTC").to_string();
+  assert_eq!(current_time_millis_to_utc_string(timestamp.as_millisecond()), expected);
 }
 
 #[test]
 fn current_time_millis_to_utc_string_must_add_trailing_zeros() {
-  let timestamp = Utc.with_ymd_and_hms(2019, 5, 5, 0, 0, 0).unwrap();
-  assert_eq!(current_time_millis_to_utc_string(timestamp.timestamp_millis()), "00:00:00.000UTC");
+  let timestamp = TimeZone::UTC.to_timestamp(date(2019, 5, 5).at(0, 0, 0, 0)).unwrap();
+  assert_eq!(current_time_millis_to_utc_string(timestamp.as_millisecond()), "00:00:00.000UTC");
 }
 
 #[test]
 fn current_time_millis_to_utc_string_must_not_add_trailing_zeros() {
-  let timestamp = Utc.with_ymd_and_hms(2019, 5, 5, 23, 59, 59).unwrap().with_nanosecond(999_000_000).unwrap();
-  assert_eq!(current_time_millis_to_utc_string(timestamp.timestamp_millis()), "23:59:59.999UTC");
+  let timestamp = TimeZone::UTC.to_timestamp(date(2019, 5, 5).at(23, 59, 59, 999_000_000)).unwrap();
+  assert_eq!(current_time_millis_to_utc_string(timestamp.as_millisecond()), "23:59:59.999UTC");
 }
