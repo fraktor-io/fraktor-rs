@@ -35,7 +35,6 @@ struct InputState {
   buffer: VecDeque<Box<dyn Any + Send>>,
   upstream_terminal: Option<Result<(), StreamError>>,
   downstream_cancelled: bool,
-  last_push_unconsumed: bool,
   to_upstream: Option<AsyncCallback<UpstreamBoundaryEvent>>,
 }
 
@@ -49,7 +48,6 @@ struct InputOutHandler(Arc<LockCell<InputState>>);
 
 impl OutHandler for InputOutHandler {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.with(|st| st.last_push_unconsumed = false);
     try_deliver(&self.0, cx);
     Ok(())
   }
@@ -76,7 +74,6 @@ impl IslandInputBoundary {
       buffer: VecDeque::with_capacity(capacity as usize),
       upstream_terminal: None,
       downstream_cancelled: false,
-      last_push_unconsumed: false,
       to_upstream: None,
     }));
     let mut logic = StageLogic::new(Vec::new(), vec![out_connection]);
@@ -190,35 +187,33 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) {
       if let Some((next, rep)) = st.budget.on_dequeue() {
         st.budget = next;
         if let Some(elem) = st.buffer.pop_front() {
-          st.last_push_unconsumed = true;
           let cb = (rep > 0 && st.upstream_terminal.is_none()).then(|| st.to_upstream.clone()).flatten();
-          let complete_after = st.buffer.is_empty() && matches!(st.upstream_terminal, Some(Ok(())));
-          return (Some((elem, rep, cb, complete_after)), None);
+          let term_after = st.buffer.is_empty().then(|| st.upstream_terminal.take()).flatten();
+          return (Some((elem, rep, cb, term_after)), None);
         }
       }
     }
-    let term = if st.buffer.is_empty() && (!st.last_push_unconsumed || matches!(st.upstream_terminal, Some(Ok(())))) {
-      st.upstream_terminal.take()
-    } else {
-      None
-    };
+    let term = if st.buffer.is_empty() { st.upstream_terminal.take() } else { None };
     (None, term)
   });
   if let Some(term) = terminal {
-    match term {
-      | Ok(()) => cx.complete(OutletId::new(0)),
-      | Err(err) => cx.fail(OutletId::new(0), err),
-    }
-    cx.complete_stage();
-  } else if let Some((elem, rep, cb, complete_after)) = push {
+    deliver_terminal(cx, term);
+  } else if let Some((elem, rep, cb, term_after)) = push {
     if cx.push_any(OutletId::new(0), elem).is_ok() {
       if let Some(cb) = cb {
         cb.invoke(UpstreamBoundaryEvent::RequestMore(rep));
       }
-      if complete_after {
-        cx.complete(OutletId::new(0));
-        cx.complete_stage();
+      if let Some(term) = term_after {
+        deliver_terminal(cx, term);
       }
     }
   }
+}
+
+fn deliver_terminal(cx: &mut StageContext<'_>, term: Result<(), StreamError>) {
+  match term {
+    | Ok(()) => cx.complete(OutletId::new(0)),
+    | Err(err) => cx.fail(OutletId::new(0), err),
+  }
+  cx.complete_stage();
 }

@@ -29,7 +29,7 @@ use fraktor_stream_kernel::kernel::{
   boundary::SendBox,
   error::StreamError,
   fusing::{ActorGraphInterpreter, GraphInterpreterShell},
-  graph_ops::{Broadcast, ClosedGraph, GraphDsl, GraphFlow, GraphFragment, GraphStage, Inlet, Merge, Outlet},
+  graph_ops::{Broadcast, GraphDsl, GraphFlow, GraphFragment, GraphStage, Inlet, IslandGraph, Merge, Outlet},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::{IslandTracking, NotUsed},
@@ -148,12 +148,22 @@ impl GraphStage for TestSource {
 struct ControlledSink {
   fail: Option<&'static str>,
   got: Arc<Mutex<Vec<i32>>>,
+  on_fail: Option<Arc<Mutex<Option<String>>>>,
 }
 
 impl InHandler for ControlledSink {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.got.lock().unwrap().push(cx.grab(InletId::new(0))?);
-    cx.cancel(InletId::new(0), None);
+    if self.on_fail.is_none() {
+      cx.cancel(InletId::new(0), None);
+      cx.complete_stage();
+    }
+    Ok(())
+  }
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, err: StreamError) -> Result<(), StreamError> {
+    if let Some(slot) = &self.on_fail {
+      *slot.lock().unwrap() = Some(err.to_string());
+    }
     cx.complete_stage();
     Ok(())
   }
@@ -241,32 +251,35 @@ fn drain_asynchronous_boundary_batches_before_failing() {
   );
   assert_eq!(res.elements(), elems);
   assert!(matches!(res.terminal(), Some(Err(msg)) if msg.contains("boom")));
+  let (got, seen_err) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(None)));
+  let (mut g, _, _) = make_controlled_graph(
+    TestSource { items: [1].into(), fail: Some("boom"), cancel: None },
+    ControlledSink { fail: None, got: got.clone(), on_fail: Some(seen_err.clone()) },
+  );
+  g.init();
+  g.execute(1_000, 256);
+  assert!(g.is_completed() && *got.lock().unwrap() == [1]);
+  assert!(matches!(seen_err.lock().unwrap().as_deref(), Some(m) if m.contains("boom")));
 }
 
-fn make_cancel_graph(
-  count: i32,
-  fail: Option<&'static str>,
-  cancel: Arc<Mutex<Option<Option<String>>>>,
-  got: Arc<Mutex<Vec<i32>>>,
-) -> (ClosedGraph<NotUsed>, usize, usize) {
+fn make_controlled_graph(src: TestSource, sink: ControlledSink) -> (IslandGraph, usize, usize) {
   let mut b = GraphDsl::new();
-  let (s, m) = GraphFragment::from_stage(TestSource { items: (1..=count).collect(), fail: None, cancel: Some(cancel) })
-    .async_boundary()
-    .add_to(&mut b)
-    .unwrap();
+  let (s, m) = GraphFragment::from_stage(src).async_boundary().add_to(&mut b).unwrap();
   b.discard(m).unwrap();
-  let sink = b.add_with_attributes(ControlledSink { fail, got }, Attributes::input_buffer(16, 16).unwrap());
-  b.connect(s, sink).unwrap();
+  let k = b.add_with_attributes(sink, Attributes::input_buffer(16, 16).unwrap());
+  b.connect(s, k).unwrap();
   let closed = b.build_closed().unwrap();
   let (src_i, sink_i) = (closed.stage_island(0).unwrap(), closed.stage_island(1).unwrap());
-  (closed, src_i, sink_i)
+  (closed.materialize_islands(&MaterializationEnv::empty()).unwrap().0, src_i, sink_i)
 }
 
 #[test]
 fn propagate_cancellation_with_asynchronous_boundary_elements_in_flight() {
   let (cancel, got) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())));
-  let (closed, _, _) = make_cancel_graph(64, None, cancel.clone(), got.clone());
-  let (mut g, _) = closed.materialize_islands(&MaterializationEnv::empty()).unwrap();
+  let (mut g, _, _) = make_controlled_graph(
+    TestSource { items: (1..=64).collect(), fail: None, cancel: Some(cancel.clone()) },
+    ControlledSink { fail: None, got: got.clone(), on_fail: None },
+  );
   g.init();
   g.execute(1_000, 256);
   assert!(g.is_completed() && *got.lock().unwrap() == vec![1] && cancel.lock().unwrap().is_some());
@@ -275,9 +288,10 @@ fn propagate_cancellation_with_asynchronous_boundary_elements_in_flight() {
 #[test]
 fn propagate_downstream_errors_through_async_boundary() {
   let cancel = Arc::new(Mutex::new(None));
-  let (closed, src_i, sink_i) =
-    make_cancel_graph(100, Some("I hate mondays"), cancel.clone(), Arc::new(Mutex::new(Vec::new())));
-  let (mut g, _) = closed.materialize_islands(&MaterializationEnv::empty()).unwrap();
+  let (mut g, src_i, sink_i) = make_controlled_graph(
+    TestSource { items: (1..=100).collect(), fail: None, cancel: Some(cancel.clone()) },
+    ControlledSink { fail: Some("I hate mondays"), got: Arc::new(Mutex::new(Vec::new())), on_fail: None },
+  );
   assert!(g.init_island(sink_i));
   g.step_island(sink_i, 64, 64);
   assert!(cancel.lock().unwrap().is_none() && g.init_island(src_i));

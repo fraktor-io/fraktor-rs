@@ -30,7 +30,12 @@ use super::{
   ClosedGraph, Detacher, GraphStage, Inlet, Mat, Outlet, PartialGraph, PortOps, ReversePortOps, Shape, StageRef,
   UniformFanInShape, UniformFanOutShape,
 };
-use crate::kernel::{attributes::Attributes, error::StreamError, sync::Arc, traversal::NotUsed};
+use crate::kernel::{
+  attributes::{AsyncBoundaryAttribute, Attributes},
+  error::StreamError,
+  sync::Arc,
+  traversal::NotUsed,
+};
 
 static NEXT_BUILDER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -133,7 +138,7 @@ impl GraphDsl {
     let index = self.nodes.len();
     let shape = stage_ref.shape(index);
     let slot = self.alloc_slot();
-    let island_id = if attributes.is_async() {
+    let island_id = if attributes.get::<AsyncBoundaryAttribute>().is_some() {
       let id = self.island_count;
       self.island_count += 1;
       id
@@ -257,7 +262,7 @@ impl GraphDsl {
     let combined_attrs = inherited.and(graph.attributes());
     self.top_level_items += 1;
     self.root_attributes = if self.top_level_items == 1 { combined_attrs.clone() } else { Attributes::none() };
-    let enters_new_island = combined_attrs.is_async();
+    let enters_new_island = combined_attrs.get::<AsyncBoundaryAttribute>().is_some();
     let island_base = self.island_count;
     for node in &graph.nodes {
       let mut cloned = node.clone();

@@ -233,20 +233,13 @@ fn replay_trace(rows: &[Row<Action, Snapshot>]) -> Option<Mismatch<Action, Snaps
         src_cb.invoke(Some(matches!(action, Action::UpstreamFail)));
         while !obs.lock().unwrap().up_done && graph.step_island(up, 1, 16) > 0 {}
       },
-      | Action::DownstreamReceiveElement | Action::DownstreamReceiveComplete => {
+      | Action::DownstreamReceiveElement | Action::DownstreamReceiveComplete | Action::DownstreamReceiveError => {
         graph.step_island(down, 1, 16);
       },
       | Action::DownstreamConsumeElement => {
         let before = obs.lock().unwrap().down_delivered;
         sink_cb.invoke(None);
-        while obs.lock().unwrap().down_delivered == before && graph.step_island(down, 1, 16) > 0 {}
-      },
-      | Action::DownstreamReceiveError => {
-        graph.step_island(down, 1, 16);
-        if !obs.lock().unwrap().down_failed {
-          sink_cb.invoke(None);
-          graph.step_island(down, 1, 16);
-        }
+        while obs.lock().unwrap().down_delivered == before && graph.step_island(down, 1, 1) > 0 {}
       },
       | Action::DownstreamCancelNormal | Action::DownstreamFailEarly => {
         sink_cb.invoke(Some(matches!(action, Action::DownstreamFailEarly)));
