@@ -59,12 +59,6 @@ impl super::SchedulerInner {
   }
 }
 
-impl LightArrayRevolverScheduler {
-  pub(crate) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
-    self.inner.set_failure_catcher(catcher);
-  }
-}
-
 #[test]
 fn clock_correction_preserves_wrapped_time_across_replacements() {
   let last_positive = Duration::from_nanos(i64::MAX as u64);

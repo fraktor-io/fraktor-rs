@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, ScheduleError, Scheduler,
   SchedulerTask, TaskExecutor,
 };
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{RestartWindow, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, DeadLetter, Props, SchedulerSettings};
@@ -650,6 +650,59 @@ fn terminate_logs_a_failing_task_run_on_close_to_the_system_log_and_runs_the_res
     errors.iter().map(|error| (error.source.as_str(), error.message.as_str(), error.cause.as_deref())).collect();
   let expected = (root.as_str(), "exception while executing timer task", Some(any::type_name::<&'static str>()));
   assert_eq!(logged, vec![expected, expected]);
+}
+
+fn injected_wheel_system(clock: Arc<dyn Clock>) -> (ActorSystem, Arc<LightArrayRevolverScheduler>) {
+  let wheel = Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), clock));
+  let injected = Arc::clone(&wheel);
+  let setup =
+    ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&injected) as Arc<dyn Scheduler>));
+  let system = ActorSystem::with_setup("InjectedWheel", Arc::new(ChannelBoundary::new()), setup);
+  assert!(Arc::ptr_eq(&system.scheduler(), &(Arc::clone(&wheel) as Arc<dyn Scheduler>)));
+  (system, wheel)
+}
+
+fn scheduled_signal(system: &ActorSystem) -> mpsc::Receiver<()> {
+  let (sent, received) = mpsc::channel();
+  system
+    .scheduler()
+    .schedule_once(
+      TICK * 2,
+      Arc::new(FnSchedulerTask::new(move || sent.send(()).unwrap())),
+      Arc::new(InlineTaskExecutor::new()),
+    )
+    .unwrap();
+  received
+}
+
+#[test]
+fn injected_wheel_runs_on_manual_ticks_and_mailbox_drains() {
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let (mut system, wheel) = injected_wheel_system(clock.clone());
+  system.set_clock(clock.clone());
+  let first = scheduled_signal(&system);
+  drain_ticks_at_current_time(&system);
+  assert!(first.try_recv().is_err());
+  clock.advance(TICK * 3);
+  drain_ticks_at_current_time(&system);
+  assert_eq!(first.try_recv(), Ok(()));
+
+  let second = scheduled_signal(&system);
+  system.run_until_idle();
+  clock.advance(TICK * 3);
+  system.run_until_idle();
+  assert_eq!(second.try_recv(), Ok(()));
+  system.terminate_and_run();
+  assert!(wheel.is_closed());
+}
+
+#[test]
+fn injected_wheel_runs_in_the_background_without_manual_ticks() {
+  let (mut system, wheel) = injected_wheel_system(Arc::new(SystemClock::new()));
+  let fired = scheduled_signal(&system).recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(2)));
+  system.terminate_and_run();
+  assert!(wheel.is_closed());
+  assert_eq!(fired, Ok(()));
 }
 
 #[test]

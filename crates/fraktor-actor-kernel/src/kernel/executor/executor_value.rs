@@ -1346,12 +1346,23 @@ impl Executor {
     let manual = Arc::new(manual);
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
     let function_refs = vec![dead_letters.as_ref().clone()];
-    let scheduler = Arc::new(LightArrayRevolverScheduler::new_with_catcher(
-      scheduler_settings,
-      Arc::clone(&boundary),
-      failure_catcher.clone(),
-    ));
-    let custom_scheduler = setup.get::<SchedulerSetup>().map(SchedulerSetup::create_scheduler);
+    let mut custom_scheduler = setup.get::<SchedulerSetup>().map(SchedulerSetup::create_scheduler);
+    let wheel = custom_scheduler.as_ref().and_then(|scheduler| {
+      let erased: Arc<dyn Any + Send + Sync> = scheduler.clone();
+      erased.downcast::<LightArrayRevolverScheduler>().ok()
+    });
+    let scheduler = match wheel {
+      | Some(wheel) => {
+        custom_scheduler = None;
+        wheel.set_failure_catcher(failure_catcher.clone());
+        wheel
+      },
+      | None => Arc::new(LightArrayRevolverScheduler::new_with_catcher(
+        scheduler_settings,
+        Arc::clone(&boundary),
+        failure_catcher.clone(),
+      )),
+    };
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
     let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
     let default_task_executor: Arc<dyn TaskExecutor> = dispatcher_task_executor.clone();
@@ -1393,7 +1404,7 @@ impl Executor {
       clock_generation: ClockGeneration::initial(),
       dispatch_settings: DispatchSettings::default(),
       deployer: Deployer::default(),
-      scheduler_tick_duration: scheduler_settings.tick_duration(),
+      scheduler_tick_duration: scheduler.tick_duration(),
       tick_duration_warning,
       debug: DebugSettings::defaults(),
       function_parents: Vec::new(),
