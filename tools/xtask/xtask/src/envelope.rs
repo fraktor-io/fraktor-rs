@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+#[path = "augment.rs"]
+mod augment;
+use std::{collections::BTreeMap, io, process::Command};
+
+use serde::Deserialize;
+use xtask_domain::{
+  evidence::{bound, Identity},
+  graph::{combined, Inventory, Node},
+};
+
+use crate::{oid, parse, read_diff};
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Event {
+  event:   String,
+  base:    String,
+  head:    String,
+  source:  Option<String>,
+  parts:   u8,
+  shards:  u8,
+  run:     u64,
+  attempt: u32,
+  stage:   String,
+}
+
+impl Event {
+  fn identity(&self) -> Identity<'_> {
+    Identity {
+      event:   &self.event,
+      base:    &self.base,
+      head:    &self.head,
+      source:  self.source.as_deref(),
+      parts:   self.parts,
+      shards:  self.shards,
+      run:     self.run,
+      attempt: self.attempt,
+      stage:   &self.stage,
+    }
+  }
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+  path:          String,
+  dependencies:  Vec<String>,
+  generated:     Vec<String>,
+  registrations: Vec<String>,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Graph {
+  revision: String,
+  complete: bool,
+  nodes:    Vec<Record>,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+  trusted:  Event,
+  old:      Graph,
+  new:      Graph,
+  proposal: Option<String>,
+}
+
+fn blobs(rev: &str) -> Option<BTreeMap<String, String>> {
+  let output =
+    Command::new("git").args(["--no-replace-objects", "ls-tree", "-rz", "--full-tree", rev]).output().ok()?;
+  if !output.status.success() {
+    return None;
+  }
+  let mut map = BTreeMap::new();
+  for item in std::str::from_utf8(&output.stdout).ok()?.split_terminator('\0') {
+    let (header, path) = item.split_once('\t')?;
+    if let Some(hash) = header.strip_prefix("100644 blob ").or_else(|| header.strip_prefix("100755 blob ")) {
+      if !oid(hash) || map.insert(path.to_owned(), hash.to_owned()).is_some() {
+        return None;
+      }
+    }
+  }
+  Some(map)
+}
+
+fn names(values: &[String]) -> Vec<&str> {
+  values.iter().map(String::as_str).collect()
+}
+
+fn inventory<'a>(g: &'a Graph, map: &'a BTreeMap<String, String>) -> Inventory<'a> {
+  let mut complete = g.complete;
+  let nodes = g
+    .nodes
+    .iter()
+    .filter_map(|n| {
+      let Some(blob) = map.get(&n.path) else {
+        complete = false;
+        return None;
+      };
+      Some(Node {
+        path: &n.path,
+        blob,
+        dependencies: names(&n.dependencies),
+        generated: names(&n.generated),
+        registrations: names(&n.registrations),
+      })
+    })
+    .collect();
+  Inventory { revision: &g.revision, nodes, complete }
+}
+
+pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<String> {
+  let mut input: Input = serde_json::from_reader(io::stdin().lock()).ok()?;
+  let id = input.trusted.identity();
+  if !bound(id, Identity { event, base, head, ..id }) || input.old.revision != base || input.new.revision != head {
+    return None;
+  }
+  let raw = read_diff(event, base, head, id.source)?;
+  let changes = parse(std::str::from_utf8(&raw).ok()?)?;
+  let a = blobs(base)?;
+  let b = blobs(head)?;
+  augment::augment(&mut input.old, &a);
+  augment::augment(&mut input.new, &b);
+  let (mut plan, _complete) = combined(&changes, &inventory(&input.old, &a), &inventory(&input.new, &b))?;
+  plan.apply_stage(
+    id.stage,
+    b.contains_key("website/scripts/build_site.py"),
+    b.contains_key("tools/doc-semantic-verify/scripts/run_tests.sh"),
+  );
+  let summary = format!(
+    "{} {} {} {} {} {} {} {}",
+    event,
+    base,
+    head,
+    id.stage,
+    id.run,
+    format_args!("{}:{}:{}:{}", id.attempt, id.parts, id.shards, id.source.unwrap_or("-")),
+    plan.route,
+    plan.summary()
+  );
+  if mode != "trees" && input.proposal.as_deref() != Some(summary.as_str()) {
+    return None;
+  }
+  Some(summary)
+}
+
+pub fn snapshot(rev: &str) -> Option<()> {
+  if !oid(rev) {
+    return None;
+  }
+  let files = blobs(rev)?;
+  let edges = augment::scan(&files)?;
+  let mut nodes = BTreeMap::new();
+  for p in files.keys() {
+    nodes.insert(p, Record {
+      path:          p.clone(),
+      dependencies:  vec![],
+      registrations: vec![],
+      generated:     vec![],
+    });
+  }
+  eprintln!("revision={rev} regular={} edges={}", files.len(), edges.len());
+  for (from, kind, to) in edges {
+    use xtask_domain::derive::Kind;
+    if !files.contains_key(&from) || !files.contains_key(&to) {
+      eprintln!("missing endpoint {from} -> {to}");
+      return None;
+    }
+    let n = nodes.get_mut(&from)?;
+    match kind {
+      | Kind::Read => &mut n.dependencies,
+      | Kind::Generate => &mut n.generated,
+      | Kind::Register => &mut n.registrations,
+    }
+    .push(to);
+  }
+  serde_json::to_writer(io::stdout().lock(), &Graph {
+    revision: rev.into(),
+    complete: true,
+    nodes:    nodes.into_values().collect(),
+  })
+  .ok()
+}

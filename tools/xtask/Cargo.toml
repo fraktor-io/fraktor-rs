@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# Isolated CI tooling workspace (#767 Stage 1a, non-switching).
+# Architectural boundary:
+# - `xtask-domain` (`#![no_std]`, zero dependencies) owns the Shared selector
+#   core (`selection`, `graph`, `derive`, `evidence`) and MUST NOT depend on
+#   Tool-only targets (`release`, `merge_line`) or the `xtask` CLI crate.
+# - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
+
+[workspace]
+members = ["xtask", "xtask-domain"]
+resolver = "2"
