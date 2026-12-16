@@ -177,12 +177,69 @@ fn parent_path(name: &str, source: &str) -> (String, Option<usize>) {
   (path, column)
 }
 
+// Preserve byte offsets while hiding example declarations from the header search.
+fn declaration_source(source: &str) -> String {
+  let bytes = source.as_bytes();
+  let mut code = bytes.to_vec();
+  let mut i = 0;
+  while i < bytes.len() {
+    let start = i;
+    match &bytes[i..] {
+      | [b'/', b'/', ..] => i = bytes.len(),
+      | [b'/', b'*', ..] => {
+        i += 2;
+        let mut depth = 1;
+        while depth > 0 && i < bytes.len() {
+          match &bytes[i..] {
+            | [b'/', b'*', ..] => {
+              depth += 1;
+              i += 2;
+            },
+            | [b'*', b'/', ..] => {
+              depth -= 1;
+              i += 2;
+            },
+            | _ => i += 1,
+          }
+        }
+      },
+      | [b'"', ..] => {
+        let prefix = source[..i].trim_end_matches('#');
+        let hashes = &bytes[prefix.len()..i];
+        let raw = prefix.ends_with('r');
+        i += 1;
+        while i < bytes.len() {
+          let ch = bytes[i];
+          i += 1;
+          if ch == b'"' && (!raw || bytes[i..].starts_with(hashes)) {
+            if raw {
+              i += hashes.len();
+            }
+            break;
+          }
+          if !raw && ch == b'\\' && i < bytes.len() {
+            i += 1;
+          }
+        }
+      },
+      | [b'\'', b'\\', _, b'\'', ..] => i += 4,
+      | [b'\'', _, b'\'', ..] => i += 3,
+      | _ => {
+        i += 1;
+        continue;
+      },
+    }
+    code[start..i].fill(b' ');
+  }
+  String::from_utf8(code).expect("masked complete source tokens")
+}
+
 // LLVM groups by definition position. The text view omits columns, but for
 // adjacent impls we can recover the method offset from their literal headers.
 // A repeated expansion of a single macro body still has only one definition.
 fn method_column(source: &str, receiver: &str, trait_name: &str, tail: &str) -> Option<usize> {
-  // Stop at possible comments or strings instead of treating examples as declarations.
-  let source = source.split(['/', '"']).next()?;
+  source.matches("fn ").nth(1)?;
+  let source = declaration_source(source);
   source.matches("fn ").nth(1)?;
   let method = tail.split("::").next()?;
   let mut matches = source.match_indices("fn ").filter_map(|(offset, _)| {
@@ -570,6 +627,35 @@ mod tests {
   #[test]
   fn separate_trait_definitions_on_one_line_keep_both_groups() {
     check_trait_bodies("impl Tr for A {fn m<T>() {}} impl Tr for B {fn m<T>() {}}", ["x::A", "x::B"], 2);
+  }
+
+  #[test]
+  fn comments_and_literals_between_impls_keep_both_groups() {
+    for gap in [
+      "/* impl Tr for A {fn m<T>() {}} */",
+      "/* /* nested */ impl Tr for B {fn m<T>() {}} */",
+      r#"const _: &str = "impl Tr for A {fn m<T>() {}}";"#,
+      r#"const _: &str = "\" // impl Tr for B {fn m<T>() {}}";"#,
+      r##"const _: &str = r#" " // impl Tr for B {fn m<T>() {}}"#;"##,
+      r#"const _: char = '/'; const _: char = '"';"#,
+    ] {
+      let source = format!("impl Tr for A {{fn m<T>() {{}}}} {gap} impl Tr for B {{fn m<T>() {{}}}}");
+      check_trait_bodies(&source, ["x::A", "x::B"], 2);
+      assert_eq!(method_column(&source, "x::A", "x::Tr", "m"), source.find("fn m"));
+      assert_eq!(method_column(&source, "x::B", "x::Tr", "m"), source.rfind("fn m"));
+    }
+  }
+
+  #[test]
+  fn fake_impls_do_not_split_a_blanket_method() {
+    for example in [
+      "/* impl Tr for A {fn m<T>() {}} */",
+      r#"const _: &str = "impl Tr for A {fn m<T>() {}}";"#,
+      r##"const _: &str = r#" " impl Tr for A {fn m<T>() {}}"#;"##,
+    ] {
+      let source = format!("impl<S> Tr for S {{fn m<T>() {{}}}} {example}");
+      check_trait_bodies(&source, ["x::A", "x::B"], 1);
+    }
   }
 
   #[test]
