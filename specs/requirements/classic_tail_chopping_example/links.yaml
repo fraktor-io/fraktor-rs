@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_tail_chopping_example
+domain_code: CTC
+quint:
+  specs:
+  - spec: crates/fraktor-actor/specs/classic_tail_chopping_example.qnt
+    model_internal:
+    - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-CTC-001:
+    quint_runs:
+    - classic_tail_chopping_example::primaryTest
+    - classic_tail_chopping_example::backupTest
+    - classic_tail_chopping_example::primaryWinsRaceTest
+    - classic_tail_chopping_example::timeoutTest
+    quint_actions:
+    - classic_tail_chopping_example::tick
+    - classic_tail_chopping_example::reply
+    quint_invariants:
+    - classic_tail_chopping_example::oneOutcome
+    - classic_tail_chopping_example::delayedBackup
+    - classic_tail_chopping_example::finalDeadline
+    mbt_replays:
+    - mbt-replays/classic-tail-chopping-example.json
+    rust_tests:
+    - examples/tests/classic_tail_chopping_mbt_test.rs::classic_tail_chopping_replays
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala:28-66
+negative_control_runs:
+  classic_tail_chopping_example::backupTest:
+    ears_ids:
+    - EARS-CTC-001
+    breaks:
+    - classic_tail_chopping_example::oneOutcome
+    mbt_replays:
+    - mbt-replays/classic-tail-chopping-example-mutant.json
+source_cases: []

@@ -127,6 +127,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 63 | `classic_logging` | Logging at DEBUG, INFO and WARNING from a classic actor through `Props::diagnostic` and checking the events with `EventFilter` and `FraktorSpec::intercept` | Beginner | classic | `docs/src/test/scala/docs/event/LoggingDocSpec.scala` (`#my-actor`) |
 | 64 | `classic_aggregator` | Collect hotel quotes in price order. Return the available quotes after a receive timeout if a hotel stays silent. | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala` (`#behavior`) |
 | 65 | `classic_per_session_child` | Spawn a child per request to collect keys and a wallet. The caller can stop waiting while other sessions finish. | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#per-session-child`) |
+| 66 | `classic_tail_chopping` | Try a backup when a lookup is slow. Return the first reply or time out if both replicas stay silent. | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala` (`#behavior`) |
 
 ### Test Examples (`examples/tests/`)
 

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_tail_chopping_example
+domain_code: CTC
+requirements:
+- id: SRS-CTC-000
+  parent: null
+  title: Classic tail chopping
+  description: Give a second replica a chance to answer a slow lookup.
+  status: reverse-draft
+- id: SRS-CTC-001
+  parent: SRS-CTC-000
+  title: Return the first reply or a final timeout
+  description: Ask the primary immediately. If it has not replied by the retry deadline, ask the backup and start a fresh final timer. Send exactly one outcome and stop.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala:28-66

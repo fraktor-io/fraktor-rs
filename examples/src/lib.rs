@@ -27,6 +27,8 @@ pub mod classic_mailbox_selection;
 pub mod classic_per_session_child;
 #[cfg(feature = "std")]
 pub mod classic_pipe_to;
+#[cfg(feature = "std")]
+pub mod classic_tail_chopping;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
 pub mod typed_aggregator;
