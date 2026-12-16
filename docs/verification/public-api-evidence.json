@@ -474,6 +474,16 @@
     ],
     "scope": "無期限の待機に入る前に、弱い登録を行う呼び手と生成を始めた側の実行文脈が既知で別であることを確かめる。"
   },
+  "extension-linked-startup": {
+    "mbt": [
+      "extension-registry"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/extension_registry.qnt#bootLinked",
+      "crates/fraktor-actor/specs/extension_registry.qnt#autoloadLibraryTest"
+    ],
+    "scope": "Linked library entries feed startup and the same extension ID creates one instance per system. The registry replay exercises this shared behavior on native. Wasm list completeness, constructor replay and pre-ID rejection are separate final-link controls in crates/fraktor-actor-kernel/tests/support/wasm_registration/loader_test.cjs via tools/wasm-registration/replay.sh. The native replay does not exercise Wasm linking."
+  },
   "extension-preparation-order": {
     "lean": [
       "tools/lean/ExtensionRegistration/Preparation.lean#then_keeps_first_preparations",

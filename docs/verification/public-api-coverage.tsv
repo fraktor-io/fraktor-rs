@@ -1945,6 +1945,8 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation::the
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::extension<E: ExtensionId>(mut self, id: E) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::library_extension<E: ExtensionId>(mut self, id: E) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup::new() -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::collect(&'static self)	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::expect_entries(entries: &'static [&'static Self])	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::of<A: 'static>() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_id(self) -> TypeId	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_name(self) -> &'static str	gap-actor-event
@@ -6288,6 +6290,7 @@ pub fraktor_testkit_typed::behavior_test_kit::Effect::Watched(ActorRef<Infallibl
 pub fraktor_testkit_typed::behavior_test_kit::Effect::WatchedWith(ActorRef<Infallible>, T)	gap-testkit-state
 pub fraktor_testkit_typed::behavior_test_kit::Effect::WatchedWithErased(WatchedWithErased)	gap-testkit-state
 pub macro fraktor_actor_kernel::library_extension!	gap-data-types
+pub macro fraktor_actor_kernel::wasm_library_extensions!	extension-linked-startup
 pub macro fraktor_actor_port::define_execution_host!	gap-ports
 pub mod fraktor_actor::adaptor	namespace
 pub mod fraktor_actor_adaptor_std::dns	namespace
