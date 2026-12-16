@@ -50,7 +50,7 @@ tracing-core = { version = "0.1.36", default-features = false, features = ["std"
 critical-section = { version = "1.2", default-features = false }
 
 [dev-dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-concatenated", "tzdb-bundle-platform"] }
 critical-section = { version = "1.2", features = ["std"] }
 fraktor-testkit = { path = "../fraktor-testkit" }
 itf = "0.4.0"

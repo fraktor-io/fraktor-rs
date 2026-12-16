@@ -14,8 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Unit tests for the wait clock and the wait signal of the standard
-//! library's execution host.
+//! Unit tests for the standard host's time zone offsets, wait clock, wait signals and deadline timer.
 
 use crate::tests::dilated;
 use core::time::Duration;
@@ -26,6 +25,8 @@ use super::StdExecutionHost;
 
 use std::{
   array::from_fn,
+  env,
+  process::Command,
   sync::mpsc::{self, RecvTimeoutError},
   thread,
 };
@@ -119,5 +120,39 @@ fn optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries() {
     let inverted = deadline_counts(cancelled ^ 1);
     assert_ne!(inverted[0], expected[0], "mutated mask {cancelled}");
     assert_eq!(inverted[1..], expected[1..]);
+  }
+}
+
+#[test]
+fn utc_offset_follows_new_york_transitions_at_the_supplied_instant() {
+  // Isolate TZ and the process-wide system time zone cache from other tests.
+  if env::var_os("FRAKTOR_TZ_CHILD").is_none() {
+    let status = Command::new(env::current_exe().unwrap())
+      .arg("utc_offset_follows_new_york_transitions_at_the_supplied_instant")
+      .env("FRAKTOR_TZ_CHILD", "1")
+      .env("TZ", "America/New_York")
+      .status()
+      .unwrap();
+    assert!(status.success());
+    return;
+  }
+
+  for (millis, seconds) in [
+    (-1, -18_000),
+    // 2024-03-10 07:00 UTC
+    (1_710_053_999_999, -18_000),
+    (1_710_054_000_000, -14_400),
+    // 2024-11-03 06:00 UTC
+    (1_730_613_599_999, -14_400),
+    (1_730_613_600_000, -18_000),
+  ] {
+    assert_eq!(StdExecutionHost.utc_offset_seconds(millis), Some(seconds), "{millis}");
+  }
+}
+
+#[test]
+fn utc_offset_is_unavailable_outside_the_timestamp_range() {
+  for millis in [i64::MIN, i64::MAX] {
+    assert_eq!(StdExecutionHost.utc_offset_seconds(millis), None);
   }
 }

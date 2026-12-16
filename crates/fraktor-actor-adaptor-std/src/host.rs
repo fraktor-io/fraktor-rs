@@ -27,7 +27,7 @@ use std::string::String;
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{Local, Offset, TimeZone};
+use jiff::{tz::TimeZone, Timestamp};
 
 use fraktor_actor_port::{CompletionSignal, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal};
 
@@ -138,7 +138,8 @@ impl ExecutionHost for StdExecutionHost {
   }
 
   fn utc_offset_seconds(&self, epoch_millis: i64) -> Option<i32> {
-    let instant = Local.timestamp_millis_opt(epoch_millis).single()?;
-    Some(instant.offset().fix().local_minus_utc())
+    let instant = Timestamp::from_millisecond(epoch_millis).ok()?;
+    let zone = TimeZone::try_system().ok()?;
+    Some(zone.to_offset(instant).seconds())
   }
 }
