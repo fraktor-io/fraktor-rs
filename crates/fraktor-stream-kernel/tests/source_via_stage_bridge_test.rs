@@ -20,10 +20,11 @@ extern crate fraktor_actor;
 
 #[allow(dead_code, reason = "shared test support modules expose helpers used by sibling specs")]
 mod support {
-  pub(crate) mod bridge_abort;
+  mod bridge_abort;
   mod test_system;
   mod test_time;
 
+  pub(super) use bridge_abort::cancellation_failure;
   pub(super) use test_system::TestSystem;
   pub(super) use test_time::TestTime;
 }
@@ -58,7 +59,7 @@ use fraktor_stream_kernel::kernel::{
   stage::CancellationStrategy,
   supervision::SupervisionDecider,
 };
-use support::{TestSystem, TestTime};
+use support::{cancellation_failure, TestSystem, TestTime};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Signal {
@@ -467,7 +468,7 @@ fn default_after_delay_observes_deadline_once() {
 fn rejected_schedule_aborts_once_with_its_original_cause() {
   use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
   let (_system, mat) = setup("BridgeRejectedDelay");
-  let err = support::bridge_abort::cancellation_failure(&mat, Duration::from_secs(365 * 86400));
+  let err = cancellation_failure(&mat, Duration::from_secs(365 * 86400));
   assert!(matches!(err.downcast_ref::<ScheduleError>(), Some(ScheduleError::DelayTooLong(_))));
 }
 

@@ -25,6 +25,7 @@ use fraktor_actor_port::ExecutionHost;
 use super::StdExecutionHost;
 
 use std::{
+  array::from_fn,
   sync::mpsc::{self, RecvTimeoutError},
   thread,
 };
@@ -112,7 +113,7 @@ fn deadline_counts(cancelled: u8) -> [[usize; 2]; 3] {
 #[test]
 fn optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries() {
   for cancelled in 0_u8..8 {
-    let expected = std::array::from_fn(|index| [usize::from(cancelled & (1 << index) == 0); 2]);
+    let expected = from_fn(|index| [usize::from(cancelled & (1 << index) == 0); 2]);
     assert_eq!(deadline_counts(cancelled), expected, "mask {cancelled}");
     // A missing or extra cancellation of the first job must be observable.
     let inverted = deadline_counts(cancelled ^ 1);
