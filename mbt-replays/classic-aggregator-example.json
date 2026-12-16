@@ -13,7 +13,8 @@
   "test": "classic_aggregator_mbt_test::classic_aggregator_replays",
   "fixture": "examples/tests/fixtures/classic_aggregator_example_traces.json",
   "negative_controls": [
-    "classic-aggregator-example-mutant"
+    "classic-aggregator-example-mutant",
+    "classic-aggregator-example-late-reply"
   ],
   "target_files": [
     "examples/src/classic_aggregator/aggregator.rs",

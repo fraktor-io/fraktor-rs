@@ -14,5 +14,11 @@ FIXTURE = Fixture(
             runs=("emptyTest",),
             violates=("completeOrIdle", "tick"),
         ),
+        Mutant(
+            "late_reply",
+            (("not(stopped) and updated.length() == 2", "updated.length() == 2"),),
+            runs=("partialTest",),
+            violates=("onlyOnce", "quote"),
+        ),
     ),
 )

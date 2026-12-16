@@ -132,6 +132,18 @@ fn classic_aggregator_rejects_early_timeout() {
 }
 
 #[test]
+fn classic_aggregator_rejects_a_second_result_after_timeout() {
+  let traces: BTreeMap<String, Vec<Step>> =
+    serde_json::from_str(include_str!("fixtures/classic_aggregator_example_late_reply_traces.json")).unwrap();
+  let steps = &traces["partialTest"];
+  let observed = replay(steps);
+  let (step, actual) = steps.iter().zip(observed).find(|(step, actual)| step.results != *actual).unwrap();
+  assert_eq!(step.action, r##"quote("#2")"##);
+  assert_eq!(step.results, vec![vec!["#1"], vec!["#2", "#1"]]);
+  assert_eq!(actual, vec![vec!["#1"]]);
+}
+
+#[test]
 fn classic_aggregator_preserves_arrival_order_until_the_count_or_timeout() {
   for (expected, replies) in [(3, vec!["a", "b", "c"]), (3, vec!["a", "c"]), (0, vec!["a"]), (0, vec![])] {
     let (mut system, clock) = setup();

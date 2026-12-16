@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/classic_aggregator_example.qnt",
+  "source": "examples/tests/classic_aggregator_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "mode": "fixture",
+  "package": "fraktor-examples",
+  "target": "integration",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "classic_aggregator_mbt_test::classic_aggregator_rejects_a_second_result_after_timeout",
+  "fixture": "examples/tests/fixtures/classic_aggregator_example_late_reply_traces.json"
+}
