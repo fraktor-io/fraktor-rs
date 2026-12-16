@@ -156,7 +156,7 @@ fn log_src(supervisor: &StreamSupervisor) -> String {
   format!("org.apache.pekko.stream.Log({})", supervisor.actor_ref().path())
 }
 
-type DrainAcc<T> = Arc<Mutex<Result<Vec<T>, StreamError>>>;
+type DrainAcc<T> = Arc<Mutex<(Result<Vec<T>, StreamError>, bool)>>;
 
 struct DrainSub<T>(Option<DrainAcc<T>>);
 
@@ -167,7 +167,7 @@ impl<T: Send + 'static> Subscriber<T> for DrainSub<T> {
 
   fn on_next(&self, element: T) {
     if let Some(acc) = &self.0 {
-      if let Ok(items) = acc.lock().expect("drain").as_mut() {
+      if let Ok(items) = acc.lock().expect("drain").0.as_mut() {
         items.push(element);
       }
     }
@@ -175,11 +175,15 @@ impl<T: Send + 'static> Subscriber<T> for DrainSub<T> {
 
   fn on_error(&self, error: StreamError) {
     if let Some(acc) = &self.0 {
-      *acc.lock().expect("drain") = Err(error);
+      acc.lock().expect("drain").0 = Err(error);
     }
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) {
+    if let Some(acc) = &self.0 {
+      acc.lock().expect("drain").1 = true;
+    }
+  }
 }
 
 fn ignore_sink<T: Send + 'static>() -> Sink<T, ()> {
@@ -323,9 +327,11 @@ fn flow_log_on_source_follow_supervision_strategy_when_exception_thrown() {
   let src = Source::from_vec(vec![1, 2, 3, 4, 5])
     .log_with_extract("hi", |_| -> String { panic!("boom") })
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  let acc = Arc::new(Mutex::new(Ok(Vec::new())));
+  let acc = Arc::new(Mutex::new((Ok(Vec::new()), false)));
   let () = src.run_with(&Sink::from_subscriber(Arc::new(DrainSub(Some(acc.clone())))), &mat);
-  assert_eq!(acc.lock().expect("drain").clone().expect("resumed").iter().sum::<i32>(), 0);
+  let (items, completed) = acc.lock().expect("drain").clone();
+  assert!(completed);
+  assert!(items.expect("resumed").is_empty());
 }
 
 #[test]

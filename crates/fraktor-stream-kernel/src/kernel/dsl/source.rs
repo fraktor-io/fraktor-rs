@@ -20,7 +20,11 @@
 use alloc::{boxed::Box, collections::VecDeque, string::String, vec, vec::Vec};
 use core::{fmt, mem};
 
-use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::WeakActorSystem,
+  logging::LogPublisher,
+  scheduler::{FnSchedulerTask, SchedulerTask},
+};
 
 use super::{RunnableGraph, Sink};
 use crate::kernel::{
@@ -379,17 +383,25 @@ impl<T: Send + 'static> InHandler for BridgeInHandler<T> {
 }
 
 struct StageBridgeState<T> {
+  pending: VecDeque<DriveOp<T>>,
+  idle: Option<BridgeDriver<T>>,
+}
+
+struct BridgeDriver<T> {
+  system: Option<WeakActorSystem>,
+  timer_armed: bool,
   interpreter: GraphInterpreter,
   upstream_sub: Option<Arc<dyn Subscription>>,
-  downstream: Arc<dyn Subscriber<T>>,
+  downstream: Option<Arc<dyn Subscriber<T>>>,
   up_actions: Arc<LockCell<VecDeque<BridgeUpAction>>>,
   down_signals: Arc<LockCell<VecDeque<BridgeDownSignal<T>>>>,
   demand: Arc<LockCell<u64>>,
-  draining: bool,
-  downstream_done: bool,
 }
 
 enum DriveOp<T> {
+  Subscribe(Arc<dyn Subscription>),
+  Wake,
+  Timer,
   Push(T),
   Fail(StreamError),
   Complete,
@@ -400,10 +412,53 @@ enum DriveOp<T> {
 
 impl<T: Send + 'static> StageBridgeState<T> {
   fn drive(shared: &Arc<LockCell<Self>>, op: DriveOp<T>) {
-    shared.with(|s| match op {
+    // Only one caller owns the interpreter. Reentrant callbacks append work and return.
+    let Some(mut driver) = shared.with(|state| {
+      state.pending.push_back(op);
+      state.idle.take()
+    }) else {
+      return;
+    };
+    loop {
+      if let Some(next) = shared.with(|state| state.pending.pop_front()) {
+        driver.apply(next);
+        driver.interpreter.execute(100_000);
+        driver.arm_cancellation(shared);
+        continue;
+      }
+      if driver.dispatch() {
+        continue;
+      }
+      let Some(active) = shared.with(|state| {
+        if state.pending.is_empty() {
+          state.idle = Some(driver);
+          None
+        } else {
+          Some(driver)
+        }
+      }) else {
+        return;
+      };
+      driver = active;
+    }
+  }
+}
+
+impl<T: Send + 'static> BridgeDriver<T> {
+  fn apply(&mut self, op: DriveOp<T>) {
+    match op {
+      | DriveOp::Subscribe(sub) => self.upstream_sub = Some(sub),
+      | DriveOp::Wake => {
+        self.interpreter.clear_async_wake();
+        self.interpreter.run_async_inputs(usize::MAX, 100_000);
+      },
+      | DriveOp::Timer => {
+        self.timer_armed = false;
+        self.interpreter.fire_cancellation_timer(1, InletId::new(0));
+      },
       | DriveOp::Push(elem) => {
-        let up_actions = s.up_actions.clone();
-        let _step = s.interpreter.with_stage_context(0, |cx| {
+        let up_actions = self.up_actions.clone();
+        let _step = self.interpreter.with_stage_context(0, |cx| {
           let outlet = OutletId::new(0);
           // Downstream already cancelled: the element is dropped, as upstream was told to stop.
           if cx.is_closed_out(outlet) {
@@ -416,14 +471,16 @@ impl<T: Send + 'static> StageBridgeState<T> {
         });
       },
       | DriveOp::Fail(err) => {
-        let _step = s.interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), err));
+        self.upstream_sub = None;
+        let _step = self.interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), err));
       },
       | DriveOp::Complete => {
-        let _step = s.interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+        self.upstream_sub = None;
+        let _step = self.interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
       },
       | DriveOp::Request(add) => {
-        s.demand.with(|d| *d = d.saturating_add(add));
-        let _step = s.interpreter.with_stage_context(2, |cx| {
+        self.demand.with(|d| *d = d.saturating_add(add));
+        let _step = self.interpreter.with_stage_context(2, |cx| {
           let inlet = InletId::new(0);
           if !cx.has_been_pulled(inlet) && !cx.is_closed_in(inlet) && cx.pull(inlet).is_err() {
             cx.cancel(inlet, None);
@@ -431,59 +488,72 @@ impl<T: Send + 'static> StageBridgeState<T> {
         });
       },
       | DriveOp::Cancel => {
-        let _step = s.interpreter.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None));
+        self.downstream = None;
+        let _step = self.interpreter.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None));
       },
       | DriveOp::Violate(error) => {
-        let _step = s.interpreter.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None));
-        s.down_signals.with(|q| {
-          q.clear();
-          q.push_back(BridgeDownSignal::Error(error));
-        });
+        let _step = self.interpreter.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None));
+        drop(self.down_signals.with(mem::take));
+        self.down_signals.with(|q| q.push_back(BridgeDownSignal::Error(error)));
       },
-    });
-    Self::drain(shared);
+    }
   }
 
-  fn drain(shared: &Arc<LockCell<Self>>) {
-    if shared.with(|s| mem::replace(&mut s.draining, true)) {
+  fn arm_cancellation(&mut self, shared: &Arc<LockCell<StageBridgeState<T>>>) {
+    let Some(delay) = self.interpreter.cancellation_delay(1).filter(|_| !self.timer_armed) else {
+      return;
+    };
+    if self.interpreter.pending_cancellation_timers().is_empty() {
       return;
     }
-    loop {
-      enum Step<U> {
-        Up(Arc<dyn Subscription>, BridgeUpAction),
-        Down(Arc<dyn Subscriber<U>>, BridgeDownSignal<U>),
-        Skip,
-        Done,
+    if let Some(system) = &self.system {
+      let target = shared.clone();
+      let task: Box<dyn SchedulerTask> = Box::new(FnSchedulerTask::run_on_close(move || {
+        StageBridgeState::drive(&target, DriveOp::Timer);
+      }));
+      self.timer_armed = system.scheduler().schedule_once(delay, Arc::from(task), system.default_task_executor()).is_ok();
+    }
+    if !self.timer_armed {
+      self.interpreter.fire_cancellation_timer(1, InletId::new(0));
+      self.interpreter.execute(100_000);
+    }
+  }
+
+  fn dispatch(&mut self) -> bool {
+    if let Some(signal) = self.down_signals.with(VecDeque::pop_front) {
+      match signal {
+        | BridgeDownSignal::Next(elem) => {
+          if let Some(down) = &self.downstream {
+            down.on_next(elem);
+          }
+        },
+        | BridgeDownSignal::Complete => {
+          if let Some(down) = self.downstream.take() {
+            down.on_complete();
+          }
+        },
+        | BridgeDownSignal::Error(err) => {
+          if let Some(down) = self.downstream.take() {
+            down.on_error(err);
+          }
+        },
       }
-      let step = shared.with(|s| {
-        let _executed = s.interpreter.execute(100_000);
-        // Downstream signals go first: a synchronous upstream answers each request at once, so
-        // serving requests first would hold every element back until upstream completes.
-        if let Some(signal) = s.down_signals.with(VecDeque::pop_front) {
-          if s.downstream_done {
-            return Step::Skip;
-          }
-          s.downstream_done = !matches!(signal, BridgeDownSignal::Next(_));
-          return Step::Down(s.downstream.clone(), signal);
+      return true;
+    }
+    if let Some(sub) = &self.upstream_sub {
+      if let Some(action) = self.up_actions.with(VecDeque::pop_front) {
+        match action {
+          | BridgeUpAction::Request if self.downstream.is_some() => sub.request(1),
+          | BridgeUpAction::Request => {},
+          | BridgeUpAction::Cancel => {
+            sub.cancel();
+            self.upstream_sub = None;
+          },
         }
-        if let Some(sub) = s.upstream_sub.clone() {
-          if let Some(action) = s.up_actions.with(VecDeque::pop_front) {
-            return Step::Up(sub, action);
-          }
-        }
-        s.draining = false;
-        Step::Done
-      });
-      match step {
-        | Step::Up(sub, BridgeUpAction::Request) => sub.request(1),
-        | Step::Up(sub, BridgeUpAction::Cancel) => sub.cancel(),
-        | Step::Down(down, BridgeDownSignal::Next(elem)) => down.on_next(elem),
-        | Step::Down(down, BridgeDownSignal::Complete) => down.on_complete(),
-        | Step::Down(down, BridgeDownSignal::Error(err)) => down.on_error(err),
-        | Step::Skip => {},
-        | Step::Done => break,
+        return true;
       }
     }
+    false
   }
 }
 
@@ -491,8 +561,7 @@ struct StageBridgeHandle<T>(Arc<LockCell<StageBridgeState<T>>>);
 
 impl<T: Send + 'static> Subscriber<T> for StageBridgeHandle<T> {
   fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    drop(self.0.with(|s| s.upstream_sub.replace(subscription)));
-    StageBridgeState::drain(&self.0);
+    StageBridgeState::drive(&self.0, DriveOp::Subscribe(subscription));
   }
 
   fn on_next(&self, element: T) {
@@ -555,33 +624,33 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
       vec![up_stage, mid_stage, down_stage],
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
-    if interpreter.defers_cancellation() {
-      reject(
-        &subscriber,
-        StreamError::from_message(
-          "IllegalStateException: AfterDelay cancellation needs a clock, and the stage bridge has none",
-        ),
-      );
-      return;
-    }
+    let shared = Arc::new(LockCell::new(StageBridgeState { pending: VecDeque::new(), idle: None }));
+    let weak = Arc::downgrade(&shared);
+    let wake: Box<dyn Fn() + Send + Sync> = Box::new(move || {
+      if let Some(state) = weak.upgrade() {
+        StageBridgeState::drive(&state, DriveOp::Wake);
+      }
+    });
+    interpreter.bind_async_waker(Arc::from(wake));
     interpreter.init();
-    let shared = Arc::new(LockCell::new(StageBridgeState {
+    let driver = BridgeDriver {
       interpreter,
+      system: self.env.supervisor().map(|supervisor| supervisor.system().clone()),
+      timer_armed: false,
       upstream_sub: None,
-      downstream: subscriber.clone(),
+      downstream: Some(subscriber.clone()),
       up_actions,
       down_signals,
       demand,
-      draining: false,
-      downstream_done: false,
-    }));
+    };
+    shared.with(|state| state.idle = Some(driver));
     // Downstream is subscribed first, so an upstream that fails while subscribing cannot signal
     // `on_error` before `on_subscribe` (Reactive Streams rule 1.9).
     let down_sub: Box<dyn Subscription> = Box::new(StageBridgeHandle(shared.clone()));
     subscriber.on_subscribe(Arc::from(down_sub));
     let up_sub: Box<dyn Subscriber<T>> = Box::new(StageBridgeHandle(shared.clone()));
     self.upstream.subscribe(Arc::from(up_sub));
-    StageBridgeState::drain(&shared);
+    StageBridgeState::drive(&shared, DriveOp::Wake);
   }
 }
 

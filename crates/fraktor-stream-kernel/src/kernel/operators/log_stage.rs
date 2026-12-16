@@ -91,10 +91,8 @@ impl<T: Send + 'static> LogStage<T> {
     name: impl Into<String>,
     extract: impl Fn(&T) -> Result<U, E> + Send + Sync + 'static,
   ) -> Self {
-    let boxed: BoxedExtractFn<T> = Box::new(move |elem| match StreamError::catching(|| extract(elem)) {
-      | Ok(Ok(value)) => Ok(format!("{value}")),
-      | Ok(Err(error)) => Err(StreamError::from_error(error)),
-      | Err(panic) => Err(panic),
+    let boxed: BoxedExtractFn<T> = Box::new(move |elem| {
+      StreamError::catching(|| extract(elem).map(|value| format!("{value}")))?.map_err(StreamError::from_error)
     });
     Self { name: name.into(), extract: Arc::from(boxed), log_adapter: None, attributes: Attributes::none() }
   }
