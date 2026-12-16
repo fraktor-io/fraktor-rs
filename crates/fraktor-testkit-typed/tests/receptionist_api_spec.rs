@@ -22,6 +22,7 @@
 
 use std::time::Duration;
 
+use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, PartialReceive},
@@ -35,26 +36,22 @@ use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe,
 #[derive(Debug)]
 enum Command {
   Service(String),
-  Listing(Listing),
+  Asked(Result<Listing, TimeoutException>),
+  Listing(&'static str, Listing),
   Registered(Registered),
-  Unexpected,
 }
 
-fn api_user(key: ServiceKey<String>, woho: ActorRef<String>) -> Behavior<Command> {
+fn api_user(
+  key: ServiceKey<String>,
+  asked: ActorRef<Result<Listing, TimeoutException>>,
+  delivered: ActorRef<String>,
+) -> Behavior<Command> {
   Behaviors::setup(move |context: &mut dyn ActorContext<Command>| {
     let receptionist = context.system().receptionist();
     // oneoff ask inside of actor, this should be a rare use case
     let find_key = key.clone();
     let timeout = TestKitSettings::new().dilated(Duration::from_secs(3));
-    context.ask(
-      &receptionist,
-      timeout,
-      move |reply_to| Receptionist::find(&find_key, reply_to),
-      |listing: Result<Listing, _>| match listing {
-        | Ok(listing) => Command::Listing(listing),
-        | Err(_) => Command::Unexpected,
-      },
-    );
+    context.ask(&receptionist, timeout, move |reply_to| Receptionist::find(&find_key, reply_to), Command::Asked);
     // Upstream registers `context.self.narrow` and subscribes it too
     // (ReceptionistApiSpec.scala:68, 79), which only compiles: run, Pekko's
     // receptionist rejects it as this port's does. It watches a service with
@@ -64,10 +61,10 @@ fn api_user(key: ServiceKey<String>, woho: ActorRef<String>) -> Behavior<Command
     // service here is therefore an adapter of its own.
     let service = context.spawn_message_adapter(Command::Service);
     // this is a more "normal" use case which is clean
-    let listings = context.message_adapter(Command::Listing);
+    let listings = context.message_adapter(|listing| Command::Listing("subscription", listing));
     receptionist.tell(Receptionist::subscribe(&key, listings));
     // another more "normal" is subscribe using an adapter
-    let adapter = context.spawn_message_adapter(Command::Listing);
+    let adapter = context.spawn_message_adapter(|listing| Command::Listing("spawned subscription", listing));
     receptionist.tell(Receptionist::subscribe(&key, adapter));
     // ofc this doesn't make sense to do in the same actor, this is just
     // to cover as much of the API as possible
@@ -75,18 +72,20 @@ fn api_user(key: ServiceKey<String>, woho: ActorRef<String>) -> Behavior<Command
     receptionist.tell(Receptionist::register_with_reply(&key, service, acks));
 
     let key = key.clone();
-    let woho = woho.clone();
+    let asked = asked.clone();
+    let delivered = delivered.clone();
     Behaviors::receive_message_partial(move |command: Command| {
-      match &command {
-        | Command::Listing(listing) if listing.is_for_key(&key) => {
-          listing.service_instances(&key).iter().for_each(|service| service.tell(String::from("woho")));
+      match command {
+        | Command::Asked(result) => asked.tell(result),
+        | Command::Listing(source, listing) if listing.is_for_key(&key) => {
+          listing.service_instances(&key).iter().for_each(|service| service.tell(String::from(source)));
         },
         // ack on Register above
         | Command::Registered(registered) if registered.is_for_key(&key) => {
-          registered.service_instance(&key).tell(String::from("woho"));
+          registered.service_instance(&key).tell(String::from("ack"));
         },
-        | Command::Service(text) => woho.tell(text.clone()),
-        | _ => return PartialReceive::Unhandled(command),
+        | Command::Service(text) => delivered.tell(text),
+        | other => return PartialReceive::Unhandled(other),
       }
       PartialReceive::Handled(Behaviors::same())
     })
@@ -124,8 +123,15 @@ fn the_receptionist_api_is_usable_from_outside_and_inside_an_actor() {
   listing.service_instances(&key).iter().for_each(|instance| instance.tell(String::from("woho")));
   service.expect_message(String::from("woho"));
 
-  // The actor registers its own adapter and says "woho" to it on the ack.
-  let woho = kit.create_test_probe::<String>();
-  kit.spawn(api_user(key, woho.actor_ref().clone()));
-  woho.expect_message(String::from("woho"));
+  let asked = kit.create_test_probe();
+  let delivered = kit.create_test_probe();
+  kit.spawn(api_user(key.clone(), asked.actor_ref().clone(), delivered.actor_ref().clone()));
+  let answer = asked.receive_message().expect("receptionist ask failed");
+  assert!(answer.is_for_key(&key));
+  assert!(answer.service_instances(&key).contains(service.actor_ref()));
+
+  // Only listings that include the actor's newly registered service reach this probe.
+  let mut messages = delivered.receive_messages(3);
+  messages.sort_unstable();
+  assert_eq!(messages, ["ack", "spawned subscription", "subscription"]);
 }
