@@ -1,0 +1,12 @@
+{
+  "rust_paths": [
+    "crates/fraktor-testkit/src/manual_scheduler.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ManualRegistration.lean",
+    "tools/lean/ManualRegistration/*"
+  ],
+  "axioms_file": null,
+  "extract": null,
+  "depends_on": []
+}

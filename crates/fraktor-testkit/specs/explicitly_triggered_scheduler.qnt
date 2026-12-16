@@ -36,6 +36,7 @@
 //   `is_cancelled` is true after cancelling a completed or dropped task.
 module explicitly_triggered_scheduler {
   type TaskSlot = {
+    hasHandle: bool,
     active: bool,
     repeating: bool,
     nextDue: int,
@@ -45,6 +46,7 @@ module explicitly_triggered_scheduler {
   }
 
   pure val EMPTY_SLOT: TaskSlot = {
+    hasHandle: false,
     active: false,
     repeating: false,
     nextDue: 0,
@@ -107,6 +109,20 @@ module explicitly_triggered_scheduler {
     s3' = if (id == 3) updated else s3,
   }
 
+  // Nanoseconds. A delayed repeat only needs its first deadline at registration.
+  pure def registrationFits(clock: int, delay: int, repeating: bool, period: int, limit: int): bool =
+    (not(repeating) or period > 0) and clock + delay <= limit
+      and (not(repeating) or delay > 0 or clock + period <= limit)
+
+  pure val registrationBoundaries = and {
+    not(registrationFits(0, 1, true, 0, 5)),
+    not(registrationFits(1, 5, false, 0, 5)),
+    not(registrationFits(1, 0, true, 5, 5)),
+    registrationFits(1, 4, false, 0, 5),
+    registrationFits(1, 0, true, 4, 5),
+    registrationFits(1, 4, true, 5, 5),
+  }
+
   action init = all {
     now' = 0,
     schedulerAlive' = true,
@@ -143,6 +159,7 @@ module explicitly_triggered_scheduler {
     val delta = if (immediate) 1 else 0
     all {
       setSlot(id, {
+        hasHandle: true,
         active: true,
         repeating: true,
         nextDue: nextDue,
@@ -173,6 +190,7 @@ module explicitly_triggered_scheduler {
     val delta = if (immediate) 1 else 0
     all {
       setSlot(id, {
+        hasHandle: true,
         active: not(immediate),
         repeating: false,
         nextDue: now + delay,
@@ -199,7 +217,7 @@ module explicitly_triggered_scheduler {
     val slot = getSlot(id)
     val canCancel = schedulerAlive and slot.active
     all {
-      setSlot(id, if (canCancel) { ...slot, active: false, flagged: true } else { ...slot, flagged: true }),
+      setSlot(id, { ...slot, active: false, flagged: slot.hasHandle }),
       lastCancelResult' = canCancel,
       expectedAfterCancellation' = activeRegistrationsExcept(if (canCancel) id else 0),
       now' = now,
@@ -365,6 +383,7 @@ module explicitly_triggered_scheduler {
     ops < 8,
     all {
       setSlot(id, {
+        hasHandle: true,
         active: false,
         repeating: true,
         nextDue: now,
@@ -475,7 +494,8 @@ module explicitly_triggered_scheduler {
     (s1.flagged implies not(s1.active)) and (s2.flagged implies not(s2.active)) and (s3.flagged implies not(s3.active))
 
   val invariant =
-    nonNegativeClock
+    registrationBoundaries
+      and nonNegativeClock
       and cancelledHandleHasNoPendingRun
       and activeDeadlinesInFuture
       and oneShotAtMostOnce
@@ -625,4 +645,10 @@ module explicitly_triggered_scheduler {
       .then(cancelTask(1))
       .then(queryCancelled(1))
       .expect(fired == 1 and not(lastCancelResult) and lastIsCancelled and invariant)
+
+  run cancelAbsentHandleTest =
+    init
+      .then(cancelTask(2))
+      .then(queryCancelled(2))
+      .expect(not(lastCancelResult) and not(lastIsCancelled) and invariant)
 }

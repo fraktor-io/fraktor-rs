@@ -401,6 +401,16 @@ fn inline() -> Arc<dyn TaskExecutor> {
 }
 
 #[test]
+fn registration_accepts_the_last_representable_deadline() {
+  let scheduler = ManualScheduler::new();
+  scheduler.time_passes(Duration::from_nanos(1));
+  let remaining = Duration::MAX - Duration::from_nanos(1);
+  assert!(Scheduler::schedule_once(&scheduler, remaining, noop_task(), inline()).is_ok());
+  assert!(scheduler.schedule_at_fixed_rate(Duration::ZERO, remaining, noop_task(), inline()).is_ok());
+  assert!(scheduler.schedule_with_fixed_delay(remaining, Duration::MAX, noop_task(), inline()).is_ok());
+}
+
+#[test]
 fn the_scheduler_trait_refuses_what_the_inherent_api_panics_on() {
   let scheduler = ManualScheduler::new();
 

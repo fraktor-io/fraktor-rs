@@ -24,6 +24,7 @@ FIXTURE = Fixture(
         "stopInCallbackRetiresTaskTest",
         "stopOnImmediateRunTest",
         "cancelMarksHandleWhateverItReturnsTest",
+        "cancelAbsentHandleTest",
     ),
     fields=(
         "schedulerAlive",
@@ -41,7 +42,7 @@ FIXTURE = Fixture(
             "cancelled_task_fires",
             (
                 (
-                    "      setSlot(id, if (canCancel) { ...slot, active: false, flagged: true } else { ...slot, flagged: true }),",
+                    "      setSlot(id, { ...slot, active: false, flagged: slot.hasHandle }),",
                     "      setSlot(id, slot),",
                 ),
             ),
@@ -52,7 +53,7 @@ FIXTURE = Fixture(
             "cancel_one_cancels_all",
             (
                 (
-                    "      setSlot(id, if (canCancel) { ...slot, active: false, flagged: true } else { ...slot, flagged: true }),",
+                    "      setSlot(id, { ...slot, active: false, flagged: slot.hasHandle }),",
                     "      s1' = if (canCancel) { ...s1, active: false } else s1,\n"
                     "      s2' = if (canCancel) { ...s2, active: false } else s2,\n"
                     "      s3' = if (canCancel) { ...s3, active: false } else s3,",
@@ -108,7 +109,7 @@ FIXTURE = Fixture(
             "cancel_marks_only_success",
             (
                 (
-                    "      setSlot(id, if (canCancel) { ...slot, active: false, flagged: true } else { ...slot, flagged: true }),",
+                    "      setSlot(id, { ...slot, active: false, flagged: slot.hasHandle }),",
                     "      setSlot(id, if (canCancel) { ...slot, active: false, flagged: true } else slot),",
                 ),
             ),

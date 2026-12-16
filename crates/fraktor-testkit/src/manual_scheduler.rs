@@ -218,11 +218,11 @@ impl Default for ManualScheduler {
 impl ManualScheduler {
   /// Returns why the [`Scheduler`] trait refuses a registration the inherent
   /// API would panic on, before anything is registered.
-  fn refusal(&self, delay: Duration, interval: Option<Duration>) -> Option<ScheduleError> {
+  fn refusal(now: Duration, delay: Duration, interval: Option<Duration>) -> Option<ScheduleError> {
     if interval.is_some_and(|interval| interval.is_zero()) {
       return Some(ScheduleError::InvalidPeriod("a repeating schedule needs a non-zero interval".to_owned()));
     }
-    let Some(deadline) = self.shared.now().checked_add(delay) else {
+    let Some(deadline) = now.checked_add(delay) else {
       return Some(ScheduleError::DelayTooLong(
         "the first deadline of a registration must fit the time range".to_owned(),
       ));
@@ -242,7 +242,7 @@ impl ManualScheduler {
     interval: Option<Duration>,
     task: Arc<dyn SchedulerTask>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    if let Some(refusal) = self.refusal(delay, interval) {
+    if let Some(refusal) = Self::refusal(self.shared.now(), delay, interval) {
       return Err(refusal);
     }
     let registration = match interval {
