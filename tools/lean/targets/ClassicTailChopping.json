@@ -5,6 +5,6 @@
   "lean_paths": [
     "tools/lean/ClassicTailChopping.lean"
   ],
-  "axioms_file": null,
+  "axioms_file": "ClassicTailChopping.lean",
   "extract": null
 }
