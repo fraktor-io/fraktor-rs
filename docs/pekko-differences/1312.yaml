@@ -5,5 +5,6 @@ current_behavior: '`StashBuffer` は `T: Send` だけで `Send` と `Sync` に�
 issue: '#1312'
 resolution_plan: >-
   exists で先頭を読みながらその先頭を unstash(1) で取り出す場合の承認範囲と試験は
-  2587-stash-take-lent-head.yaml に記録した。exists から同じ先頭を再読する場合の扱いは #2587 で検証中。
+  2587-stash-take-lent-head.yaml に記録した。exists から同じ先頭を再読する場合の承認範囲と試験は
+  128-stash-reentrant-exists-lent-head.yaml（#128）に記録した。
 status: —

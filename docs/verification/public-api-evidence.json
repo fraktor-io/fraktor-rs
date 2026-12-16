@@ -1514,7 +1514,7 @@
       "crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#nestedReadsTest",
       "crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#takeLentHeadTest"
     ],
-    "scope": "実 ActorSystem の stash_buffer_lending_replays_the_selected_runs は、[1, 2] の先頭を読む exists の述語から同じバッファを呼ぶ。内側の exists による再読は位置 0 で panic し、配送は 0 件。外側が戻ると [1, 2] が残る。この再読の承認は pending（https://github.com/fraktor-io/fraktor-rs/issues/2587）。takeLentHeadTest では、内側の unstash(1) が位置 0 で panic し、配送は 0 件。捕捉して外側が戻ると [1, 2] が残り、次の通常の unstash(1) は 1 を 1 回配送して [2] を残す。この取り出しだけを環境差としてオーナーが承認した（オーナー承認、docs/pekko-differences/2587-stash-take-lent-head.yaml）。どちらも Pekko と一致するケースの件数には含めない。"
+    "scope": "実 ActorSystem の stash_buffer_lending_replays_the_selected_runs は、[1, 2] の先頭を読む exists の述語から同じバッファを呼ぶ。lendAgainTest では、内側の exists による再読が位置 0 で panic し、配送は 0 件。捕捉して外側が戻ると [1, 2] が順序どおり残り、後続の通常の exists と unstash(1) は正常に動作する（1 を 1 回配送して [2] を残す）。この再読は環境差としてオーナーが承認した（オーナー承認、docs/pekko-differences/128-stash-reentrant-exists-lent-head.yaml、https://github.com/fraktor-io/fraktor-rs/issues/128）。takeLentHeadTest では、内側の unstash(1) が位置 0 で panic し、配送は 0 件。捕捉して外側が戻ると [1, 2] が残り、次の通常の unstash(1) は 1 を 1 回配送して [2] を残す。この取り出しも環境差としてオーナーが承認した（オーナー承認、docs/pekko-differences/2587-stash-take-lent-head.yaml）。どちらも Pekko と一致するケースの件数には含めない。"
   },
   "stash-buffer-overflow": {
     "mbt": [
