@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::Value;
 use std::collections::BTreeMap;
+
+use draft_ready_domain::admission::{active, exempt, Budget, Priority, Verdict};
+use serde_json::{json, Value};
 
 pub type Nodes = BTreeMap<String, Value>;
 
@@ -79,7 +81,7 @@ fn age(c: &Value) -> (u64, &str, &str) {
   )
 }
 
-fn all_green(checks: &Nodes) -> bool {
+fn all_green(checks: &Nodes, ready: bool) -> bool {
   let mut groups: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
   for c in checks.values() {
     match c["__typename"].as_str() {
@@ -107,7 +109,7 @@ fn all_green(checks: &Nodes) -> bool {
   let code_jobs = ["Run CI / fast-gates", "Run CI / windows", "Run CI / id-allocator"];
   let code = code_jobs.iter().all(|name| passed(name, "Main PR CI"));
   REQUIRED.iter().all(|(name, workflow)| passed(name, workflow))
-    && (docs || code)
+    && (docs || (code && (!ready || passed("Run CI / check", "Main PR CI"))))
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
       | Some("SKIPPED") => {
@@ -129,7 +131,7 @@ impl Snapshot {
       && p["headRefOid"] == p["commits"]["nodes"][0]["commit"]["oid"]
       && p["timelineItems"]["nodes"].as_array().is_some_and(Vec::is_empty)
       && self.labels.values().all(|l| l["name"].as_str().is_some_and(|n| !n.eq_ignore_ascii_case("merge-hold")))
-      && all_green(&self.checks)
+      && all_green(&self.checks, false)
   }
 }
 
@@ -139,29 +141,131 @@ pub enum Failure {
   Stop,
 }
 
+fn out_of_quota<'a>(labels: impl Iterator<Item = &'a Value>) -> Result<bool, Failure> {
+  let mut priority = false;
+  for label in labels {
+    priority |= exempt(label["name"].as_str().ok_or(Failure::Skip)?);
+  }
+  Ok(priority)
+}
+
+fn occupies_slot(s: &Snapshot) -> Result<bool, Failure> {
+  let p = &s.pr;
+  if p["state"] != "OPEN" || p["baseRefName"] != "main" || p["isDraft"] != false {
+    return Err(Failure::Skip);
+  }
+  let current = p["headRefOid"].as_str().is_some_and(|v| !v.is_empty())
+    && p["headRefOid"] == p["commits"]["nodes"][0]["commit"]["oid"];
+  Ok(active(
+    p["isInMergeQueue"].as_bool().ok_or(Failure::Skip)?,
+    out_of_quota(s.labels.values())?,
+    current && all_green(&s.checks, true),
+  ))
+}
+
+type Drafts<'a> = Vec<(Priority<'a>, &'a str)>;
+
+fn inventory<'a>(
+  prs: &'a Nodes,
+  read: &mut impl FnMut(&str) -> Result<Snapshot, Failure>,
+) -> Result<(u32, Drafts<'a>), Failure> {
+  let mut count = 0u32;
+  let mut drafts = Vec::new();
+  for (id, p) in prs {
+    if p["isInMergeQueue"].as_bool().ok_or(Failure::Stop)? {
+      continue;
+    }
+    let labels = p["labels"]["nodes"].as_array().ok_or(Failure::Stop)?;
+    let total = p["labels"]["totalCount"].as_u64().ok_or(Failure::Stop)?;
+    let draft = p["isDraft"].as_bool().ok_or(Failure::Stop)?;
+    let priority = if total == labels.len() as u64 {
+      out_of_quota(labels.iter())
+    } else if total > 100 && labels.len() == 100 {
+      read(id).and_then(|s| out_of_quota(s.labels.values()))
+    } else {
+      return Err(Failure::Stop);
+    };
+    let priority = match priority {
+      | Ok(value) => value,
+      | Err(Failure::Skip) => {
+        if draft {
+          eprintln!("{id} incomplete Draft labels skipped");
+        } else {
+          eprintln!("{id} incomplete Ready labels counted as active");
+          count = count.saturating_add(1);
+        }
+        continue;
+      },
+      | Err(Failure::Stop) => return Err(Failure::Stop),
+    };
+    if draft {
+      let created = p["createdAt"].as_str().filter(|v| !v.is_empty()).ok_or(Failure::Stop)?;
+      let number = p["number"].as_u64().ok_or(Failure::Stop)?;
+      drafts.push((Priority::new(priority, created, number), id.as_str()));
+    } else if !priority {
+      let busy = match read(id).and_then(|s| occupies_slot(&s)) {
+        | Ok(value) => value,
+        | Err(Failure::Skip) => {
+          eprintln!("{id} incomplete Ready read counted as active");
+          true
+        },
+        | Err(Failure::Stop) => return Err(Failure::Stop),
+      };
+      count = count.saturating_add(u32::from(busy));
+    }
+  }
+  drafts.sort_unstable();
+  Ok((count, drafts))
+}
+
 pub fn reconcile(
-  ids: impl IntoIterator<Item = String>,
+  prs: Nodes,
+  raw: &str,
   act: bool,
   mut read: impl FnMut(&str) -> Result<Snapshot, Failure>,
   mut promote: impl FnMut(&str) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
-  for id in ids {
-    let candidate = read(&id).and_then(|first| {
-      if !first.eligible() {
+  let mode = if act { "act" } else { "shadow" };
+  let (count, drafts) = inventory(&prs, &mut read)?;
+  let mut budget = Budget::new(raw, count);
+  println!(
+    "{}",
+    json!({
+      "mode": mode, "raw_cap": raw, "effective_cap": budget.cap().unwrap_or(0),
+      "invalid_cap": budget.cap().is_none(), "active_regular_ready_count": count,
+      "remaining_budget": budget.remaining()
+    })
+  );
+  for (priority, id) in drafts {
+    let candidate = read(id).and_then(|first| {
+      if !first.eligible() || out_of_quota(first.labels.values())? != priority.exempt() {
         return Ok(false);
       }
-      Ok(first == read(&id)?)
+      Ok(first == read(id)?)
     });
-    match candidate {
+    let verdict = match candidate {
       | Err(Failure::Stop) => return Err(Failure::Stop),
-      | Err(Failure::Skip) => eprintln!("{id} skipped after incomplete read"),
-      | Ok(false) => println!("{id} ineligible or changed"),
-      | Ok(true) if !act => println!("{id} would promote"),
-      | Ok(true) => {
-        promote(&id).map_err(|_| Failure::Stop)?;
-        println!("{id} promoted");
+      | Err(Failure::Skip) => "defer:incomplete-read",
+      | Ok(false) => "defer:ineligible-or-changed",
+      | Ok(true) => match budget.admit(priority.exempt()) {
+        | Verdict::InvalidCap => "defer:invalid-cap",
+        | Verdict::AtCapacity => "defer:wip-cap",
+        | decision => {
+          if act {
+            promote(id).map_err(|_| Failure::Stop)?;
+          }
+          if decision == Verdict::OutOfQuota {
+            "promote:out-of-quota"
+          } else {
+            "promote:within-cap"
+          }
+        },
       },
-    }
+    };
+    println!(
+      "{}",
+      json!({"mode":mode,"number":priority.number,"verdict":verdict,"remaining_budget":budget.remaining()})
+    );
   }
   Ok(())
 }

@@ -7,14 +7,16 @@ use std::{collections::HashSet, env, process::Command};
 const LIST: &str = r#"query($cursor:String){
   repository(owner:"fraktor-io", name:"fraktor-rs"){
     pullRequests(first:100,after:$cursor,states:OPEN,baseRefName:"main"){
-      totalCount pageInfo{hasNextPage endCursor} nodes{id number isDraft}
+      totalCount pageInfo{hasNextPage endCursor} nodes{
+        id number isDraft createdAt isInMergeQueue labels(first:100){totalCount nodes{name}}
+      }
     }
   }
 }"#;
 
 const READ: &str = r#"query($id:ID!, $labels:String, $checks:String){
   node(id:$id){... on PullRequest{
-    id number state mergeable isDraft baseRefName headRefOid headRepository{nameWithOwner}
+    id number state mergeable isDraft isInMergeQueue baseRefName headRefOid headRepository{nameWithOwner}
     timelineItems(first:1,itemTypes:[CONVERT_TO_DRAFT_EVENT]){nodes{__typename}}
     labels(first:100,after:$labels){totalCount pageInfo{hasNextPage endCursor} nodes{id name}}
     commits(last:1){nodes{commit{oid statusCheckRollup{
@@ -150,7 +152,12 @@ fn read(auth: &Credentials, id: &str) -> Result<Snapshot, Failure> {
       return Err(Skip);
     }
     let names = pr["labels"].take();
-    let contexts = pr.pointer_mut("/commits/nodes/0/commit/statusCheckRollup/contexts").ok_or(Skip)?.take();
+    let rollup = pr.pointer_mut("/commits/nodes/0/commit/statusCheckRollup").ok_or(Skip)?;
+    let contexts = if rollup.is_null() {
+      serde_json::json!({"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}})
+    } else {
+      rollup.get_mut("contexts").ok_or(Skip)?.take()
+    };
     if previous.as_ref().is_some_and(|p| p != &pr) {
       return Err(Skip);
     }
@@ -186,14 +193,12 @@ fn main() -> Result<(), Failure> {
       break;
     }
   }
-  let drafts = prs.nodes.into_iter().filter_map(|(id, p)| {
-    if p["isDraft"] != true {
-      return None;
-    }
-    println!("#{} {id}", p["number"]);
-    Some(id)
-  });
-  reconcile(drafts, auth.write.is_some(), |id| read(&auth, id), |id| promote(&auth, id))
+  let raw = match env::var("DRAFT_READY_MAX_ACTIVE_READY") {
+    | Ok(value) => value,
+    | Err(env::VarError::NotPresent) => String::new(),
+    | Err(env::VarError::NotUnicode(_)) => "invalid encoding".into(),
+  };
+  reconcile(prs.nodes, &raw, auth.write.is_some(), |id| read(&auth, id), |id| promote(&auth, id))
 }
 
 #[cfg(test)]

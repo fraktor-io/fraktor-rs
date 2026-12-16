@@ -1,5 +1,6 @@
 {
   "rust_paths": [
+    "tools/xtask/draft-ready-domain/src/admission.rs",
     "tools/xtask/draft-ready/src/*",
     "tools/xtask/specs/draft_ready.qnt"
   ],
