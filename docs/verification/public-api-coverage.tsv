@@ -3368,8 +3368,8 @@ pub fn fraktor_actor_typed::logging::TraceLogEvent::with_diagnostics(mut self, m
 pub fn fraktor_actor_typed::logging::TraceLogEvent::with_failure_cause(cause: &FailureCause, log_source: String, message: &str) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::logging::TraceLogEvent::with_logger_name(mut self, logger_name: String) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::logging::TraceLogEvent::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
-pub fn fraktor_actor_typed::pattern::AskPattern::ask<Req: 'static, Res: Send + 'static>(target: &ActorRef<Req>, timeout: Duration, _scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<Res>) -> Req) -> TypedAskFuture<Res>	typed-ask-pattern
-pub fn fraktor_actor_typed::pattern::AskPattern::ask_with_status<Req: 'static, Res: Send + 'static>(target: &ActorRef<Req>, timeout: Duration, scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req) -> TypedStatusAskFuture<Res>	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::AskPattern::ask<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, _scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<Res>) -> Req) -> TypedAskFuture<Res>	typed-ask-pattern
+pub fn fraktor_actor_typed::pattern::AskPattern::ask_with_status<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req) -> TypedStatusAskFuture<Res>	typed-ask-pattern
 pub fn fraktor_actor_typed::pattern::StatusReply::ack() -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::error_message(message: impl Into<String>) -> Self	gap-typed-runtime

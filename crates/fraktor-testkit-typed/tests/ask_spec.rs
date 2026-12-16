@@ -21,7 +21,7 @@
 //! (`AskSpec.scala:103-107`, `AskPattern.Askable.?`) has no Rust equivalent
 //! because `?` is a reserved language operator.
 
-use std::{any::Any, time::Duration};
+use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props as ClassicProps, Status},
@@ -57,7 +57,7 @@ enum Proxy {
 }
 
 struct Ping {
-  respond_to: ActorRef<Box<dyn Any + Send>>,
+  respond_to: ActorRef<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -140,7 +140,9 @@ fn succeed_when_the_actor_is_alive() {
   let kit = ActorTestKit::new("AskSpec-alive");
   let wait = dilated(DEFAULT_TIMEOUT);
   let actor_ref = kit.spawn(behavior());
-  assert_eq!(ask_foo(&actor_ref, wait, kit.system().scheduler().as_ref(), "bar").await_result(wait), "foo");
+  let answer = ask_foo(&actor_ref, wait, kit.system().scheduler().as_ref(), "bar");
+  assert_eq!(answer.try_await_result(wait).unwrap(), "foo");
+  assert_eq!(answer.await_result(wait), "foo");
 }
 
 // "Ask pattern" must "fail the future if the actor doesn't reply in time" (AskSpec.scala:109-120).
@@ -226,18 +228,34 @@ fn publish_dead_letter_if_ask_pattern_ask_has_completed_on_timeout() {
   assert_ne!(dead_letter.recipient(), &kit.system().classic().dead_letters());
 }
 
-struct LegacyFailureActor {
-  message: &'static str,
+enum LegacyActor {
+  Success,
+  Failure,
 }
 
-impl Actor for LegacyFailureActor {
+impl Actor for LegacyActor {
   fn receive(&mut self, context: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(ping) = message.downcast_ref::<Ping>() {
       let reply_classic = ping.respond_to.to_classic().expect("reply ref classic handle");
-      reply_classic.tell(Status::failure(TestException::new(self.message)), context.self_ref());
+      match self {
+        | Self::Success => reply_classic.tell("pong".to_owned(), context.self_ref()),
+        | Self::Failure => reply_classic.tell(Status::failure(TestException::new("not good!")), context.self_ref()),
+      }
     }
     Ok(())
   }
+}
+
+#[test]
+fn a_classic_reply_remains_readable_after_the_first_wait() {
+  let mut spec = FraktorSpec::new("AskSpec-classic-success");
+  let actor = spec.system_mut().actor_of(ClassicProps::new(|| LegacyActor::Success));
+  let target: ActorRef<Ping> = actor.to_typed();
+  let scheduler = spec.system().scheduler().to_typed();
+  let wait = dilated(DEFAULT_TIMEOUT);
+  let answer = AskPattern::ask(&target, wait, scheduler.as_ref(), |respond_to| Ping { respond_to });
+  assert_eq!(answer.try_await_result(wait).unwrap(), "pong");
+  assert_eq!(answer.await_result(wait), "pong");
 }
 
 // "Ask pattern" must "transform a replied org.apache.pekko.actor.Status.Failure to a failed future"
@@ -245,7 +263,7 @@ impl Actor for LegacyFailureActor {
 #[test]
 fn transform_a_replied_status_failure_to_a_failed_future() {
   let mut spec = FraktorSpec::new("AskSpec-classic-1");
-  let legacy_actor = spec.system_mut().actor_of(ClassicProps::new(|| LegacyFailureActor { message: "not good!" }));
+  let legacy_actor = spec.system_mut().actor_of(ClassicProps::new(|| LegacyActor::Failure));
   let typed_legacy: ActorRef<Ping> = legacy_actor.to_typed();
   let scheduler = spec.system().scheduler().to_typed();
   let wait = dilated(DEFAULT_TIMEOUT);

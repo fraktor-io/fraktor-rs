@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::{AskError, AskFuture, ErrorMessage},
 };
 
-use crate::internal::adapter::CarriedMessage;
+use crate::internal::adapter::{CarriedMessage, LentMessage};
 
 /// The typed outcome of a standalone [`AskPattern::ask`](super::AskPattern::ask).
 ///
@@ -54,14 +54,14 @@ impl<Res> TypedAskFuture<Res> {
   }
 }
 
-impl<Res: Send + 'static> TypedAskFuture<Res> {
+impl<Res: Clone + Send + 'static> TypedAskFuture<Res> {
   /// Waits up to `max` for the typed reply and returns it or the ask error.
   ///
   /// # Errors
   ///
   /// Returns [`AskError::WaitTimedOut`], [`AskError::AskTimedOut`], or [`AskError::Failed`].
   pub fn try_await_result(&self, max: Duration) -> Result<Res, AskError> {
-    extract_reply(self.ask.try_await_result(max)?)
+    extract_reply(&self.ask.try_await_result(max)?)
   }
 
   /// Waits up to `max` for the typed reply and panics on timeout or failure.
@@ -79,11 +79,11 @@ impl<Res: Send + 'static> TypedAskFuture<Res> {
   }
 }
 
-impl<Res: Send + 'static> Future for TypedAskFuture<Res> {
+impl<Res: Clone + Send + 'static> Future for TypedAskFuture<Res> {
   type Output = Result<Res, AskError>;
 
   fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-    Pin::new(&mut self.ask).poll(cx).map(|result| result.and_then(extract_reply))
+    Pin::new(&mut self.ask).poll(cx).map(|result| result.and_then(|message| extract_reply(&message)))
   }
 }
 
@@ -93,19 +93,15 @@ impl<Res> fmt::Debug for TypedAskFuture<Res> {
   }
 }
 
-fn extract_reply<Res: Send + 'static>(message: Message) -> Result<Res, AskError> {
-  if let Some(reply) = message.downcast_ref::<CarriedMessage<Res>>().and_then(CarriedMessage::take) {
-    return Ok(reply);
-  }
-  match message.try_into_inner::<Res>() {
-    | Ok(reply) => Ok(reply),
-    | Err(message) => {
-      let err: Box<dyn Error + Send + Sync> = Box::new(ErrorMessage::new(format!(
-        "unexpected ask reply type: expected {}, got {}",
-        any::type_name::<Res>(),
-        message.payload_type_name()
-      )));
-      Err(AskError::Failed(Arc::from(err)))
-    },
-  }
+fn extract_reply<Res: Clone + Send + 'static>(message: &Message) -> Result<Res, AskError> {
+  let typed =
+    message.downcast_ref::<CarriedMessage<Res>>().and_then(|envelope| LentMessage::lend(envelope).message().cloned());
+  typed.or_else(|| message.downcast_ref::<Res>().cloned()).ok_or_else(|| {
+    let err: Box<dyn Error + Send + Sync> = Box::new(ErrorMessage::new(format!(
+      "unexpected ask reply type: expected {}, got {}",
+      any::type_name::<Res>(),
+      message.payload_type_name()
+    )));
+    AskError::Failed(Arc::from(err))
+  })
 }

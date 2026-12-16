@@ -37,12 +37,14 @@ impl AskPattern {
   /// Sends a request built by `create_request` to `target` with a temporary reply-to
   /// [`ActorRef<Res>`], returning a [`TypedAskFuture<Res>`].
   ///
+  /// Each read clones the reply so that later waits can observe the same result.
+  ///
   /// Mirrors `AskPattern.Askable.ask` (`AskPattern.scala:118-128, 144-183`).
   ///
   /// # Panics
   ///
   /// Panics if `target` is not backed by a kernel actor reference (`AskPattern.scala:123-126`).
-  pub fn ask<Req: 'static, Res: Send + 'static>(
+  pub fn ask<Req: 'static, Res: Clone + Send + 'static>(
     target: &ActorRef<Req>,
     timeout: Duration,
     _scheduler: &dyn Scheduler,
@@ -62,12 +64,14 @@ impl AskPattern {
   /// Sends a request expecting a [`StatusReply<Res>`], unwrapping success values and
   /// propagating error replies or timeouts through [`TypedStatusAskFuture<Res>`].
   ///
+  /// Each read clones the reply so that later waits can observe the same result.
+  ///
   /// Mirrors `AskPattern.Askable.askWithStatus` (`AskPattern.scala:136-138`).
   ///
   /// # Panics
   ///
   /// Panics if `target` is not backed by a kernel actor reference.
-  pub fn ask_with_status<Req: 'static, Res: Send + 'static>(
+  pub fn ask_with_status<Req: 'static, Res: Clone + Send + 'static>(
     target: &ActorRef<Req>,
     timeout: Duration,
     scheduler: &dyn Scheduler,

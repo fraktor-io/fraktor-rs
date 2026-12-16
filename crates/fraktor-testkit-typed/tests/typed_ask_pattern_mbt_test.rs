@@ -151,7 +151,9 @@ impl LiveHarness {
       | "replyOk" => {
         let reply_to = self.reply_ref.as_ref().expect("reply_to");
         reply_to.tell(StatusReply::success("ok".to_owned()));
-        assert_eq!(self.pending_future.take().expect("future").await_result(wait), "ok");
+        let answer = self.pending_future.take().expect("future");
+        assert_eq!(answer.try_await_result(wait).unwrap(), "ok");
+        assert_eq!(answer.await_result(wait), "ok");
         self.probe.expect_terminated(reply_to);
         self.ask_state = String::from("Replied");
       },

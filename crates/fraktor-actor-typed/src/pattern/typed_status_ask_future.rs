@@ -46,7 +46,7 @@ impl<Res> TypedStatusAskFuture<Res> {
   }
 }
 
-impl<Res: Send + 'static> TypedStatusAskFuture<Res> {
+impl<Res: Clone + Send + 'static> TypedStatusAskFuture<Res> {
   /// Waits up to `max` for the status reply and returns its unwrapped value or error.
   ///
   /// # Errors
@@ -70,7 +70,7 @@ impl<Res: Send + 'static> TypedStatusAskFuture<Res> {
   }
 }
 
-impl<Res: Send + 'static> Future for TypedStatusAskFuture<Res> {
+impl<Res: Clone + Send + 'static> Future for TypedStatusAskFuture<Res> {
   type Output = Result<Res, StatusAskError>;
 
   fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
