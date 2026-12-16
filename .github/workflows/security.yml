@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -29,6 +29,9 @@ jobs:
   # scan runs even when the vulnerability scan fails.
   trivy:
     name: Trivy
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    outputs:
+      skip_audit: ${{ steps.scope.outputs.skip_audit }}
     runs-on: ubuntu-latest
     # Each scan had 10 minutes of its own as a matrix job; the two share this.
     timeout-minutes: 20
@@ -36,7 +39,28 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      - name: Select scans for the PR
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Only a clean diff can skip a scan. Count both sides of renames.
+          if git diff --quiet --no-renames "$BASE...$HEAD_SHA" -- \
+            ':(glob)**/Cargo.lock' .github/workflows/security.yml scripts/check_cargo_audit.py; then
+            echo "skip_audit=true" >> "$GITHUB_OUTPUT"
+          fi
+          if git diff --quiet --no-renames "$BASE...$HEAD_SHA" -- \
+            '*.lock' ':(glob)**/requirements*.txt' \
+            '*.toml' '*.yml' '*.yaml' '*.json' '*.tf' '*.tfvars' \
+            ':(glob)**/Dockerfile*' 'docker*' .github/workflows .github/actions .trivy '.trivyignore*'; then
+            echo "skip_vulnerabilities=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Scan vulnerabilities
+        if: steps.scope.outputs.skip_vulnerabilities != 'true'
         id: vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -77,6 +101,9 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP"/trivy-vulnerabilities.json "$RUNNER_TEMP"/trivy-secrets.json' EXIT
           failed=0
           for scan in vulnerabilities secrets; do
+            if [[ "$scan" == vulnerabilities && "$VULNERABILITIES_OUTCOME" == skipped ]]; then
+              continue
+            fi
             report="$RUNNER_TEMP/trivy-$scan.json"
             outcome_var="${scan^^}_OUTCOME"
             printf '## Trivy (%s)\n\n' "$scan" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -122,6 +149,10 @@ jobs:
   # listed in the job summary only.
   cargo-audit:
     name: cargo-audit
+    needs: trivy
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+          (!github.event.pull_request.draft && needs.trivy.outputs.skip_audit != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
