@@ -3765,6 +3765,175 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
     return errors
 
 
+ISSUE_LABELER_API = r"""
+const assert = require('node:assert/strict');
+const {config, pages, current, actions} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const repo = {owner: 'example', repo: 'repo'};
+const context = {repo, sha: 'default', payload: {}};
+const writes = [], reads = [];
+const issues = {
+  listForRepo() {},
+  async get({issue_number}) {
+    reads.push(issue_number);
+    return {data: current[issue_number]};
+  },
+  async addLabels({issue_number, labels}) {
+    writes.push([issue_number, labels.sort()]);
+    current[issue_number].labels.push(...labels.map(name => ({name})));
+  }
+};
+const github = {
+  rest: {issues, repos: {async getContent(args) {
+    assert.deepEqual(args, {...repo, path: '.github/labeler.yml', ref: 'default'});
+    return {data: {content: Buffer.from(config).toString('base64')}};
+  }}},
+  async paginate(method, params) {
+    assert.equal(method, issues.listForRepo);
+    assert.deepEqual(params, {...repo, state: 'open', per_page: 100});
+    return pages.flat();
+  }
+};
+async function label() {
+"""
+
+
+def run_issue_labeler(current, *, pages=None, actions=("opened",)):
+    script = load("issue-labeler.yml")["jobs"]["label"]["steps"][0]["with"]["script"]
+    inputs = dict(config=LABELER_CONFIG.read_text(), pages=pages, current=current, actions=actions)
+    program = ISSUE_LABELER_API + script + """
+}
+(async () => {
+  context.eventName = pages ? 'schedule' : 'issues';
+  for (const action of actions) {
+    context.payload = {action, issue: {number: 1, title: 'bug: stale', body: 'docs/stale.md'}};
+    await label();
+  }
+  process.stdout.write(JSON.stringify({writes, reads}));
+})();
+"""
+    result = subprocess.run(["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True)
+    return json.loads(result.stdout)
+
+
+def issue(title="", body=None, **changes):
+    return dict({"number": 1, "title": title, "body": body, "state": "open", "labels": []}, **changes)
+
+
+class IssueLabeler(unittest.TestCase):
+    def test_only_issue_events_and_hourly_recovery_can_write(self):
+        workflow = load("issue-labeler.yml")
+        self.assertEqual(workflow["on"], {"issues": {"types": ["opened", "edited", "reopened"]},
+                                          "schedule": [{"cron": "17 * * * *"}]})
+        self.assertEqual(workflow["permissions"], {})
+        self.assertEqual(list(workflow["jobs"]), ["label"])
+        job = workflow["jobs"]["label"]
+        self.assertEqual(job["permissions"], {"contents": "read", "issues": "write"})
+        step, = job["steps"]
+        self.assertEqual(step["uses"], LABELER_PIN)
+        self.assertNotIn("${{", step["with"]["script"])
+
+    def test_clear_cues_only(self):
+        cases = [
+            ("[Bug] Classic Actor", "Typed Actor", ["area:actor-classic", "area:actor-typed", "bug"]),
+            ("機能追加：型付きアクター", "クラシックアクター", ["area:actor-classic", "area:actor-typed", "enhancement"]),
+            ("改善案", "種類：不具合\n対象：ストリーム", ["area:stream", "bug"]),
+            ("Type: `bug`", None, ["bug"]),
+            ("[remote] timeout", "Type: enhancement", ["area:remote", "enhancement"]),
+            ("[CI] restore", "see ./docs/a.md:123 and scripts/check.py", ["ci", "documentation"]),
+            ("[Bug] timeout", "対象：リモート", ["area:remote", "bug"]),
+            ("fraktor-testkit-typed", "fraktor-actor-kernel", ["area:actor-classic", "area:actor-typed"]),
+            ("actor crash, remote branch, stream of events", "バグかも。修正例と機能追加を検討", []),
+            ("bug(ci): blocked", "feat(actor-typed): API", ["area:actor-typed", "bug", "ci"]),
+            ("feat(stream-typed): flow", "docs(readme): clarify", ["area:stream", "documentation"]),
+            ("enhancement(actor-classic): mailbox", None, ["area:actor-classic", "enhancement"]),
+            ("area: bug", "Type: remote", []),
+            ("bug: conflict", "Type: enhancement", []),
+            ("[points:8] severity:high", "merge queue, bug? ${{ secrets.TOKEN }} $(exit 1)", []),
+            ("untrusted", "https://host/docs/foo.md and ../scripts/run.py", []),
+        ]
+        for title, body, labels in cases:
+            with self.subTest(title=title):
+                result = run_issue_labeler({1: issue(title, body)})
+                self.assertEqual(result["writes"], [[1, labels]] if labels else [])
+
+    def test_diagnostics_match_pr_paths(self):
+        cases = [
+            ("crates/fraktor-actor-typed/src/lib.rs", "--> {}:12:5"),
+            (".github/quint/release_path.qnt", "{}: failed"),
+            (".github/quint/release_path.qnt", "```text\nbug: false\n{}:12:5: failed\n```"),
+            ("docs/run.md", "~~~\nType: enhancement\n{}:42\n~~~"),
+        ]
+        for path, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic):
+                labels = run_labeler([path])["labels"]
+                result = run_issue_labeler({1: issue(body=diagnostic.format(path))})
+                self.assertEqual(result["writes"], [[1, labels]])
+
+    def test_packaging_diagnostics_in_title_and_body(self):
+        path = "scripts/check_crate_packaging.py"
+        labels = run_labeler([path])["labels"]
+        self.assertEqual(labels, ["area:release", "ci"])
+        for target in [issue(f"{path}: wrong metadata"), issue(body=f"{path}:12:4")]:
+            with self.subTest(target=target):
+                self.assertEqual(run_issue_labeler({1: target})["writes"], [[1, labels]])
+        for prefix in ["https://example.org/", "../"]:
+            with self.subTest(prefix=prefix):
+                self.assertEqual(run_issue_labeler({1: issue(f"{prefix}{path}:12:4")})["writes"], [])
+
+    def test_inline_examples_and_reference_definitions_do_not_declare_types(self):
+        for example in ("`bug: false`", "`[bug]`", "[bug]: https://example.org"):
+            for suffix, expected in [("", []), ("\nType: enhancement", [[1, ["enhancement"]]])]:
+                with self.subTest(example=example, suffix=suffix):
+                    result = run_issue_labeler({1: issue(body=example + suffix)})
+                    self.assertEqual(result["writes"], expected)
+
+    def test_inline_crate_and_path_with_explicit_type(self):
+        body = "`fraktor-actor-typed` and `scripts/check_crate_packaging.py`\nType: bug"
+        labels = ["area:actor-typed", "area:release", "bug", "ci"]
+        self.assertEqual(run_issue_labeler({1: issue(body=body)})["writes"], [[1, labels]])
+
+    def test_only_prose_declares_types(self):
+        cases = [
+            ("[bug](https://example.org)", []),
+            ("https://example.org/docs/foo.md:12:5 and https://example.org/a?q=docs/x.md", []),
+            ("```yaml\nbug: false\n```", []),
+            ("    bug: false", []),
+            ("[bug](https://example.org)\nType: enhancement", ["enhancement"]),
+            ("~~~yaml\nbug: false\n~~~\n種類：機能追加", ["enhancement"]),
+            ("[bug] regression\n```\nenhancement: false\n```", ["bug"]),
+        ]
+        for body, labels in cases:
+            with self.subTest(body=body):
+                result = run_issue_labeler({1: issue(body=body)})
+                self.assertEqual(result["writes"], [[1, labels]] if labels else [])
+
+    def test_edit_uses_latest_text_and_reopen_is_idempotent(self):
+        existing = [{"name": name} for name in ("ci", "points:3", "question")]
+        current = issue("changed", "対象は `.github/release-gate.py`。", labels=existing)
+        result = run_issue_labeler({1: current}, actions=["edited", "reopened", "edited"])
+        self.assertEqual(result["writes"], [[1, ["area:release"]]])
+
+    def test_hourly_pages_skip_prs_and_recheck_before_adding(self):
+        first = [issue("docs/a.md", number=n) for n in range(1, 101)]
+        first[0]["pull_request"] = {}
+        second = [issue("docs/a.md", number=n) for n in range(101, 105)]
+        current = {101: issue("docs/a.md", state="closed"), 102: issue("docs/a.md", pull_request={}),
+                   103: issue("docs/a.md", labels=[{"name": "documentation"}]), 104: issue("scripts/x.py")}
+        current = {**{n: issue("docs/a.md", number=n) for n in range(2, 101)}, **current}
+        result = run_issue_labeler(current, pages=[first, second])
+        self.assertEqual(result["reads"], list(current))
+        expected = [[n, ["documentation"]] for n in range(2, 101)]
+        self.assertEqual(result["writes"], expected + [[104, ["ci"]]])
+
+    def test_reapply_only_while_matching(self):
+        target = issue("scripts/ci.py", labels=[{"name": "ci"}])
+        self.assertEqual(run_issue_labeler({1: target}, pages=[[target]])["reads"], [])
+        target["labels"].clear()
+        self.assertEqual(run_issue_labeler({1: target}, pages=[[target]])["writes"], [[1, ["ci"]]])
+        target["title"] = "ambiguous"
+        self.assertEqual(run_issue_labeler({1: target}, pages=[[target]])["writes"], [])
+
+
 class LabelerConfig(unittest.TestCase):
     """`.github/labeler.yml` maps every #501 label through the v5+ `changed-files` schema."""
 
@@ -3795,11 +3964,18 @@ class LabelerConfig(unittest.TestCase):
             ".github/quint/release_path.qnt": {"area:formal-verification", "area:release", "ci"},
             "crates/fraktor-actor-adaptor-a/b/src/lib.rs": {"area:actor-classic"},
             "crates/fraktor-actor-typed-other/lib.rs": set(),
+            "examples/demo/README.md": {"area:examples", "documentation"},
+            "docs/notes classic actor example.md": {"documentation"},
+            "crates/fraktor-actor-typed/設計 メモ.md": {"area:actor-typed", "documentation"},
+            "benchmarks/actor.rs": {"area:benchmarks"},
             "Cargo.lock": set(),
         }
         for path, labels in cases.items():
             with self.subTest(path=path):
-                self.assertEqual(set(run_labeler([path])["labels"]), labels)
+                pr = run_labeler([path])["labels"]
+                self.assertEqual(set(pr), labels)
+                writes = run_issue_labeler({1: issue(body=f"対象は `{path}`。")})["writes"]
+                self.assertEqual(writes, [[1, pr]] if pr else [])
 
     def test_manual_addition_at_write_time_survives(self):
         result = run_labeler(["scripts/ci.py"], existing=["enhancement"], concurrent=["bug"])

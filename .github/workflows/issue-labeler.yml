@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Issue Labeler
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  schedule:
+    - cron: '17 * * * *'
+
+permissions: {}
+
+concurrency:
+  group: issue-labeler-${{ github.event.issue.number || 'schedule' }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const {data} = await github.rest.repos.getContent({
+              ...context.repo, path: '.github/labeler.yml', ref: context.sha
+            });
+            const text = Buffer.from(data.content, 'base64').toString('utf8');
+            const config = JSON.parse(text.replace(/^#.*$/gm, ''));
+            function glob(pattern) {
+              const stars = {'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*'};
+              const source = pattern.split(/(\*\*\/|\*\*|\*)/).map((part, i) =>
+                i % 2 ? stars[part] : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+              ).join('');
+              return new RegExp('^' + source + '$', 's');
+            }
+            const paths = Object.entries(config).map(([label, rules]) => [
+              label, rules.flatMap(rule => rule['changed-files'].flatMap(match =>
+                match['any-glob-to-any-file'].map(glob)))
+            ]);
+            const cues = {
+              'area:actor-classic': ['classic actor', 'actor-classic', 'クラシックアクター'],
+              'area:actor-typed': ['typed actor', 'actor-typed', '型付きアクター'],
+              'area:stream': ['stream', 'stream-typed', 'ストリーム'],
+              'area:remote': ['remote', 'リモート'],
+              'area:examples': ['examples', 'サンプル'],
+              'area:formal-verification': ['formal verification', 'quint', 'lean 4', '形式検証'],
+              'area:benchmarks': ['benchmarks', 'ベンチマーク'],
+              'area:release': ['release', 'リリース'],
+              ci: ['ci', '継続的インテグレーション'],
+              documentation: ['documentation', 'docs', 'ドキュメント']
+            };
+
+            function markers(words) {
+              const areas = new Set(), types = new Set();
+              let fence = '';
+              for (const line of words.split(/\r?\n/)) {
+                const value = line.trim();
+                if (fence) {
+                  if (value.startsWith(fence) && [...value].every(c => c === fence[0])) fence = '';
+                  continue;
+                }
+                if (/^(?: {4}| *\t)/.test(line)) continue;
+                const opening = value.match(/^`{3,}|^~{3,}/);
+                if (opening) {
+                  fence = opening[0];
+                  continue;
+                }
+                if (/^\[[^\]]+\](?:\(|\[|:)/.test(value)) continue;
+                const field = value.match(/^(type|種類|種別|area|module|対象|モジュール)\s*[:：]\s*(.+)$/);
+                if (field) {
+                  const tags = ['type', '種類', '種別'].includes(field[1]) ? types : areas;
+                  tags.add(field[2].trim().replace(/^`([^`]+)`$/, '$1'));
+                  continue;
+                }
+                const scoped = value.match(/^([a-z]+)\(([\w-]+)\)!?:/);
+                if (scoped) areas.add(scoped[2]);
+                const tag = value.match(/^\[([^\]]+)\]|^([^:：]+)[:：]/);
+                const marker = scoped ? scoped[1] : tag ? tag[1] || tag[2] : value;
+                areas.add(marker.trim());
+                types.add(marker.trim());
+              }
+              return {areas, types};
+            }
+
+            function missing(issue) {
+              const content = issue.title + '\n' + (issue.body || '');
+              const files = [];
+              const local = content.replace(/\b[a-z][\w+.-]{0,31}:\/\/[^\s<>)`]+/gi, '/');
+              const words = local.replace(/`([^`\n]+)`|[a-zA-Z0-9_./:+@#-]+/g, (match, code) => {
+                const token = code || match;
+                const path = token.replace(/^\.\//, '').replace(/(?:#L\d+(?:-L\d+)?|:\d+(?::\d+)?)?:?\.?$/, '');
+                if (path.includes('/') || path.includes('.')) {
+                  if (!path.startsWith('/') && !path.includes(':') && !path.split('/').includes('..')) {
+                    files.push(path);
+                  }
+                  return '/';
+                }
+                if (/^fraktor-[a-z0-9-]+$/.test(path)) files.push('crates/' + path + '/');
+                return match;
+              }).toLowerCase();
+              const wanted = paths.filter(([, patterns]) =>
+                patterns.some(pattern => files.some(file => pattern.test(file)))
+              ).map(([label]) => label);
+              const {areas, types} = markers(words);
+              if (/\bclassic actors?\b|クラシックアクター/.test(words)) areas.add('actor-classic');
+              if (/\btyped actors?\b|型付きアクター/.test(words)) areas.add('actor-typed');
+              for (const [label, aliases] of Object.entries(cues)) {
+                if (!(label in config)) continue;
+                if (aliases.some(alias => areas.has(alias))) wanted.push(label);
+              }
+              const bug = ['bug', 'bug report', '不具合', 'バグ'].some(tag => types.has(tag));
+              const enhancement = ['enhancement', 'feature request', '機能追加', '機能要望'].some(tag => types.has(tag));
+              if (bug !== enhancement) wanted.push(bug ? 'bug' : 'enhancement');
+              const existing = new Set(issue.labels.map(label => label.name));
+              return [...new Set(wanted)].filter(label => !existing.has(label));
+            }
+
+            const scheduled = context.eventName === 'schedule';
+            const targets = scheduled ? await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', per_page: 100
+            }) : [context.payload.issue];
+            for (const target of targets) {
+              if (target.pull_request || (scheduled && !missing(target).length)) continue;
+              const params = {...context.repo, issue_number: target.number};
+              const {data: current} = await github.rest.issues.get(params);
+              if (current.pull_request || current.state !== 'open') continue;
+              const labels = missing(current);
+              if (labels.length) await github.rest.issues.addLabels({...params, labels});
+            }
