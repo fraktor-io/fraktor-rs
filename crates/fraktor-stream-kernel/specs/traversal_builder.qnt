@@ -654,6 +654,8 @@ module traversal_builder_replay {
   }
   var state: Snapshot
   var values: List[List[int]]
+  // The second slot is always atomic. Flattening the first loses tuple and NotUsed boundaries.
+  var firstIsScalar: bool
   var scopeName: str
   var keepExpected: List[int]
   var hasKeepExpected: bool
@@ -665,6 +667,7 @@ module traversal_builder_replay {
       result: [], transformHits: 0, atomicName: "",
     },
     values' = [[1]],
+    firstIsScalar' = true,
     scopeName' = "",
     keepExpected' = [],
     hasKeepExpected' = false,
@@ -675,6 +678,7 @@ module traversal_builder_replay {
     not(state.complete),
     state' = { ...state, acquireError: true },
     values' = values,
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = keepExpected,
     hasKeepExpected' = hasKeepExpected,
@@ -685,6 +689,7 @@ module traversal_builder_replay {
     not(state.complete),
     state' = { ...state, unwiredOuts: state.unwiredOuts - 1 },
     values' = values,
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = keepExpected,
     hasKeepExpected' = hasKeepExpected,
@@ -695,6 +700,7 @@ module traversal_builder_replay {
     not(state.rewiredFirstTo),
     state' = { ...state, linearDefaultOffset: 1, rewiredFirstTo: true },
     values' = values,
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = keepExpected,
     hasKeepExpected' = hasKeepExpected,
@@ -705,6 +711,7 @@ module traversal_builder_replay {
     not(state.complete),
     state' = { ...state, complete: true, firstAtomicOffset: state.linearDefaultOffset, wires: [1, 2], ops: ["atomic"] },
     values' = values,
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = keepExpected,
     hasKeepExpected' = hasKeepExpected,
@@ -717,6 +724,7 @@ module traversal_builder_replay {
     values.length() == 1,
     state' = { ...state, ops: state.ops.append("atomic") },
     values' = values.append([2]),
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = [],
     hasKeepExpected' = false,
@@ -729,6 +737,7 @@ module traversal_builder_replay {
     values.length() == 2,
     state' = { ...state, ops: state.ops.append("pop") },
     values' = [values[0]],
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = values[0],
     hasKeepExpected' = true,
@@ -741,6 +750,7 @@ module traversal_builder_replay {
     values.length() == 2,
     state' = { ...state, ops: state.ops.append("compose") },
     values' = [values[1]],
+    firstIsScalar' = true,
     scopeName' = scopeName,
     keepExpected' = values[1],
     hasKeepExpected' = true,
@@ -753,6 +763,7 @@ module traversal_builder_replay {
     values.length() == 2,
     state' = { ...state, ops: state.ops.append("compose") },
     values' = [values[0].concat(values[1])],
+    firstIsScalar' = false,
     scopeName' = scopeName,
     keepExpected' = values[0].concat(values[1]),
     hasKeepExpected' = true,
@@ -765,6 +776,7 @@ module traversal_builder_replay {
     values.length() == 2,
     state' = { ...state, ops: state.ops.concat(["pop", "pop", "pushNotUsed"]) },
     values' = [[]],
+    firstIsScalar' = false,
     scopeName' = scopeName,
     keepExpected' = [],
     hasKeepExpected' = true,
@@ -775,9 +787,10 @@ module traversal_builder_replay {
     not(state.materialized),
     not(state.materializationError),
     values.length() == 1,
-    values[0].length() > 0,
+    firstIsScalar,
     state' = { ...state, ops: state.ops.append("transform") },
     values' = [[values[0][0] + 100]],
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = [],
     hasKeepExpected' = false,
@@ -793,6 +806,7 @@ module traversal_builder_replay {
       ops: ["pushAttributes", "enterIsland"].concat(state.ops).concat(["exitIsland", "popAttributes"]),
     },
     values' = values,
+    firstIsScalar' = firstIsScalar,
     scopeName' = "island",
     keepExpected' = keepExpected,
     hasKeepExpected' = hasKeepExpected,
@@ -813,6 +827,7 @@ module traversal_builder_replay {
         atomicName: scopeName,
       },
       values' = values,
+      firstIsScalar' = firstIsScalar,
       scopeName' = scopeName,
       keepExpected' = keepExpected,
       hasKeepExpected' = hasKeepExpected,
@@ -823,6 +838,7 @@ module traversal_builder_replay {
     state.materialized or state.materializationError,
     state' = state,
     values' = values,
+    firstIsScalar' = firstIsScalar,
     scopeName' = scopeName,
     keepExpected' = keepExpected,
     hasKeepExpected' = hasKeepExpected,
@@ -911,4 +927,19 @@ module traversal_builder_replay {
       .then(appendSecond)
       .then(materializePlan)
       .expect(state.materializationError and not(state.materialized))
+
+  run rejectTupleTransformTest =
+    prepareTraversal.then(appendSecond).then(keepBoth).then(appendTransform).fail()
+
+  run rejectSingletonTupleTransformTest =
+    prepareTraversal.then(appendSecond).then(keepNone)
+      .then(appendSecond).then(keepBoth)
+      .expect(values == [[2]])
+      .then(appendTransform).fail()
+
+  run transformAfterKeepRightTest =
+    prepareTraversal.then(appendSecond).then(keepBoth)
+      .then(appendSecond).then(keepRight)
+      .then(appendTransform).then(materializePlan)
+      .expect(invariant and state.result == [102])
 }

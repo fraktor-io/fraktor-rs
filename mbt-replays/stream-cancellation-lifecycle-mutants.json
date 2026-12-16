@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/cancellation_lifecycle_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "cancellation_lifecycle_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "cancellation_operators_reject_mutants"
+}

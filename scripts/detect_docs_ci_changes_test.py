@@ -312,24 +312,13 @@ class DocsCiWorkflowTests(unittest.TestCase):
     def test_docs_ci_gate_accepts_expected_states_and_rejects_failures(self) -> None:
         gate = self.jobs["gate"]
         self.assertEqual(gate["name"], "Docs CI Gate")
-        self.assertEqual(
-            gate["needs"],
-            [
-                "detect-doc-changes",
-                "docs-hygiene",
-                "website-check",
-                "doc-semantic-verify",
-                "record-precondition",
-                "merge-group-precondition",
-            ],
-        )
+        self.assertEqual(gate["needs"], ["detect-doc-changes", "docs-hygiene", "website-check", "doc-semantic-verify"])
         script = gate["steps"][0]["run"]
 
         def run_gate(**env_overrides: str) -> int:
             env = {
                 **os.environ,
                 "EVENT": "pull_request",
-                "SAME_REPO": "true",
                 "DETECT_RESULT": "success",
                 "RUN_HYGIENE": "false",
                 "HYGIENE_RESULT": "skipped",
@@ -337,8 +326,6 @@ class DocsCiWorkflowTests(unittest.TestCase):
                 "WEBSITE_RESULT": "skipped",
                 "RUN_SEMANTIC_VERIFY": "false",
                 "SEMANTIC_RESULT": "skipped",
-                "RECORD_RESULT": "success",
-                "PRECONDITION_RESULT": "skipped",
                 **env_overrides,
             }
             return subprocess.run(["bash", "-e", "-c", script], check=False, env=env, capture_output=True).returncode

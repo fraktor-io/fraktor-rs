@@ -42,8 +42,7 @@ scenarios:
     - transformStep
     - collectFirstMatch
     - collectWhileMiss
-    mbt_replays:
-    - mbt-replays/stream-linear-transform-fold.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
@@ -65,8 +64,7 @@ scenarios:
     - foldComplete
     - reduceStep
     - reduceComplete
-    mbt_replays:
-    - mbt-replays/stream-linear-transform-fold.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
@@ -80,8 +78,7 @@ scenarios:
     quint_actions:
     - statefulMapStep
     - statefulMapComplete
-    mbt_replays:
-    - mbt-replays/stream-linear-transform-fold.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625

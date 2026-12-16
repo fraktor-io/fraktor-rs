@@ -21,13 +21,12 @@
 //! checks them with `TestProbe`s; `DeferredStubbedSpec` runs the behavior in
 //! a `BehaviorTestKit` and checks a `TestInbox`.
 //!
-//! "must stop when exception from factory" and "must not allow setup(same)"
-//! expect the error of the failed creation through `LoggingTestKit` (#1395).
-//! The kernel names the cause `ActorInitializationException`, as Pekko
-//! wraps the failure, so the port matches the cause by that name. Two cases
-//! wait: "must un-defer underlying when wrapped by transformMessages" for
-//! `transformMessages` (#1311), and "must un-defer underlying when wrapped by
-//! monitor" for `Behaviors.monitor` (#1394).
+//! All nine cases (7 in `DeferredSpec` and 2 in `DeferredStubbedSpec`) are
+//! ported here. "must stop when exception from factory" and "must not allow
+//! setup(same)" expect the error of the failed creation through
+//! `LoggingTestKit` (#1395). The kernel names the cause
+//! `ActorInitializationException`, as Pekko wraps the failure, so the port
+//! matches the cause by that name.
 
 use std::panic::{self, AssertUnwindSafe};
 
@@ -47,10 +46,6 @@ const ACTOR_INITIALIZATION_EXCEPTION: &str = "ActorInitializationException";
 
 #[derive(Clone, Debug, PartialEq)]
 enum Command {
-  #[expect(
-    dead_code,
-    reason = "only the cases that wait for transformMessages (#1311) and Behaviors.monitor (#1394) send Ping"
-  )]
   Ping,
 }
 
@@ -190,6 +185,39 @@ fn deferred_stubbed_must_stop_when_exception_from_factory() {
   };
   assert_eq!(payload.downcast_ref::<&str>(), Some(&"simulated exc from factory"));
   assert_eq!(inbox.receive_message(), Event::Started);
+}
+
+fn setup_started_target(reply: ActorRef<Event>) -> Behavior<Command> {
+  Behaviors::setup(move |_: &mut dyn ActorContext<Command>| {
+    reply.tell(Event::Started);
+    target(reply.clone())
+  })
+}
+
+#[test]
+fn deferred_behavior_must_un_defer_underlying_when_wrapped_by_transform_messages() {
+  let kit = ActorTestKit::new("DeferredSpec");
+  let probe = kit.create_test_probe_named::<Event>("evt");
+  let behavior = setup_started_target(probe.actor_ref().clone()).transform_messages(|m: Command| Some(m));
+  probe.expect_no_message();
+  let actor = kit.spawn(behavior);
+  probe.expect_message(Event::Started);
+  actor.tell(Command::Ping);
+  probe.expect_message(Event::Pong);
+}
+
+#[test]
+fn deferred_behavior_must_un_defer_underlying_when_wrapped_by_monitor() {
+  let kit = ActorTestKit::new("DeferredSpec");
+  let probe = kit.create_test_probe_named::<Event>("evt");
+  let monitor_probe = kit.create_test_probe_named::<Command>("monitor");
+  let behavior = Behaviors::monitor(monitor_probe.actor_ref().clone(), setup_started_target(probe.actor_ref().clone()));
+  probe.expect_no_message();
+  let actor = kit.spawn(behavior);
+  probe.expect_message(Event::Started);
+  actor.tell(Command::Ping);
+  monitor_probe.expect_message(Command::Ping);
+  probe.expect_message(Event::Pong);
 }
 
 #[test]

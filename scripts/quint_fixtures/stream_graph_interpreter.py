@@ -12,6 +12,7 @@ FIXTURE = stream_fixture(
         "handlerFailureCancelsReplayTest",
         "preStartFailureContinuesReplayTest",
         "postStopFailureAndFinishReplayTest",
+        "postStopFailureAndDeliveryReplayTest",
     ),
     fields=("state",),
     mutants=(
