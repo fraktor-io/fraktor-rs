@@ -3030,5 +3030,31 @@
       "crates/fraktor-testkit-typed/specs/manual_time.qnt#singleFiresOnce"
     ],
     "scope": "ManualTime の time_passes が待っている開始を届けてから時計を進め、expect_no_message_for が進めた後に届く通知を見つけることを、単発・繰り返しのタイマと actor の中からの進行で照合する。"
+  },
+  "remote-restart-counter": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#restart_window_new_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#restart_window_within_deadline_increments",
+      "tools/lean/RemoteDomain/Proofs.lean#restart_window_expired_resets_to_one",
+      "tools/lean/RemoteDomain/Proofs.lean#restart_window_allowed_matches_limit",
+      "tools/lean/RemoteDomain/Proofs.lean#restart_window_saturating_overflow_stays_denied"
+    ],
+    "mbt": [
+      "remote-restart-counter"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt#countNonNegative",
+      "crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt#restartedCountPositive",
+      "crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt#deadlineAtLeastTimeout",
+      "crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt#allowedMatchesLimit",
+      "crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt#deadlineCoversWindow"
+    ],
+    "scope": "RestartCounter のスライディングウィンドウ判定（期限内加算・期限切れ1リセット・上限比較・u32飽和）をドメイン値オブジェクト、Quint、MBT、Lean 4 で検証する。"
+  },
+  "remote-testkit": {
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
+    ],
+    "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
   }
 }

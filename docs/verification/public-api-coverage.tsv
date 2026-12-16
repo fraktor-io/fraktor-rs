@@ -385,6 +385,7 @@ pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::empty() ->
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::is_empty(&self) -> bool	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::size(&self) -> usize	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::probe_distance_of(&self, ideal_slot: usize, actual_slot: usize) -> usize	remote-artery-lru-bounded-cache
+pub const fn fraktor_remote_kernel::kernel::artery::RestartCounter::count(&self) -> u32	remote-restart-counter
 pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::is_enabled(&self) -> bool	remote-artery-send-queue
 pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::needs_wakeup(&self) -> bool	remote-artery-send-queue
 pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::new() -> Self	remote-artery-send-queue
@@ -503,6 +504,12 @@ pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_known(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_quarantined(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::new(known: bool, quarantined: bool, harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> u32	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> u32	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: u32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
@@ -585,6 +592,9 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::is_at_most(sel
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::new(raw: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::next(self) -> Option<Self>	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u64	stored-value
+pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
+pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
+pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-io-std-boundary
 pub const fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
@@ -3617,6 +3627,8 @@ pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::compute(&mut self,
 pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::hash(&self, key: &K) -> i32	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_key_cacheable(&self, key: &K) -> bool	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_value_cacheable(&self, value: &V) -> bool	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::RestartCounter::new(max_restarts: u32, restart_timeout: Duration, clock: C) -> Self	remote-restart-counter
+pub fn fraktor_remote_kernel::kernel::artery::RestartCounter::restart(&mut self) -> bool	remote-restart-counter
 pub fn fraktor_remote_kernel::kernel::artery::SendQueue::drain_demanded(&mut self) -> Vec<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueue::inject(&mut self, queue: SendQueueBuffer<T>) -> Result<bool, SendQueueError>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueue::offer(&mut self, message: T) -> Result<(), (SendQueueError, T)>	remote-artery-send-queue
@@ -3777,6 +3789,18 @@ pub fn fraktor_remote_port::RemoteTimerPort::schedule_once(&mut self, key: Timer
 pub fn fraktor_remote_port::RemoteTimerPort::schedule_with_fixed_delay(&mut self, key: TimerKey, interval: Duration)	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteTransportPort::close(&mut self)	remote-connection-close
 pub fn fraktor_remote_port::RemoteTransportPort::write(&mut self, bytes: &[u8])	remote-connection-transfer
+pub fn fraktor_remote_testkit::FakeClock::advance(&self, delta: Duration)	remote-testkit
+pub fn fraktor_remote_testkit::FakeClock::advance_nanos(&self, delta_nanos: u64)	remote-testkit
+pub fn fraktor_remote_testkit::FakeClock::new(initial_nanos: u64) -> Self	remote-testkit
+pub fn fraktor_remote_testkit::FakeClock::now_nanos(&self) -> u64	remote-testkit
+pub fn fraktor_remote_testkit::FakeClock::set_nanos(&self, nanos: u64)	remote-testkit
+pub fn fraktor_remote_testkit::FakeTimer::fire_due(&mut self) -> Vec<TimerKey>	remote-testkit
+pub fn fraktor_remote_testkit::FakeTimer::is_scheduled(&self, key: TimerKey) -> bool	remote-testkit
+pub fn fraktor_remote_testkit::FakeTimer::next_deadline_nanos(&self, key: TimerKey) -> Option<u64>	remote-testkit
+pub fn fraktor_remote_testkit::FakeTimer::pending_count(&self) -> usize	remote-testkit
+pub fn fraktor_remote_testkit::FakeTransport::take_written_bytes(&mut self) -> Vec<u8>	remote-testkit
+pub fn fraktor_remote_testkit::FakeTransport::written_bytes(&self) -> &[u8]	remote-testkit
+pub fn fraktor_remote_testkit::FakeTransport::written_chunks(&self) -> &[Vec<u8>]	remote-testkit
 pub fn fraktor_stream::dsl::Compression::deflate() -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
 pub fn fraktor_stream::dsl::Compression::deflate_with(level: i32, nowrap: bool) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
 pub fn fraktor_stream::dsl::Compression::deflate_with_auto_flush(level: i32, nowrap: bool, auto_flush: bool) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
@@ -7056,6 +7080,7 @@ pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
 pub struct fraktor_remote_kernel::kernel::artery::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
+pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockPort>	remote-restart-counter
 pub struct fraktor_remote_kernel::kernel::artery::SendQueue<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::artery::SendQueueBuffer<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
@@ -7096,6 +7121,7 @@ pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision	
 pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	data-value
+pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
@@ -7116,6 +7142,9 @@ pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value
+pub struct fraktor_remote_testkit::FakeClock	remote-testkit
+pub struct fraktor_remote_testkit::FakeTimer	remote-testkit
+pub struct fraktor_remote_testkit::FakeTransport	remote-testkit
 pub struct fraktor_stream::dsl::Compression	namespace-type
 pub struct fraktor_stream::dsl::FileIO	namespace-type
 pub struct fraktor_stream::dsl::Framing	namespace-type
