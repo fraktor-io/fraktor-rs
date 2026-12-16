@@ -38,11 +38,11 @@ use crate::kernel::{
     },
     extension::{ExtensionCreationTimeout, ExtensionPreparation, LibraryExtension},
     logging::LoggersSetup,
-    scheduler::LightArrayRevolverScheduler,
+    scheduler::{LightArrayRevolverScheduler, SystemScheduler},
     setup::ActorSystemSetup,
     supervision::{DescribingCatcher, ErrorCause, FailureDescriptions},
     AllDeadLetters, ConfigurationException, DeadLetter, DeadLetterLogLimit, DeadLetterSettings, DebugSettings, Dropped,
-    LoggingSettings, Props, SchedulerSettings, SuppressedDeadLetter, UnhandledMessage,
+    LoggingSettings, Props, SuppressedDeadLetter, UnhandledMessage,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers},
   event::EventStream,
@@ -184,10 +184,9 @@ impl ActorSystem {
     let failure_catcher =
       failure_catcher.or_else(|| boundary.failure_catcher()).map(|catcher| Self::described(catcher, &setup));
     let boundary_weak = Arc::downgrade(&boundary);
-    let scheduler_settings = setup.get::<SchedulerSettings>().copied().unwrap_or_else(SchedulerSettings::defaults);
+    let scheduler = SystemScheduler::new(&setup, &boundary, failure_catcher.clone());
     if let Some(dispatchers) = setup.get::<Dispatchers>() {
-      let (verified, _, _) = scheduler_settings.verified();
-      dispatchers.validate_shutdown_timeouts(verified.tick_duration())?;
+      dispatchers.validate_shutdown_timeouts(scheduler.wheel.tick_duration())?;
       dispatchers.validate_interceptors()?;
     }
     let creation_timeout = setup.get::<ExtensionCreationTimeout>().copied().unwrap_or_default();
@@ -196,7 +195,7 @@ impl ActorSystem {
       Executor::new_for_system(
         Self::root_path(name),
         boundary,
-        scheduler_settings,
+        scheduler,
         failure_catcher,
         fatal_error_settings,
         &setup,

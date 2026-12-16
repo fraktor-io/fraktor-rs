@@ -101,7 +101,7 @@ use crate::kernel::{
     deploy::Deployer,
     dispatch_settings::{CapacityLimit, DispatchSettings, MailboxKind},
     logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, Info, LogEvent, Warning},
-    scheduler::{LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, TaskExecutor},
+    scheduler::{LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, SystemScheduler, TaskExecutor},
     supervision::{
       run_actor_hook, ActorError, CauseLink, Directive, ErrorCause, FailureCause, FailureDescriptions, FailureKind,
       HookOutcome, SupervisorStrategy,
@@ -109,8 +109,8 @@ use crate::kernel::{
     ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, ActorSelection, ActorSelectionMessage,
     AnyDeadLetter, BehaviorStack, DeadLetter, DeadLetterSettings, DeadLettersShared, DeathPactException, DebugSettings,
     FunctionRef, Identify, IllegalStateException, InvalidActorNameException, Kill, PoisonPill, Props,
-    ReceiveTimeoutState, RegisterTerminationHook, SchedulerSettings, SharedTrampoline, Terminated, TerminationHook,
-    TerminationHookDone, TimerSchedulerImpl, UnhandledMessage, UnsupportedOperationException, WatchNotice,
+    ReceiveTimeoutState, RegisterTerminationHook, SharedTrampoline, Terminated, TerminationHook, TerminationHookDone,
+    TimerSchedulerImpl, UnhandledMessage, UnsupportedOperationException, WatchNotice,
   },
   dispatch::{
     ActorInitializationException, CallingThreadRunner, CauseOrigin, DispatchFailureReporting, DispatcherKind,
@@ -133,7 +133,7 @@ mod tests;
 
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::actor_system::{ExtensionRegistry, SystemUid};
-use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::actor::Actor;
 use crate::kernel::dispatch::DispatcherPrerequisites;
@@ -1280,7 +1280,7 @@ impl Executor {
   pub(crate) fn new_for_system(
     root: ActorPath,
     boundary: Arc<dyn ShardBoundary>,
-    scheduler_settings: SchedulerSettings,
+    system_scheduler: SystemScheduler,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
     fatal_error_settings: FatalErrorSettings,
     setup: &ActorSystemSetup,
@@ -1289,7 +1289,7 @@ impl Executor {
     extensions: Option<Weak<dyn ExtensionRegistry>>,
   ) -> Self {
     let user_guardian_provided = guardian.is_some();
-    let (scheduler_settings, _tick_nanos, tick_duration_warning) = scheduler_settings.verified();
+    let SystemScheduler { wheel: scheduler, custom: custom_scheduler, tick_duration_warning } = system_scheduler;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
     dead_letters_shared.set_dead_letter_trampoline(Arc::new(SharedTrampoline::new()));
     let owner: Arc<spin::Once<Weak<SharedTables>>> = Arc::new(spin::Once::new());
@@ -1346,23 +1346,6 @@ impl Executor {
     let manual = Arc::new(manual);
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
     let function_refs = vec![dead_letters.as_ref().clone()];
-    let mut custom_scheduler = setup.get::<SchedulerSetup>().map(SchedulerSetup::create_scheduler);
-    let wheel = custom_scheduler.as_ref().and_then(|scheduler| {
-      let erased: Arc<dyn Any + Send + Sync> = scheduler.clone();
-      erased.downcast::<LightArrayRevolverScheduler>().ok()
-    });
-    let scheduler = match wheel {
-      | Some(wheel) => {
-        custom_scheduler = None;
-        wheel.set_failure_catcher(failure_catcher.clone());
-        wheel
-      },
-      | None => Arc::new(LightArrayRevolverScheduler::new_with_catcher(
-        scheduler_settings,
-        Arc::clone(&boundary),
-        failure_catcher.clone(),
-      )),
-    };
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
     let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
     let default_task_executor: Arc<dyn TaskExecutor> = dispatcher_task_executor.clone();
@@ -2936,7 +2919,7 @@ impl SharedTables {
     self.custom_scheduler.as_ref().map(Arc::clone).unwrap_or_else(|| Arc::clone(&self.scheduler) as Arc<dyn Scheduler>)
   }
 
-  /// Returns the custom scheduler installed by [`SchedulerSetup`], if any.
+  /// Returns the custom scheduler when it differs from the driven wheel.
   pub(crate) fn custom_scheduler(&self) -> Option<Arc<dyn Scheduler>> {
     self.custom_scheduler.as_ref().map(Arc::clone)
   }
