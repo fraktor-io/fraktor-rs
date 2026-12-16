@@ -117,6 +117,7 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::ttl(&self) -
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::new(message: &'a [u8]) -> Self	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::position(&self) -> usize	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(message: &'a [u8], position: usize) -> Self	gap-host-sync
+pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_failed(&self) -> Option<&E>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_open(&self) -> Option<&CircuitBreakerOpenException>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::is_timeout(&self) -> bool	data-value
@@ -1189,6 +1190,7 @@ pub enum fraktor_actor_kernel::kernel::io::dns::SearchDomainsSetting	gap-host-sy
 pub enum fraktor_actor_kernel::kernel::io::dns::TtlSetting	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::pattern::AskError	gap-actor-time
+pub enum fraktor_actor_kernel::kernel::pattern::AskStart	ask-start
 pub enum fraktor_actor_kernel::kernel::pattern::BackoffOptions	backoff-supervisor
 pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError<E>	data-value
@@ -5315,6 +5317,9 @@ pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordType(u1
 pub fraktor_actor_kernel::kernel::pattern::AskError::AskTimedOut(AskTimeoutException)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::Failed(Arc<dyn Error + Send + Sync>)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::WaitTimedOut	gap-actor-time
+pub fraktor_actor_kernel::kernel::pattern::AskStart::NonPositiveTimeout	ask-start
+pub fraktor_actor_kernel::kernel::pattern::AskStart::RecipientTerminated	ask-start
+pub fraktor_actor_kernel::kernel::pattern::AskStart::Send	ask-start
 pub fraktor_actor_kernel::kernel::pattern::BackoffOptions::OnFailure(BackoffOnFailureOptions)	backoff-supervisor
 pub fraktor_actor_kernel::kernel::pattern::BackoffOptions::OnStop(BackoffOnStopOptions)	backoff-supervisor
 pub fraktor_actor_kernel::kernel::pattern::StatusAskError::Ask(AskError)	gap-actor-time
