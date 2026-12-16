@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel/src/kernel/pattern/ask_start.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/AskStart.lean",
+    "tools/lean/AskStart/*"
+  ],
+  "axioms_file": "AskStart/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel",
+    "start_from": "crate::kernel::pattern::ask_start::AskStart::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "AskStart.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "AskStart.lean",
+        "committed": "tools/lean/AskStart/Generated.lean"
+      }
+    ]
+  }
+}
