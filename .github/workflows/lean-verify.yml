@@ -49,7 +49,7 @@ jobs:
       targets: ${{ steps.filter.outputs.targets }}
       run_correspondence: ${{ steps.filter.outputs.run_correspondence }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
 
@@ -102,7 +102,7 @@ jobs:
           || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)
         id: prebaked
@@ -129,7 +129,7 @@ jobs:
 
       - name: Cache the Aeneas release
         if: steps.prebaked.outputs.hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/aeneas-release
           key: aeneas-release-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ runner.arch == 'ARM64' && env.AENEAS_SHA256_ARM64 || env.AENEAS_SHA256 }}-${{ runner.arch == 'ARM64' && env.AENEAS_LEAN_BUILD_SHA256_ARM64 || env.AENEAS_LEAN_BUILD_SHA256 }}
@@ -214,14 +214,30 @@ jobs:
         run: |
           set -euo pipefail
           if ! command -v elan >/dev/null 2>&1; then
-            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+            case "$(uname -m)" in
+              x86_64)
+                arch=x86_64
+                sha256=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+                ;;
+              aarch64|arm64)
+                arch=aarch64
+                sha256=bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695
+                ;;
+              *) echo "::error::Unsupported architecture for elan" >&2; exit 1 ;;
+            esac
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-$arch-unknown-linux-gnu.tar.gz" -o "$tmp/elan.tar.gz"
+            echo "$sha256  $tmp/elan.tar.gz" | sha256sum --check -
+            tar -xzf "$tmp/elan.tar.gz" -C "$tmp" elan-init
+            "$tmp/elan-init" -y --default-toolchain none
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       # Layer 1 (Mathlib + Aeneas deps): only needed on ubuntu-24.04 fallback.
       - name: Cache Lean Layer 1 (dependencies)
         if: steps.prebaked.outputs.hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.LEAN_DIR }}/.lake/packages
@@ -236,7 +252,7 @@ jobs:
       # Layer 2 (fraktor-rs own modules, ~7.8 MB zstd): incremental cache with restore-keys.
       - name: Cache Lean Layer 2 (project modules)
         id: cache-layer2
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.LEAN_DIR }}/.lake/build
           key: lean-self-v2-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ hashFiles('tools/lean/lean-toolchain', 'tools/lean/lake-manifest.json') }}-${{ github.sha }}
@@ -268,7 +284,7 @@ jobs:
           cargo run --quiet --locked --release --manifest-path correspondence/Cargo.toml \
             < "$GITHUB_WORKSPACE/out/round_up_cases.txt" | tee "$GITHUB_WORKSPACE/out/correspondence.txt"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: lean-verify

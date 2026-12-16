@@ -63,7 +63,7 @@ jobs:
       full_minutes: ${{ steps.cache.outputs.full_minutes || steps.full.outputs.minutes }}
       full_manifest: ${{ steps.cache.outputs.full_manifest || steps.full.outputs.manifest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Keep full history so merge_group diffs can reach MERGE_GROUP_BASE.
           fetch-depth: 0
@@ -124,7 +124,7 @@ jobs:
         # Leave time for change detection and Full selection if this optional fetch stalls.
         timeout-minutes: 1
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: j5ik2o/ci
           ref: fafa51715fd9a15a474b854218f75ef5baafc38a
@@ -231,7 +231,7 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.pr_shards) }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       # The action reads one manifest; scripts/mbt_registry.py assembles a
@@ -301,7 +301,7 @@ jobs:
     runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON(needs.changes.outputs.full_minutes) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Write the manifest of the changed specs
         env:
           MANIFEST: ${{ needs.changes.outputs.full_manifest }}
@@ -425,7 +425,7 @@ jobs:
     runs-on: ${{ github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Warn about the specs close to their time
         continue-on-error: true
         env:
@@ -440,7 +440,7 @@ jobs:
     outputs:
       specs: ${{ steps.specs.outputs.specs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: List the registered specs
         id: specs
         env:
@@ -466,7 +466,7 @@ jobs:
         spec: ${{ fromJSON(needs.quint-full-specs.outputs.specs) }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Assemble the Quint verify manifest
         env:
           SPEC: ${{ matrix.spec }}
