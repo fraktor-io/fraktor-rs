@@ -276,8 +276,10 @@
     "scope": "設定の時間をミリ秒の整数部分に切り詰め、Pekko の有限ナノ秒の範囲を超える値を拒む。実経路の再生は取得した Duration 全体と、表現可能な境界の両側の取得結果を照合する。"
   },
   "circuit-breaker-weak-handle": {
-    "exclude": "pending-issue:#2460",
-    "reason": "判定を持たない弱い取っ手で、解放・upgrade・再入は circuit_breaker_value_test の単体試験だけが確かめる。検証軸の根拠は #2460 で決める。"
+    "pbt": [
+      "crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_value_test.rs#weak_upgrade_tracks_live_owners_across_drop_sequences"
+    ],
+    "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
   "classic-cached-adapter": {
     "mbt": [

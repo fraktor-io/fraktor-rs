@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: circuit_breaker
+domain_code: CBR
+requirements:
+- id: SRS-CBR-000
+  parent: null
+  title: Classic circuit breaker
+  description: Protect a failing service and admit a probe after reset.
+  status: reverse-draft
+- id: SRS-CBR-001
+  parent: SRS-CBR-000
+  title: Settle once before timed failure and timeout listeners
+  description: When a timer wins, judge the timeout once before calling timeout listeners. A listener that calls succeed after
+    the breaker opens cannot close it. Untimed failure listeners run before the failure counts.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:804-857
+- id: SRS-CBR-002
+  parent: SRS-CBR-000
+  title: Allow one half-open probe
+  description: Keep the timer when a caller drops a probe. Under std a predicate panic produces one report and a timeout notification
+    without a verdict. Reject another probe until manual success closes the breaker.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:927-994
+- id: SRS-CBR-003
+  parent: SRS-CBR-000
+  title: Preserve the scheduled reset on overflow
+  description: Schedule the current delay before computing the next one. If a later product exceeds the signed nanosecond
+    range, retain that reservation and report the overflow without notifying Open listeners. A refused reservation leaves
+    no timer.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1052-1065
+- id: SRS-CBR-004
+  parent: SRS-CBR-000
+  title: Reject until the reset task runs
+  description: Report the current reset timeout less time since opening, clamped at zero. Even after the deadline, reject
+    without executing the body until the reset task runs.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1007-1045
+- id: SRS-CBR-005
+  parent: SRS-CBR-000
+  title: Release the judgment and weak handles
+  description: When cancellation releases the task, finish the judgment destructor and its reentrant failure before synchronous
+    return. A weak handle upgrades only while a strong owner exists. An upgraded handle shares the failure count.
+  status: reverse-draft
+  sources: []
