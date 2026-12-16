@@ -29362,7 +29362,6 @@ nodes:
       kind: auxiliary
       reason: "#677 compares Rust boundary demand with manual pulls. ScriptedTest declares no upstream test for this."
   goal: null
-  verified_against: v2.0.0
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamSpec.scala
   name: stream-testkit:StreamSpec
   kind: test
