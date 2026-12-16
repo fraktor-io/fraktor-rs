@@ -1804,8 +1804,8 @@ mod nesting {
   use fraktor_actor_typed::{
     actor_ref::ActorRef,
     behavior::{
-      Behavior, BehaviorInterceptor, Behaviors, DeathPactException, ExtensibleBehavior, ReceiveTarget, Signal,
-      SupervisorStrategy,
+      Behavior, BehaviorInterceptor, Behaviors, DeathPactException, ExtensibleBehavior, PartialReceive, ReceiveTarget,
+      Signal, SupervisorStrategy,
     },
     context::ActorContext,
     internal::supervision::SupervisorSignal,
@@ -1998,7 +1998,7 @@ mod nesting {
       ctx: &mut dyn ActorContext<String>,
       message: String,
       target: &ReceiveTarget<'_, String>,
-    ) -> Result<Behavior<String>, ActorError> {
+    ) -> Result<PartialReceive<String>, ActorError> {
       target.apply(ctx, message)
     }
   }
@@ -2226,7 +2226,7 @@ mod nesting {
       ctx: &mut dyn ActorContext<Command>,
       message: Command,
       target: &ReceiveTarget<'_, Box<dyn Any + Send>>,
-    ) -> Result<Behavior<Box<dyn Any + Send>>, ActorError> {
+    ) -> Result<PartialReceive<Box<dyn Any + Send>>, ActorError> {
       target.apply(ctx, Box::new(message))
     }
   }

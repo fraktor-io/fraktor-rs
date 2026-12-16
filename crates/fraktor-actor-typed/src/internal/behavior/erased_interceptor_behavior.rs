@@ -23,7 +23,7 @@ use core::{any::Any, fmt};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{AnyBehaviorInterceptor, Behavior, Signal},
+  behavior::{AnyBehaviorInterceptor, Behavior, PartialReceive, Signal},
   context::ActorContext,
   internal::supervision::SupervisorSignal,
 };
@@ -36,7 +36,7 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
   fn start_nested(&self, ctx: &mut dyn ActorContext<O>) -> Result<Option<Behavior<O>>, ActorError>;
 
   /// Delivers a statically typed outer message `O` to the interceptor.
-  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<Behavior<O>, ActorError>;
+  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<PartialReceive<O>, ActorError>;
 
   /// Delivers a type-erased message, routing through `around_receive` when it
   /// matches `O` or bypassing directly to the nested behavior otherwise.

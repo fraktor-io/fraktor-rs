@@ -20,12 +20,13 @@ use alloc::boxed::Box;
 use core::{
   any::{Any, TypeId},
   panic::Location,
+  ptr,
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{AnyBehaviorInterceptor, Behavior, PreStartTarget, ReceiveTarget, Signal, SignalTarget},
+  behavior::{AnyBehaviorInterceptor, Behavior, PartialReceive, PreStartTarget, ReceiveTarget, Signal, SignalTarget},
   context::ActorContext,
   internal::{
     context::{ErasedContextView, RewrapBehaviorFn},
@@ -41,7 +42,6 @@ use crate::{
 /// with the behavior stack it was made for across every message, so state an
 /// interceptor keeps lives in the interceptor itself. Only one interceptor
 /// that [`is_same`](Self::is_same) as another stays in one behavior stack.
-use core::ptr;
 pub trait BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + Send + Sync {
   /// Intercepts the start of the behavior.
   ///
@@ -60,7 +60,38 @@ pub trait BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + S
 
   /// Intercepts a message. Pass it on with `target`, or handle it here.
   ///
-  /// Mirrors `aroundReceive`.
+  /// Mirrors `aroundReceive`. On typed delivery with the same outer and inner
+  /// type, [`PartialReceive::Unhandled`] returns the declined value for
+  /// publication in `UnhandledMessage`. A type conversion cannot recover
+  /// the original outer message.
+  ///
+  /// When migrating an interceptor that returned `Result<Behavior<I>, ActorError>`,
+  /// return `target.apply(ctx, message)` directly on delegation. Wrap a local
+  /// behavior in [`PartialReceive::Handled`] when the interceptor took the message.
+  ///
+  /// ```
+  /// use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+  /// use fraktor_actor_typed::{
+  ///   behavior::{BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
+  ///   context::ActorContext,
+  /// };
+  ///
+  /// struct Filter;
+  ///
+  /// impl BehaviorInterceptor<String> for Filter {
+  ///   fn around_receive(
+  ///     &self,
+  ///     ctx: &mut dyn ActorContext<String>,
+  ///     message: String,
+  ///     target: &ReceiveTarget<'_, String>,
+  ///   ) -> Result<PartialReceive<String>, ActorError> {
+  ///     if message.is_empty() {
+  ///       return Ok(PartialReceive::Handled(Behaviors::same()));
+  ///     }
+  ///     target.apply(ctx, message)
+  ///   }
+  /// }
+  /// ```
   ///
   /// # Errors
   ///
@@ -70,7 +101,7 @@ pub trait BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + S
     ctx: &mut dyn ActorContext<O>,
     message: O,
     target: &ReceiveTarget<'_, I>,
-  ) -> Result<Behavior<I>, ActorError>;
+  ) -> Result<PartialReceive<I>, ActorError>;
 
   /// Intercepts a signal.
   ///

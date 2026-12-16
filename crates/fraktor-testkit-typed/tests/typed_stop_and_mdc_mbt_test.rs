@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    Behavior, BehaviorInterceptor, Behaviors, PoisonPill, PoisonPillInterceptor, ReceiveTarget, Signal,
+    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, PoisonPill, PoisonPillInterceptor, ReceiveTarget, Signal,
     SupervisorStrategy,
   },
   context::ActorContext,
@@ -94,7 +94,7 @@ impl BehaviorInterceptor<String> for LogAfter {
     ctx: &mut dyn ActorContext<String>,
     message: String,
     target: &ReceiveTarget<'_, String>,
-  ) -> Result<Behavior<String>, ActorError> {
+  ) -> Result<PartialReceive<String>, ActorError> {
     let next = target.apply(ctx, message);
     ctx.log().info("after");
     next

@@ -21,7 +21,10 @@ use core::marker::PhantomData;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget, Signal, SignalTarget},
+  behavior::{
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal,
+    SignalTarget,
+  },
   context::ActorContext,
 };
 
@@ -53,7 +56,7 @@ impl<M: Send + 'static> BehaviorInterceptor<M, M> for PoisonPillInterceptor<M> {
     ctx: &mut dyn ActorContext<M>,
     message: M,
     target: &ReceiveTarget<'_, M>,
-  ) -> Result<Behavior<M>, ActorError> {
+  ) -> Result<PartialReceive<M>, ActorError> {
     target.apply(ctx, message)
   }
 

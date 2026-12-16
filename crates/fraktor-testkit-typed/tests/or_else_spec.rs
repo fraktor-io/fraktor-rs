@@ -177,18 +177,18 @@ mod composition_with_interceptor {
       ctx: &mut dyn ActorContext<Ping>,
       message: Ping,
       target: &ReceiveTarget<'_, Ping>,
-    ) -> Result<Behavior<Ping>, ActorError> {
+    ) -> Result<PartialReceive<Ping>, ActorError> {
       let mut index = 0;
       while let Some(handler) = self.handler(index) {
         let next = handler.interpret_message(ctx, message.clone())?.into_behavior();
         if next.is_unhandled() {
           index += 1;
         } else if !next.is_alive() {
-          return Ok(next);
+          return Ok(PartialReceive::Handled(next));
         } else {
           let canonical = next.canonicalize(&handler, ctx)?;
           self.handlers.lock().expect("handlers")[index] = canonical;
-          return Ok(Behaviors::same());
+          return Ok(PartialReceive::Handled(Behaviors::same()));
         }
       }
       target.apply(ctx, message)

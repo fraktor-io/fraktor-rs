@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    Behavior, BehaviorInterceptor, Behaviors, ExtensibleBehavior, ReceiveTarget, Signal, SignalTarget,
+    Behavior, BehaviorInterceptor, Behaviors, ExtensibleBehavior, PartialReceive, ReceiveTarget, Signal, SignalTarget,
     SupervisorStrategy, Terminated,
   },
   context::ActorContext,
@@ -393,7 +393,7 @@ impl BehaviorInterceptor<Command> for Tap {
     ctx: &mut dyn ActorContext<Command>,
     message: Command,
     target: &ReceiveTarget<'_, Command>,
-  ) -> Result<Behavior<Command>, ActorError> {
+  ) -> Result<PartialReceive<Command>, ActorError> {
     self.listener.tell(Tapped::Command(message.clone()));
     target.apply(ctx, message)
   }

@@ -231,7 +231,7 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for PassThroughInterceptor {
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     self.seen_messages.fetch_add(1, Ordering::SeqCst);
     target.apply(ctx, message)
   }

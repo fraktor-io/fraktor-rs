@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::{supervision::ActorError, ReceiveTimeout};
 use fraktor_actor_typed::{
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget},
+  behavior::{BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
   context::ActorContext,
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
@@ -55,7 +55,7 @@ impl BehaviorInterceptor<Command> for NoopInterceptor {
     ctx: &mut dyn ActorContext<Command>,
     message: Command,
     target: &ReceiveTarget<'_, Command>,
-  ) -> Result<Behavior<Command>, ActorError> {
+  ) -> Result<PartialReceive<Command>, ActorError> {
     target.apply(ctx, message)
   }
 }

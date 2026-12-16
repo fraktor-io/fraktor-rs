@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget, SupervisorStrategy},
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, SupervisorStrategy},
   context::ActorContext,
   internal::actor_ref::ActorRefImpl,
   receptionist::{Listing, Receptionist, Registered, ServiceKey},
@@ -90,7 +90,7 @@ impl BehaviorInterceptor<Listing, Listing> for IdentityListingInterceptor {
     ctx: &mut dyn ActorContext<Listing>,
     message: Listing,
     target: &ReceiveTarget<'_, Listing>,
-  ) -> Result<Behavior<Listing>, ActorError> {
+  ) -> Result<PartialReceive<Listing>, ActorError> {
     target.apply(ctx, message)
   }
 }

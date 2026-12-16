@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   adapter::ClassicActorContextOps,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget, Signal, SignalTarget},
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget},
   context::ActorContext,
   props::Props,
 };
@@ -74,7 +74,7 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for ForwardingInterceptor {
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     target.apply(ctx, message)
   }
 

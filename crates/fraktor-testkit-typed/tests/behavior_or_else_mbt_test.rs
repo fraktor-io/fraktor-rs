@@ -35,7 +35,10 @@ use fraktor_actor_typed::{
   },
   context::ActorContext,
 };
-use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, TestInbox};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit,
+  behavior_test_kit::{BehaviorTestKit, TestInbox},
+};
 use serde::Deserialize;
 use serde_json::{from_str, from_value, Map, Value};
 
@@ -134,18 +137,18 @@ impl BehaviorInterceptor<Ping> for OrElseInterceptor {
     ctx: &mut dyn ActorContext<Ping>,
     message: Ping,
     target: &ReceiveTarget<'_, Ping>,
-  ) -> Result<Behavior<Ping>, ActorError> {
+  ) -> Result<PartialReceive<Ping>, ActorError> {
     let mut index = 0;
     while let Some(handler) = self.handler(index) {
       let next = handler.interpret_message(ctx, message.clone())?.into_behavior();
       if next.is_unhandled() {
         index += 1;
       } else if !next.is_alive() {
-        return Ok(next);
+        return Ok(PartialReceive::Handled(next));
       } else {
         let canonical = next.canonicalize(&handler, ctx)?;
         self.handlers.lock().expect("handlers lock")[index] = canonical;
-        return Ok(Behaviors::same());
+        return Ok(PartialReceive::Handled(Behaviors::same()));
       }
     }
     target.apply(ctx, message)
@@ -233,10 +236,9 @@ fn fallback_target(probes: Arc<ProbeCounters>) -> Behavior<Ping> {
   )
 }
 
-fn intercepted_or_else(probes: Arc<ProbeCounters>) -> Behavior<Ping> {
+fn intercepted_or_else(probes: Arc<ProbeCounters>, fallback: Behavior<Ping>) -> Behavior<Ping> {
   let handlers =
     vec![handler1(0, Arc::clone(&probes)), handler2(0, Arc::clone(&probes)), handler3(0, Arc::clone(&probes))];
-  let fallback = fallback_target(Arc::clone(&probes));
   Behaviors::intercept(move || OrElseInterceptor::new(handlers.clone(), Arc::clone(&probes)), fallback)
 }
 
@@ -427,7 +429,9 @@ fn replay_interceptor(rows: &[Row]) -> Result<(), Box<Diverged>> {
   let probes = Arc::new(ProbeCounters::new());
   let inbox = TestInbox::<Pong>::named("mbt-reply");
   let mut stub = BehaviorTestKit::new(Behaviors::ignore::<Ping>());
-  let mut behavior = intercepted_or_else(Arc::clone(&probes)).start(stub.context_mut()).expect("start succeeds");
+  let mut behavior = intercepted_or_else(Arc::clone(&probes), fallback_target(Arc::clone(&probes)))
+    .start(stub.context_mut())
+    .expect("start succeeds");
   let mut state = initial_observed();
 
   for row in rows {
@@ -532,12 +536,49 @@ fn replay_list_composition(behavior: Behavior<Ping>, rows: &[Row]) {
   }
 }
 
+fn replay_fallthrough(rows: &[Row], fallback: Behavior<Ping>) -> Result<(), String> {
+  let kit = ActorTestKit::new("OrElseFallthrough");
+  let events = kit.create_unhandled_message_probe();
+  let replies = kit.create_test_probe::<Pong>();
+  let actor = kit.spawn(intercepted_or_else(Arc::new(ProbeCounters::new()), fallback));
+  let mut carried = 0;
+  for row in rows {
+    match row.action.as_str() {
+      | "init" => {},
+      | "sendPing1" => actor.tell(Ping::Ping1(replies.actor_ref().clone())),
+      | "sendPing2" => actor.tell(Ping::Ping2(replies.actor_ref().clone())),
+      | "sendPingOther" => {
+        actor.tell(Ping::Other);
+        let event = events.receive_message();
+        if event.with_message::<Ping, _>(|ping| matches!(ping, Ping::Other)) == Some(true)
+          && row.state.last_msg == "PingOther"
+        {
+          carried += 1;
+        }
+      },
+      | action => panic!("unexpected fallthrough action {action}"),
+    }
+    if carried != row.state.unhandled_count {
+      return Err(row.action.clone());
+    }
+    if row.state.last_reply != 0 {
+      replies.expect_message(Pong(row.state.last_reply));
+    }
+  }
+  events.expect_no_message();
+  replies.expect_no_message();
+  Ok(())
+}
+
 #[test]
 fn behavior_or_else_replays_positive_runs() {
   let traces = runs(include_str!("behavior_or_else_traces.json"));
   assert_eq!(traces.len(), 5);
   for (name, rows) in &traces {
     replay_interceptor(rows).unwrap_or_else(|div| panic!("run `{name}` diverged: {div:?}"));
+    if name == "unhandledFallthroughPreservesStateTest" {
+      replay_fallthrough(rows, Behaviors::empty()).expect("each fallback must return Ping::Other");
+    }
     if matches!(
       name.as_str(),
       "firstMatchingSequenceTest" | "overlappingFirstMatchPriorityTest" | "unhandledFallthroughPreservesStateTest"
@@ -550,6 +591,13 @@ fn behavior_or_else_replays_positive_runs() {
 
 #[test]
 fn behavior_or_else_rejects_mutant_controls() {
+  let (_, rows) = runs(include_str!("behavior_or_else_traces.json"))
+    .into_iter()
+    .find(|(name, _)| name == "unhandledFallthroughPreservesStateTest")
+    .expect("fallthrough trace");
+  let consuming = Behaviors::receive_message(|_: Ping| Behaviors::unhandled());
+  assert_eq!(replay_fallthrough(&rows, consuming).unwrap_err(), "sendPingOther");
+
   let mutants: [(&str, &str, &str); 6] = [
     (
       "continue_after_first_match",

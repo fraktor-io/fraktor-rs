@@ -1092,7 +1092,7 @@ impl BehaviorInterceptor<Cmd, Box<dyn Any + Send>> for CmdToAny {
     ctx: &mut dyn ActorContext<Cmd>,
     message: Cmd,
     target: &ReceiveTarget<'_, Box<dyn Any + Send>>,
-  ) -> Result<Behavior<Box<dyn Any + Send>>, ActorError> {
+  ) -> Result<PartialReceive<Box<dyn Any + Send>>, ActorError> {
     target.apply(ctx, Box::new(message))
   }
 }

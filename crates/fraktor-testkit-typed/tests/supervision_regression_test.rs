@@ -36,7 +36,10 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, DeathPactException, ReceiveTarget, Signal, SupervisorStrategy},
+  behavior::{
+    Behavior, BehaviorInterceptor, Behaviors, DeathPactException, PartialReceive, ReceiveTarget, Signal,
+    SupervisorStrategy,
+  },
   context::ActorContext,
   internal::supervision::SupervisorSignal,
   logging::LogLevel,
@@ -754,7 +757,7 @@ impl BehaviorInterceptor<&'static str, Box<dyn Any + Send>> for StrToAny {
     ctx: &mut dyn ActorContext<&'static str>,
     message: &'static str,
     target: &ReceiveTarget<'_, Box<dyn Any + Send>>,
-  ) -> Result<Behavior<Box<dyn Any + Send>>, ActorError> {
+  ) -> Result<PartialReceive<Box<dyn Any + Send>>, ActorError> {
     target.apply(ctx, Box::new(message))
   }
 }

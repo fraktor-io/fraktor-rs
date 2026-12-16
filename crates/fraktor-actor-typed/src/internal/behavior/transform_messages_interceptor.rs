@@ -21,7 +21,9 @@ use core::panic::Location;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, MessageTransformer, ReceiveTarget},
+  behavior::{
+    AnyBehaviorInterceptor, BehaviorInterceptor, Behaviors, MessageTransformer, PartialReceive, ReceiveTarget,
+  },
   context::ActorContext,
   internal::behavior::InterceptorDecision,
 };
@@ -49,14 +51,14 @@ impl<O: Send + 'static, I: Send + 'static> BehaviorInterceptor<O, I> for Transfo
     ctx: &mut dyn ActorContext<O>,
     message: O,
     target: &ReceiveTarget<'_, I>,
-  ) -> Result<Behavior<I>, ActorError> {
+  ) -> Result<PartialReceive<I>, ActorError> {
     let transformed = self.transformer.apply(message);
     match InterceptorDecision::decide_transform_match(transformed.is_some()) {
       | InterceptorDecision::ForwardTransformed => {
         let inner_message = transformed.expect("matched transformer produced Some");
         target.apply(ctx, inner_message)
       },
-      | _ => Ok(Behaviors::unhandled()),
+      | _ => Ok(PartialReceive::Handled(Behaviors::unhandled())),
     }
   }
 

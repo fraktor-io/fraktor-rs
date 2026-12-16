@@ -26,7 +26,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{
-    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PreStartTarget, ReceiveTarget, Signal, SignalTarget,
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive, PreStartTarget, ReceiveTarget, Signal,
+    SignalTarget,
   },
   context::ActorContext,
   internal::{
@@ -148,10 +149,19 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     }
   }
 
-  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<Behavior<O>, ActorError> {
+  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<PartialReceive<O>, ActorError> {
     let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
-    let result = self.interceptor.around_receive(ctx, message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))?;
-    self.deduplicate(result, ctx)
+    match self.interceptor.around_receive(ctx, message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))? {
+      | PartialReceive::Handled(result) => Ok(PartialReceive::Handled(self.deduplicate(result, ctx)?)),
+      | PartialReceive::Unhandled(declined) => {
+        if TypeId::of::<O>() == TypeId::of::<I>() {
+          let declined_o = *(Box::new(declined) as Box<dyn Any>).downcast::<O>().expect("O equals I");
+          Ok(PartialReceive::Unhandled(declined_o))
+        } else {
+          Ok(PartialReceive::Handled(Behavior::unhandled()))
+        }
+      },
+    }
   }
 
   fn receive_any(
@@ -170,7 +180,10 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
         } else {
           *message.downcast::<O>().expect("message type matched O")
         };
-        self.interceptor.around_receive(ctx, typed_message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))?
+        self
+          .interceptor
+          .around_receive(ctx, typed_message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))?
+          .into_behavior()
       },
       | _ => self.interceptor.around_bypassed_message(ctx, message, &self.nested, Some(&rewrap))?,
     };

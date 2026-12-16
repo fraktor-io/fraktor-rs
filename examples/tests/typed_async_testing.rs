@@ -21,7 +21,7 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget},
+  behavior::{BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
@@ -67,7 +67,7 @@ impl<T: Clone + Send + Sync + 'static> BehaviorInterceptor<T> for MonitorInterce
     ctx: &mut dyn ActorContext<T>,
     message: T,
     target: &ReceiveTarget<'_, T>,
-  ) -> Result<Behavior<T>, ActorError> {
+  ) -> Result<PartialReceive<T>, ActorError> {
     self.monitor.tell(message.clone());
     target.apply(ctx, message)
   }

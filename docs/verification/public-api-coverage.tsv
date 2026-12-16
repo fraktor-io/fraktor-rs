@@ -3123,7 +3123,7 @@ pub fn fraktor_actor_typed::behavior::Behavior::start(self, ctx: &mut dyn ActorC
 pub fn fraktor_actor_typed::behavior::Behavior::transform_messages<O, F>(self, matcher: F) -> Behavior<O> where O: Send + 'static, T: Send + 'static, F: IntoMessageTransformer<O, T>	typed-transform-messages
 pub fn fraktor_actor_typed::behavior::Behavior::validate_as_initial(self) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_bypassed_message(&self, ctx: &mut dyn ActorContext<O>, message: Box<dyn Any + Send>, target: &Behavior<I>, rewrap: Option<RewrapBehaviorFn<'_, I>>) -> Result<Behavior<I>, ActorError>	typed-supervision
-pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_receive(&self, ctx: &mut dyn ActorContext<O>, message: O, target: &ReceiveTarget<'_, I>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_receive(&self, ctx: &mut dyn ActorContext<O>, message: O, target: &ReceiveTarget<'_, I>) -> Result<PartialReceive<I>, ActorError>	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal, target: &SignalTarget<'_, I>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_start(&self, ctx: &mut dyn ActorContext<O>, target: &PreStartTarget<'_, I>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_supervisor_signal(&self, ctx: &mut dyn ActorContext<O>, signal: SupervisorSignal, target: &Behavior<I>, rewrap: Option<RewrapBehaviorFn<'_, I>>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
@@ -3174,7 +3174,7 @@ pub fn fraktor_actor_typed::behavior::IntoMessageTransformer::into_message_trans
 pub fn fraktor_actor_typed::behavior::MessageTransformer::new<F>(matcher: F) -> Self where F: Fn(O) -> Option<I> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::PartialReceive::into_behavior(self) -> Behavior<T>	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::PreStartTarget::start<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::ReceiveTarget::apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::ReceiveTarget::apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<PartialReceive<T>, ActorError>	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::ReceiveTarget::signal_restart<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::with_limit(mut self, max_nr_of_retries: u32, within_time_range: Duration) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Signal::terminated(&self) -> Option<&Terminated>	gap-typed-runtime

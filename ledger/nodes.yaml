@@ -9856,6 +9856,12 @@ nodes:
     - test: an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves
       kind: auxiliary
       reason: "Added in #400: Behaviors::empty and the four receive_partial constructors publish the very message they give back in UnhandledMessage, and nothing for a handled one. Not an upstream case."
+    - test: an_unhandled_message_event_must_carry_the_message_an_intercepted_declining_behavior_leaves
+      kind: auxiliary
+      reason: "Added in #473: intercepted and supervised declining behaviors preserve the declined payload through ReceiveTarget::apply and BehaviorInterceptor::around_receive into UnhandledMessage. Not an upstream case."
+    - test: interception_must_not_reconstruct_consumed_or_converted_messages
+      kind: auxiliary
+      reason: "Added in #473: consumed and type-changing interceptions have no original payload to publish."
     - test: a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back
       kind: auxiliary
       reason: "Added in #400: BehaviorTestKit sees the unhandled behavior when each of the five gives a message back through Behavior::interpret_message. Not an upstream case."
