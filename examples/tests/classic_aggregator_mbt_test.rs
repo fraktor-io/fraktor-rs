@@ -137,10 +137,18 @@ fn classic_aggregator_rejects_a_second_result_after_timeout() {
     serde_json::from_str(include_str!("fixtures/classic_aggregator_example_late_reply_traces.json")).unwrap();
   let steps = &traces["partialTest"];
   let observed = replay(steps);
-  let (step, actual) = steps.iter().zip(observed).find(|(step, actual)| step.results != *actual).unwrap();
-  assert_eq!(step.action, r##"quote("#2")"##);
-  assert_eq!(step.results, vec![vec!["#1"], vec!["#2", "#1"]]);
-  assert_eq!(actual, vec![vec!["#1"]]);
+  assert_eq!(steps.len(), 6);
+  assert_eq!(observed.len(), steps.len());
+  for (step, actual) in steps[..5].iter().zip(&observed[..5]) {
+    assert_eq!(&step.results, actual, "unexpected divergence at {}", step.action);
+  }
+  assert_eq!(steps[4].action, "tick");
+  assert_eq!(observed[4], vec![vec!["#1"]]);
+  assert_eq!(steps[5].action, r##"quote("#2")"##);
+  assert_eq!(steps[5].results.len(), 2);
+  assert_eq!(steps[5].results, vec![vec!["#1"], vec!["#2", "#1"]]);
+  assert_eq!(observed[5].len(), 1);
+  assert_eq!(observed[5], observed[4]);
 }
 
 #[test]
