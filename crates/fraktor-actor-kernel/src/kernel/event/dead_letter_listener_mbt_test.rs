@@ -48,7 +48,10 @@ use crate::kernel::{
   dispatch::SystemMessage,
   event::EventClass,
   sync::Arc,
-  tests::{assert_rejects_run_mutants, pick_bool, pick_i64, run_mbt, ChannelBoundary, RunMutant},
+  tests::{
+    assert_rejects_mutants_at, assert_rejects_run_mutants, pick_bool, pick_i64, run_mbt, ChannelBoundary, RunMutant,
+    TraceMutant,
+  },
 };
 
 use crate::kernel::actor::supervision::ActorError;
@@ -281,6 +284,41 @@ fn dead_letter_listener_matches_quint_spec() {
     50,
     20,
     DeadLetterListenerDriver::default(),
+  );
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn dead_letter_listener_rejects_counting_mutants() {
+  assert_rejects_mutants_at(
+    "dead_letter_listener_matches_quint_spec",
+    SPEC,
+    None,
+    ("0x12345", 50, 20),
+    &[
+      (
+        TraceMutant {
+          name: "count-suppressed",
+          from: "lastKind' = SuppressedKind,\n    mode' = mode, count' = count,",
+          to: "lastKind' = SuppressedKind,\n    mode' = mode, count' = count + 1,",
+          differs: |model: &DeadLetterListenerState, rust| model.count == rust.count + 1 && model.logged == rust.logged,
+        },
+        "receiveSuppressed",
+      ),
+      (
+        TraceMutant {
+          name: "omit-dead-letter-log",
+          from: "logged' = logged + 1,\n      lastLogCount' = count + 1,\n      justResumed' = false,",
+          to: concat!(
+            "logged' = if (kind == DeadLetterKind) logged else logged + 1,\n",
+            "      lastLogCount' = count + 1,\n      justResumed' = false,",
+          ),
+          differs: |model: &DeadLetterListenerState, rust| model.logged + 1 == rust.logged && model.count == rust.count,
+        },
+        "receiveDeadLetter",
+      ),
+    ],
+    DeadLetterListenerDriver::default,
   );
 }
 
