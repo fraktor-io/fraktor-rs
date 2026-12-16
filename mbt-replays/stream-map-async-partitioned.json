@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/map_async_partitioned.qnt",
+  "source": "crates/fraktor-stream-typed/tests/map_async_partitioned_mbt_test.rs",
+  "package": "fraktor-stream-typed",
+  "target": "map_async_partitioned_mbt_test",
+  "test": "partitioned_runs_replay_on_interpreter",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-stream-typed/tests/map_async_partitioned_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "stream-map-async-partitioned-mutants"
+  ]
+}

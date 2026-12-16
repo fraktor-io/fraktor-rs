@@ -727,6 +727,10 @@ class SnapshotTests(unittest.TestCase):
         cases = trace_snapshot.spec_cases(spec, case_wrappers=("assertAllStagesStopped",))
         self.assertEqual(cases, [{"line": 2, "name": "manual probes"}])
 
+    def test_flat_spec_cases_keep_their_lines_across_behaviors(self):
+        spec = 'behavior.of("first")\n  it should "emit" in { }\nbehavior.of("second")\n  it should "emit" in { }'
+        self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 2, "name": "emit"}, {"line": 4, "name": "emit"}])
+
     def test_within_case_is_read_with_its_line(self):
         spec = 'class ResizerSpec {\n  "backoff" in within(10.seconds) {\n  }\n}\n'
         self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 2, "name": "backoff"}])

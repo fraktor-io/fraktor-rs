@@ -1,10 +1,6 @@
 {
   "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
   "files": {
-    "stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala": {
-      "cases": [],
-      "lines": 521
-    },
     "stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala": {
       "lines": 214
     },

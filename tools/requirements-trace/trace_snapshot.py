@@ -19,7 +19,7 @@ from trace_refs import _pekko_refs, source_case_files
 from trace_rules import PEKKO_REF, Context, case_wrapper_error
 
 CASE = re.compile(
-    r'^[ \t]*s?"((?:[^"\\\n]|\\.)*)"[ \t]+(?:taggedAs\b[^{};]*?\s)?in'
+    r'^[ \t]*(?:it[ \t]+should[ \t]+)?s?"((?:[^"\\\n]|\\.)*)"[ \t]+(?:taggedAs\b[^{};]*?\s)?in'
     r"(?:\s+new\s+\w+\s*\{|(?:[ \t]+(?:EventFilter\b[^{\n]*?\.intercept|within\([^\n)]*\)|(?P<wrapper>\w+)))?[ \t]*\{)",
     re.M,
 )

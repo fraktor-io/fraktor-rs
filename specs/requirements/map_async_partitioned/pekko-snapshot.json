@@ -1,0 +1,102 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala": {
+      "cases": [
+        {
+          "line": 149,
+          "name": "process elements in parallel by partition"
+        },
+        {
+          "line": 167,
+          "name": "process elements in parallel preserving order in partition"
+        },
+        {
+          "line": 182,
+          "name": "process elements in sequence preserving order in partition"
+        },
+        {
+          "line": 198,
+          "name": "process elements in parallel preserving order in partition with blocking operation"
+        },
+        {
+          "line": 214,
+          "name": "stop the stream via a KillSwitch"
+        },
+        {
+          "line": 240,
+          "name": "stop the stream if any operation fails"
+        },
+        {
+          "line": 255,
+          "name": "handle nulls"
+        },
+        {
+          "line": 273,
+          "name": "fail to create an operator if parallelism is less than 1"
+        },
+        {
+          "line": 287,
+          "name": "process elements in parallel by partition"
+        },
+        {
+          "line": 319,
+          "name": "process elements in parallel preserving order in partition"
+        },
+        {
+          "line": 334,
+          "name": "process elements in sequence preserving order in partition"
+        },
+        {
+          "line": 350,
+          "name": "process elements in parallel preserving order in partition with blocking operation"
+        },
+        {
+          "line": 366,
+          "name": "stop the stream via a KillSwitch"
+        },
+        {
+          "line": 392,
+          "name": "stop the stream if any operation fails"
+        },
+        {
+          "line": 407,
+          "name": "handle nulls"
+        },
+        {
+          "line": 425,
+          "name": "fail to create an operator if parallelism is less than 1"
+        },
+        {
+          "line": 439,
+          "name": "be applicable to a source"
+        },
+        {
+          "line": 447,
+          "name": "be applicable to a source with context"
+        },
+        {
+          "line": 455,
+          "name": "be applicable to a flow"
+        },
+        {
+          "line": 463,
+          "name": "be applicable to a flow with context"
+        },
+        {
+          "line": 475,
+          "name": "support junction output ports with mapAsyncPartitioned"
+        },
+        {
+          "line": 498,
+          "name": "support junction output ports with mapAsyncPartitionedUnordered"
+        }
+      ],
+      "lines": 521
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    }
+  },
+  "ref": "v2.0.0"
+}

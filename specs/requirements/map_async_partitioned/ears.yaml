@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: map_async_partitioned
+domain_code: MAP
+requirements:
+- id: EARS-MAP-001
+  parent: SRS-MAP-000
+  pattern: event_driven
+  text: 後続キーの処理が先に完了したとき、ステージは順序ありなら先頭の出力を待ち、順序なしなら需要に応じて結果を出力して同じキーの次の処理を開始しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1373-1445
+- id: EARS-MAP-002
+  parent: SRS-MAP-000
+  pattern: event_driven
+  text: 下流がキャンセルしたとき、ステージは後から届いた完了通知を破棄し、出力と待機中の処理の開始を防がなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala:214-238

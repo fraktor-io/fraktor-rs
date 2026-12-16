@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Partitioned async mapping (Pekko Flow.scala:1373-1445).
+
+use alloc::{boxed::Box, collections::VecDeque, vec};
+use core::{
+  future::Future,
+  mem,
+  task::{Context, Poll, Waker},
+};
+
+use fraktor_stream_kernel_domain::{
+  async_slots::{InFlightBudget, MapAsyncParallelism},
+  supervision::SupervisionDirective,
+};
+
+use super::{PartitionOrder, StageFuture};
+use crate::{
+  async_time::protocol_failure,
+  kernel::{
+    error::StreamError,
+    operators::{FlowStage, TypedFlowStage},
+    shape::{InletId, OutletId},
+    stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
+    supervision::SupervisionDecider,
+    sync::{Arc, LockCell},
+    traversal::NotUsed,
+  },
+};
+
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+type Partition<I, K> = dyn Fn(&I) -> Result<K, StreamError> + Send + Sync;
+type Map<I, K, O> = dyn Fn(I, K) -> Result<StageFuture<Option<O>>, StreamError> + Send + Sync;
+
+/// Maps different keys concurrently and starts each key's next operation only
+/// after its preceding result has been emitted or dropped.
+pub struct MapAsyncPartitionedStage<I, K, O> {
+  parallelism: MapAsyncParallelism,
+  order:       PartitionOrder,
+  partition:   Arc<Partition<I, K>>,
+  map:         Arc<Map<I, K, O>>,
+}
+
+impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> MapAsyncPartitionedStage<I, K, O> {
+  /// Creates a reusable stage. The partitioner runs in arrival order.
+  /// A successful `None` skips the output. Errors use the inherited supervision strategy.
+  ///
+  /// # Panics
+  ///
+  /// Panics if parallelism is below one.
+  #[must_use]
+  pub fn new<F: Future<Output = Result<Option<O>, StreamError>> + Send + 'static>(
+    parallelism: i32,
+    order: PartitionOrder,
+    partition: impl Fn(&I) -> Result<K, StreamError> + Send + Sync + 'static,
+    map: impl Fn(I, K) -> Result<F, StreamError> + Send + Sync + 'static,
+  ) -> Self {
+    let Ok(parallelism) = MapAsyncParallelism::validate(parallelism) else { panic!("parallelism must be at least 1") };
+    let map: Box<Map<I, K, O>> = Box::new(move |i, k| map(i, k).map(|f| Box::pin(f) as StageFuture<Option<O>>));
+    Self { parallelism, order, partition: Arc::from(Box::new(partition) as Box<Partition<I, K>>), map: Arc::from(map) }
+  }
+}
+
+enum Work<I, O> {
+  Waiting(I),
+  Running(StageFuture<Option<O>>),
+  Ready(Option<O>),
+}
+
+struct Slot<I, K, O> {
+  id:    u64,
+  key:   K,
+  waker: Waker,
+  gate:  WakeGate,
+  work:  Work<I, O>,
+}
+
+struct Buffer<I, K, O> {
+  slots:     VecDeque<Slot<I, K, O>>,
+  completed: VecDeque<u64>,
+  budget:    InFlightBudget,
+  next_id:   u64,
+  order:     PartitionOrder,
+  map:       Arc<Map<I, K, O>>,
+  decider:   SupervisionDecider,
+}
+
+impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
+  fn submit(&mut self, element: I, key: K, callback: &AsyncCallback<u64>) -> Result<(), StreamError> {
+    self.budget = self.budget.take().ok_or_else(|| StreamError::from_message("partitioned map buffer full"))?;
+    let start = !self.slots.iter().any(|s| s.key == key);
+    let index = self.slots.len();
+    let (waker, gate) = callback.waker(self.next_id);
+    self.slots.push_back(Slot { id: self.next_id, key, waker, gate, work: Work::Waiting(element) });
+    self.next_id += 1;
+    if start {
+      self.start(index)?;
+    }
+    Ok(())
+  }
+
+  fn start(&mut self, index: usize) -> Result<(), StreamError> {
+    let slot = &mut self.slots[index];
+    let Work::Waiting(element) = mem::replace(&mut slot.work, Work::Ready(None)) else {
+      return Err(StreamError::from_message("partition already started"));
+    };
+    match (self.map)(element, slot.key.clone()) {
+      | Ok(future) => {
+        slot.work = Work::Running(future);
+        self.poll(index)
+      },
+      | Err(error) => self.finish(index, Err(error)),
+    }
+  }
+
+  fn poll(&mut self, index: usize) -> Result<(), StreamError> {
+    let Slot { work, waker, gate, .. } = &mut self.slots[index];
+    if let Work::Running(future) = work {
+      gate.reopen();
+      if let Poll::Ready(result) = future.as_mut().poll(&mut Context::from_waker(waker)) {
+        self.finish(index, result)?;
+      }
+    }
+    Ok(())
+  }
+
+  fn finish(&mut self, index: usize, result: Result<Option<O>, StreamError>) -> Result<(), StreamError> {
+    let value = match result {
+      | Ok(value) => value,
+      | Err(error) if self.decider.decide(&error) == SupervisionDirective::Stop => return Err(error),
+      | Err(_) => None,
+    };
+    let slot = &mut self.slots[index];
+    slot.work = Work::Ready(value);
+    if self.order == PartitionOrder::Unordered {
+      self.completed.push_back(slot.id);
+    }
+    Ok(())
+  }
+
+  fn advance(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError>
+  where
+    O: Send + 'static, {
+    while !self.slots.is_empty() {
+      let index = match self.order {
+        | PartitionOrder::Ordered => 0,
+        | PartitionOrder::Unordered => {
+          let Some(id) = self.completed.front() else { break };
+          let Some(index) = self.slots.iter().position(|s| s.id == *id) else { break };
+          index
+        },
+      };
+      let Work::Ready(value) = &self.slots[index].work else { break };
+      if value.is_some() && !cx.is_available_out(OUT) {
+        break;
+      }
+      let Some(slot) = self.slots.remove(index) else { break };
+      self.completed.pop_front();
+      self.budget = self.budget.release();
+      if let Work::Ready(Some(value)) = slot.work {
+        cx.push(OUT, value).map_err(protocol_failure)?;
+      }
+      if let Some(next) = self.slots.iter().position(|s| s.key == slot.key) {
+        self.start(next)?;
+      }
+    }
+    if self.slots.is_empty() && cx.is_closed_in(IN) {
+      cx.complete_stage();
+    } else if self.budget.has_room() && !cx.is_closed_in(IN) && !cx.has_been_pulled(IN) {
+      cx.pull(IN).map_err(protocol_failure)?;
+    }
+    Ok(())
+  }
+}
+
+type Shared<I, K, O> = Arc<LockCell<Option<Buffer<I, K, O>>>>;
+
+struct Ports<I, K, O> {
+  shared:    Shared<I, K, O>,
+  callback:  AsyncCallback<u64>,
+  partition: Arc<Partition<I, K>>,
+}
+
+// The interpreter serializes handlers. Move ownership out so even key equality,
+// future polling and destruction of captured values happen outside the lock.
+fn handle<I, K: Clone + Eq, O: Send + 'static>(
+  shared: &Shared<I, K, O>,
+  cx: &mut StageContext<'_>,
+  event: impl FnOnce(&mut Buffer<I, K, O>) -> Result<(), StreamError>,
+) {
+  let Some(mut buffer) = shared.with(Option::take) else { return };
+  match event(&mut buffer).and_then(|()| buffer.advance(cx)) {
+    | Ok(()) => {
+      drop(shared.with(|slot| slot.replace(buffer)));
+    },
+    | Err(error) => cx.fail_stage(error),
+  }
+}
+
+impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> InHandler for Ports<I, K, O> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab(IN)?;
+    handle(&self.shared, cx, |buffer| match (self.partition)(&element) {
+      | Ok(key) => buffer.submit(element, key, &self.callback),
+      | Err(error) if buffer.decider.decide(&error) == SupervisionDirective::Stop => Err(error),
+      | Err(_) => Ok(()),
+    });
+    Ok(())
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    handle(&self.shared, cx, |_| Ok(()));
+    Ok(())
+  }
+}
+
+impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> OutHandler for Ports<I, K, O> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    handle(&self.shared, cx, |_| Ok(()));
+    Ok(())
+  }
+}
+
+impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> TypedFlowStage
+  for MapAsyncPartitionedStage<I, K, O>
+{
+  type In = I;
+  type Out = O;
+}
+
+impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> FlowStage
+  for MapAsyncPartitionedStage<I, K, O>
+{
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    i: usize,
+    o: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let decider = cx.inherited().supervision_decider();
+    let shared = Arc::new(LockCell::new(Some(Buffer {
+      slots: VecDeque::new(),
+      completed: VecDeque::new(),
+      budget: InFlightBudget::new(self.parallelism),
+      next_id: 0,
+      order: self.order,
+      map: self.map.clone(),
+      decider,
+    })));
+    let mut logic = StageLogic::new(vec![i], vec![o]);
+    logic.set_label("MapAsyncPartitioned");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    let state = shared.clone();
+    let callback = logic.async_callback(move |cx, id: u64| {
+      handle(&state, cx, |buffer| {
+        if let Some(index) = buffer.slots.iter().position(|s| s.id == id) {
+          buffer.poll(index)?;
+        }
+        Ok(())
+      });
+      Ok(())
+    });
+    let ports = || Ports { shared: shared.clone(), callback: callback.clone(), partition: self.partition.clone() };
+    logic.set_in_handler(IN.index(), Box::new(ports()));
+    logic.set_out_handler(OUT.index(), Box::new(ports()));
+    Ok((logic, NotUsed))
+  }
+}

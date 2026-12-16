@@ -1,0 +1,5 @@
+{
+"orderedTest":[{"action":"initWith(true)","ordered":true,"started":[],"output":[]},{"action":"submit","ordered":true,"started":[1,2],"output":[]},{"action":"finishB","ordered":true,"started":[1,2],"output":[]},{"action":"finishA","ordered":true,"started":[1,2,3],"output":[1,2]},{"action":"finishLast","ordered":true,"started":[1,2,3],"output":[1,2,3]}],
+"unorderedTest":[{"action":"initWith(false)","ordered":false,"started":[],"output":[]},{"action":"submit","ordered":false,"started":[1,2],"output":[]},{"action":"finishB","ordered":false,"started":[1,2,3],"output":[2]},{"action":"finishA","ordered":false,"started":[1,2,3],"output":[2,1]},{"action":"finishLast","ordered":false,"started":[1,2,3],"output":[2,1,3]}],
+"cancelTest":[{"action":"initWith(true)","ordered":true,"started":[],"output":[]},{"action":"submit","ordered":true,"started":[1,2],"output":[]},{"action":"cancel","ordered":true,"started":[1,2],"output":[]},{"action":"lateWake","ordered":true,"started":[1,2],"output":[]}]
+}
