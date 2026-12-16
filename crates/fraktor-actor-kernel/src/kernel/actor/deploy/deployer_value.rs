@@ -123,6 +123,7 @@ impl Deployer {
         section,
         router,
         scope: DeploySetting::NotGiven,
+        ..Deploy::default()
       };
       deployer.deploy(deploy)?;
     }

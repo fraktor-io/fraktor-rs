@@ -7830,10 +7830,11 @@ nodes:
     module: actor-typed-tests
     class: ActorThreadSpec
     test_cases_approx: 9
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: adapt
+    reason: "Option A conditional exclusions approved by owner (2026-12-15) for all 9 cases in #426 (docs/design/actor-typed-plan.md): cases 1-4 prevented at compile time by borrow-checked &mut dyn ActorContext<T> (behaviors.rs:90-96, 234-240); cases 5-6 enforce 'static + Send + Sync closures (actor_context.rs:588, 605); cases 7-9 replaced by ExtensibleBehavior (extensible_behavior.rs:71). All compile_fail doctests and ActorTestKit runtime substitute tests pass."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: ['eventually']
@@ -7841,14 +7842,83 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 9
+    ported: 0
+    passing: 0
+    excluded:
+    - name: detect illegal access to ActorContext from outside
+      reason: "ActorThreadSpec.scala:51-68: Rust borrow checker prevents &mut dyn ActorContext<T> from escaping Behaviors::setup (behaviors.rs:90-96). Substitute: compile_fail doctest on Behaviors::setup (escape_context_outside)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access to ActorContext from other thread when processing message
+      reason: "ActorThreadSpec.scala:70-94: Rust borrow checker prevents &mut dyn ActorContext<T> from escaping Behaviors::receive into another thread (behaviors.rs:234-240). Substitute: compile_fail doctest on Behaviors::receive (escape_context_to_thread)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access to ActorContext from other thread after processing message
+      reason: "ActorThreadSpec.scala:96-122: Rust borrow checker prevents &mut dyn ActorContext<T> from escaping Behaviors::receive into another thread after handling (behaviors.rs:234-240). Substitute: compile_fail doctest on Behaviors::receive (escape_context_to_thread)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access from child
+      reason: "ActorThreadSpec.scala:124-144: Rust borrow checker prevents child Behaviors::setup from capturing parent &mut dyn ActorContext<T> (behaviors.rs:90-96, 234-240). Substitute: compile_fail doctest on Behaviors::receive (capture_parent_context_in_child_setup)."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: allow access from message adapter
+      reason: "ActorThreadSpec.scala:146-165: ActorContext::message_adapter requires 'static + Send + Sync mapper (actor_context.rs:588), so capturing &mut dyn ActorContext<T> is impossible at compile time. Substitute: ActorTestKit runtime test message_adapter_runs_mapper_on_target_actor_receive_thread_and_reads_children."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: allow access from ask response mapper
+      reason: "ActorThreadSpec.scala:167-187: ActorContext::ask requires 'static + Send + Sync response mapper (actor_context.rs:605), so capturing &mut dyn ActorContext<T> is impossible at compile time. Substitute: ActorTestKit runtime test ask_response_mapper_runs_on_target_actor_receive_thread_and_reads_children."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect wrong context in construction of AbstractBehavior
+      reason: "ActorThreadSpec.scala:189-216: ExtensibleBehavior replaces AbstractBehavior and receives ActorContext per call instead of storing it (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect illegal access from AbstractBehavior constructor
+      reason: "ActorThreadSpec.scala:218-242: ExtensibleBehavior replaces AbstractBehavior and cannot store &mut dyn ActorContext<T> (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
+    - name: detect sharing of same AbstractBehavior instance
+      reason: "ActorThreadSpec.scala:244-278: ExtensibleBehavior is stateless with respect to ActorContext, so sharing one instance across actors supplies each actor's own context (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      approved_by: "owner (2026-12-15)"
+      approved_at: "2026-12-15"
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_thread_spec.rs
+    tests_not_counted:
+    - test: message_adapter_runs_mapper_on_target_actor_receive_thread_and_reads_children
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec case 5 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
+    - test: ask_response_mapper_runs_on_target_actor_receive_thread_and_reads_children
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec case 6 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
+    - test: shared_extensible_behavior_receives_distinct_actor_context_self_paths
+      kind: auxiliary
+      reason: "Substitute runtime test for ActorThreadSpec cases 7-9 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
   goal: null
+  conditional_exclusion:
+    bundle: actor-typed-thread-safety
+    decision: "Option A conditional exclusions with compile_fail doctests and ActorTestKit runtime substitute tests (owner, 2026-12-15)"
+    approved_by: "owner (2026-12-15)"
+    approved_at: "2026-12-15"
+    inquiry_doc: "docs/design/actor-typed-plan.md"
+    reason: "Rust's borrow checker, 'static + Send + Sync closure bounds, and ExtensibleBehavior prevent the JVM runtime thread-safety violations tested by ActorThreadSpec.scala at compile time; verified by compile_fail doctests and ActorTestKit runtime substitutes."
+    alternatives:
+    - kind: rust_doc_test
+      target: "crates/fraktor-actor-typed/src/behavior/behaviors.rs"
+      description: "Cases 1-4: compile_fail doctests proving &mut dyn ActorContext<T> cannot escape setup, escape into spawned threads, or be captured by a child setup closure."
+      fulfilled: true
+      evidence: "crates/fraktor-actor-typed/src/behavior/behaviors.rs"
+    - kind: rust_test
+      target: "crates/fraktor-testkit-typed/tests/actor_thread_spec.rs"
+      description: "Cases 5-6: ActorTestKit runtime tests verifying message_adapter and ask mappers execute on the target actor's receive thread and ctx.children() succeeds on delivery."
+      fulfilled: true
+      evidence: "crates/fraktor-testkit-typed/tests/actor_thread_spec.rs"
+    - kind: rust_doc_test
+      target: "crates/fraktor-actor-typed/src/behavior/extensible_behavior.rs"
+      description: "Cases 7-9: compile_fail doctest proving ExtensibleBehavior cannot store &mut dyn ActorContext<T>, paired with shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      fulfilled: true
+      evidence: "crates/fraktor-actor-typed/src/behavior/extensible_behavior.rs"
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/javadsl/AdaptationFailureSpec.scala
   name: actor-typed-tests:AdaptationFailureSpec
   kind: test
@@ -9653,11 +9723,12 @@ nodes:
   pekko:
     module: actor-typed-tests
     class: PropsAdapterSpec
-    test_cases_approx: 1
-  status: unported
+    test_cases_approx: 6
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 6 upstream v2.0.0 cases to crates/fraktor-testkit-typed/tests/props_adapter_spec.rs with ActorTags, Deploy.tags, and typed default mailbox in PropsAdapter (#426)."
   needs:
     testkit: []
     premise_flags: []
@@ -9665,13 +9736,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/props_adapter_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/PropsSpec.scala
   name: actor-typed-tests:PropsSpec

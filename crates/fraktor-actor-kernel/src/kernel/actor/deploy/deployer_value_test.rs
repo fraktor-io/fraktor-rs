@@ -50,6 +50,7 @@ fn deploy_value(path: &str) -> Deploy {
     scope: DeploySetting::NotGiven,
     dispatcher: DeploySetting::NotGiven,
     mailbox: DeploySetting::NotGiven,
+    ..Deploy::default()
   }
 }
 

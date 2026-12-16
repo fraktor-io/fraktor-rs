@@ -101,6 +101,7 @@ fn deployer_empty_section_yields_the_default_deploy() {
     scope: Default::default(),
     dispatcher: Default::default(),
     mailbox: Default::default(),
+    ..Deploy::default()
   };
   assert_eq!(deployer.lookup_path("/service1"), Some(&expected));
 }

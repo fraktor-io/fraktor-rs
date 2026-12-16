@@ -18,7 +18,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use crate::props::{DispatcherSelector, MailboxSelector, PropsEntry, PropsEntryKind, PropsLookup};
+use crate::props::{ActorTags, DispatcherSelector, MailboxSelector, PropsEntry, PropsEntryKind, PropsLookup};
 
 /// The choices about the deployment of a typed actor.
 ///
@@ -30,6 +30,7 @@ use crate::props::{DispatcherSelector, MailboxSelector, PropsEntry, PropsEntryKi
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Props {
   entries: Vec<PropsEntry>,
+  tags: Vec<ActorTags>,
 }
 
 impl Props {
@@ -45,13 +46,13 @@ impl Props {
   /// (`EmptyProps`).
   #[must_use]
   pub fn is_empty(&self) -> bool {
-    self.entries.is_empty()
+    self.entries.is_empty() && self.tags.is_empty()
   }
 
   /// Returns the number of configuration nodes in this chain.
   #[must_use]
   pub fn len(&self) -> usize {
-    self.entries.len()
+    self.entries.len() + self.tags.len()
   }
 
   /// Returns the head-first slice of configuration nodes in this chain.
@@ -115,6 +116,15 @@ impl Props {
     self.with_mailbox(MailboxSelector::from_config(path))
   }
 
+  /// Prepends `tags` to this props chain.
+  ///
+  /// Mirrors prepending an [`ActorTags`] node onto a `Props` chain.
+  #[must_use]
+  pub fn with_tags(mut self, tags: ActorTags) -> Self {
+    self.tags.insert(0, tags);
+    self
+  }
+
   fn kinds(&self) -> Vec<PropsEntryKind> {
     self.entries.iter().map(PropsEntry::kind).collect()
   }
@@ -164,7 +174,7 @@ impl Props {
   #[must_use]
   pub fn without_dispatchers(&self) -> Self {
     let entries = self.entries.iter().filter(|entry| entry.kind() != PropsEntryKind::Dispatcher).cloned().collect();
-    Self { entries }
+    Self { entries, tags: self.tags.clone() }
   }
 
   /// Returns the first [`MailboxSelector`] in the chain, or `None` when none
@@ -209,7 +219,39 @@ impl Props {
   #[must_use]
   pub fn without_mailboxes(&self) -> Self {
     let entries = self.entries.iter().filter(|entry| entry.kind() != PropsEntryKind::Mailbox).cloned().collect();
-    Self { entries }
+    Self { entries, tags: self.tags.clone() }
+  }
+
+  /// Returns the first [`ActorTags`] node in the chain, or `None` when none
+  /// was configured.
+  ///
+  /// Mirrors `Props.firstOrElse[ActorTags]`.
+  #[must_use]
+  pub fn first_tags(&self) -> Option<&ActorTags> {
+    self.tags.first()
+  }
+
+  /// Returns all [`ActorTags`] nodes in head-to-tail order.
+  ///
+  /// Mirrors `Props.allOf[ActorTags]`.
+  #[must_use]
+  pub fn all_tags(&self) -> Vec<ActorTags> {
+    self.tags.clone()
+  }
+
+  /// Returns a copy of these props with all [`ActorTags`] nodes removed,
+  /// preserving the order of remaining nodes.
+  ///
+  /// Mirrors `Props.filterNot[ActorTags]`.
+  #[must_use]
+  pub fn without_tags(&self) -> Self {
+    Self { entries: self.entries.clone(), tags: Vec::new() }
+  }
+}
+
+impl From<ActorTags> for Props {
+  fn from(tags: ActorTags) -> Self {
+    Self::empty().with_tags(tags)
   }
 }
 

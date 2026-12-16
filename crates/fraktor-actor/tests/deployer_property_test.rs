@@ -77,6 +77,7 @@ fn deploy_value(path: &str) -> Deploy {
     scope: Default::default(),
     dispatcher: Default::default(),
     mailbox: Default::default(),
+    ..Deploy::default()
   }
 }
 

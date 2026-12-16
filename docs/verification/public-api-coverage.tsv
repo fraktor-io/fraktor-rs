@@ -1619,6 +1619,7 @@ pub fn fraktor_actor_kernel::kernel::actor::Props::group_router(&self) -> Option
 pub fn fraktor_actor_kernel::kernel::actor::Props::mailbox(&self) -> Option<&str>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::new<F, A>(factory: F) -> Self where F: Fn() -> A + Send + Sync + 'static, A: Actor + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::router(&self) -> Option<&RouterConfig>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::Props::tags(&self) -> &BTreeSet<String>	data-value
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_context<F, A>(factory: F) -> Self where F: Fn(&mut ActorContext<'_>) -> A + Send + Sync + 'static, A: Actor + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_deploy(self, deploy: &Deploy) -> Self	deploy-fallback
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_dispatcher(mut self, name: &str) -> Self	gap-actor-executor
@@ -1626,6 +1627,7 @@ pub fn fraktor_actor_kernel::kernel::actor::Props::with_from_config(mut self, fr
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_group_router(mut self, router: GroupRouterConfig) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_mailbox(mut self, name: &str) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_router(mut self, router: RouterConfig) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::Props::with_tags(mut self, tags: BTreeSet<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::ProviderSelection::fqcn(&self) -> &str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ProviderSelection::from_setting(value: &str) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ProviderSelection::has_cluster(&self) -> bool	gap-actor-executor
@@ -1891,6 +1893,7 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer::pressure_thr
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer::rampup(&self, pressure: i32, capacity: i32) -> i32	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer::rampup_rate(&self) -> f64	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer::upper_bound(&self) -> u32	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::deploy::Deploy::with_tags(mut self, tags: BTreeSet<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::as_default(&self) -> Option<&DefaultResizer>	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::as_optimal_size_exploring(&self) -> Option<&DefaultOptimalSizeExploringResizer>	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::lower_bound(&self) -> u32	resizer-variant-view
@@ -3367,6 +3370,12 @@ pub fn fraktor_actor_typed::pattern::StatusReply::into_result(self) -> Result<T,
 pub fn fraktor_actor_typed::pattern::StatusReply::is_error(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::is_success(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::pattern::StatusReply::success(value: T) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::props::ActorTags::create(tag: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_typed::props::ActorTags::empty() -> Self	data-value
+pub fn fraktor_actor_typed::props::ActorTags::from_tags<I, S>(iter: I) -> Self where I: IntoIterator<Item = S>, S: Into<String>	data-value
+pub fn fraktor_actor_typed::props::ActorTags::is_empty(&self) -> bool	data-value
+pub fn fraktor_actor_typed::props::ActorTags::new(tags: BTreeSet<String>) -> Self	data-value
+pub fn fraktor_actor_typed::props::ActorTags::tags(&self) -> &BTreeSet<String>	data-value
 pub fn fraktor_actor_typed::props::DispatcherSelector::blocking() -> Self	data-value
 pub fn fraktor_actor_typed::props::DispatcherSelector::default_dispatcher() -> Self	data-value
 pub fn fraktor_actor_typed::props::DispatcherSelector::from_config(path: impl Into<String>) -> Self	data-value
@@ -3376,11 +3385,13 @@ pub fn fraktor_actor_typed::props::MailboxSelector::default_mailbox() -> Self	ga
 pub fn fraktor_actor_typed::props::MailboxSelector::from_config(path: impl Into<String>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::props::Props::all_dispatchers(&self) -> Vec<DispatcherSelector>	typed-props-all-dispatchers
 pub fn fraktor_actor_typed::props::Props::all_mailboxes(&self) -> Vec<MailboxSelector>	typed-props-all-mailboxes
+pub fn fraktor_actor_typed::props::Props::all_tags(&self) -> Vec<ActorTags>	data-value
 pub fn fraktor_actor_typed::props::Props::empty() -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::props::Props::entries(&self) -> &[PropsEntry]	stored-value
 pub fn fraktor_actor_typed::props::Props::first_dispatcher(&self) -> Option<&DispatcherSelector>	typed-props-head-dispatcher
 pub fn fraktor_actor_typed::props::Props::first_dispatcher_or_default(&self) -> DispatcherSelector	typed-props-head-dispatcher
 pub fn fraktor_actor_typed::props::Props::first_mailbox(&self) -> Option<&MailboxSelector>	typed-props-head-mailbox
+pub fn fraktor_actor_typed::props::Props::first_tags(&self) -> Option<&ActorTags>	data-value
 pub fn fraktor_actor_typed::props::Props::is_empty(&self) -> bool	stored-value
 pub fn fraktor_actor_typed::props::Props::len(&self) -> usize	stored-value
 pub fn fraktor_actor_typed::props::Props::mailbox(&self) -> Option<&MailboxSelector>	gap-typed-runtime
@@ -3390,8 +3401,10 @@ pub fn fraktor_actor_typed::props::Props::with_dispatcher_from_config(self, path
 pub fn fraktor_actor_typed::props::Props::with_dispatcher_same_as_parent(self) -> Self	typed-props-head-dispatcher
 pub fn fraktor_actor_typed::props::Props::with_mailbox(self, selector: MailboxSelector) -> Self	typed-props-head-mailbox
 pub fn fraktor_actor_typed::props::Props::with_mailbox_from_config(self, path: impl Into<String>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::props::Props::with_tags(mut self, tags: ActorTags) -> Self	data-value
 pub fn fraktor_actor_typed::props::Props::without_dispatchers(&self) -> Self	typed-props-drop-dispatchers
 pub fn fraktor_actor_typed::props::Props::without_mailboxes(&self) -> Self	typed-props-drop-mailboxes
+pub fn fraktor_actor_typed::props::Props::without_tags(&self) -> Self	data-value
 pub fn fraktor_actor_typed::props::PropsLookup::count_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> usize	typed-props-count-kind
 pub fn fraktor_actor_typed::props::PropsLookup::first_index_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> Option<usize>	typed-props-scan-index
 pub fn fraktor_actor_typed::props::PropsLookup::resolve_dispatcher_code(codes: &[u8]) -> u8	typed-props-dispatcher-code
@@ -5152,6 +5165,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::path: String	gap-actor-
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::router: DeployedRouter	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::scope: DeploySetting<Scope>	deploy-fallback
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::section: DeploymentSection	gap-actor-config
+pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::tags: BTreeSet<String>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::Index(WildcardIndexError)	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidName(InvalidActorNameException)	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidResizer { reason: String }	gap-actor-config
@@ -6795,6 +6809,7 @@ pub struct fraktor_actor_typed::internal::routing::RandomLogic<T>	typed-random-r
 pub struct fraktor_actor_typed::internal::routing::RoundRobinLogic<T>	typed-pool-router
 pub struct fraktor_actor_typed::logging::TraceLogEvent	gap-actor-event
 pub struct fraktor_actor_typed::pattern::StatusReply<T>	gap-typed-runtime
+pub struct fraktor_actor_typed::props::ActorTags	data-value
 pub struct fraktor_actor_typed::props::Props	gap-typed-runtime
 pub struct fraktor_actor_typed::props::PropsLookup	data-value
 pub struct fraktor_actor_typed::receptionist::Deregistered	data-value
