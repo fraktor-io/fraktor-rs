@@ -1567,10 +1567,13 @@
       "tools/lean/StreamStage9/Proofs.lean#ask_reply_stop_never_skips",
       "tools/lean/StreamStage9/Proofs.lean#watched_stage_renamed_for_ask_is_ask"
     ],
+    "mbt": [
+      "stream-ask-watch"
+    ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/ask_watch.qnt#invariant"
     ],
-    "scope": "Flow.ask keeps at most parallelism in-flight asks in upstream order, checks reply types at head of line, respects supervision directives, and renames watched termination failures to ask()."
+    "scope": "Flow.ask keeps at most parallelism in-flight asks in upstream order, checks reply types at head of line, respects supervision directives, and renames watched termination failures to ask(); Flow.watch passes elements through until the watched actor terminates and then fails the stream naming Watch."
   },
   "stream-actor-ref-sink": {
     "lean": [

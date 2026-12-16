@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/ask_watch.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/ask_watch_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-ask-watch-keep-watch-name-in-ask-mutants",
+    "stream-ask-watch-name-watch-as-ask-mutants",
+    "stream-ask-watch-wrong-type-skips-under-stop-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "ask_watch_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "ask_watch_runs_replay_on_interpreter"
+}

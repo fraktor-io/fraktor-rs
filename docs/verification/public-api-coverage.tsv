@@ -575,6 +575,7 @@ pub const fn fraktor_stream_kernel::async_time::TimerFiring::stage_id(self) -> u
 pub const fn fraktor_stream_kernel::async_time::TimerKey::id(self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::new(id: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::kind(self) -> CompletionStrategyKind	stream-actor-ref-source
+pub const fn fraktor_stream_kernel::kernel::actor_interop::WatchStage::new(target: ActorRef) -> Self	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::attributes::Attributes::none() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::CancellationStrategyAttribute::new(strategy: CancellationStrategy) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::CancellationStrategyAttribute::strategy(&self) -> CancellationStrategy	gap-stream-runtime
@@ -6920,6 +6921,7 @@ pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSource<T>	strea
 pub struct fraktor_stream_kernel::kernel::actor_interop::AskStage<In, Out>	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::actor_interop::CompletionMatcher	stream-actor-ref-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::FailureMatcher	stream-actor-ref-source
+pub struct fraktor_stream_kernel::kernel::actor_interop::WatchStage<T>	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::attributes::AsyncBoundaryAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::Attributes	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::CancellationStrategyAttribute	gap-stream-runtime
