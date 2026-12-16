@@ -71,6 +71,7 @@ struct TraceRow {
   bound_streams_abruptly_failed: BigIntField,
   bound_lifecycle_child_alive: bool,
   shutdown_callback_panicked: bool,
+  shutdown_panic_escaped: bool,
   reentrant_double_abrupt: bool,
 }
 
@@ -83,6 +84,7 @@ struct ObservedState {
   bound_streams_abruptly_failed: usize,
   bound_lifecycle_child_alive: bool,
   shutdown_callback_panicked: bool,
+  shutdown_panic_escaped: bool,
   reentrant_double_abrupt: bool,
 }
 
@@ -105,6 +107,7 @@ impl TraceRow {
       bound_streams_abruptly_failed: self.bound_streams_abruptly_failed.as_usize(),
       bound_lifecycle_child_alive: self.bound_lifecycle_child_alive,
       shutdown_callback_panicked: self.shutdown_callback_panicked,
+      shutdown_panic_escaped: self.shutdown_panic_escaped,
       reentrant_double_abrupt: self.reentrant_double_abrupt,
     }
   }
@@ -120,6 +123,7 @@ struct CountingAbruptSubscriber {
   on_abrupt: ActorRef<()>,
   mat_for_reentry: TypedMaterializer,
   panic_on_abrupt: Arc<AtomicBool>,
+  callback_panicked: Arc<AtomicBool>,
 }
 
 impl Subscriber<String> for CountingAbruptSubscriber {
@@ -135,7 +139,10 @@ impl Subscriber<String> for CountingAbruptSubscriber {
       // Exercise re-entrant shutdown from inside the stream error callback.
       self.mat_for_reentry.shutdown();
       self.on_abrupt.tell(());
-      assert!(!self.panic_on_abrupt.load(Ordering::Acquire), "subscriber on_error panic during shutdown");
+      if self.panic_on_abrupt.load(Ordering::Acquire) {
+        self.callback_panicked.store(true, Ordering::Release);
+        panic!("subscriber on_error panic during shutdown");
+      }
     }
   }
 
@@ -150,7 +157,8 @@ struct Harness {
   actor_alive: Arc<AtomicBool>,
   abrupt_count: Arc<AtomicUsize>,
   panic_on_abrupt: Arc<AtomicBool>,
-  shutdown_callback_panicked: bool,
+  callback_panicked: Arc<AtomicBool>,
+  shutdown_panic_escaped: bool,
   materialized_total: usize,
   ack_probe: TestProbe<()>,
   stopped_probe: TestProbe<()>,
@@ -178,6 +186,8 @@ impl Harness {
     let abrupt_count_actor = abrupt_count.clone();
     let panic_on_abrupt = Arc::new(AtomicBool::new(false));
     let panic_on_abrupt_actor = panic_on_abrupt.clone();
+    let callback_panicked = Arc::new(AtomicBool::new(false));
+    let callback_panicked_actor = callback_panicked.clone();
     let mat_slot: Arc<Mutex<Option<TypedMaterializer>>> = Arc::new(Mutex::new(None));
     let mat_store = mat_slot.clone();
     let child_slot: Arc<Mutex<Option<ActorRef<Infallible>>>> = Arc::new(Mutex::new(None));
@@ -193,6 +203,7 @@ impl Harness {
       let abrupt_notify = abrupt_ref.clone();
       let abrupt_counter = abrupt_count_actor.clone();
       let panic_flag = panic_on_abrupt_actor.clone();
+      let panicked_flag = callback_panicked_actor.clone();
       let alive_flag = actor_alive_sig.clone();
       let stopped_notify = stopped_ref.clone();
 
@@ -205,6 +216,7 @@ impl Harness {
               on_abrupt: abrupt_notify.clone(),
               mat_for_reentry: mat.clone(),
               panic_on_abrupt: panic_flag.clone(),
+              callback_panicked: panicked_flag.clone(),
             });
             let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(sub), mat.stream_materializer());
             ack.tell(());
@@ -233,7 +245,8 @@ impl Harness {
       actor_alive,
       abrupt_count,
       panic_on_abrupt,
-      shutdown_callback_panicked: false,
+      callback_panicked,
+      shutdown_panic_escaped: false,
       materialized_total: 0,
       ack_probe,
       stopped_probe,
@@ -251,7 +264,8 @@ impl Harness {
       bound_running_streams: self.bound_mat.retained_count(),
       bound_streams_abruptly_failed: failed,
       bound_lifecycle_child_alive: self.lifecycle_child.classic_ref().is_some_and(|child| !child.is_terminated()),
-      shutdown_callback_panicked: self.shutdown_callback_panicked,
+      shutdown_callback_panicked: self.callback_panicked.load(Ordering::Acquire),
+      shutdown_panic_escaped: self.shutdown_panic_escaped,
       reentrant_double_abrupt: failed > self.materialized_total,
     }
   }
@@ -282,14 +296,17 @@ impl Harness {
         }
         self.lifecycle_probe.expect_terminated_within(&self.lifecycle_child, Duration::from_secs(3));
       },
-      | "boundMaterializerShutdownPanickingCallback" | "bugShutdownPanicKeepsLifecycleChildAlive" => {
+      | "boundMaterializerShutdownPanickingCallback"
+      | "bugShutdownPanicKeepsLifecycleChildAlive"
+      | "bugShutdownPanicStopsAtFirstStream"
+      | "bugShutdownRethrowsHookPanic" => {
         let active_before = self.bound_mat.retained_count();
         self.panic_on_abrupt.store(true, Ordering::Release);
         let panic_result = catch_unwind(AssertUnwindSafe(|| {
           self.bound_mat.shutdown();
         }));
         self.panic_on_abrupt.store(false, Ordering::Release);
-        self.shutdown_callback_panicked = panic_result.is_err();
+        self.shutdown_panic_escaped = panic_result.is_err();
         for _ in 0..active_before {
           self.abrupt_probe.expect_message_within(Duration::from_secs(3), ());
         }
@@ -391,4 +408,38 @@ fn stream_typed_materializer_rejects_shutdown_panic_keeping_lifecycle_child_aliv
   assert!(!divergence.actual.bound_mat_active, "{divergence:?}");
   assert!(divergence.expected.bound_lifecycle_child_alive, "{divergence:?}");
   assert!(!divergence.actual.bound_lifecycle_child_alive, "{divergence:?}");
+}
+
+#[test]
+fn stream_typed_materializer_rejects_shutdown_panic_stopping_at_first_stream() {
+  let fixture = include_str!("stream_typed_materializer_shutdown_panic_stops_at_first_stream_traces.json");
+  let divergence = replay_fixture(fixture, "NegPanicStopsFirst")
+    .expect_err("negative control trace must diverge from real TypedMaterializer");
+  assert_eq!(
+    (divergence.run.as_str(), divergence.step),
+    ("bugShutdownPanicStopsAtFirstStreamTest", 3),
+    "{divergence:?}"
+  );
+  assert_eq!(divergence.action, "bugShutdownPanicStopsAtFirstStream", "{divergence:?}");
+  assert!(divergence.expected.shutdown_callback_panicked, "{divergence:?}");
+  assert!(divergence.actual.shutdown_callback_panicked, "{divergence:?}");
+  assert_eq!(divergence.expected.bound_streams_abruptly_failed, 1, "{divergence:?}");
+  assert_eq!(divergence.actual.bound_streams_abruptly_failed, 2, "{divergence:?}");
+  assert_eq!(divergence.expected.bound_running_streams, 1, "{divergence:?}");
+  assert_eq!(divergence.actual.bound_running_streams, 0, "{divergence:?}");
+}
+
+#[test]
+fn stream_typed_materializer_rejects_shutdown_rethrowing_hook_panic() {
+  let fixture = include_str!("stream_typed_materializer_shutdown_rethrows_hook_panic_traces.json");
+  let divergence =
+    replay_fixture(fixture, "NegRethrow").expect_err("negative control trace must diverge from real TypedMaterializer");
+  assert_eq!((divergence.run.as_str(), divergence.step), ("bugShutdownRethrowsHookPanicTest", 3), "{divergence:?}");
+  assert_eq!(divergence.action, "bugShutdownRethrowsHookPanic", "{divergence:?}");
+  assert!(divergence.expected.shutdown_callback_panicked, "{divergence:?}");
+  assert!(divergence.actual.shutdown_callback_panicked, "{divergence:?}");
+  assert_eq!(divergence.expected.bound_streams_abruptly_failed, 2, "{divergence:?}");
+  assert_eq!(divergence.actual.bound_streams_abruptly_failed, 2, "{divergence:?}");
+  assert!(divergence.expected.shutdown_panic_escaped, "{divergence:?}");
+  assert!(!divergence.actual.shutdown_panic_escaped, "{divergence:?}");
 }
