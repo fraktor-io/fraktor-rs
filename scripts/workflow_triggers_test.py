@@ -3659,14 +3659,16 @@ def labeler_globs(config: object) -> tuple[dict[str, list[str]], list[str]]:
 # Run the workflow's own script with a local Octokit double. No credentials or network are needed.
 LABELER_API = r"""
 const assert = require('node:assert/strict');
-const {config, paths, existing, concurrent, runs, override, current} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const {config, paths, existing, concurrent, runs, override, current,
+       numbers, scheduled, sibling, base} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 const run = {head_repository: {id: 7, full_name: 'fork/repo'}, head_branch: 'topic', head_sha: 'abc',
-             pull_requests: []};
-const context = {repo: {owner: 'org', repo: 'repo'}, sha: 'default', payload: {workflow_run: run}};
+             pull_requests: numbers.map(number => ({number, base: {ref: 'main'}}))};
+const context = {repo: {owner: 'org', repo: 'repo'}, sha: 'default',
+                 eventName: scheduled ? 'schedule' : 'workflow_run', payload: scheduled ? {} : {workflow_run: run}};
 const head = {repo: {id: 7}, ref: 'topic', sha: 'abc'};
 const labels = new Set(existing);
-function pr(changes) {
-  return {number: 42, state: 'open', head: {...head, ...changes}, labels: [...labels].map(name => ({name}))};
+function pr(changes, ref = 'main', number = 42) {
+  return {number, state: 'open', base: {ref, sha: 'base'}, head: {...head, ...changes}, labels: [...labels].map(name => ({name}))};
 }
 const writes = [];
 const github = {
@@ -3679,7 +3681,7 @@ const github = {
       list: Symbol('list'), listFiles: Symbol('listFiles'),
       get: async args => {
         assert.deepEqual(args, {...context.repo, pull_number: 42});
-        return {data: pr(current)};
+        return {data: pr(current, base)};
       }
     },
     issues: {addLabels: async args => {
@@ -3692,8 +3694,11 @@ const github = {
   },
   paginate: async (endpoint, args) => {
     if (endpoint === github.rest.pulls.list) {
-      assert.deepEqual(args, {...context.repo, state: 'open', head: 'fork:topic', per_page: 100});
-      return [pr(override)];
+      const filter = scheduled ? {} : {head: 'fork:topic'};
+      assert.deepEqual(args, {...context.repo, state: 'open', ...filter, per_page: 100});
+      const pulls = [pr(override)];
+      if (sibling) pulls.unshift(pr({}, 'release', 43));
+      return pulls;
     }
     assert.equal(endpoint, github.rest.pulls.listFiles);
     assert.deepEqual(args, {...context.repo, pull_number: 42, per_page: 100});
@@ -3704,11 +3709,12 @@ async function label() {
 """
 
 
-def run_labeler(paths, *, existing=(), concurrent=(), runs=1, override=None, current=None):
+def run_labeler(paths, *, existing=(), concurrent=(), runs=1, override=None, current=None,
+                numbers=(42,), scheduled=False, sibling=False, base="main"):
     workflow = parse((WORKFLOWS / "labeler.yml").read_text(encoding="utf-8"))
     script = workflow["jobs"]["label"]["steps"][0]["with"]["script"]
     inputs = dict(config=LABELER_CONFIG.read_text(), paths=paths, existing=existing, concurrent=concurrent, runs=runs,
-                  override=override, current=current)
+                  override=override, current=current, numbers=numbers, scheduled=scheduled, sibling=sibling, base=base)
     program = LABELER_API + script + """
 }
 (async () => {
@@ -3724,7 +3730,10 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
     """Only the default branch workflow may grant the label job write access (#735)."""
     errors = []
     on = workflow["on"] or {}
-    if on != {"workflow_run": {"workflows": ["Security"], "types": ["requested"]}}:
+    if on != {
+        "workflow_run": {"workflows": ["Security"], "types": ["requested"]},
+        "schedule": [{"cron": "37 * * * *"}],
+    }:
         errors.append(f"unexpected triggers {on}")
     if workflow.get("permissions") != {}:
         errors.append("workflow permissions are not empty")
@@ -3732,7 +3741,7 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
     if len(jobs) != 1:
         errors.append(f"{len(jobs)} jobs, not one")
     for name, job in jobs.items():
-        if job.get("if") != "${{ github.event.workflow_run.event == 'pull_request' }}":
+        if job.get("if") != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}":
             errors.append(f"{name}: missing PR guard")
         if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:
             errors.append(f"{name}: permissions are not contents: read and pull-requests: write")
@@ -3813,6 +3822,30 @@ class LabelerConfig(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual(run_labeler(["scripts/a"], override=change)["writes"], [])
         self.assertEqual(run_labeler(["scripts/a"], current={"sha": "new"})["writes"], [])
+
+    def test_only_the_originating_pr_gets_labels_for_a_shared_head(self):
+        self.assertEqual(run_labeler(["scripts/a"], sibling=True)["writes"], [["ci"]])
+        for numbers in ((), (99,), (42, 43)):
+            with self.subTest(numbers=numbers):
+                self.assertEqual(run_labeler(["scripts/a"], numbers=numbers, sibling=True)["writes"], [])
+
+    def test_an_unassociated_fork_waits_for_reconciliation(self):
+        self.assertEqual(run_labeler(["scripts/a"], numbers=())["writes"], [])
+
+    def test_retargeting_before_write_skips_both_paths(self):
+        for scheduled in (False, True):
+            with self.subTest(scheduled=scheduled):
+                self.assertEqual(run_labeler(["scripts/a"], scheduled=scheduled, base="release")["writes"], [])
+
+    def test_schedule_recovers_without_a_security_request(self):
+        result = run_labeler(["scripts/a"], scheduled=True, numbers=(), existing=["bug"])
+        self.assertEqual(result, {"labels": ["bug", "ci"], "writes": [["ci"]]})
+
+    def test_security_rerun_needs_no_new_request_to_recover(self):
+        source = load("labeler.yml")["on"]["workflow_run"]
+        self.assertEqual(source["types"], ["requested"])
+        result = run_labeler(["scripts/a"], scheduled=True, numbers=(), runs=2)
+        self.assertEqual(result["writes"], [["ci"]])
 
     def test_the_v4_schema_does_not_pass(self):
         _, errors = labeler_globs(yaml.safe_load(LABELER_V4_CONFIG))
