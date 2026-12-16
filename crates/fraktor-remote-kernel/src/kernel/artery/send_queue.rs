@@ -61,18 +61,21 @@ impl<T> SendQueue<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`SendQueueError::Stopped`] or [`SendQueueError::NotInjected`].
-  pub fn offer(&mut self, message: T) -> Result<bool, SendQueueError> {
+  /// Returns `Err((error, message))` with [`SendQueueError::Stopped`],
+  /// [`SendQueueError::NotInjected`], or [`SendQueueError::Full`], preserving `message` for the caller.
+  pub fn offer(&mut self, message: T) -> Result<(), (SendQueueError, T)> {
     if self.stopped {
-      return Err(SendQueueError::Stopped);
+      return Err((SendQueueError::Stopped, message));
     }
-    let queue = self.queue.as_mut().ok_or(SendQueueError::NotInjected)?;
-    let accepted = queue.offer(message);
-    if accepted && self.need_wakeup {
+    let Some(queue) = self.queue.as_mut() else {
+      return Err((SendQueueError::NotInjected, message));
+    };
+    queue.offer(message).map_err(|rejected| (SendQueueError::Full, rejected))?;
+    if self.need_wakeup {
       self.need_wakeup = false;
       self.wakeup_signaled = true;
     }
-    Ok(accepted)
+    Ok(())
   }
 
   /// Adds downstream demand for `count` messages.

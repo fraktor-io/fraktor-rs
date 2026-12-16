@@ -3565,14 +3565,14 @@ pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_key_cacheable(&
 pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_value_cacheable(&self, value: &V) -> bool	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::SendQueue::drain_demanded(&mut self) -> Vec<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueue::inject(&mut self, queue: SendQueueBuffer<T>) -> Result<bool, SendQueueError>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueue::offer(&mut self, message: T) -> Result<bool, SendQueueError>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueue::offer(&mut self, message: T) -> Result<(), (SendQueueError, T)>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueue::poll_next(&mut self) -> Option<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueue::stop(&mut self) -> Vec<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::drain_all(&mut self) -> Vec<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::is_empty(&self) -> bool	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::len(&self) -> usize	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::new(capacity: usize) -> Self	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::offer(&mut self, message: T) -> bool	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::offer(&mut self, message: T) -> Result<(), T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::poll(&mut self) -> Option<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::generate(hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::local(timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
@@ -5793,6 +5793,7 @@ pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThres
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::SendQueueError::AlreadyInjected	data-value
+pub fraktor_remote_kernel::kernel::artery::SendQueueError::Full	data-value
 pub fraktor_remote_kernel::kernel::artery::SendQueueError::NotInjected	data-value
 pub fraktor_remote_kernel::kernel::artery::SendQueueError::Stopped	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value

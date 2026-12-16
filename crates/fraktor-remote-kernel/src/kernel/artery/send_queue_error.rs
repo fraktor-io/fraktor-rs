@@ -21,6 +21,8 @@ use core::{error::Error, fmt};
 /// Errors produced when offering to or injecting into a [`super::SendQueue`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendQueueError {
+  /// The backing queue is at capacity.
+  Full,
   /// `offer` was called before a backing queue was injected.
   NotInjected,
   /// `inject` was called more than once on the same send queue.
@@ -32,6 +34,7 @@ pub enum SendQueueError {
 impl fmt::Display for SendQueueError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
+      | Self::Full => f.write_str("send queue is full"),
       | Self::NotInjected => f.write_str("offer not allowed before injecting the queue"),
       | Self::AlreadyInjected => f.write_str("send queue has already been injected"),
       | Self::Stopped => f.write_str("send queue is stopped"),

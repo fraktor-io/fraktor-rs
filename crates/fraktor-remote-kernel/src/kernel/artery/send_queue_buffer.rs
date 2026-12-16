@@ -32,13 +32,17 @@ impl<T> SendQueueBuffer<T> {
     Self { capacity, items: VecDeque::with_capacity(capacity) }
   }
 
-  /// Appends `message` when space is available, returning `true` on success or `false` when full.
-  pub fn offer(&mut self, message: T) -> bool {
+  /// Appends `message` when space is available, returning `Err(message)` when full.
+  ///
+  /// # Errors
+  ///
+  /// Returns `Err(message)` when the buffer has reached `capacity`.
+  pub fn offer(&mut self, message: T) -> Result<(), T> {
     if self.items.len() >= self.capacity {
-      return false;
+      return Err(message);
     }
     self.items.push_back(message);
-    true
+    Ok(())
   }
 
   /// Removes and returns the oldest message, or `None` when empty.
