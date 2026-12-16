@@ -226,9 +226,7 @@ def violation_errors(fixture: Fixture, jobs: int | None = None) -> list[str]:
             found = None if trace is None else trace[-1]["mbt::actionTaken"]
             if found != action:
                 outcome = "holds" if found is None else f"fails after {found}"
-                errors.append(
-                    f"mutant {mutant.name} of {fixture.spec}: {name} must fail after {action}, but {outcome}"
-                )
+                errors.append(f"mutant {mutant.name} of {fixture.spec}: {name} must fail after {action}, but {outcome}")
         if inv_trace is not None and term_trace is not None and inv_trace != term_trace:
             errors.append(
                 f"mutant {mutant.name} of {fixture.spec}: {term} fails at step {len(term_trace) - 1} "
