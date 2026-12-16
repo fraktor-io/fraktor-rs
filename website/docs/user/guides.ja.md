@@ -265,9 +265,9 @@ test_kit.shutdown_test_kit();
 
 ## リアクティブストリームを構築する
 
-`StreamMaterializer` を作成し、`Source`、`Flow`、`Sink` を接続して `Subscription::request` で要素を引き出します。
+`Source::from_vec` を `Sink::as_publisher(false)` に直接接続します。生成されたパブリッシャーは購読者を 1 つだけ受け付け、2 つ目の購読を拒否します。
 
-以下では `examples/examples/stream_quickstart_sample.rs` の `CollectingSubscriber` を使います。
+`Flow` を別にマテリアライズし、得られた変換関数を `examples/examples/stream_quickstart_sample.rs` の `CollectingSubscriber` に渡します。`request(2)` を呼ぶとパブリッシャーが `1` と `2` を配送します。購読側の `on_next` が各値を 10 倍し、`[10, 20]` を保存します。
 
 ```rust
 use std::sync::Arc;
@@ -289,7 +289,7 @@ assert_eq!(subscriber.snapshot().0, vec![10, 20]);
 mat.shutdown();
 ```
 
-バッチ単位の需要駆動配信、エラー伝播、マテリアライザ終了の完全な例は `cargo run -p fraktor-examples --example stream_quickstart_sample` で実行できます。
+`cargo run -p fraktor-examples --example stream_quickstart_sample` で完全な例を実行できます。さらに 2 件を要求すると、`items=[10, 20, 30, 40] completed=true` と表示されます。
 
 ## `no_std` 組み込み互換性を確認する
 

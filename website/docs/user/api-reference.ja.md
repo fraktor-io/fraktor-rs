@@ -28,7 +28,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | クレート | `no_std` | 主な公開モジュール |
 | :--- | :--- | :--- |
 | `fraktor-actor-typed` | 対応（`alloc`） | `actor_ref`、`actor_system`、`adapter`、`behavior`、`context`、`eventstream`、`logging`、`pattern`、`props`、`receptionist`、`routing`、`scheduler`、`stash`、`timer` |
-| `fraktor-actor-typed-domain` | 対応（依存ゼロ） | Lean 4 検証のために `fraktor-actor-typed` から抽出した純粋な判定ロジック |
+| `fraktor-actor-typed-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-typed` から抽出した純粋な判定ロジック |
 
 ### アクターコア・ポート層
 
@@ -36,7 +36,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | :--- | :--- | :--- |
 | `fraktor-actor-port` | 対応（`alloc`） | `ExecutionHost`、`Clock`、`Transport`、`TaskSpawner`、`ThreadFactory`、`DispatcherExecutor`、`DeadlineTimer`、`dns`、`id`、`scheduler`、`supervision`、`sync` |
 | `fraktor-actor-kernel` | 対応（`alloc`） | `kernel`（クラシック `actor`、`executor`、`message`、`scheduler`、`sync` ほか） |
-| `fraktor-actor-kernel-domain` | 対応（依存ゼロ） | Lean 4 検証のために `fraktor-actor-kernel` から抽出した純粋ドメインモデルと判定ロジック |
+| `fraktor-actor-kernel-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-kernel` から抽出した純粋ドメインモデルと判定ロジック |
 
 ### アクターアダプター・バンドル
 
@@ -50,7 +50,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | `no_std` / ランタイム | 主な公開モジュール・役割 |
 | :--- | :--- | :--- |
-| `fraktor-stream-port` | 対応（依存ゼロ） | `fraktor-stream-kernel` とホスト IO・コーデックを結ぶポートトレイト |
+| `fraktor-stream-port` | 対応（Cargo 依存なし、`alloc` 使用） | `fraktor-stream-kernel` とホスト IO・コーデックを結ぶポートトレイト |
 | `fraktor-stream-typed` | 対応 (`alloc`) | `actor_sink`, `actor_source`, `materializer` |
 | `fraktor-stream-kernel-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
 | `fraktor-stream-kernel` | 対応（`alloc`） | `kernel`（`attributes`、`boundary`、`dsl`、`error`、`materializer`）、`async_map`、`async_time` |
@@ -63,7 +63,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | `no_std` | 役割 |
 | :--- | :--- | :--- |
-| `fraktor-remote-port` | 対応（`alloc`） | Artery リモートトランスポート向けのポートトレイト |
+| `fraktor-remote-port` | 対応（Cargo 依存なし、`alloc` 不使用） | Artery リモートトランスポート向けのポートトレイト |
 | `fraktor-remote-kernel-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋プロトコル判定 |
 | `fraktor-remote-kernel` | 対応（`alloc`、`std` オプション） | `kernel`（TCP フレーミング、エンベロープヘッダ、ハンドシェイク、圧縮テーブルの sans-IO 状態機械） |
 

@@ -50,7 +50,7 @@ This separation keeps the same kernel code portable across standard-library serv
 
 Connecting a `Source` to a `Sink` (optionally through one or more `Flow` stages) produces a `RunnableGraph`. Calling `graph.run(&materializer)` or `source.run_with(&sink, &materializer)` allocates runtime resources and starts execution.
 
-Delivery follows Reactive Streams demand-driven backpressure: a `Subscriber` receives a `Subscription` in `on_subscribe` and explicitly pulls elements by calling `Subscription::request(n)`. Upstream producers never push more elements than requested, bounding memory usage even when producers are faster than consumers.
+A `Subscriber` receives a `Subscription` in `on_subscribe`. Calling `Subscription::request(n)` allows delivery of up to `n` more elements. This limits delivery but does not bound memory use. For example, when you run `Source::from_vec`, it clones every element into the output queue before the first request. The queue can therefore hold the entire input even if the subscriber requests one element at a time.
 
 `StreamMaterializer::shutdown` aborts active streams and rejects new materializations. An active subscriber can receive `AbruptTerminationError`. If you need all elements, wait for the stream to complete before shutting down the materializer.
 

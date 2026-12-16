@@ -50,7 +50,7 @@
 
 `Source` と `Sink`（必要に応じて 1 つ以上の `Flow` を経由）を接続すると `RunnableGraph` になります。`graph.run(&materializer)` または `source.run_with(&sink, &materializer)` を呼ぶと、実行リソースが割り当てられて処理が始まります。
 
-要素の配送は Reactive Streams の需要駆動（デマンド駆動）バックプレッシャに従います。`Subscriber` は `on_subscribe` で受け取った `Subscription` に対し、`Subscription::request(n)` で明示的に要求件数を伝えます。上流は要求された件数を超えて要素を送り出さないため、生産側が消費側より速くてもメモリ使用量を抑えられます。
+`Subscriber` は `on_subscribe` で `Subscription` を受け取ります。`Subscription::request(n)` を呼ぶと、追加で最大 `n` 件の要素を受け取れます。この仕組みで配送件数を制限しても、メモリ使用量に上限が付くわけではありません。たとえば `Source::from_vec` を実行すると、最初の要求より前に全要素が出力キューに複製されます。1 件ずつ要求する場合でも、キューには入力の全件が入ります。
 
 `StreamMaterializer::shutdown` は実行中のストリームを中断し、新たなマテリアライズを拒否します。購読中のサブスクライバーには `AbruptTerminationError` が届くことがあります。すべての要素が必要な場合は、ストリームの完了を待ってからマテリアライザを終了してください。
 

@@ -265,9 +265,9 @@ Run both test suites with `cargo test -p fraktor-examples --test integration typ
 
 ## Build a reactive stream
 
-Create a `StreamMaterializer`, compose `Source`, `Flow`, and `Sink`, and pull elements using `Subscription::request`:
+Connect `Source::from_vec` directly to `Sink::as_publisher(false)`. The resulting publisher accepts one subscriber and rejects a second subscription.
 
-This excerpt uses `CollectingSubscriber` from `examples/examples/stream_quickstart_sample.rs`.
+Materialize the `Flow` separately and pass its transform to `CollectingSubscriber` from `examples/examples/stream_quickstart_sample.rs`. After `request(2)`, the publisher delivers `1` and `2`. The subscriber multiplies each value by ten in `on_next` and stores `[10, 20]`.
 
 ```rust
 use std::sync::Arc;
@@ -289,7 +289,7 @@ assert_eq!(subscriber.snapshot().0, vec![10, 20]);
 mat.shutdown();
 ```
 
-Run `cargo run -p fraktor-examples --example stream_quickstart_sample` to see demand-driven batches, error propagation, and clean materializer shutdown.
+Run `cargo run -p fraktor-examples --example stream_quickstart_sample` to see the full example. It requests two more elements and prints `items=[10, 20, 30, 40] completed=true`.
 
 ## Verify `no_std` embedded compatibility
 

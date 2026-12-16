@@ -28,7 +28,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | `no_std` | Primary public modules |
 | :--- | :--- | :--- |
 | `fraktor-actor-typed` | Yes (`alloc`) | `actor_ref`, `actor_system`, `adapter`, `behavior`, `context`, `eventstream`, `logging`, `pattern`, `props`, `receptionist`, `routing`, `scheduler`, `stash`, `timer` |
-| `fraktor-actor-typed-domain` | Yes (zero deps) | Pure decision logic extracted from `fraktor-actor-typed` for Lean 4 verification |
+| `fraktor-actor-typed-domain` | Yes (no Cargo dependencies, uses `alloc`) | Pure decision logic extracted from `fraktor-actor-typed` for Lean 4 verification |
 
 ### Actor core and ports
 
@@ -36,7 +36,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | :--- | :--- | :--- |
 | `fraktor-actor-port` | Yes (`alloc`) | `ExecutionHost`, `Clock`, `Transport`, `TaskSpawner`, `ThreadFactory`, `DispatcherExecutor`, `DeadlineTimer`, `dns`, `id`, `scheduler`, `supervision`, `sync` |
 | `fraktor-actor-kernel` | Yes (`alloc`) | `kernel` (classic `actor`, `executor`, `message`, `scheduler`, `sync`, and related modules) |
-| `fraktor-actor-kernel-domain` | Yes (zero deps) | Pure domain models and decision logic extracted from `fraktor-actor-kernel` for Lean 4 verification |
+| `fraktor-actor-kernel-domain` | Yes (no Cargo dependencies, uses `alloc`) | Pure domain models and decision logic extracted from `fraktor-actor-kernel` for Lean 4 verification |
 
 ### Actor adaptors and bundle
 
@@ -50,7 +50,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | `no_std` / runtime | Primary public modules / role |
 | :--- | :--- | :--- |
-| `fraktor-stream-port` | Yes (zero deps) | Port traits connecting `fraktor-stream-kernel` to host IO and codecs |
+| `fraktor-stream-port` | Yes (no Cargo dependencies, uses `alloc`) | Port traits connecting `fraktor-stream-kernel` to host IO and codecs |
 | `fraktor-stream-typed` | Yes (`alloc`) | `actor_sink`, `actor_source`, `materializer` |
 | `fraktor-stream-kernel-domain` | Yes (zero deps) | Pure value objects and decision logic extracted for Lean 4 verification |
 | `fraktor-stream-kernel` | Yes (`alloc`) | `kernel` (`attributes`, `boundary`, `dsl`, `error`, `materializer`), `async_map`, `async_time` |
@@ -63,7 +63,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | `no_std` | Role |
 | :--- | :--- | :--- |
-| `fraktor-remote-port` | Yes (`alloc`) | Port traits for Artery remote transport |
+| `fraktor-remote-port` | Yes (no Cargo dependencies, does not use `alloc`) | Port traits for Artery remote transport |
 | `fraktor-remote-kernel-domain` | Yes (zero deps) | Pure protocol judgments extracted for Lean 4 verification |
 | `fraktor-remote-kernel` | Yes (`alloc`, optional `std`) | `kernel` sans-IO Artery state machines (TCP framing, envelope header, handshake, compression) |
 
