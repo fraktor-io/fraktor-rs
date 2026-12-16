@@ -16,7 +16,7 @@ from pathlib import Path
 
 from trace_model import REQUIREMENTS
 from trace_refs import _pekko_refs, source_case_files
-from trace_rules import PEKKO_REF, Context
+from trace_rules import PEKKO_REF, Context, case_wrapper_error
 
 CASE = re.compile(
     r'^[ \t]*s?"((?:[^"\\\n]|\\.)*)"[ \t]+(?:taggedAs\b[^{};]*?\s)?in'
@@ -124,6 +124,10 @@ def dump(snapshot: dict) -> str:
 def write(repo: Path, targets: list[Context], pekko: Path, out) -> int:
     status = 0
     for ctx in targets:
+        if error := case_wrapper_error(ctx):
+            out.write(f"{ctx.domain.name}: {error}\n")
+            status = 1
+            continue
         snapshot, missing = build(ctx, pekko)
         for path in missing:
             out.write(f"{ctx.domain.name}: 原典に {path} が無い。pekko-snapshot.json を書き換えない\n")
@@ -137,6 +141,10 @@ def verify(repo: Path, targets: list[Context], pekko: Path, out) -> int:
     """コミットしたスナップショットが原典の実物から作ったものと同じか。"""
     status = 0
     for ctx in targets:
+        if error := case_wrapper_error(ctx):
+            out.write(f"{ctx.domain.name}: {error}\n")
+            status = 1
+            continue
         snapshot, missing = build(ctx, pekko)
         committed = snapshot_path(repo, ctx)
         current = committed.read_text(encoding="utf-8") if committed.is_file() else ""

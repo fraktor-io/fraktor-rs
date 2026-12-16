@@ -669,6 +669,21 @@ class FindingsTests(unittest.TestCase):
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_invalid_case_wrappers_report_a_finding_and_skip_only_that_domain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = Fixture(Path(tmp))
+            valid = rt.contexts(Tree(fx.root))
+            for value in (None, "wrapper", [None], ["bad name"]):
+                with self.subTest(value=value):
+                    fx.links["pekko"]["case_wrappers"] = value
+                    fx.save()
+                    invalid = rt.contexts(Tree(fx.root))
+                    out = io.StringIO()
+                    self.assertEqual(trace_snapshot.verify(fx.root, invalid + valid, fx.pekko, out), 1)
+                    self.assertIn("case_wrappers", out.getvalue())
+                    self.assertTrue(any("case_wrappers" in f.render() for f in rt.findings(Tree(fx.root))))
+                    self.assertEqual(trace_snapshot.write(fx.root, invalid, fx.pekko, io.StringIO()), 1)
+
     def test_verify_fails_when_the_source_moved(self):
         with tempfile.TemporaryDirectory() as tmp:
             fx = Fixture(Path(tmp))
