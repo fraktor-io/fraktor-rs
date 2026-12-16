@@ -238,8 +238,13 @@ scenarios:
       - actor_event_bus_order::removingEmptyClassifierStashesPairUnregisterTest
     quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeUnwatches, actor_event_bus_order::unsubscribeEmitsUnregisterDebug]
     quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
-    mbt_excluded_reason: "Rust ActorEventBus lacks one-argument unsubscribe (#661). Quint tests and Apalache cover it."
-    rust_tests: []
+    mbt_replays: [mbt-replays/actor-event-bus-order.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_removes_every_subscription_and_keeps_other_deliveries
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_of_an_actor_on_both_sides_drops_both_and_stalls_the_sequence
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_of_an_absent_actor_or_a_repeated_call_changes_nothing
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::removing_only_a_classifier_emits_no_unregister_log
+      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::removing_a_self_subscription_keeps_the_existing_watch
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:412-414
@@ -560,7 +565,7 @@ negative_control_runs:
   actor_event_bus_order::bugUnsubscribeAllKeepsClassifierBreaksTheInvariantTest:
     ears_ids: [EARS-ES-031]
     breaks: [actor_event_bus_order::dissociatedOnBothSides]
-    mbt_excluded_reason: 壊れたモード。quint test・quint run が破れを見る
+    mbt_replays: [mbt-replays/actor-event-bus-order-unsubscribe-all-keeps-classifier.json]
   actor_event_bus_order::bugUnsubscribeAllKeepsWatchBreaksTheInvariantTest:
     ears_ids: [EARS-ES-031]
     breaks: [actor_event_bus_order::unsubscribeUnwatches]

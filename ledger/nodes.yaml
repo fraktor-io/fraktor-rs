@@ -3463,10 +3463,10 @@ nodes:
     module: actor-tests
     class: EventBusSpec
     test_cases_approx: 16
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'All 42 cases pass. ActorEventBus still lacks one-argument unsubscribe (#661), which none of these cases exercises.'
+    reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'fish-for-message']
     premise_flags: []
@@ -3482,6 +3482,7 @@ nodes:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/event_bus_spec.rs
   goal: G0f
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
   name: actor-tests:EventStreamSpec
   kind: test

@@ -38,6 +38,8 @@
       "crates/fraktor-actor/specs/actor_event_bus_order.qnt#blocksSequence",
       "crates/fraktor-actor/specs/actor_event_bus_order.qnt#subscribe",
       "crates/fraktor-actor/specs/actor_event_bus_order.qnt#stopWith",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#unsubscribeAll",
+      "crates/fraktor-actor/specs/actor_event_bus_order.qnt#dissociatedOnBothSides",
       "crates/fraktor-actor/specs/actor_event_bus_order.qnt#unsubscribeWith",
       "crates/fraktor-actor/specs/actor_event_bus_order.qnt#unsubscribeEmitsUnregisterDebug"
     ],
