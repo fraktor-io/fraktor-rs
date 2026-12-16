@@ -223,14 +223,18 @@ public_contracts:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:132-157
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:172-184
     difference: docs/pekko-differences/1312.yaml
-    approval: partial
+    approval: approved
     compatibility_counted: false
-    pending_operations:
-      - api: exists
-        approval: pending
-        rust_observation: 貸出中の先頭に達した再読は位置 0 で panic する。配送は 0 件。外側の exists が戻ると [1, 2] が残る。
-        issue: https://github.com/fraktor-io/fraktor-rs/issues/2587
     approved_operations:
+      - api: exists
+        scope: 同じバッファの exists の述語が参照している先頭を、その述語の中で exists で再読する場合に限る。
+        approval: オーナー承認
+        difference: docs/pekko-differences/128-stash-reentrant-exists-lent-head.yaml
+        compatibility_counted: false
+        quint: crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#lendAgainTest
+        mbt: mbt-replays/stash-buffer-lending.json
+        rust_observation: 貸出中の先頭に達した再読は位置 0 で panic する。配送は 0 件。捕捉して外側の exists が戻ると [1, 2] が順序どおり残り、後続の通常の exists と unstash(1) は正常に動作する（1 を 1 回配送して [2] を残す）。
+        issue: https://github.com/fraktor-io/fraktor-rs/issues/128
       - api: unstash(1)
         scope: 同じバッファの exists の述語が参照している先頭を、その述語の中で取り出す場合に限る。
         approval: オーナー承認

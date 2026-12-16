@@ -13,5 +13,5 @@ issue: '#2587'
 resolution_plan: >-
   オーナー承認のオーナー回答 で、この取り出しだけを承認した。Pekko と一致するケースの件数から除外する。
   crates/fraktor-testkit-typed/tests/stash_buffer_lending_mbt_test.rs の stash_buffer_lending_replays_the_selected_runs が、
-  実 ActorSystem で takeLentHeadTest の各段階の配送と残存順を照合する。同じ先頭を exists で再読する場合は #2587 で別途検証中。
+  実 ActorSystem で takeLentHeadTest の各段階の配送と残存順を照合する。同じ先頭を exists で再読する場合は docs/pekko-differences/128-stash-reentrant-exists-lent-head.yaml（#128）に記録した。
 status: —

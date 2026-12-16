@@ -183,14 +183,19 @@ module stash_buffer_lending {
       .then(takeHead)
       .expect(buffered == [2] and delivered == [1] and failures == 1)
 
-  // Reading the same message again while it is read fails.
+  // Reading the head again while it is lent fails at position 0, delivers
+  // nothing, preserves [1, 2] after returning, and allows subsequent normal
+  // reads and unstash(1).
   run lendAgainTest =
     init
-      .then(stash)
+      .then(stash).then(stash)
       .then(lend(0))
       .then(lend(0))
       .then(giveBack)
-      .expect(buffered == [1] and loans == [] and failures == 1)
+      .then(lend(0))
+      .then(giveBack)
+      .then(takeHead)
+      .expect(buffered == [2] and delivered == [1] and loans == [] and failures == 1)
 
   // A read of a later message walks past the lent head and fails; a read of
   // an earlier message while a later one is lent succeeds, and the earlier
