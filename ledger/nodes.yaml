@@ -9884,7 +9884,7 @@ nodes:
       reason: "Added in #474: direct and registered adapter delivery preserve both protocol boxes for empty and partial behaviors."
     - test: an_intercepted_decline_publishes_only_once_per_delivery
       kind: auxiliary
-      reason: "Added in #474: interceptors must leave one publication per decline when #473 adds payload forwarding."
+      reason: "Added in #474: typed and erased deliveries through a monitor each publish the declined payload exactly once."
     - test: consumed_unhandled_messages_publish_empty_events_on_both_delivery_paths
       kind: auxiliary
       reason: "Added in #474: ordinary handling emits no event and a consumed message leaves an empty event on both delivery paths."

@@ -24,7 +24,6 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, PartialReceive, Signal},
   context::ActorContext,
-  internal::behavior::PartialAnyReceive,
 };
 
 /// Handles a message with the given function, which may give it back.
@@ -66,7 +65,7 @@ impl<T: 'static> ReceiveBehavior<T> {
     &self,
     ctx: &mut dyn ActorContext<T>,
     message: Box<dyn Any + Send>,
-  ) -> Result<PartialAnyReceive<T>, ActorError>
+  ) -> Result<PartialReceive<T>, ActorError>
   where
     T: Send + 'static,
   {
@@ -81,18 +80,7 @@ impl<T: 'static> ReceiveBehavior<T> {
         },
       }
     };
-    match self.receive_partial(ctx, typed)? {
-      | PartialReceive::Handled(next) => Ok(PartialAnyReceive::Handled(next)),
-      | PartialReceive::Unhandled(declined) => Ok(PartialAnyReceive::Unhandled(into_erased(declined))),
-    }
-  }
-}
-
-fn into_erased<T: Send + 'static>(message: T) -> Box<dyn Any + Send> {
-  let boxed: Box<dyn Any + Send> = Box::new(message);
-  match boxed.downcast::<Box<dyn Any + Send>>() {
-    | Ok(inner) => *inner,
-    | Err(erased) => erased,
+    self.receive_partial(ctx, typed)
   }
 }
 

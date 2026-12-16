@@ -35,6 +35,18 @@ pub(crate) enum PartialAnyReceive<T: 'static> {
 }
 
 impl<T: 'static> PartialAnyReceive<T> {
+  /// Erases a declined value once, retaining an already boxed message as-is.
+  pub(crate) fn declined(message: T) -> Self
+  where
+    T: Send,
+  {
+    let boxed: Box<dyn Any + Send> = Box::new(message);
+    Self::Unhandled(match boxed.downcast::<Box<dyn Any + Send>>() {
+      | Ok(inner) => *inner,
+      | Err(erased) => erased,
+    })
+  }
+
   /// Returns the next behavior, dropping any returned payload as `unhandled`.
   #[must_use]
   pub(crate) fn into_behavior(self) -> Behavior<T> {

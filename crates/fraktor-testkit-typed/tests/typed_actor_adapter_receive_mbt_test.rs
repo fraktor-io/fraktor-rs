@@ -281,17 +281,20 @@ impl Harness {
     let adapters = self.kit.create_test_probe::<ActorRef<u32>>();
     let reply = adapters.actor_ref().clone();
     let ack = self.events.actor_ref().clone();
+    let monitor = self.kit.create_test_probe::<String>();
+    let observer = monitor.actor_ref().clone();
     let actor = self.kit.spawn(Behaviors::setup(move |ctx| {
       reply.tell(ctx.message_adapter(|n: u32| format!("adapted:{n}")));
       let ack = ack.clone();
-      Behaviors::receive_message_partial(move |message: String| match message.as_str() {
+      let behavior = Behaviors::receive_message_partial(move |message: String| match message.as_str() {
         | "handle" => {
           ack.tell(message);
           PartialReceive::Handled(Behaviors::same())
         },
         | "consume" => PartialReceive::Handled(Behaviors::unhandled()),
         | _ => PartialReceive::Unhandled(message),
-      })
+      });
+      Behaviors::monitor(observer.clone(), behavior)
     }));
     let adapter = adapters.receive_message();
     let upcast = actor.unsafe_upcast::<String>();

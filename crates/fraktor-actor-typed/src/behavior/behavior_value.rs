@@ -449,24 +449,19 @@ impl<T: 'static> Behavior<T> {
   where
     T: Send + 'static,
   {
-    match &self.kind {
+    let received = match &self.kind {
       | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
       | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
-      | Kind::Ignore => Ok(PartialAnyReceive::Handled(Behavior::same())),
-      | Kind::Stopped(_) | Kind::Failed(_) => Ok(PartialAnyReceive::Handled(self.clone())),
-      | Kind::Empty => Ok(PartialAnyReceive::Unhandled(message)),
-      | Kind::Extensible(behavior) => {
-        let next = behavior.receive_any(ctx, message)?;
-        Ok(PartialAnyReceive::Handled(next.start(ctx)?))
-      },
-      | Kind::Receive(behavior) => match behavior.receive_any_partial(ctx, message)? {
-        | PartialAnyReceive::Handled(next) => Ok(PartialAnyReceive::Handled(next.start(ctx)?)),
-        | unhandled @ PartialAnyReceive::Unhandled(_) => Ok(unhandled),
-      },
-      | Kind::Intercepted(behavior) => {
-        let next = behavior.receive_any(ctx, message)?;
-        Ok(PartialAnyReceive::Handled(next.start(ctx)?))
-      },
+      | Kind::Ignore => return Ok(PartialAnyReceive::Handled(Behavior::same())),
+      | Kind::Stopped(_) | Kind::Failed(_) => return Ok(PartialAnyReceive::Handled(self.clone())),
+      | Kind::Empty => return Ok(PartialAnyReceive::Unhandled(message)),
+      | Kind::Extensible(behavior) => PartialReceive::Handled(behavior.receive_any(ctx, message)?),
+      | Kind::Receive(behavior) => behavior.receive_any_partial(ctx, message)?,
+      | Kind::Intercepted(behavior) => behavior.receive_any(ctx, message)?,
+    };
+    match received {
+      | PartialReceive::Handled(next) => next.start(ctx).map(PartialAnyReceive::Handled),
+      | PartialReceive::Unhandled(declined) => Ok(PartialAnyReceive::declined(declined)),
     }
   }
 

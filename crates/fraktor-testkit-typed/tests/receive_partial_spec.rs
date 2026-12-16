@@ -393,10 +393,10 @@ fn an_intercepted_decline_publishes_only_once_per_delivery() {
   let actor = kit.spawn(Behaviors::monitor(monitor.actor_ref().clone(), behavior));
   actor.tell(41);
   monitor.expect_message(41);
-  unhandled.receive_message();
+  assert_eq!(unhandled.receive_message().with_message::<u32, _>(|value| *value), Some(41));
   unhandled.expect_no_message();
   actor.unsafe_upcast::<u32>().tell(42);
   monitor.expect_message(42);
-  unhandled.receive_message();
+  assert_eq!(unhandled.receive_message().with_message::<u32, _>(|value| *value), Some(42));
   unhandled.expect_no_message();
 }
