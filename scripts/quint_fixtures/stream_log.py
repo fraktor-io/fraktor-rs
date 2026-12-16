@@ -19,8 +19,12 @@ FIXTURE = stream_fixture(
     mutants=(
         Mutant(
             name="extract_when_off",
-            edits=(("s' = { ...onPush(s), nextElem: s.nextElem + 1 }",
-                    "s' = { ...onPush(s), nextElem: s.nextElem + 1, extractCalls: s.extractCalls + 1 }"),),
+            edits=(
+                (
+                    "s' = { ...onPush(s), nextElem: s.nextElem + 1 }",
+                    "s' = { ...onPush(s), nextElem: s.nextElem + 1, extractCalls: s.extractCalls + 1 }",
+                ),
+            ),
             runs=("plainLogDisabledElementTest",),
         ),
     ),

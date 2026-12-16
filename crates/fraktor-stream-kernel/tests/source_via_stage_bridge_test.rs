@@ -31,11 +31,11 @@ mod support {
 use std::{
   error, fmt,
   future::poll_fn,
-  task::Poll,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
   },
+  task::Poll,
   thread,
   time::{Duration, Instant},
 };
@@ -262,7 +262,10 @@ fn delivers_normally_with_deferred_cancellation() {
     CancellationStrategy::CompleteStage,
   ));
   let signals = run(Source::from_vec(vec![1, 2]).log("bridge").with_attributes(deferred), &mat, i64::MAX);
-  assert_eq!(*signals.lock().expect("signals"), [Signal::Subscribe, Signal::Next(1), Signal::Next(2), Signal::Complete]);
+  assert_eq!(
+    *signals.lock().expect("signals"),
+    [Signal::Subscribe, Signal::Next(1), Signal::Next(2), Signal::Complete]
+  );
 }
 
 #[test]
@@ -271,14 +274,15 @@ fn delays_upstream_cancellation_until_the_timer_fires() {
   let upstream = ActorOutputBoundary::<i32>::new();
   let cancellations = Arc::new(AtomicUsize::new(0));
   let observed = cancellations.clone();
-  upstream.set_signal_hooks(Arc::new(|_| {}), Arc::new(move || {
-    observed.fetch_add(1, Ordering::SeqCst);
-  }));
+  upstream.set_signal_hooks(
+    Arc::new(|_| {}),
+    Arc::new(move || {
+      observed.fetch_add(1, Ordering::SeqCst);
+    }),
+  );
   let delay = TestTime::dilated(Duration::from_millis(100));
-  let attrs = Attributes::cancellation_strategy(CancellationStrategy::after_delay(
-    delay,
-    CancellationStrategy::CompleteStage,
-  ));
+  let attrs =
+    Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
   let (recorder, _) = Recorder::new(1);
   let () = Source::from_publisher(upstream)
     .log("bridge")
@@ -418,13 +422,14 @@ fn observe_cancel(mat: &StreamMaterializer, delay: Duration) -> (Arc<dyn Subscri
   let upstream = ActorOutputBoundary::<i32>::new();
   let events = Arc::new(Mutex::new(Vec::new()));
   let observed = events.clone();
-  upstream.set_signal_hooks(Arc::new(|_| {}), Arc::new(move || {
-    observed.lock().unwrap().push(Instant::now());
-  }));
-  let attrs = Attributes::cancellation_strategy(CancellationStrategy::after_delay(
-    delay,
-    CancellationStrategy::CompleteStage,
-  ));
+  upstream.set_signal_hooks(
+    Arc::new(|_| {}),
+    Arc::new(move || {
+      observed.lock().unwrap().push(Instant::now());
+    }),
+  );
+  let attrs =
+    Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
   let (recorder, _) = Recorder::new(1);
   let () = Source::from_publisher(upstream)
     .log("bridge")
@@ -479,13 +484,19 @@ fn upstream_completion_before_deadline_suppresses_late_cancel() {
   let upstream = ActorOutputBoundary::<i32>::new();
   let count = Arc::new(AtomicUsize::new(0));
   let observed = count.clone();
-  upstream.set_signal_hooks(Arc::new(|_| {}), Arc::new(move || {
-    observed.fetch_add(1, Ordering::SeqCst);
-  }));
+  upstream.set_signal_hooks(
+    Arc::new(|_| {}),
+    Arc::new(move || {
+      observed.fetch_add(1, Ordering::SeqCst);
+    }),
+  );
   let delay = TestTime::dilated(Duration::from_millis(60));
-  let attrs = Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
+  let attrs =
+    Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
   let (recorder, signals) = Recorder::new(1);
-  let () = Source::from_publisher(upstream.clone()).log("bridge").with_attributes(attrs)
+  let () = Source::from_publisher(upstream.clone())
+    .log("bridge")
+    .with_attributes(attrs)
     .run_with(&Sink::from_subscriber(recorder.clone()), &mat);
   let sub = recorder.subscription.lock().unwrap().take().unwrap();
   sub.cancel();

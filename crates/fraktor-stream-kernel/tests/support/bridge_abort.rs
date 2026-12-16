@@ -58,7 +58,7 @@ impl FlowStage for ObservedLog {
 
 #[derive(Default)]
 struct Observer {
-  sub:           Mutex<Option<Arc<dyn Subscription>>>,
+  sub: Mutex<Option<Arc<dyn Subscription>>>,
   notifications: AtomicUsize,
 }
 

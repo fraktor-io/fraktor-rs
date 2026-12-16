@@ -56,21 +56,21 @@ use support::{CapturedLog, LogProbe, TestSystem};
 #[derive(Deserialize)]
 struct Row {
   action: String,
-  s:      Value,
+  s: Value,
 }
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  step:     usize,
-  action:   String,
-  actual:   Value,
+  step: usize,
+  action: String,
+  actual: Value,
   expected: Value,
 }
 
 #[derive(Default)]
 struct Output {
-  sub:      Mutex<Option<Arc<dyn Subscription>>>,
-  items:    Mutex<Vec<i32>>,
+  sub: Mutex<Option<Arc<dyn Subscription>>>,
+  items: Mutex<Vec<i32>>,
   terminal: Mutex<Option<Result<(), String>>>,
 }
 
@@ -105,16 +105,16 @@ fn level(value: &Value) -> LogLevel {
 }
 
 struct Harness {
-  _system:    ActorSystem,
-  _mat:       StreamMaterializer,
-  probe:      LogProbe,
-  origin:     String,
-  upstream:   Arc<ActorOutputBoundary<i32>>,
-  output:     Arc<Output>,
-  calls:      Arc<AtomicUsize>,
-  cancelled:  Arc<AtomicBool>,
-  next:       i32,
-  config:     Value,
+  _system: ActorSystem,
+  _mat: StreamMaterializer,
+  probe: LogProbe,
+  origin: String,
+  upstream: Arc<ActorOutputBoundary<i32>>,
+  output: Arc<Output>,
+  calls: Arc<AtomicUsize>,
+  cancelled: Arc<AtomicBool>,
+  next: i32,
+  config: Value,
   stopped_at: Option<usize>,
 }
 

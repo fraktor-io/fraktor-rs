@@ -550,13 +550,16 @@ impl<T: Send + 'static> BridgeDriver<T> {
     };
     if let Some(system) = &self.system {
       let task: Box<dyn SchedulerTask> = Box::new(FnSchedulerTask::run_on_close(deliver));
-      let handle = system.scheduler().schedule_once(delay, Arc::from(task), system.default_task_executor())
+      let handle = system
+        .scheduler()
+        .schedule_once(delay, Arc::from(task), system.default_task_executor())
         .map_err(StreamError::from_error)?;
       return Ok(Box::new(move || {
         handle.cancel();
       }));
     }
-    let timer = execution_host().deadline_timer()
+    let timer = execution_host()
+      .deadline_timer()
       .ok_or_else(|| StreamError::from_message("AfterDelay requires a host deadline timer"))?;
     Ok(timer.schedule_after(delay, Box::new(move || Some(Box::new(deliver)))))
   }

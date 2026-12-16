@@ -24,11 +24,14 @@ mod support {
   mod test_system;
   mod test_time;
 
-  pub(super) use test_system::TestSystem;
   pub(super) use log_probe::{CapturedLog, LogProbe};
+  pub(super) use test_system::TestSystem;
 }
 
-use std::{error, fmt, sync::{Arc, Mutex}};
+use std::{
+  error, fmt,
+  sync::{Arc, Mutex},
+};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::ActorSystem,

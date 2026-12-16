@@ -35,10 +35,10 @@ use super::test_time::TestTime;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CapturedLog {
-  pub(crate) level:         LogLevel,
-  pub(crate) source:        String,
-  pub(crate) message:       String,
-  pub(crate) has_cause:     bool,
+  pub(crate) level: LogLevel,
+  pub(crate) source: String,
+  pub(crate) message: String,
+  pub(crate) has_cause: bool,
   pub(crate) cause_message: Option<String>,
 }
 
@@ -54,7 +54,7 @@ impl CapturedLog {
 
 pub(crate) struct LogProbe {
   records: Arc<Mutex<Vec<CapturedLog>>>,
-  system:  WeakActorSystem,
+  system: WeakActorSystem,
 }
 
 static PROBE_COUNTER: AtomicUsize = AtomicUsize::new(0);
