@@ -1442,12 +1442,12 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         # execution-host-link-check: ubuntu-latest row uses fraktor-pr for same-repo PR,
         # ubuntu-latest for fork PR; macos-15-intel always stays macos-15-intel.
         link_runs_on = self.ci["jobs"]["execution-host-link-check"]["runs-on"]
-        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "ubuntu-latest"}}), ARM64_PR_LABELS)
+        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "ubuntu-latest"}}), COMMON_PR_LABELS)
         self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "ubuntu-latest"}}), "ubuntu-latest")
         self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         merge_group = ci_context("merge_group")
-        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), ARM64_LABELS)
+        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), COMMON_LABELS)
         self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
 
         # Gate runs on ubuntu-latest for all PRs (same-repo, fork, deleted fork) (#2081).
@@ -1460,7 +1460,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         unguarded = self.ci["jobs"]["check"]["runs-on"].replace(
             "&& github.event.pull_request.head.repo.full_name == github.repository", ""
         )
-        self.assertEqual(evaluate(unguarded, fork_pr), ARM64_PR_LABELS)
+        self.assertEqual(evaluate(unguarded, fork_pr), COMMON_PR_LABELS)
 
     def test_check_workflows_check_pr_matches_updated_ci(self):
         # Negative control 5 (#2043): check_workflows_check_pr STEPS must drop the removed light step.
@@ -2139,7 +2139,7 @@ class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
         for job, part, labels, pr_labels in (
             ("quint-parts", None, COMMON_LABELS, COMMON_PR_LABELS),
             ("quint", "specs", COMMON_LABELS, COMMON_PR_LABELS),
-            ("quint", "mbt", ARM64_LABELS, ARM64_PR_LABELS),
+            ("quint", "mbt", COMMON_LABELS, COMMON_PR_LABELS),
         ):
             runs_on = ci["jobs"][job]["runs-on"]
             matrix = {"matrix": {"part": part}}
@@ -2174,19 +2174,19 @@ QUINT = "quint on node; its evaluator is pinned per architecture"
 # the x64 slot both take it; an ARM64-only job keeps asking for ARM64. A key is
 # (workflow, job, row), where row is the matrix value runs-on reads, or "".
 SELF_HOSTED_RUNNERS = {
-    ("ci.yml", "check", ""): (ARM64_ONLY, "builds and runs the Rust workspace tests; #167 keeps Rust tests on ARM64"),
-    ("ci.yml", "fast-gates", ""): (ARM64_ONLY, "python tests build Rust, and check:aislop runs cargo clippy"),
+    ("ci.yml", "check", ""): (INDEPENDENT, "Rust workspace tests and checks run on both ARM64 and X64 (#845)"),
+    ("ci.yml", "fast-gates", ""): (INDEPENDENT, "python tests, pinned cargo-deny, and check:aislop support ARM64 and X64 (#845)"),
     ("ci.yml", "quint-parts", ""): (INDEPENDENT, "a python script picks the quint parts"),
     ("ci.yml", "quint", "specs"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "fixtures"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "mutants"): (INDEPENDENT, QUINT),
-    ("ci.yml", "quint", "mbt"): (ARM64_ONLY, "replays the traces with native Rust tests (cargo test)"),
-    ("ci.yml", "no-std-reentry", ""): (ARM64_ONLY, "native Rust tests (cargo test)"),
-    ("ci.yml", "kernel-no-std", ""): (ARM64_ONLY, "native Rust tests (cargo test)"),
-    ("ci.yml", "execution-host-link-check", "ubuntu-latest"): (ARM64_ONLY, "links with the host linker"),
-    ("ci.yml", "embedded-link-check", ""): (ARM64_ONLY, "builds Rust and its build scripts on the host"),
-    ("ci.yml", "fsm-timer-scan-coverage", ""): (ARM64_ONLY, "coverage counts of a native test binary"),
-    ("ci.yml", "condition-one-coverage", ""): (ARM64_ONLY, "coverage counts of a native test binary"),
+    ("ci.yml", "quint", "mbt"): (INDEPENDENT, "quint-evaluator and rust-cache isolate ARM64 and X64 (#845)"),
+    ("ci.yml", "no-std-reentry", ""): (INDEPENDENT, "Rust no_std/std tests and thumbv7em check support ARM64 and X64 (#845)"),
+    ("ci.yml", "kernel-no-std", ""): (INDEPENDENT, "kernel-source-tests run on both ARM64 and X64 (#845)"),
+    ("ci.yml", "execution-host-link-check", "ubuntu-latest"): (INDEPENDENT, "links with the host Linux linker on ARM64 and X64 (#845)"),
+    ("ci.yml", "embedded-link-check", ""): (INDEPENDENT, "cross-links thumbv7em via rust-lld on ARM64 and X64 (#845)"),
+    ("ci.yml", "fsm-timer-scan-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
+    ("ci.yml", "condition-one-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
     ("main-pr-ci.yml", "gate", ""): (INDEPENDENT, "a shell step reads the job results"),
     ("quint-verify.yml", "quint-verify-pr", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
@@ -2269,7 +2269,8 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
             runs_on = self.workflows[workflow]["jobs"][job_id]["runs-on"]
             if side != INDEPENDENT or not isinstance(runs_on, str):
                 continue
-            matrix = {"part": row} if row else {}
+            key = RUNNER_ROWS[(workflow, job_id)][0] if (workflow, job_id) in RUNNER_ROWS else None
+            matrix = {key: row} if key else {}
             with self.subTest(workflow=workflow, job=job_id, row=row):
                 self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), COMMON_LABELS)
                 if workflow != "main-pr-ci.yml":
@@ -2288,17 +2289,18 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
         )
 
     def test_dropping_arm64_from_an_arm64_only_job_is_caught(self):
-        job = self.workflows["ci.yml"]["jobs"]["check"]
+        job = self.workflows["lean-verify.yml"]["jobs"]["verify"]
         job["runs-on"] = job["runs-on"].replace('"ARM64", ', "")
         self.assertIn(
-            "ci.yml check on merge_group: ARM64-only job does not ask for ARM64", runner_label_gaps(self.workflows)
+            "lean-verify.yml verify on pull_request: ARM64-only job does not ask for ARM64",
+            runner_label_gaps(self.workflows),
         )
 
-    def test_the_mbt_part_on_the_common_pool_is_caught(self):
-        job = self.workflows["ci.yml"]["jobs"]["quint"]
-        job["runs-on"] = job["runs-on"].replace("matrix.part == 'mbt'", "matrix.part == 'none'")
+    def test_re_adding_arm64_to_ci_check_is_caught(self):
+        job = self.workflows["ci.yml"]["jobs"]["check"]
+        job["runs-on"] = job["runs-on"].replace('"linux", "fraktor"', '"linux", "ARM64", "fraktor"')
         self.assertIn(
-            "ci.yml quint (mbt) on merge_group: ARM64-only job does not ask for ARM64",
+            "ci.yml check on merge_group: architecture-independent job asks for ARM64",
             runner_label_gaps(self.workflows),
         )
 
@@ -3149,18 +3151,16 @@ EVERY_INPUT_CHANGED = {
 LEAN_LABELS = ["self-hosted", "linux", "ARM64", "fraktor-lean"]
 HEAVY_PR_RUNNERS = {
     "ci.yml": {
-        "check": [ARM64_PR_LABELS],
-        "fast-gates": [ARM64_PR_LABELS],
-        # The specs, fixtures and mutants parts of quint ask for no CPU label
-        # (#600); its mbt part, pinned by MergeGroupGateTakesASelfHostedRunner, stays on ARM64.
+        "check": [COMMON_PR_LABELS],
+        "fast-gates": [COMMON_PR_LABELS],
         "quint-parts": [COMMON_PR_LABELS],
         "quint": [COMMON_PR_LABELS],
-        "no-std-reentry": [ARM64_PR_LABELS],
-        "kernel-no-std": [ARM64_PR_LABELS],
-        "execution-host-link-check": [ARM64_PR_LABELS, "macos-15-intel"],
-        "embedded-link-check": [ARM64_PR_LABELS],
-        "fsm-timer-scan-coverage": [ARM64_PR_LABELS],
-        "condition-one-coverage": [ARM64_PR_LABELS],
+        "no-std-reentry": [COMMON_PR_LABELS],
+        "kernel-no-std": [COMMON_PR_LABELS],
+        "execution-host-link-check": [COMMON_PR_LABELS, "macos-15-intel"],
+        "embedded-link-check": [COMMON_PR_LABELS],
+        "fsm-timer-scan-coverage": [COMMON_PR_LABELS],
+        "condition-one-coverage": [COMMON_PR_LABELS],
         "pr-ci-jobs": ["ubuntu-latest"],
         "id-allocator": ["ubuntu-latest"],
         "windows": ["windows-latest"],
@@ -3191,13 +3191,11 @@ DRAFT_RUNNERS = {
 MERGE_GROUP_RUNNERS = {
     "ci.yml": {
         **{
-            job: [ARM64_LABELS]
+            job: [COMMON_LABELS]
             for job in HEAVY_PR_RUNNERS["ci.yml"]
-            if job not in ("pr-ci-jobs", "id-allocator", "windows", "quint-parts", "quint")
+            if job not in ("pr-ci-jobs", "id-allocator", "windows")
         },
-        "quint-parts": [COMMON_LABELS],
-        "quint": [COMMON_LABELS],
-        "execution-host-link-check": [ARM64_LABELS, "macos-15-intel"],
+        "execution-host-link-check": [COMMON_LABELS, "macos-15-intel"],
         "pr-ci-jobs": ["ubuntu-latest"],
         "id-allocator": ["ubuntu-latest"],
         "windows": ["windows-latest"],
