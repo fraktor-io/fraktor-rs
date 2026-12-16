@@ -136,10 +136,30 @@ fn reconcile(raw: &str, summary: &str, read_view: impl Fn(&str) -> (String, Stri
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Group<'a> {
+enum Group {
   Single(usize),
-  // Several closures in one generic can share the same source lines.
-  Instantiations(Vec<usize>, Option<&'a str>),
+  Instantiations(Vec<usize>, String),
+}
+
+fn parent_path(name: &str) -> String {
+  // LLVM also groups plain names generated at the same macro definition.
+  if !name.contains('<') && !name.contains("::{closure#") {
+    return String::new();
+  }
+  // Keep the qualified path and closure ordinals, dropping only type arguments.
+  let mut path = String::new();
+  let mut depth = 0;
+  let mut previous = None;
+  for ch in name.chars() {
+    match ch {
+      | '<' if previous.is_some() => depth += 1,
+      | '>' if depth > 0 && previous != Some('-') => depth -= 1,
+      | _ if depth == 0 => path.push(ch),
+      | _ => {},
+    }
+    previous = Some(ch);
+  }
+  path
 }
 
 fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) -> (usize, usize) {
@@ -150,7 +170,7 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
   }
   let mut rows = Vec::new();
   for row in functions.lines() {
-    if !row.starts_with(char::is_whitespace) && row.ends_with(':') {
+    if row.ends_with(':') && !row.starts_with(|c: char| c.is_whitespace() || c.is_ascii_digit()) {
       rows.push((&row[..row.len() - 1], String::new()));
     } else if let Some((_, body)) = rows.last_mut() {
       body.push_str(row);
@@ -174,8 +194,7 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
     let key = match instances.get_mut(name) {
       | Some(count) if *count > 0 => {
         *count -= 1;
-        let closure = name.split_once("::{closure#").map(|(_, suffix)| suffix);
-        Group::Instantiations(lines.keys().copied().collect(), closure)
+        Group::Instantiations(lines.keys().copied().collect(), parent_path(name))
       },
       | _ => Group::Single(index),
     };
@@ -411,6 +430,37 @@ mod tests {
   fn matching_lines_alone_do_not_prove_instantiation() {
     let raw = RAW.replace("FNF:2", "FNF:1").replace("LF:3", "LF:2");
     verify(&raw, VIEW, "one:\n3|1|a\n5|0|b\ntwo:\n3|0|a\n5|0|b\n", (2, 1));
+  }
+
+  #[test]
+  fn distinct_generic_parents_keep_their_own_best_instance() {
+    let raw = "SF:a.rs\nFN:1,a\nFN:1,b\nFN:1,c\nFN:1,d\nFNF:2\nDA:1,1\nLF:2\nLH:2\n";
+    for suffix in ["", "::{closure#0}"] {
+      let mut view = String::from("1|1|shared\n");
+      let mut functions = String::new();
+      for (parent, ty, hit) in [("a", "u8", 1), ("b", "u8", 0), ("a", "Vec<u16>", 0), ("b", "Vec<u16>", 1)] {
+        let name = format!("m::{parent}::<{ty}>{suffix}");
+        view.push_str(&format!("  | {name}:\n"));
+        functions.push_str(&format!("{name}:\n1|{hit}|shared\n"));
+      }
+      assert_eq!(verify(raw, &view, &functions, (2, 2)), (1, 1));
+    }
+  }
+
+  #[test]
+  #[should_panic(expected = "a.rs: FNF:1")]
+  fn rejects_collapsed_parents_with_the_same_closure_ordinal() {
+    let raw = "SF:a.rs\nFN:1,a\nFN:1,b\nFNF:1\nDA:1,1\nLF:1\nLH:1\n";
+    let view = "1|1|shared\n  | a::<u8>::{closure#0}:\n  | b::<u8>::{closure#0}:\n";
+    let functions = "a::<u8>::{closure#0}:\n1|1|shared\nb::<u8>::{closure#0}:\n1|1|shared\n";
+    verify(raw, view, functions, (1, 1));
+  }
+
+  #[test]
+  fn unindented_source_rows_ending_in_colons_are_not_headers() {
+    let raw = "SF:a.rs\nFN:10000,f\nFNF:1\nDA:10000,1\nDA:100000,0\nLF:2\nLH:1\n";
+    let view = "10000|      1|let x:\n100000|      0|let y:\n";
+    assert_eq!(verify(raw, view, &format!("f:\n{view}"), (2, 1)), (2, 1));
   }
 
   #[test]
