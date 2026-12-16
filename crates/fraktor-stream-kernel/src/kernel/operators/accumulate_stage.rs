@@ -211,16 +211,13 @@ struct Accumulator<In, S, Out> {
   pending_failure: Option<(Out, StreamError)>,
 }
 
-impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
-  fn start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let (state, initial) = StreamError::catching(|| (self.seed)())?;
-    self.state = Some(state);
-    if let Some(value) = initial {
-      cx.emit(OUT, value).map_err(StreamError::from_protocol)?;
-    }
-    Ok(())
+impl<In, S, Out> Drop for Accumulator<In, S, Out> {
+  fn drop(&mut self) {
+    drop(self.close());
   }
+}
 
+impl<In, S, Out> Accumulator<In, S, Out> {
   fn close(&mut self) -> Result<Option<Out>, StreamError> {
     if self.close_on_stop {
       self.finish_state()
@@ -234,6 +231,17 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
       | Some(state) => StreamError::catching(|| (self.finish)(state))?,
       | None => Ok(None),
     }
+  }
+}
+
+impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
+  fn start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let (state, initial) = StreamError::catching(|| (self.seed)())?;
+    self.state = Some(state);
+    if let Some(value) = initial {
+      cx.emit(OUT, value).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
   }
 
   fn complete(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
