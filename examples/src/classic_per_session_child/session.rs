@@ -36,6 +36,12 @@ impl Session {
   pub(super) fn new(who: String, requester: ActorRef, cabinet: ActorRef, drawer: ActorRef) -> Self {
     Self { who, requester, cabinet, drawer, keys: None, wallet: None }
   }
+
+  fn ready_to_leave(&self) -> Option<ReadyToLeaveHome> {
+    let keys = self.keys.as_ref()?;
+    let wallet = self.wallet.as_ref()?;
+    Some(ReadyToLeaveHome { who: self.who.clone(), keys: keys.clone(), wallet: wallet.clone() })
+  }
 }
 
 impl Actor for Session {
@@ -51,8 +57,7 @@ impl Actor for Session {
     } else if let Some(wallet) = message.downcast_ref::<Wallet>() {
       self.wallet = Some(wallet.clone());
     }
-    if let (Some(keys), Some(wallet)) = (&self.keys, &self.wallet) {
-      let ready = ReadyToLeaveHome { who: self.who.clone(), keys: keys.clone(), wallet: wallet.clone() };
+    if let Some(ready) = self.ready_to_leave() {
       ctx.tell(&self.requester, ready);
       let child = ctx.self_ref();
       ctx.stop(&child);

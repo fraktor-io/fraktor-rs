@@ -1,0 +1,11 @@
+{
+  "rust_paths": [
+    "examples/src/classic_per_session_child/session.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ClassicPerSessionChildExample.lean",
+    "tools/lean/ClassicPerSessionChildExample/*"
+  ],
+  "axioms_file": null,
+  "extract": null
+}
