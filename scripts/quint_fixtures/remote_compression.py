@@ -57,7 +57,7 @@ FIXTURE = Fixture(
             name="decode_old_uid",
             edits=(("readWith(query, true, true, true)", "readWith(query, false, true, true)"),),
             runs=("newPeerClearsTablesTest",),
-            violates=("currentUidOnly", "readFrame"),
+            violates=("failureMatchesQuery", "readFrame"),
         ),
         Mutant(
             name="mix_version_and_dictionary",
