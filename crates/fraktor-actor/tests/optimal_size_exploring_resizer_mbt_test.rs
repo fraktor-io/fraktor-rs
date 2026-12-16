@@ -273,6 +273,21 @@ impl Harness {
     }
   }
 
+  fn check_step(&mut self, step: &Step) -> Result<(), Difference> {
+    self.apply(&step.action);
+    let actual = self.observe();
+    // Compare streak_start only when in_streak is true (spec keeps stale streakStart when cleared).
+    let expected = ObservedState {
+      streak_start: if step.state.in_streak { step.state.streak_start } else { 0 },
+      perf_log_count: usize::from(step.state.perf_log_count > 0),
+      ..step.state
+    };
+    if actual != expected {
+      return Err(Difference { action: step.action.clone(), model: expected, actual });
+    }
+    Ok(())
+  }
+
   fn observe(&self) -> ObservedState {
     let record = self.resizer.record();
     let streak = record.underutilization_streak();
@@ -322,16 +337,8 @@ fn replay_all(steps: &[Step]) -> Vec<Difference> {
   let mut harness = Harness::new();
   let mut diffs = Vec::new();
   for step in steps {
-    harness.apply(&step.action);
-    let actual = harness.observe();
-    // Compare streak_start only when in_streak is true (spec keeps stale streakStart when cleared).
-    let expected = ObservedState {
-      streak_start: if step.state.in_streak { step.state.streak_start } else { 0 },
-      perf_log_count: usize::from(step.state.perf_log_count > 0),
-      ..step.state
-    };
-    if actual != expected {
-      diffs.push(Difference { action: step.action.clone(), model: expected, actual });
+    if let Err(diff) = harness.check_step(step) {
+      diffs.push(diff);
     }
   }
   diffs
