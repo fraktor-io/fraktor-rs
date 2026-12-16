@@ -28,7 +28,7 @@ pub(crate) enum StartWaitStep {
   FailedToStart,
   /// The default startup timeout elapsed before startup completed.
   TimedOut,
-  /// Startup is still pending before the deadline; attempt one non-blocking
+  /// Startup is still pending before the deadline; attempt one
   /// step via `try_run_one`.
   DriveNonBlocking,
 }
@@ -53,10 +53,8 @@ impl StartWaitStep {
     }
   }
 
-  /// Returns whether the wait loop should pause briefly after a non-blocking
-  /// `try_run_one` call: `Some(true)` delivered work and re-checks immediately,
-  /// while `Some(false)` (idle) and `None` (permit held by another thread)
-  /// pause without blocking on the permit.
+  /// Recheck immediately after delivery. Pause for an idle step or a missing
+  /// outcome. Both system handles currently return `Some(delivered)`.
   pub(crate) const fn should_sleep(try_run_outcome: Option<bool>) -> bool {
     !matches!(try_run_outcome, Some(true))
   }

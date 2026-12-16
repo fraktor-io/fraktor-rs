@@ -40,8 +40,6 @@
 | `crates/fraktor-actor/specs/resizable_pool.qnt` | `val` | `withinUpperBound` | L | `tools/lean/ResizerBounds/Proofs.lean::clamp_size_within_bounds` | Aeneas 抽出＋境界証明（#1771） |
 | `crates/fraktor-actor/specs/event_stream_subscriptions.qnt` | `action` | `startLoggers` | L | `tools/lean/LoggerInit/Proofs.lean::decide_refines`, `tools/lean/LoggerInit/Proofs.lean::decide_satisfies_spec` | Aeneas 抽出＋判定証明（#1925） |
 | `crates/fraktor-actor/specs/event_stream_subscriptions.qnt` | `val` | `onlyAnsweringLoggersStart` | L | `tools/lean/LoggerInit/Proofs.lean::only_answering_loggers_start`, `tools/lean/LoggerInit/Proofs.lean::only_timed_out_warns`, `tools/lean/LoggerInit/Proofs.lean::start_and_warn_mutually_exclusive` | Aeneas 抽出＋不変条件証明（#1925） |
-| `crates/fraktor-actor/specs/execution_permit.qnt` | `val` | `InvDeadlineWaitNeverBlocksOnPermit` | L | `tools/lean/StartWait/Proofs.lean::busy_permit_never_blocks_and_sleeps`, `tools/lean/StartWait/Proofs.lean::timed_out_when_unstarted_and_open_at_deadline` | 純粋ポーリング判定証明（#2008） |
-| `crates/fraktor-actor/specs/execution_permit.qnt` | `action` | `callCallingThread` | M | - | ①スレッド・ロック・並行スケジューラ駆動（Quint/MBT で検証） |
 | `crates/fraktor-actor/specs/bounded_push_wait.qnt` | `def` | `fromDuration` | L | `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::zero_duration_is_immediate`, `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::positive_duration_is_finite` | Quint は (秒, ナノ秒) が (0, 0)、(1, 0)、(0, 1)、(2, 3) の 4 入力を検査。Lean は秒が `u64` の範囲で、ナノ秒が 0 以上 10 億未満の全入力を証明（#2442） |
 | `crates/fraktor-actor/specs/bounded_push_wait.qnt` | `def` | `isImmediate` | L | `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::is_immediate_on_immediate`, `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::is_immediate_on_finite`, `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::is_immediate_on_infinite` | Aeneas 抽出＋3 変種の即時判定（#2442） |
 | `crates/fraktor-actor/specs/bounded_push_wait.qnt` | `val` | `zeroPushTimeout` | L | `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::zero_is_immediate` | Aeneas で抽出した `ZERO` の値（#2442） |
@@ -105,3 +103,12 @@
 | `tools/lean/ledger-domain/LedgerDomain/Done.lean` | `green_done_has_no_ignored_tests` | `tools/ledger-domain/src/lib.rs` | 台帳 done 判定の無視テスト除外証明 |
 | `tools/lean/syn-check/SynCheck/Properties.lean` | `firstForeign_some` | `tools/syn-check/judge/src/lib.rs` | `lock-callback` 判定器の外部型検出証明 |
 | `tools/lean/syn-check/SynCheck/Refine.lean` | `is_closure_trait_spec` | `tools/syn-check/judge/src/lib.rs` | `syn-check` 判定器ループの洗練証明 |
+| `tools/lean/StartWait/Proofs.lean` | `timed_out_when_unstarted_and_open_at_deadline` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | An open mailbox with startup still pending times out at the deadline. |
+| `tools/lean/StartWait/Proofs.lean` | `never_continues_when_started_or_closed` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | Startup or closure takes precedence over timeout and polling. |
+| `tools/lean/StartWait/Proofs.lean` | `closed_before_start_always_fails` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | Closure before startup fails startup. |
+| `tools/lean/StartWait/Proofs.lean` | `started_and_open_always_succeeds` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | Startup with an open mailbox succeeds. |
+| `tools/lean/StartWait/Proofs.lean` | `drive_only_when_pending_before_deadline` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | Only a pending start before the deadline can drive another step. |
+| `tools/lean/StartWait/Proofs.lean` | `missing_poll_result_sleeps` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | The helper treats a missing result as idle. |
+| `tools/lean/StartWait/Proofs.lean` | `idle_step_sleeps` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | An idle step requests a pause. |
+| `tools/lean/StartWait/Proofs.lean` | `delivered_step_rechecks_without_sleep` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | A delivery triggers an immediate recheck. |
+| `tools/lean/StartWait/Proofs.lean` | `bounded_sleep_within_remaining_and_cap` | `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs` | The pause is bounded by the remaining time and the polling cap. |

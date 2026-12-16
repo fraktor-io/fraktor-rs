@@ -1,13 +1,7 @@
 import HeavyQueueGuard
 
-/-! Pure start-wait step and non-blocking poll decision rules for
+/-! Pure startup and polling decisions for
 `TestActorRef::wait_for_start` and `TestFsmRef::start` (#2008).
-
-Source specification (Quint):
-* `crates/fraktor-actor/specs/execution_permit.qnt`:
-  - `InvDeadlineWaitNeverBlocksOnPermit`
-  - `deadlineWaitProbeWith` / `tryLendProbe`
-  - `stepDeadlineWait` / `deadlineWaitUsesTryLendTest`
 
 Rust counterpart:
 * `crates/fraktor-testkit/src/test_actor_ref/start_wait_step.rs`:
@@ -21,10 +15,10 @@ Informal argument:
   holds, the loop terminates immediately as `started` or `failedToStart`; when
   neither holds and the deadline has been reached (`beforeDeadline = false`),
   `decide` returns `timedOut` unconditionally.
-* `shouldSleep` maps the non-blocking `try_run_one` outcome (`Option Bool`) so that
-  only `some true` (work delivered) skips sleeping, whereas `none` (permit held by
-  another thread, `REFUSED` in `execution_permit.qnt`) and `some false` (idle)
-  yield to a bounded sleep clamped by `min remaining cap`.
+* Both system handles return `some` after driving one step. Only `some true`
+  (work delivered) skips sleeping. The helper also accepts `none` and treats
+  it like an idle step. These rules describe the decision between calls,
+  without bounding the time the synchronous drive itself can take.
 * All decision properties follow by finite case analysis over booleans and
   `Option Bool`, and the sleep bound follows directly from `Nat.min_le_left` and
   `Nat.min_le_right`. -/
@@ -89,7 +83,7 @@ theorem started_and_open_always_succeeds (beforeDeadline failIfClosedAfterStart 
     decide true false beforeDeadline failIfClosedAfterStart = .started := by
   cases beforeDeadline <;> cases failIfClosedAfterStart <;> rfl
 
-/-- A non-blocking drive step is attempted if and only if the actor is still
+/-- A drive step is requested if and only if the actor is still
 unstarted, open, and before its deadline. -/
 theorem drive_only_when_pending_before_deadline
     (hasStarted isClosed beforeDeadline failIfClosedAfterStart : Bool) :
@@ -98,10 +92,8 @@ theorem drive_only_when_pending_before_deadline
   cases hasStarted <;> cases isClosed <;> cases beforeDeadline <;> cases failIfClosedAfterStart <;>
     simp [decide]
 
-/-- When `try_run_one` returns `none` (another thread holds the execution
-permit, `REFUSED` in `execution_permit.qnt`), the caller yields to a bounded
-sleep instead of blocking on the permit. -/
-theorem busy_permit_never_blocks_and_sleeps : shouldSleep none = true := by
+/-- The fallback for a missing poll outcome agrees with the idle case. -/
+theorem missing_poll_result_sleeps : shouldSleep none = true := by
   rfl
 
 /-- When `try_run_one` returns `some false` (idle), the caller yields to a

@@ -58,8 +58,7 @@ trait StartSystem {
   /// Returns the default timeout to wait for start, or `None` when the
   /// creation runs inside an actor and cannot wait.
   fn start_timeout(&self) -> Option<Duration>;
-  /// Returns the user guardian before spawning when available, avoiding a
-  /// post-spawn permit lend that a blocked pooled factory could stall.
+  /// Returns the user guardian before spawning when available.
   fn guardian_ref(&self) -> Option<ActorRef>;
 }
 

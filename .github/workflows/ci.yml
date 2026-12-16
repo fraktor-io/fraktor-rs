@@ -827,10 +827,10 @@ jobs:
   # The no_std re-entry of #689. The verify crate sits outside the workspace,
   # so fraktor-actor is built without std there: the default run is the
   # no_std build and `--features std` the std one, each running the
-  # scenarios, the declared execution contexts and the replay of
-  # execution_permit.qnt's traces. The thumbv7em check builds the scenarios,
-  # the boundary written before `reentry_context_id` and the Cortex-M
-  # example for a board. It is its own job so the check job keeps its time.
+  # scenarios, the declared execution contexts and the dispatcher creation
+  # replay. The thumbv7em check builds the scenarios, the boundary written
+  # before `reentry_context_id` and the Cortex-M example for a board.
+  # A separate job keeps the check job within its time limit.
   no-std-reentry:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}

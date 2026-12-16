@@ -30,7 +30,7 @@ spin = { version = "0.9", default-features = false, features = ["mutex", "spin_m
 # The host's critical-section provider, as a board's HAL supplies one on
 # a target.
 critical-section = { version = "1.2", features = ["std"] }
-# Reads the Quint traces of tests/execution_permit_traces.json.
+# Deserialize Quint traces for the dispatcher and typed pipe-to-self replays.
 itf = "0.4.0"
 serde = { version = "1.0", features = ["derive"] }
 

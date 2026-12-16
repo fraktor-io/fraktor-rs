@@ -185,11 +185,7 @@ where
   /// Panics when the dispatcher is not configured or the machine fails to
   /// start, as Pekko's creation throws then, and when the machine has not
   /// started within the default timeout, as Pekko's `underlyingActor` times
-  /// out then. A caller inside an actor of the same system holds its permit,
-  /// so a machine on a dispatcher's threads cannot start before then. The
-  /// timeout is checked between steps of the system: a step that waits for
-  /// the permit while a dispatcher's thread builds the machine waits as
-  /// long as the factory runs.
+  /// out then. The loop checks the deadline between synchronous system steps.
   pub fn with_dispatcher<F>(system: &mut ActorSystem, factory: F, dispatcher: &str) -> Self
   where
     F: Fn() -> Fsm<S, D> + Send + Sync + 'static,
@@ -278,8 +274,6 @@ where
       | Some(_) => props,
       | None => props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID),
     };
-    // Resolve the supervisor before spawning so a pooled factory that blocks
-    // while holding the system's permit cannot stall a post-spawn permit lend.
     let supervisor_ref = match supervisor {
       | Some(parent) => parent.clone(),
       | None => system.guardian(),
@@ -287,11 +281,8 @@ where
     let actor_handle = ActorHandle::new();
     let actor_ref = weak_system.try_spawn_test_actor(supervisor, props, name, actor_handle)?;
     let supervisor = supervisor_ref;
-    // The wait checks startup and termination without taking the system's
-    // permit (mirroring Pekko's `isTerminated` = `mailbox.isClosed` and
-    // `DefaultTimeout` ask in `TestActorRef.scala:124-133`) and drives the
-    // system with `try_run_one`, so a pooled factory that blocks while
-    // holding the permit never prevents the deadline check from firing.
+    // Check startup and mailbox closure before each drive step, mirroring
+    // Pekko's `isTerminated` and `DefaultTimeout` wait in `TestActorRef.scala:124-133`.
     let deadline = Instant::now() + timeout;
     loop {
       // Read `actor_gone` before `has_started` so startup observed before
