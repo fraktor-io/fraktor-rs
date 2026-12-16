@@ -27,8 +27,7 @@ scenarios:
     - subSinkCancelBeforeMat
     - subSinkMaterialize
     - subSinkSecondMaterializeFails
-    mbt_replays:
-    - mbt-replays/stream-substream-lifecycle.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:817-886
@@ -43,8 +42,7 @@ scenarios:
     - reentrantCallbackCloseOutlet
     - deliverInFlightCallbackSafe
     - parentStageTerminateClosesChildren
-    mbt_replays:
-    - mbt-replays/stream-substream-lifecycle.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1711-1865
@@ -58,8 +56,7 @@ scenarios:
     - subSourceMaterialize
     - subSourceSecondMaterializeFails
     - parentStageTerminateClosesChildren
-    mbt_replays:
-    - mbt-replays/stream-substream-lifecycle.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:949-973
@@ -76,8 +73,7 @@ scenarios:
     - subSourceMaterializeAfterTimeout
     - deliverInFlightCallbackSafe
     - parentStageTerminateClosesChildren
-    mbt_replays:
-    - mbt-replays/stream-substream-lifecycle.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:933-958

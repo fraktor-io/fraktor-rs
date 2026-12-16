@@ -42,3 +42,7 @@ serde_json = "1.0"
 [[test]]
 name = "flow_ask_spec"
 required-features = ["blocking-api"]
+
+[[test]]
+name = "ask_watch_mbt_test"
+required-features = ["blocking-api"]

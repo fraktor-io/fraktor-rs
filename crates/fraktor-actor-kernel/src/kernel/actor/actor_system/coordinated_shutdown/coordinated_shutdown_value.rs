@@ -32,6 +32,8 @@ use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_future::RunOutcome;
+use crate::kernel::actor::actor_system::coordinated_shutdown::jvm_hook_wait::await_jvm_hook_run;
+use crate::kernel::actor::actor_system::coordinated_shutdown::process_exit_context::ProcessExitContext;
 use crate::kernel::actor::actor_system::coordinated_shutdown::shutdown_hook_handle::{
   ActiveHookGuard, ShutdownHookHandle,
 };
@@ -57,9 +59,7 @@ use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;
 use fraktor_actor_port::sync::LockFactory;
-#[cfg(feature = "blocking-api")]
-use fraktor_actor_port::ThreadFactory;
-use fraktor_actor_port::{PanicPayload, ProcessExit};
+use fraktor_actor_port::PanicPayload;
 
 #[cfg(test)]
 #[path = "coordinated_shutdown_value_test.rs"]
@@ -83,6 +83,10 @@ pub(crate) fn is_running_jvm_hook() -> bool {
 /// The phase whose task terminates the actor system
 /// (`PhaseActorSystemTerminate`, `CoordinatedShutdown.scala:96`).
 const PHASE_ACTOR_SYSTEM_TERMINATE: &str = "actor-system-terminate";
+
+/// Minimum wait bound for the system JVM shutdown hook
+/// (`CoordinatedShutdown.scala:289`).
+const MIN_JVM_HOOK_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Runs the tasks registered in the phases of a shutdown, phase by phase.
 ///
@@ -251,7 +255,8 @@ impl CoordinatedShutdown {
           if let Some(shared) = this.upgrade() {
             shared.log(LogLevel::Debug, String::from("Starting coordinated shutdown from JVM shutdown hook"));
             let (future, _started) = shared.run_from_reporting_start(JvmExitReason, None);
-            drop(future);
+            let timeout = shared.total_timeout().max(MIN_JVM_HOOK_TIMEOUT);
+            shared.await_jvm_hook_run(future, timeout);
           }
         }
       });
@@ -476,15 +481,7 @@ impl CoordinatedShutdown {
   /// A phase that is only named as a dependency has no timeout and adds
   /// nothing.
   pub fn total_timeout(&self) -> Duration {
-    let phases = self.shared.settings.phases();
-    self
-      .shared
-      .registry
-      .phases()
-      .iter()
-      .filter_map(|phase| phases.get(phase))
-      .map(ShutdownPhase::timeout)
-      .fold(Duration::ZERO, Duration::saturating_add)
+    self.shared.total_timeout()
   }
 
   /// The phases a task may be added to: the defined phases and the phases
@@ -656,6 +653,21 @@ struct Shared {
 impl Shared {
   fn log(&self, level: LogLevel, message: String) {
     (self.log)(level, message);
+  }
+
+  fn total_timeout(&self) -> Duration {
+    let phases = self.settings.phases();
+    self
+      .registry
+      .phases()
+      .iter()
+      .filter_map(|phase| phases.get(phase))
+      .map(ShutdownPhase::timeout)
+      .fold(Duration::ZERO, Duration::saturating_add)
+  }
+
+  fn await_jvm_hook_run(&self, future: CoordinatedShutdownFuture, timeout: Duration) {
+    await_jvm_hook_run(future, timeout, |level, message| self.log(level, message));
   }
 
   fn run_from_reporting_start<R: Reason>(
@@ -1061,39 +1073,4 @@ async fn terminate_system(
     }
   }
   when_terminated.await.map(drop).map_err(|failure| Box::new(failure) as Box<dyn Error + Send + Sync>)
-}
-
-#[derive(Clone)]
-struct ProcessExitContext {
-  exit_code: i32,
-  #[cfg(feature = "blocking-api")]
-  phase_timeout: Duration,
-  process_exit: Option<Arc<dyn ProcessExit>>,
-  #[cfg(feature = "blocking-api")]
-  thread_factory: Option<Arc<dyn ThreadFactory>>,
-  exited: Arc<AtomicBool>,
-}
-
-impl ProcessExitContext {
-  fn exit_now(&self) {
-    if let Some(process_exit) = self.process_exit.as_ref().filter(|_| !self.exited.swap(true, Ordering::AcqRel)) {
-      process_exit.exit(self.exit_code);
-    }
-  }
-
-  #[cfg(feature = "blocking-api")]
-  /// Starts no waiter without a wait clock, which the phase timeout needs.
-  fn spawn_timeout_exit_waiter(&self, when_terminated: &TerminationFuture, wait_clock: Option<Duration>) {
-    let Some(thread_factory) = wait_clock.and(self.process_exit.as_ref()).and(self.thread_factory.clone()) else {
-      return;
-    };
-    let (exit, when_terminated) = (self.clone(), when_terminated.clone());
-    thread_factory.spawn(Box::new(move || {
-      if when_terminated.try_await_result(exit.phase_timeout).is_err()
-        && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook())
-      {
-        exit.exit_now();
-      }
-    }));
-  }
 }

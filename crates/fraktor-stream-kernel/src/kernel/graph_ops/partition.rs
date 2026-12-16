@@ -30,6 +30,7 @@ use super::{
   GraphStage, Inlet, JunctionConfigError, Outlet, PartitionOutOfBoundsError, UniformFanOutShape,
 };
 use crate::kernel::{
+  attributes::SupervisionStrategyAttribute,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
@@ -241,6 +242,10 @@ impl<T: Send + 'static> GraphStage for Partition<T> {
     let ports = JunctionConfigError::port_count(self.output_ports).unwrap_or(u32::MAX);
     let state =
       Arc::new(LockCell::new(PartitionState::<T> { downstreams: PartitionDownstreams::new(ports), pending: None }));
+    let decider = cx
+      .inherited()
+      .get::<SupervisionStrategyAttribute>()
+      .map_or_else(|| self.decider.clone(), |attr| attr.decider().clone());
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Partition");
     logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
@@ -249,7 +254,7 @@ impl<T: Send + 'static> GraphStage for Partition<T> {
       Box::new(PartitionInHandler {
         output_ports: self.output_ports,
         partitioner: self.partitioner.clone(),
-        decider: self.decider.clone(),
+        decider,
         state: state.clone(),
       }),
     );

@@ -56,6 +56,23 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:147-152
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-448
+  SCN-TMP-004:
+    quint_runs:
+    - boundMaterializerShutdownPanickingCallbackTwoStreamsTest
+    quint_invariants:
+    - stoppedMaterializerHasNoRunningStreams
+    - shutdownDiscardsHookPanic
+    quint_actions:
+    - boundMaterializerShutdownPanickingCallback
+    mbt_replays:
+    - mbt-replays/stream-typed-materializer.json
+    rust_tests:
+    - crates/fraktor-stream-typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
+    - crates/fraktor-stream-kernel/src/kernel/materializer/retained_registry_test.rs::shutdown_all_aborts_every_boundary_and_returns_when_hooks_panic
+    - crates/fraktor-stream-typed/tests/custom_guardian_and_materializer_test.rs::shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:887-912
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1080
   SCN-TMP-002:
     quint_runs:
     - pubSubSourceAndSinkDeliveryTest
@@ -113,6 +130,20 @@ negative_control_runs:
     - stoppedMaterializerReleasesLifecycleChild
     mbt_replays:
     - mbt-replays/stream-typed-materializer-shutdown-panic-keeps-lifecycle-child-alive.json
+  bugShutdownPanicStopsAtFirstStreamTest:
+    ears_ids:
+    - EARS-TMP-006
+    breaks:
+    - stoppedMaterializerHasNoRunningStreams
+    mbt_replays:
+    - mbt-replays/stream-typed-materializer-shutdown-panic-stops-at-first-stream.json
+  bugShutdownRethrowsHookPanicTest:
+    ears_ids:
+    - EARS-TMP-006
+    breaks:
+    - shutdownDiscardsHookPanic
+    mbt_replays:
+    - mbt-replays/stream-typed-materializer-shutdown-rethrows-hook-panic.json
   bugReentrantDoubleAbruptTest:
     ears_ids:
     - EARS-TMP-004

@@ -1340,7 +1340,7 @@ case TimeoutMarker(gen) =>
 - **実測（2 回目の試作、§11.8）**：上の形を入れた木で、e1（理由が立ったまま張り直して panic）は新しい個体が止まらず、s1 は呼んだ側で panic して状態 2・データ 7、s2 は panic せず状態 1、s3 は panic せず張らない、s5 は呼んだ側で panic して `is_timer_active("x")` が真・`x` は撃たない、だった。どれも原典の値と合う。前の版の形（362-A）では e1 で新しい個体が止まり、s1 で状態 1・データ 0、s2・s3 で panic、s5 で `x` が撃った。
 - 1 回目の試作（`ad9d351`）は、状態関数の中で上限を 1ms 超える長さを使った（§11.6 の 1）。1 回目の §11.6 の 3（全部の形）と 2 回目は、上限 + 1ns を使った。どちらも panic して再起動した。テストの入力は上限 + 1ns にする（読みの 1-4）。
 
-**公開 API の変更と CHANGELOG の 1 行**：シグネチャは変わらない。足すのは定数 `fraktor_actor::kernel::actor::FSM_TIMER_MAX_DELAY` と、test-support の `FsmHandle::set_state_names`・`FsmHandle::has_state_function` で、変わるのは「上限を超える期限で panic する」振る舞いである。リポジトリに `CHANGELOG.md` は無い（`git ls-files` に無い）ので、次の 1 行を PR の本文とコミットの本文に入れる：
+**公開 API の変更とリリースノート**：シグネチャは変わらない。足すのは定数 `fraktor_actor::kernel::actor::FSM_TIMER_MAX_DELAY` と、test-support の `FsmHandle::set_state_names`・`FsmHandle::has_state_function` で、変わるのは「上限を超える期限で panic する」振る舞いである。次の 1 行を PR の本文とコミットの本文に入れる：
 
 > `fraktor-actor`: FSM timers and state timeouts longer than the new `FSM_TIMER_MAX_DELAY` (10 ms × `i32::MAX`, about 248 days, Pekko's `checkMaxDelay` at its default tick) now panic when they are armed, as Pekko's scheduler rejects them, instead of being accepted and never firing. `TestFsmRef` panics in the calling test after the machine has taken the call, as `TestFSMRef` throws after `setState` has made the transition, and every `TestFsmRef` accessor panics with `underlying actor is terminated` once the machine has stopped.
 

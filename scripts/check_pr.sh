@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs the pre-PR gates locally (fast gates + Rust test/clippy/fmt/no_std/syn-check,
-# and the jobs of ci.yml outside its check job that a Spark host can run).
-# By default only changed crates/dependents (scripts/select_rust_scope.py), affected
-# fast gates, and jobs whose inputs changed (scripts/select_check_pr_jobs.py, #1960)
+# Runs the checks of PR CI in one place (fast gates + Rust test/clippy/fmt/no_std/syn-check,
+# the jobs of ci.yml outside its check job that this machine can run, Quint Verify, and
+# Lean Verify). By default only changed crates/dependents (scripts/select_rust_scope.py),
+# affected fast gates, and jobs whose inputs changed (scripts/select_check_pr_jobs.py, #1960)
 # run; --all checks the whole workspace and every job, as merge_group does.
-# Concurrency is gated by `heavy-queue run` (j5ik2o/heavy-queue, ~/.config/heavy-queue/slots,
-# default 3; FRAKTOR_CHECK_PR_SLOTS only lowers it; waits for `--exclusive`; #1657).
-# When `heavy-queue-remote-check` is on PATH, committed HEAD runs in a Spark container
-# and falls back to the Mac queue with FRAKTOR_CHECK_PR_LOCAL=1 (#1626).
-# Phase 3 (Lean) runs `lake build` and the axiom audit through heavy-queue-lean-verify on a
-# remote host, which falls back to the Mac's `heavy-queue run --kind lean` by itself.
+# The full run is heavy: before a PR, run only the light checks locally and let the Draft
+# PR's CI run the rest (#632). Lean runs through tools/lean/scripts/build.sh, which allows one
+# Lean run at a time on the machine.
 # Usage: bash scripts/check_pr.sh [--all]  |  FRAKTOR_JOBS=2 bash scripts/check_pr.sh
 set -euo pipefail
 unset CDPATH
@@ -19,11 +16,9 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$repo_root"
 
 run_all=false
-core_only=false
 for arg in "$@"; do
   case "$arg" in
     --all) run_all=true ;;
-    --core-only) core_only=true ;;
     *) echo "usage: bash scripts/check_pr.sh [--all]" >&2; exit 2 ;;
   esac
 done
@@ -33,20 +28,10 @@ if $run_all; then
   pass_args=(--all)
 fi
 
-if [ -n "${FRAKTOR_CHECK_PR_QUEUED:-}" ] && ! $core_only; then
-  echo "error: FRAKTOR_CHECK_PR_QUEUED=1 cannot bypass the host entrypoint (Phase 2 Quint Verify / Phase 3 Lean Verify, #2062). Run: bash scripts/check_pr.sh" >&2
-  exit 2
-fi
-
-if [ -z "${FRAKTOR_CHECK_PR_QUEUED:-}" ] && $core_only; then
-  echo "error: --core-only is internal to Phase 1 of scripts/check_pr.sh (#2062). Run: bash scripts/check_pr.sh" >&2
-  exit 2
-fi
-
 run_formal_phases() {
   local selector="$repo_root/scripts/select_formal_targets.py"
   if [ ! -f "$selector" ]; then
-    echo "error: '$selector' is missing; cannot run Phase 2/3 formal gates (#2062)." >&2
+    echo "error: '$selector' is missing; cannot run Quint Verify and Lean Verify (#2062)." >&2
     exit 2
   fi
 
@@ -63,11 +48,12 @@ for t in json.load(sys.stdin).get("targets", []):
     ]))
 ')"
   if [ -n "$quint_lines" ]; then
-    if ! command -v heavy-queue-quint-verify >/dev/null 2>&1; then
-      echo "error: 'heavy-queue-quint-verify' is required for Phase 2 (Quint Verify) when Quint specs change (#2062). Install it from j5ik2o/heavy-queue and rerun: bash scripts/check_pr.sh" >&2
+    local quint="$repo_root/node_modules/.bin/quint"
+    if [ ! -x "$quint" ]; then
+      echo "error: '$quint' is required for Quint Verify when Quint specs change (#2062). Run 'npm ci' and rerun: bash scripts/check_pr.sh" >&2
       exit 2
     fi
-    echo "==> [formal 1/2] Quint Verify (Phase 2, host entrypoint)"
+    echo "==> [formal 1/2] Quint Verify"
     local spec main inv max_steps
     while IFS='|' read -r spec main inv max_steps; do
       [ -n "$spec" ] || continue
@@ -76,7 +62,7 @@ for t in json.load(sys.stdin).get("targets", []):
       [ -n "$main" ] && qargs+=(--main "$main")
       [ -n "$inv" ] && qargs+=(--invariant "$inv")
       [ -n "$max_steps" ] && qargs+=(--max-steps "$max_steps")
-      heavy-queue-quint-verify --repo "$repo_root" -- "${qargs[@]}" "$spec"
+      "$quint" verify "${qargs[@]}" "$spec"
     done <<< "$quint_lines"
   fi
 
@@ -101,41 +87,17 @@ for t in json.load(sys.stdin).get("targets", []):
       [ -n "$ax" ] && axiom_files+=("$ax")
       [ "$rust_changed" = "1" ] && [ -n "$name" ] && regen_targets+=("$name")
     done <<< "$lean_lines"
-    # heavy-queue-lean-verify builds HEAD on a remote host and audits the axioms there; it runs
-    # on the Mac as `heavy-queue run --kind lean` by itself when no host can take it. Charon and
-    # Aeneas (the regeneration) still run on the Mac, and need lake and .aeneas there.
-    local remote_lean=false
-    command -v heavy-queue-lean-verify >/dev/null 2>&1 && remote_lean=true
-    # It refuses an axioms file that is not in HEAD (a new target not committed yet): build.sh runs it.
-    for ax in "${axiom_files[@]+"${axiom_files[@]}"}"; do
-      if $remote_lean && ! git -C "$repo_root" cat-file -e "HEAD:tools/lean/$ax" 2>/dev/null; then
-        echo "  -> tools/lean/$ax is not in HEAD; Lean runs on the Mac through tools/lean/scripts/build.sh"
-        remote_lean=false
-      fi
-    done
-    if ! $remote_lean || [ "${#regen_targets[@]}" -gt 0 ]; then
-      if [ ! -x "$lean_build" ] || ! command -v lake >/dev/null 2>&1; then
-        echo "error: 'tools/lean/scripts/build.sh' and 'lake' are required for Phase 3 (Lean Verify) when Lean targets change (#2062)." >&2
-        exit 2
-      fi
-      if [ ! -d "$repo_root/tools/lean/.aeneas/backends/lean" ]; then
-        echo "error: 'tools/lean/.aeneas/backends/lean' is missing; unpack the Aeneas release into tools/lean/.aeneas (see docs/guides/lean-aeneas.md) and rerun: bash scripts/check_pr.sh" >&2
-        exit 2
-      fi
+    if [ ! -x "$lean_build" ] || ! command -v lake >/dev/null 2>&1; then
+      echo "error: 'tools/lean/scripts/build.sh' and 'lake' are required for Lean Verify when Lean targets change (#2062)." >&2
+      exit 2
     fi
-    echo "==> [formal 2/2] Lean Verify (Phase 3, host entrypoint)"
+    if [ ! -d "$repo_root/tools/lean/.aeneas/backends/lean" ]; then
+      echo "error: 'tools/lean/.aeneas/backends/lean' is missing; unpack the Aeneas release into tools/lean/.aeneas (see docs/guides/lean-aeneas.md) and rerun: bash scripts/check_pr.sh" >&2
+      exit 2
+    fi
+    echo "==> [formal 2/2] Lean Verify"
     if [ "${#regen_targets[@]}" -gt 0 ]; then
       python3 "$repo_root/scripts/lean_regenerate_check.py" --root "$repo_root" "${regen_targets[@]}"
-    fi
-    if $remote_lean; then
-      local ax_args=()
-      for ax in "${axiom_files[@]+"${axiom_files[@]}"}"; do
-        ax_args+=(--axioms "$ax")
-      done
-      # -R: on the Mac fallback, a worktree's .lake may hold a lakefile elaborated before
-      # targets/*.json changed (#2426); build.sh reloads it by checksum, this entry does not.
-      heavy-queue-lean-verify --repo "$repo_root" --dir tools/lean "${ax_args[@]+"${ax_args[@]}"}" -- -R "${lake_targets[@]}" || exit "$?"
-      return
     fi
     local lean_log
     lean_log="$(mktemp)"
@@ -179,10 +141,9 @@ PY
 # out, passed, failed or interrupted (#2270): cargo keeps each test binary of
 # fraktor-actor under target/debug/build/fraktor-actor/<hash>, three worktrees
 # reached 35-43 GiB each, and kache's limit leaves its APFS clones in target/
-# out. Spark's container is Linux; its target/ is a link to the volume it
-# keeps. FRAKTOR_CHECK_PR_KEEP_TARGET=1 keeps them.
+# out. FRAKTOR_CHECK_PR_KEEP_TARGET=1 keeps them.
 local_mac_run() {
-  [ "$(uname -s)" = Darwin ] && [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -z "${HQRC_IN_CONTAINER:-}" ]
+  [ "$(uname -s)" = Darwin ] && [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]
 }
 # Each run of the worktree leaves a marker naming its pid; the outer entry and
 # the core it starts share FRAKTOR_CHECK_PR_RUN_ID. While another run's process
@@ -276,7 +237,7 @@ start_run() {
   # macOS keeps every .o beside a binary for its unpacked debug info. Without
   # debug info three fraktor-actor tests built into 478 MiB instead of 1.1 GiB
   # (line-tables-only 664 MiB, split-debuginfo=off 1.07 GiB) and 42% faster.
-  # kache keys it apart from builds with debug info; Spark and CI keep theirs.
+  # kache keys it apart from builds with debug info; CI keeps its own.
   export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
   if [ -z "${FRAKTOR_CHECK_PR_RUN_ID:-}" ]; then
     export FRAKTOR_CHECK_PR_RUN_ID="$$"
@@ -285,45 +246,18 @@ start_run() {
   fi
 }
 
-if [ -z "${FRAKTOR_CHECK_PR_QUEUED:-}" ]; then
-  python3 scripts/local_rust_pause_guard.py
+python3 scripts/local_rust_pause_guard.py
 
-  # Phase 1: run core fast/Rust gates in a Spark container (heavy-queue-remote-check)
-  # or in the Mac queue, passing --core-only so Phase 2/3 run on the host outside
-  # the plain ticket (#1626, #2062).
-  if [ -z "${FRAKTOR_CHECK_PR_LOCAL:-}" ] && command -v heavy-queue-remote-check >/dev/null 2>&1; then
-    start_run
-    heavy-queue-remote-check --repo "$repo_root" --core-only "${pass_args[@]+"${pass_args[@]}"}"
-    if [ -f "$repo_root/scripts/check_cargo_deny_licenses.py" ]; then
-      echo "==> dependency licenses (cargo-deny, host, #2675)"
-      python3 "$repo_root/scripts/check_cargo_deny_licenses_test.py"
-      python3 "$repo_root/scripts/check_cargo_deny_licenses.py"
-    fi
-  else
-    if ! command -v cargo >/dev/null 2>&1; then
-      echo "error: 'cargo' is required for Rust gates. Install Rust (rustup) and rerun: bash scripts/check_pr.sh" >&2
-      exit 2
-    fi
-
-    if ! rustup target list --installed | grep -qx 'thumbv7em-none-eabihf'; then
-      echo "error: Rust target 'thumbv7em-none-eabihf' is not installed. Run 'rustup target add thumbv7em-none-eabihf' and rerun: bash scripts/check_pr.sh" >&2
-      exit 2
-    fi
-
-    if ! command -v heavy-queue >/dev/null 2>&1; then
-      echo "error: heavy-queue is not on PATH. Install it from j5ik2o/heavy-queue (bash scripts/install.sh there) and rerun: bash scripts/check_pr.sh" >&2
-      exit 2
-    fi
-
-    start_run
-    heavy-queue run -- env FRAKTOR_CHECK_PR_QUEUED=1 bash "$repo_root/scripts/check_pr.sh" --core-only "${pass_args[@]+"${pass_args[@]}"}"
-  fi
-
-  run_formal_phases
-  exit 0
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "error: 'cargo' is required for Rust gates. Install Rust (rustup) and rerun: bash scripts/check_pr.sh" >&2
+  exit 2
 fi
 
-python3 scripts/local_rust_pause_guard.py
+if ! rustup target list --installed | grep -qx 'thumbv7em-none-eabihf'; then
+  echo "error: Rust target 'thumbv7em-none-eabihf' is not installed. Run 'rustup target add thumbv7em-none-eabihf' and rerun: bash scripts/check_pr.sh" >&2
+  exit 2
+fi
+
 start_run
 jobs="${FRAKTOR_JOBS:-2}"
 
@@ -463,15 +397,8 @@ fi
 
 if [ -f "$repo_root/scripts/check_cargo_deny_licenses.py" ]; then
   stage "dependency licenses (cargo-deny, #2675)"
-  # Only skip inside a heavy-queue-remote-check container (HQRC_JOBS is set by
-  # spark-entry.sh and the host entrypoint runs cargo-deny right after Phase 1).
-  # Local Linux and CI runs without cargo-deny fail closed.
-  if [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -n "${HQRC_JOBS:-}" ] && ! command -v cargo-deny >/dev/null 2>&1; then
-    echo "info: cargo-deny is not installed in this heavy-queue-remote-check container (HQRC_JOBS=$HQRC_JOBS); host entrypoint will run it after Phase 1"
-  else
-    python3 scripts/check_cargo_deny_licenses_test.py
-    python3 scripts/check_cargo_deny_licenses.py
-  fi
+  python3 scripts/check_cargo_deny_licenses_test.py
+  python3 scripts/check_cargo_deny_licenses.py
 fi
 
 in_scope() {
@@ -495,8 +422,7 @@ mbt_check() {
 
 # The jobs of ci.yml outside the check job (#1960). Since #1778 a PR to main
 # runs none of them, so each runs here when its inputs changed. The job's
-# workspace builds in a directory of its own under target/, which a Spark
-# host keeps between runs. scripts/check_workflows_check_pr.py's JOBS says
+# workspace builds in a directory of its own under target/. scripts/check_workflows_check_pr.py's JOBS says
 # where each job of ci.yml runs before merge_group.
 for job in $all_jobs; do
   [[ " $selected_jobs " == *" $job "* ]] || skip "[jobs] $job" "no input of the job changed"
@@ -559,7 +485,7 @@ if in_job id-allocator; then
       echo "::warning::\`$armv5te\` ran here; remove it from MERGE_GROUP_ONLY in scripts/check_workflows_check_pr.py" >&2
     fi
   else
-    skip "[jobs] id-allocator (armv5te under qemu-user)" "飛ばした（Spark の image に qemu-user と armv5te のリンカが無い。j5ik2o/heavy-queue#15）"
+    skip "[jobs] id-allocator (armv5te under qemu-user)" "飛ばした（この機械に qemu-user と armv5te のリンカが無い）"
   fi
 fi
 
@@ -593,12 +519,18 @@ syn_check_stages=(
   "[rust 7/7] syn checker"
 )
 
+# Quint Verify and Lean Verify run after the Rust gates, whichever scope ends the run.
+all_pass() {
+  run_formal_phases
+  echo "pre-PR gates: $1"
+  exit 0
+}
+
 if [ -z "$scope" ]; then
   for name in "${rust_stages[@]}" "${syn_check_stages[@]}"; do
     skip "$name" "no Rust input changed"
   done
-  echo "pre-PR gates: no Rust input changed; ALL PASS (run with --all to check the whole workspace)"
-  exit 0
+  all_pass "no Rust input changed; ALL PASS (run with --all to check the whole workspace)"
 fi
 
 syn_checker() {
@@ -635,8 +567,7 @@ if [ "$scope" = syn-check ]; then
   cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
   syn_checker
-  echo "pre-PR gates: ALL PASS (scope: syn-check)"
-  exit 0
+  all_pass "ALL PASS (scope: syn-check)"
 fi
 
 stage "[rust 1/7] cargo fmt --check"
@@ -779,4 +710,4 @@ fi
 
 syn_checker
 
-echo "pre-PR gates: ALL PASS (scope: $scope)"
+all_pass "ALL PASS (scope: $scope)"

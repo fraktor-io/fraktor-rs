@@ -12,6 +12,7 @@ FIXTURE = Fixture(
         "boundMaterializerAbruptTerminationTest",
         "boundMaterializerExplicitShutdownTest",
         "boundMaterializerShutdownPanickingCallbackTest",
+        "boundMaterializerShutdownPanickingCallbackTwoStreamsTest",
     ),
     fields=(
         "systemAlive",
@@ -21,6 +22,7 @@ FIXTURE = Fixture(
         "boundStreamsAbruptlyFailed",
         "boundLifecycleChildAlive",
         "shutdownCallbackPanicked",
+        "shutdownPanicEscaped",
         "reentrantDoubleAbrupt",
     ),
     mutants=(
@@ -28,5 +30,7 @@ FIXTURE = Fixture(
         Mutant("reentrant_double_abrupt", (), ("bugReentrantDoubleAbruptTest",)),
         Mutant("shutdown_keeps_lifecycle_child_alive", (), ("bugShutdownKeepsLifecycleChildAliveTest",)),
         Mutant("shutdown_panic_keeps_lifecycle_child_alive", (), ("bugShutdownPanicKeepsLifecycleChildAliveTest",)),
+        Mutant("shutdown_panic_stops_at_first_stream", (), ("bugShutdownPanicStopsAtFirstStreamTest",)),
+        Mutant("shutdown_rethrows_hook_panic", (), ("bugShutdownRethrowsHookPanicTest",)),
     ),
 )

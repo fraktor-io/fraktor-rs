@@ -20,7 +20,13 @@
 // never takes runChildTermWithRespawn; the named runs and the MBT replay of
 // their fixtures cover it (#1733).
 module actor_termination_tests {
-  import actor_termination_model.* from "./actor_termination"
+  import actor_termination_core.* from "./actor_termination"
+
+  action init = {
+    nondet afo = Bool.oneOf()
+    nondet fnRoot = Bool.oneOf()
+    initWithRoot(Fixed, afo, fnRoot)
+  }
 
   action initWith(md: Mode, afo: bool): bool = initWithRoot(md, afo, false)
 

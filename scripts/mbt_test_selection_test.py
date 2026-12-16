@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -15,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import mbt_test_selection_build  # noqa: E402
 import mbt_registry  # noqa: E402
 import mbt_test_selection as selection  # noqa: E402
 from mbt_registry_fixture import write_registry  # noqa: E402
@@ -374,6 +377,15 @@ FAKE_CARGO = textwrap.dedent("""\
     if "--no-run" not in sys.argv:
         print("cargo ran", *sys.argv[1:])
         sys.exit({status})
+    print("Compiling sample", file=sys.stderr)
+    if {build_status}:
+        print(json.dumps({{"reason": "compiler-message", "message": {{"rendered": "error[E0001]: bad type"}}}}))
+        print(json.dumps({{"reason": "compiler-message", "message": {{"message": "unused field", "level": "warning"}}}}))
+        print("error: wrapper failed")
+        print("warning: retry exhausted", file=sys.stderr)
+        for i in range(55):
+            print(f"build line {{i}}", file=sys.stderr)
+        sys.exit({build_status})
     for target, executable in (("lib_target", "{libtest}"), ("plain", "{plain}")):
         print(json.dumps({{"reason": "compiler-artifact", "manifest_path": "{manifest}",
                           "target": {{"name": target, "kind": ["lib"]}}, "profile": {{"test": True}},
@@ -395,7 +407,7 @@ class RunTests(unittest.TestCase):
         (crate / "Cargo.toml").write_text('[package]\nname = "sample"\n\n[[test]]\nname = "plain"\nharness = false\n')
         self.lists = self.base / "lists"
 
-    def install(self, cargo_status=0):
+    def install(self, cargo_status=0, build_status=0):
         libtest = self.bin / "libtest"
         libtest.write_text(FAKE_LIBTEST.format(python=sys.executable))
         cargo = self.bin / "cargo"
@@ -403,6 +415,7 @@ class RunTests(unittest.TestCase):
             FAKE_CARGO.format(
                 python=sys.executable,
                 status=cargo_status,
+                build_status=build_status,
                 libtest=libtest,
                 plain=self.bin / "missing",
                 manifest=self.root / "crates/sample/Cargo.toml",
@@ -442,6 +455,7 @@ class RunTests(unittest.TestCase):
         self.install()
         result = self.run_wrapped("cargo", "test", "-p", "sample", "--lib", "--", "_mbt_test", "--ignored")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
         self.assertIn("cargo ran test -p sample --lib -- _mbt_test --ignored", result.stdout)
         record = self.only_record()
         self.assertIsNone(record["error"])
@@ -484,6 +498,40 @@ class RunTests(unittest.TestCase):
     def test_the_command_status_is_kept(self):
         self.install(cargo_status=3)
         self.assertEqual(self.run_wrapped("cargo", "test").returncode, 3)
+
+    def test_failed_list_build_reports_diagnostics_and_stderr_tail(self):
+        self.install(build_status=101)
+        result = self.run_wrapped("cargo", "test", "--locked", "--workspace")
+        self.assertIn("error[E0001]: bad type", result.stderr)
+        self.assertIn("warning: unused field", result.stderr)
+        self.assertIn("error: wrapper failed", result.stderr)
+        self.assertIn("warning: retry exhausted", result.stderr)
+        self.assertNotIn("build line 4\n", result.stderr)
+        self.assertIn("build line 5\n", result.stderr)
+        self.assertIn("build line 54\n", result.stderr)
+        self.assertIn("cargo ran test", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CalledProcessError", self.only_record()["error"])
+
+    def test_failed_list_build_limits_compiler_diagnostics(self):
+        messages = [
+            json.dumps({"reason": "compiler-message", "message": {"rendered": f"error: failure {i}"}})
+            for i in range(23)
+        ]
+        with contextlib.redirect_stderr(io.StringIO()) as output:
+            mbt_test_selection_build.report_build_failure("\n".join(messages), "")
+        expected = [f"error: failure {i}" for i in range(20)]
+        self.assertEqual(output.getvalue().splitlines(), [*expected, "... 3 more diagnostics omitted"])
+
+    def test_late_compiler_error_takes_priority_over_warnings(self):
+        messages = [
+            json.dumps({"reason": "compiler-message", "message": {"level": level, "message": str(i)}})
+            for i, level in enumerate(["warning"] * 20 + ["error"])
+        ]
+        with contextlib.redirect_stderr(io.StringIO()) as output:
+            mbt_test_selection_build.report_build_failure("\n".join(messages), "")
+        expected = ["error: 20", *(f"warning: {i}" for i in range(19)), "... 1 more diagnostics omitted"]
+        self.assertEqual(output.getvalue().splitlines(), expected)
 
     def test_a_failed_list_is_recorded_and_the_command_still_runs(self):
         self.install()

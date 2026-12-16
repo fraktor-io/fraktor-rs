@@ -1748,6 +1748,22 @@ def handshake.liveness_probe_interval.LivenessProbeInterval.nanos
   then ok idle_interval
   else ok retry
 
+/-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::{fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState}::admits_inbound]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 36:2-41:3
+    Visibility: public -/
+def quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound
+  (self : quarantine.quarantine_stream_state.QuarantineStreamState)
+  (slot_occupied : Bool) :
+  Result Bool
+  := do
+  match self with
+  | quarantine.quarantine_stream_state.QuarantineStreamState.Active =>
+    ok (¬ slot_occupied)
+  | quarantine.quarantine_stream_state.QuarantineStreamState.Idle =>
+    ok (¬ slot_occupied)
+  | quarantine.quarantine_stream_state.QuarantineStreamState.Removed =>
+    ok false
+
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::is_running]:
     Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 34:2-36:3
     Visibility: public -/

@@ -49,6 +49,8 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `apply_reply_releases_only_prefix`, `apply_reply_preserves_within_capacity` | `remote_system_message.qnt` | `prefix`, `completeReplyWith`, `replyReleasesOnlyPrefix` |
 | `receipt_decision_in_order_and_duplicate_suppression`, `receipt_decision_suppresses_duplicates` | `remote_system_message.qnt` | `receiveWith`, `receiptIsInOrder` |
 | `clear_resets_window_and_counts_discarded`, `clear_incarnation_and_uid_guards`, `delivery_phase_draining_and_stopped` | `remote_system_message.qnt` | `clearQueues`, `clearDelivery`, `admittedFromPeer`, `upstreamFinished` |
+| `removed_parks_no_inbound` | `remote_quarantine.qnt` | `deferInboundWith(_, false)`, `removedInstanceParksNoInbound` |
+| `live_parks_inbound_only_into_empty_slot` | `remote_quarantine.qnt` | `deferInbound` (`frame == NoFrame`, `streams != Removed`) |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -66,6 +68,7 @@ abbrev HandshakePhase := handshake.handshake_phase.HandshakePhase
 abbrev HandshakeKind := handshake.handshake_kind.HandshakeKind
 abbrev TableVersion := compression_table.table_version.TableVersion
 abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
+abbrev QuarantineStreamState := quarantine.quarantine_stream_state.QuarantineStreamState
 abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
 abbrev SeqNo := system_message.seq_no.SeqNo
@@ -1360,5 +1363,21 @@ theorem delivery_phase_draining_and_stopped (p : DeliveryPhase) (has_pending adv
   · intro hp
     subst hp
     rfl
+
+/- Informal: a removed association is detached from the registry, so it parks no inbound
+envelope whether or not its slot is free. -/
+theorem removed_parks_no_inbound (slotOccupied : Bool) :
+    quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound .Removed slotOccupied = ok false := by
+  simp [quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound]
+
+/- Informal: an association that is not removed parks an inbound envelope exactly when no frame
+is already parked. -/
+theorem live_parks_inbound_only_into_empty_slot (state : QuarantineStreamState) (slotOccupied : Bool)
+    (live : state ≠ .Removed) :
+    quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound state slotOccupied =
+      ok (!slotOccupied) := by
+  cases state with
+  | Removed => exact absurd rfl live
+  | Active | Idle => simp [quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound]
 
 end RemoteDomain.Proofs

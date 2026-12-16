@@ -1,0 +1,3 @@
+{
+"failedSourceEmitsErrorImmediatelyTest":[{"action":"all","phase":0,"emittedCount":0,"iterRemaining":0},{"action":"failedSourcePreStart","phase":1,"emittedCount":0,"iterRemaining":0}]
+}

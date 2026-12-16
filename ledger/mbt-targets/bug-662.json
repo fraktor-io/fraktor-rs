@@ -1,0 +1,18 @@
+{
+  "issue": 662,
+  "behavior": "A source post-stop error leaves its queued element available to the sink before completion.",
+  "spec": "crates/fraktor-stream-kernel/specs/graph_interpreter.qnt",
+  "module": "graph_interpreter_replay",
+  "run": "postStopFailureAndDeliveryReplayTest",
+  "replay": "stream-graph-interpreter",
+  "evidence": {
+    "operation": "Pull from a source that completes after pushing and reports a post-stop error. Execute one event each for the pull, delivery and completion.",
+    "observation": "The sink receives 7 once. The payload drops once and the interpreter remains suspended until the sink receives completion.",
+    "pending": {
+      "reach": "The new delivery fixture runs in graph_interpreter_runs_replay. The CI job URL is pending.",
+      "quint": "The delivery run checks suspension and payload accounting before completion. The CI job URL is pending.",
+      "rust": "The Rust replay matches the delivery fixture and graph_interpreter_rejects_broken_modes detects lost completion and skipped cleanup. The CI job URL is pending.",
+      "before_fix": "On the merged model executeElement was disabled after executePullWithPostStopError. The new witness failed locally with QNT508 before reaching the delivery assertion."
+    }
+  }
+}

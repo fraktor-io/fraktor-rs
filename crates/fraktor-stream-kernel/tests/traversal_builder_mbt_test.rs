@@ -149,7 +149,7 @@ impl Harness {
         let hits = self.transform_hits.clone();
         self.builder.transform_mat(move |value| {
           hits.fetch_add(1, Ordering::SeqCst);
-          let n = value.downcast::<i32>().expect("transform awaits first atomic's value");
+          let n = value.downcast::<i32>().map_err(|_| StreamError::from_message("expected scalar transform input"))?;
           Ok(MatValue::new(n + 100))
         });
       },
@@ -218,7 +218,9 @@ fn materialized_values(value: MatValue) -> Vec<i32> {
 
 #[test]
 fn traversal_builder_runs_replay() {
-  for (run, rows) in load(include_str!("traversal_builder_traces.json")) {
+  let traces = load(include_str!("traversal_builder_traces.json"));
+  assert!(traces.contains_key("transformAfterKeepRightTest"), "missing scalar transform after Keep.right");
+  for (run, rows) in traces {
     let mut harness = Harness::new();
     assert_eq!(mismatch(&rows, |action| harness.apply(action)), None, "{run}");
   }
@@ -232,4 +234,19 @@ fn traversal_builder_rejects_broken_modes() {
   let diff = mismatch(rows, |action| harness.apply(action)).expect("Keep.left selecting right must diverge");
   assert_eq!((diff.step, diff.action, diff.actual.state.result.as_slice()), (8, Action::MaterializePlan, &[1][..]));
   assert_eq!(diff.expected.state, State { result: vec![2], ..diff.actual.state });
+
+  let traces = load(include_str!("traversal_builder_nonempty_tuple_transform_traces.json"));
+  let rows = &traces["rejectSingletonTupleTransformTest"];
+  let mut harness = Harness::new();
+  let diff = mismatch(rows, |action| harness.apply(action)).expect("a tuple cannot supply a scalar transform");
+  assert_eq!((diff.step, diff.action), (11, Action::MaterializePlan));
+  assert_eq!(harness.result.unwrap().unwrap_err().to_string(), "expected scalar transform input");
+  assert!(diff.actual.state.materialization_error);
+  assert!(!diff.actual.state.materialized);
+  assert!(diff.actual.state.result.is_empty());
+  assert_eq!(diff.actual.state.transform_hits, 1);
+  assert_eq!(
+    diff.expected.state,
+    State { materialized: true, materialization_error: false, result: vec![102], ..diff.actual.state }
+  );
 }

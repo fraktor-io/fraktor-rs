@@ -17,6 +17,19 @@ nav = [
     { "Pekko Differences" = "common/pekko-differences.md" },
     { "Glossary" = "common/glossary.md" },
   ] },
+  { "User" = [
+    { "Getting started" = "user/getting-started.md" },
+    { "Guides" = "user/guides.md" },
+    { "Concepts" = "user/concepts.md" },
+    { "Examples" = "user/examples.md" },
+    { "API reference" = "user/api-reference.md" },
+  ] },
+  { "Development" = [
+    { "Contributing" = "dev/contributing.md" },
+    { "Development setup" = "dev/development-setup.md" },
+    { "Testing and verification" = "dev/testing-and-verification.md" },
+    { "Documentation policy" = "dev/documentation-policy.md" },
+  ] },
 ]
 
 [project.theme]
