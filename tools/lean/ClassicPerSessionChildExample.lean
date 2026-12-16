@@ -1,2 +1,10 @@
-import HeavyQueueGuard
 import ClassicPerSessionChildExample.Proofs
+
+#print axioms ClassicPerSessionChildExample.emptyComplete
+#print axioms ClassicPerSessionChildExample.collectPreservesComplete
+#print axioms ClassicPerSessionChildExample.readyIffBoth
+#print axioms ClassicPerSessionChildExample.readyIffDone
+#print axioms ClassicPerSessionChildExample.eitherOrder
+#print axioms ClassicPerSessionChildExample.repeatedKeys
+#print axioms ClassicPerSessionChildExample.repeatedWallet
+#print axioms ClassicPerSessionChildExample.stoppedUnchanged

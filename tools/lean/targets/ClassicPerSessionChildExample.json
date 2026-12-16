@@ -6,6 +6,6 @@
     "tools/lean/ClassicPerSessionChildExample.lean",
     "tools/lean/ClassicPerSessionChildExample/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "ClassicPerSessionChildExample.lean",
   "extract": null
 }

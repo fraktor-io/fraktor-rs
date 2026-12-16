@@ -1,28 +1,30 @@
-import HeavyQueueGuard
-
 namespace ClassicPerSessionChildExample
 
+/-- Quint's keys and wallet flags are the presence of the latest payload of each kind. -/
 structure Session where
-  keys : Bool
-  wallet : Bool
+  keys : Option String
+  wallet : Option String
   done : Bool
 
 inductive Reply
-  | keys
-  | wallet
+  | keys (value : String)
+  | wallet (value : String)
 
-def empty : Session := ⟨false, false, false⟩
+def empty : Session := ⟨none, none, false⟩
 
-/-- Presence of the two fields required to construct ReadyToLeaveHome. -/
-def ready (keys wallet : Bool) : Bool := keys && wallet
+/-- Session::ready_to_leave returns (who, keys, wallet) without sending or stopping. -/
+def ready (who : String) (s : Session) : Option (String × String × String) :=
+  match s.keys, s.wallet with
+  | some k, some w => some (who, k, w)
+  | _, _ => none
 
 def collect (s : Session) (reply : Reply) : Session :=
   if s.done then s else
     match reply with
-    | .keys => ⟨true, s.wallet, ready true s.wallet⟩
-    | .wallet => ⟨s.keys, true, ready s.keys true⟩
+    | .keys k => ⟨some k, s.wallet, s.wallet.isSome⟩
+    | .wallet w => ⟨s.keys, some w, s.keys.isSome⟩
 
 def complete (s : Session) : Prop :=
-  s.done = (s.keys && s.wallet)
+  s.done = (s.keys.isSome && s.wallet.isSome)
 
 end ClassicPerSessionChildExample
