@@ -188,9 +188,9 @@ pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
-pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_admit_user_hook(shutdown_started: bool, has_shutdown_hooks: bool) -> bool	coordinated-shutdown-hooks
-pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_cleanup_system_hook(running_jvm_hook: bool, has_system_hook: bool) -> bool	coordinated-shutdown-hooks
-pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_register_system_hook(jvm_shutdown_hooks: bool, run_by_shutdown_hook: bool) -> bool	coordinated-shutdown-hooks
+pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_admit_user_hook(shutdown_started: bool, has_shutdown_hooks: bool) -> bool	coordinated-shutdown-hook-policy
+pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_cleanup_system_hook(running_jvm_hook: bool, has_system_hook: bool) -> bool	coordinated-shutdown-hook-policy
+pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_register_system_hook(jvm_shutdown_hooks: bool, run_by_shutdown_hook: bool) -> bool	coordinated-shutdown-hook-policy
 pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::decide(terminate_actor_system: bool, exit_process: bool, running_shutdown_hook: bool) -> Self	coordinated-shutdown-process-exit
 pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::should_exit_now(exit_process: bool, running_shutdown_hook: bool) -> bool	coordinated-shutdown-process-exit
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
@@ -6848,7 +6848,7 @@ pub struct fraktor_actor_kernel::kernel::timing::timeout::Timeout	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket<C>	gap-actor-time
 pub struct fraktor_actor_kernel_domain::actor::ActorPathUid	actor-address
 pub struct fraktor_actor_kernel_domain::actor::Address	actor-address
-pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hooks
+pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
