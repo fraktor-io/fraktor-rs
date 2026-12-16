@@ -51,6 +51,10 @@ use crate::kernel::{
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
+#[cfg(test)]
+#[path = "actor_system_startup_test.rs"]
+mod tests;
+
 /// The protocol of the address a local ported actor system answers on.
 const LOCAL_PROTOCOL: &str = "pekko";
 
@@ -403,7 +407,3 @@ impl ActorSystem {
     ActorPath::from_root(root)
   }
 }
-
-#[cfg(test)]
-#[path = "actor_system_startup_test.rs"]
-mod tests;
