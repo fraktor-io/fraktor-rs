@@ -158,20 +158,33 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
     O: Send + 'static,
   {
     while !self.slots.is_empty() {
-      let index = match self.order {
-        | PartitionOrder::Ordered => 0,
+      let (index, completed_pos) = match self.order {
+        | PartitionOrder::Ordered => {
+          let Work::Ready(value) = &self.slots[0].work else { break };
+          if value.is_some() && !cx.is_available_out(OUT) {
+            break;
+          }
+          (0, None)
+        },
         | PartitionOrder::Unordered => {
-          let Some(id) = self.completed.front() else { break };
-          let Some(index) = self.slots.iter().position(|s| s.id == *id) else { break };
-          index
+          let out_available = cx.is_available_out(OUT);
+          let Some((pos, index)) = self.completed.iter().enumerate().find_map(|(pos, id)| {
+            let index = self.slots.iter().position(|s| s.id == *id)?;
+            match &self.slots[index].work {
+              | Work::Ready(None) => Some((pos, index)),
+              | Work::Ready(Some(_)) if out_available => Some((pos, index)),
+              | _ => None,
+            }
+          }) else {
+            break;
+          };
+          (index, Some(pos))
         },
       };
-      let Work::Ready(value) = &self.slots[index].work else { break };
-      if value.is_some() && !cx.is_available_out(OUT) {
-        break;
-      }
       let Some(slot) = self.slots.remove(index) else { break };
-      self.completed.pop_front();
+      if let Some(pos) = completed_pos {
+        self.completed.remove(pos);
+      }
       self.budget = self.budget.release();
       if let Work::Ready(Some(value)) = slot.work {
         cx.push(OUT, value).map_err(protocol_failure)?;

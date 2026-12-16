@@ -459,3 +459,37 @@ fn one_request_drains_two_pairs_with_parallelism_one() {
     probe.request(2).expect_next_n(pairs).expect_complete();
   }
 }
+
+#[test]
+fn unordered_none_behind_buffered_some_releases_partition_without_demand() {
+  let gates: [TestPromise<Option<usize>>; 4] =
+    [TestPromise::new(), TestPromise::new(), TestPromise::new(), TestPromise::new()];
+  let work = gates.clone();
+  let starts = Arc::new(Mutex::new(Vec::new()));
+  let log = starts.clone();
+  let stage = MapAsyncPartitionedStage::new(
+    4,
+    Unordered,
+    |i: &usize| Ok(['A', 'B', 'C', 'C'][*i]),
+    move |i, key| {
+      log.lock().unwrap().push((key, i));
+      Ok(work[i].future())
+    },
+  );
+  let mut probe = LinearStreamProbe::<usize, usize>::manual(vec![Arc::new(stage)], &Attributes::none());
+  probe.request(1).send_next(0).send_next(1).send_next(2).send_next(3).send_complete();
+  assert_eq!(*starts.lock().unwrap(), [('A', 0), ('B', 1), ('C', 2)]);
+
+  gates[0].success(Some(0));
+  probe.expect_next(0);
+
+  gates[1].success(Some(1));
+  probe.expect_no_message();
+
+  gates[2].success(None);
+  probe.expect_no_message();
+  assert_eq!(*starts.lock().unwrap(), [('A', 0), ('B', 1), ('C', 2), ('C', 3)]);
+
+  gates[3].success(Some(3));
+  probe.request(2).expect_next_n([1, 3]).expect_complete();
+}
