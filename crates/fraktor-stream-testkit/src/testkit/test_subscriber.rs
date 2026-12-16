@@ -19,6 +19,7 @@
 use std::{
   collections::VecDeque,
   fmt,
+  panic::panic_any,
   sync::{Condvar, Mutex},
   time::{Duration, Instant},
 };
@@ -216,7 +217,8 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// # Panics
   ///
   /// Panics if waiting for a subscription or event exceeds `at_most`, or if
-  /// `SubscriberEvent::OnError` is received before completion.
+  /// `SubscriberEvent::OnError` is received before completion. The latter carries
+  /// a `(String, StreamError)` panic payload with the diagnostic and the original cause.
   pub fn to_strict(&self, at_most: Duration) -> Vec<T>
   where
     T: fmt::Debug,
@@ -230,7 +232,10 @@ impl<T: Send + 'static> TestSubscriber<T> {
         | SubscriberEvent::OnNext(elem) => collected.push(elem),
         | SubscriberEvent::OnComplete => return collected,
         | SubscriberEvent::OnError(err) => {
-          panic!("toStrict received OnError while draining stream! Accumulated elements: {collected:?}, cause: {err}");
+          let message = format!(
+            "toStrict received OnError while draining stream! Accumulated elements: {collected:?}, cause: {err}"
+          );
+          panic_any((message, err));
         },
         | SubscriberEvent::OnSubscribe(_) => {},
       }

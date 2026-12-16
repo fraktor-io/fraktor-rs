@@ -29310,6 +29310,10 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs
+    tests_not_counted:
+    - test: to_strict_uses_the_remaining_budget_for_a_missing_subscription
+      kind: auxiliary
+      reason: "#467 adds a regression for the subscription deadline. StreamTestKitSpec has no separate case for it."
   goal: null
   verified_against: v2.0.0
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala

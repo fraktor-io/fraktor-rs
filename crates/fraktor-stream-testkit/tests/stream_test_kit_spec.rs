@@ -20,7 +20,6 @@ use std::{
   any::Any,
   env,
   panic::{catch_unwind, AssertUnwindSafe},
-  thread,
   time::Duration,
 };
 
@@ -74,10 +73,13 @@ fn to_strict() {
 fn to_strict_with_failing_source() {
   let mat = materializer();
   let error = ex();
-  let message = assertion_message(|| {
+  let payload = catch_unwind(AssertUnwindSafe(|| {
     let probe = Source::from_vec_then_fail(vec![1, 2], error.clone()).run_with(&TestSink::probe(), &mat);
-    let _collected = probe.to_strict(remaining_or_default());
-  });
+    probe.to_strict(remaining_or_default())
+  }))
+  .expect_err("to_strict must report the stream failure");
+  let (message, cause) = payload.downcast_ref::<(String, StreamError)>().expect("expected the original stream error");
+  assert!(cause.same_instance(&error));
   assert!(message.starts_with("toStrict received OnError"), "{message}");
   assert!(message.contains("[1, 2]"), "{message}");
   assert!(message.contains(&error.to_string()), "{message}");
@@ -204,25 +206,21 @@ fn expect_next_pf_should_fail_with_wrong_element() {
   assert!(message.contains("message matching partial function"), "{message}");
 }
 
-/// `StreamTestKitSpec.scala:132-150`. Upstream delays the element with
-/// `Source.tick(initialDelay, ...)`, which is not ported yet; a `TestPublisher` sends it after the
-/// same dilated initial delay instead.
+/// `StreamTestKitSpec.scala:132-150`. The publisher holds the tick until the expectation times out.
 #[test]
 fn expect_next_with_timeout_pf_should_fail_after_timeout_when_element_delayed() {
   let mat = materializer();
   let timeout = dilated(Duration::from_millis(100));
-  let initial_delay = dilated(Duration::from_millis(200));
   let upstream = TestPublisher::<i32>::probe();
   let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
-  let ticker = thread::spawn(move || {
-    thread::sleep(initial_delay);
-    upstream.send_next(1);
-  });
   let message = assertion_message(|| {
     probe.request(1).expect_next_with_timeout_pf(timeout, |&n| (n == 1).then_some(()));
   });
-  ticker.join().expect("ticker thread must not panic");
   assert!(message.contains("timeout"), "{message}");
+  upstream.send_next(1);
+  probe.expect_next(1);
+  upstream.send_complete();
+  probe.expect_complete();
 }
 
 /// `StreamTestKitSpec.scala:152-156`.
@@ -256,25 +254,21 @@ fn expect_next_chaining_pf_should_fail_with_wrong_element() {
   assert!(message.contains("message matching partial function"), "{message}");
 }
 
-/// `StreamTestKitSpec.scala:176-193`. Upstream delays the element with
-/// `Source.tick(initialDelay, ...)`, which is not ported yet; a `TestPublisher` sends it after the
-/// same dilated initial delay instead.
+/// `StreamTestKitSpec.scala:176-193`. The publisher holds the tick until the expectation times out.
 #[test]
 fn expect_next_chaining_pf_should_fail_after_timeout_when_element_delayed() {
   let mat = materializer();
   let timeout = dilated(Duration::from_millis(100));
-  let initial_delay = dilated(Duration::from_millis(200));
   let upstream = TestPublisher::<i32>::probe();
   let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
-  let ticker = thread::spawn(move || {
-    thread::sleep(initial_delay);
-    upstream.send_next(1);
-  });
   let message = assertion_message(|| {
     probe.request(1).expect_next_chaining_with_timeout_pf(timeout, |&n| (n == 1).then_some(()));
   });
-  ticker.join().expect("ticker thread must not panic");
   assert!(message.contains("timeout"), "{message}");
+  upstream.send_next(1);
+  probe.expect_next(1);
+  upstream.send_complete();
+  probe.expect_complete();
 }
 
 /// `StreamTestKitSpec.scala:195-197`.
