@@ -32,7 +32,10 @@ use std::{
   collections::{BTreeMap, VecDeque},
   error::Error,
   fmt,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+  },
   thread,
   time::{Duration, Instant},
 };
@@ -78,7 +81,7 @@ const NAME_ASK: i64 = 0;
 const NAME_WATCH: i64 = 1;
 
 /// The parts of `ask_watch.qnt`'s `s` the replay reads: the slots address replies, `continuing`
-/// marks a state inside one callback, and the rest is what downstream observes.
+/// marks a state inside one callback, and the rest is observed at the stream boundaries.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelState {
@@ -184,7 +187,7 @@ impl Action {
   }
 }
 
-/// What downstream of the stage observes, in the model's encoding.
+/// What the upstream and downstream probes observe, in the model's encoding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Observed {
   emitted: Vec<i64>,
@@ -236,13 +239,20 @@ struct Downstream {
   emitted: Vec<i64>,
   completed: bool,
   failure: Option<StreamError>,
-  cancelled: bool,
 }
 
-struct UpstreamOut;
+struct UpstreamOut {
+  cancelled: Arc<AtomicBool>,
+}
 
 impl OutHandler for UpstreamOut {
   fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    self.cancelled.store(true, Ordering::Relaxed);
+    cx.cancel_stage(cause);
     Ok(())
   }
 }
@@ -293,6 +303,7 @@ struct Harness {
   mode: Mode,
   target: ActorRef,
   inbox: Inbox,
+  upstream_cancelled: Arc<AtomicBool>,
   downstream: Arc<Mutex<Downstream>>,
   next_seq: i64,
   /// The reply-to of each asked element the replay has not answered yet.
@@ -320,7 +331,8 @@ impl Harness {
     .expect("stage under test");
     let mut source = StageLogic::new(vec![], vec![0]);
     source.set_label("upstream");
-    source.set_out_handler(0, Box::new(UpstreamOut));
+    let upstream_cancelled = Arc::new(AtomicBool::new(false));
+    source.set_out_handler(0, Box::new(UpstreamOut { cancelled: upstream_cancelled.clone() }));
     let downstream = Arc::new(Mutex::new(Downstream::default()));
     let mut sink = StageLogic::new(vec![1], vec![]);
     sink.set_label("downstream");
@@ -338,6 +350,7 @@ impl Harness {
       mode,
       target,
       inbox,
+      upstream_cancelled,
       downstream,
       next_seq: 1,
       unanswered: BTreeMap::new(),
@@ -416,7 +429,6 @@ impl Harness {
   }
 
   fn cancel_downstream(&mut self) {
-    self.downstream.lock().expect("downstream").cancelled = true;
     self.interpreter.with_stage_context(DOWNSTREAM, |cx| cx.cancel(InletId::new(0), None));
     self.pump();
   }
@@ -434,7 +446,7 @@ impl Harness {
       FAILED
     } else if downstream.completed {
       COMPLETED
-    } else if downstream.cancelled {
+    } else if self.upstream_cancelled.load(Ordering::Relaxed) {
       CANCELLED
     } else {
       RUNNING
@@ -453,7 +465,7 @@ fn started(harness: &mut Option<Harness>) -> &mut Harness {
   harness.as_mut().expect("a run starts with initWith")
 }
 
-/// The first step whose downstream observation departs from the model. A state inside one
+/// The first step whose boundary observation departs from the model. A state inside one
 /// callback (`continuing`) has no Rust counterpart: `AskStage` finishes the loop in the callback,
 /// so the replay compares at the `pushReady` that ends it.
 fn mismatch(rows: &[Row]) -> Option<Mismatch> {
