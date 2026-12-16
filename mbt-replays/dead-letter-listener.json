@@ -5,6 +5,9 @@
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
   "mode": "quint-connect",
+  "negative_controls": [
+    "dead-letter-listener-counting-mutants"
+  ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",
   "test": "kernel_crate::kernel::event::dead_letter_listener::tests::dead_letter_listener_mbt_test::dead_letter_listener_matches_quint_spec",
