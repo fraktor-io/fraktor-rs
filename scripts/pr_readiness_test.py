@@ -87,6 +87,136 @@ class GitHub:
         return self.writes[-1][1]
 
 
+class PagedGitHub(GitHub):
+    def __init__(self):
+        super().__init__()
+        self.pulls = {n: pull(number=n, head=f"{n:040x}") for n in range(1, 103)}
+        self.listing = list(self.pulls)
+        self.between_pages = None
+
+    def __call__(self, *args):
+        if "--paginate" not in args:
+            return super().__call__(*args)
+        self.reads += 1
+
+        def rows():
+            return [{"number": n, "head": {"sha": self.pulls[n]["headRefOid"]}} for n in self.listing]
+
+        first = rows()[:100]
+        if self.between_pages:
+            self.between_pages(self)
+        return [first, rows()[100:]]
+
+
+class ListingTest(unittest.TestCase):
+    def test_page_one_closure_cannot_hide_a_blocker_behind_unchanged_successes(self):
+        for merge, resolved in [("CONFLICTING", []), ("MERGEABLE", [False])]:
+            with self.subTest(merge=merge):
+                api = PagedGitHub()
+                api.sweep()
+                api.writes.clear()
+                api.reads = 0
+                head = api.pulls[101]["headRefOid"]
+                api.pulls[101] = pull(merge, resolved, head, 101)
+
+                def close(server):
+                    if server.reads == 1:
+                        # Page two starts at 102. GraphQL can still echo the old open state of 1.
+                        server.listing.remove(1)
+
+                api.between_pages = close
+                gate.reconcile("o/r", api, api.summary)
+                self.assertEqual(api.statuses[head, "PR readiness"]["state"], "FAILURE")
+                self.assertEqual([(sha, state) for sha, state, _ in api.writes], [(head, "failure")])
+
+    def test_incomplete_pre_write_scan_never_clears_a_shared_sha(self):
+        api = PagedGitHub()
+        api.pulls[100] = pull(number=100)
+        api.pulls[101] = pull(resolved=[False], number=101)
+        api.sweep()
+        api.writes.clear()
+        api.reads = 0
+        del api.statuses[api.pulls[2]["headRefOid"], "PR readiness"]
+
+        def shift(server):
+            server.listing.remove(1)
+            server.between_pages = None
+
+        def schedule_shift(start, pr, response):
+            if pr["number"] == 102 and 1 in api.listing:
+                api.between_pages = shift
+
+        api.edit_page = schedule_shift
+        gate.reconcile("o/r", api, api.summary)
+        self.assertEqual(api.statuses[HEAD, "PR readiness"]["state"], "FAILURE")
+        self.assertFalse(any(sha == HEAD and state == "success" for sha, state, _ in api.writes))
+
+    def test_equal_count_replacement_and_head_move_require_a_matching_map(self):
+        for replace in (True, False):
+            with self.subTest(replace=replace):
+                api = PagedGitHub()
+                api.pulls[103] = pull("CONFLICTING", head=HEAD, number=103)
+
+                def swap(server):
+                    if server.reads == 1:
+                        if replace:
+                            server.listing[0] = 103
+                        else:
+                            server.pulls[1] = pull("CONFLICTING", head=HEAD, number=1)
+
+                api.between_pages = swap
+                groups = gate.collect("o/r", api)
+                self.assertIn(HEAD, groups.keys())
+                self.assertNotIn(f"{1:040x}", groups)
+                self.assertEqual(api.reads, 3)
+
+    def test_short_page_is_read_once_and_a_full_page_is_confirmed(self):
+        for size, expected in [(0, 1), (99, 1), (100, 2), (101, 2)]:
+            with self.subTest(size=size):
+                api = PagedGitHub()
+                api.listing = api.listing[:size]
+
+                def listing(*args):
+                    result = api(*args)
+                    if "--paginate" in args and not result[-1]:
+                        return result[:1]
+                    return result
+
+                self.assertEqual(len(gate.collect("o/r", listing)), size)
+                self.assertEqual(api.reads, expected)
+
+    def test_duplicate_or_failed_confirmation_cannot_publish(self):
+        for failure in ("repeat", "unavailable"):
+            with self.subTest(failure=failure):
+                api = PagedGitHub()
+
+                def corrupt(server):
+                    if server.reads == 2:
+                        if failure == "unavailable":
+                            raise ValueError("listing unavailable")
+                        server.listing.insert(0, 102)
+
+                api.between_pages = corrupt
+                with self.assertRaisesRegex(ValueError, "listing"):
+                    gate.reconcile("o/r", api, api.summary)
+                self.assertEqual(api.writes, [])
+
+    def test_continuous_movement_aborts_before_writes_and_next_sweep_recovers(self):
+        api = PagedGitHub()
+
+        def move(server):
+            server.pulls[1] = pull(head=HEAD if server.reads % 2 else OTHER, number=1)
+
+        api.between_pages = move
+        with self.assertRaisesRegex(RuntimeError, "listing"):
+            gate.reconcile("o/r", api, api.summary)
+        self.assertEqual(api.reads, 3)
+        self.assertEqual(api.writes, [])
+        api.between_pages = None
+        api.sweep()
+        self.assertEqual(api.statuses[HEAD, "PR readiness"]["state"], "SUCCESS")
+
+
 class ReadinessTest(unittest.TestCase):
     def setUp(self):
         self.api = GitHub()

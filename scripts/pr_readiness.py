@@ -138,8 +138,10 @@ def snapshot(data, number, head, repo, api):
     return View(head, base, verdict(pr.get("mergeable"), count), previous)
 
 
-def collect(repo, api):
+def list_heads(repo, api):
     pages = api("--paginate", "--slurp", f"repos/{repo}/pulls?base=main&state=open&per_page=100")
+    if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
+        raise ValueError("Incomplete PR listing")
     heads = {}
     for listing in pages:
         for pr in listing:
@@ -147,6 +149,25 @@ def collect(repo, api):
             if number in heads:
                 raise ValueError("PR listing changed during pagination")
             heads[number] = oid(pr["head"]["sha"])
+    return heads, len(pages) > 1 or len(heads) == 100
+
+
+def confirmed_heads(repo, api):
+    heads, paged = list_heads(repo, api)
+    if not paged:
+        return heads
+
+    # Closing a PR on an earlier offset page can skip a later PR without a duplicate.
+    for _ in range(2):
+        fresh, _paged = list_heads(repo, api)
+        if fresh == heads:
+            return fresh
+        heads = fresh
+    raise RuntimeError("Open PR listing did not stabilize")
+
+
+def collect(repo, api):
+    heads = confirmed_heads(repo, api)
     views = defaultdict(dict)
     numbers = sorted(heads)
     for start in range(0, len(numbers), 20):
