@@ -12,6 +12,7 @@ FIXTURE = Fixture(
         "idleStopAndResumeTest",
         "idleQuarantineTest",
         "quarantineRemovalTest",
+        "abortRearmTest",
         "unknownPeerRemovalTest",
         "transportStreamsTimeoutTest",
         "transportSchedulerUnavailableTest",

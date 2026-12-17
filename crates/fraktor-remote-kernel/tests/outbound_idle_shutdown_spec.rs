@@ -83,7 +83,7 @@ fn assert_stream_active(association: &OutboundIdleAssociation, lane: Lane, expec
 /// Test setup fixture: an association whose first `ping` completed the handshake at time zero.
 fn with_association() -> OutboundIdleAssociation {
   let mut association = OutboundIdleAssociation::new(settings(), at(0));
-  assert!(association.complete_handshake(REMOTE_UID));
+  assert!(association.complete_handshake(REMOTE_UID, at(0)));
   assert!(association.send(at(0)));
   association
 }
@@ -99,6 +99,7 @@ fn eliminate_quarantined(harmless: bool) {
   assert_stream_active(&association, Lane::Control, true);
   assert_stream_active(&association, Lane::Ordinary, true);
   assert!(association.quarantine(REMOTE_UID, harmless, at(200)));
+  assert_eq!(association.last_used(), at(200), "quarantine resets the idle age (newQuarantined)");
   let policy = association.quarantine_policy(REMOTE_UID);
   assert!(policy.is_quarantined());
   assert_eq!(policy.is_harmless(), harmless);
@@ -188,8 +189,15 @@ fn remove_inbound_compression_after_restart_with_same_host_port() {
   let mut association = with_association();
   assert!(association.compression_origins().contains(&REMOTE_UID));
   let restarted_uid = REMOTE_UID + 1;
-  assert!(association.complete_handshake(restarted_uid));
-  assert!(association.send(at(500)));
+  assert!(association.quarantine(REMOTE_UID, false, at(100)));
+  association.advance(at(3_100));
+  assert_eq!(association.idle_timer_due(), None, "the quarantine abort cancels the idle timer");
+  assert!(association.complete_handshake(restarted_uid, at(3_200)));
+  assert_eq!(association.last_used(), at(3_200), "a new incarnation resets the idle age");
+  assert_eq!(association.stop_quarantined_due(), None);
+  assert!(association.send_control(at(3_200)));
+  assert_eq!(association.idle_timer_due(), Some(at(6_200)), "the rematerialized control stream re-arms the idle timer");
+  assert!(association.send(at(3_300)));
   assert_ne!(restarted_uid, REMOTE_UID);
   assert!(association.compression_origins().contains(&restarted_uid));
   assert!(!association.compression_origins().contains(&REMOTE_UID));
@@ -255,7 +263,7 @@ impl Harness {
     let a = &mut self.association;
     match name {
       | "init" => *self = Self::new(),
-      | "handshake" => assert!(a.complete_handshake(args[0].parse().expect("uid"))),
+      | "handshake" => assert!(a.complete_handshake(args[0].parse().expect("uid"), self.now)),
       | "elapse" => self.now += UNIT * args[0].parse::<u32>().expect("units"),
       | "send" => assert!(a.send(self.now)),
       | "sendControl" => assert!(a.send_control(self.now)),

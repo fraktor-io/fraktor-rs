@@ -46,9 +46,14 @@ module remote_idle_shutdown {
     tPhase' = "running", pending' = 0, timeoutArmed' = false, tsCount' = 0,
   }
 
+  // A new UID is a new incarnation: it resets the idle age and cancels stop-quarantined-after-idle.
   action handshake(uid: int): bool = all {
-    not(removed), not(quarantined.contains(uid)), keepTransport, keepStreams, keepTimers,
-    now' = now, lastTraffic' = lastTraffic, lastUsed' = lastUsed,
+    not(removed), not(quarantined.contains(uid)), keepTransport, keepStreams,
+    val newIncarnation = peerUid != 0 and peerUid != uid
+    all {
+      now' = now, lastTraffic' = lastTraffic, lastUsed' = if (newIncarnation) now else lastUsed,
+      idleNext' = idleNext, stopNext' = if (newIncarnation) -1 else stopNext,
+    },
     peerUid' = uid, quarantined' = quarantined,
     compression' = compression.exclude(if (peerUid != 0 and peerUid != uid) Set(peerUid) else Set()).union(Set(uid)),
   }
@@ -62,14 +67,16 @@ module remote_idle_shutdown {
     now' = now, lastUsed' = now, lastTraffic' = now,
     ordinary' = "active", control' = control, killSwitch' = killSwitch,
   }
+  // Rematerializing the control stream re-arms an idle timer cancelled by a quarantine abort.
   action sendControl: bool = all {
-    not(removed), keepTransport, keepTimers, keepQuarantine,
+    not(removed), keepTransport, keepQuarantine,
+    idleNext' = if (idleNext < 0) now + INITIAL_DELAY else idleNext, stopNext' = stopNext,
     now' = now, lastTraffic' = lastTraffic, lastUsed' = now,
     ordinary' = ordinary, control' = "active", killSwitch' = true,
   }
   action quarantine: bool = all {
     not(removed), peerUid != 0, not(quarantined.contains(peerUid)), keepTransport, keepStreams,
-    now' = now, lastTraffic' = lastTraffic, lastUsed' = lastUsed,
+    now' = now, lastTraffic' = lastTraffic, lastUsed' = now,
     peerUid' = peerUid, quarantined' = quarantined.union(Set(peerUid)), compression' = compression.exclude(Set(peerUid)),
     idleNext' = idleNext, stopNext' = now + STOP_QUARANTINED,
   }
@@ -87,7 +94,8 @@ module remote_idle_shutdown {
     val abort = idleAbort or (stop1 == t and peerUid != 0 and q1.contains(peerUid))
     val ord1 = if (idleStop and ordinary == "active") "stopped_idle" else ordinary
     all {
-      t >= 0, keepTransport, lastTraffic' = lastTraffic, lastUsed' = lastUsed, now' = t, peerUid' = peerUid,
+      t >= 0, keepTransport, lastTraffic' = lastTraffic, lastUsed' = if (idleMark) t else lastUsed, now' = t,
+      peerUid' = peerUid,
       quarantined' = q1, compression' = if (idleMark) compression.exclude(Set(peerUid)) else compression,
       idleNext' = if (abort) -1 else if (idleDue) t + INTERVAL else idleNext,
       stopNext' = if (stop1 == t) -1 else stop1,
@@ -173,6 +181,10 @@ module remote_idle_shutdown {
   run quarantineRemovalTest =
     init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(fireTimers).then(fireTimers)
       .then(fireTimers).then(removeUnused).then(staleTick)
+
+  run abortRearmTest =
+    init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(fireTimers).then(fireTimers)
+      .then(fireTimers).then(handshake(2)).then(sendControl).then(send)
 
   run unknownPeerRemovalTest =
     init.then(elapse(3)).then(elapse(2)).then(removeUnused).then(staleTick)

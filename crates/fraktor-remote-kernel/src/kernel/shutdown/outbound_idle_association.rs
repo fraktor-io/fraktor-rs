@@ -126,15 +126,20 @@ impl OutboundIdleAssociation {
     )
   }
 
-  /// Completes a handshake with `uid`, clearing the previous incarnation's inbound compression.
+  /// Completes a handshake with `uid` at `now`.
   ///
-  /// A quarantined incarnation cannot associate again; only a restarted system with a new UID can.
-  pub fn complete_handshake(&mut self, uid: u64) -> bool {
+  /// A new UID starts a new incarnation (`AssociationState.newIncarnation`): it resets the idle
+  /// age, cancels `stop-quarantined-after-idle`, and clears the previous UID's inbound
+  /// compression. A quarantined incarnation cannot associate again; only a restarted system with
+  /// a new UID can.
+  pub fn complete_handshake(&mut self, uid: u64, now: Duration) -> bool {
     if self.is_removed() || self.quarantined.contains(&uid) {
       return false;
     }
     if let Some(previous) = self.peer_uid.filter(|previous| *previous != uid) {
       self.compression_origins.remove(&previous);
+      self.last_used = now;
+      self.stop_quarantined_timer = None;
     }
     self.peer_uid = Some(uid);
     self.compression_origins.insert(uid);
@@ -155,9 +160,15 @@ impl OutboundIdleAssociation {
   }
 
   /// Sends a control message at `now`, reopening the control stream and its connection.
+  ///
+  /// Rematerializing the control stream arms the idle timer again when a quarantine abort
+  /// cancelled it (`runOutboundControlStream` calls `setupIdleTimer`).
   pub fn send_control(&mut self, now: Duration) -> bool {
     if self.is_removed() {
       return false;
+    }
+    if self.idle_timer.is_none() {
+      self.idle_timer = Some(now.saturating_add(self.settings.idle_timer_initial_delay()));
     }
     self.last_used = now;
     self.control = OutboundStreamState::Active;
@@ -167,11 +178,13 @@ impl OutboundIdleAssociation {
 
   /// Quarantines `uid` at `now` when it is the current, not yet quarantined peer.
   ///
-  /// Clears the UID's inbound compression and arms `stop-quarantined-after-idle`.
+  /// Resets the idle age (`AssociationState.newQuarantined`), clears the UID's inbound
+  /// compression, and arms `stop-quarantined-after-idle`.
   pub fn quarantine(&mut self, uid: u64, harmless: bool, now: Duration) -> bool {
     if self.is_removed() || self.peer_uid != Some(uid) || !self.quarantined.insert(uid) {
       return false;
     }
+    self.last_used = now;
     if harmless {
       self.harmless.insert(uid);
     }

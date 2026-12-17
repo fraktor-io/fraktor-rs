@@ -4071,7 +4071,7 @@ pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::pending
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::register_inbound_stream(&mut self, stream_id: u8) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::shutdown(&mut self) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::advance(&mut self, now: Duration)	remote-idle-shutdown
-pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::complete_handshake(&mut self, uid: u64) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::complete_handshake(&mut self, uid: u64, now: Duration) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::is_removed(&self) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::new(settings: IdleShutdownSettings, now: Duration) -> Self	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::quarantine(&mut self, uid: u64, harmless: bool, now: Duration) -> bool	remote-idle-shutdown
