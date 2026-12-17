@@ -123,6 +123,8 @@ fn allow_updating_lower_weight_entries_when_capacity_available() {
 fn discard_zero_weight_entries() {
   let mut h = HeavyHitters::new(2).expect("max=2");
   assert!(!h.update("A", 0) && h.update("B", 1) && !h.update("A", 0));
+  assert!(!h.update("B", -5) && h.lowest_hitter_weight() == 0 && h.update("C", 1));
+  check_set(&h, &["B", "C"]);
 }
 
 #[test]

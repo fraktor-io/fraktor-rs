@@ -87,6 +87,7 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
   /// Returns `true` if `item` was newly admitted as a heavy hitter, or `false` if it was
   /// rejected or already present (in which case its weight is updated in place).
   pub fn update(&mut self, item: T, count: i64) -> bool {
+    let count = count.max(0);
     let hash_code = item.sketch_hash();
     let start_index = self.capacity.hash_slot(hash_code) as usize;
     if let Some(slot) = self.find_item_idx(start_index, hash_code, &item) {
@@ -166,13 +167,12 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
   fn fix_heap_up(&mut self, mut index: usize) {
     while index > 0 {
       let parent = (index - 1) / 2;
-      let current_weight = self.heap[index].map_or(0, |slot| self.weights[slot]);
-      let parent_weight = self.heap[parent].map_or(0, |slot| self.weights[slot]);
-      if current_weight < parent_weight {
-        self.swap_heap_node(index, parent);
-        index = parent;
-      } else {
-        break;
+      match (self.heap[index], self.heap[parent]) {
+        | (Some(cur), Some(par)) if self.weights[cur] < self.weights[par] => {
+          self.swap_heap_node(index, parent);
+          index = parent;
+        },
+        | _ => break,
       }
     }
   }
