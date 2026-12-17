@@ -402,6 +402,21 @@
     ],
     "scope": "executor の生成中に来た呼び手を、待つ・拒否する（factory の中からの再入）・競争する（待てない host）のどれにするかの判定。Quint の joinCreation への詳細化を Lean で証明し、待てる host と待てない host の両方で本物の LazyDispatcherExecutor を再生する。"
   },
+  "dispatcher-fallback-executor": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#resolve_fallback_throughput_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#own_throughput_precedes_default",
+      "tools/lean/DispatcherResolution/Proofs.lean#builtin_throughput_precedes_default",
+      "tools/lean/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_own_throughput"
+    ],
+    "mbt": [
+      "dispatcher-fallback-executor"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt#invariant"
+    ],
+    "scope": "Fallback executor allocation and own-settings precedence for config-only dispatchers and deployment pool-dispatcher sections (#1753, #1754, #88). Verified via Quint model checking, Lean 4 proofs of fallback throughput precedence, and 1:1 MBT replay on a real ActorSystem."
+  },
   "dispatcher-interceptor": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#observer_lifecycle_u8_roundtrip",

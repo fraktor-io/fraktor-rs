@@ -14,34 +14,37 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1753, #1754: replays `crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt`
+//! #1753, #1754, #88: replays `crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt`
 //! traces on a real [`ActorSystem`] with a tracking [`DispatcherExecutorFactory`],
-//! observing lazy fallback pool allocation, slot reuse, thread names, and
-//! rejection of unconfigured deployment `pool-dispatcher` ids.
+//! observing lazy fallback pool allocation, slot reuse, thread names, own
+//! parallelism and throughput precedence over defaults, and rejection of
+//! unconfigured deployment `pool-dispatcher` ids.
 
-use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::num::NonZeroUsize;
 use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_adaptor_std::{scaled_pool_size, CondvarSignalFactory, ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, NumberOfInstances, RouterSelection};
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutorSettings};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use std::thread;
 const SYSTEM_NAME: &str = "FallbackMbt";
 const BALANCING_DISPATCHER: &str = "myapp.balancing-dispatcher";
 const POOL_DISPATCHER: &str = "pekko.actor.deployment./pool1.pool-dispatcher";
+const PLAIN_DISPATCHER: &str = "myapp.plain-dispatcher";
 const UNCONFIGURED_POOL_DISPATCHER: &str = "pekko.actor.deployment./echo1.pool-dispatcher";
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -51,9 +54,12 @@ struct State {
   action: String,
   balancing_slot: i64,
   pool_disp_slot: i64,
+  plain_slot: i64,
   next_slot: i64,
   last_lookup_ok: bool,
   last_pool_slot: i64,
+  last_parallelism: i64,
+  last_throughput: i64,
 }
 
 #[derive(Deserialize)]
@@ -61,21 +67,33 @@ struct State {
 struct Traces {
   balancing_inherits_default_executor_test: Vec<State>,
   pool_dispatcher_resolves_and_inherits_test: Vec<State>,
+  plain_config_inherits_defaults_test: Vec<State>,
+}
+
+struct CreatedPool {
+  name: String,
+  threads: usize,
 }
 
 struct TrackingFactory {
   inner: ThreadPoolExecutorFactory,
-  created: Arc<Mutex<Vec<String>>>,
+  created: Arc<Mutex<Vec<CreatedPool>>>,
 }
 
 impl DispatcherExecutorFactory for TrackingFactory {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    self.created.lock().unwrap().push(name.to_string());
+    self.created.lock().unwrap().push(CreatedPool { name: name.to_string(), threads: self.inner.threads().get() });
     self.inner.create(name)
   }
 
+  fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    let threads = settings.resolve_threads(scaled_pool_size).unwrap_or(self.inner.threads()).get();
+    self.created.lock().unwrap().push(CreatedPool { name: name.to_string(), threads });
+    self.inner.create_with_settings(name, settings)
+  }
+
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    self.created.lock().unwrap().push(name.to_string());
+    self.created.lock().unwrap().push(CreatedPool { name: name.to_string(), threads: 1 });
     self.inner.create_pinned(name)
   }
 }
@@ -92,22 +110,32 @@ impl Actor for ThreadNameEcho {
   }
 }
 
-fn make_system() -> (ActorSystem, Arc<Mutex<Vec<String>>>) {
+fn make_system() -> (ActorSystem, Arc<Mutex<Vec<CreatedPool>>>) {
   let created = Arc::new(Mutex::new(Vec::new()));
   let factory = Arc::new(TrackingFactory {
-    inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).expect("one thread")),
+    inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")),
     created: Arc::clone(&created),
   });
   let dispatchers =
     Dispatchers::new(vec![DispatcherConfig { id: BALANCING_DISPATCHER.into(), kind: DispatcherKind::Balancing }])
+      .with_executor_settings(
+        BALANCING_DISPATCHER,
+        ExecutorSettings::empty().with_parallelism_min(4).with_parallelism_max(4).with_throughput(17),
+      )
       .with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
+  let mut dispatch_settings = DispatchSettings::new();
+  dispatch_settings.define_dispatcher(PLAIN_DISPATCHER, MailboxDefinition::default());
   let deployer = Deployer::from_sections([
     (
       "/pool1".to_string(),
       DeploymentSection {
         router: RouterSelection::RandomPool.into(),
         nr_of_instances: NumberOfInstances::Value(2).into(),
-        pool_dispatcher_given: true,
+        pool_dispatcher: ExecutorSettings::empty()
+          .with_parallelism_min(3)
+          .with_parallelism_max(3)
+          .with_throughput(11)
+          .into(),
         ..DeploymentSection::empty()
       },
     ),
@@ -116,15 +144,27 @@ fn make_system() -> (ActorSystem, Arc<Mutex<Vec<String>>>) {
   .expect("the deployments are valid");
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatch_settings)
     .with_setup(dispatchers)
     .with_setup(deployer);
   let system = ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup);
   (system, created)
 }
 
-fn slot_of(created: &[String], dispatcher_id: &str) -> i64 {
+fn slot_of(created: &[CreatedPool], dispatcher_id: &str) -> i64 {
   let target = format!("{SYSTEM_NAME}-{dispatcher_id}");
-  created.iter().position(|name| name == &target).map_or(0, |index| i64::try_from(index + 1).expect("small index"))
+  created
+    .iter()
+    .position(|entry| entry.name == target)
+    .map_or(0, |index| i64::try_from(index + 1).expect("small index"))
+}
+
+fn threads_of(created: &[CreatedPool], dispatcher_id: &str) -> i64 {
+  let target = format!("{SYSTEM_NAME}-{dispatcher_id}");
+  created
+    .iter()
+    .find(|entry| entry.name == target)
+    .map_or(0, |entry| i64::try_from(entry.threads).expect("small thread count"))
 }
 
 fn spawn_and_check_thread(system: &mut ActorSystem, dispatcher_id: &str) -> bool {
@@ -150,22 +190,39 @@ fn difference(states: &[State]) -> Option<String> {
   let (mut system, created) = make_system();
   let mut last_lookup_ok = true;
   let mut last_pool_slot = 0;
+  let mut last_parallelism = 0;
+  let mut last_throughput = 0;
   for state in states {
     match state.action.as_str() {
       | "init" => {},
       | "spawnBalancing" => {
         last_lookup_ok = spawn_and_check_thread(&mut system, BALANCING_DISPATCHER);
+        last_throughput =
+          system.lookup_dispatcher(BALANCING_DISPATCHER).map_or(0, |d| i64::from(d.throughput().messages()));
         let guard = created.lock().unwrap();
         last_pool_slot = slot_of(&guard, BALANCING_DISPATCHER);
+        last_parallelism = threads_of(&guard, BALANCING_DISPATCHER);
       },
       | "spawnPoolDispatcher" => {
         last_lookup_ok = spawn_and_check_thread(&mut system, POOL_DISPATCHER);
+        last_throughput = system.lookup_dispatcher(POOL_DISPATCHER).map_or(0, |d| i64::from(d.throughput().messages()));
         let guard = created.lock().unwrap();
         last_pool_slot = slot_of(&guard, POOL_DISPATCHER);
+        last_parallelism = threads_of(&guard, POOL_DISPATCHER);
+      },
+      | "spawnPlainConfig" => {
+        last_lookup_ok = spawn_and_check_thread(&mut system, PLAIN_DISPATCHER);
+        last_throughput =
+          system.lookup_dispatcher(PLAIN_DISPATCHER).map_or(0, |d| i64::from(d.throughput().messages()));
+        let guard = created.lock().unwrap();
+        last_pool_slot = slot_of(&guard, PLAIN_DISPATCHER);
+        last_parallelism = threads_of(&guard, PLAIN_DISPATCHER);
       },
       | "lookupUnconfiguredPoolDispatcher" => {
         last_lookup_ok = system.lookup_dispatcher(UNCONFIGURED_POOL_DISPATCHER).is_ok();
         last_pool_slot = 0;
+        last_parallelism = 0;
+        last_throughput = 0;
       },
       | other => panic!("the replay has no action {other}"),
     }
@@ -174,9 +231,12 @@ fn difference(states: &[State]) -> Option<String> {
       action: state.action.clone(),
       balancing_slot: slot_of(&guard, BALANCING_DISPATCHER),
       pool_disp_slot: slot_of(&guard, POOL_DISPATCHER),
+      plain_slot: slot_of(&guard, PLAIN_DISPATCHER),
       next_slot: i64::try_from(guard.len() + 1).expect("small count"),
       last_lookup_ok,
       last_pool_slot,
+      last_parallelism,
+      last_throughput,
     };
     drop(guard);
     if &seen != state {
@@ -199,6 +259,9 @@ fn dispatcher_fallback_executor_replays_the_selected_runs() {
   if let Some(diff) = difference(&traces.pool_dispatcher_resolves_and_inherits_test) {
     panic!("poolDispatcherResolvesAndInheritsTest: {diff}");
   }
+  if let Some(diff) = difference(&traces.plain_config_inherits_defaults_test) {
+    panic!("plainConfigInheritsDefaultsTest: {diff}");
+  }
 }
 
 #[test]
@@ -211,6 +274,13 @@ fn dispatcher_fallback_executor_rejects_no_fallback_for_balancing() {
 #[test]
 fn dispatcher_fallback_executor_rejects_pool_dispatcher_not_configured() {
   let traces = decode(include_str!("dispatcher_fallback_executor_pool_dispatcher_not_configured_traces.json"));
+  let diff = difference(&traces.pool_dispatcher_resolves_and_inherits_test);
+  assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnPoolDispatcher")), "{diff:?}");
+}
+
+#[test]
+fn dispatcher_fallback_executor_rejects_ignores_own_executor_settings() {
+  let traces = decode(include_str!("dispatcher_fallback_executor_ignores_own_executor_settings_traces.json"));
   let diff = difference(&traces.pool_dispatcher_resolves_and_inherits_test);
   assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnPoolDispatcher")), "{diff:?}");
 }
