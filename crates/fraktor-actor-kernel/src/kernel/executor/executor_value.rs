@@ -2864,9 +2864,29 @@ impl SharedTables {
     self.root.root().address().clone()
   }
 
+  /// Publishes a deserialization debug event on the dedicated
+  /// `LocalActorRefProvider.Deserialization` logger when debug logging is
+  /// enabled.
+  fn publish_deserialization_debug(&self, message: &str) {
+    const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
+    let Some(stream) = self.inner.with(|s| s.event_stream.clone()) else {
+      return;
+    };
+    if !stream.logging_filter().is_debug_enabled(None, DESER_LOGGER) {
+      return;
+    }
+    let event =
+      Debug::new(String::from(DESER_LOGGER), ACTOR_LOG_CLASS, message).with_logger_name(String::from(DESER_LOGGER));
+    stream.publish(event);
+  }
+
   /// Resolves `path` to a handle, as `ActorRefProvider.resolveActorRef` does.
   pub(crate) fn resolve_actor_ref(&self, path: &ActorPath) -> ActorRef {
     if path.root() != self.root.root() {
+      self.publish_deserialization_debug(&format!(
+        "Resolve (deserialization) of foreign path [{path}] doesn't match root path [{}], using deadLetters.",
+        self.root
+      ));
       return self.dead_letters.as_ref().clone();
     }
     if let Some(guardian) = self.guardian_for_path(path) {
@@ -2890,6 +2910,10 @@ impl SharedTables {
         return reference;
       }
     }
+    self.publish_deserialization_debug(&format!(
+      "Resolve (deserialization) of path [{}] doesn't match an active actor. It has probably been stopped, using deadLetters.",
+      path.elements().join("/")
+    ));
     next_actor_ref(path.clone(), self.boundary.clone())
       .with_boundary_gate(self.boundary_gate())
       .with_kind(ActorRefKind::Empty)

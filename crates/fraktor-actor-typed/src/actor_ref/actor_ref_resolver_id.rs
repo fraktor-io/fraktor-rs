@@ -29,6 +29,6 @@ impl ExtensionId for ActorRefResolverId {
   type Ext = ActorRefResolver;
 
   fn create_extension(&self, system: &mut ActorSystem) -> Result<Self::Ext, ExtensionError> {
-    Ok(ActorRefResolver::create(&system.downgrade()))
+    Ok(ActorRefResolver::create_with_stream(&system.downgrade(), Some(system.event_stream())))
   }
 }

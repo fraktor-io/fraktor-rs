@@ -7607,10 +7607,10 @@ nodes:
     module: actor-typed-tests
     class: ActorLoggingSpec
     test_cases_approx: 19
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 14 of 20 v2.0.0 cases (#429). Remaining 6 cases are JVM-only (3 stack-trace caller-class-name reflection cases at L133/L153/L164 and 3 SLF4J/HOCON amendSlf4jConfig cases at L300/L309/L324) with 6 Rust alternative tests awaiting conditional exclusion approval.'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -7618,13 +7618,32 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 20
+    ported: 14
+    passing: 14
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_logging_spec.rs
+    tests_not_counted:
+      - test: alternative_default_logger_name_identifies_behavior_actor_type
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:133 caller class name reflection (#429).'
+      - test: alternative_explicit_module_logger_name_identifies_definition_module
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:153 object class name reflection (#429).'
+      - test: alternative_explicit_struct_logger_name_identifies_behavior_struct
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:164 abstract behavior class name reflection (#429).'
+      - test: alternative_typed_system_uses_default_logging_settings_and_filter
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:300 SLF4J default config amendment (#429).'
+      - test: alternative_classic_system_uses_default_logging_settings_and_filter
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:309 classic ActorSystem SLF4J default config amendment (#429).'
+      - test: alternative_custom_logging_settings_override_default_log_level
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:324 use-slf4j=off config amendment (#429).'
   goal: null
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/ActorLoggingTest.java
   name: actor-typed-tests:ActorLoggingTest
@@ -9261,7 +9280,7 @@ nodes:
     module: actor-typed-tests
     class: LocalActorRefProviderLogMessagesSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -9272,14 +9291,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/local_actor_ref_provider_log_messages_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/pubsub/LocalPubSubSpec.scala
   name: actor-typed-tests:LocalPubSubSpec
   kind: test

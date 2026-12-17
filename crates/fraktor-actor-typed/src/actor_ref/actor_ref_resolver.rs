@@ -18,9 +18,12 @@
 
 use alloc::{format, string::String, sync::Arc};
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem,
-  address::AddressDisplay, extension::Extension, ClassicActorSystemProvider,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem,
+    address::AddressDisplay, extension::Extension, logging::Debug, ClassicActorSystemProvider,
+  },
+  event::EventStream,
 };
 use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
@@ -29,6 +32,8 @@ use crate::{
   internal::adapter::ClassicRef,
 };
 
+const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
+
 /// System extension for serializing and deserializing typed [`ActorRef`] values.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.ActorRefResolver`
@@ -36,6 +41,7 @@ use crate::{
 pub struct ActorRefResolver {
   system: WeakActorSystem,
   address: Address,
+  event_stream: Option<EventStream>,
 }
 
 impl Extension for ActorRefResolver {}
@@ -49,18 +55,25 @@ impl ActorRefResolver {
   ///
   /// Panics when the extension cannot be registered on `system`.
   pub fn get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self> {
-    Self::for_system(&system.classic_system().downgrade())
+    let classic = system.classic_system();
+    let stream = classic.event_stream();
+    classic
+      .downgrade()
+      .register_typed_extension_with(&ActorRefResolverId, move |s| {
+        Ok(Self::create_with_stream(s, Some(stream.clone())))
+      })
+      .unwrap_or_else(|error| panic!("{error}"))
   }
 
   pub(crate) fn for_system(system: &WeakActorSystem) -> Arc<Self> {
     system
-      .register_typed_extension_with(&ActorRefResolverId, |s| Ok(Self::create(s)))
+      .register_typed_extension_with(&ActorRefResolverId, |s| Ok(Self::create_with_stream(s, None)))
       .unwrap_or_else(|error| panic!("{error}"))
   }
 
-  pub(super) fn create(system: &WeakActorSystem) -> Self {
+  pub(super) fn create_with_stream(system: &WeakActorSystem, event_stream: Option<EventStream>) -> Self {
     let address = system.dead_letters().path().root().address().clone();
-    Self { system: system.clone(), address }
+    Self { system: system.clone(), address, event_stream }
   }
 
   /// Produces the full serialization string for `reference`, including its uid
@@ -107,15 +120,32 @@ impl ActorRefResolver {
     ActorRef::new(Arc::new(ClassicRef::new(resolved, self.system.dead_letters())))
   }
 
+  fn log_invalid_path(&self, serialized_actor_ref: &str) {
+    let Some(stream) = &self.event_stream else {
+      return;
+    };
+    if !stream.logging_filter().is_debug_enabled(None, DESER_LOGGER) {
+      return;
+    }
+    let message =
+      format!("Resolve (deserialization) of unknown (invalid) path [{serialized_actor_ref}], using deadLetters.");
+    let event = Debug::new(String::from(DESER_LOGGER), 0, &message).with_logger_name(String::from(DESER_LOGGER));
+    stream.publish(event);
+  }
+
   fn resolve_classic(&self, serialized_actor_ref: &str) -> ClassicActorRef {
     let (path_part, expected_uid) = match serialized_actor_ref.split_once('#') {
       | Some((path, fragment)) => match ActorPathUid::parse(fragment) {
         | Some(uid) => (path, Some(uid.get())),
-        | None => return self.system.dead_letters(),
+        | None => {
+          self.log_invalid_path(serialized_actor_ref);
+          return self.system.dead_letters();
+        },
       },
       | None => (serialized_actor_ref, None),
     };
     let Some(path) = ActorPath::from_string(path_part) else {
+      self.log_invalid_path(serialized_actor_ref);
       return self.system.dead_letters();
     };
     let resolved = self.system.resolve_actor_ref(&path);

@@ -521,7 +521,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   /// Mirrors `ActorContextImpl.log`, whose `loggingContext` makes the logger
   /// the first time it is asked for.
   fn log(&self) -> &dyn ActorLogger {
-    self.logger.get_or_init(|| KernelActorLogger::from_classic(self.classic))
+    self.logger.get_or_init(|| KernelActorLogger::from_classic(self.classic, &self.state.tags))
   }
 
   /// Mirrors `ActorContextImpl.setLoggerName`, which makes the logger first
@@ -530,7 +530,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     match self.logger.get_mut() {
       | Some(logger) => logger.set_logger_name(name),
       | None => {
-        let mut logger = KernelActorLogger::from_classic(self.classic);
+        let mut logger = KernelActorLogger::from_classic(self.classic, &self.state.tags);
         logger.set_logger_name(name);
         *self.logger = OnceCell::from(logger);
       },
