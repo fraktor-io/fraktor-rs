@@ -513,6 +513,19 @@ pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) ->
 pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: u32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::peer_uid(&self) -> Option<u64>	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::uid_state(&self, quarantine_status: UidQuarantineStatus) -> RemoteUidState	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::evaluate(origin_uid: u64, connection_association: u32, registered_owner: Option<u32>, peer_uid: Option<u64>, quarantine_status: UidQuarantineStatus) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::is_delivered(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::IncarnationTransition::renews_last_used(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_harmless(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_quarantined(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::evaluate(same_as_local_address: bool, target_association: u32, existing_owner: Option<u32>) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::permits_completion(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::sends_quarantined(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
@@ -1158,6 +1171,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-valu
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
+pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1357,6 +1371,11 @@ pub enum fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin	data-v
 pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
+pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::RemoteUidState	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::UidQuarantineStatus	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::UidRegistrationDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
@@ -5995,6 +6014,24 @@ pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ControlSen
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::Dropped	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::OrdinarySent(u64)	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	data-value
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUidOwnerMismatch	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUnknownOrigin	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::InitialRegistration	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::NewIncarnation { previous_uid: u64 }	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::Unchanged	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidKnown	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidUnknown	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::HarmlessQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::NotQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::Quarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::AlreadyOwned	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Collision { existing_owner: u32 }	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Registered	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::RejectedSelfAddress	remote-association-state
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
@@ -6630,6 +6667,7 @@ pub mod fraktor_remote_kernel::kernel::failure_detector	data-value
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
+pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
@@ -7160,6 +7198,7 @@ pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope	
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	data-value
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
+pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
