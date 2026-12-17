@@ -48,6 +48,7 @@ mod sink_completion;
 mod sink_stage;
 mod source_stage;
 mod typed_flow_stage;
+pub mod windowing;
 mod wire_tap_stage;
 
 pub use accumulate_stage::AccumulateStage;
