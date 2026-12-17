@@ -340,12 +340,11 @@ fn send(repo: &Session, j: &mut Journal, h: &str, status: Status, correcting: bo
 fn retry_uncertain(repo: &Session, j: &mut Journal, groups: Option<&Groups>) {
   let uncertain = j.uncertain.keys().cloned().collect::<Vec<_>>();
   for h in uncertain {
-    if j.blocked.contains(&h) {
+    if !j.can_send(&h, true) {
       continue;
     }
     if let Some(s) = j.correction(&h, groups.and_then(|g| g.get(&h)).map(Vec::as_slice), digest) {
       send(repo, j, &h, s, true);
-      j.blocked.insert(h);
     }
   }
 }
@@ -379,7 +378,7 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
       },
       | Err(err) => {
         for (head, status) in compensate(&j.acknowledged) {
-          if !j.uncertain.contains_key(&head) && !j.blocked.contains(&head) {
+          if !j.uncertain.contains_key(&head) && j.can_send(&head, true) {
             send(repo, j, &head, status, true);
           }
         }
@@ -415,9 +414,13 @@ fn reconcile(repo: &Session) -> Result<()> {
   for (head, history) in &j.history {
     writeln!(output, "- {head} {}", history.join(" → "))?
   }
+  for (head, delivery) in j.deliveries() {
+    let repair = if must_repair(delivery) { ", the next run repairs from GitHub's latest status" } else { "" };
+    writeln!(output, "- {head} delivery {delivery:?}{repair}")?
+  }
   writeln!(output, "API invocations {} (one per REST page)", repo.calls.get())?;
   result?;
-  if j.failed {
+  if j.failed() {
     return Err("A status was deferred, rejected or unconfirmed. See the job summary.".into());
   }
   Ok(())

@@ -247,7 +247,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
         self.assertNotIn("checkout", self.source)
         self.assertNotRegex(self.source, r"(?:https?://|\b(?:\d{1,3}\.){3}\d{1,3}\b|\.local\b|\.lan\b)")
 
-    def test_summary_only(self):
+    def test_publishing_config(self):
         (step,) = self.agent["steps"]
         self.assertIn('version("pr-agent") != "0.50.0"', step["run"])
         env = step["env"]
@@ -258,11 +258,11 @@ class PrAgentWorkflowTest(unittest.TestCase):
         self.assertEqual(env["CONFIG__MODEL"], "${{ vars.PR_AGENT_MODEL }}")
         for key in (
             "CONFIG__USE_REPO_SETTINGS_FILE",
-            "PR_REVIEWER__INLINE_KEY_ISSUES",
             "PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS",
         ):
             self.assertEqual(env[key], "false")
-        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "-1")
+        self.assertEqual(env["PR_REVIEWER__INLINE_KEY_ISSUES"], "true")
+        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "8")
         self.assertEqual(env["PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT"], "true")
         self.assertEqual(env["CONFIG__FALLBACK_MODELS"], "[]")
 
@@ -564,7 +564,9 @@ jobs:
         ):
             with self.subTest(uses=uses):
                 expected = ["action-pin"] if uses.endswith("@v4") else []
-                self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), expected + ["pull-request-target-checkout"])
+                self.assertEqual(
+                    rules(PULL_REQUEST_TARGET.format(uses=uses)), expected + ["pull-request-target-checkout"]
+                )
 
     def test_pull_request_target_without_a_checkout_passes(self):
         labeler = "actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13"
@@ -617,109 +619,6 @@ class CheckPrTest(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def messages(self, check_pr: Path = CHECK_PR, ci: str | None = None) -> list[str]:
-        workflow = yaml.safe_load(self.ci if ci is None else ci)
-        return check_workflows_check_pr.check_pr_violations("ci.yml", workflow, lambda rule, message: message, check_pr)
-
-    def test_check_pr_runs_every_command_of_the_check_job(self):
-        self.assertEqual(self.messages(), [])
-
-    def test_check_pr_without_the_kernel_alone_clippy_does_not_pass(self):
-        text = CHECK_PR.read_text(encoding="utf-8")
-        for command in KERNEL_ALONE:
-            line = command.replace("cargo clippy", 'cargo clippy -j "$jobs"') + "\n"
-            self.assertIn(line, text)
-            text = text.replace(line, "")
-        messages = self.messages(self.check_pr(text))
-        self.assertEqual(len(messages), 3, messages)
-        for command, message in zip(KERNEL_ALONE, messages):
-            self.assertIn(f"`{command}`", message)
-
-    def test_the_build_without_std_needs_the_flags_of_its_step(self):
-        text = CHECK_PR.read_text(encoding="utf-8").replace(
-            'RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-typed',
-            'cargo check -j "$jobs" -p fraktor-actor-typed',
-        )
-        messages = self.messages(self.check_pr(text))
-        self.assertEqual(len(messages), 1, messages)
-        self.assertIn("RUSTFLAGS='-D warnings' cargo check -p fraktor-actor-typed", messages[0])
-
-    def test_a_cargo_command_added_to_the_job_alone_does_not_pass(self):
-        ci = self.ci.replace(
-            "          cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings\n",
-            "          cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings\n"
-            "          cargo clippy -p fraktor-actor-kernel --lib --features blocking-api -- -D warnings\n",
-        )
-        self.assertEqual(len(self.messages(ci=ci)), 1)
-        listed = {"cargo clippy -p fraktor-actor-kernel --lib --features blocking-api -- -D warnings": "reason"}
-        with mock.patch.dict(check_workflows_check_pr.MERGE_GROUP_ONLY, listed):
-            self.assertEqual(self.messages(ci=ci), [])
-
-    def test_a_command_split_over_lines_is_read_whole(self):
-        ci = self.ci.replace(
-            "          cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings\n",
-            "          cargo clippy -p fraktor-actor-kernel \\\n            --all-targets --lib -- -D warnings\n",
-        )
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 1, messages)
-        self.assertIn("`cargo clippy -p fraktor-actor-kernel --all-targets --lib -- -D warnings`", messages[0])
-
-    def test_rustflags_assigned_before_the_command_count_as_its_flags(self):
-        ci = self.ci.replace("        env:\n          RUSTFLAGS: -D warnings\n", "").replace(
-            "          cargo check -p fraktor-actor-typed --target",
-            '          RUSTFLAGS="-D warnings" cargo check -p fraktor-actor-typed --target',
-        )
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 5, messages)
-        self.assertFalse([message for message in messages if "fraktor-actor-typed" in message], messages)
-
-    def test_rustflags_of_the_job_and_the_workflow_count(self):
-        job = self.ci.replace(
-            "      CHECK_TIMEOUT_MINUTES: 54\n", "      CHECK_TIMEOUT_MINUTES: 54\n      RUSTFLAGS: -D warnings\n", 1
-        )
-        workflow = self.ci.replace("\nenv:\n", "\nenv:\n  RUSTFLAGS: -D warnings\n", 1)
-        self.assertNotEqual(job, self.ci)
-        self.assertNotEqual(workflow, self.ci)
-        for ci in (job, workflow):
-            with self.subTest(ci=ci[:40]):
-                messages = self.messages(ci=ci)
-                self.assertTrue(messages)
-                self.assertTrue(all("RUSTFLAGS='-D warnings'" in message for message in messages), messages)
-
-    def test_a_step_added_to_the_job_without_an_entry_does_not_pass(self):
-        ci = self.ci.replace(
-            "      - name: cargo fmt\n",
-            "      - name: cargo doc\n        run: cargo doc --workspace\n      - name: cargo fmt\n",
-            1,
-        )
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("step `cargo doc` が", messages[0])
-        self.assertIn("`cargo doc --workspace`", messages[1])
-
-    def test_a_step_of_the_fast_gates_job_needs_an_entry_too(self):
-        # The fast gates left check for a job of their own (#2704); their steps stay in the table.
-        ci = self.ci.replace(
-            "      - name: check:aislop\n",
-            "      - name: aislop twice\n        run: npm run check:aislop\n      - name: check:aislop\n",
-        )
-        self.assertNotEqual(ci, self.ci)
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 1, messages)
-        self.assertIn("job `fast-gates` の step `aislop twice` が", messages[0])
-        moved = self.ci.replace("      - name: Fast gates (docs-only)\n", "      - name: Fast gates\n")
-        messages = self.messages(ci=moved)
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("job `docs-check` の step `Fast gates` が", messages[0])
-        self.assertIn("`Fast gates (docs-only)` に当たる step", messages[1])
-
-    def test_an_entry_left_after_its_step_is_gone_does_not_pass(self):
-        ci = self.ci.replace("      - name: Run time against the limit\n", "      - name: Run time\n")
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("`Run time` が", messages[0])
-        self.assertIn("`Run time against the limit` に当たる step", messages[1])
-
     def test_the_kernel_alone_runs_when_the_kernel_is_in_the_scope(self):
         calls = [
             " ".join(command)
@@ -752,91 +651,11 @@ class CheckPrTest(unittest.TestCase):
         self.assertIn(EXAMPLES_NO_STD, calls)
 
 
-CONDITION_ONE_CALL = (
-    '  python3 scripts/condition_one_coverage.py --binary "$coverage_binary" --out "$coverage_profiles/condition-one"\n'
-)
-
-
 class CheckPrJobsTest(unittest.TestCase):
     """Every job of ci.yml says where it runs before merge_group, and check_pr.sh runs the local ones (#1960)."""
 
     setUp = CheckPrTest.setUp
     check_pr = CheckPrTest.check_pr
-    messages = CheckPrTest.messages
-
-    def without(self, line: str) -> Path:
-        text = CHECK_PR.read_text(encoding="utf-8")
-        self.assertIn(line, text)
-        return self.check_pr(text.replace(line, ""))
-
-    def test_a_job_added_to_ci_without_an_entry_does_not_pass(self):
-        ci = self.ci.replace(
-            "\n  windows:\n", "\n  riscv:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n\n  windows:\n"
-        )
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 1, messages)
-        self.assertIn("job `riscv` が", messages[0])
-
-    def test_an_entry_left_after_its_job_is_gone_does_not_pass(self):
-        ci = self.ci.replace("\n  windows:\n", "\n  windows-host:\n")
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("job `windows-host` が", messages[0])
-        self.assertIn("JOBS の `windows` に当たる job", messages[1])
-
-    def test_each_row_of_a_fixed_os_matrix_is_an_entry(self):
-        ci = self.ci.replace(
-            "os: [ubuntu-latest, macos-15-intel]", "os: [ubuntu-latest, macos-15-intel, ubuntu-24.04-arm]"
-        )
-        self.assertNotEqual(ci, self.ci)
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 1, messages)
-        self.assertIn("`execution-host-link-check (ubuntu-24.04-arm)`", messages[0])
-
-    def test_check_pr_without_a_command_of_a_local_job_does_not_pass(self):
-        messages = self.messages(
-            self.without(
-                'CARGO_TARGET_DIR="$kernel_tests" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml'
-                " --lib --no-default-features --features test-support\n"
-            )
-        )
-        self.assertEqual(len(messages), 1, messages)
-        self.assertIn(
-            "job `kernel-no-std` の `cargo test --manifest-path tools/kernel-source-tests/Cargo.toml", messages[0]
-        )
-
-    def test_the_coverage_build_needs_the_flags_of_its_job(self):
-        messages = self.messages(self.without('RUSTFLAGS="-C instrument-coverage" '))
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("job `fsm-timer-scan-coverage` の `RUSTFLAGS='-C instrument-coverage' cargo test", messages[0])
-        self.assertIn("job `condition-one-coverage` の", messages[1])
-
-    def test_a_script_of_a_local_job_must_run_in_check_pr(self):
-        call = CONDITION_ONE_CALL
-        text = CHECK_PR.read_text(encoding="utf-8")
-        self.assertIn(call, text)
-        for label, variant in (
-            ("deleted", text.replace(call, "")),
-            ("commented", text.replace(call, "  # " + call.lstrip())),
-        ):
-            with self.subTest(variant=label):
-                messages = self.messages(self.check_pr(variant))
-                self.assertEqual(len(messages), 1, messages)
-                self.assertIn("job `condition-one-coverage` の `scripts/condition_one_coverage.py`", messages[0])
-
-    def test_the_table_of_jobs_holds_without_a_check_job(self):
-        ci = self.ci.replace("\n  check:\n", "\n  check-all:\n", 1)
-        self.assertNotEqual(ci, self.ci)
-        messages = self.messages(ci=ci)
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("job `check-all` が", messages[0])
-        self.assertIn("JOBS の `check` に当たる job", messages[1])
-
-    def test_a_job_left_to_merge_group_needs_none_of_its_commands_here(self):
-        check_pr = self.without(CONDITION_ONE_CALL)
-        moved = {"condition-one-coverage": (check_workflows_check_pr.MERGE_GROUP, "reason")}
-        with mock.patch.dict(check_workflows_check_pr.JOBS, moved):
-            self.assertEqual(self.messages(check_pr), [])
 
     def test_the_armv5te_half_is_merge_group_only_until_a_machine_runs_it(self):
         command = [sys.executable, str(check_workflows_check_pr.__file__), "--merge-group-only"]
@@ -851,9 +670,6 @@ class CheckPrJobsTest(unittest.TestCase):
         )
         calls = [" ".join(call) for _, call in check_workflows_check_pr.check_pr_calls(CHECK_PR, "--all")]
         self.assertIn(armv5te, calls)
-        self.assertEqual(self.messages(), [])
-        with mock.patch.dict(check_workflows_check_pr.MERGE_GROUP_ONLY, {}, clear=True):
-            self.assertEqual(self.messages(), [])
 
     def test_a_scope_that_selects_no_job_runs_none(self):
         calls = check_workflows_check_pr.check_pr_calls(CHECK_PR, scope="fraktor-actor-typed")

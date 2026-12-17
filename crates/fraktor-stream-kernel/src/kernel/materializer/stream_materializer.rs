@@ -189,21 +189,36 @@ impl StreamMaterializer {
     self
   }
 
-  /// Materializes a [`ClosedGraph`] and hosts its [`GraphInterpreter`] inside an
-  /// [`ActorGraphInterpreter`] actor driven automatically by async callbacks, stage timers, and
-  /// boundary signals (`PhasedFusingActorMaterializer.scala:475-596,829-875`).
+  /// Materializes a [`ClosedGraph`] and hosts each execution island inside its own
+  /// [`ActorGraphInterpreter`] actor driven automatically by async callbacks, per-island stage
+  /// timers, and boundary signals (`PhasedFusingActorMaterializer.scala:475-596,829-875`).
+  ///
+  /// When a graph spans multiple async islands, each island resolves its own dispatcher and runs
+  /// with an isolated [`StageTimerRegistry`]. If hosting any island fails midway through
+  /// materialization, every previously spawned island actor is stopped and every island's timer
+  /// registry is cleared before returning the error.
   pub fn materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError> {
     let supervisor = self.active_supervisor()?;
-    let timers = self.effective_clock(supervisor).map(StageTimerRegistry::new);
-    let mut env =
+    let clock = self.effective_clock(supervisor);
+    let base_env =
       MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
-    if let Some(ref registry) = timers {
-      env = env.with_timers(registry.clone());
+    let (islands, mat) = graph.materialize_hosted_islands(&base_env, clock.as_ref())?;
+    let mut spawned: Vec<(ActorRef, Option<StageTimerRegistry>)> = Vec::with_capacity(islands.len());
+    let mut iter = islands.into_iter();
+    while let Some((interpreter, island_attrs, timers)) = iter.next() {
+      let merged = self.default_attributes.and(&island_attrs);
+      let rollback_timers = timers.clone();
+      match self.host_interpreter(interpreter, timers, &merged) {
+        | Ok(actor_ref) => spawned.push((actor_ref, rollback_timers)),
+        | Err(err) => {
+          if let Some(timers) = rollback_timers {
+            timers.clear_all();
+          }
+          rollback_spawned_islands(spawned, iter, &err);
+          return Err(err);
+        },
+      }
     }
-    let (interpreter, mat) = graph.materialize(&env)?;
-    let dispatcher =
-      graph.island_dispatcher().or_else(|| self.default_attributes.get::<DispatcherAttribute>().cloned());
-    let _actor = self.host_interpreter(interpreter, timers, dispatcher.as_ref())?;
     Ok(mat)
   }
 
@@ -220,14 +235,14 @@ impl StreamMaterializer {
     interpreter: GraphInterpreter,
     timers: Option<StageTimerRegistry>,
   ) -> Result<ActorRef, StreamError> {
-    self.host_interpreter(interpreter, timers, self.default_attributes.get::<DispatcherAttribute>())
+    self.host_interpreter(interpreter, timers, &self.default_attributes)
   }
 
   fn host_interpreter(
     &self,
     mut interpreter: GraphInterpreter,
     timers: Option<StageTimerRegistry>,
-    dispatcher: Option<&DispatcherAttribute>,
+    attributes: &Attributes,
   ) -> Result<ActorRef, StreamError> {
     let supervisor = match self.active_supervisor() {
       | Ok(supervisor) => supervisor,
@@ -247,12 +262,13 @@ impl StreamMaterializer {
       interpreter.try_abort(err.clone());
       return Err(err);
     }
-    let stream_name = self.default_attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
-    let sync_limit = self
-      .default_attributes
+    let stream_name = attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
+    let sync_limit = attributes
       .get::<SyncProcessingLimitAttribute>()
       .map_or(SyncProcessingLimitAttribute::DEFAULT_LIMIT, SyncProcessingLimitAttribute::limit);
-    let dispatcher = dispatcher.map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
+    let dispatcher = attributes
+      .get::<DispatcherAttribute>()
+      .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
     let topology = hosted_topology(&interpreter);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut shell = GraphInterpreterShell::with_interpreter(
@@ -260,6 +276,7 @@ impl StreamMaterializer {
       stream_name.clone(),
       interpreter.with_supervisor(supervisor.clone()),
     );
+    let rollback_timers = timers.clone();
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
     }
@@ -273,7 +290,15 @@ impl StreamMaterializer {
         release();
       }
     }));
-    let (actor_ref, abort_id) = supervisor.spawn_interpreter(actor)?;
+    let (actor_ref, abort_id) = match supervisor.spawn_interpreter(actor) {
+      | Ok(spawned) => spawned,
+      | Err(err) => {
+        if let Some(timers) = rollback_timers.as_ref() {
+          timers.clear_all();
+        }
+        return Err(err);
+      },
+    };
     let supervisor = supervisor.clone();
     release_on_stop(&stop_releases, Box::new(move || supervisor.release_abort(abort_id)));
     let stop_ref = actor_ref.clone();
@@ -293,6 +318,9 @@ impl StreamMaterializer {
         Ok(actor_ref)
       },
       | Err(err) => {
+        if let Some(timers) = rollback_timers.as_ref() {
+          timers.clear_all();
+        }
         actor_ref.tell(ActorGraphInterpreterCommand::Shutdown, actor_ref.no_sender());
         Err(err)
       },
@@ -652,5 +680,26 @@ fn hosted_topology(interpreter: &GraphInterpreter) -> InterpreterSnapshot {
 fn release_on_stop(releases: &LockCell<SupervisorAborts>, release: AbortHook) {
   if let Err(release) = releases.with(|held| held.hold(release)) {
     release();
+  }
+}
+
+/// Stops every island actor spawned so far and clears all island timer registries and remaining
+/// interpreters when multi-island materialization fails partway through.
+fn rollback_spawned_islands(
+  spawned: Vec<(ActorRef, Option<StageTimerRegistry>)>,
+  remaining: impl Iterator<Item = (GraphInterpreter, Attributes, Option<StageTimerRegistry>)>,
+  err: &StreamError,
+) {
+  for (actor_ref, timers) in spawned.into_iter().rev() {
+    if let Some(timers) = timers {
+      timers.clear_all();
+    }
+    actor_ref.tell(ActorGraphInterpreterCommand::Shutdown, actor_ref.no_sender());
+  }
+  for (mut interpreter, _attrs, timers) in remaining {
+    if let Some(timers) = timers {
+      timers.clear_all();
+    }
+    interpreter.try_abort(err.clone());
   }
 }

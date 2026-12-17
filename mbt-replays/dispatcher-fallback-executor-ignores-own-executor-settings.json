@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
+  "source": "crates/fraktor-actor/tests/dispatcher_fallback_executor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "dispatcher_fallback_executor_mbt_test",
+  "test": "dispatcher_fallback_executor_rejects_ignores_own_executor_settings",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/dispatcher_fallback_executor_ignores_own_executor_settings_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

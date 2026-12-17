@@ -36,6 +36,7 @@ pub mod shape;
 pub mod stage;
 pub mod stage_actor;
 pub mod stream_ref;
+pub mod substream;
 pub mod supervision;
 pub mod sync;
 pub mod traversal;

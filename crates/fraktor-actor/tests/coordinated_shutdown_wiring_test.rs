@@ -570,7 +570,7 @@ fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_
     system.run_until_idle();
 
     let task_weak = weak.clone();
-    let task_target = target.clone();
+    let task_target = target;
     let proceed_rx = Mutex::new(proceed_rx);
     co.add_task("service-stop", "stop-target-concurrently", move || {
       let _ = task_started_tx.send(());

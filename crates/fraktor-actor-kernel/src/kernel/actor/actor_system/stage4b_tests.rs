@@ -227,7 +227,7 @@ fn a_message_to_a_child_under_a_failed_parent_waits_for_the_decision() {
   // The parent's `Failed` waits in the guardian's mailbox, so this message
   // reaches the child before the decision, behind the child's `Suspend`.
   log.lock().unwrap().clear();
-  child.tell("ping", guardian.clone());
+  child.tell("ping", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(counted(&log, "child:ping"), 1, "the child did not handle the message exactly once: {seen:?}");
@@ -349,7 +349,7 @@ fn a_child_started_with_a_strategy_is_decided_by_it_under_a_parents_all_for_one(
   system.run_until_idle();
   log.lock().unwrap().clear();
 
-  failing.tell("boom", guardian.clone());
+  failing.tell("boom", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(asked.load(Ordering::SeqCst), 1, "the strategy the child was started with was not asked: {seen:?}");
@@ -400,7 +400,7 @@ fn a_child_started_with_a_strategy_is_decided_by_it_over_the_parents_decider() {
   system.run_until_idle();
   log.lock().unwrap().clear();
 
-  child.tell("boom", guardian.clone());
+  child.tell("boom", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(parent_asked.load(Ordering::SeqCst), 0, "the parent's decider decided a child started with a strategy");
@@ -447,7 +447,7 @@ fn a_child_started_with_a_strategy_without_a_decider_is_decided_by_it() {
   system.run_until_idle();
   log.lock().unwrap().clear();
 
-  failing.tell("boom", guardian.clone());
+  failing.tell("boom", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(
@@ -506,7 +506,7 @@ fn a_child_started_with_an_all_for_one_strategy_takes_its_siblings_along() {
   system.run_until_idle();
   log.lock().unwrap().clear();
 
-  failing.tell("boom", guardian.clone());
+  failing.tell("boom", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(parent_asked.load(Ordering::SeqCst), 0, "the parent's decider decided a child started with a strategy");
@@ -548,7 +548,7 @@ fn a_decider_panic_on_a_childs_failure_makes_the_parent_fail() {
   let before = counted(&log, "parent:pre_restart");
 
   let outcome = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
-    child.tell("boom", guardian.clone());
+    child.tell("boom", guardian);
     system.run_until_idle();
   }));
   assert!(outcome.is_ok(), "the decider panic escaped the catcher");
@@ -700,7 +700,7 @@ fn an_all_for_one_restart_restarts_a_sibling_that_has_not_started() {
   );
   // Neither `a` nor `b` has run when `a` fails, so `b` is still waiting for its
   // `Create` when the all-for-one decision restarts it.
-  a.tell("boom", failing.clone());
+  a.tell("boom", failing);
   system.run_until_idle();
   assert_eq!(
     counted(&log, "b:post_restart"),
@@ -865,7 +865,7 @@ fn a_parents_restart_recreates_the_children_it_keeps() {
   system.run_until_idle();
   log.lock().unwrap().clear();
 
-  failing.tell("boom", guardian.clone());
+  failing.tell("boom", guardian);
   system.run_until_idle();
   assert_eq!(
     counted(&log, "child:post_restart"),
@@ -962,7 +962,7 @@ fn a_child_created_under_a_suspended_parent_receives_the_parents_suspend() {
     entries(&log)
   );
 
-  late.tell("ping", guardian.clone());
+  late.tell("ping", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(counted(&log, "late:ping"), 1, "the child created in `pre_restart` takes no normal message: {seen:?}");
@@ -1024,7 +1024,7 @@ fn an_actor_whose_post_restart_fails_stops_before_deciding_a_kept_failed() {
   log.lock().unwrap().clear();
   let before = decisions.load(Ordering::SeqCst);
 
-  failing.tell("boom", guardian.clone());
+  failing.tell("boom", guardian);
   system.run_until_idle();
   assert!(counted(&log, "parent:post_restart") >= 1, "the parent did not restart: {:?}", entries(&log));
   assert!(system.is_actor_terminated(&failing), "the actor whose `post_restart` failed did not stop in that run");

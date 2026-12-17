@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod decision;
+mod delivery;
 mod evidence;
 mod journal;
 mod pr_readiness;
@@ -12,6 +13,7 @@ mod status;
 mod verdict;
 
 pub use decision::{decide, request_failure, Input};
+pub use delivery::{may_send, must_repair, observed, posted, Delivery};
 pub use evidence::Evidence;
 pub use journal::Journal;
 pub use pr_readiness::{

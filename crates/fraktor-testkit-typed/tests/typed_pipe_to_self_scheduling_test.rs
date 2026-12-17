@@ -38,7 +38,7 @@ use std::{
     mpsc, Arc, Barrier, Mutex, Weak,
   },
   task::{Context, Poll, Waker},
-  thread,
+  thread::{self, ThreadId},
   time::Duration,
 };
 
@@ -855,14 +855,39 @@ fn a_panicking_drop_of_an_unkept_future_still_closes_the_parked_run() {
 }
 
 type PoolTask = Box<dyn FnOnce() + Send>;
+type GatePair = (mpsc::Sender<()>, mpsc::Receiver<()>);
+
+struct GateOwnerGuard {
+  owners: Arc<Mutex<Vec<ThreadId>>>,
+  id: ThreadId,
+}
+
+impl GateOwnerGuard {
+  fn enter(owners: Arc<Mutex<Vec<ThreadId>>>) -> Self {
+    let id = thread::current().id();
+    owners.lock().unwrap().push(id);
+    Self { owners, id }
+  }
+}
+
+impl Drop for GateOwnerGuard {
+  fn drop(&mut self) {
+    self.owners.lock().unwrap_or_else(|err| err.into_inner()).retain(|owner| *owner != self.id);
+  }
+}
 
 /// A fixed pool of worker threads, to verify that all its workers calling
 /// `pipe_to_self` at once on a wait-capable host queue without blocking one
 /// another (fix E, #150).
-struct SmallFixedPool(Mutex<mpsc::Sender<PoolTask>>);
+struct SmallFixedPool {
+  tx: Mutex<mpsc::Sender<PoolTask>>,
+  gate_owners: Arc<Mutex<Vec<ThreadId>>>,
+  gate: Mutex<Option<GatePair>>,
+  timeout: Duration,
+}
 
 impl SmallFixedPool {
-  fn new(worker_count: usize) -> Arc<Self> {
+  fn new(worker_count: usize, gate_owners: Arc<Mutex<Vec<ThreadId>>>, gate: GatePair, timeout: Duration) -> Arc<Self> {
     let (tx, rx) = mpsc::channel::<PoolTask>();
     let rx = Arc::new(Mutex::new(rx));
     for _ in 0..worker_count {
@@ -872,34 +897,49 @@ impl SmallFixedPool {
         task();
       });
     }
-    Arc::new(Self(Mutex::new(tx)))
+    Arc::new(Self { tx: Mutex::new(tx), gate_owners, gate: Mutex::new(Some(gate)), timeout })
   }
 }
 
 impl TaskExecutor for SmallFixedPool {
   fn execute(&self, task: PoolTask) {
-    let _sent = self.0.lock().unwrap().send(task);
+    let current = thread::current().id();
+    let gate =
+      if self.gate_owners.lock().unwrap().contains(&current) { self.gate.lock().unwrap().take() } else { None };
+    if let Some((entered, release)) = gate {
+      let _sent = entered.send(());
+      release.recv_timeout(self.timeout).expect("poller creation gate was not released");
+    }
+    let _sent = self.tx.lock().unwrap().send(task);
   }
 }
 
 #[test]
 fn all_workers_of_a_small_fixed_pool_calling_pipe_to_self_simultaneously_queue_without_blocking() {
-  let pool = SmallFixedPool::new(2);
+  let timeout = TestKitSettings::new().dilated(Duration::from_secs(10));
+  let gate_owners = Arc::new(Mutex::new(Vec::new()));
+  let ((entered_tx, entered_rx), (release_tx, release_rx)) = (mpsc::channel(), mpsc::channel());
+  let pool = SmallFixedPool::new(2, Arc::clone(&gate_owners), (entered_tx, release_rx), timeout);
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
     .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::clone(&pool) as Arc<dyn TaskExecutor>));
   let kit = ActorTestKit::with_setup("PipeToSelfSmallPool", setup);
 
   let barrier = Arc::new(Barrier::new(2));
+  let (returned_tx, returned_rx) = mpsc::channel::<u32>();
   let probe: TestProbe<u32> = kit.create_test_probe();
   let piped = [101_u32, 202].map(|id| {
     let (promise, barrier, reply) = (Promise::new(), Arc::clone(&barrier), probe.actor_ref().clone());
+    let (owners, returned) = (Arc::clone(&gate_owners), returned_tx.clone());
     let future = promise.clone();
     let actor = kit.spawn(Behaviors::receive(move |context: &mut dyn ActorContext<u32>, msg: u32| {
       if msg == 0 {
+        let guard = GateOwnerGuard::enter(Arc::clone(&owners));
         barrier.wait();
         let future = future.clone();
         context.pipe_to_self(async move { Ok::<u32, ()>(future.await) }, move |result| result.unwrap_or_default() + id);
+        drop(guard);
+        let _sent = returned.send(id);
       } else {
         reply.tell(msg);
       }
@@ -910,6 +950,16 @@ fn all_workers_of_a_small_fixed_pool_calling_pipe_to_self_simultaneously_queue_w
   for (actor, _) in &piped {
     actor.tell(0);
   }
+
+  entered_rx.recv_timeout(timeout).expect("poller creation did not enter the gate");
+  let non_blocking_id = returned_rx
+    .recv_timeout(timeout)
+    .expect("the other worker blocked instead of returning before poller creation completed");
+  assert!(returned_rx.try_recv().is_err(), "only the non-creating worker should return while poller creation is gated");
+  release_tx.send(()).expect("poller creation gate receiver dropped");
+  let creator_id = returned_rx.recv_timeout(timeout).expect("creating worker did not return after gate release");
+  assert_ne!(non_blocking_id, creator_id);
+
   for ((_, promise), value) in piped.into_iter().zip([1, 2]) {
     promise.complete(value);
   }

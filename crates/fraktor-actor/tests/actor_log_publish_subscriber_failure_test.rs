@@ -92,7 +92,7 @@ impl Actor for ChildHost {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let sender = context.sender().clone();
+    let sender = context.sender();
     if message.downcast_ref::<&str>() == Some(&"child") {
       if let Some(child) = self.child.clone() {
         context.tell(&sender, child);
@@ -133,7 +133,7 @@ impl Actor for FailingChild {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let sender = context.sender().clone();
+    let sender = context.sender();
     match message.downcast_ref::<&str>() {
       | Some(&"inc") => self.count += 1,
       | Some(&"get") => context.tell(&sender, if self.count == 1 { "count=1" } else { "count=other" }),

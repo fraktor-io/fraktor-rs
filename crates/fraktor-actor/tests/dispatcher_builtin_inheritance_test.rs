@@ -194,7 +194,7 @@ fn user_guardian_with_same_as_parent_falls_back_to_default_dispatcher() {
     pooled_setup(Vec::new()),
     Props::new(|| TestNode).with_dispatcher(DISPATCHER_SAME_AS_PARENT),
   );
-  let guardian = system.guardian().clone();
+  let guardian = system.guardian();
   let guardian_thread = thread_name_of(&system, &guardian);
   assert!(guardian_thread.starts_with(&format!("{SYSTEM_NAME}-{DEFAULT_DISPATCHER_ID}-")), "{guardian_thread:?}");
 }

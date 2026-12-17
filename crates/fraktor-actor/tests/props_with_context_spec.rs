@@ -401,7 +401,7 @@ fn child_created_in_constructor_uses_parent_custom_supervisor_strategy() {
   let watcher = system.actor_of(Props::new(move || RecorderActor { events: Arc::clone(&watcher_events) }));
 
   let ctor_events = Arc::clone(&events);
-  let ctor_watcher = watcher.clone();
+  let ctor_watcher = watcher;
   let parent = system.actor_of(Props::with_context(move |context| {
     let child_events = Arc::clone(&ctor_events);
     let child = context

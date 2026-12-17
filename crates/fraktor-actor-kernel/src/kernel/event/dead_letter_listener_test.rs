@@ -83,8 +83,8 @@ fn a_system_message_dead_letter_is_logged_under_its_kind() {
   let dead_letters = dead_letters_handle();
   let target = target();
   let mut listener =
-    DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters.clone());
-  let dead = DeadLetter::from_message(Message::new(SystemMessage::Create), target.clone(), target.clone());
+    DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters);
+  let dead = DeadLetter::from_message(Message::new(SystemMessage::Create), target.clone(), target);
 
   let line = listener.on_event(&AnyDeadLetter::DeadLetter(&dead), Duration::ZERO, &never_suppressed);
   let line = line.expect("the listener logs an unlimited dead letter");
@@ -102,9 +102,8 @@ fn a_resume_dead_letter_is_logged_under_its_kind() {
   let dead_letters = dead_letters_handle();
   let target = target();
   let mut listener =
-    DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters.clone());
-  let dead =
-    DeadLetter::from_message(Message::new(SystemMessage::Resume { cause: None }), target.clone(), target.clone());
+    DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters);
+  let dead = DeadLetter::from_message(Message::new(SystemMessage::Resume { cause: None }), target.clone(), target);
 
   let line = listener.on_event(&AnyDeadLetter::DeadLetter(&dead), Duration::ZERO, &never_suppressed);
   let line = line.expect("the listener logs an unlimited dead letter");
@@ -126,8 +125,7 @@ fn a_suppressed_system_message_is_not_logged() {
   let target = target();
   let mut listener =
     DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters.clone());
-  let suppressed =
-    SuppressedDeadLetter::from_message(Message::new(SystemMessage::Terminate), target.clone(), dead_letters.clone());
+  let suppressed = SuppressedDeadLetter::from_message(Message::new(SystemMessage::Terminate), target, dead_letters);
 
   let line = listener.on_event(&AnyDeadLetter::Suppressed(&suppressed), Duration::ZERO, &never_suppressed);
   assert!(line.is_none(), "a suppressed report is not logged: {line:?}");

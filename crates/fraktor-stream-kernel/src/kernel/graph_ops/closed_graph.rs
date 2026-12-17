@@ -28,18 +28,24 @@ use super::{
   mat_op::{AnyMat, MatOp},
   stage_node::StageNode,
 };
-use crate::kernel::{
-  attributes::{Attributes, DispatcherAttribute, InputBufferAttribute},
-  error::StreamError,
-  interpreter::{Connection, GraphInterpreter},
-  stage::{MaterializationEnv, StageLogic},
-  traversal::NotUsed,
+use crate::{
+  async_time::{SharedClock, StageTimerRegistry},
+  kernel::{
+    attributes::{Attributes, InputBufferAttribute},
+    error::StreamError,
+    interpreter::{Connection, GraphInterpreter},
+    stage::{MaterializationEnv, StageLogic},
+    traversal::NotUsed,
+  },
 };
 
 const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
 
+pub(crate) type HostedIsland = (GraphInterpreter, Attributes, Option<StageTimerRegistry>);
+
 struct IslandLayout {
   island_count: usize,
+  raw_islands: Vec<usize>,
   stage_islands: Vec<usize>,
   local_indices: Vec<usize>,
   island_user_counts: Vec<usize>,
@@ -55,6 +61,7 @@ pub struct ClosedGraph<M> {
   root_slot: usize,
   attributes: Attributes,
   root_attributes: Attributes,
+  island_attributes: Vec<Attributes>,
   _mat: PhantomData<fn(M) -> M>,
 }
 
@@ -68,6 +75,7 @@ impl<M> Clone for ClosedGraph<M> {
       root_slot: self.root_slot,
       attributes: self.attributes.clone(),
       root_attributes: self.root_attributes.clone(),
+      island_attributes: self.island_attributes.clone(),
       _mat: PhantomData,
     }
   }
@@ -81,6 +89,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
     slot_count: usize,
     root_slot: usize,
     root_attributes: Attributes,
+    island_attributes: Vec<Attributes>,
   ) -> Self {
     Self {
       nodes,
@@ -90,6 +99,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
       root_slot,
       attributes: Attributes::none(),
       root_attributes,
+      island_attributes,
       _mat: PhantomData,
     }
   }
@@ -130,18 +140,6 @@ impl<M: Send + 'static> ClosedGraph<M> {
   #[must_use]
   pub fn stage_count(&self) -> usize {
     self.nodes.len()
-  }
-
-  /// Returns the dispatcher declared on this closed graph's top-level attributes, if any.
-  ///
-  /// Pekko merges the top-level graph's own attributes over the materializer defaults for the root
-  /// island (`PhasedFusingActorMaterializer.scala:495-512`), while inner stage or nested-fragment
-  /// scopes never move it. Outer attributes attached directly on [`ClosedGraph`] are stacked over
-  /// the root fragment attributes captured by [`GraphDsl`](super::GraphDsl), and one most-specific
-  /// lookup over that stack resolves the dispatcher, so outer attributes take precedence and
-  /// stacked dispatcher attributes (`with_attributes` + `add_attributes`) keep their order.
-  pub(crate) fn island_dispatcher(&self) -> Option<DispatcherAttribute> {
-    self.root_attributes.and(&self.attributes).get::<DispatcherAttribute>().cloned()
   }
 
   /// Returns the number of distinct non-empty execution islands in this closed graph.
@@ -188,11 +186,90 @@ impl<M: Send + 'static> ClosedGraph<M> {
   /// violated.
   pub fn materialize_islands(&self, env: &MaterializationEnv) -> Result<(IslandGraph, M), StreamError> {
     let layout = self.island_layout();
+    let (interpreters, cross_edges, root) = self.build_islands(&layout, env, |_| env)?;
+    Ok((IslandGraph::new(interpreters, cross_edges), root))
+  }
+
+  /// Materializes every execution island with its own resolved island attributes and an isolated
+  /// [`StageTimerRegistry`] backed by `clock`, ready for actor-hosted execution.
+  pub(crate) fn materialize_hosted_islands(
+    &self,
+    base_env: &MaterializationEnv,
+    clock: Option<&SharedClock>,
+  ) -> Result<(Vec<HostedIsland>, M), StreamError> {
+    let layout = self.island_layout();
+    if layout.island_count == 0 {
+      let timers = clock.cloned().map(StageTimerRegistry::new);
+      let mut env = base_env.clone();
+      if let Some(ref registry) = timers {
+        env = env.with_timers(registry.clone());
+      }
+      let (_, root) = match self.materialize_stages(&mut [], &mut [], &[], |_| &env) {
+        | Ok(res) => res,
+        | Err(err) => {
+          if let Some(registry) = timers.as_ref() {
+            registry.clear_all();
+          }
+          return Err(err);
+        },
+      };
+      return Ok((
+        vec![(GraphInterpreter::new(Vec::new(), Vec::new()), self.resolved_island_attributes(0), timers)],
+        root,
+      ));
+    }
+    let island_timers: Vec<Option<StageTimerRegistry>> =
+      (0..layout.island_count).map(|_| clock.cloned().map(StageTimerRegistry::new)).collect();
+    let island_envs: Vec<MaterializationEnv> = island_timers
+      .iter()
+      .map(|timers| {
+        let mut env = base_env.clone();
+        if let Some(registry) = timers {
+          env = env.with_timers(registry.clone());
+        }
+        env
+      })
+      .collect();
+    let (interpreters, _cross_edges, root) = match self.build_islands(&layout, base_env, |island| &island_envs[island])
+    {
+      | Ok(res) => res,
+      | Err(err) => {
+        for registry in island_timers.iter().flatten() {
+          registry.clear_all();
+        }
+        return Err(err);
+      },
+    };
+    let hosted = interpreters
+      .into_iter()
+      .zip(layout.raw_islands)
+      .zip(island_timers)
+      .map(|((interpreter, raw_island), timers)| (interpreter, self.resolved_island_attributes(raw_island), timers))
+      .collect();
+    Ok((hosted, root))
+  }
+
+  pub(crate) fn resolved_island_attributes(&self, raw_island: usize) -> Attributes {
+    if raw_island == 0 {
+      self.root_attributes.and(&self.attributes)
+    } else {
+      let island_attrs = self.island_attributes.get(raw_island).cloned().unwrap_or_else(Attributes::none);
+      self.attributes.and(&island_attrs)
+    }
+  }
+
+  fn build_islands<'a>(
+    &self,
+    layout: &IslandLayout,
+    base_env: &MaterializationEnv,
+    env_for_island: impl Fn(usize) -> &'a MaterializationEnv,
+  ) -> Result<(Vec<GraphInterpreter>, usize, M), StreamError> {
     let mut ins: Vec<Vec<usize>> = self.nodes.iter().map(|n| vec![0; n.inlet_count()]).collect();
     let mut outs: Vec<Vec<usize>> = self.nodes.iter().map(|n| vec![0; n.outlet_count()]).collect();
     let mut island_conns: Vec<Vec<Connection>> = (0..layout.island_count).map(|_| Vec::new()).collect();
     let mut boundaries: Vec<Vec<StageLogic>> = (0..layout.island_count).map(|_| Vec::new()).collect();
     let mut cross_edges = 0usize;
+    let defaults = base_env.defaults().map_or_else(Attributes::none, Clone::clone);
     for edge in &self.edges {
       let (fi, ti) = (layout.stage_islands[edge.from_stage], layout.stage_islands[edge.to_stage]);
       let (lf, lt) = (layout.local_indices[edge.from_stage], layout.local_indices[edge.to_stage]);
@@ -208,7 +285,6 @@ impl<M: Send + 'static> ClosedGraph<M> {
         let (in_stage, in_cid) = (layout.island_user_counts[ti] + boundaries[ti].len(), island_conns[ti].len());
         ins[edge.to_stage][edge.to_port] = in_cid;
         island_conns[ti].push(Connection::new(Some((in_stage, 0)), Some((lt, edge.to_port))));
-        let defaults = env.defaults().map_or_else(Attributes::none, Clone::clone);
         let cap = defaults
           .and(&self.attributes)
           .and(self.nodes[edge.to_stage].attributes())
@@ -222,7 +298,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
         boundaries[ti].push(in_logic);
       }
     }
-    let (stage_slots, root) = self.materialize_stages(&mut ins, &mut outs, env)?;
+    let (stage_slots, root) = self.materialize_stages(&mut ins, &mut outs, &layout.stage_islands, env_for_island)?;
     let mut user_stages: Vec<Vec<StageLogic>> =
       layout.island_user_counts.iter().map(|&c| Vec::with_capacity(c)).collect();
     for (idx, logic) in stage_slots.into_iter().enumerate() {
@@ -237,7 +313,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
         GraphInterpreter::new(s, c)
       })
       .collect();
-    Ok((IslandGraph::new(interpreters, cross_edges), root))
+    Ok((interpreters, cross_edges, root))
   }
 
   fn island_layout(&self) -> IslandLayout {
@@ -245,10 +321,12 @@ impl<M: Send + 'static> ClosedGraph<M> {
     for node in &self.nodes {
       raw_to_dense.entry(node.island_id()).or_insert(0);
     }
-    for (dense, val) in raw_to_dense.values_mut().enumerate() {
-      *val = dense;
+    let mut raw_islands = Vec::with_capacity(raw_to_dense.len());
+    for (&raw, val) in raw_to_dense.iter_mut() {
+      *val = raw_islands.len();
+      raw_islands.push(raw);
     }
-    let mut island_user_counts = vec![0usize; raw_to_dense.len()];
+    let mut island_user_counts = vec![0usize; raw_islands.len()];
     let (mut stage_islands, mut local_indices) =
       (Vec::with_capacity(self.nodes.len()), Vec::with_capacity(self.nodes.len()));
     for node in &self.nodes {
@@ -257,14 +335,15 @@ impl<M: Send + 'static> ClosedGraph<M> {
       island_user_counts[island] += 1;
       stage_islands.push(island);
     }
-    IslandLayout { island_count: raw_to_dense.len(), stage_islands, local_indices, island_user_counts }
+    IslandLayout { island_count: raw_islands.len(), raw_islands, stage_islands, local_indices, island_user_counts }
   }
 
-  fn materialize_stages(
+  fn materialize_stages<'a>(
     &self,
     ins: &mut [Vec<usize>],
     outs: &mut [Vec<usize>],
-    env: &MaterializationEnv,
+    stage_islands: &[usize],
+    env_for_island: impl Fn(usize) -> &'a MaterializationEnv,
   ) -> Result<(Vec<StageLogic>, M), StreamError> {
     let mut stage_slots: Vec<Option<StageLogic>> = (0..self.nodes.len()).map(|_| None).collect();
     let mut mat_slots: Vec<Option<AnyMat>> = (0..self.slot_count).map(|_| None).collect();
@@ -274,6 +353,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
         | MatOp::Create { node, slot } => {
           let node_ins = mem::take(&mut ins[*node]);
           let node_outs = mem::take(&mut outs[*node]);
+          let env = env_for_island(stage_islands[*node]);
           let (logic, mat) =
             self.nodes[*node].create_logic_and_materialized_value(node_ins, node_outs, &self.attributes, env)?;
           stage_slots[*node] = Some(logic);
