@@ -16,8 +16,8 @@
 
 //! A narrowed actor reference that accepts a subtype of the actor's messages.
 
-use alloc::sync::Arc;
-use core::marker::PhantomData;
+use alloc::{boxed::Box, sync::Arc};
+use core::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 
@@ -39,6 +39,10 @@ impl<T: 'static, U: 'static> NarrowRef<T, U> {
 impl<T: From<U> + 'static, U: 'static> ActorRefImpl<U> for NarrowRef<T, U> {
   fn tell(&self, message: U) {
     self.inner.tell(T::from(message));
+  }
+
+  fn tell_any(&self, message: Box<dyn Any + Send>) {
+    self.inner.tell_any(message);
   }
 
   fn path(&self) -> &ActorPath {

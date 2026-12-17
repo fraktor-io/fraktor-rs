@@ -19,7 +19,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_typed::eventstream::EventStream;
+use fraktor_actor_typed::{actor_ref::ActorRef, eventstream::EventStream};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 #[derive(Debug, PartialEq)]
@@ -60,4 +60,16 @@ fn unsubscribing_the_wide_reference_ends_the_subscription_made_through_a_narrowe
   stream.tell(EventStream::publish(String::from("after unsubscribe")));
   barrier.expect_message(String::from("after unsubscribe"));
   listener.expect_no_message_within(kit.test_kit_settings().dilated(Duration::from_millis(100)));
+}
+
+#[test]
+fn unsafe_upcast_on_a_narrowed_reference_delivers_messages_without_panicking() {
+  let kit = ActorTestKit::new("ActorRefNarrowTest");
+  let probe = kit.create_test_probe::<Wide>();
+  let wide = probe.actor_ref().clone();
+  let narrow = wide.narrow::<String>();
+  let upcast: ActorRef<Wide> = narrow.unsafe_upcast();
+
+  upcast.tell(Wide::Text(String::from("via upcast")));
+  probe.expect_message(Wide::Text(String::from("via upcast")));
 }
