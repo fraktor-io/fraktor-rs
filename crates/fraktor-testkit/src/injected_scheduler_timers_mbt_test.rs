@@ -94,7 +94,7 @@ impl Scheduler for CountingScheduler {
     let active = Arc::new(AtomicBool::new(true));
     self.1.fetch_add(1, Ordering::SeqCst);
     let wrapped = Arc::new(CountingTask(task, Arc::clone(&self.1), Arc::clone(&active)));
-    match self.0.schedule_once(delay, wrapped, executor) {
+    match Scheduler::schedule_once(&*self.0, delay, wrapped, executor) {
       | Ok(inner) => Ok(Arc::new(CountingCancellable(inner, Arc::clone(&self.1), active))),
       | Err(e) => {
         if active.swap(false, Ordering::SeqCst) {
@@ -111,7 +111,7 @@ impl Scheduler for CountingScheduler {
     task: Arc<dyn SchedulerTask>,
     executor: Arc<dyn TaskExecutor>,
   ) -> result::Result<Arc<dyn Cancellable>, ScheduleError> {
-    self.0.schedule_with_fixed_delay(initial, delay, task, executor)
+    Scheduler::schedule_with_fixed_delay(&*self.0, initial, delay, task, executor)
   }
   fn schedule_at_fixed_rate(
     &self,
@@ -120,10 +120,10 @@ impl Scheduler for CountingScheduler {
     task: Arc<dyn SchedulerTask>,
     executor: Arc<dyn TaskExecutor>,
   ) -> result::Result<Arc<dyn Cancellable>, ScheduleError> {
-    self.0.schedule_at_fixed_rate(initial, interval, task, executor)
+    Scheduler::schedule_at_fixed_rate(&*self.0, initial, interval, task, executor)
   }
   fn max_frequency(&self) -> f64 {
-    self.0.max_frequency()
+    Scheduler::max_frequency(&*self.0)
   }
 }
 
