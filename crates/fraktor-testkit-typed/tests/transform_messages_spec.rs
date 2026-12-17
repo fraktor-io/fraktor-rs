@@ -104,7 +104,7 @@ fn transform_messages_should_not_build_up_when_the_same_transform_messages_is_us
 
   fn next(probe_ref: ActorRef<String>, pf: MessageTransformer<String, String>) -> Behavior<String> {
     let pf_for_next = pf.clone();
-    let probe_for_next = probe_ref.clone();
+    let probe_for_next = probe_ref;
     Behaviors::receive_message(move |message: String| {
       probe_for_next.tell(message);
       next(probe_for_next.clone(), pf_for_next.clone())

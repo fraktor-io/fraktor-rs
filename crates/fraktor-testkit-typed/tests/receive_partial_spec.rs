@@ -325,7 +325,7 @@ fn consumed_unhandled_messages_publish_empty_events_on_both_delivery_paths() {
     | Request::Handle => Behaviors::same(),
     | Request::Decline(_) => Behaviors::unhandled(),
   }));
-  let erased = actor.clone().unsafe_upcast::<Request>();
+  let erased = actor.unsafe_upcast::<Request>();
   actor.tell(Request::Handle);
   erased.tell(Request::Handle);
   unhandled.expect_no_message();
