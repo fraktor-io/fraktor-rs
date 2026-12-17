@@ -31953,10 +31953,11 @@ nodes:
     module: stream-tests
     class: FlowLogWithMarkerSpec
     test_cases_approx: 10
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
     kind: pending
-    reason: null
+    reason: "Stage 9B-2b Part 2 (#256): ported all 10 cases of FlowLogWithMarkerSpec on LogWithMarkerStage + Source/Flow DSL + LogMarkerAdapter + EventStream probe."
   needs:
     testkit: ['extends-stream-spec', 'expect-msg', 'test-probe', 'fish-for-message']
     premise_flags: []
@@ -31964,13 +31965,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-kernel
+    test_file: crates/fraktor-stream-kernel/tests/flow_log_with_marker_spec.rs
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowLogWithMarkerTest.java
   name: stream-tests:FlowLogWithMarkerTest
