@@ -1,0 +1,29 @@
+{
+  "spec": "crates/fraktor-actor/specs/priority_mailbox.qnt",
+  "source": "crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "fixture": "crates/fraktor-actor/tests/priority_mailbox_traces.json",
+  "negative_controls": [
+    "priority-mailbox-fifo-instead-of-priority",
+    "priority-mailbox-lifo-same-priority",
+    "priority-mailbox-bounded-exceeds-capacity",
+    "priority-mailbox-drain-to-fifo-order",
+    "priority-mailbox-cleanup-fifo-order"
+  ],
+  "test": "priority_mailbox_replays_the_runs",
+  "mode": "fixture",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-actor",
+  "target": "priority_mailbox_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "excluded_runs": {
+    "bugFifoInsteadOfPriorityTest": "バグの action を使う負の対照の run。同じ欠陥は変異の fixture として priority-mailbox-fifo-instead-of-priority が Rust で退ける（quint test が検査する）",
+    "bugLifoSamePriorityTest": "バグの action を使う負の対照の run。同じ欠陥は変異の fixture として priority-mailbox-lifo-same-priority が Rust で退ける（quint test が検査する）",
+    "bugBoundedExceedsCapacityTest": "バグの action を使う負の対照の run。同じ欠陥は変異の fixture として priority-mailbox-bounded-exceeds-capacity が Rust で退ける（quint test が検査する）",
+    "bugDrainToFifoOrderTest": "バグの action を使う負の対照の run。同じ欠陥は変異の fixture として priority-mailbox-drain-to-fifo-order が Rust で退ける（quint test が検査する）",
+    "bugCleanUpFifoOrderTest": "バグの action を使う負の対照の run。同じ欠陥は変異の fixture として priority-mailbox-cleanup-fifo-order が Rust で退ける（quint test が検査する）"
+  }
+}
