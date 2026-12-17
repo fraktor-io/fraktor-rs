@@ -7,7 +7,7 @@
 
 use std::{
   any::Any,
-  collections::{BTreeMap, HashMap},
+  collections::BTreeMap,
   io::{self, Write},
   mem,
   sync::{
@@ -181,8 +181,12 @@ fn run_tutorial_5(out: &mut dyn Write) -> io::Result<()> {
   let _ack =
     ask_typed::<_, DeviceMessage>(&mut system, &d1, DeviceMessage::RecordTemperature { request_id: 1, value: 24.5 })?;
 
-  let devices =
-    HashMap::from([(d1, "device-1".into()), (d2, "device-2".into()), (d3, "device-3".into()), (d4, "device-4".into())]);
+  let devices = BTreeMap::from([
+    ("device-1".into(), d1),
+    ("device-2".into(), d2),
+    ("device-3".into(), d3),
+    ("device-4".into(), d4),
+  ]);
   let slot: Arc<Mutex<Option<ManagerMessage>>> = Arc::default();
   let requester = system.function_ref("query-requester", {
     let slot = Arc::clone(&slot);

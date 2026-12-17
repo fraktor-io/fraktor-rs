@@ -3,7 +3,7 @@
 //! `FraktorSpec` and `TestProbe` integration tests for `classic_iot_tutorial`.
 
 use std::{
-  collections::{BTreeMap, BTreeSet, HashMap},
+  collections::{BTreeMap, BTreeSet},
   sync::{Arc, Mutex},
   time::Duration,
 };
@@ -102,11 +102,11 @@ fn device_group_query_reports_temperature_missing_stopped_and_timeout() {
   let mut d2_probe = probe_for(&mut spec);
   let stopped = spec.system_mut().actor_of(IotActors::stop_on_read_props());
   let silent = spec.system_mut().actor_of(IotActors::silent_device_props());
-  let devices = HashMap::from([
-    (d1_probe.ref_handle(), "d1".into()),
-    (d2_probe.ref_handle(), "d2".into()),
-    (stopped, "d3".into()),
-    (silent, "d4".into()),
+  let devices = BTreeMap::from([
+    ("d1".into(), d1_probe.ref_handle()),
+    ("d2".into(), d2_probe.ref_handle()),
+    ("d3".into(), stopped),
+    ("d4".into(), silent),
   ]);
 
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_millis(80));
@@ -135,7 +135,7 @@ fn device_group_query_reports_temperature_missing_stopped_and_timeout() {
 
   let empty_timeout = TestTimeFactor::from_env().dilated(Duration::from_millis(120));
   let empty = spec.system_mut().actor_of(IotActors::device_group_query_props(
-    HashMap::new(),
+    BTreeMap::new(),
     100,
     requester.ref_handle(),
     empty_timeout,

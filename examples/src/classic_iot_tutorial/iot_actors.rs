@@ -3,7 +3,7 @@
 //! Classic IoT tutorial actor factories (Tutorials 1 through 5).
 
 use std::{
-  collections::{BTreeMap, BTreeSet, HashMap},
+  collections::{BTreeMap, BTreeSet},
   mem,
   sync::{Arc, Mutex, PoisonError},
   time::Duration,
@@ -75,7 +75,7 @@ impl IotActors {
   /// Tutorial 5: one-shot query aggregating temperature replies, stops, and timeouts.
   #[must_use]
   pub fn device_group_query_props(
-    pending: HashMap<ActorRef, String>,
+    pending: BTreeMap<String, ActorRef>,
     request_id: u64,
     requester: ActorRef,
     timeout: Duration,
@@ -102,16 +102,12 @@ fn is_text(message: &Message, expected: &str) -> bool {
 #[derive(Default)]
 struct ChildRegistry {
   by_id: BTreeMap<String, ActorRef>,
-  by_actor: HashMap<ActorRef, String>,
 }
 
 impl ChildRegistry {
   fn remove_terminated(&mut self, target: &ActorRef) {
-    if let Some(id) = self.by_actor.remove(target) {
-      self.by_id.remove(&id);
-    }
+    self.by_id.retain(|_, actor| actor != target);
   }
-
   fn get_or_spawn(
     &mut self,
     ctx: &mut ActorContext<'_>,
@@ -125,7 +121,6 @@ impl ChildRegistry {
     let created = ctx.actor_of(make_props(), name).ok()?;
     ctx.watch(&created);
     self.by_id.insert(id.to_owned(), created.clone());
-    self.by_actor.insert(created.clone(), id.to_owned());
     Some(created)
   }
 }
@@ -253,7 +248,7 @@ impl Actor for DeviceGroupActor {
       },
       | Some(ManagerMessage::RequestAllTemperatures { request_id, group_id }) if group_id == &self.group_id => {
         let _query = ctx.actor_of_anonymous(IotActors::device_group_query_props(
-          self.devices.by_actor.clone(),
+          self.devices.by_id.clone(),
           *request_id,
           ctx.sender(),
           Duration::from_secs(3),
@@ -309,7 +304,7 @@ impl Actor for DeviceCoordinatorActor {
 struct CollectionTimeout;
 
 struct DeviceGroupQueryActor {
-  pending: HashMap<ActorRef, String>,
+  pending: BTreeMap<String, ActorRef>,
   request_id: u64,
   requester: ActorRef,
   timeout: Duration,
@@ -326,9 +321,9 @@ impl DeviceGroupQueryActor {
       ctx.stop(&ctx.self_ref());
     }
   }
-
   fn record_response(&mut self, ctx: &mut ActorContext<'_>, device: &ActorRef, reading: TemperatureReading) {
-    if let Some(id) = self.pending.remove(device) {
+    if let Some(id) = self.pending.iter().find_map(|(id, actor)| (actor == device).then(|| id.clone())) {
+      self.pending.remove(&id);
       self.replies.insert(id, reading);
       self.finish_if_complete(ctx);
     }
@@ -338,13 +333,12 @@ impl DeviceGroupQueryActor {
 impl Actor for DeviceGroupQueryActor {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
     ctx.timers().start_single_timer(COLLECTION_TIMEOUT_KEY, Message::new(CollectionTimeout), self.timeout);
-    for device in self.pending.keys().cloned().collect::<Vec<_>>() {
+    for device in self.pending.values().cloned().collect::<Vec<_>>() {
       ctx.watch(&device);
       device.tell(DeviceMessage::ReadTemperature { request_id: 0 }, ctx.self_ref());
     }
     Ok(())
   }
-
   fn receive(&mut self, ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(DeviceMessage::RespondTemperature { value, .. }) = message.downcast_ref::<DeviceMessage>() {
       let sender = ctx.sender();
@@ -353,14 +347,13 @@ impl Actor for DeviceGroupQueryActor {
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       self.record_response(ctx, terminated.target(), TemperatureReading::DeviceNotAvailable);
     } else if message.downcast_ref::<CollectionTimeout>().is_some() {
-      for id in mem::take(&mut self.pending).into_values() {
+      for id in mem::take(&mut self.pending).into_keys() {
         self.replies.insert(id, TemperatureReading::DeviceTimedOut);
       }
       self.finish_if_complete(ctx);
     }
     Ok(())
   }
-
   fn post_stop_with_context(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
     ctx.timers().cancel(COLLECTION_TIMEOUT_KEY);
     Ok(())
