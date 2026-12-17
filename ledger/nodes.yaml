@@ -27172,7 +27172,7 @@ nodes:
     module: remote
     class: RestartCounterSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -27183,14 +27183,28 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/restart_counter_spec.rs
+    tests_not_counted:
+    - test: domain_window_saturates_count_at_u32_max
+      kind: auxiliary
+      reason: 'Domain value object saturation boundary test for RestartWindow (#550).'
+    - test: fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay
+      kind: auxiliary
+      reason: 'Deterministic fake clock, timer saturation, and transport tests for fraktor-remote-testkit (#550).'
+    - test: remote_restart_counter_replay
+      kind: auxiliary
+      reason: 'Quint MBT positive trace replay against RestartCounter (#550).'
+    - test: remote_restart_counter_rejects_mutants
+      kind: auxiliary
+      reason: 'Quint MBT negative control mutant divergence assertions against RestartCounter (#550).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RollingEventLogSimulationSpec.scala
   name: remote:RollingEventLogSimulationSpec
   kind: test
@@ -31953,10 +31967,11 @@ nodes:
     module: stream-tests
     class: FlowLogWithMarkerSpec
     test_cases_approx: 10
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
     kind: pending
-    reason: null
+    reason: "Stage 9B-2b Part 2 (#256): ported all 10 cases of FlowLogWithMarkerSpec on LogWithMarkerStage + Source/Flow DSL + LogMarkerAdapter + EventStream probe."
   needs:
     testkit: ['extends-stream-spec', 'expect-msg', 'test-probe', 'fish-for-message']
     premise_flags: []
@@ -31964,13 +31979,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-kernel
+    test_file: crates/fraktor-stream-kernel/tests/flow_log_with_marker_spec.rs
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowLogWithMarkerTest.java
   name: stream-tests:FlowLogWithMarkerTest
@@ -33569,7 +33584,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 4 件を fusing_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "Stage 3B (#1888) ported 4 representative cases; #114 added GraphDsl async boundary island splitting and ported 4 upstream cases to fusing_spec.rs (remaining cases tracked)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'receive-n']
     premise_flags: []
@@ -33578,12 +33593,16 @@ nodes:
     coverage: approx
   cases:
     total: 24
-    ported: 4
-    passing: 4
+    ported: 8
+    passing: 8
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/fraktor-stream-testkit/tests/fusing_spec.rs
+    tests_not_counted:
+    - test: graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_islands
+      kind: auxiliary
+      reason: "Auxiliary GraphDsl diamond and nested async-fragment island-splitting test added in #114; not an upstream FusingSpec.scala case."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
   name: stream-tests:GraphBackedFlowSpec

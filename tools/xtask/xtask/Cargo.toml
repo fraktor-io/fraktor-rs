@@ -11,6 +11,7 @@ publish = false
 license = "Apache-2.0"
 
 [dependencies]
+check-domain = { path = "../check-domain" }
 coverage-domain = { path = "../coverage-domain" }
 md-5 = "0.10.6"
 rustc-demangle = "0.1.28"

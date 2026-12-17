@@ -35,7 +35,7 @@ jobs:
       changed: ${{ steps.render.outputs.changed }}
       main: ${{ steps.pin.outputs.main }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           persist-credentials: false
@@ -43,7 +43,7 @@ jobs:
       - name: Pin the main commit
         id: pin
         run: echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Pekko source
         run: bash tools/pekko-source/prepare_pekko_source.sh
       - name: Render the list
@@ -70,7 +70,7 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.render.outputs.changed == 'true'
         with:
           name: spec-port-gaps
@@ -86,12 +86,12 @@ jobs:
       # Push the new refresh branch and delete earlier refresh branches.
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # render が作り直した main のコミットの上に置く。その後に main が一覧を変えていれば、PR は消すのでなく競合する。
           ref: ${{ needs.render.outputs.main }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: needs.render.outputs.changed == 'true'
         with:
           name: spec-port-gaps

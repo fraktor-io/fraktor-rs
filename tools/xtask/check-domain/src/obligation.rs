@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Obligation {
+  Inventory,
+  Nextest,
+  Port,
+  Tracing,
+  Draft,
+  Workflow,
+  Shards,
+  Replays,
+  Docs,
+  Clippy,
+  KernelClippy,
+  Fmt,
+  Thumb,
+  Blocking,
+  Support,
+  Lock,
+  Dependencies,
+  Architecture,
+  Hosts,
+  Manifest,
+  SynTests,
+  Suppression,
+  BaseSyn,
+  Syn,
+}

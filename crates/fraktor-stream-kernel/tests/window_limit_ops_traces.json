@@ -1,0 +1,4 @@
+{
+"takeCompletesOnNthTest":[{"action":"all","opMode":4,"limitLeft":2,"phase":0,"emittedCount":0,"droppedCount":0},{"action":"takePush","opMode":4,"limitLeft":1,"phase":0,"emittedCount":1,"droppedCount":0},{"action":"takePush","opMode":4,"limitLeft":0,"phase":1,"emittedCount":2,"droppedCount":0}],
+"dropTest":[{"action":"all","opMode":5,"limitLeft":1,"phase":0,"emittedCount":0,"droppedCount":0},{"action":"dropPush","opMode":5,"limitLeft":0,"phase":0,"emittedCount":0,"droppedCount":1},{"action":"dropPush","opMode":5,"limitLeft":0,"phase":0,"emittedCount":1,"droppedCount":1}]
+}
