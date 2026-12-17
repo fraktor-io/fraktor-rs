@@ -1,4 +1,5 @@
-"""The deferred-pipe fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#150, #378).
+# SPDX-License-Identifier: Apache-2.0
+"""The deferred-pipe fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#150, #378, #420).
 
 Replays the deferred-poller-creation runs on the no-wait host in
 `tools/no-std-reentry-verify` and rejects mutants that drop the deferred
@@ -21,6 +22,7 @@ FIXTURE = Fixture(
         "deferredPipeAfterActorStopIsDeadLetteredTest",
         "deferredReadyPipeDeliversWhenPollerCreationCompletesTest",
         "systemStopDeliversTheDeferredReadyPipeTest",
+        "systemStopDeadLettersDeferredReadyPipeTest",
     ),
     fields=("status", "starts", "handled", "signals", "polls", "live", "mapRuns", "deadLettered"),
     project=project,
@@ -47,6 +49,13 @@ FIXTURE = Fixture(
             "skips_first_poll_at_system_stop",
             (("    val firstPolls = if (drive == Deferred) 1 else 0", "    val firstPolls = 0"),),
             runs=("systemStopReleasesDeferredPipeTest",),
+        ),
+        # Ignoring actor termination in the `DeferredReady` + `stopSystem` race
+        # delivers the result to a running actor instead of dead-lettering it (#420).
+        Mutant(
+            "delivers_behind_system_stop",
+            (("    val stopsBeforeDelivery = true", "    val stopsBeforeDelivery = false"),),
+            runs=("systemStopDeadLettersDeferredReadyPipeTest",),
         ),
     ),
 )

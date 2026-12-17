@@ -60,7 +60,10 @@
 //   stop of the user actors reaches it, and the stop then releases the
 //   future. A future that was already complete when it was piped
 //   (`pipeReadyWhilePollerCreating`) sends its result with that first poll,
-//   whether the creation completes or the system stops. A stop that reaches
+//   whether the creation completes or the system stops; at a system stop
+//   that result either reaches the actor ahead of its stop (`stopSystem`) or
+//   is dead-lettered when actor termination wins the race
+//   (`stopSystemBehindStop`). A stop that reaches
 //   the poller before that poll releases the future unpolled, as
 //   `dropScheduledRun` does. Stopping the piping actor leaves the pipe
 //   queued so its result goes to dead letters once the poller finishes.
@@ -421,8 +424,9 @@ module typed_pipe_to_self {
   // poller took. A deferred pipe takes its first poll before the stop
   // releases it: the stop waits for the creation in progress, whose poller
   // polls the pipe before the stop of the user actors reaches it. That poll
-  // sends the result of a future that was already complete, which reaches
-  // the actor ahead of its stop.
+  // sends the result of a future that was already complete, which either
+  // reaches the actor ahead of its stop (`stopSystem`) or is dead-lettered
+  // when actor termination wins the race (`stopSystemBehindStop`).
   action stopSystem: bool = {
     val firstPolls = if (drive == Deferred) 1 else 0
     val stopped = if (drive == Deferred) { next: Done, release: true } else stopStep(drive)
@@ -452,6 +456,19 @@ module typed_pipe_to_self {
       mapFailures' = mapFailures,
       actorRestarts' = actorRestarts,
       deferredDroppedOnRestart' = deferredDroppedOnRestart,
+    }
+  }
+
+  // The system stops while a deferred ready pipe is queued, and the actor
+  // terminates before handling the result that the poller's first poll sent:
+  // the function never runs and the result goes to dead letters.
+  action stopSystemBehindStop: bool = {
+    val stopsBeforeDelivery = true
+    all {
+      not(pollerGone),
+      drive == DeferredReady,
+      status == Running,
+      deliver(Ok, 1, stopsBeforeDelivery, true, true),
     }
   }
 
@@ -804,6 +821,7 @@ module typed_pipe_to_self {
     pollerCreationCompletes,
     restartActor,
     stopSystem,
+    stopSystemBehindStop,
     wakeAfterStop,
     stopActor,
     dropSource,
@@ -1034,6 +1052,12 @@ module typed_pipe_to_self {
       .then(pipeReadyWhilePollerCreating)
       .then(stopSystem)
       .expect(handled == ["ok"] and polls == 1 and live == 0 and mapRuns == 1 and pollerGone)
+
+  run systemStopDeadLettersDeferredReadyPipeTest =
+    init
+      .then(pipeReadyWhilePollerCreating)
+      .then(stopSystemBehindStop)
+      .expect(status == Stopped and handled == [] and polls == 1 and live == 0 and mapRuns == 0 and deadLettered == 1 and pollerGone)
 
   run deferredPipeAfterActorStopIsDeadLetteredTest =
     init
