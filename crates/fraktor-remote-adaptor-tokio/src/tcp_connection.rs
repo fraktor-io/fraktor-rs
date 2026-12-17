@@ -77,15 +77,15 @@ impl TokioTcpConnection {
   /// # Errors
   /// Returns [`TokioTransportError::Closed`] or [`TokioTransportError::Io`] on failure.
   pub async fn flush_outbound(&mut self) -> Result<(), TokioTransportError> {
-    if self.outbound.is_empty() {
-      return Ok(());
+    while !self.outbound.is_empty() {
+      match self.stream.as_mut().ok_or(TokioTransportError::Closed)?.write(&self.outbound).await {
+        | Ok(0) => return self.fail(TokioTransportError::Closed),
+        | Ok(n) => drop(self.outbound.drain(..n)),
+        | Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+        | Err(e) => return self.fail(TokioTransportError::Io(e.to_string())),
+      }
     }
-    let result = self.stream.as_mut().ok_or(TokioTransportError::Closed)?.write_all(&self.outbound).await;
-    self.outbound.clear();
-    result.map_err(|e| {
-      self.close();
-      TokioTransportError::Io(e.to_string())
-    })
+    Ok(())
   }
 
   /// Flushes outbound bytes and shuts down the write half (`ENOTCONN` maps to `Closed`).
@@ -113,10 +113,7 @@ impl TokioTcpConnection {
         match self.stream.as_mut().ok_or(TokioTransportError::Closed)?.read(&mut buf).await {
           | Ok(n) => break n,
           | Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-          | Err(e) => {
-            self.close();
-            return Err(TokioTransportError::Io(e.to_string()));
-          },
+          | Err(e) => return self.fail(TokioTransportError::Io(e.to_string())),
         }
       };
       if n == 0 {
@@ -127,13 +124,15 @@ impl TokioTcpConnection {
       for &b in &buf[..n] {
         match self.feed_byte(b, sink) {
           | Ok(emitted) => delivered += usize::from(emitted),
-          | Err(err) => {
-            self.close();
-            return Err(err);
-          },
+          | Err(err) => return self.fail(err),
         }
       }
     }
+  }
+
+  fn fail<T>(&mut self, err: TokioTransportError) -> Result<T, TokioTransportError> {
+    self.close();
+    Err(err)
   }
 
   fn feed_byte(&mut self, byte: u8, sink: &mut impl FrameSinkPort) -> Result<bool, TokioTransportError> {
