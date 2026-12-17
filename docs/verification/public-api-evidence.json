@@ -1718,6 +1718,19 @@
     ],
     "scope": "Every built-in attribute type has its own AttributeKind, and Attributes::get / get_first resolve built-in kinds through AttributeLookup::resolve_most_specific / resolve_least_specific; user-defined attributes stay Custom and keep the downcast scan."
   },
+  "stream-basic-sources-sinks": {
+    "mbt": [
+      "stream-basic-sources-sinks"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#maybeTerminalResolvesPromise",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#headCancelsAfterFirst",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#headEmptyFailsHeadOptionSucceeds",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#takeLastNeverExceedsCap",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#neverSinkNeverPulls"
+    ],
+    "scope": "MaybeSource promise resolution on value, downstream cancel, and abrupt stop, and HeadSink, HeadOptionSink, TakeLastSink, and NeverSink demand, retention bounds, and termination in GraphInterpreter."
+  },
   "stream-bidi-coupled-runtime": {
     "mbt": [
       "stream-bidi-coupled-flow"

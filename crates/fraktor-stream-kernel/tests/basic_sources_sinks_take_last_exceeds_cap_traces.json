@@ -1,0 +1,3 @@
+{
+"takeLastAndNeverSinkTest":[{"action":"all","phase":0,"promiseState":0,"emittedCount":0,"iterRemaining":2,"sinkBufLen":0,"upstreamCancelled":false,"pulledUpstream":false},{"action":"takeLastReceive","phase":0,"promiseState":0,"emittedCount":1,"iterRemaining":2,"sinkBufLen":1,"upstreamCancelled":false,"pulledUpstream":true},{"action":"takeLastReceive","phase":0,"promiseState":0,"emittedCount":2,"iterRemaining":2,"sinkBufLen":2,"upstreamCancelled":false,"pulledUpstream":true},{"action":"takeLastReceive","phase":0,"promiseState":0,"emittedCount":3,"iterRemaining":2,"sinkBufLen":3,"upstreamCancelled":false,"pulledUpstream":true}]
+}

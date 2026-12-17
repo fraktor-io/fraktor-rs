@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/basic_sources_sinks_never_sink_pulls_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "basic_sources_sinks_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "rejects_never_sink_pulls"
+}
