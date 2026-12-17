@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::num::NonZeroUsize;
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutorSettings};
+use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 
 use crate::thread_pool_config::scaled_pool_size;
 use crate::thread_pool_executor::ThreadPoolExecutor;
