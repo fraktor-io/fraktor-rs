@@ -1,0 +1,37 @@
+[package]
+name = "fraktor-remote-adaptor-std"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Standard library TCP, timer, clock, and flight recorder adaptors for fraktor-rs remote"
+keywords = ["actor", "remoting", "tcp", "adaptor", "fraktor"]
+categories = ["concurrency", "network-programming"]
+publish = false
+exclude = ["**/*.qnt"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fraktor-remote-port = { workspace = true }
+tracing-core = { version = "0.1.36", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+serde_json = "1.0"
+
+[[test]]
+name = "non_tls_warning_spec"
+path = "tests/non_tls_warning_spec.rs"
+[[test]]
+name = "bind_canonical_address_spec"
+path = "tests/bind_canonical_address_spec.rs"
+[[test]]
+name = "artery_failed_to_bind_spec"
+path = "tests/artery_failed_to_bind_spec.rs"
+[[test]]
+name = "std_remote_tcp_mbt_test"
+path = "tests/std_remote_tcp_mbt_test.rs"

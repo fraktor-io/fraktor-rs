@@ -311,6 +311,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-remote-adaptor-std"
+version = "0.0.0"
+dependencies = [
+ "fraktor-remote-port",
+ "serde_json",
+ "tracing-core",
+]
+
+[[package]]
 name = "fraktor-remote-kernel"
 version = "0.0.0"
 dependencies = [

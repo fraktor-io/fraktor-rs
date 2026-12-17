@@ -3006,6 +3006,17 @@
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
   },
+  "remote-adaptor-std-tcp": {
+    "mbt": [
+      "std-remote-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#acceptedConnectionMagic",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#recognizedStream",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
+    ],
+    "scope": "Real-socket std::net Artery TCP transport, bind/canonical address resolution, non-TLS warning, clock, timer, and flight recorder port."
+  },
   "remote-artery-immutable-long-map": {
     "pbt": [
       "crates/fraktor-remote-kernel/tests/immutable_long_map_spec.rs#have_correct_behavior_for_random_operations"

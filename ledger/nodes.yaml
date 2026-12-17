@@ -25304,9 +25304,9 @@ nodes:
     module: remote
     class: BindCanonicalAddressSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: []
@@ -25315,14 +25315,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/fraktor-remote-adaptor-std/tests/bind_canonical_address_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala
   name: remote:CompressionIntegrationSpec
   kind: test
@@ -27990,9 +27991,9 @@ nodes:
     module: remote
     class: NonTlsWarningSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['pekko-spec']
@@ -28001,14 +28002,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/fraktor-remote-adaptor-std/tests/non_tls_warning_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/ReliableDeliverySupervisorSpec.scala
   name: remote:ReliableDeliverySupervisorSpec
   kind: test
@@ -28263,9 +28265,9 @@ nodes:
     module: remote-tests
     class: ArteryFailedToBindSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['test-kit']
@@ -28274,14 +28276,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/fraktor-remote-adaptor-std/tests/artery_failed_to_bind_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/testconductor/BarrierSpec.scala
   name: remote-tests:BarrierSpec
   kind: test
