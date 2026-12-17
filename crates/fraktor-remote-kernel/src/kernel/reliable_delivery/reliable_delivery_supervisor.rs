@@ -52,7 +52,7 @@ impl ReliableDeliverySupervisor {
   /// Constructs a new supervisor and returns the initial `CreateWriter` effect.
   ///
   /// # Errors
-  /// Returns `QuarantinedUid` when `initial_uid` matches `refuse_uid`.
+  /// Returns `QuarantinedIncarnation` when `initial_uid` matches `refuse_uid`.
   pub fn new(
     initial_uid: Option<i32>,
     refuse_uid: Option<i32>,
@@ -60,7 +60,7 @@ impl ReliableDeliverySupervisor {
   ) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>> {
     if let (Some(uid), Some(refused)) = (initial_uid, refuse_uid) {
       if uid == refused {
-        return Err(Box::new(HopelessAssociationError::QuarantinedUid(uid)));
+        return Err(Box::new(HopelessAssociationError::QuarantinedIncarnation(uid)));
       }
     }
     let has_handle = initial_uid.is_some();
@@ -102,7 +102,7 @@ impl ReliableDeliverySupervisor {
         self.resend_buffer.acknowledge(&ack)?;
         self.resend_nacked(&mut effects);
       },
-      | DeliveryEvent::GotUid(received_uid) if self.phase == DeliveryPhase::Active => {
+      | DeliveryEvent::GotIncarnation(received_uid) if self.phase == DeliveryPhase::Active => {
         self.bailout_at_ms = None;
         self.uid_confirmed = true;
         if self.uid.is_some_and(|existing| existing != received_uid) {
@@ -110,7 +110,7 @@ impl ReliableDeliverySupervisor {
           self.seq_counter = 0;
         }
         self.uid = Some(received_uid);
-        effects.push(DeliveryEffect::NotifyParentGotUid(received_uid));
+        effects.push(DeliveryEffect::NotifyParentGotIncarnation(received_uid));
         self.resend_all(&mut effects);
       },
       | DeliveryEvent::AttemptSysMsgRedelivery if self.phase != DeliveryPhase::Stopped => {

@@ -33,8 +33,8 @@ pub enum DeliveryEffect {
   ForwardStopReading(u64, u64),
   /// Forwards `FlushAndStop` to the active writer.
   ForwardFlushAndStop(u64),
-  /// Notifies the parent `EndpointManager` that a remote UID was confirmed.
-  NotifyParentGotUid(i32),
+  /// Notifies the parent `EndpointManager` that a remote incarnation was confirmed.
+  NotifyParentGotIncarnation(i32),
   /// Notifies the parent `EndpointManager` that reading stopped.
   NotifyParentStoppedReading,
   /// Replies `StoppedReading` to the requester while gated or idle.

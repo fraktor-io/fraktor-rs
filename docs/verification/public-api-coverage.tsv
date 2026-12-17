@@ -6037,7 +6037,7 @@ pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardFlu
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardResumeReading(u64)	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardStopReading(u64, u64)	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardToWriter(u64, DeliverySend)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::NotifyParentGotUid(i32)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::NotifyParentGotIncarnation(i32)	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::NotifyParentStoppedReading	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ReplyIdle	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ReplyStoppedReading(u64)	remote-reliable-delivery
@@ -6050,7 +6050,7 @@ pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::StopWriter
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::AckFromReader(i32, DeliveryAck)	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::AttemptSysMsgRedelivery	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::FlushAndStop	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::GotUid(i32)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::GotIncarnation(i32)	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::IsIdle	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::PostStop	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::Reconnect	remote-reliable-delivery
@@ -6072,7 +6072,7 @@ pub fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::message_id: 
 pub fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::seq: Option<u64>	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::DeliveryTimeout	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::NonMonotonicSeq(u64, Option<u64>)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::QuarantinedUid(i32)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::QuarantinedIncarnation(i32)	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::ResendBufferCapacityReached(usize)	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::ResendUnfulfillable	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::TooLongIdle	remote-reliable-delivery

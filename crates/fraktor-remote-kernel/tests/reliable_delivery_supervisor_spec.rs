@@ -41,7 +41,10 @@ fn non_acked_seqs(supervisor: &ReliableDeliverySupervisor) -> Vec<u64> {
 #[test]
 fn ignore_acks_from_stale_endpoint_reader_uids_after_new_uid_is_confirmed() {
   let mut sup = new_supervisor(OLD_UID);
-  assert_eq!(sup.handle(DeliveryEvent::GotUid(NEW_UID)).unwrap(), vec![DeliveryEffect::NotifyParentGotUid(NEW_UID)]);
+  assert_eq!(
+    sup.handle(DeliveryEvent::GotIncarnation(NEW_UID)).unwrap(),
+    vec![DeliveryEffect::NotifyParentGotIncarnation(NEW_UID)]
+  );
   sup.handle(DeliveryEvent::Send(DeliverySend::system(100))).unwrap();
   sup.handle(DeliveryEvent::Send(DeliverySend::system(101))).unwrap();
   assert_eq!(non_acked_seqs(&sup), vec![0, 1]);
@@ -124,9 +127,9 @@ fn reconnect_without_discarding_buffered_system_messages() {
   assert_eq!((non_acked_seqs(&sup), sup.seq_counter), (vec![0, 1, 2], 3));
 
   assert_eq!(
-    sup.handle(DeliveryEvent::GotUid(OLD_UID)).unwrap(),
+    sup.handle(DeliveryEvent::GotIncarnation(OLD_UID)).unwrap(),
     vec![
-      DeliveryEffect::NotifyParentGotUid(OLD_UID),
+      DeliveryEffect::NotifyParentGotIncarnation(OLD_UID),
       DeliveryEffect::ForwardToWriter(new_writer, DeliverySend::system(10).with_seq(0)),
       DeliveryEffect::ForwardToWriter(new_writer, DeliverySend::system(11).with_seq(1)),
       DeliveryEffect::ForwardToWriter(new_writer, DeliverySend::system(12).with_seq(2)),

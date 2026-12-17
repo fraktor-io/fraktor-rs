@@ -21,8 +21,8 @@ use core::fmt;
 /// Catastrophic association failure triggering quarantine in `EndpointManager`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HopelessAssociationError {
-  /// The remote system presented a UID that has already been quarantined (`refuseUid`).
-  QuarantinedUid(i32),
+  /// The remote system presented an incarnation that has already been quarantined (`refuseUid`).
+  QuarantinedIncarnation(i32),
   /// System message delivery exceeded the configured bailout deadline while gated.
   DeliveryTimeout,
   /// Remote system remained idle beyond `quarantine-after-silence`.
@@ -38,7 +38,7 @@ pub enum HopelessAssociationError {
 impl fmt::Display for HopelessAssociationError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      | Self::QuarantinedUid(uid) => write!(f, "remote UID [{uid}] is quarantined"),
+      | Self::QuarantinedIncarnation(incarnation) => write!(f, "remote UID [{incarnation}] is quarantined"),
       | Self::DeliveryTimeout => write!(f, "delivery of system messages timed out"),
       | Self::TooLongIdle => write!(f, "remote system has been silent for too long"),
       | Self::ResendBufferCapacityReached(cap) => write!(f, "resend buffer capacity [{cap}] reached"),

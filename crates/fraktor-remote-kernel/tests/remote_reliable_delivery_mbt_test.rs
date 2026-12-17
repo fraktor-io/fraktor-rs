@@ -85,7 +85,7 @@ impl Harness {
       | "ackFromReader" => {
         Some(DeliveryEvent::AckFromReader(args[0].parse().unwrap(), DeliveryAck::cumulative(args[1].parse().unwrap())))
       },
-      | "gotUid" => Some(DeliveryEvent::GotUid(args[0].parse().unwrap())),
+      | "gotUid" => Some(DeliveryEvent::GotIncarnation(args[0].parse().unwrap())),
       | "writerFailed" => Some(DeliveryEvent::WriterFailed(self.now_ms)),
       | "writerTerminatedEvent" => Some(DeliveryEvent::WriterTerminated),
       | "ungate" => Some(DeliveryEvent::Ungate(self.now_ms)),

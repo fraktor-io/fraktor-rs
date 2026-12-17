@@ -27,8 +27,8 @@ pub enum DeliveryEvent {
   AckFromReader(i32, DeliveryAck),
   /// Untagged acknowledgement (ignored per Pekko `Endpoint.scala:386`).
   UntaggedAck(DeliveryAck),
-  /// Remote UID confirmation from the handshake.
-  GotUid(i32),
+  /// Remote incarnation confirmation from the handshake (`GotUid`).
+  GotIncarnation(i32),
   /// Periodic or scheduled system-message redelivery trigger.
   AttemptSysMsgRedelivery,
   /// Non-fatal writer failure observed by the supervisor at `now_ms`.
