@@ -37,23 +37,23 @@ fn chat_room_broadcasts_and_validates_screen_names() {
   let mut spec = FraktorSpec::new("ClassicChatRoomValidationTest");
   let settings = spec.test_kit_settings();
   let room = spec.system_mut().actor_of(ChatRoom::props());
+  let mut blank = TestProbe::with_settings(spec.system_mut(), settings);
   let mut alice = TestProbe::with_settings(spec.system_mut(), settings);
   let mut bob = TestProbe::with_settings(spec.system_mut(), settings);
 
-  alice.send(&room, RoomCommand::GetSession { screen_name: String::new() });
+  blank.send(&room, RoomCommand::GetSession { screen_name: String::new() });
   assert_eq!(
-    alice.expect_msg_type::<SessionEvent>(),
+    blank.expect_msg_type::<SessionEvent>(),
     SessionEvent::SessionDenied { reason: "empty screen name".into() }
   );
-
-  alice.send(&room, RoomCommand::GetSession { screen_name: " ".into() });
-  match alice.expect_msg_type::<SessionEvent>() {
+  blank.send(&room, RoomCommand::GetSession { screen_name: " ".into() });
+  match blank.expect_msg_type::<SessionEvent>() {
     | SessionEvent::SessionGranted { handle } => assert_eq!(handle.path().name(), "+"),
     | other => panic!("expected SessionGranted for blank screen name, got {other:?}"),
   }
-  alice.send(&room, RoomCommand::GetSession { screen_name: " ".into() });
+  blank.send(&room, RoomCommand::GetSession { screen_name: " ".into() });
   assert_eq!(
-    alice.expect_msg_type::<SessionEvent>(),
+    blank.expect_msg_type::<SessionEvent>(),
     SessionEvent::SessionDenied { reason: "screen name already taken:  ".into() }
   );
 
@@ -66,6 +66,7 @@ fn chat_room_broadcasts_and_validates_screen_names() {
 
   alice.send(&alice_handle, SessionCommand::PostMessage { message: "hello from alice".into() });
   let expected = SessionEvent::MessagePosted { screen_name: "alice".into(), message: "hello from alice".into() };
+  assert_eq!(blank.expect_msg_type::<SessionEvent>(), expected);
   assert_eq!(alice.expect_msg_type::<SessionEvent>(), expected);
   assert_eq!(bob.expect_msg_type::<SessionEvent>(), expected);
 
