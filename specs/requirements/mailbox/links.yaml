@@ -25,6 +25,8 @@ quint:
       model_internal: [init, initWith, step]
     - spec: crates/fraktor-actor/specs/mailbox_send_admission.qnt
       model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/priority_mailbox.qnt
+      model_internal: [init, initWith, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -352,6 +354,56 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-591
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:729-735
+  SCN-MBX-032:
+    quint_runs: [priority_mailbox::unboundedPriorityOrderTest, priority_mailbox::boundedPriorityOrderTest]
+    quint_invariants: [priority_mailbox::withinCapacity, priority_mailbox::noLossOrDuplication, priority_mailbox::priorityRespected]
+    quint_actions: [priority_mailbox::enqueue, priority_mailbox::dequeue]
+    mbt_replays: [mbt-replays/priority-mailbox.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_fifo_instead_of_priority
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_bounded_exceeds_capacity
+      - crates/fraktor-actor/tests/priority_dispatcher_spec.rs::orders_its_messages_by_the_comparator_using_an_unbounded_mailbox
+      - crates/fraktor-actor/tests/priority_dispatcher_spec.rs::orders_its_messages_by_the_comparator_using_a_bounded_mailbox
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:755-805
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:1-100
+  SCN-MBX-033:
+    quint_runs: [priority_mailbox::unboundedStablePriorityOrderTest, priority_mailbox::boundedStablePriorityOrderTest]
+    quint_invariants: [priority_mailbox::withinCapacity, priority_mailbox::noLossOrDuplication, priority_mailbox::priorityRespected, priority_mailbox::stabilityRespected]
+    quint_actions: [priority_mailbox::enqueue, priority_mailbox::dequeue]
+    mbt_replays: [mbt-replays/priority-mailbox.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_lifo_same_priority
+      - crates/fraktor-actor/tests/stable_priority_dispatcher_spec.rs::orders_its_messages_keeping_fifo_for_equal_priority_using_an_unbounded_mailbox
+      - crates/fraktor-actor/tests/stable_priority_dispatcher_spec.rs::orders_its_messages_keeping_fifo_for_equal_priority_using_a_bounded_mailbox
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:806-846
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala:1-107
+  SCN-MBX-034:
+    quint_runs: [priority_mailbox::boundedPriorityDrainToTest]
+    quint_invariants: [priority_mailbox::withinCapacity, priority_mailbox::noLossOrDuplication, priority_mailbox::drainToRespectsOrder, priority_mailbox::drainToWakesPutters]
+    quint_actions: [priority_mailbox::enqueue, priority_mailbox::drainTo]
+    mbt_replays: [mbt-replays/priority-mailbox.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_drain_to_fifo_order
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:191-209
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:791-795
+  SCN-MBX-035:
+    quint_runs: [priority_mailbox::priorityCleanUpOrderTest]
+    quint_invariants: [priority_mailbox::closedHoldsNothing, priority_mailbox::noLossOrDuplication, priority_mailbox::cleanUpRespectsOrder]
+    quint_actions: [priority_mailbox::enqueue, priority_mailbox::closeAndCleanUp]
+    mbt_replays: [mbt-replays/priority-mailbox.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_cleanup_fifo_order
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:559-562
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:764-769
 negative_control_runs:
   mailbox_selection::withoutFallbackBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
@@ -488,6 +540,31 @@ negative_control_runs:
     breaks: [mailbox_send_admission::oneRunAtATime]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
     rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+  priority_mailbox::bugFifoInsteadOfPriorityTest:
+    ears_ids: [EARS-MBX-029]
+    breaks: [priority_mailbox::priorityRespected]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-fifo-instead-of-priority.json が変異として Rust で退ける
+    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_fifo_instead_of_priority]
+  priority_mailbox::bugLifoSamePriorityTest:
+    ears_ids: [EARS-MBX-029]
+    breaks: [priority_mailbox::stabilityRespected]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-lifo-same-priority.json が変異として Rust で退ける
+    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_lifo_same_priority]
+  priority_mailbox::bugBoundedExceedsCapacityTest:
+    ears_ids: [EARS-MBX-029]
+    breaks: [priority_mailbox::withinCapacity]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-bounded-exceeds-capacity.json が変異として Rust で退ける
+    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_bounded_exceeds_capacity]
+  priority_mailbox::bugDrainToFifoOrderTest:
+    ears_ids: [EARS-MBX-027]
+    breaks: [priority_mailbox::drainToRespectsOrder]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-drain-to-fifo-order.json が変異として Rust で退ける
+    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_drain_to_fifo_order]
+  priority_mailbox::bugCleanUpFifoOrderTest:
+    ears_ids: [EARS-MBX-006]
+    breaks: [priority_mailbox::cleanUpRespectsOrder]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-cleanup-fifo-order.json が変異として Rust で退ける
+    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_cleanup_fifo_order]
 
 source_cases:
   # ActorMailboxSpec.scala (33 cases)
@@ -543,12 +620,12 @@ source_cases:
   - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala, case: "deliver control messages first using a bounded mailbox", scenarios: [SCN-MBX-017, SCN-MBX-018]}
 
   # PriorityDispatcherSpec.scala (2 cases)
-  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala, case: "Order it's messages according to the specified comparator using an unbounded mailbox", gaps: [GAP-MBX-002]}
-  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala, case: "Order it's messages according to the specified comparator using a bounded mailbox", gaps: [GAP-MBX-002]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala, case: "Order it's messages according to the specified comparator using an unbounded mailbox", scenarios: [SCN-MBX-032]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala, case: "Order it's messages according to the specified comparator using a bounded mailbox", scenarios: [SCN-MBX-032]}
 
   # StablePriorityDispatcherSpec.scala (2 cases)
-  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala, case: "using an unbounded mailbox", gaps: [GAP-MBX-002]}
-  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala, case: "using a bounded mailbox", gaps: [GAP-MBX-002]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala, case: "using an unbounded mailbox", scenarios: [SCN-MBX-033]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala, case: "using a bounded mailbox", scenarios: [SCN-MBX-033]}
 
   # BoundedBlockingQueueSpec.scala (62 cases; 55 unique case names across when blocks)
   - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not accept a null backing Queue", gaps: [GAP-MBX-005]}
@@ -614,10 +691,6 @@ gaps:
     kind: missing-in-quint
     issue: "#55"
     note: ActorMailboxSpec.scala:440-459 が確かめるキューの種類（multiple-consumer）の選択は mailbox_selection.qnt が書く。その列を BalancingDispatcher の複数のアクターが分けて取り出す振る舞い（二重の取り出しも取りこぼしも無い）はどの .qnt にも無い
-  - id: GAP-MBX-002
-    kind: missing-in-quint
-    issue: "#119"
-    note: PriorityDispatcherSpec / StablePriorityDispatcherSpec のコンパレータ優先順序および同優先度 FIFO 安定順序はどの .qnt にも無い
   - id: GAP-MBX-003
     kind: missing-in-quint
     issue: "#119"
@@ -660,16 +733,6 @@ gaps:
     kind: missing-in-quint
     issue: "#119"
     note: BoundedBlockingQueue.scala:261-277 の反復子の remove は、取り除いたあと notFull を signal して空きを待つ putter を起こし、next の前か続けての remove には IllegalStateException を投げる。bounded_blocking_queue_iterator.qnt は putter を持たず、remove は guard（returned.object >= 0）で止めるだけ
-  - id: GAP-MBX-014
-    ears_ids: [EARS-MBX-027]
-    kind: missing-in-quint
-    issue: "#119"
-    note: BoundedBlockingQueue.scala:191-209 の drainTo は backing.poll() を繰り返す。Mailbox.scala:791-795 の BoundedPriorityMailbox では比較器の優先順になる。bounded_blocking_queue.qnt は FIFO の先頭から取り出す場合を扱う
-  - id: GAP-MBX-015
-    ears_ids: [EARS-MBX-006]
-    kind: missing-in-quint
-    issue: "#119"
-    note: Mailbox.scala:542-550・559-562・764-769 では、終了時の cleanUp が優先度付きキューを poll し、残った通常メッセージを比較器の順で dead letters へ送る。mailbox_close_drain.qnt が扱う通常キューは FIFO
   - id: GAP-MBX-016
     kind: missing-in-quint
     issue: "#119"

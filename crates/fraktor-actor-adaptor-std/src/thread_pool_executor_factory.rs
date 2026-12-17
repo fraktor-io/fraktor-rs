@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::num::NonZeroUsize;
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutorSettings};
 
 use crate::thread_pool_config::scaled_pool_size;
 use crate::thread_pool_executor::ThreadPoolExecutor;
@@ -82,6 +82,11 @@ impl ThreadPoolExecutorFactory {
 impl DispatcherExecutorFactory for ThreadPoolExecutorFactory {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
     Box::new(ThreadPoolExecutor::new(name, self.threads))
+  }
+
+  fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    let threads = settings.resolve_threads(scaled_pool_size).unwrap_or(self.threads);
+    Box::new(ThreadPoolExecutor::new(name, threads))
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {

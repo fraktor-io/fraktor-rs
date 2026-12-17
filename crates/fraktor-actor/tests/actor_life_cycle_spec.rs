@@ -397,9 +397,8 @@ fn invoke_pre_restart_pre_start_post_restart_when_using_one_for_one_strategy() {
   let generation = GenerationCounter::new();
   let restarter = {
     let props = Props::new({
-      let test_actor = test_actor.clone();
       let id = id.to_string();
-      let generations = generation.clone();
+      let generations = generation;
       move || RestartReportingActor { inner: LifeCycleTestActor::from_counter(test_actor.clone(), &id, &generations) }
     });
     ActorLifeCycleSpecCase::child_under(&supervisor, props)
@@ -447,9 +446,8 @@ fn default_for_pre_restart_and_post_restart_calls_post_stop_and_pre_start() {
   let generation = GenerationCounter::new();
   let restarter = {
     let props = Props::new({
-      let test_actor = test_actor.clone();
       let id = id.to_string();
-      let generations = generation.clone();
+      let generations = generation;
       move || LifeCycleTestActor::from_counter(test_actor.clone(), &id, &generations)
     });
     ActorLifeCycleSpecCase::child_under(&supervisor, props)
@@ -493,9 +491,8 @@ fn not_invoke_pre_restart_and_post_restart_when_never_restarted_using_one_for_on
   let generation = GenerationCounter::new();
   let actor = {
     let props = Props::new({
-      let test_actor = test_actor.clone();
       let id = id.to_string();
-      let generations = generation.clone();
+      let generations = generation;
       move || LifeCycleTestActor::from_counter(test_actor.clone(), &id, &generations)
     });
     ActorLifeCycleSpecCase::child_under(&supervisor, props)
@@ -570,7 +567,6 @@ fn not_break_supervisor_strategy_due_to_unhandled_exception_in_pre_start() {
 
   let generation = GenerationCounter::new();
   let props = Props::new({
-    let test_actor = test_actor.clone();
     let id = id.to_string();
     move || PreStartThrowingActor { inner: LifeCycleTestActor::from_counter(test_actor.clone(), &id, &generation) }
   });

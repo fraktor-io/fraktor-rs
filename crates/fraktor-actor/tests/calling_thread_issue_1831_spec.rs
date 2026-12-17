@@ -127,7 +127,6 @@ fn tell_while_another_thread_holds_permit_runs_synchronously_on_sender_thread_wi
   );
   let outcome = Arc::new(Mutex::new(None));
   let relay = spec.system_mut().actor_of(Props::new({
-    let target = target.clone();
     let target_log = Arc::clone(&target_log);
     let outcome = Arc::clone(&outcome);
     move || RelayActor { target: target.clone(), target_log: Arc::clone(&target_log), outcome: Arc::clone(&outcome) }
@@ -297,7 +296,6 @@ fn resume_after_deferral_and_suspend_drains_queued_messages_on_resuming_thread()
 
   let (sent_two_tx, sent_two_rx) = channel();
   let sender_two = thread::spawn({
-    let target = target.clone();
     move || {
       target.tell(2_i64, target.clone());
       let _ = sent_two_tx.send(());
@@ -391,7 +389,7 @@ fn tell_to_other_calling_thread_actor_during_test_actor_spawn_runs_synchronously
   spec.system_mut().run_until_idle();
 
   let sink = Arc::new(SendDuringSpawnSink {
-    other: other.clone(),
+    other,
     other_log: Arc::clone(&other_log),
     target_name: "spawned-test-actor",
     triggered: AtomicBool::new(false),

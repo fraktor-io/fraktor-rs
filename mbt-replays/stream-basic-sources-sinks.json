@@ -12,17 +12,12 @@
     "stream-basic-sources-sinks-false-success",
     "stream-basic-sources-sinks-delayed-completion",
     "stream-basic-sources-sinks-premature-completion",
-    "stream-basic-sources-sinks-positive-bound-completion"
+    "stream-basic-sources-sinks-positive-bound-completion",
+    "stream-basic-sources-sinks-maybe-cancel-pending",
+    "stream-basic-sources-sinks-head-empty-completes",
+    "stream-basic-sources-sinks-take-last-exceeds-cap",
+    "stream-basic-sources-sinks-never-sink-pulls"
   ],
-  "excluded_runs": {
-    "maybeSourceCancelAndResolveTest": "Pending the Maybe and sink replay in #711.",
-    "maybeSourceSomeTest": "Pending the Maybe and sink replay in #711.",
-    "maybeSourceAbruptStopTest": "Pending the Maybe and sink replay in #711.",
-    "headAndTakeLastSinkTest": "Pending the Maybe and sink replay in #711.",
-    "headEmptyFailsTest": "Pending the Maybe and sink replay in #711.",
-    "takeLastAndNeverSinkTest": "Pending the Maybe and sink replay in #711.",
-    "neverSinkCompletesWithoutPullTest": "Pending the Maybe and sink replay in #711."
-  },
   "package": "fraktor-stream-kernel",
   "target": "basic_sources_sinks_mbt_test",
   "job": "check",

@@ -143,7 +143,7 @@ fn consistent_hashing_pool_selects_by_hashable_and_unwraps_envelope() {
     .clone();
   assert_eq!(dest_a, dest_env);
 
-  router.tell("unmapped-plain-message", probe.clone());
+  router.tell("unmapped-plain-message", probe);
   system.run_until_idle();
   assert!(replies.lock().unwrap().is_empty());
   assert_eq!(letters.lock().unwrap().len(), 1);
@@ -180,7 +180,7 @@ fn consistent_hashing_pool_uses_hash_mapping_and_deployment_fallback() {
   system.run_until_idle();
   let dest_mapped = replies.lock().unwrap().pop().expect("mapped reply").downcast_ref::<ActorRef>().unwrap().clone();
 
-  router.tell(ConsistentHashableEnvelope::new("payload", "key-1"), probe.clone());
+  router.tell(ConsistentHashableEnvelope::new("payload", "key-1"), probe);
   system.run_until_idle();
   let dest_env = replies.lock().unwrap().pop().expect("env reply").downcast_ref::<ActorRef>().unwrap().clone();
   assert_eq!(dest_mapped, dest_env);

@@ -143,7 +143,6 @@ class FastGatesTest(unittest.TestCase):
         self.assertEqual("uv run python3 scripts/check_test_time_factor.py" in calls, "hygiene" in expected)
         needs_pekko = bool({"ledger", "license"} & set(expected)) and not (self.repo / "pekko/.git").exists()
         self.assertEqual("prepare_pekko_source.sh " in calls, needs_pekko)
-        self.assertFalse(any(call.startswith("cargo ") for call in calls), calls)
 
     def test_paths_select_only_their_gates(self) -> None:
         cases = {

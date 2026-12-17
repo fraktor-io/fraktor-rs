@@ -248,6 +248,7 @@ fn a_cloned_strategy_retains_the_decider_capture_until_the_last_drop() {
       let strategy = SupervisorStrategy::one_for_one(3).with_decider(move |_, _| *captured);
       let cloned = strategy.clone();
       assert!(weak.upgrade().is_some(), "the strategies must retain the decider capture");
+      drop(strategy);
       cloned
     };
     assert!(weak.upgrade().is_some(), "the remaining clone must retain the decider capture");
@@ -279,6 +280,7 @@ fn a_cloned_strategy_retains_the_child_terminated_capture_until_the_last_drop() 
       });
       let cloned = strategy.clone();
       assert!(weak.upgrade().is_some(), "the strategies must retain the child-terminated capture");
+      drop(strategy);
       cloned
     };
     assert!(weak.upgrade().is_some(), "the remaining clone must retain the child-terminated capture");
@@ -602,12 +604,14 @@ fn with_logging_enabled_toggles_and_survives_clone_and_chaining() {
     .with_logging_enabled(false)
     .with_decider(|_, _| Directive::Restart)
     .with_child_terminated(|_, _, _| {});
+  let cloned_disabled = disabled.clone();
   assert!(!disabled.is_logging_enabled());
-  assert!(!disabled.clone().is_logging_enabled());
+  assert!(!cloned_disabled.is_logging_enabled());
 
   let reenabled = disabled.with_logging_enabled(true);
+  let cloned_reenabled = reenabled.clone();
+  assert!(cloned_reenabled.is_logging_enabled());
   assert!(reenabled.is_logging_enabled());
-  assert!(reenabled.clone().is_logging_enabled());
 }
 
 #[test]
@@ -627,9 +631,10 @@ fn with_log_filter_suppresses_matching_causes_and_respects_logging_enabled() {
   let other_cause = FailureCause::thrown(FailureKind::MessageHandling, Some("other".into()), None);
 
   let filtered = SupervisorStrategy::stopping_strategy().with_log_filter(|cause| !cause.is::<Suppressed>());
+  let cloned_filtered = filtered.clone();
   assert!(!filtered.should_log_failure(&suppressed_cause));
   assert!(filtered.should_log_failure(&other_cause));
-  assert!(!filtered.clone().should_log_failure(&suppressed_cause));
+  assert!(!cloned_filtered.should_log_failure(&suppressed_cause));
 
   let disabled = filtered.with_logging_enabled(false);
   assert!(!disabled.should_log_failure(&other_cause));

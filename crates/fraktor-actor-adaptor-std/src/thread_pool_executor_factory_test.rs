@@ -16,10 +16,11 @@
 
 use crate::tests::dilated;
 use core::num::NonZeroUsize;
-use std::sync::mpsc;
+use std::collections::BTreeSet;
+use std::sync::{mpsc, Arc, Barrier};
 use std::time::Duration;
 
-use fraktor_actor_port::DispatcherExecutorFactory;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutorKind, ExecutorSettings};
 
 use super::ThreadPoolExecutorFactory;
 use crate::thread_pool_config::scaled_pool_size;
@@ -72,4 +73,49 @@ fn internal_dispatcher_uses_pekko_reference_conf_bounds() {
 fn default_blocking_io_dispatcher_uses_fixed_pool_size_16() {
   let factory = ThreadPoolExecutorFactory::default_blocking_io_dispatcher();
   assert_eq!(factory.threads().get(), 16);
+}
+
+fn observe_concurrent_worker_names(executor: &dyn DispatcherExecutor, count: usize) -> BTreeSet<String> {
+  let barrier = Arc::new(Barrier::new(count));
+  let (tx, rx) = mpsc::channel();
+  for _ in 0..count {
+    let barrier = Arc::clone(&barrier);
+    let tx = tx.clone();
+    executor
+      .execute(Box::new(move || {
+        barrier.wait();
+        tx.send(thread::current().name().unwrap_or("").to_owned()).unwrap();
+      }))
+      .unwrap_or_else(|_| panic!("pool takes tasks"));
+  }
+  (0..count).map(|_| rx.recv_timeout(dilated(Duration::from_secs(5))).unwrap()).collect()
+}
+
+#[test]
+fn create_with_settings_applies_fork_join_parallelism_bounds() {
+  let factory = ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap());
+  let settings = ExecutorSettings::empty().with_parallelism_min(3).with_parallelism_max(3);
+  let executor = factory.create_with_settings("Factory-fj", &settings);
+  let names = observe_concurrent_worker_names(&*executor, 3);
+  assert_eq!(names.len(), 3, "expected 3 distinct worker threads, got {names:?}");
+  executor.shutdown();
+}
+
+#[test]
+fn create_with_settings_applies_thread_pool_fixed_size() {
+  let factory = ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap());
+  let settings = ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(2);
+  let executor = factory.create_with_settings("Factory-tp", &settings);
+  let names = observe_concurrent_worker_names(&*executor, 2);
+  assert_eq!(names.len(), 2, "expected 2 distinct worker threads, got {names:?}");
+  executor.shutdown();
+}
+
+#[test]
+fn create_with_empty_settings_inherits_factory_threads() {
+  let factory = ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap());
+  let executor = factory.create_with_settings("Factory-default", &ExecutorSettings::empty());
+  let names = observe_concurrent_worker_names(&*executor, 1);
+  assert_eq!(names.into_iter().collect::<Vec<_>>(), vec!["Factory-default-1"]);
+  executor.shutdown();
 }

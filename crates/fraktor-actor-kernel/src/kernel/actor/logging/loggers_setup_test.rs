@@ -269,7 +269,7 @@ fn start_default_loggers_unsubscribes_replaced_loggers_and_keeps_retained_ones()
 
   system
     .event_stream()
-    .start_default_loggers(&[logger_b.clone(), logger_c.clone()], LogLevel::Info)
+    .start_default_loggers(&[logger_b, logger_c], LogLevel::Info)
     .expect("replacing loggers must succeed");
   assert!(
     !system.event_stream().unsubscribe(Some(logger_a), LogLevel::Info.event_class()),

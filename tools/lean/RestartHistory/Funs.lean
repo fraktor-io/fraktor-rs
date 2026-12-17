@@ -2138,6 +2138,29 @@ def
             ok
               dispatch.execution_context_target.ExecutionContextTarget.NoExecutor
 
+/-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_fallback_throughput]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 169:2-187:3
+    Visibility: public -/
+def
+  dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_fallback_throughput
+  (own : Option Std.U32) (builtin : Option Std.U32)
+  (default_own : Option Std.U32) (default_registered : Option Std.U32)
+  (manual_default : Std.U32) :
+  Result Std.U32
+  := do
+  match own with
+  | none =>
+    match builtin with
+    | none =>
+      match default_own with
+      | none =>
+        match default_registered with
+        | none => ok manual_default
+        | some value => ok value
+      | some value => ok value
+    | some value => ok value
+  | some value => ok value
+
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:9-22:14
     Visibility: public -/

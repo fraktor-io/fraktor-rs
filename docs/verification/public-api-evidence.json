@@ -402,6 +402,21 @@
     ],
     "scope": "executor の生成中に来た呼び手を、待つ・拒否する（factory の中からの再入）・競争する（待てない host）のどれにするかの判定。Quint の joinCreation への詳細化を Lean で証明し、待てる host と待てない host の両方で本物の LazyDispatcherExecutor を再生する。"
   },
+  "dispatcher-fallback-executor": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#resolve_fallback_throughput_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#own_throughput_precedes_default",
+      "tools/lean/DispatcherResolution/Proofs.lean#builtin_throughput_precedes_default",
+      "tools/lean/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_own_throughput"
+    ],
+    "mbt": [
+      "dispatcher-fallback-executor"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt#invariant"
+    ],
+    "scope": "Fallback executor allocation and own-settings precedence for config-only dispatchers and deployment pool-dispatcher sections (#1753, #1754, #88). Verified via Quint model checking, Lean 4 proofs of fallback throughput precedence, and 1:1 MBT replay on a real ActorSystem."
+  },
   "dispatcher-interceptor": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#observer_lifecycle_u8_roundtrip",
@@ -1718,6 +1733,19 @@
     ],
     "scope": "Every built-in attribute type has its own AttributeKind, and Attributes::get / get_first resolve built-in kinds through AttributeLookup::resolve_most_specific / resolve_least_specific; user-defined attributes stay Custom and keep the downcast scan."
   },
+  "stream-basic-sources-sinks": {
+    "mbt": [
+      "stream-basic-sources-sinks"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#maybeTerminalResolvesPromise",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#headCancelsAfterFirst",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#headEmptyFailsHeadOptionSucceeds",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#takeLastNeverExceedsCap",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#neverSinkNeverPulls"
+    ],
+    "scope": "MaybeSource promise resolution on value, downstream cancel, and abrupt stop, and HeadSink, HeadOptionSink, TakeLastSink, and NeverSink demand, retention bounds, and termination in GraphInterpreter."
+  },
   "stream-bidi-coupled-runtime": {
     "mbt": [
       "stream-bidi-coupled-flow"
@@ -2273,6 +2301,15 @@
   "stream-all-stages-stopped-test-harness": {
     "exclude": "test-harness",
     "reason": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: runs a test block, then waits until the materializer retains no running stream. stream_test_kit_all_stages_stopped_test.rs covers the pass path, a stream that stops after the block, and a negative control with a stream left running (#677)."
+  },
+  "stream-bounded-queue": {
+    "mbt": [
+      "stream-bounded-queue"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/bounded_queue.qnt#invariant"
+    ],
+    "scope": "BoundedSourceQueue and backpressured/fail-mode QueueSource offer rejection, draining, deferred offers, re-entrant offer queueing, cancellation, and watchCompletion."
   },
   "stream-hub": {
     "mbt": [
@@ -3127,5 +3164,18 @@
       "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
     ],
     "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
+  },
+  "remote-control-junction": {
+    "mbt": [
+      "remote-control-junction"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#inboundDemandPreservedOnControl",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#stoppedClearsObserversAndBuffer",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundBufferRespectsControlCap",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundEmittedWithinDemand",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#laneBoundsHold"
+    ],
+    "scope": "InboundControlJunction のサイドチャネル分岐・需要保全・停止時オブザーバ解放、OutboundControlJunction の有界制御メッセージ注入・バックプレッシャ、ActorSelectionQueueDistributor のレーン分配境界を Quint と実経路 MBT で検証する。"
   }
 }
