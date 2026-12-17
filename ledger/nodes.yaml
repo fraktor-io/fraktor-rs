@@ -7668,6 +7668,9 @@ nodes:
       - test: alternative_custom_logging_settings_override_default_log_level
         kind: auxiliary
         reason: 'Rust alternative for ActorLoggingSpec.scala:324 use-slf4j=off config amendment (#429).'
+      - test: logging_in_an_actor_uses_final_classic_props_tags_override
+        kind: auxiliary
+        reason: 'Regression test verifying KernelActorLogger reads final classic Props::with_tags overrides (#429).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/ActorLoggingTest.java
@@ -9327,6 +9330,9 @@ nodes:
       - test: local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolver_first
         kind: auxiliary
         reason: 'Regression test verifying deserialization debug logging stays active when MiscMessageSerializer initializes ActorRefResolver via for_system before ActorRefResolver::get (#429).'
+      - test: local_actor_ref_provider_logs_unknown_path_for_foreign_serialized_string
+        kind: auxiliary
+        reason: 'Regression test verifying typed ActorRefResolver::resolve_actor_ref(String) emits unknown (invalid) path debug log for foreign serialized addresses (#429).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/pubsub/LocalPubSubSpec.scala

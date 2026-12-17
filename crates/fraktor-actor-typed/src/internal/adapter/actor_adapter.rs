@@ -16,7 +16,7 @@
 
 //! The kernel actor that runs a typed behavior.
 
-use alloc::{boxed::Box, format, string::String, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, format, sync::Arc};
 use core::{
   any::{Any, TypeId},
   cell::OnceCell,
@@ -95,28 +95,20 @@ fn classic_message<T: Clone + 'static>(message: &Message) -> Option<T> {
 impl<T: Send + 'static> ActorAdapter<T> {
   /// Builds the system actor's behavior on start and stops it on typed failure.
   pub(crate) fn system_actor_props(make_behavior: impl Fn() -> Behavior<T> + Send + Sync + 'static) -> Props {
-    Self::props_from(make_behavior, None, false, String::new())
-  }
-
-  fn format_tags(props: &TypedProps) -> String {
-    match props.first_tags() {
-      | Some(actor_tags) if !actor_tags.is_empty() => actor_tags.tags().iter().cloned().collect::<Vec<_>>().join(","),
-      | _ => String::new(),
-    }
+    Self::props_from(make_behavior, None, false)
   }
 
   fn props_from(
     make_behavior: impl Fn() -> Behavior<T> + Send + Sync + 'static,
     classic_message: Option<fn(&Message) -> Option<T>>,
     rethrow_typed_failure: bool,
-    tags: String,
   ) -> Props {
     let registry = SupervisionRegistry::new();
     Props::with_context(move |classic: &mut ClassicActorContext<'_>| Self {
       behavior: make_behavior(),
       on_failure: None,
       post_stop_callback: None,
-      state: ActorAdapterState::new(registry.incarnation(&classic.self_ref()), tags.clone()),
+      state: ActorAdapterState::new(registry.incarnation(&classic.self_ref())),
       logger: OnceCell::new(),
       classic_message,
       rethrow_typed_failure,
@@ -136,8 +128,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   where
     T: Clone + Sync,
   {
-    let tags = Self::format_tags(props);
-    Self::apply_typed_props(Self::props_from(move || behavior.clone(), Some(classic_message::<T>), false, tags), props)
+    Self::apply_typed_props(Self::props_from(move || behavior.clone(), Some(classic_message::<T>), false), props)
   }
 
   /// Returns the kernel recipe of an actor that runs `behavior` as `props`
@@ -152,8 +143,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// [`ActorTags`](crate::props::ActorTags) sets `Deploy.tags` if nonempty.
   /// An empty first set shadows later sets.
   pub(crate) fn props_with(behavior: Behavior<T>, props: &TypedProps) -> Props {
-    let tags = Self::format_tags(props);
-    Self::apply_typed_props(Self::props_from(move || behavior.clone(), None, true, tags), props)
+    Self::apply_typed_props(Self::props_from(move || behavior.clone(), None, true), props)
   }
 
   fn apply_typed_props(classic: Props, props: &TypedProps) -> Props {

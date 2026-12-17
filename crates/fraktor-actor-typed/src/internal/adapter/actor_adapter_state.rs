@@ -16,7 +16,7 @@
 
 //! What a typed actor keeps across its messages for its context.
 
-use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::{
   any::{Any, TypeId},
   marker::PhantomData,
@@ -59,7 +59,6 @@ pub(crate) struct ActorAdapterState<T: 'static> {
   typed_children: Arc<Mutex<TypedChildren>>,
   pub(crate) nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
   pub(crate) pipe_poller: Option<Arc<PipeToSelfPoller>>,
-  pub(crate) tags: String,
   _message: PhantomData<fn(T)>,
 }
 
@@ -67,7 +66,7 @@ impl<T: 'static> ActorAdapterState<T> {
   /// The state of an incarnation that has registered nothing yet, on the
   /// supervision `records` its actor keeps across incarnations (see
   /// [`SupervisionRecords`]).
-  pub(crate) fn new(records: SupervisionRecords, tags: String) -> Self {
+  pub(crate) fn new(records: SupervisionRecords) -> Self {
     Self {
       message_adapters: Vec::new(),
       message_adapter_ref: None,
@@ -79,7 +78,6 @@ impl<T: 'static> ActorAdapterState<T> {
       typed_children: records.typed_children,
       nested_on_failure: Vec::new(),
       pipe_poller: None,
-      tags,
       _message: PhantomData,
     }
   }

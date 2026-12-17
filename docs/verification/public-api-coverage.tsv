@@ -1513,6 +1513,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_of_anonymous(&mu
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_of_with_strategy(&mut self, props: Props, strategy: SupervisorStrategy) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_selection(&self, path: &ActorPath) -> ActorSelection	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_selection_from_string(&self, path: &str) -> ActorSelection	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_tags(&self) -> BTreeSet<String>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::add_function_ref<H>(&mut self, handler: H) -> FunctionRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::add_function_ref_with_name<H>(&mut self, name: &str, handler: H) -> FunctionRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::change_behavior<F>(&mut self, behavior: F) where F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static	gap-actor-executor

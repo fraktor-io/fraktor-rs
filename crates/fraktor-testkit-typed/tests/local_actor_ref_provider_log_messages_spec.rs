@@ -101,3 +101,18 @@ fn local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolv
 
   kit.shutdown_test_kit();
 }
+
+#[test]
+fn local_actor_ref_provider_logs_unknown_path_for_foreign_serialized_string() {
+  let mut kit = debug_kit();
+  let resolver = ActorRefResolver::get(kit.system());
+
+  LoggingTestKit::debug("of unknown (invalid) path [pekko://otherSystem/user/foo]")
+    .with_logger_name(DESER_LOGGER)
+    .expect(kit.system(), || {
+      let resolved = resolver.resolve_actor_ref::<()>("pekko://otherSystem/user/foo");
+      assert_eq!(resolved.path(), kit.system().dead_letters::<()>().path());
+    });
+
+  kit.shutdown_test_kit();
+}

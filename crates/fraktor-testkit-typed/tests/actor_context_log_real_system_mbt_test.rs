@@ -36,11 +36,12 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal},
   context::ActorContext,
   logging::{LogLevel as TypedLogLevel, TraceLogEvent},
+  props::{ActorTags, Props},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
 use serde::Deserialize;
 
-type PublishedEntry = (u8, String, String, bool);
+type PublishedEntry = (u8, String, String, bool, String, bool);
 
 #[derive(Debug, PartialEq, Eq)]
 struct Snapshot {
@@ -141,7 +142,9 @@ fn record_event(event: &dyn LogEvent, actor_path: &str, out: &Arc<Mutex<Vec<Publ
   };
   let marker = event.marker_name().unwrap_or("").to_owned();
   let has_cause = event.cause_name().is_some();
-  out.lock().unwrap().push((kernel_level_code(event.level()), logger, marker, has_cause));
+  let tags = event.mdc().get("pekkoTags").and_then(|v| v.downcast_ref::<String>()).cloned().unwrap_or_default();
+  let has_source_thread = event.mdc().contains_key("sourceThread");
+  out.lock().unwrap().push((kernel_level_code(event.level()), logger, marker, has_cause, tags, has_source_thread));
 }
 
 fn record_trace_event(event: &TraceLogEvent, actor_path: &str, out: &Arc<Mutex<Vec<PublishedEntry>>>) {
@@ -154,7 +157,9 @@ fn record_trace_event(event: &TraceLogEvent, actor_path: &str, out: &Arc<Mutex<V
   };
   let marker = event.marker_name().unwrap_or("").to_owned();
   let has_cause = event.cause_name().is_some();
-  out.lock().unwrap().push((5, logger, marker, has_cause));
+  let tags = event.mdc().get("pekkoTags").and_then(|v| v.downcast_ref::<String>()).cloned().unwrap_or_default();
+  let has_source_thread = event.mdc().contains_key("sourceThread");
+  out.lock().unwrap().push((5, logger, marker, has_cause, tags, has_source_thread));
 }
 
 struct Harness {
@@ -166,10 +171,13 @@ struct Harness {
 }
 
 impl Harness {
-  fn new(run_name: &str) -> Self {
+  fn new(run_name: &str, tags: Option<ActorTags>) -> Self {
     let kit = ActorTestKit::new(&format!("LogMbt-{run_name}"));
     let published: Arc<Mutex<Vec<PublishedEntry>>> = Arc::new(Mutex::new(Vec::new()));
-    let actor = kit.spawn_named(log_actor(), "logged");
+    let actor = match tags {
+      | Some(actor_tags) => kit.spawn_named_with_props(log_actor(), "logged", Props::from(actor_tags)),
+      | None => kit.spawn_named(log_actor(), "logged"),
+    };
     let actor_path = actor.path().to_string();
 
     let captured = Arc::clone(&published);
@@ -203,7 +211,7 @@ impl Harness {
   }
 
   fn step(&mut self, action: &str) {
-    if action == "init" {
+    if action == "init" || action.starts_with("configureTags(") {
       return;
     }
     if let Some(rest) = action.strip_prefix("setStreamLevel(").and_then(|s| s.strip_suffix(')')) {
@@ -249,10 +257,21 @@ impl Harness {
   }
 }
 
+fn configured_tags(frames: &[Frame]) -> Option<ActorTags> {
+  frames.iter().find_map(|frame| {
+    let raw = frame.action.strip_prefix("configureTags(\"")?.strip_suffix("\")")?;
+    if raw.is_empty() {
+      None
+    } else {
+      Some(ActorTags::new(raw.split(',').map(str::to_owned).collect()))
+    }
+  })
+}
+
 fn replay(json: &str) -> Result<(), (String, usize, String, Snapshot, Snapshot)> {
   let traces: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).expect("valid trace json");
   for (name, frames) in traces {
-    let mut harness = Harness::new(&name);
+    let mut harness = Harness::new(&name, configured_tags(&frames));
     for (index, frame) in frames.iter().enumerate() {
       harness.step(&frame.action);
       let actual = harness.observe();
@@ -301,4 +320,15 @@ fn actor_context_log_real_system_rejects_dropping_trace() {
   let json = include_str!("actor_context_log_real_system_drops_trace_traces.json");
   let divergence = replay(json).expect_err("drops_trace mutant must diverge from real implementation");
   assert_eq!(divergence.2, "logEvent(Trace, \"M\", true)");
+}
+
+#[test]
+fn actor_context_log_real_system_rejects_mdc_mutants() {
+  let drops_tags = include_str!("actor_context_log_real_system_drops_pekko_tags_traces.json");
+  let divergence = replay(drops_tags).expect_err("drops_pekko_tags mutant must diverge from real implementation");
+  assert_eq!(divergence.2, "logEvent(Info, \"\", false)");
+
+  let drops_thread = include_str!("actor_context_log_real_system_drops_source_thread_traces.json");
+  let divergence = replay(drops_thread).expect_err("drops_source_thread mutant must diverge from real implementation");
+  assert_eq!(divergence.2, "logEvent(Info, \"\", false)");
 }

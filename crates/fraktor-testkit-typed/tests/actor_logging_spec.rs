@@ -30,10 +30,11 @@ use fraktor_actor_kernel::kernel::actor::{
   address::AddressDisplay,
   logging::{LogClass, LogLevel as KernelLogLevel, LogPublisher},
   setup::ActorSystemSetup,
-  supervision::{ActorError, FailureCause},
+  supervision::{ActorError, FailureCause, SupervisorStrategy},
   LoggingSettings,
 };
 use fraktor_actor_typed::{
+  adapter::PropsAdapter,
   behavior::{Behavior, Behaviors},
   logging::{LogLevel, LoggerOps},
   props::{ActorTags, Props},
@@ -245,11 +246,9 @@ fn logging_in_an_actor_must_provide_a_whole_bunch_of_logging_overloads() {
 #[test]
 fn logging_in_an_actor_must_use_classic_event_stream_logger_automatically() {
   let mut kit = debug_kit();
-  let classic_log = LogPublisher::new(&kit.system().classic().event_stream(), "ActorLoggingSpec", LogClass::new(0));
 
-  let no_args: &[&str] = &[];
   LoggingTestKit::info("via Slf4jLogger").expect(kit.system(), || {
-    classic_log.log(KernelLogLevel::Info, "via Slf4jLogger", no_args);
+    kit.system().log().info("via Slf4jLogger");
   });
 
   kit.shutdown_test_kit();
@@ -577,6 +576,32 @@ fn alternative_custom_logging_settings_override_default_log_level() {
   assert!(filter.is_warning_enabled(None, "ActorLoggingSpec"));
   assert!(!filter.is_info_enabled(None, "ActorLoggingSpec"));
   assert!(!filter.is_debug_enabled(None, "ActorLoggingSpec"));
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn logging_in_an_actor_uses_final_classic_props_tags_override() {
+  let mut kit = debug_kit();
+  let behavior: Behavior<String> = Behaviors::setup(|ctx| {
+    ctx.log().info("Starting up with overridden tags");
+    Behaviors::stopped()
+  });
+  let initial = Props::from(ActorTags::create("initial"));
+  let classic_props = PropsAdapter::props(behavior, &initial)
+    .with_tags(BTreeSet::from([String::from("override-a"), String::from("override-b")]));
+  let user_guardian = kit.system().classic().resolve_actor_ref(&kit.system().path().root().with_child("user"));
+
+  LoggingTestKit::info("Starting up with overridden tags")
+    .with_mdc(mdc(&[(PEKKO_TAGS_KEY, "override-a,override-b")]))
+    .expect(kit.system(), || {
+      kit.system().classic().downgrade().spawn_child(
+        &user_guardian,
+        classic_props,
+        Some("classic-tagged"),
+        SupervisorStrategy::default_strategy(),
+      );
+    });
 
   kit.shutdown_test_kit();
 }

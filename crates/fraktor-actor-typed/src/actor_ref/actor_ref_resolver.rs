@@ -137,6 +137,10 @@ impl ActorRefResolver {
       self.log_invalid_path(serialized_actor_ref);
       return self.system.dead_letters();
     };
+    if *path.root().address() != self.address {
+      self.log_invalid_path(serialized_actor_ref);
+      return self.system.dead_letters();
+    }
     let resolved = self.system.resolve_actor_ref(&path);
     if let Some(uid) = expected_uid {
       if uid != 0 && resolved.uid() != uid {

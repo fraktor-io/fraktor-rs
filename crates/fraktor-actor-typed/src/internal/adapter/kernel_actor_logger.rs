@@ -20,6 +20,7 @@ use alloc::{
   borrow::ToOwned,
   collections::BTreeMap,
   string::{String, ToString},
+  vec::Vec,
 };
 use core::cell::RefCell;
 
@@ -67,10 +68,11 @@ pub(crate) struct KernelActorLogger {
 
 impl KernelActorLogger {
   /// Builds a logger bound to the classic context of a typed actor.
-  pub(crate) fn from_classic(classic: &ClassicActorContext<'_>, tags: &str) -> Self {
+  pub(crate) fn from_classic(classic: &ClassicActorContext<'_>) -> Self {
     let self_ref = classic.self_ref();
     let path = self_ref.path();
     let address = path.root().address();
+    let tags = classic.actor_tags().into_iter().collect::<Vec<_>>().join(",");
     Self {
       event_stream: classic.event_stream(),
       system: classic.system(),
@@ -78,7 +80,7 @@ impl KernelActorLogger {
       log_source: path.to_string(),
       system_name: address.system().to_owned(),
       address: AddressDisplay::new(address).to_string(),
-      tags: tags.to_owned(),
+      tags,
       logger_name: None,
       extra_mdc: RefCell::new(BTreeMap::new()),
     }
