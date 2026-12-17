@@ -320,7 +320,7 @@ fn all_for_one_thirty_day_window_reopens_for_all_siblings_at_25_days() {
 fn one_for_one_thirty_day_window_stops_on_third_failure_within_window() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  spec.system().set_clock(clock.clone());
+  spec.system().set_clock(clock);
   let strategy = SupervisorStrategy::one_for_one_with_window(RestartLimit::new(2), RestartWindow::Within(THIRTY_DAYS))
     .with_decider(restart_on_throwable);
   let boss = supervisor(&mut spec, strategy);
@@ -354,7 +354,7 @@ fn one_for_one_thirty_day_window_stops_on_third_failure_within_window() {
 fn all_for_one_thirty_day_window_stops_on_third_failure_within_window() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  spec.system().set_clock(clock.clone());
+  spec.system().set_clock(clock);
   let strategy = SupervisorStrategy::all_for_one(2, RestartWindow::Within(THIRTY_DAYS));
   let boss = supervisor(&mut spec, strategy);
   let (first, first_pings, first_restarts) = worker_under(&spec, &boss);

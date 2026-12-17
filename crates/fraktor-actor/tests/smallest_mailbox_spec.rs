@@ -236,7 +236,7 @@ fn smallest_mailbox_logic_selects_routee_with_fewest_queued_messages_in_second_p
     c.tell(1_u32, dead_letters.clone());
   }
 
-  let routees = [Routee::ActorRef(a.clone()), Routee::ActorRef(b.clone()), Routee::ActorRef(c.clone())];
+  let routees = [Routee::ActorRef(a), Routee::ActorRef(b.clone()), Routee::ActorRef(c.clone())];
   let logic = SmallestMailboxRoutingLogic::new();
   let probe = Message::new(99_u32);
 
@@ -251,7 +251,7 @@ fn smallest_mailbox_logic_selects_routee_with_fewest_queued_messages_in_second_p
   }
   assert_eq!(
     logic.select(&probe, &routees),
-    Routee::ActorRef(c.clone()),
+    Routee::ActorRef(c),
     "after b accumulates more messages, c (3 < 5 < 11) must be selected"
   );
 
