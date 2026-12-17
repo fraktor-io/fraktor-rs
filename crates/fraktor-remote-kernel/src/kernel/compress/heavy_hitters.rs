@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Top-N heavy-hitter tracker (`TopHeavyHitters.scala`).
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+
+use super::heavy_hitters_error::HeavyHittersError;
+use super::sketch_hashable::SketchHashable;
+
+/// Open-addressing hash table paired with a min-heap tracking the top `max` heavy hitters.
+///
+/// Port of Apache Pekko's `TopHeavyHitters[T]`. Supports both weight increases and weight
+/// decreases (for frequency-sketch aging/reset).
+#[derive(Debug, Clone)]
+pub struct HeavyHitters<T> {
+  capacity: HeavyHitterCapacity,
+  hashes: Vec<i32>,
+  items: Vec<Option<T>>,
+  heap_index: Vec<Option<usize>>,
+  weights: Vec<i64>,
+  heap: Vec<Option<usize>>,
+}
+
+impl<T: Eq + SketchHashable> HeavyHitters<T> {
+  /// Creates a new heavy-hitter table tracking up to `max` items (`0` disables iteration).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`HeavyHittersError::InvalidMax`] when `max` is neither `0` nor a power of two.
+  pub fn new(max: u32) -> Result<Self, HeavyHittersError> {
+    let Some(capacity) = HeavyHitterCapacity::new(max) else {
+      return Err(HeavyHittersError::InvalidMax { max });
+    };
+    let table_cap = capacity.table_capacity() as usize;
+    let heap_cap = capacity.adjusted_max() as usize;
+    let mut items = Vec::with_capacity(table_cap);
+    items.resize_with(table_cap, || None);
+    Ok(Self {
+      capacity,
+      hashes: vec![0; table_cap],
+      items,
+      heap_index: vec![None; table_cap],
+      weights: vec![0; table_cap],
+      heap: vec![None; heap_cap],
+    })
+  }
+
+  /// Returns the configured maximum number of exposed heavy hitters (`0` when disabled).
+  #[must_use]
+  pub const fn max(&self) -> u32 {
+    self.capacity.max()
+  }
+
+  /// Returns the weight of the lowest tracked heavy hitter, or `0` when the table is not full.
+  #[must_use]
+  pub fn lowest_hitter_weight(&self) -> i64 {
+    self.heap[0].map_or(0, |slot| self.weights[slot])
+  }
+
+  /// Iterates over the currently tracked heavy hitters in arbitrary order.
+  ///
+  /// Yields nothing when `max == 0`.
+  pub fn iter(&self) -> impl Iterator<Item = &T> {
+    let limit = self.capacity.max() as usize;
+    self.heap[..limit].iter().filter_map(|slot| slot.and_then(|idx| self.items[idx].as_ref()))
+  }
+
+  /// Attempts to record `item` with weight `count`.
+  ///
+  /// Returns `true` if `item` was newly admitted as a heavy hitter, or `false` if it was
+  /// rejected or already present (in which case its weight is updated in place).
+  pub fn update(&mut self, item: T, count: i64) -> bool {
+    let hash_code = item.sketch_hash();
+    let start_index = self.capacity.hash_slot(hash_code) as usize;
+    if let Some(slot) = self.find_item_idx(start_index, hash_code, &item) {
+      let old_count = self.weights[slot];
+      self.weights[slot] = count;
+      if let Some(pos) = self.heap_index[slot] {
+        if count > old_count {
+          self.fix_heap_down(pos);
+        } else if count < old_count {
+          self.fix_heap_up(pos);
+        }
+      }
+      false
+    } else if HeavyHitterCapacity::qualifies_new(count, self.lowest_hitter_weight()) {
+      self.insert_known_new_heavy(hash_code, item, count);
+      true
+    } else {
+      false
+    }
+  }
+
+  fn find_item_idx(&self, start_index: usize, hash_code: i32, target: &T) -> Option<usize> {
+    let mut index = start_index;
+    for _ in 0..self.capacity.table_capacity() {
+      if self.hashes[index] == hash_code && self.items[index].as_ref() == Some(target) {
+        return Some(index);
+      }
+      index = self.capacity.next_slot(index as u32) as usize;
+    }
+    None
+  }
+
+  fn insert_known_new_heavy(&mut self, hash_code: i32, item: T, count: i64) {
+    if let Some(slot) = self.heap[0] {
+      (self.items[slot], self.heap_index[slot], self.hashes[slot], self.weights[slot]) = (None, None, 0, 0);
+    }
+    let mut index = self.capacity.hash_slot(hash_code) as usize;
+    while self.items[index].is_some() {
+      index = self.capacity.next_slot(index as u32) as usize;
+    }
+    (self.hashes[index], self.items[index], self.weights[index]) = (hash_code, Some(item), count);
+    self.heap[0] = Some(index);
+    self.heap_index[index] = Some(0);
+    self.fix_heap_down(0);
+  }
+
+  fn fix_heap_down(&mut self, mut index: usize) {
+    let heap_cap = self.capacity.adjusted_max() as usize;
+    while index * 2 + 1 < heap_cap {
+      let left = index * 2 + 1;
+      let right = left + 1;
+      let current_weight = self.heap[index].map_or(0, |slot| self.weights[slot]);
+      let child = if right < heap_cap {
+        match (self.heap[left], self.heap[right]) {
+          | (None, _) => Some(left),
+          | (_, None) => Some(right),
+          | (Some(l), Some(r)) => {
+            let (lw, rw) = (self.weights[l], self.weights[r]);
+            if lw < rw {
+              (current_weight > lw).then_some(left)
+            } else {
+              (current_weight > rw).then_some(right)
+            }
+          },
+        }
+      } else {
+        self.heap[left].is_none_or(|l| current_weight > self.weights[l]).then_some(left)
+      };
+      let Some(next) = child else {
+        break;
+      };
+      self.swap_heap_node(index, next);
+      index = next;
+    }
+  }
+
+  fn fix_heap_up(&mut self, mut index: usize) {
+    while index > 0 {
+      let parent = (index - 1) / 2;
+      let current_weight = self.heap[index].map_or(0, |slot| self.weights[slot]);
+      let parent_weight = self.heap[parent].map_or(0, |slot| self.weights[slot]);
+      if current_weight < parent_weight {
+        self.swap_heap_node(index, parent);
+        index = parent;
+      } else {
+        break;
+      }
+    }
+  }
+
+  fn swap_heap_node(&mut self, a: usize, b: usize) {
+    if let Some(slot_a) = self.heap[a] {
+      self.heap_index[slot_a] = Some(b);
+    }
+    if let Some(slot_b) = self.heap[b] {
+      self.heap_index[slot_b] = Some(a);
+    }
+    self.heap.swap(a, b);
+  }
+}
