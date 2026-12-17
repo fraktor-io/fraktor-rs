@@ -378,6 +378,24 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::to_sequence_nr(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::delete_upper_sequence_nr(self, snapshot_sequence_nr: u64) -> u64	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::events_to_delete(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_every(number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool) -> Option<Self>	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_when(self, sequence_nr: u64) -> bool	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
@@ -1157,6 +1175,10 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-v
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
+pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
 pub const fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
@@ -1340,6 +1362,8 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
+pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
@@ -5925,6 +5949,11 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
+pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
+pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
@@ -6633,6 +6662,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
@@ -7126,6 +7156,9 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_persistence_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
 pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
