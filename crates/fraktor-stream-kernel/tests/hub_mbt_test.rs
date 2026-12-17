@@ -16,7 +16,11 @@
 
 //! Real-runtime 1:1 MBT replay for `crates/fraktor-stream-kernel/specs/hub.qnt`.
 
-use std::{collections::BTreeMap, panic::catch_unwind};
+use std::{
+  collections::BTreeMap,
+  panic::{catch_unwind, AssertUnwindSafe},
+  sync::{Arc, Weak},
+};
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
@@ -90,8 +94,7 @@ fn slot<P>(slots: &Slots<P>, index: usize) -> Result<&P, String> {
   slots[index].as_ref().ok_or_else(|| format!("peer {index} is not attached"))
 }
 
-// `s` holds what the harness counts from real return values (deliveries, offsets, drops) and
-// the close kind it requested; `observe` overrides every field the hubs expose.
+// `s` holds what the harness counts or requested; `observe` overrides every field the hubs expose.
 struct Harness {
   merge: MergeHub<u32>,
   producers: Slots<MergeHubProducer<u32>>,
@@ -324,4 +327,19 @@ fn rejects_hub_defect_traces() {
     let needle = format!("{run} step {step} (");
     assert!(divergence.contains(&needle), "expected `{needle}` for {run}, got: {divergence}");
   }
+}
+
+#[test]
+fn partition_offer_reserves_its_slot_while_the_partitioner_runs() {
+  let hub = Arc::new_cyclic(|this: &Weak<PartitionHub<u32>>| {
+    let this = Weak::clone(this);
+    PartitionHub::new(1, move |ids: &[usize], element: &u32| {
+      assert!(*element != 2, "partitioner fails");
+      assert!(*element != 1 || this.upgrade().expect("hub").offer(3) == Err(3), "reentrant offer passed a full buffer");
+      ids.first().copied()
+    })
+  });
+  let _consumer = hub.register();
+  assert!(catch_unwind(AssertUnwindSafe(|| hub.offer(2))).is_err());
+  assert_eq!((hub.offer(1), hub.buffered()), (Ok(()), 1));
 }

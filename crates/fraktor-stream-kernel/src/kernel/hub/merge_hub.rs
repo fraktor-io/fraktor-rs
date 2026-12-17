@@ -24,15 +24,13 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
-/// Consumer side of a `MergeHub`: producers attach with [`producer`](Self::producer) and the
-/// single consumer drains their elements with [`pull`](Self::pull).
+/// Consumer side of a `MergeHub`, draining the elements of the [`producer`](Self::producer)s.
 pub struct MergeHub<T> {
   state: Arc<LockCell<MergeHubState<T>>>,
 }
 
 impl<T: Send + 'static> MergeHub<T> {
-  /// Creates a hub that refuses new producers while `max_total_buffer_size` elements are
-  /// buffered; `0` disables the limit.
+  /// Creates a hub refusing new producers at `max_total_buffer_size` buffered elements (`0`: no limit).
   #[must_use]
   pub fn new(max_total_buffer_size: usize) -> Self {
     let state = MergeHubState {
@@ -46,8 +44,7 @@ impl<T: Send + 'static> MergeHub<T> {
     Self { state: Arc::new(LockCell::new(state)) }
   }
 
-  /// Attaches a producer. It queues its registration, or is completed at once when the hub is
-  /// draining, shut down, or over its total buffer.
+  /// Attaches a producer, completed at once while draining, shut down, or over the total buffer.
   #[must_use]
   pub fn producer(&self) -> MergeHubProducer<T> {
     let id = self.state.with(MergeHubState::admit);
@@ -99,8 +96,7 @@ pub(crate) struct MergeHubState<T> {
 }
 
 impl<T> MergeHubState<T> {
-  // Hub.scala:303, :384-398: admission is refused while draining, after shutdown, or once the
-  // total buffer is full (a zero limit disables that check).
+  // Hub.scala:303, :384-398: no admission while draining, after shutdown, or with a full buffer.
   fn admit(&mut self) -> usize {
     let id = self.producers.len();
     let full = self.max_total_buffer_size > 0 && self.elements.len() >= self.max_total_buffer_size;
@@ -154,8 +150,7 @@ impl<T> MergeHubState<T> {
     HubPoll::Empty
   }
 
-  // Hub.scala:346-362: shutdown cancels queued registrations and active producers; the caller
-  // drops the discarded elements outside the lock.
+  // Hub.scala:346-362: the caller drops the discarded elements outside the lock.
   fn stop(&mut self) -> VecDeque<T> {
     self.stopped = true;
     self.registrations.clear();

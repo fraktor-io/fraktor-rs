@@ -14,11 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Dynamic fan-in and fan-out hubs (`Hub.scala`): [`MergeHub`], [`BroadcastHub`] and
-//! [`PartitionHub`].
-//!
-//! Each hub is the state its producer and consumer stages share. Peers attach and detach
-//! while the hub runs, and closing the hub completes or fails every attached peer.
+//! State shared by the peers of the `Hub.scala` hubs: [`MergeHub`], [`BroadcastHub`] and [`PartitionHub`].
 
 mod broadcast_hub;
 mod broadcast_hub_consumer;

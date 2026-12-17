@@ -32,8 +32,7 @@ impl<T: Clone> BroadcastHubConsumer<T> {
     Self { state, id }
   }
 
-  /// Identifier passed to the `on_initialize` callback of
-  /// [`BroadcastHub::process_registrations`](crate::kernel::hub::BroadcastHub::process_registrations).
+  /// Identifier passed to the `on_initialize` callback of `BroadcastHub::process_registrations`.
   #[must_use]
   pub const fn id(&self) -> usize {
     self.id

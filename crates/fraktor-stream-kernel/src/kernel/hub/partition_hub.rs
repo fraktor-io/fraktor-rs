@@ -35,8 +35,7 @@ pub struct PartitionHub<T> {
 }
 
 impl<T: Send + 'static> PartitionHub<T> {
-  /// Creates a hub whose `partitioner` picks one of the attached consumer ids for each element,
-  /// or `None` to drop it. Routing starts with the first attached consumer.
+  /// Creates a hub whose `partitioner` picks an attached consumer id per element, or `None` to drop it.
   ///
   /// # Panics
   ///
@@ -44,36 +43,32 @@ impl<T: Send + 'static> PartitionHub<T> {
   #[must_use]
   pub fn new(buffer_size: usize, partitioner: impl Fn(&[usize], &T) -> Option<usize> + Send + Sync + 'static) -> Self {
     assert!(buffer_size > 0, "buffer size must be positive");
-    let state =
-      PartitionHubState { buffer_size, peers: Vec::new(), pending: VecDeque::new(), upstream: None, stopped: false };
-    Self { state: Arc::new(LockCell::new(state)), partitioner: Box::new(partitioner) }
+    Self { state: Arc::new(LockCell::new(PartitionHubState::new(buffer_size))), partitioner: Box::new(partitioner) }
   }
 
-  /// Attaches a consumer, which takes the elements waiting for the first consumer. A hub that
-  /// has ended completes or fails it at once.
+  /// Attaches a consumer that takes the pending elements; an ended hub closes it at once.
   #[must_use]
   pub fn register(&self) -> PartitionHubConsumer<T> {
     let id = self.state.with(PartitionHubState::register);
     PartitionHubConsumer::new(self.state.clone(), id)
   }
 
-  /// Offers `element`, calling the partitioner outside the hub lock. An element the partitioner
-  /// routes to no attached consumer is dropped.
+  /// Offers `element` on a reserved slot, calling the partitioner off the lock; unrouted ones drop.
   ///
   /// # Errors
   ///
   /// Returns the element when the shared buffer is full or upstream already ended.
   pub fn offer(&self, element: T) -> Result<(), T> {
     if let Some((element, consumers)) = self.state.with(|state| state.admit(element))? {
+      let reservation = Reservation(&self.state);
       let target = (self.partitioner)(&consumers, &element);
       let dropped = self.state.with(|state| state.route(element, target));
-      drop(dropped);
+      drop((reservation, dropped));
     }
     Ok(())
   }
 
-  /// Marks upstream as finished: each consumer completes after its queue drains, and a hub
-  /// without consumers stops at once.
+  /// Finishes upstream: consumers complete after draining, and a hub without consumers stops.
   pub fn complete(&self) {
     let discarded = self.state.with(PartitionHubState::finish_upstream);
     drop(discarded);
@@ -98,6 +93,15 @@ impl<T: Send + 'static> PartitionHub<T> {
   }
 }
 
+// Releases the slot `admit` reserved, also when the partitioner panics.
+struct Reservation<'a, T>(&'a LockCell<PartitionHubState<T>>);
+
+impl<T> Drop for Reservation<'_, T> {
+  fn drop(&mut self) {
+    self.0.with(|state| state.reserved -= 1);
+  }
+}
+
 struct PartitionPeer<T> {
   status: HubPeerStatus,
   queue: VecDeque<T>,
@@ -105,6 +109,7 @@ struct PartitionPeer<T> {
 
 pub(crate) struct PartitionHubState<T> {
   buffer_size: usize,
+  reserved: usize,
   peers: Vec<PartitionPeer<T>>,
   pending: VecDeque<T>,
   upstream: Option<Option<StreamError>>,
@@ -112,12 +117,15 @@ pub(crate) struct PartitionHubState<T> {
 }
 
 impl<T> PartitionHubState<T> {
+  const fn new(buffer_size: usize) -> Self {
+    Self { buffer_size, reserved: 0, peers: Vec::new(), pending: VecDeque::new(), upstream: None, stopped: false }
+  }
+
   fn buffered(&self) -> usize {
     self.pending.len() + self.peers.iter().map(|peer| peer.queue.len()).sum::<usize>()
   }
 
-  // Hub.scala:1403-1418: the first consumer takes the pending elements; an ended hub completes
-  // or fails the registrant at once.
+  // Hub.scala:1403-1418: the first consumer takes the pending elements.
   fn register(&mut self) -> usize {
     let (status, queue) = match &self.upstream {
       | None => (HubPeerStatus::Active, take(&mut self.pending)),
@@ -127,10 +135,9 @@ impl<T> PartitionHubState<T> {
     self.peers.len() - 1
   }
 
-  // Hub.scala:1339-1359: nothing is accepted while the total buffer is full, and elements wait
-  // in pending until a consumer attaches.
+  // Hub.scala:1339-1359: nothing is accepted while the buffer, reservations included, is full.
   fn admit(&mut self, element: T) -> Result<Option<(T, Vec<usize>)>, T> {
-    if self.upstream.is_some() || self.buffered() >= self.buffer_size {
+    if self.upstream.is_some() || self.buffered() + self.reserved >= self.buffer_size {
       return Err(element);
     }
     let active: Vec<usize> = (0..self.peers.len()).filter(|&id| self.peers[id].status.is_active()).collect();
@@ -138,6 +145,7 @@ impl<T> PartitionHubState<T> {
       self.pending.push_back(element);
       return Ok(None);
     }
+    self.reserved += 1;
     Ok(Some((element, active)))
   }
 
@@ -149,8 +157,7 @@ impl<T> PartitionHubState<T> {
     None
   }
 
-  // Hub.scala:1537-1550: a consumer completes after reading what was queued before upstream
-  // finished.
+  // Hub.scala:1537-1550: a consumer completes after reading what was queued before finish.
   pub(crate) fn poll(&mut self, id: usize) -> HubPoll<T> {
     let finishing = matches!(self.upstream, Some(None));
     let peer = &mut self.peers[id];

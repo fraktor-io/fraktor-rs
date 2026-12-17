@@ -25,8 +25,7 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
-/// Producer side of a `BroadcastHub`: the slowest active consumer bounds how far the producer
-/// may run ahead, up to `buffer_size` elements.
+/// Producer side of a `BroadcastHub`, at most `buffer_size` elements ahead of its slowest consumer.
 pub struct BroadcastHub<T> {
   state: Arc<LockCell<BroadcastHubState<T>>>,
 }
@@ -52,16 +51,14 @@ impl<T: Clone + Send + Sync + 'static> BroadcastHub<T> {
     Self { state: Arc::new(LockCell::new(state)) }
   }
 
-  /// Registers a consumer. It waits for [`process_registrations`](Self::process_registrations)
-  /// unless the hub is already closed, which completes or fails it at once.
+  /// Registers a consumer, pending until processed or closed at once by a closed hub.
   #[must_use]
   pub fn register(&self) -> BroadcastHubConsumer<T> {
     let id = self.state.with(BroadcastHubState::register);
     BroadcastHubConsumer::new(self.state.clone(), id)
   }
 
-  /// Starts every pending consumer at the head of the buffer, then calls `on_initialize` with
-  /// each consumer id and start offset after the hub lock is released.
+  /// Starts pending consumers at the head, then calls `on_initialize(id, offset)` off the lock.
   pub fn process_registrations(&self, mut on_initialize: impl FnMut(usize, usize)) {
     let started = self.state.with(BroadcastHubState::activate_pending);
     for (id, offset) in started {
@@ -173,8 +170,7 @@ impl<T> BroadcastHubState<T> {
     take(&mut self.elements)
   }
 
-  // Hub.scala:940-961, :801-811: a consumer reads at its offset and completes at the end of a
-  // finished upstream. The caller clones the element and drops the evicted ones off the lock.
+  // Hub.scala:940-961, :801-811: the caller clones the read element and drops evictions off the lock.
   pub(crate) fn read(&mut self, id: usize) -> (Result<Arc<T>, HubPeerStatus>, VecDeque<Arc<T>>) {
     let tail = self.head + self.elements.len();
     let peer = &mut self.peers[id];
