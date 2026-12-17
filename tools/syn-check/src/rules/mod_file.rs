@@ -10,6 +10,10 @@ impl Rule for ModFile {
     "mod-file"
   }
 
+  fn help(&self) -> &'static str {
+    "Rename `mod.rs` to `<module>.rs` in its parent directory, keep child module files inside `<module>/`, and fix the layout directly instead of adding suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
     if is_mod_rs(file.path()) {
       sink.report(

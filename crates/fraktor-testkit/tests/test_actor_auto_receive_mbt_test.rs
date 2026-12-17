@@ -284,7 +284,7 @@ impl Replay {
     } else {
       self.target.child_actor_of(props)
     };
-    assert_eq!(child.path().parent(), self.target_ref.path().clone());
+    assert_eq!(child.path().parent(), self.target_ref.path());
     self.observed.spawned_children += 1;
     self.observer.send(&child, "fail");
     self.system.run_until_idle();

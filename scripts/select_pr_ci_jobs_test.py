@@ -655,7 +655,7 @@ def _load(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
-DOCS_SKIPPED_JOBS = ("check", "fast-gates", "quint-parts", "windows", "id-allocator")
+DOCS_SKIPPED_JOBS = ("check", "check-tests", "check-lints", "fast-gates", "quint-parts", "windows", "id-allocator")
 NEEDS_SELECTOR = mod.ALL_JOBS | {*DOCS_SKIPPED_JOBS, "docs-check"}
 
 
@@ -811,7 +811,7 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertFalse(any("npm ci" in run for run in step_runs), step_runs)
         self.assertFalse(any("prepare_pekko_source.sh" in run for run in step_runs), step_runs)
         for step_name in ("Verify merge group parents", "Ignored tests name no issue this PR closes (#1557)"):
-            check_step = next(step for step in self.jobs["check"]["steps"] if step.get("name") == step_name)
+            check_step = next(step for step in self.jobs["check-tests"]["steps"] if step.get("name") == step_name)
             docs_step = next(step for step in docs_check["steps"] if step.get("name") == step_name)
             self.assertEqual(docs_step, check_step, step_name)
 

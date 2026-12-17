@@ -58,7 +58,7 @@ impl CoupledGraph {
     let source = {
       let events = wrapped_source_events.clone();
       GraphFragment::new(move |builder| {
-        let port = builder.add(GraphSourceProbe::<u32>::new("wrapped source", events.clone()));
+        let port = builder.add(GraphSourceProbe::<u32>::new("wrapped source", events));
         let empty = builder.not_used();
         let mat = builder.map(empty, |_| "source materialized")?;
         Ok((port, mat))

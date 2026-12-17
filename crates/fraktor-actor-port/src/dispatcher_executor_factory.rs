@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 
 use crate::dispatcher_executor::DispatcherExecutor;
-use crate::executor_settings::ExecutorSettings;
+use crate::executor::ExecutorSettings;
 
 /// Makes the executor a dispatcher runs its mailboxes on.
 ///

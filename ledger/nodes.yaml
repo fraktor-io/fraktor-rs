@@ -3547,10 +3547,10 @@ nodes:
     module: actor-tests
     class: ExecutionContextSpec
     test_cases_approx: 12
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: "Pekko v2.0.0 の前半10件を、Scala・JVM 固有の実行機構を対象とするためオーナー承認で除外。後半4件（SerializedSuspendableExecutionContext、L260・L280・L303・L316）は未移植で #1769 が追跡する。"
+    reason: "Pekko v2.0.0 の前半10件を、Scala・JVM 固有の実行機構を対象とするためオーナー承認で除外。後半4件（SerializedSuspendableExecutionContext、L260・L280・L303・L316）は crates/fraktor-actor/tests/execution_context_spec.rs に移植した。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'default-timeout', 'expect-msg', 'test-probe', 'test-latch', 'await-cond', 'test-actor-ref', 'calling-thread-dispatcher']
     premise_flags: ['thread-sleep']
@@ -3559,8 +3559,8 @@ nodes:
     coverage: approx
   cases:
     total: 14
-    ported: 0
-    passing: 0
+    ported: 4
+    passing: 4
     excluded:
     - name: "be instantiable"
       reason: "原典 L52-69。Java ExecutorService を Scala ExecutionContext に変換するラッパーを除外する。Rust は crates/fraktor-actor-adaptor-std/src/thread_pool_executor.rs:81-98 で具象の実行器を作る。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:31-35,82-85 は Rust の TaskExecutor を既定 dispatcher につなぐ。ワーカー上の実行は crates/fraktor-actor-adaptor-std/src/thread_pool_executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool、既定 dispatcher の配線は crates/fraktor-actor/tests/dispatcher_pool_test.rs:224 the_default_dispatcher_runs_on_the_execution_context_of_the_bootstrap_setup で確認する。"
@@ -3603,9 +3603,14 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/fraktor-actor/tests/execution_context_spec.rs
+    tests_not_counted:
+    - test: a_context_over_another_one_runs_on_its_underlying_context
+      kind: auxiliary
+      reason: "#69 で追加した、外側の context() を包み直すと同じ下の文脈で走ることを確かめる補助試験（SerializedSuspendableExecutionContext.scala:29-33、docs/pekko-differences/69-nested-serialized-context.yaml）。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/pattern/extended/ExplicitAskSpec.scala
   name: actor-tests:ExplicitAskSpec
   kind: test
@@ -25397,10 +25402,10 @@ nodes:
     module: remote
     class: BindCanonicalAddressSpec
     test_cases_approx: 5
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'TCP transport behavior ported (5 cases); tls-tcp pending Stage 5b and aeron-udp deferred per owner decision.'
   needs:
     testkit: []
     premise_flags: []
@@ -25408,13 +25413,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/fraktor-remote-adaptor-std/tests/bind_canonical_address_spec.rs
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala
   name: remote:CompressionIntegrationSpec
@@ -25567,7 +25572,7 @@ nodes:
     module: remote
     class: DuplicateFlushSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25578,14 +25583,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/duplicate_flush_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/DuplicateHandshakeSpec.scala
   name: remote:DuplicateHandshakeSpec
   kind: test
@@ -25699,7 +25705,7 @@ nodes:
     module: remote
     class: FlushOnShutdownSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25710,14 +25716,22 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/flush_on_shutdown_spec.rs
+    tests_not_counted:
+    - test: remote_flush_and_large_stream_replay
+      kind: auxiliary
+      reason: 'Quint MBT positive trace replay against FlushOnShutdownCoordinator and LargeMessageRouter (#443).'
+    - test: remote_flush_and_large_stream_rejects_mutants
+      kind: auxiliary
+      reason: 'Quint MBT negative control mutant divergence assertions against FlushOnShutdownCoordinator and LargeMessageRouter (#443).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/GenericTransportSpec.scala
   name: remote:GenericTransportSpec
   kind: test
@@ -26028,7 +26042,7 @@ nodes:
     module: remote
     class: LargeMessagesStreamSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -26039,14 +26053,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/large_messages_stream_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/LateConnectSpec.scala
   name: remote:LateConnectSpec
   kind: test
@@ -27314,7 +27329,7 @@ nodes:
     module: remote
     class: RollingEventLogSimulationSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -27325,14 +27340,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/rolling_event_log_simulation_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProviderSpec.scala
   name: remote:RotatingKeysSSLEngineProviderSpec
   kind: test
@@ -28092,9 +28108,9 @@ nodes:
     module: remote
     class: NonTlsWarningSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['pekko-spec']
@@ -28103,14 +28119,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/fraktor-remote-adaptor-std/tests/non_tls_warning_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/ReliableDeliverySupervisorSpec.scala
   name: remote:ReliableDeliverySupervisorSpec
   kind: test
@@ -28118,7 +28135,8 @@ nodes:
     module: remote
     class: ReliableDeliverySupervisorSpec
     test_cases_approx: 5
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
     kind: pending
     reason: null
@@ -28129,13 +28147,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/reliable_delivery_supervisor_spec.rs
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ActorSelectionQueueDistributionSpec.scala
   name: remote:ActorSelectionQueueDistributionSpec
@@ -28366,9 +28384,9 @@ nodes:
     module: remote-tests
     class: ArteryFailedToBindSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['test-kit']
@@ -28377,14 +28395,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-adaptor-std
+    test_file: crates/fraktor-remote-adaptor-std/tests/artery_failed_to_bind_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/testconductor/BarrierSpec.scala
   name: remote-tests:BarrierSpec
   kind: test

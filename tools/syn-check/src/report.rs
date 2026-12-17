@@ -47,6 +47,7 @@ impl Report {
             "line": violation.position.line,
             "column": violation.position.column,
             "message": violation.message,
+            "help": violation.help.as_str(),
         })).collect::<Vec<_>>(),
         "parse_failures": self.parse_failures.iter().map(|failure| json!({
             "path": failure.path.to_string_lossy(),
@@ -68,6 +69,7 @@ impl Report {
         violation.rule,
         violation.message
       );
+      let _ = writeln!(text, "  help: {}", violation.help);
     }
     for failure in &self.parse_failures {
       let _ = writeln!(text, "{}: parse failure: {}", failure.path.display(), failure.message);

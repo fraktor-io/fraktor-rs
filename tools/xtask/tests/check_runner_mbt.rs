@@ -1,27 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::{json, Value};
 use std::{
   env, fs,
   path::PathBuf,
   process::{id, Command, Output},
-  sync::OnceLock,
 };
 
+use serde_json::{json, Value};
+use workflow_verify::xtask_cli;
+
 fn cli() -> Command {
-  static BIN: OnceLock<PathBuf> = OnceLock::new();
-  Command::new(BIN.get_or_init(|| {
-    let result = Command::new(env!("CARGO"))
-      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
-      .output()
-      .unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    String::from_utf8(result.stdout)
-      .unwrap()
-      .lines()
-      .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-      .find_map(|v| v["executable"].as_str().map(PathBuf::from))
-      .unwrap()
-  }))
+  xtask_cli()
 }
 
 fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
@@ -210,5 +198,45 @@ fn rejects_unverified_archive_and_failed_build() {
   let run = cli().current_dir(&dir).args(["check-run", "evidence.json"]).output().unwrap();
   assert!(!run.status.success());
   assert!(!dir.join("evidence.json").exists());
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn workflow_adapters_propagate_failures_and_stage_only_the_archive() {
+  let dir = scratch("adapters");
+  let run = |mode: &str, program: &str| {
+    cli()
+      .args(["check-workflows", mode])
+      .env("PATH", &dir)
+      .env("RUNNER_TEMP", &dir)
+      .env("GITHUB_PATH", dir.join("path"))
+      .env("FAKE_TOOL", program)
+      .current_dir(&dir)
+      .output()
+      .unwrap()
+  };
+  for tool in ["cargo", "curl"] {
+    let path = dir.join(tool);
+    fs::write(
+      &path,
+      "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n[ \"$FAKE_TOOL\" = \"$0\" ] || exit 1\nprintf archive\n",
+    )
+    .unwrap();
+    assert!(Command::new("chmod").args(["755"]).arg(path).status().unwrap().success());
+  }
+  fs::write(dir.join("path"), "").unwrap();
+  assert!(!run("--doctests", "").status.success());
+  assert!(run("--doctests", dir.join("cargo").to_str().unwrap()).status.success());
+  assert_eq!(fs::read_to_string(dir.join("args")).unwrap(), "test\n--locked\n--workspace\n--doc\n");
+  assert!(!run("--download", "").status.success());
+  assert_eq!(fs::read_to_string(dir.join("path")).unwrap(), "");
+  assert!(run("--download", dir.join("curl").to_str().unwrap()).status.success());
+  assert_eq!(fs::read(dir.join("nextest.tar.gz")).unwrap(), b"archive");
+  assert!(fs::read_to_string(dir.join("args"))
+    .unwrap()
+    .contains("nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/"));
+  assert!(!dir.join("nextest-bin/cargo-nextest").exists());
+  assert!(!run("--download", dir.join("curl").to_str().unwrap()).status.success());
   fs::remove_dir_all(dir).unwrap();
 }

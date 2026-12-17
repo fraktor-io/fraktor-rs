@@ -8,6 +8,22 @@ Unmaintained crates (Bastion, Riker, and Axiom) were removed because their depen
 
 In the initial baseline run (43 default cases at the time, including Bastion, Riker, and Axiom, measured 5 times each), there were 0 received-count mismatches, 0 send failures, and 0 timeouts. Across the four `fraktor` configurations, median round-trip latency was 1.550–1.960 µs and single-sender throughput was 1.748–2.035M msg/s. The current default suite covers 32 cases (8 implementations × 4 scenarios).
 
+## Benchmark policy and CI
+
+This repository separates benchmarks into two tiers.
+
+- Per-PR deterministic single-threaded regression tracking lives in [`benchmarks/codspeed`](../codspeed/README.md), where [`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) runs `fraktor-rs` hot paths in CodSpeed `simulation` mode.
+- Multithreaded cross-runtime wall-clock comparisons live in `benchmarks/actor-compare`.
+
+[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) guards `benchmarks/actor-compare` against compile and runtime bit-rot on a daily UTC schedule and on `workflow_dispatch`. The workflow runs only on GitHub-hosted `ubuntu-latest` runners, does not block pull requests or merge queues, and runs two checks:
+
+```sh
+cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked -- --test
+cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/actor-compare/Cargo.toml check licenses bans sources
+```
+
+Wall-clock comparison numbers are measured periodically on dedicated hardware rather than on shared CI runners.
+
 ## Running
 
 Run from the repository root, on a machine with no other heavy work running:

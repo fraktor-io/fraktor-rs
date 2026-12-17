@@ -5,7 +5,10 @@ use syn::{
   visit::{self, Visit},
 };
 
-use crate::{ast, check_context::CheckContext, layout::Layout, paths, rule::Rule, sink::Sink, source_file::SourceFile};
+use crate::{
+  ast, check_context::CheckContext, layout::Layout, paths, remediation::Remediation, rule::Rule, sink::Sink,
+  source_file::SourceFile,
+};
 
 /// Forbids a public struct in adaptor code from holding a concrete kernel
 /// (core) API instead of a port trait. Ported from the old
@@ -15,6 +18,10 @@ pub(crate) struct PortAdaptorBoundary;
 impl Rule for PortAdaptorBoundary {
   fn id(&self) -> &'static str {
     "port-adaptor-boundary"
+  }
+
+  fn help(&self) -> &'static str {
+    "Define a minimal port trait at the port/kernel boundary, implement it for the concrete kernel type, and replace the concrete field in this adaptor struct with the port trait abstraction without suppression comments."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -39,7 +46,7 @@ fn report_struct(item_struct: &ItemStruct, imports: &HashMap<String, CoreImport>
   let struct_name = item_struct.ident.to_string();
   for field in &item_struct.fields {
     if let Some(usage) = core_concrete_usage(field, imports, layout, &struct_name) {
-      sink.report(ast::start(field), usage.message(layout));
+      sink.report_with_help(ast::start(field), usage.message(layout), usage.help(layout));
     }
   }
 }
@@ -211,5 +218,17 @@ impl CoreConcreteUsage {
     format!(
       "{primary}。{core} 側に必要最小の port trait を定義し、{core} の concrete API にそれを実装させ、{adaptor} は concrete API ではなく port trait に依存してください"
     )
+  }
+
+  fn help(&self, layout: Layout) -> Remediation {
+    let text = match layout {
+      | Layout::Legacy => {
+        "Define a minimal port trait in the core boundary, implement it for the concrete core type, and replace the concrete field in this std adapter struct with the port trait abstraction without suppression comments."
+      },
+      | Layout::Ng => {
+        "Define a minimal port trait at the port/kernel boundary, implement it for the concrete kernel type, and replace the concrete field in this adaptor struct with the port trait abstraction without suppression comments."
+      },
+    };
+    Remediation::from_non_empty(text)
   }
 }

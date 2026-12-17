@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Actor Compare Benchmarks
+
+on:
+  schedule:
+    # 03:19 JST, outside peak merge-queue hours.
+    - cron: '19 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-actor-compare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  actor-compare-smoke:
+    name: Actor compare smoke and deny check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          workspaces: benchmarks/actor-compare
+      - name: Run actor-compare benchmark smoke tests
+        run: cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked -- --test
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.20.2 --locked
+      - name: Check actor-compare dependencies with cargo-deny
+        run: cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/actor-compare/Cargo.toml check licenses bans sources

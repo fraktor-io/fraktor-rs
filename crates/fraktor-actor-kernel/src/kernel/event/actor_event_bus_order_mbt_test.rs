@@ -396,7 +396,7 @@ fn publish_delivers_in_the_order_of_compare_to_not_of_subscription() {
   for rank in [3, 0, 2, 1] {
     assert!(world.bus.subscribe(world.subscribers[rank].clone(), classifier.clone()));
   }
-  assert!(!world.bus.subscribe(world.subscribers[0].clone(), classifier.clone()), "a held pair is not added twice");
+  assert!(!world.bus.subscribe(world.subscribers[0].clone(), classifier), "a held pair is not added twice");
   let walks = world.walks();
   assert_eq!(walks[&1], vec![0, 1, 2, 3]);
   assert_eq!(walks[&2], Vec::<i64>::new());

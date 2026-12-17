@@ -58,7 +58,7 @@ fn output_boundary_rejects_second_subscriber() {
   let boundary = ActorOutputBoundary::<i32>::new();
   let sub1 = TestSubscriber::probe();
   let sub2 = TestSubscriber::probe();
-  boundary.subscribe(sub1.clone());
+  boundary.subscribe(sub1);
   boundary.subscribe(sub2.clone());
   assert!(matches!(sub2.expect_event(), SubscriberEvent::OnSubscribe(_)));
   assert!(matches!(sub2.expect_event(), SubscriberEvent::OnError(_)));

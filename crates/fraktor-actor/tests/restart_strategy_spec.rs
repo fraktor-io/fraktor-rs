@@ -393,7 +393,7 @@ impl Actor for WatchingParent {
 fn stops_and_notifies_parent_with_only_time_range() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let clock = Arc::new(ControlledClock(AtomicUsize::new(0)));
-  spec.system().set_clock(clock.clone());
+  spec.system().set_clock(clock);
   let strategy = SupervisorStrategy::one_for_one_with_window(
     RestartLimit::unlimited(),
     RestartWindow::Within(Duration::from_secs(1)),

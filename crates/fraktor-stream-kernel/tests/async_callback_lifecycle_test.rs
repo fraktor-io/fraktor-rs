@@ -177,7 +177,7 @@ fn reentrant_stage() -> (GraphInterpreter, Slot<Reentrant>, Arc<AtomicUsize>) {
 fn an_early_event_dropped_by_the_stop_may_invoke_the_callback_again() {
   let (interpreter, slot, dropped) = reentrant_stage();
   let callback = slot.lock().expect("slot").clone().expect("callback");
-  callback.invoke(Reentrant { callback: slot.clone(), dropped: dropped.clone() });
+  callback.invoke(Reentrant { callback: slot, dropped: dropped.clone() });
   drop(interpreter);
   assert!(dropped.load(Ordering::SeqCst) >= 1, "the early event was dropped and re-entered the callback");
 }
@@ -187,7 +187,7 @@ fn a_queued_event_discarded_by_the_stop_may_invoke_the_callback_again() {
   let (mut interpreter, slot, dropped) = reentrant_stage();
   let callback = slot.lock().expect("slot").clone().expect("callback");
   interpreter.init();
-  callback.invoke(Reentrant { callback: slot.clone(), dropped: dropped.clone() });
+  callback.invoke(Reentrant { callback: slot, dropped: dropped.clone() });
   assert_eq!(interpreter.async_inputs().len(), 1);
   stop_source(&mut interpreter);
   assert!(dropped.load(Ordering::SeqCst) >= 1, "the queued event was discarded and re-entered the callback");

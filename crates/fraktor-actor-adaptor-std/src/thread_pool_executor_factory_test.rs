@@ -20,7 +20,10 @@ use std::collections::BTreeSet;
 use std::sync::{mpsc, Arc, Barrier};
 use std::time::Duration;
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutorKind, ExecutorSettings};
+use fraktor_actor_port::{
+  executor::{ExecutorKind, ExecutorSettings},
+  DispatcherExecutor, DispatcherExecutorFactory,
+};
 
 use super::ThreadPoolExecutorFactory;
 use crate::thread_pool_config::scaled_pool_size;

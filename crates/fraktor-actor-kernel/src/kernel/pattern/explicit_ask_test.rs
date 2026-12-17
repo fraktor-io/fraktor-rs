@@ -289,7 +289,7 @@ fn a_status_failure_sent_to_the_address_fails_the_ask_with_its_cause() {
     Timeout::new(dilated(POSITIVE)),
   );
   let reply_to = seen.lock().unwrap().clone().expect("the factory ran");
-  reply_to.tell(Status::failure(AskTimeoutException::new("refused")), target.clone());
+  reply_to.tell(Status::failure(AskTimeoutException::new("refused")), target);
   match future.try_await_result(dilated(POSITIVE)) {
     | Err(AskError::Failed(cause)) => {
       assert_eq!(cause.downcast_ref::<AskTimeoutException>(), Some(&AskTimeoutException::new("refused")));
@@ -348,7 +348,7 @@ fn a_panicking_factory_that_keeps_the_address_still_closes_it() {
     let kept = Arc::new(Mutex::new(None));
     let keeping = kept.clone();
     let factory = move |reply_to: ActorRef| -> Request {
-      *keeping.lock().unwrap() = Some(reply_to.clone());
+      *keeping.lock().unwrap() = Some(reply_to);
       panic!("the factory fails")
     };
     let result = catch_unwind(AssertUnwindSafe(|| {

@@ -20,7 +20,7 @@ use alloc::{string::String, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::DeploySetting;
-use fraktor_actor_port::ExecutorSettings;
+use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   custom_router_registry::CustomRouterRegistry, default_resizer::DefaultResizer, deploy_error::DeployError,

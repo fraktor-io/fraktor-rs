@@ -28,10 +28,10 @@ use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::{
-  Directive, FailureKind, RestartLimit, RestartWindow, SupervisorStrategy,
+  DeathPactException, Directive, FailureKind, RestartLimit, RestartWindow, SupervisorStrategy,
 };
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorIdentity, DeathPactException, Identify, Kill, PoisonPill, Props, Terminated,
+  Actor, ActorContext, ActorIdentity, Identify, Kill, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::event_filter::EventFilter;

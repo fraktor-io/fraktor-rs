@@ -15,7 +15,7 @@ module recovery {
   action impersonator = all { phase == 4, see(5, draft(13, 19)) }
   action owner = all { phase == 5, see(6, draft(42, 19)) }
   action expired = all { phase == 6, see(7, draft(42, 20)) }
-  action substituted = all {phase == 7, see(8, query(true, false))}
+  action substituted = all { phase == 7 or phase == 8, see(8, query(true, false)) }
   action step = any {lost, absent, wrong, confirmed, impersonator, owner, expired, substituted}
   val safe = and {
     (result == "confirmed-no-resend") == (phase == 4),
