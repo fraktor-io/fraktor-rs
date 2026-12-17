@@ -19,6 +19,7 @@
 //! reliable delivery.
 
 pub mod artery;
+pub mod association;
 pub mod compression;
 pub mod connection;
 pub mod control;

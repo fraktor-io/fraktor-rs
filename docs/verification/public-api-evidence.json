@@ -3261,7 +3261,7 @@
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#localUidAdmittedOnDistinctAddr",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedUidNeverDelivered"
     ],
-    "scope": "AssociationIncarnation, UidRegistrationDecision, and InboundDeliveryDecision pure predicates verified with Lean 4 proofs, Quint invariants, and 1:1 MBT with negative controls."
+    "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
   "remote-restart-counter": {
     "lean": [

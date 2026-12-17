@@ -61,3 +61,23 @@ path = "tests/duplicate_flush_spec.rs"
 [[test]]
 name = "flush_on_shutdown_spec"
 path = "tests/flush_on_shutdown_spec.rs"
+
+[[test]]
+name = "duplicate_handshake_spec"
+path = "tests/duplicate_handshake_spec.rs"
+
+[[test]]
+name = "handshake_deny_spec"
+path = "tests/handshake_deny_spec.rs"
+
+[[test]]
+name = "handshake_failure_spec"
+path = "tests/handshake_failure_spec.rs"
+
+[[test]]
+name = "handshake_retry_spec"
+path = "tests/handshake_retry_spec.rs"
+
+[[test]]
+name = "late_connect_spec"
+path = "tests/late_connect_spec.rs"
