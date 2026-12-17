@@ -53,3 +53,5 @@ pub fn inventory_parity(cargo: Presence, nextest: Presence) -> InventoryComparis
     | _ => InventoryComparison::IgnoredMismatch,
   }
 }
+
+pub mod merge_group_gate;
