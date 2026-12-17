@@ -2161,6 +2161,15 @@
     ],
     "scope": "Sans-IO TCP connection stage: outbound connect binding, single in-flight write coalescing, half-close and full-close transitions, deferred close during writes, and abort on failure."
   },
+  "stream-io-tls": {
+    "mbt": [
+      "stream-io-tls"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tls.qnt#invariant"
+    ],
+    "scope": "Sans-IO TLS stage: closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound truncation reporting on transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
+  },
   "stream-iterator-completion": {
     "lean": [
       "tools/lean/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
