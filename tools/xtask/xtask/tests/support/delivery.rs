@@ -55,6 +55,8 @@ struct Head {
   injected: Rc<Cell<usize>>,
   observed: Rc<Cell<usize>>,
   covered: Rc<RefCell<BTreeSet<&'static str>>>,
+  action: &'static str,
+  trail: Rc<RefCell<Vec<(&'static str, Wire)>>>,
 }
 
 fn field(line: &str, key: &str) -> String {
@@ -97,7 +99,8 @@ impl Head {
     self.queued().filter(|_| landed).or_else(|| self.run().log("accepted").lines().last().map(status))
   }
 
-  fn cover(&self, action: &'static str) {
+  fn cover(&mut self, action: &'static str) {
+    self.action = action;
     self.covered.borrow_mut().insert(action);
   }
 
@@ -163,7 +166,7 @@ impl Head {
     self.cover("repair");
     let late = self.queued().is_some();
     if late {
-      self.cover("repair after late write");
+      self.covered.borrow_mut().insert("repair after late write");
     }
     let prior = self.latest(!self.inject(Mutant::AckFirst, late));
     if self.inject(Mutant::LateSuccessLast, late) {
@@ -172,20 +175,8 @@ impl Head {
     let body = evidence(target == "failure", prior.as_ref());
     self.sweep(body.clone(), body, &[], target);
   }
-}
 
-impl State<Head> for Wire {
-  fn from_driver(driver: &Head) -> Result<Self> {
-    driver.observed.set(driver.steps);
-    Ok(driver.wire.clone())
-  }
-}
-
-impl Driver for Head {
-  type State = Wire;
-
-  fn step(&mut self, step: &Step) -> Result {
-    self.steps += 1;
+  fn dispatch(&mut self, step: &Step) -> Result {
     switch!(step {
       init => {
         self.cover("init");
@@ -203,6 +194,24 @@ impl Driver for Head {
       confirmedLoss => self.confirmed_loss(),
       repair(target: String) => self.repair(&target),
     })
+  }
+}
+
+impl State<Head> for Wire {
+  fn from_driver(driver: &Head) -> Result<Self> {
+    driver.observed.set(driver.steps);
+    Ok(driver.wire.clone())
+  }
+}
+
+impl Driver for Head {
+  type State = Wire;
+
+  fn step(&mut self, step: &Step) -> Result {
+    self.steps += 1;
+    let result = self.dispatch(step);
+    self.trail.borrow_mut().push((self.action, self.wire.clone()));
+    result
   }
 }
 
@@ -239,12 +248,67 @@ fn rejects_overwrite_mutants() {
   }
 }
 
+/// The `Wire` fields that differ between the model's state and the CLI's.
+fn differing(want: &Wire, got: &Wire) -> Vec<&'static str> {
+  [
+    ("accepted", want.accepted != got.accepted),
+    ("late", want.late != got.late),
+    ("posts", want.posts != got.posts),
+    ("delivery", want.delivery != got.delivery),
+    ("run_ok", want.run_ok != got.run_ok),
+    ("desired", want.desired != got.desired),
+  ]
+  .into_iter()
+  .filter_map(|(field, differs)| differs.then_some(field))
+  .collect()
+}
+
+/// The unmutated replay of the same seed matches the model at every step, so its trail is the
+/// expected state. Each mutant must first diverge at its injection step, on its own fields.
 fn reject(mutant: Mutant) {
   let name = format!("{mutant:?}");
+  let expected = Head::default();
+  let clean = Rc::clone(&expected.trail);
+  run_test(expected, config(&format!("{name} baseline"), SEEDS[0])).unwrap();
   let driver = Head { mutant: Some(mutant), ..Head::default() };
-  let (injected, observed) = (Rc::clone(&driver.injected), Rc::clone(&driver.observed));
+  let (injected, observed, trail) =
+    (Rc::clone(&driver.injected), Rc::clone(&driver.observed), Rc::clone(&driver.trail));
   let err = run_test(driver, config(&name, SEEDS[0])).expect_err("mutant survived");
   assert!(err.to_string().contains("State invariant failed"), "{name}: {err}");
   assert_ne!(injected.get(), 0, "{name} was never injected");
   assert_eq!(observed.get(), injected.get(), "{name} diverged at an unexpected step");
+  let (clean, trail) = (clean.borrow(), trail.borrow());
+  let at = injected.get() - 1;
+  assert_eq!(trail.len(), at + 1, "{name} replayed past its divergence");
+  assert_eq!(trail[..at], clean[..at], "{name} diverged before its injection step");
+  let ((action, want), (mutated, got)) = (&clean[at], &trail[at]);
+  assert_eq!(action, mutated, "{name} replayed a different action");
+  let tail = |wire: &Wire| wire.accepted[wire.accepted.len().saturating_sub(2)..].to_vec();
+  let diff = differing(want, got);
+  match mutant {
+    | Mutant::LateSuccessLast => {
+      assert_eq!(*action, "repair");
+      assert_eq!(diff, ["accepted"], "{name}");
+      assert_eq!(
+        (tail(want), tail(got)),
+        (vec!["success".into(), "failure".into()], vec!["failure".into(), "success".into()])
+      );
+    },
+    | Mutant::AckFirst => {
+      assert_eq!(*action, "repair");
+      assert_eq!(diff, ["accepted", "posts", "delivery"], "{name}");
+      assert_eq!((want.posts, got.posts, want.delivery.as_str(), got.delivery.as_str()), (1, 0, "Settled", "Idle"));
+      assert_eq!((want.accepted.last(), got.accepted.last()), (Some(&"failure".into()), Some(&"success".into())));
+    },
+    | Mutant::UnobservedLoss => {
+      assert_eq!(*action, "confirmedLoss");
+      assert_eq!(diff, ["accepted", "posts", "delivery", "run_ok"], "{name}");
+      assert_eq!(
+        (want.posts, got.posts, want.delivery.as_str(), got.delivery.as_str()),
+        (1, 2, "Settled", "Overtakable")
+      );
+      assert_eq!((want.run_ok, got.run_ok), (true, false));
+      assert_eq!((want.accepted.last(), got.accepted.last()), (Some(&"success".into()), Some(&"failure".into())));
+    },
+  }
 }
