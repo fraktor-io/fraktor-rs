@@ -1,0 +1,91 @@
+name: PR-Agent
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+concurrency:
+  # Unrelated comments must not replace pending reviews before authorization.
+  group: pr-agent-event-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.comment.id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    if: >-
+      vars.PR_AGENT_ENABLED == 'true' && vars.PR_AGENT_MODEL != '' &&
+      (
+        (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+         github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request != null &&
+         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+         (github.event.comment.body == '/review' || github.event.comment.body == '/improve' ||
+          github.event.comment.body == '/describe'))
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    timeout-minutes: 2
+    outputs:
+      allowed: ${{ steps.check.outputs.allowed }}
+    steps:
+      # Comment events omit the head repository. Resolve it before scheduling a private runner.
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          head_repo=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --jq 'select(.state == "open" and .draft == false and .base.ref == "main") | .head.repo.full_name')
+          if [[ "$head_repo" == "$GITHUB_REPOSITORY" ]]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  agent:
+    needs: authorize
+    if: needs.authorize.outputs.allowed == 'true'
+    runs-on: [self-hosted, linux, fraktor-pr-agent]
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: pr-agent-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    timeout-minutes: 20
+    steps:
+      - name: Publish summary comments with the preinstalled PR-Agent CLI
+        env:
+          PR_URL: ${{ github.server_url }}/${{ github.repository }}/pull/${{ github.event.pull_request.number || github.event.issue.number }}
+          COMMAND: ${{ github.event.comment.body }}
+          GITHUB__USER_TOKEN: ${{ github.token }}
+          OPENAI__KEY: unused
+          CONFIG__MODEL: ${{ vars.PR_AGENT_MODEL }}
+          CONFIG__FALLBACK_MODELS: '[]'
+          CONFIG__CUSTOM_MODEL_MAX_TOKENS: '32768'
+          CONFIG__USE_REPO_SETTINGS_FILE: 'false'
+          CONFIG__RESTRICTED_MODE: 'true'
+          CONFIG__PUBLISH_OUTPUT_PROGRESS: 'false'
+          PR_REVIEWER__INLINE_KEY_ISSUES: 'false'
+          PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY: 'false'
+          PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT: 'false'
+          PR_REVIEWER__PUBLISH_REVIEW_FAILURE_COMMENT: 'false'
+          PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS: 'false'
+          PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD: '-1'
+          PR_CODE_SUGGESTIONS__PUBLISH_FAILURE_COMMENT: 'false'
+          PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT: 'true'
+          PR_DESCRIPTION__PUBLISH_LABELS: 'false'
+        run: |
+          test -n "${OPENAI__API_BASE:-}"
+          # Client diagnostics may contain the private endpoint. Preserve only exit status.
+          exec >/dev/null 2>&1
+          python3 -c 'from importlib.metadata import version; import sys; sys.exit(version("pr-agent") != "0.50.0")'
+          case "$GITHUB_EVENT_NAME:$COMMAND" in
+            pull_request:) python3 -m pr_agent.cli --pr_url="$PR_URL" review
+                           python3 -m pr_agent.cli --pr_url="$PR_URL" improve ;;
+            issue_comment:/review) python3 -m pr_agent.cli --pr_url="$PR_URL" review ;;
+            issue_comment:/improve) python3 -m pr_agent.cli --pr_url="$PR_URL" improve ;;
+            issue_comment:/describe) python3 -m pr_agent.cli --pr_url="$PR_URL" describe ;;
+          esac

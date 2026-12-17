@@ -129,6 +129,143 @@ jobs:
 """
 
 
+class PrAgentWorkflowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[1] / ".github/workflows/pr-agent.yml"
+        cls.source = path.read_text()
+        cls.workflow = yaml.safe_load(cls.source)
+        cls.guard = cls.workflow["jobs"]["authorize"]
+        cls.agent = cls.workflow["jobs"]["agent"]
+
+    def test_only_ready_local_prs_and_trusted_commands(self):
+        self.assertEqual(
+            check_workflows.triggers(self.workflow),
+            {
+                "pull_request": {"branches": ["main"], "types": ["opened", "reopened", "ready_for_review"]},
+                "issue_comment": {"types": ["created"]},
+            },
+        )
+        self.assertEqual(
+            " ".join(self.guard["if"].split()),
+            (
+                "vars.PR_AGENT_ENABLED == 'true' && vars.PR_AGENT_MODEL != '' && ( "
+                "(github.event_name == 'pull_request' && !github.event.pull_request.draft && "
+                "github.event.pull_request.head.repo.full_name == github.repository) || "
+                "(github.event_name == 'issue_comment' && github.event.issue.pull_request != null && "
+                'contains(fromJSON(\'["OWNER","MEMBER","COLLABORATOR"]\'), github.event.comment.author_association) && '
+                "(github.event.comment.body == '/review' || github.event.comment.body == '/improve' || "
+                "github.event.comment.body == '/describe')) )"
+            ),
+        )
+        self.assertEqual(self.guard["runs-on"], "ubuntu-latest")
+        self.assertEqual(self.agent["needs"], "authorize")
+        self.assertEqual(self.agent["if"], "needs.authorize.outputs.allowed == 'true'")
+        self.assertEqual(self.guard["outputs"]["allowed"], "${{ steps.check.outputs.allowed }}")
+
+    def test_forks_cannot_queue_agent(self):
+        (step,) = self.guard["steps"]
+        self.assertIn(
+            'select(.state == "open" and .draft == false and .base.ref == "main") | .head.repo.full_name', step["run"]
+        )
+        self.assertIn('gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"', step["run"])
+        for head in ("org/project", "fork/project", ""):
+            with self.subTest(head=head), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "output"
+                output.touch()
+                subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", 'gh() { echo "$HEAD_REPO"; }\n' + step["run"]],
+                    env={
+                        "HEAD_REPO": head,
+                        "GITHUB_REPOSITORY": "org/project",
+                        "PR_NUMBER": "42",
+                        "GITHUB_OUTPUT": str(output),
+                    },
+                    check=True,
+                )
+                self.assertEqual(output.read_text().strip(), "allowed=true" if head == "org/project" else "")
+
+    def test_isolated_runner_and_no_actions_or_checkout(self):
+        self.assertEqual(set(self.workflow["jobs"]), {"authorize", "agent"})
+        self.assertEqual(self.agent["runs-on"], ["self-hosted", "linux", "fraktor-pr-agent"])
+        self.assertEqual(self.workflow["permissions"], {})
+        self.assertEqual(self.guard["permissions"], {"pull-requests": "read"})
+        self.assertEqual(self.agent["permissions"], {"contents": "read", "pull-requests": "write"})
+        self.assertEqual(
+            self.agent["concurrency"],
+            {
+                "group": "pr-agent-review-${{ github.event.pull_request.number || github.event.issue.number }}",
+                "cancel-in-progress": False,
+            },
+        )
+        self.assertNotIn("uses:", self.source)
+        self.assertNotIn("checkout", self.source)
+        self.assertNotRegex(self.source, r"(?:https?://|\b(?:\d{1,3}\.){3}\d{1,3}\b|\.local\b|\.lan\b)")
+
+    def test_summary_only(self):
+        (step,) = self.agent["steps"]
+        self.assertIn('version("pr-agent") != "0.50.0"', step["run"])
+        env = step["env"]
+        self.assertNotIn("PR_AGENT_OPENAI_API_BASE", self.source)
+        self.assertEqual(self.source.count("OPENAI__API_BASE"), 1)
+        self.assertEqual(env["CONFIG__MODEL"], "${{ vars.PR_AGENT_MODEL }}")
+        for key in (
+            "CONFIG__USE_REPO_SETTINGS_FILE",
+            "PR_REVIEWER__INLINE_KEY_ISSUES",
+            "PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS",
+        ):
+            self.assertEqual(env[key], "false")
+        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "-1")
+        self.assertEqual(env["PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT"], "true")
+        self.assertEqual(env["CONFIG__FALLBACK_MODELS"], "[]")
+
+    def test_command_routing(self):
+        (step,) = self.agent["steps"]
+        self.assertEqual(step["run"].splitlines()[0], 'test -n "${OPENAI__API_BASE:-}"')
+        probe = """
+        python3() {
+          echo "$OPENAI__API_BASE"
+          echo "$OPENAI__API_BASE" >&2
+          if [[ "$1" == -m ]]; then echo "$4" >> "$RECORD"; fi
+        }
+        """
+        for event, body, commands in [
+            ("pull_request", "", ["review", "improve"]),
+            ("issue_comment", "/review", ["review"]),
+            ("issue_comment", "/improve", ["improve"]),
+            ("issue_comment", "/describe", ["describe"]),
+            ("issue_comment", "/review --config.foo=true", []),
+            ("issue_comment", "", []),
+        ]:
+            with self.subTest(event=event, body=body), tempfile.TemporaryDirectory() as directory:
+                record = Path(directory) / "commands"
+                record.touch()
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", probe + step["run"]],
+                    env={
+                        "GITHUB_EVENT_NAME": event,
+                        "COMMAND": body,
+                        "PR_URL": "example",
+                        "OPENAI__API_BASE": "endpoint-sentinel",
+                        "RECORD": str(record),
+                    },
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
+                self.assertEqual(record.read_text().splitlines(), commands)
+                self.assertNotIn("endpoint-sentinel", result.stdout + result.stderr)
+        for env in ({}, {"OPENAI__API_BASE": ""}):
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", "python3() { echo invoked; }\n" + step["run"]],
+                env={"GITHUB_EVENT_NAME": "pull_request", **env},
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout + result.stderr, b"")
+
+
 class PrReadinessTriggers(unittest.TestCase):
     def setUp(self):
         directory = check_workflows.WORKFLOWS
