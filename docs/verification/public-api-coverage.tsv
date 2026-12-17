@@ -1378,6 +1378,7 @@ pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
 pub enum fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::compression::InflatePhase	stream-compression-stage
+pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult	stream-bounded-queue
 pub enum fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::io::NextParseStep<T>	data-value
@@ -4209,6 +4210,18 @@ pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::outcome(&
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::state(&self) -> TerminationState	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::try_complete(&self, outcome: KillSwitchOutcome) -> bool	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch::termination_signal(&self) -> &TerminationSignal	stream-kill-switch
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage::new(buffer_size: usize) -> Self	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::complete(&self) -> Result<(), StreamError>	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::fail(&self, error: StreamError) -> Result<(), StreamError>	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::is_completed(&self) -> bool	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::offer(&self, element: T) -> QueueOfferResult	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::size(&self) -> usize	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture::value(&self) -> Option<Result<QueueOfferResult, StreamError>>	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::QueueSourceStage::new(max_buffer: usize, overflow_strategy: OverflowStrategy, max_concurrent_offers: usize) -> Self	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::complete(&self)	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::fail(&self, error: StreamError)	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::offer(&self, element: T) -> OfferFuture	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::watch_completion(&self) -> AsyncFeedback	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::framing::DelimiterFramingStage::new(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Self	stream-delimiter-runtime
 pub fn fraktor_stream_kernel::kernel::framing::FramingError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::is_empty(&self) -> bool	stream-json-framing
@@ -6085,6 +6098,10 @@ pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Warn	gap
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::Inflating	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadHeaders	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadTrailer	data-value
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Dropped	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Enqueued	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Failure(StreamError)	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::QueueClosed	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError::NoPorts	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError::NonEagerOutputOutOfRange(usize)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError::NonEagerOutputsRequireEagerCancel	gap-stream-runtime
@@ -6661,6 +6678,7 @@ pub mod fraktor_stream_kernel::kernel::compression	namespace
 pub mod fraktor_stream_kernel::kernel::dsl	namespace
 pub mod fraktor_stream_kernel::kernel::error	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control	namespace
+pub mod fraktor_stream_kernel::kernel::flow_control::queue	namespace
 pub mod fraktor_stream_kernel::kernel::framing	namespace
 pub mod fraktor_stream_kernel::kernel::fusing	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops	namespace
@@ -7299,6 +7317,11 @@ pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitchFlow<T>	
 pub struct fraktor_stream_kernel::kernel::flow_control::TerminationSignal	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitchFlow<T>	stream-map-async
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage<T>	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue<T>	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::QueueSourceStage<T>	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::framing::DelimiterFramingStage	stream-delimiter-runtime
 pub struct fraktor_stream_kernel::kernel::framing::FramingError	data-value
 pub struct fraktor_stream_kernel::kernel::framing::JsonObjectParser	stream-json-framing
