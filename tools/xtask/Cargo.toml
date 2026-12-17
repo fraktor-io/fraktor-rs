@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain"]
+members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain"]
 resolver = "2"
 
 [package]
