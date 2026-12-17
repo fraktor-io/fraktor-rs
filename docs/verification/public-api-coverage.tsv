@@ -1524,6 +1524,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_of_anonymous(&mu
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_of_with_strategy(&mut self, props: Props, strategy: SupervisorStrategy) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_selection(&self, path: &ActorPath) -> ActorSelection	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_selection_from_string(&self, path: &str) -> ActorSelection	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_tags(&self) -> BTreeSet<String>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::add_function_ref<H>(&mut self, handler: H) -> FunctionRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::add_function_ref_with_name<H>(&mut self, name: &str, handler: H) -> FunctionRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::change_behavior<F>(&mut self, behavior: F) where F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static	gap-actor-executor
@@ -1892,6 +1893,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::event_stream(&self) -> Option<EventStream>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address>	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref<H>(&self, name: &str, handler: H) -> ActorRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	stream-stage-actor

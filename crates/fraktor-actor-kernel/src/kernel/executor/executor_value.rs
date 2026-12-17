@@ -266,6 +266,7 @@ pub(super) struct ActorEntry {
   pub(super) self_ref: ActorRef,
   mailbox: Arc<Mailbox<ActorCell>>,
   log_class: ActorLogClass,
+  tags: BTreeSet<String>,
   supervision: Option<ParentEntry>,
   function_ref_registration_closed: bool,
   restart_history: RestartHistory,
@@ -2838,6 +2839,11 @@ impl SharedTables {
     self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.log_class))
   }
 
+  /// Returns the tags of the actor `source` names, while it has an entry.
+  pub(crate) fn actor_tags(&self, source: &ActorRef) -> BTreeSet<String> {
+    self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.tags.clone()).unwrap_or_default())
+  }
+
   /// Returns the live child of `parent` named `name`, if any.
   pub(crate) fn child_of(&self, parent: &ActorRef, name: &str) -> Option<ActorRef> {
     self.tree.child_of(&parent.path(), name)
@@ -2864,9 +2870,32 @@ impl SharedTables {
     self.root.root().address().clone()
   }
 
+  /// Publishes a deserialization debug event on the dedicated
+  /// `LocalActorRefProvider.Deserialization` logger when debug logging is
+  /// enabled, constructing the message lazily after the filter check.
+  fn publish_deserialization_debug(&self, build_message: impl FnOnce() -> String) {
+    const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
+    let Some(stream) = self.inner.with(|s| s.event_stream.clone()) else {
+      return;
+    };
+    if !stream.logging_filter().is_debug_enabled(None, DESER_LOGGER) {
+      return;
+    }
+    let message = build_message();
+    let event =
+      Debug::new(String::from(DESER_LOGGER), ACTOR_LOG_CLASS, &message).with_logger_name(String::from(DESER_LOGGER));
+    stream.publish(event);
+  }
+
   /// Resolves `path` to a handle, as `ActorRefProvider.resolveActorRef` does.
   pub(crate) fn resolve_actor_ref(&self, path: &ActorPath) -> ActorRef {
     if path.root() != self.root.root() {
+      self.publish_deserialization_debug(|| {
+        format!(
+          "Resolve (deserialization) of foreign path [{path}] doesn't match root path [{}], using deadLetters.",
+          self.root
+        )
+      });
       return self.dead_letters.as_ref().clone();
     }
     if let Some(guardian) = self.guardian_for_path(path) {
@@ -2890,6 +2919,12 @@ impl SharedTables {
         return reference;
       }
     }
+    self.publish_deserialization_debug(|| {
+      format!(
+        "Resolve (deserialization) of path [{}] doesn't match an active actor. It has probably been stopped, using deadLetters.",
+        path.elements().join("/")
+      )
+    });
     next_actor_ref(path.clone(), self.boundary.clone())
       .with_boundary_gate(self.boundary_gate())
       .with_kind(ActorRefKind::Empty)
@@ -3910,6 +3945,7 @@ impl SharedTables {
     let parent_path = parent.path();
     let deferred = origin.is_deferred();
     let log_class = props.actor_log_class();
+    let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
     let cell = ActorCell::pending(self_ref.clone(), Some(parent.clone()), props, capacities, Arc::clone(&activity));
@@ -3921,6 +3957,7 @@ impl SharedTables {
       self_ref: self_ref.clone(),
       mailbox: Arc::clone(&mailbox),
       log_class,
+      tags,
       supervision: None,
       function_ref_registration_closed: false,
       restart_history: RestartHistory::new(),
@@ -4076,6 +4113,7 @@ impl SharedTables {
       }
     }
     let log_class = props.actor_log_class();
+    let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
     let cell = ActorCell::pending(self_ref.clone(), parent.clone(), props, capacities, Arc::clone(&activity));
@@ -4087,6 +4125,7 @@ impl SharedTables {
       self_ref: self_ref.clone(),
       mailbox: Arc::clone(&mailbox),
       log_class,
+      tags,
       supervision: None,
       function_ref_registration_closed: false,
       restart_history: RestartHistory::new(),
