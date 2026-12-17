@@ -114,8 +114,9 @@ class DraftReadyTriggers(unittest.TestCase):
         workflow = load("draft-ready.yml")
         events = workflow["on"]
         self.assertEqual(set(events), {"workflow_run", "check_suite", "push", "schedule", "workflow_dispatch"})
-        self.assertEqual(events["workflow_run"]["workflows"],
-                         ["Main PR CI", "Docs CI", "Quint Verify", "Lean Verify", "Bug PR MBT"])
+        self.assertEqual(
+            events["workflow_run"]["workflows"], ["Main PR CI", "Docs CI", "Quint Verify", "Lean Verify", "Bug PR MBT"]
+        )
         for event in ("check_suite", "workflow_run"):
             self.assertEqual(events[event]["types"], ["completed"])
         self.assertEqual(events["push"]["branches"], ["main"])
@@ -123,9 +124,10 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertEqual(workflow["concurrency"], {"group": "draft-ready", "cancel-in-progress": False})
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["promote"]
-        self.assertEqual(job["permissions"], {
-            "contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read", "actions": "read",
-        })
+        self.assertEqual(
+            job["permissions"],
+            {"contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read", "actions": "read"},
+        )
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
         checkout, token = [step for step in job["steps"] if "uses" in step]
         for step in (checkout, token):
@@ -134,9 +136,7 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertFalse(checkout["with"]["persist-credentials"])
         self.assertEqual(token["if"], "${{ vars.AUTO_READY_MODE == 'act' }}")
         permissions = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
-        self.assertEqual(permissions, {
-            "permission-pull-requests": "write",
-        })
+        self.assertEqual(permissions, {"permission-pull-requests": "write"})
         env = job["steps"][-1]["env"]
         self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
         self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
@@ -304,9 +304,14 @@ class SecurityRuns(unittest.TestCase):
         context = security_run("ready_for_review")
         self.assertTrue(evaluate(steps["scope"]["if"], context))
         with tempfile.TemporaryDirectory() as tmp:
+
             def git(*args):
-                subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org", *args],
-                               cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+                subprocess.run(
+                    ["git", "-c", "user.name=test", "-c", "user.email=test@example.org", *args],
+                    cwd=tmp,
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                )
 
             git("init", "-q")
             git("config", "commit.gpgsign", "false")
@@ -314,17 +319,27 @@ class SecurityRuns(unittest.TestCase):
             output = Path(tmp, "output")
             env = dict(os.environ, GITHUB_OUTPUT=str(output), BASE="HEAD^", HEAD_SHA="HEAD")
             for path, full, cargo in (
-                ("README.md", False, False), ("src/lib.rs", False, False),
-                ("Cargo.lock", True, True), ("tools/a/Cargo.lock", True, True),
-                (".github/workflows/security.yml", True, True), ("scripts/check_cargo_audit.py", False, True),
+                ("README.md", False, False),
+                ("src/lib.rs", False, False),
+                ("Cargo.lock", True, True),
+                ("tools/a/Cargo.lock", True, True),
+                (".github/workflows/security.yml", True, True),
+                ("scripts/check_cargo_audit.py", False, True),
                 ("scripts/check_cargo_deny_licenses.py", False, True),
-                ("containers/Containerfile", True, False), ("dev.Dockerfile", True, False),
-                ("charts/templates/helpers.tpl", True, False), ("go.mod", True, False),
-                ("app/pom.xml", True, False), ("gradle.lockfile", True, False),
-                ("app/Dockerfile.md", True, False), (".github/actions/build/README.md", True, False),
-                ("future.manifest", True, False), ("spec.qnt", False, False),
-                ("website/requirements.txt", True, False), (".github/workflows/ci.yml", True, False),
-                ("package-lock.json", True, False), (".trivy/config.yaml", True, False),
+                ("containers/Containerfile", True, False),
+                ("dev.Dockerfile", True, False),
+                ("charts/templates/helpers.tpl", True, False),
+                ("go.mod", True, False),
+                ("app/pom.xml", True, False),
+                ("gradle.lockfile", True, False),
+                ("app/Dockerfile.md", True, False),
+                (".github/actions/build/README.md", True, False),
+                ("future.manifest", True, False),
+                ("spec.qnt", False, False),
+                ("website/requirements.txt", True, False),
+                (".github/workflows/ci.yml", True, False),
+                ("package-lock.json", True, False),
+                (".trivy/config.yaml", True, False),
             ):
                 file = Path(tmp, path)
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -391,7 +406,11 @@ def cargo_audit_violations(workflow: dict) -> list[str]:
         uses = step.get("uses")
         if uses and not PINNED_ACTION.match(uses):
             found.append(f"action not pinned to a commit SHA: {uses}")
-        if uses and uses.startswith("actions/checkout@") and (step.get("with") or {}).get("persist-credentials") is not False:
+        if (
+            uses
+            and uses.startswith("actions/checkout@")
+            and (step.get("with") or {}).get("persist-credentials") is not False
+        ):
             found.append("checkout persists credentials")
     if not re.fullmatch(r"[0-9a-f]{64}", str(job.get("env", {}).get("CARGO_AUDIT_SHA256", ""))):
         found.append("no SHA-256 digest for cargo-audit")
@@ -1547,7 +1566,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             rows = [row for workflow, job_id, row in SELF_HOSTED_RUNNERS if (workflow, job_id) == ("ci.yml", name)]
             for row in rows:
                 arm64 = SELF_HOSTED_RUNNERS[("ci.yml", name, row)][0] == ARM64_ONLY
-                pr_labels, labels = (ARM64_PR_LABELS, ARM64_LABELS) if arm64 else (COMMON_PR_LABELS, COMMON_LABELS)
+                pr_labels, labels = (ARM64_PR_LABELS, ARM64_LABELS) if arm64 else (COMMON_PR_LABELS, MQ_LABELS)
                 matrix = {"matrix": {"part": row}}
                 self.assertEqual(evaluate(runs_on, {**same_pr, **matrix}), pr_labels, (name, row))
                 self.assertEqual(evaluate(runs_on, {**fork_pr, **matrix}), "ubuntu-latest", (name, row))
@@ -1563,7 +1582,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         merge_group = ci_context("merge_group")
-        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), COMMON_LABELS)
+        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), MQ_LABELS)
         self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
 
         # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
@@ -2146,6 +2165,7 @@ class CheckTimeLimit(unittest.TestCase):
 ARM64_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
 ARM64_PR_LABELS = ["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]
 COMMON_LABELS = ["self-hosted", "linux", "fraktor"]
+MQ_LABELS = ["self-hosted", "linux", "fraktor-mq"]
 COMMON_PR_LABELS = ["self-hosted", "linux", "fraktor", "fraktor-pr"]
 
 
@@ -2240,29 +2260,28 @@ class MergeGroupRunners(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
 
-    def test_quint_parts_uses_fraktor_on_merge_group_and_fraktor_pr_on_same_repo_pr(self):
+    def test_quint_parts_uses_fraktor_mq_on_merge_group_and_fraktor_pr_on_same_repo_pr(self):
         runs_on = load("ci.yml")["jobs"]["quint-parts"]["runs-on"]
-        self.assertEqual(evaluate(runs_on, ci_context("merge_group")), COMMON_LABELS)
+        self.assertEqual(evaluate(runs_on, ci_context("merge_group")), MQ_LABELS)
         self.assertEqual(evaluate(runs_on, ci_context("pull_request")), COMMON_PR_LABELS)
         self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
         for event in ("push", "workflow_dispatch"):
             self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
 
-    def test_a_manual_run_takes_the_merge_group_runner_only_when_asked(self):
-        # The runner input measures quint as a merge group runs it (#2541); other events ignore it.
+    def test_a_manual_run_takes_the_common_pool_only_when_asked(self):
         ci = load("ci.yml")
         self.assertEqual(ci["on"]["workflow_dispatch"]["inputs"]["runner"]["default"], "ubuntu-latest")
-        for job, part, labels, pr_labels in (
-            ("quint-parts", None, COMMON_LABELS, COMMON_PR_LABELS),
-            ("quint", "specs", COMMON_LABELS, COMMON_PR_LABELS),
-            ("quint", "mbt", COMMON_LABELS, COMMON_PR_LABELS),
-        ):
+        for job, part in (("quint-parts", None), ("quint", "specs"), ("quint", "mbt")):
             runs_on = ci["jobs"][job]["runs-on"]
             matrix = {"matrix": {"part": part}}
-            for runner, expected in (("fraktor", labels), ("ubuntu-latest", "ubuntu-latest")):
+            for runner, expected in (("fraktor", COMMON_LABELS), ("ubuntu-latest", "ubuntu-latest")):
                 context = {**ci_context("workflow_dispatch"), "inputs": {"runner": runner}, **matrix}
                 self.assertEqual(evaluate(runs_on, context), expected, (job, part, runner))
-            for event, expected in (("push", "ubuntu-latest"), ("merge_group", labels), ("pull_request", pr_labels)):
+            for event, expected in (
+                ("push", "ubuntu-latest"),
+                ("merge_group", MQ_LABELS),
+                ("pull_request", COMMON_PR_LABELS),
+            ):
                 context = {**ci_context(event), "inputs": {"runner": "fraktor"}, **matrix}
                 self.assertEqual(evaluate(runs_on, context), expected, (job, part, event))
 
@@ -2291,15 +2310,24 @@ QUINT = "quint on node; its evaluator is pinned per architecture"
 # (workflow, job, row), where row is the matrix value runs-on reads, or "".
 SELF_HOSTED_RUNNERS = {
     ("ci.yml", "check", ""): (INDEPENDENT, "Rust workspace tests and checks run on both ARM64 and X64 (#845)"),
-    ("ci.yml", "fast-gates", ""): (INDEPENDENT, "python tests, pinned cargo-deny, and check:aislop support ARM64 and X64 (#845)"),
+    ("ci.yml", "fast-gates", ""): (
+        INDEPENDENT,
+        "python tests, pinned cargo-deny, and check:aislop support ARM64 and X64 (#845)",
+    ),
     ("ci.yml", "quint-parts", ""): (INDEPENDENT, "a python script picks the quint parts"),
     ("ci.yml", "quint", "specs"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "fixtures"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "mutants"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "mbt"): (INDEPENDENT, "quint-evaluator and rust-cache isolate ARM64 and X64 (#845)"),
-    ("ci.yml", "no-std-reentry", ""): (INDEPENDENT, "Rust no_std/std tests and thumbv7em check support ARM64 and X64 (#845)"),
+    ("ci.yml", "no-std-reentry", ""): (
+        INDEPENDENT,
+        "Rust no_std/std tests and thumbv7em check support ARM64 and X64 (#845)",
+    ),
     ("ci.yml", "kernel-no-std", ""): (INDEPENDENT, "kernel-source-tests run on both ARM64 and X64 (#845)"),
-    ("ci.yml", "execution-host-link-check", "ubuntu-latest"): (INDEPENDENT, "links with the host Linux linker on ARM64 and X64 (#845)"),
+    ("ci.yml", "execution-host-link-check", "ubuntu-latest"): (
+        INDEPENDENT,
+        "links with the host Linux linker on ARM64 and X64 (#845)",
+    ),
     ("ci.yml", "embedded-link-check", ""): (INDEPENDENT, "cross-links thumbv7em via rust-lld on ARM64 and X64 (#845)"),
     ("ci.yml", "fsm-timer-scan-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
     ("ci.yml", "condition-one-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
@@ -2307,7 +2335,10 @@ SELF_HOSTED_RUNNERS = {
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
-    ("lean-verify.yml", "verify", ""): (INDEPENDENT, "fraktor-lean pool supports ARM64 and X64 with runner.arch-keyed caches (#845)"),
+    ("lean-verify.yml", "verify", ""): (
+        INDEPENDENT,
+        "fraktor-lean pool supports ARM64 and X64 with runner.arch-keyed caches (#845)",
+    ),
 }
 
 # The matrix rows whose value runs-on reads; quint's matrix is built by ci_quint_parts.
@@ -2364,6 +2395,10 @@ def runner_label_gaps(workflows: dict[str, dict]) -> list[str]:
                         gaps.append(f"{name}: ARM64-only job does not ask for ARM64")
                     if side == INDEPENDENT and "ARM64" in labels:
                         gaps.append(f"{name}: architecture-independent job asks for ARM64")
+                    if event == "merge_group" and workflow != "lean-verify.yml" and "fraktor-mq" not in labels:
+                        gaps.append(f"{name}: missing fraktor-mq")
+                    if event != "merge_group" and "fraktor-mq" in labels:
+                        gaps.append(f"{name}: unexpected fraktor-mq")
                     pool_event = event in ("pull_request", "merge_group") and "fraktor" in labels
                     if pool_event and ("fraktor-pr" in labels) != (event == "pull_request"):
                         gaps.append(f"{name}: fraktor-pr must be asked for on pull_request only")
@@ -2379,14 +2414,26 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
     def test_every_self_hosted_job_asks_for_the_labels_of_its_side(self):
         self.assertEqual(runner_label_gaps(self.workflows), [])
 
-    def test_the_independent_jobs_take_the_common_pool(self):
+    def test_shared_merge_group_runner_is_caught(self):
+        job = self.workflows["ci.yml"]["jobs"]["check"]
+        job["runs-on"] = job["runs-on"].replace('"fraktor-mq"', '"fraktor"')
+        self.assertIn("ci.yml check on merge_group: missing fraktor-mq", runner_label_gaps(self.workflows))
+
+    def test_queue_label_outside_merge_group_is_caught(self):
+        job = self.workflows["quint-verify.yml"]["jobs"]["quint-time-margin"]
+        job["runs-on"] = job["runs-on"].replace('"fraktor"', '"fraktor-mq"')
+        gaps = runner_label_gaps(self.workflows)
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            self.assertIn(f"quint-verify.yml quint-time-margin on {event}: unexpected fraktor-mq", gaps)
+
+    def test_independent_jobs_take_their_event_pool(self):
         for (workflow, job_id, row), (side, _) in SELF_HOSTED_RUNNERS.items():
             runs_on = self.workflows[workflow]["jobs"][job_id]["runs-on"]
             if side != INDEPENDENT or not isinstance(runs_on, str):
                 continue
             key = RUNNER_ROWS[(workflow, job_id)][0] if (workflow, job_id) in RUNNER_ROWS else None
             matrix = {key: row} if key else {}
-            expected_merge = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_LABELS
+            expected_merge = LEAN_LABELS if workflow == "lean-verify.yml" else MQ_LABELS
             expected_pr = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_PR_LABELS
             with self.subTest(workflow=workflow, job=job_id, row=row):
                 self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), expected_merge)
@@ -2414,7 +2461,7 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
 
     def test_re_adding_arm64_to_ci_check_is_caught(self):
         job = self.workflows["ci.yml"]["jobs"]["check"]
-        job["runs-on"] = job["runs-on"].replace('"linux", "fraktor"', '"linux", "ARM64", "fraktor"')
+        job["runs-on"] = job["runs-on"].replace('"linux", "fraktor-mq"', '"linux", "ARM64", "fraktor-mq"')
         self.assertIn(
             "ci.yml check on merge_group: architecture-independent job asks for ARM64",
             runner_label_gaps(self.workflows),
@@ -2429,7 +2476,10 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
         self.workflows["ci.yml"]["jobs"]["quint-parts"]["runs-on"] = before
         self.assertEqual(
             runner_label_gaps(self.workflows),
-            ["ci.yml quint-parts on merge_group: architecture-independent job asks for ARM64"],
+            [
+                "ci.yml quint-parts on merge_group: architecture-independent job asks for ARM64",
+                "ci.yml quint-parts on merge_group: missing fraktor-mq",
+            ],
         )
 
     def test_a_fork_pr_on_a_self_hosted_runner_is_caught(self):
@@ -2857,7 +2907,12 @@ class LineCountWorkflowTests(unittest.TestCase):
         self.assertEqual(writers, ["publish-badges"])
         guard = self.publish["if"]
         self.assertTrue(evaluate(guard, {"github": {"ref": "refs/heads/main"}}))
-        for ref in ("refs/heads/feature", "refs/pull/1/merge", "refs/heads/gh-readonly-queue/main/pr-1", "refs/tags/v1"):
+        for ref in (
+            "refs/heads/feature",
+            "refs/pull/1/merge",
+            "refs/heads/gh-readonly-queue/main/pr-1",
+            "refs/tags/v1",
+        ):
             with self.subTest(ref=ref):
                 self.assertFalse(evaluate(guard, {"github": {"ref": ref}}))
 
@@ -2885,7 +2940,9 @@ class LineCountWorkflowTests(unittest.TestCase):
             }
             for prompt, expected in answers.items():
                 with self.subTest(prompt=prompt):
-                    res = subprocess.run(["sh", str(helper), prompt], env=env, capture_output=True, text=True, check=True)
+                    res = subprocess.run(
+                        ["sh", str(helper), prompt], env=env, capture_output=True, text=True, check=True
+                    )
                     self.assertEqual(res.stdout, expected)
 
     def test_token_reaches_git_only_through_askpass(self):
@@ -2917,7 +2974,9 @@ class LineCountWorkflowTests(unittest.TestCase):
         summary.touch()
         shim_dir = root / "shim"
         shim_dir.mkdir(exist_ok=True)
-        real_git = subprocess.run(["sh", "-c", "command -v git"], capture_output=True, text=True, check=True).stdout.strip()
+        real_git = subprocess.run(
+            ["sh", "-c", "command -v git"], capture_output=True, text=True, check=True
+        ).stdout.strip()
         shim = shim_dir / "git"
         shim.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{root / "git-argv.log"}"\nexec "{real_git}" "$@"\n')
         shim.chmod(0o755)
@@ -2996,7 +3055,10 @@ class LineCountWorkflowTests(unittest.TestCase):
             res = self.run_publish(root, bare, "0" * 40)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             refs = subprocess.run(
-                ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"], capture_output=True, text=True, check=True
+                ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"],
+                capture_output=True,
+                text=True,
+                check=True,
             ).stdout.split()
             self.assertEqual(refs, ["refs/heads/main"])
             self.assertIn("Skipped badge publish", (root / "summary.md").read_text(encoding="utf-8"))
@@ -3093,10 +3155,7 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertIn("workflow_dispatch", on)
         self.assertNotIn("merge_group", on)
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
-        self.assertEqual(
-            self.job["permissions"],
-            {"contents": "read", "actions": "read", "security-events": "write"},
-        )
+        self.assertEqual(self.job["permissions"], {"contents": "read", "actions": "read", "security-events": "write"})
         self.assertEqual(self.job["runs-on"], "ubuntu-latest")
         self.assertEqual(self.job["timeout-minutes"], 60)
         self.assertIs(self.job["strategy"]["fail-fast"], False)
@@ -3123,7 +3182,11 @@ class CodeqlWorkflowTests(unittest.TestCase):
         ordered = ["**", "!website/docs/**", "website/docs/assets/**/*.js"]
         self.assertTrue(_paths_triggered(ordered, ["website/docs/assets/lang-switch.js"]))
         self.assertFalse(_paths_triggered(ordered, ["website/docs/en/index.md"]))
-        self.assertFalse(_paths_triggered(["**", "website/docs/assets/**/*.js", "!website/docs/**"], ["website/docs/assets/lang-switch.js"]))
+        self.assertFalse(
+            _paths_triggered(
+                ["**", "website/docs/assets/**/*.js", "!website/docs/**"], ["website/docs/assets/lang-switch.js"]
+            )
+        )
 
     def test_pr_paths_equal_the_union_of_all_codeql_filters(self):
         match = self.workflow["jobs"]["select"]["steps"][1]
@@ -3146,8 +3209,10 @@ class CodeqlWorkflowTests(unittest.TestCase):
 
     def test_merge_line_accepts_missing_or_neutral_codeql_with_green_required_gates(self):
         required = frozenset({"Fraktor CI Gate", "Quint Verify Gate", "Lean Verify Gate"})
-        green = [{"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": "SUCCESS"}
-                 for name in required]
+        green = [
+            {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": "SUCCESS"}
+            for name in required
+        ]
         self.assertEqual(required_checks(green, required), SUCCESS)
         neutral = dict(green[0], name="CodeQL", conclusion="NEUTRAL")
         self.assertEqual(required_checks([*green, neutral], required), SUCCESS)
@@ -3158,7 +3223,9 @@ class CodeqlWorkflowTests(unittest.TestCase):
         outputs = {}
         github = ctx["github"]
         selected = evaluate(select["if"], ctx)
-        self.assertEqual(selected, github["event_name"] == "pull_request" and not github["event"]["pull_request"]["draft"])
+        self.assertEqual(
+            selected, github["event_name"] == "pull_request" and not github["event"]["pull_request"]["draft"]
+        )
         if selected:
             checkout, match = select["steps"]
             self.assertEqual(checkout["with"]["fetch-depth"], 2)
@@ -3182,14 +3249,25 @@ class CodeqlWorkflowTests(unittest.TestCase):
             "rust": ["src/lib.rs", "Cargo.toml", "tools/x/Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml"],
             "python": ["scripts/check.py", "pyproject.toml", "uv.lock", "website/requirements.txt"],
             "actions": [".github/workflows/ci.yml", ".github/actions/x/action.yml"],
-            "javascript-typescript": ["website/docs/assets/lang-switch.js", "scripts/check.mjs", "a.cjs", "a.ts",
-                                      "a.tsx", "package.json", "package-lock.json", "pnpm-lock.yaml",
-                                      "tsconfig.json", "patches/quint.patch"],
+            "javascript-typescript": [
+                "website/docs/assets/lang-switch.js",
+                "scripts/check.mjs",
+                "a.cjs",
+                "a.ts",
+                "a.tsx",
+                "package.json",
+                "package-lock.json",
+                "pnpm-lock.yaml",
+                "tsconfig.json",
+                "patches/quint.patch",
+            ],
         }
         for language, paths in cases.items():
             for path in paths:
                 with self.subTest(path=path):
-                    self.assertEqual(self.languages(run_context("pull_request", "ready_for_review", False), path), [language])
+                    self.assertEqual(
+                        self.languages(run_context("pull_request", "ready_for_review", False), path), [language]
+                    )
         ready = run_context("pull_request", "synchronize", False)
         self.assertCountEqual(self.languages(ready, "x.rs", "x.py", "y.rs"), ["rust", "python"])
         self.assertEqual(self.languages(ready, "docs/a.md", "a.qnt", "a.lean", "specs/a.feature", "specs/a.yaml"), [])
@@ -3256,8 +3334,12 @@ class ScorecardWorkflowTests(unittest.TestCase):
 
     def test_publishing_runs_only_on_the_default_branch(self):
         condition = self.job["if"]
-        self.assertTrue(evaluate(condition, {"github": {"ref_name": "main", "event": {"repository": {"default_branch": "main"}}}}))
-        self.assertFalse(evaluate(condition, {"github": {"ref_name": "topic", "event": {"repository": {"default_branch": "main"}}}}))
+        self.assertTrue(
+            evaluate(condition, {"github": {"ref_name": "main", "event": {"repository": {"default_branch": "main"}}}})
+        )
+        self.assertFalse(
+            evaluate(condition, {"github": {"ref_name": "topic", "event": {"repository": {"default_branch": "main"}}}})
+        )
 
     def test_permissions_are_least_privilege(self):
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
@@ -3297,17 +3379,13 @@ class ScorecardWorkflowTests(unittest.TestCase):
         self.assertIn("github.ref", concurrency["group"])
 
 
-
 # A Draft PR runs only the jobs on GitHub's runners; marking it ready runs the
 # heavy jobs on the self-hosted runners (#640).
 PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "quint-verify.yml", "lean-verify.yml")
 HEAVY_WORKFLOWS = ("ci.yml", "quint-verify.yml", "lean-verify.yml")
 # Needs outputs of a change that touches every input: every heavy job is chosen.
 EVERY_INPUT_CHANGED = {
-    "pr-ci-jobs": {
-        "docs-only": "false",
-        **{job: "true" for job in HEAVY_SELECTED_CI_JOBS},
-    },
+    "pr-ci-jobs": {"docs-only": "false", **{job: "true" for job in HEAVY_SELECTED_CI_JOBS}},
     "quint-parts": {"specs": "true", "matrix": "[]"},
     "changes": {"should_run": "true", "full_count": "1", "full_minutes": "30"},
     "quint-full-specs": {},
@@ -3336,11 +3414,7 @@ HEAVY_PR_RUNNERS = {
         "quint-time-margin": [COMMON_PR_LABELS],
         "gate": ["ubuntu-latest"],
     },
-    "lean-verify.yml": {
-        "changes": ["ubuntu-latest"],
-        "verify": [LEAN_LABELS],
-        "gate": ["ubuntu-latest"],
-    },
+    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},
 }
 DRAFT_RUNNERS = {
     "ci.yml": {
@@ -3355,20 +3429,20 @@ DRAFT_RUNNERS = {
 MERGE_GROUP_RUNNERS = {
     "ci.yml": {
         **{
-            job: [COMMON_LABELS]
+            job: [MQ_LABELS]
             for job in HEAVY_PR_RUNNERS["ci.yml"]
             if job not in ("pr-ci-jobs", "id-allocator", "windows")
         },
-        "execution-host-link-check": [COMMON_LABELS, "macos-15-intel"],
+        "execution-host-link-check": [MQ_LABELS, "macos-15-intel"],
         "pr-ci-jobs": ["ubuntu-latest"],
         "id-allocator": ["ubuntu-latest"],
         "windows": ["windows-latest"],
     },
     "quint-verify.yml": {
         "changes": ["ubuntu-latest"],
-        "quint-verify-pr": [COMMON_LABELS],
-        "quint-verify-full-changed": [COMMON_LABELS],
-        "quint-time-margin": [COMMON_LABELS],
+        "quint-verify-pr": [MQ_LABELS],
+        "quint-verify-full-changed": [MQ_LABELS],
+        "quint-time-margin": [MQ_LABELS],
         "gate": ["ubuntu-latest"],
     },
     "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},
@@ -3436,7 +3510,9 @@ def started_jobs(workflow: dict, ctx: dict) -> dict[str, list]:
 
 
 def self_hosted(started: dict[str, list]) -> list[str]:
-    return sorted(name for name, runners in started.items() if any(isinstance(r, list) and "self-hosted" in r for r in runners))
+    return sorted(
+        name for name, runners in started.items() if any(isinstance(r, list) and "self-hosted" in r for r in runners)
+    )
 
 
 def gate_env(workflow: dict, ctx: dict, needs: dict) -> dict[str, str]:
@@ -3487,8 +3563,13 @@ def draft_needs(
 DRAFT_REASON = "skipped because the PR is a Draft"
 
 
-def codspeed_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 7000, head_repo: str = REPOSITORY) -> dict:
-    payload = {"action": action, "pull_request": {"number": number, "draft": False, "head": {"repo": {"full_name": head_repo}}}}
+def codspeed_run(
+    action: str, attempt: str = "1", number: int = PR, run_id: int = 7000, head_repo: str = REPOSITORY
+) -> dict:
+    payload = {
+        "action": action,
+        "pull_request": {"number": number, "draft": False, "head": {"repo": {"full_name": head_repo}}},
+    }
     github = {
         "event_name": "pull_request",
         "event": payload,
@@ -3661,9 +3742,10 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 with self.subTest(action=action, workflow=name):
                     started = started_jobs(self.workflows[name], run_context("pull_request", action, draft=True))
                     self.assertEqual(self_hosted(started), [])
-                    self.assertEqual({job: started[job] for job in started if job != "gate"}, {
-                        job: runners for job, runners in DRAFT_RUNNERS[name].items() if job != "gate"
-                    })
+                    self.assertEqual(
+                        {job: started[job] for job in started if job != "gate"},
+                        {job: runners for job, runners in DRAFT_RUNNERS[name].items() if job != "gate"},
+                    )
 
     def test_marking_ready_and_pushing_after_run_the_heavy_jobs(self):
         for action in ("ready_for_review", "synchronize", "opened", "reopened"):
@@ -3705,7 +3787,9 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
     def test_each_gate_passes_a_draft_and_says_why_the_heavy_checks_were_skipped(self):
         for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
-                result = run_gate(self.workflows[name], run_context("pull_request", "opened", draft=True), draft_needs(name))
+                result = run_gate(
+                    self.workflows[name], run_context("pull_request", "opened", draft=True), draft_needs(name)
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(DRAFT_REASON, result.stdout)
                 self.assertIn(DRAFT_REASON, result.summary)
@@ -3723,7 +3807,9 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
         for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 ctx = run_context("pull_request", "opened", draft=True)
-                self.assertNotEqual(run_gate(self.workflows[name], ctx, draft_needs(name, light="failure")).returncode, 0)
+                self.assertNotEqual(
+                    run_gate(self.workflows[name], ctx, draft_needs(name, light="failure")).returncode, 0
+                )
 
     def test_a_draft_gate_fails_a_fast_gates_job_that_did_not_pass(self):
         # ci.result counts a skipped job as a pass (#2477), so the gate reads
@@ -3758,7 +3844,9 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
         self.assertEqual(fmt["run"], "cargo fmt --check")
         for draft, expected in ((True, True), (False, False)):
             with self.subTest(draft=draft):
-                self.assertEqual(bool(evaluate(fmt["if"], run_context("pull_request", "opened", draft=draft))), expected)
+                self.assertEqual(
+                    bool(evaluate(fmt["if"], run_context("pull_request", "opened", draft=draft))), expected
+                )
         for event in ("merge_group", "push"):
             with self.subTest(event=event):
                 self.assertFalse(evaluate(fmt["if"], run_context(event)))
@@ -3916,20 +4004,48 @@ async function label() {
 """
 
 
-def run_labeler(paths, *, existing=(), concurrent=(), runs=1, override=None, current=None,
-                numbers=(42,), scheduled=False, sibling=False, base="main"):
+def run_labeler(
+    paths,
+    *,
+    existing=(),
+    concurrent=(),
+    runs=1,
+    override=None,
+    current=None,
+    numbers=(42,),
+    scheduled=False,
+    sibling=False,
+    base="main",
+):
     workflow = parse((WORKFLOWS / "labeler.yml").read_text(encoding="utf-8"))
     script = workflow["jobs"]["label"]["steps"][0]["with"]["script"]
-    inputs = dict(config=LABELER_CONFIG.read_text(), paths=paths, existing=existing, concurrent=concurrent, runs=runs,
-                  override=override, current=current, numbers=numbers, scheduled=scheduled, sibling=sibling, base=base)
-    program = LABELER_API + script + """
+    inputs = dict(
+        config=LABELER_CONFIG.read_text(),
+        paths=paths,
+        existing=existing,
+        concurrent=concurrent,
+        runs=runs,
+        override=override,
+        current=current,
+        numbers=numbers,
+        scheduled=scheduled,
+        sibling=sibling,
+        base=base,
+    )
+    program = (
+        LABELER_API
+        + script
+        + """
 }
 (async () => {
   for (let i = 0; i < runs; i++) await label();
   process.stdout.write(JSON.stringify({labels: [...labels].sort(), writes}));
 })();
 """
-    result = subprocess.run(["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True)
+    )
+    result = subprocess.run(
+        ["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True
+    )
     return json.loads(result.stdout)
 
 
@@ -3948,7 +4064,10 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
     if len(jobs) != 1:
         errors.append(f"{len(jobs)} jobs, not one")
     for name, job in jobs.items():
-        if job.get("if") != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}":
+        if (
+            job.get("if")
+            != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}"
+        ):
             errors.append(f"{name}: missing PR guard")
         if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:
             errors.append(f"{name}: permissions are not contents: read and pull-requests: write")
