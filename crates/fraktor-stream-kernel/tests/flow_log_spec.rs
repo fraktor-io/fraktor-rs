@@ -198,6 +198,7 @@ fn flow_log_on_source_log_upstream_failure() {
       message: "[flow-4] Upstream failed.".into(),
       has_cause: true,
       cause_message: Some("Boom!".into()),
+      marker: None,
     }]
   );
 }

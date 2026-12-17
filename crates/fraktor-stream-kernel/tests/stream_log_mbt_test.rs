@@ -14,11 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the unmarked Quint log runs through the Flow and Source DSLs.
+//! Replays the Quint log and logWithMarker runs through the Flow and Source DSLs.
 
 extern crate fraktor_actor;
 
-#[allow(dead_code, reason = "shared probes expose helpers used by sibling specs")]
+#[expect(dead_code, reason = "shared probes expose helpers used by sibling specs")]
 mod support {
   mod log_probe;
   mod test_system;
@@ -38,7 +38,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::ActorSystem,
-  logging::{LogClass, LogLevel, LogPublisher},
+  logging::{LogClass, LogLevel, LogMarker, LogMarkerAdapter, LogPublisher},
 };
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -109,6 +109,7 @@ struct Harness {
   _mat: StreamMaterializer,
   probe: LogProbe,
   origin: String,
+  with_marker: bool,
   upstream: Arc<ActorOutputBoundary<i32>>,
   output: Arc<Output>,
   calls: Arc<AtomicUsize>,
@@ -120,11 +121,13 @@ struct Harness {
 
 impl Harness {
   fn start(path: Path, config: &Value) -> Self {
-    assert_eq!(config["withMarker"], false);
+    let with_marker = config["withMarker"].as_bool().unwrap();
     let (mut system, supervisor) = TestSystem::start("LogReplay");
     let probe = LogProbe::attach(&mut system);
     let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
-    let origin = format!("org.apache.pekko.stream.Log({})", supervisor.actor_ref().path());
+    let default_name =
+      if with_marker { "org.apache.pekko.stream.LogWithMarker" } else { "org.apache.pekko.stream.Log" };
+    let origin = format!("{default_name}({})", supervisor.actor_ref().path());
     let upstream = ActorOutputBoundary::new();
     let cancelled = Arc::new(AtomicBool::new(false));
     let flag = cancelled.clone();
@@ -138,13 +141,25 @@ impl Harness {
       assert!(!throws, "extract failed");
       *item
     };
+    let marker = |_: &i32| LogMarker::new("probe-marker");
     let adapter = || LogPublisher::new(&system.event_stream(), "custom", LogClass::new(0));
+    let marker_adapter = || LogMarkerAdapter::new(system.event_stream(), "custom", LogClass::new(0));
     type Logging = Flow<i32, i32, NotUsed>;
-    let logged = match (path, config["source"] == 1) {
-      | (Path::Flow, false) => source.via_stage(Logging::log_with_extract("probe", extract)),
-      | (Path::Flow, true) => source.via_stage(Logging::log_with_extract_and_adapter("probe", extract, adapter())),
-      | (Path::Source, false) => source.log_with_extract("probe", extract),
-      | (Path::Source, true) => source.log_with_extract_and_adapter("probe", extract, adapter()),
+    let logged = match (path, with_marker, config["source"] == 1) {
+      | (Path::Flow, false, false) => source.via_stage(Logging::log_with_extract("probe", extract)),
+      | (Path::Flow, false, true) => {
+        source.via_stage(Logging::log_with_extract_and_adapter("probe", extract, adapter()))
+      },
+      | (Path::Flow, true, false) => source.via_stage(Logging::log_with_marker_and_extract("probe", marker, extract)),
+      | (Path::Flow, true, true) => {
+        source.via_stage(Logging::log_with_marker_and_extract_and_adapter("probe", marker, extract, marker_adapter()))
+      },
+      | (Path::Source, false, false) => source.log_with_extract("probe", extract),
+      | (Path::Source, false, true) => source.log_with_extract_and_adapter("probe", extract, adapter()),
+      | (Path::Source, true, false) => source.log_with_marker_and_extract("probe", marker, extract),
+      | (Path::Source, true, true) => {
+        source.log_with_marker_and_extract_and_adapter("probe", marker, extract, marker_adapter())
+      },
     };
     let levels = &config["levels"];
     let mut attrs =
@@ -159,6 +174,7 @@ impl Harness {
       _mat: mat,
       probe,
       origin,
+      with_marker,
       upstream,
       output,
       calls,
@@ -207,7 +223,11 @@ impl Harness {
     } else {
       panic!("unexpected log {captured:?}")
     };
-    json!({"kind":kind,"level":level,"form":form,"source":source,"marker":false})
+    if let Some(marker) = &captured.marker {
+      assert_eq!(marker.name(), "probe-marker");
+    }
+    let marker = captured.marker.is_some();
+    json!({"kind":kind,"level":level,"form":form,"source":source,"marker":marker})
   }
 
   fn observe(&mut self, expected_logs: usize) -> Value {
@@ -233,7 +253,7 @@ impl Harness {
     let calls = self.calls.load(Ordering::SeqCst);
     let skipped = if self.config["decider"] == 1 { calls - items.len() } else { 0 };
     json!({
-      "levels":self.config["levels"], "source":self.config["source"], "withMarker":false,
+      "levels":self.config["levels"], "source":self.config["source"], "withMarker":self.with_marker,
       "decider":self.config["decider"], "extractThrows":self.config["extractThrows"],
       "nextElem":self.next, "pulled":phase == 0 && self.upstream.remaining_demand() > 0,
       "emitted":items.len(), "extractCalls":calls, "resumedSkips":skipped,
@@ -267,7 +287,7 @@ fn traces(data: &str) -> BTreeMap<String, Vec<Row>> {
 #[test]
 fn stream_log_runs_replay_on_interpreter() {
   let runs = traces(include_str!("stream_log_traces.json"));
-  assert_eq!(runs.len(), 8);
+  assert_eq!(runs.len(), 10);
   for (name, rows) in runs {
     for path in [Path::Flow, Path::Source] {
       assert_eq!(replay(path, &rows), None, "{path:?} {name}");
@@ -279,16 +299,36 @@ fn stream_log_runs_replay_on_interpreter() {
 fn stream_log_rejects_extract_when_off() {
   let mutant = traces(include_str!("stream_log_extract_when_off_traces.json"));
   let valid = traces(include_str!("stream_log_traces.json"));
-  let name = "plainLogDisabledElementTest";
-  let actual = valid[name][2].s.clone();
-  assert_eq!(actual["extractCalls"], 0);
+  for name in ["plainLogDisabledElementTest", "disabledElementLoggingSkipsExtractTest"] {
+    let actual = valid[name][2].s.clone();
+    assert_eq!(actual["extractCalls"], 0);
+    let mut expected = actual.clone();
+    expected["extractCalls"] = json!(1);
+    for path in [Path::Flow, Path::Source] {
+      let diff = replay(path, &mutant[name]).expect("disabled extraction must diverge");
+      assert_eq!(
+        diff,
+        Divergence { step: 2, action: "upstreamPush".into(), actual: actual.clone(), expected: expected.clone() },
+        "{path:?} {name}"
+      );
+    }
+  }
+}
+
+#[test]
+fn stream_log_rejects_marker_on_finish() {
+  let mutant = traces(include_str!("stream_log_marker_on_finish_traces.json"));
+  let valid = traces(include_str!("stream_log_traces.json"));
+  let name = "attributeLevelsAndMarkerTest";
+  let actual = valid[name][3].s.clone();
+  assert_eq!(actual["records"][1]["marker"], false);
   let mut expected = actual.clone();
-  expected["extractCalls"] = json!(1);
+  expected["records"][1]["marker"] = json!(true);
   for path in [Path::Flow, Path::Source] {
-    let diff = replay(path, &mutant[name]).expect("disabled extraction must diverge");
+    let diff = replay(path, &mutant[name]).expect("marker on finish must diverge");
     assert_eq!(
       diff,
-      Divergence { step: 2, action: "upstreamPush".into(), actual: actual.clone(), expected: expected.clone() },
+      Divergence { step: 3, action: "upstreamFinish".into(), actual: actual.clone(), expected: expected.clone() },
       "{path:?}"
     );
   }

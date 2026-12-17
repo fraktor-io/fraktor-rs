@@ -13,6 +13,7 @@
   "generator": "scripts/quint_run_fixtures.py",
   "fixture": "crates/fraktor-stream-kernel/tests/stream_log_traces.json",
   "negative_controls": [
-    "stream-log-extract-when-off"
+    "stream-log-extract-when-off",
+    "stream-log-marker-on-finish"
   ]
 }

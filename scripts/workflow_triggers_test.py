@@ -2335,6 +2335,7 @@ QUINT = "quint on node; its evaluator is pinned per architecture"
 # the x64 slot both take it; an ARM64-only job keeps asking for ARM64. A key is
 # (workflow, job, row), where row is the matrix value runs-on reads, or "".
 SELF_HOSTED_RUNNERS = {
+    ("pr-agent.yml", "agent", ""): (INDEPENDENT, "the dedicated image supplies the native Python CLI"),
     ("ci.yml", "check", ""): (INDEPENDENT, "Rust workspace tests and checks run on both ARM64 and X64 (#845)"),
     ("ci.yml", "fast-gates", ""): (
         INDEPENDENT,

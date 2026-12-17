@@ -50,6 +50,11 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `clear_resets_window_and_counts_discarded`, `clear_incarnation_and_uid_guards`, `delivery_phase_draining_and_stopped` | `remote_system_message.qnt` | `clearQueues`, `clearDelivery`, `admittedFromPeer`, `upstreamFinished` |
 | `removed_parks_no_inbound` | `remote_quarantine.qnt` | `deferInboundWith(_, false)`, `removedInstanceParksNoInbound` |
 | `live_parks_inbound_only_into_empty_slot` | `remote_quarantine.qnt` | `deferInbound` (`frame == NoFrame`, `streams != Removed`) |
+| `restart_window_new_spec` | `remote_restart_counter.qnt` | `initWith`, `deadlineAtLeastTimeout` |
+| `restart_window_within_deadline_increments` | `remote_restart_counter.qnt` | `decideWith` (`hasTimeLeft`), `restartedCountPositive`, `allowedMatchesLimit` |
+| `restart_window_expired_resets_to_one` | `remote_restart_counter.qnt` | `decideWith` (expired), `restartedCountPositive`, `deadlineAtLeastTimeout`, `deadlineCoversWindow`, `allowedMatchesLimit` |
+| `restart_window_allowed_matches_limit` | `remote_restart_counter.qnt` | `restartedCountPositive`, `allowedMatchesLimit` |
+| `restart_window_saturating_overflow_stays_denied` | `remote_restart_counter.qnt` | `decideWith` (Rust `u32` saturation at `u32::MAX`, #550) |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -75,6 +80,7 @@ abbrev ReplyKind := system_message.reply_kind.ReplyKind
 abbrev DeliveryPhase := system_message.delivery_phase.DeliveryPhase
 abbrev ReceiptDecision := system_message.receipt_decision.ReceiptDecision
 abbrev DeliveryWindow := system_message.delivery_window.DeliveryWindow
+abbrev RestartWindow := restart_window.RestartWindow
 
 -- ============================================================================
 -- 1. Framing (`remote_framing.qnt`)
@@ -1373,5 +1379,161 @@ theorem live_parks_inbound_only_into_empty_slot (state : QuarantineStreamState) 
   cases state with
   | Removed => exact absurd rfl live
   | Active | Idle => simp [quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound]
+
+-- ============================================================================
+-- 6. Restart Counter (`remote_restart_counter.qnt`, #550)
+-- ============================================================================
+
+private theorem u32_saturating_add_one_val (x : U32) (h : x.val < U32.max) :
+    (core.num.U32.saturating_add x 1#u32).val = x.val + 1 := by
+  have hm : UScalar.max UScalarTy.U32 = 2 ^ 32 - 1 := by simp [U32.max_eq]
+  simp only [core.num.U32.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  rw [hm]
+  have h1 : (1#u32).val = 1 := by scalar_tac
+  simp only [UScalar.val] at h1
+  rw [h1, Nat.min_eq_right (by scalar_tac)]
+  simp only [UScalarTy.numBits]
+  exact Nat.mod_eq_of_lt (by scalar_tac)
+
+private theorem u32_saturating_add_one_pos (x : U32) :
+    1 ≤ (core.num.U32.saturating_add x 1#u32).val := by
+  have hm : UScalar.max UScalarTy.U32 = 2 ^ 32 - 1 := by simp [U32.max_eq]
+  have h1 : (1#u32).val = 1 := by scalar_tac
+  simp only [core.num.U32.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  rw [hm]
+  simp only [UScalar.val] at h1
+  rw [h1]
+  simp only [UScalarTy.numBits]
+  have hmod : (Min.min (2 ^ 32 - 1) (x.bv.toNat + 1)) % 2 ^ 32 =
+      Min.min (2 ^ 32 - 1) (x.bv.toNat + 1) :=
+    Nat.mod_eq_of_lt (by scalar_tac)
+  rw [hmod]
+  scalar_tac
+
+private theorem u32_saturating_add_one_at_max (x : U32) (h : x.val = U32.max) :
+    (core.num.U32.saturating_add x 1#u32).val = U32.max := by
+  have hm : UScalar.max UScalarTy.U32 = 2 ^ 32 - 1 := by simp [U32.max_eq]
+  simp only [core.num.U32.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  rw [hm]
+  have h1 : (1#u32).val = 1 := by scalar_tac
+  simp only [UScalar.val] at h1
+  rw [h1, Nat.min_eq_left (by scalar_tac)]
+  simp only [UScalarTy.numBits, U32.max_eq]
+  exact Nat.mod_eq_of_lt (by scalar_tac)
+
+private theorem u64_saturating_add_ge_right (x y : U64) :
+    y.val ≤ (core.num.U64.saturating_add x y).val := by
+  have hy : y.val ≤ UScalar.max UScalarTy.U64 := by scalar_tac
+  have hm : UScalar.max UScalarTy.U64 = 2 ^ 64 - 1 := by simp [U64.max_eq]
+  simp only [core.num.U64.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  rw [hm] at hy ⊢
+  simp only [UScalarTy.numBits]
+  have hmod : (Min.min (2 ^ 64 - 1) (x.bv.toNat + y.bv.toNat)) % 2 ^ 64 =
+      Min.min (2 ^ 64 - 1) (x.bv.toNat + y.bv.toNat) :=
+    Nat.mod_eq_of_lt (by scalar_tac)
+  rw [hmod]
+  simp only [UScalar.val] at hy
+  scalar_tac
+
+private theorem u64_saturating_add_le_sum (x y : U64) :
+    (core.num.U64.saturating_add x y).val ≤ x.val + y.val := by
+  have hm : UScalar.max UScalarTy.U64 = 2 ^ 64 - 1 := by simp [U64.max_eq]
+  simp only [core.num.U64.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  rw [hm]
+  simp only [UScalarTy.numBits]
+  have hmod : (Min.min (2 ^ 64 - 1) (x.bv.toNat + y.bv.toNat)) % 2 ^ 64 =
+      Min.min (2 ^ 64 - 1) (x.bv.toNat + y.bv.toNat) :=
+    Nat.mod_eq_of_lt (by scalar_tac)
+  rw [hmod]
+  scalar_tac
+
+/- Informal: `RestartWindow::new` initializes count to 0 and deadline to `now + timeout`
+(saturating), preserving `deadline ≥ timeout` (`remote_restart_counter.qnt`: `initWith`,
+`deadlineAtLeastTimeout`). -/
+theorem restart_window_new_spec (max_restarts : U32) (timeout_nanos now_nanos : U64) :
+    restart_window.RestartWindow.new max_restarts timeout_nanos now_nanos ⦃ w =>
+      w.max_restarts = max_restarts ∧
+      w.timeout_nanos = timeout_nanos ∧
+      w.count = 0#u32 ∧
+      w.deadline_nanos = core.num.U64.saturating_add now_nanos timeout_nanos ∧
+      timeout_nanos.val ≤ w.deadline_nanos.val ⦄ := by
+  unfold restart_window.RestartWindow.new
+  simp only [lift, bind_ok, WP.spec_ok, true_and]
+  exact u64_saturating_add_ge_right now_nanos timeout_nanos
+
+/- Informal: while `now < deadline` (`deadline.hasTimeLeft()`), `record_restart` keeps
+`deadline`, increments `count` (saturating at `u32::MAX`, always `≥ 1`), and allows the restart
+iff `count' ≤ max_restarts` (`remote_restart_counter.qnt`: `decideWith`, `restartedCountPositive`,
+`allowedMatchesLimit`). -/
+theorem restart_window_within_deadline_increments (w : RestartWindow) (now_nanos : U64)
+    (hleft : now_nanos.val < w.deadline_nanos.val) :
+    restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
+      r.1.max_restarts = w.max_restarts ∧
+      r.1.timeout_nanos = w.timeout_nanos ∧
+      r.1.count = core.num.U32.saturating_add w.count 1#u32 ∧
+      r.1.deadline_nanos = w.deadline_nanos ∧
+      1 ≤ r.1.count.val ∧
+      (w.count.val < U32.max → r.1.count.val = w.count.val + 1) ∧
+      r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
+  unfold restart_window.RestartWindow.record_restart
+  have hlt : now_nanos < w.deadline_nanos := by scalar_tac
+  simp only [hlt, ↓reduceIte, lift, bind_ok]
+  refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, rfl,
+    u32_saturating_add_one_pos w.count, u32_saturating_add_one_val w.count, ?_⟩
+  congr 1
+
+/- Informal: once `deadline ≤ now` (the timeout window has expired), `record_restart` resets
+`count` to `1`, sets `deadline` to `now + timeout` (saturating), preserves
+`timeout ≤ deadline ≤ now + timeout`, and allows iff `1 ≤ max_restarts`
+(`remote_restart_counter.qnt`: `decideWith`, `restartedCountPositive`, `deadlineAtLeastTimeout`,
+`deadlineCoversWindow`, `allowedMatchesLimit`). -/
+theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U64)
+    (hexp : w.deadline_nanos.val ≤ now_nanos.val) :
+    restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
+      r.1.max_restarts = w.max_restarts ∧
+      r.1.timeout_nanos = w.timeout_nanos ∧
+      r.1.count = 1#u32 ∧
+      r.1.deadline_nanos = core.num.U64.saturating_add now_nanos w.timeout_nanos ∧
+      w.timeout_nanos.val ≤ r.1.deadline_nanos.val ∧
+      r.1.deadline_nanos.val ≤ now_nanos.val + w.timeout_nanos.val ∧
+      r.2 = decide (1 ≤ w.max_restarts.val) ⦄ := by
+  unfold restart_window.RestartWindow.record_restart
+  have hnot : ¬ (now_nanos < w.deadline_nanos) := by scalar_tac
+  simp only [hnot, ↓reduceIte, lift, bind_ok]
+  refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, rfl,
+    u64_saturating_add_ge_right now_nanos w.timeout_nanos,
+    u64_saturating_add_le_sum now_nanos w.timeout_nanos, ?_⟩
+  exact decide_eq_decide.mpr ⟨fun _ => by scalar_tac, fun _ => by scalar_tac⟩
+
+/- Informal: on every transition, `record_restart` leaves `count ≥ 1` and returns `allowed`
+matching `count' ≤ max_restarts` (`remote_restart_counter.qnt`: `restartedCountPositive`,
+`allowedMatchesLimit`). -/
+theorem restart_window_allowed_matches_limit (w : RestartWindow) (now_nanos : U64) :
+    restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
+      1 ≤ r.1.count.val ∧ r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
+  by_cases h : now_nanos.val < w.deadline_nanos.val
+  · step with restart_window_within_deadline_increments w now_nanos h
+    exact ⟨by scalar_tac, by simp [*]⟩
+  · have hexp : w.deadline_nanos.val ≤ now_nanos.val := by scalar_tac
+    step with restart_window_expired_resets_to_one w now_nanos hexp
+    have h1 : (1#u32).val = 1 := by scalar_tac
+    refine ⟨by simp [*], by simp [*]⟩
+
+/- Informal: when `count` is already at `u32::MAX` inside an active window and
+`max_restarts < u32::MAX`, saturating addition keeps `count = u32::MAX` and `allowed = false`
+instead of wrapping to a negative value as in Pekko's `Int` counter (#550). -/
+theorem restart_window_saturating_overflow_stays_denied (w : RestartWindow) (now_nanos : U64)
+    (hleft : now_nanos.val < w.deadline_nanos.val)
+    (hmax : w.count.val = U32.max)
+    (hlim : w.max_restarts.val < U32.max) :
+    restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
+      r.1.count.val = U32.max ∧ r.2 = false ⦄ := by
+  step with restart_window_within_deadline_increments w now_nanos hleft
+  have hsat := u32_saturating_add_one_at_max w.count hmax
+  refine ⟨by simp [*], ?_⟩
+  have hnotle : ¬ (r.1.count.val ≤ w.max_restarts.val) := by
+    rw [‹r.1.count = core.num.U32.saturating_add w.count 1#u32›, hsat]
+    scalar_tac
+  simp [*]
 
 end RemoteDomain.Proofs
