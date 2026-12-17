@@ -1,0 +1,23 @@
+{
+  "rust_paths": [
+    "tools/syn-check/cohesion-domain/Cargo.toml",
+    "tools/syn-check/cohesion-domain/src/lib.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/Cohesion.lean",
+    "tools/lean/Cohesion/*"
+  ],
+  "axioms_file": "Cohesion/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/syn-check/cohesion-domain",
+    "start_from": "crate::rejects,crate::FLAT_LIMIT,crate::PREFIX_LIMIT",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "Cohesion.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/Cohesion/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/Cohesion/Funs.lean"}
+    ]
+  }
+}

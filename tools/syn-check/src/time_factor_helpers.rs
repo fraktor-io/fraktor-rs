@@ -2,7 +2,10 @@
 
 //! AST analysis of local non-wall-clock wait helpers for `check_test_time_factor.py`.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+  collections::{HashMap, HashSet},
+  ptr, slice,
+};
 
 use syn::ext::IdentExt;
 use syn::{
@@ -316,7 +319,7 @@ impl<'a> FileIndex<'a> {
             is_mod_top,
             item_env.clone(),
           );
-          self.fn_ids_by_ptr.insert(std::ptr::from_ref(item_fn) as usize, id);
+          self.fn_ids_by_ptr.insert(ptr::from_ref(item_fn) as usize, id);
           self.collect_block(&item_fn.block, mod_id, item_env);
         },
         | Item::Mod(item_mod) => {
@@ -355,7 +358,7 @@ impl<'a> FileIndex<'a> {
           false,
           ScopeEnv::default(),
         );
-        self.fn_ids_by_ptr.insert(std::ptr::from_ref(item_fn) as usize, id);
+        self.fn_ids_by_ptr.insert(ptr::from_ref(item_fn) as usize, id);
         block_fns.entry(item_fn.sig.ident.to_string()).or_default().push(id);
         nested_fn_ids.push((id, &item_fn.block));
       }
@@ -370,7 +373,7 @@ impl<'a> FileIndex<'a> {
     for stmt in &block.stmts {
       match stmt {
         | Stmt::Item(Item::Fn(_) | Item::Use(_)) => {},
-        | Stmt::Item(item) => self.collect_items(std::slice::from_ref(item), mod_id, false, &block_env),
+        | Stmt::Item(item) => self.collect_items(slice::from_ref(item), mod_id, false, &block_env),
         | Stmt::Local(local) => {
           if let Some(init) = &local.init {
             self.collect_expr(&init.expr, mod_id, &block_env);
@@ -526,7 +529,7 @@ impl<'a, 'b> BodyWalker<'a, 'b> {
       if let Stmt::Item(Item::Use(item_use)) = stmt {
         bind_use_tree(&item_use.tree, &mut env);
       } else if let Stmt::Item(Item::Fn(item_fn)) = stmt {
-        match self.index.fn_ids_by_ptr.get(&(std::ptr::from_ref(item_fn) as usize)) {
+        match self.index.fn_ids_by_ptr.get(&(ptr::from_ref(item_fn) as usize)) {
           | Some(&id) => block_fns.entry(item_fn.sig.ident.to_string()).or_default().push(id),
           | None => {
             env.bindings.insert(item_fn.sig.ident.to_string(), None);
@@ -590,12 +593,12 @@ impl<'a, 'b> BodyWalker<'a, 'b> {
       },
       | Expr::While(w) => {
         let mut child = env.clone();
-        self.walk_cond(&w.cond, env, &mut child);
+        self.walk_cond(&w.cond, &mut child);
         self.walk_block(&w.body, &child);
       },
       | Expr::If(i) => {
         let mut then_env = env.clone();
-        self.walk_cond(&i.cond, env, &mut then_env);
+        self.walk_cond(&i.cond, &mut then_env);
         self.walk_block(&i.then_branch, &then_env);
         if let Some((_, else_expr)) = &i.else_branch {
           self.walk_expr(else_expr, env);
@@ -607,7 +610,7 @@ impl<'a, 'b> BodyWalker<'a, 'b> {
           let mut arm_env = env.clone();
           bind_pat_unknown(&arm.pat, &mut arm_env);
           if let Some((_, guard)) = &arm.guard {
-            self.walk_cond(guard, env, &mut arm_env);
+            self.walk_cond(guard, &mut arm_env);
           }
           self.walk_expr(&arm.body, &arm_env);
         }
@@ -732,17 +735,17 @@ impl<'a, 'b> BodyWalker<'a, 'b> {
     }
   }
 
-  fn walk_cond(&mut self, cond: &Expr, outer: &ScopeEnv, then_env: &mut ScopeEnv) {
+  fn walk_cond(&mut self, cond: &Expr, then_env: &mut ScopeEnv) {
     match cond {
       | Expr::Let(el) => {
         self.walk_expr(&el.expr, then_env);
         bind_pat_unknown(&el.pat, then_env);
       },
       | Expr::Binary(b) if matches!(b.op, syn::BinOp::And(_)) => {
-        self.walk_cond(&b.left, outer, then_env);
-        self.walk_cond(&b.right, outer, then_env);
+        self.walk_cond(&b.left, then_env);
+        self.walk_cond(&b.right, then_env);
       },
-      | Expr::Paren(p) => self.walk_cond(&p.expr, outer, then_env),
+      | Expr::Paren(p) => self.walk_cond(&p.expr, then_env),
       | _ => self.walk_expr(cond, then_env),
     }
   }
