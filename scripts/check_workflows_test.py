@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Controls for check_workflows.py.
 
@@ -22,8 +21,8 @@ from unittest import mock
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_workflows  # noqa: E402
-import check_workflows_check_pr  # noqa: E402
+import check_workflows
+import check_workflows_check_pr
 
 MAIN_PR_CI_BEFORE_694 = """
 permissions: {}
@@ -927,6 +926,86 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
 
         bad_rc, _, _ = self.run_aeneas_download(script, wf_env, "riscv64")
         self.assertNotEqual(bad_rc, 0)
+
+
+class LinuxCoverageTests(unittest.TestCase):
+    def setUp(self):
+        workflow = yaml.safe_load((check_workflows.WORKFLOWS / "linux-coverage.yml").read_text())
+        self.steps = workflow["jobs"]["coverage"]["steps"]
+        self.by_id = {step["id"]: step for step in self.steps if "id" in step}
+
+    def test_each_launch_of_the_same_binary_gets_a_private_profile_directory(self):
+        script = self.by_id["tests"]["run"]
+        runner = script.split("<<'EOF'\n", 1)[1].split("\nEOF", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for _ in range(2):
+                output = subprocess.check_output(
+                    ["bash", "-c", runner, "runner", "printenv", "LLVM_PROFILE_FILE"],
+                    env={
+                        "RUNNER_TEMP": tmp,
+                        "LLVM_PROFILE_FILE": f"{tmp}/workspace-%p-%14m.profraw",
+                        "PATH": "/usr/bin:/bin",
+                    },
+                    text=True,
+                    stderr=subprocess.PIPE,
+                )
+                path = Path(output.strip())
+                self.assertTrue(path.parent.is_dir())
+                self.assertIn("%p", path.name)
+                self.assertIn("%m", path.name)
+                paths.append(path.parent)
+            self.assertNotEqual(*paths)
+
+    def test_dump_is_separate_from_lcov_and_survives_failed_reconciliation(self):
+        self.assertNotIn("--dump", self.by_id["reports"]["run"])
+        self.assertIn("diagnostics", self.by_id)
+        step = self.by_id["diagnostics"]
+        self.assertIn("always()", step["if"])
+        self.assertIn("LLVM_COV_FLAGS=--dump cargo llvm-cov report --lcov", step["run"])
+        self.assertIn("> /dev/null 2> diagnostics/export.stderr", step["run"])
+        self.assertNotIn("llvm.info", step["run"])
+        self.assertIn("llvm-profdata show --all-functions --counts", step["run"])
+        evidence = next(s for s in self.steps if s.get("with", {}).get("name") == "linux-coverage-evidence")
+        self.assertEqual(evidence["if"], "always()")
+        for path in ("binaries.jsonl", "diagnostics/"):
+            self.assertIn(path, evidence["with"]["path"].splitlines())
+
+    def test_mismatch_blocks_publication_even_when_the_export_succeeds(self):
+        self.assertIn("integrity", self.by_id)
+        gate = self.by_id["integrity"]
+        self.assertIn("always()", gate["if"])
+        for artifact in ("html", "lcov"):
+            self.assertLess(self.steps.index(gate), self.steps.index(self.by_id[artifact]))
+            self.assertNotIn("if", self.by_id[artifact])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "diagnostics").mkdir()
+            (root / "diagnostics/profiles.tsv").write_text("binary\traw\tstaged.profraw\n")
+            for name, message in [
+                ("diagnostics/merged-inputs.txt", "other.profraw"),
+                ("reports.log", "warning: 13342 functions have mismatched data"),
+                ("diagnostics/export.stderr", "warning: 1 functions have mismatched data"),
+                ("diagnostics/individual.stderr", "hash-mismatch: rejected"),
+                ("reports.log", "warning: unknown functions have mismatched data"),
+                ("reports.log", "clean"),
+            ]:
+                for log in ("reports.log", "diagnostics/export.stderr", "diagnostics/individual.stderr"):
+                    (root / log).write_text((message if log == name else "ok") + "\n")
+                (root / "diagnostics/merged-inputs.txt").write_text(
+                    (message if name.endswith("merged-inputs.txt") else "staged.profraw") + "\n"
+                )
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", gate["run"]],
+                    cwd=root,
+                    check=False,
+                    env={"GITHUB_STEP_SUMMARY": str(root / "summary"), "PATH": "/usr/bin:/bin"},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode == 0, message == "clean", (message, result.stderr))
+                if "13342" in message:
+                    self.assertIn("13342", (root / "summary").read_text())
 
 
 if __name__ == "__main__":
