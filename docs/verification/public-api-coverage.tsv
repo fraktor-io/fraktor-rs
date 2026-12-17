@@ -410,7 +410,6 @@ pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriter
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
 pub const fn fraktor_persistence_port::DurableStateError::is_revision_conflict(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::JournalError::is_rejected(&self) -> bool	data-value
-pub const fn fraktor_persistence_port::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Self	data-value
 pub const fn fraktor_persistence_port::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::SnapshotSelection::latest() -> Self	data-value
 pub const fn fraktor_persistence_port::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-snapshot-port
@@ -3845,17 +3844,18 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&sel
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
 pub fn fraktor_persistence_port::DurableStateStorePort::delete_object(&self, persistence_id: &str, expected_revision: Option<u64>, completion: PortCompletion<Result<(), DurableStateError>>)	persistence-durable-state-port
-pub fn fraktor_persistence_port::DurableStateStorePort::get_object(&self, persistence_id: &str, completion: PortCompletion<Result<Option<DurableStateRecord>, DurableStateError>>)	persistence-durable-state-port
+pub fn fraktor_persistence_port::DurableStateStorePort::get_object(&self, persistence_id: &str, completion: PortCompletion<Result<(Option<DurableStateRecord>, u64), DurableStateError>>)	persistence-durable-state-port
 pub fn fraktor_persistence_port::DurableStateStorePort::upsert_object(&self, record: DurableStateRecord, completion: PortCompletion<Result<(), DurableStateError>>)	persistence-durable-state-port
 pub fn fraktor_persistence_port::JournalPort::delete_messages_to(&self, persistence_id: &str, to_sequence_nr: u64, completion: PortCompletion<Result<(), JournalError>>)	persistence-journal-port
 pub fn fraktor_persistence_port::JournalPort::read_highest_sequence_nr(&self, persistence_id: &str, from_sequence_nr: u64, completion: PortCompletion<Result<u64, JournalError>>)	persistence-journal-port
-pub fn fraktor_persistence_port::JournalPort::replay_messages(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, completion: PortCompletion<Result<Vec<JournalRecord>, JournalError>>)	persistence-journal-port
+pub fn fraktor_persistence_port::JournalPort::replay_messages(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, on_record: Box<dyn FnMut(JournalRecord) + Send + 'static>, completion: PortCompletion<Result<(), JournalError>>)	persistence-journal-port
 pub fn fraktor_persistence_port::JournalPort::write_messages(&self, batches: Vec<JournalWriteBatch>, completion: PortCompletion<Result<Vec<Result<(), JournalError>>, JournalError>>)	persistence-journal-port
 pub fn fraktor_persistence_port::JournalWriteBatch::highest_sequence_nr(&self) -> Option<u64>	data-value
 pub fn fraktor_persistence_port::JournalWriteBatch::into_records(self) -> Vec<JournalRecord>	data-value
 pub fn fraktor_persistence_port::JournalWriteBatch::is_empty(&self) -> bool	data-value
 pub fn fraktor_persistence_port::JournalWriteBatch::len(&self) -> usize	data-value
 pub fn fraktor_persistence_port::JournalWriteBatch::lowest_sequence_nr(&self) -> Option<u64>	data-value
+pub fn fraktor_persistence_port::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-journal-port
 pub fn fraktor_persistence_port::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
 pub fn fraktor_persistence_port::PersistencePluginId::as_str(&self) -> &str	data-value

@@ -19,17 +19,17 @@
 use alloc::string::String;
 use core::fmt;
 
-/// Type-safe, normalized identifier for a persistence plugin.
+/// Type-safe, validated identifier for a persistence plugin.
 ///
-/// Leading and trailing ASCII whitespace is trimmed and ASCII letters are normalized to
-/// lowercase so lookup keys compare consistently without HOCON classloading.
+/// Leading and trailing ASCII whitespace is trimmed while preserving case so plugin keys match
+/// Apache Pekko v2.0.0 `configPath` lookup semantics without HOCON classloading.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PersistencePluginId {
-  normalized: String,
+  value: String,
 }
 
 impl PersistencePluginId {
-  /// Normalizes and validates `raw` into a [`PersistencePluginId`].
+  /// Trims and validates `raw` into a [`PersistencePluginId`].
   ///
   /// Returns `None` if the trimmed identifier is empty, contains internal whitespace, or
   /// contains control characters.
@@ -39,13 +39,13 @@ impl PersistencePluginId {
     if trimmed.is_empty() || trimmed.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
       return None;
     }
-    Some(Self { normalized: trimmed.to_ascii_lowercase() })
+    Some(Self { value: trimmed.into() })
   }
 
-  /// Returns the normalized plugin identifier string.
+  /// Returns the validated plugin identifier string.
   #[must_use]
   pub fn as_str(&self) -> &str {
-    &self.normalized
+    &self.value
   }
 }
 
@@ -57,6 +57,6 @@ impl AsRef<str> for PersistencePluginId {
 
 impl fmt::Display for PersistencePluginId {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(&self.normalized)
+    f.write_str(&self.value)
   }
 }

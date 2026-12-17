@@ -20,11 +20,14 @@ use crate::{DurableStateError, DurableStateRecord, PortCompletion};
 
 /// Non-blocking durable state store plugin contract supporting optimistic revision CAS and tags.
 pub trait DurableStateStorePort: Send + Sync + 'static {
-  /// Reads the current durable state record for `persistence_id`, if present.
+  /// Reads the current durable state and stored revision for `persistence_id`.
+  ///
+  /// Returns `(Some(record), revision)` when present, `(None, revision)` after deletion at
+  /// `revision`, and `(None, 0)` when never stored, matching Pekko `GetObjectResult`.
   fn get_object(
     &self,
     persistence_id: &str,
-    completion: PortCompletion<Result<Option<DurableStateRecord>, DurableStateError>>,
+    completion: PortCompletion<Result<(Option<DurableStateRecord>, u64), DurableStateError>>,
   );
 
   /// Inserts or updates `record` using optimistic CAS on `record.revision` and stores its `tag`.
@@ -35,8 +38,9 @@ pub trait DurableStateStorePort: Send + Sync + 'static {
 
   /// Deletes the durable state object for `persistence_id`.
   ///
-  /// When `expected_revision` is `Some(rev)`, deletion must succeed only if the stored revision
-  /// matches `rev`, returning [`DurableStateError::RevisionConflict`] otherwise.
+  /// When `expected_revision` is `Some(rev)`, `rev` is the expected next revision (`stored + 1`).
+  /// Deletion succeeds only when `rev` equals the stored revision plus one, returning
+  /// [`DurableStateError::RevisionConflict`] otherwise. `None` deletes without a revision check.
   fn delete_object(
     &self,
     persistence_id: &str,

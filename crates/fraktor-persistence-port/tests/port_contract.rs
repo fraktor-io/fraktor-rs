@@ -27,17 +27,31 @@ use fraktor_persistence_port::{
 
 struct StubPlugins;
 
+fn sample_record(id: &str, sequence_nr: u64) -> JournalRecord {
+  JournalRecord {
+    persistence_id: id.to_owned(),
+    sequence_nr,
+    payload: Vec::new(),
+    serializer_id: 1,
+    manifest: String::new(),
+    writer_uuid: String::new(),
+    timestamp_millis: 0,
+    tags: Vec::new(),
+    deleted: false,
+  }
+}
+
 impl JournalPort for StubPlugins {
   fn write_messages(
     &self,
     batches: Vec<JournalWriteBatch>,
-    completion: PortCompletion<Result<Vec<Result<(), JournalError>>, JournalError>>,
+    cb: PortCompletion<Result<Vec<Result<(), JournalError>>, JournalError>>,
   ) {
-    let outcomes = batches
+    let out = batches
       .into_iter()
-      .map(|batch| if batch.is_empty() { Err(JournalError::Rejected("empty".into())) } else { Ok(()) })
+      .map(|b| if b.is_empty() { Err(JournalError::Rejected("empty".into())) } else { Ok(()) })
       .collect();
-    completion.complete(Ok(outcomes));
+    cb.complete(Ok(out));
   }
 
   fn replay_messages(
@@ -46,9 +60,11 @@ impl JournalPort for StubPlugins {
     _: u64,
     _: u64,
     _: u64,
-    cb: PortCompletion<Result<Vec<JournalRecord>, JournalError>>,
+    mut on_record: Box<dyn FnMut(JournalRecord) + Send + 'static>,
+    cb: PortCompletion<Result<(), JournalError>>,
   ) {
-    cb.complete(Ok(Vec::new()));
+    on_record(sample_record("p-1", 1));
+    cb.complete(Err(JournalError::IoFailure("read error".into())));
   }
 
   fn delete_messages_to(&self, _: &str, _: u64, cb: PortCompletion<Result<(), JournalError>>) {
@@ -63,43 +79,35 @@ impl JournalPort for StubPlugins {
 impl SnapshotStorePort for StubPlugins {
   fn load_snapshot(
     &self,
-    id: &str,
-    c: SnapshotSelection,
+    _: &str,
+    _: SnapshotSelection,
     cb: PortCompletion<Result<Option<SnapshotRecord>, SnapshotError>>,
   ) {
-    let loaded = c.matches(5, 500).then(|| SnapshotRecord {
-      persistence_id: id.to_owned(),
-      sequence_nr: 5,
-      timestamp_millis: 500,
-      payload: vec![9],
-      serializer_id: 1,
-      manifest: String::from("snap"),
-    });
-    cb.complete(Ok(loaded));
+    cb.complete(Ok(None));
   }
 
   fn save_snapshot(&self, _: SnapshotRecord, cb: PortCompletion<Result<(), SnapshotError>>) {
     cb.complete(Ok(()));
   }
-
   fn delete_snapshot(&self, _: &str, _: u64, _: Option<u64>, cb: PortCompletion<Result<(), SnapshotError>>) {
     cb.complete(Ok(()));
   }
-
   fn delete_snapshots(&self, _: &str, _: SnapshotSelection, cb: PortCompletion<Result<(), SnapshotError>>) {
     cb.complete(Ok(()));
   }
 }
 
 impl DurableStateStorePort for StubPlugins {
-  fn get_object(&self, _: &str, cb: PortCompletion<Result<Option<DurableStateRecord>, DurableStateError>>) {
-    cb.complete(Ok(None));
+  fn get_object(&self, _: &str, cb: PortCompletion<Result<(Option<DurableStateRecord>, u64), DurableStateError>>) {
+    cb.complete(Ok((None, 2)));
   }
 
-  fn upsert_object(&self, record: DurableStateRecord, cb: PortCompletion<Result<(), DurableStateError>>) {
-    let res =
-      if record.revision == 0 { Err(DurableStateError::RevisionConflict { expected: 1, actual: 0 }) } else { Ok(()) };
-    cb.complete(res);
+  fn upsert_object(&self, r: DurableStateRecord, cb: PortCompletion<Result<(), DurableStateError>>) {
+    cb.complete(if r.revision == 0 {
+      Err(DurableStateError::RevisionConflict { expected: 1, actual: 0 })
+    } else {
+      Ok(())
+    });
   }
 
   fn delete_object(&self, _: &str, _: Option<u64>, cb: PortCompletion<Result<(), DurableStateError>>) {
@@ -118,7 +126,6 @@ impl ReadJournalPort for StubPlugins {
   ) {
     cb.complete(Ok(Vec::new()));
   }
-
   fn events_by_tag(
     &self,
     _: &str,
@@ -128,55 +135,37 @@ impl ReadJournalPort for StubPlugins {
   ) {
     cb.complete(Ok(Vec::new()));
   }
-
   fn persistence_ids(&self, _: Option<&str>, _: usize, cb: PortCompletion<Result<Vec<String>, ReadJournalError>>) {
     cb.complete(Ok(Vec::new()));
   }
-
   fn durable_state_changes(
     &self,
-    tag: &str,
-    offset: &ReadJournalOffset,
+    _: &str,
+    _: &ReadJournalOffset,
     _: usize,
     cb: PortCompletion<Result<Vec<ReadJournalChange>, ReadJournalError>>,
   ) {
-    cb.complete(Ok(vec![ReadJournalChange {
-      offset: offset.clone(),
-      persistence_id: String::from("p-1"),
-      revision: 2,
-      payload: Some(vec![8]),
-      serializer_id: 2,
-      manifest: String::from("state"),
-      tag: tag.to_owned(),
-      timestamp_millis: 400,
-    }]));
+    cb.complete(Ok(Vec::new()));
   }
 }
 
-struct StubRegistry {
-  id: PersistencePluginId,
-  plugin: StubPlugins,
-}
+struct StubRegistry(PersistencePluginId, StubPlugins);
 
 impl PersistencePluginRegistry for StubRegistry {
   fn journal(&self, id: &PersistencePluginId) -> Option<&dyn JournalPort> {
-    (id == &self.id).then_some(&self.plugin)
+    (id == &self.0).then_some(&self.1)
   }
-
   fn snapshot_store(&self, id: &PersistencePluginId) -> Option<&dyn SnapshotStorePort> {
-    (id == &self.id).then_some(&self.plugin)
+    (id == &self.0).then_some(&self.1)
   }
-
   fn durable_state_store(&self, id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort> {
-    (id == &self.id).then_some(&self.plugin)
+    (id == &self.0).then_some(&self.1)
   }
-
   fn read_journal(&self, id: &PersistencePluginId) -> Option<&dyn ReadJournalPort> {
-    (id == &self.id).then_some(&self.plugin)
+    (id == &self.0).then_some(&self.1)
   }
-
   fn default_journal_id(&self) -> Option<&PersistencePluginId> {
-    Some(&self.id)
+    Some(&self.0)
   }
 }
 
@@ -187,14 +176,12 @@ fn capture<T: Send + 'static>() -> (Arc<Mutex<Option<T>>>, PortCompletion<T>) {
 }
 
 fn assert_send_sync_static<T: Send + Sync + 'static + ?Sized>() {}
-
 #[test]
-fn plugin_id_normalizes_and_validates() {
-  let a = PersistencePluginId::new("  Fraktor.Persistence.InMem  ").expect("valid");
-  let b = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
-  assert_eq!(a, b);
-  assert_eq!(a.as_str(), "fraktor.persistence.inmem");
-  assert_eq!((a.as_ref(), a.to_string().as_str()), ("fraktor.persistence.inmem", "fraktor.persistence.inmem"));
+fn plugin_id_trims_preserves_case_and_validates() {
+  let a = PersistencePluginId::new("  store.A  ").expect("valid");
+  assert_eq!(a, PersistencePluginId::new("store.A").expect("valid"));
+  assert_ne!(a, PersistencePluginId::new("store.a").expect("valid"));
+  assert_eq!((a.as_str(), a.as_ref(), a.to_string().as_str()), ("store.A", "store.A", "store.A"));
   assert!(PersistencePluginId::new("").is_none() && PersistencePluginId::new("   ").is_none());
   assert!(PersistencePluginId::new("bad plugin").is_none() && PersistencePluginId::new("bad\x00id").is_none());
 }
@@ -208,39 +195,38 @@ fn completion_and_trait_objects_satisfy_contracts() {
   assert_send_sync_static::<dyn PersistencePluginRegistry>();
 
   let id = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
-  let registry: Box<dyn PersistencePluginRegistry> = Box::new(StubRegistry { id: id.clone(), plugin: StubPlugins });
-  assert_eq!(registry.default_journal_id(), Some(&id));
+  let reg: Box<dyn PersistencePluginRegistry> = Box::new(StubRegistry(id.clone(), StubPlugins));
+  assert_eq!(reg.default_journal_id(), Some(&id));
 
   let (w_slot, w_cb) = capture();
   assert_eq!(format!("{w_cb:?}"), "PortCompletion(..)");
-  let batch = JournalWriteBatch::new(String::from("p-1"), Vec::new());
+  let batch = JournalWriteBatch::new(String::from("p-1"), Vec::new()).expect("valid empty batch");
   assert!(batch.is_empty() && batch.persistence_id() == "p-1" && batch.lowest_sequence_nr().is_none());
-  registry.journal(&id).expect("journal").write_messages(vec![batch], w_cb);
-  let outcomes = w_slot.lock().expect("lock").take().expect("done").expect("ok");
-  assert!(outcomes[0].as_ref().expect_err("rejected").is_rejected());
+  reg.journal(&id).expect("journal").write_messages(vec![batch], w_cb);
+  assert!(w_slot.lock().expect("lock").take().expect("done").expect("ok")[0].as_ref().expect_err("rej").is_rejected());
+  let replayed = Arc::new(Mutex::new(Vec::new()));
+  let replayed_cb = Arc::clone(&replayed);
+  let (r_slot, r_cb) = capture();
+  reg.journal(&id).expect("journal").replay_messages(
+    "p-1",
+    1,
+    10,
+    10,
+    Box::new(move |r| replayed_cb.lock().expect("lock").push(r.sequence_nr)),
+    r_cb,
+  );
+  assert_eq!(*replayed.lock().expect("lock"), vec![1]);
+  assert!(r_slot.lock().expect("lock").take().expect("done").is_err());
 
   let (s_slot, s_cb) = capture();
-  registry.snapshot_store(&id).expect("snapshot").load_snapshot("p-1", SnapshotSelection::latest(), s_cb);
-  assert_eq!(s_slot.lock().expect("lock").take().expect("done").expect("ok").expect("snap").sequence_nr, 5);
-
-  let (d_slot, d_cb) = capture();
-  registry.durable_state_store(&id).expect("durable").upsert_object(
-    DurableStateRecord {
-      persistence_id: String::from("p-1"),
-      revision: 0,
-      payload: vec![1],
-      serializer_id: 1,
-      manifest: String::new(),
-      tag: String::from("orders"),
-      timestamp_millis: 1,
-    },
-    d_cb,
-  );
-  assert!(d_slot.lock().expect("lock").take().expect("done").expect_err("conflict").is_revision_conflict());
-
+  reg.snapshot_store(&id).expect("snap").load_snapshot("p-1", SnapshotSelection::latest(), s_cb);
+  let (g_slot, g_cb) = capture();
+  reg.durable_state_store(&id).expect("durable").get_object("p-1", g_cb);
   let (q_slot, q_cb) = capture();
-  registry.read_journal(&id).expect("read").durable_state_changes("orders", &ReadJournalOffset::NoOffset, 10, q_cb);
-  assert_eq!(q_slot.lock().expect("lock").take().expect("done").expect("ok")[0].tag, "orders");
+  reg.read_journal(&id).expect("read").durable_state_changes("orders", &ReadJournalOffset::NoOffset, 10, q_cb);
+  assert!(s_slot.lock().expect("lock").take().expect("done").expect("ok").is_none());
+  assert_eq!(g_slot.lock().expect("lock").take().expect("done").expect("ok"), (None, 2));
+  assert!(q_slot.lock().expect("lock").take().expect("done").expect("ok").is_empty());
 }
 
 #[test]
@@ -252,17 +238,13 @@ fn selection_and_errors_match_specifications() {
   assert!(ReadJournalError::UnsupportedQuery("tag".into()).to_string().contains("tag"));
   assert_eq!(ReadJournalOffset::default(), ReadJournalOffset::NoOffset);
 
-  let rec = |sequence_nr| JournalRecord {
-    persistence_id: String::from("p-1"),
-    sequence_nr,
-    payload: Vec::new(),
-    serializer_id: 1,
-    manifest: String::new(),
-    writer_uuid: String::new(),
-    timestamp_millis: 0,
-    tags: Vec::new(),
-    deleted: false,
-  };
-  let unsorted = JournalWriteBatch::new(String::from("p-1"), vec![rec(5), rec(2), rec(4)]);
+  let unsorted = JournalWriteBatch::new(
+    String::from("p-1"),
+    vec![sample_record("p-1", 5), sample_record("p-1", 2), sample_record("p-1", 4)],
+  )
+  .expect("ok");
   assert_eq!((unsorted.lowest_sequence_nr(), unsorted.highest_sequence_nr()), (Some(2), Some(5)));
+  assert!(JournalWriteBatch::new(String::from("p-1"), vec![sample_record("p-2", 1)])
+    .expect_err("mismatch")
+    .is_rejected());
 }

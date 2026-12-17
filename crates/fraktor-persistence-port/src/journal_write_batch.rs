@@ -18,7 +18,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use crate::JournalRecord;
+use crate::{JournalError, JournalRecord};
 
 /// A batch of [`JournalRecord`] entries that must be persisted atomically for one entity.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,9 +29,16 @@ pub struct JournalWriteBatch {
 
 impl JournalWriteBatch {
   /// Creates an atomic write batch for `persistence_id`.
-  #[must_use]
-  pub const fn new(persistence_id: String, records: Vec<JournalRecord>) -> Self {
-    Self { persistence_id, records }
+  ///
+  /// # Errors
+  ///
+  /// Returns [`JournalError::Rejected`] if any record's `persistence_id` differs from
+  /// `persistence_id`.
+  pub fn new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError> {
+    if records.iter().any(|record| record.persistence_id != persistence_id) {
+      return Err(JournalError::Rejected("record persistence_id mismatch".into()));
+    }
+    Ok(Self { persistence_id, records })
   }
 
   /// Returns the persistence identifier that owns this batch.

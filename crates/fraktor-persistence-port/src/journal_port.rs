@@ -16,7 +16,7 @@
 
 //! Sans-IO non-blocking journal plugin SPI.
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 
 use crate::{JournalError, JournalRecord, JournalWriteBatch, PortCompletion};
 
@@ -38,13 +38,17 @@ pub trait JournalPort: Send + Sync + 'static {
 
   /// Replays up to `max` persisted records for `persistence_id` within
   /// `from_sequence_nr..=to_sequence_nr` in ascending sequence order.
+  ///
+  /// Each recovered record is delivered incrementally to `on_record` before `completion` finishes,
+  /// preserving already-replayed records if a later read fails.
   fn replay_messages(
     &self,
     persistence_id: &str,
     from_sequence_nr: u64,
     to_sequence_nr: u64,
     max: u64,
-    completion: PortCompletion<Result<Vec<JournalRecord>, JournalError>>,
+    on_record: Box<dyn FnMut(JournalRecord) + Send + 'static>,
+    completion: PortCompletion<Result<(), JournalError>>,
   );
 
   /// Deletes all persisted records for `persistence_id` up to and including `to_sequence_nr`.
@@ -55,8 +59,10 @@ pub trait JournalPort: Send + Sync + 'static {
     completion: PortCompletion<Result<(), JournalError>>,
   );
 
-  /// Reads the highest persisted sequence number for `persistence_id` starting at or above
-  /// `from_sequence_nr`, returning `0` if no events have been persisted.
+  /// Reads the highest persisted sequence number for `persistence_id`, returning `0` if none exist.
+  ///
+  /// `from_sequence_nr` is a search hint where the journal may begin scanning, not a lower-bound
+  /// filter on the returned sequence number.
   fn read_highest_sequence_nr(
     &self,
     persistence_id: &str,
