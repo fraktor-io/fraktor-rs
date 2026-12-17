@@ -46,7 +46,7 @@ fn graphql_credentials_are_scoped_to_the_operation() {
     for query in [LIST, READ, READY] {
       let command = auth.command(query);
       if query == READY && !act {
-        assert!(matches!(command, Err(super::Stop)));
+        assert!(matches!(command, Err(super::Stop(..))));
         continue;
       }
       let command = command.unwrap();
@@ -63,8 +63,16 @@ fn graphql_credentials_are_scoped_to_the_operation() {
 fn act_requires_a_write_token_before_listing_drafts() {
   use super::{Credentials, Stop};
   for missing in [None, Some(String::new())] {
-    assert!(matches!(Credentials::new(true, "reader".into(), missing.clone()), Err(Stop)));
+    assert!(matches!(Credentials::new(true, "reader".into(), missing.clone()), Err(Stop(..))));
     assert!(Credentials::new(false, "reader".into(), missing).is_ok());
   }
-  assert!(matches!(Credentials::new(false, String::new(), None), Err(Stop)));
+  assert!(matches!(Credentials::new(false, String::new(), None), Err(Stop(..))));
+}
+
+#[test]
+fn diagnostics_only_include_known_error_categories() {
+  use super::{decode, Stop};
+  let body = br#"{"errors":[{"type":"FORBIDDEN","message":"sensitive detail"}]}"#;
+  assert_eq!(decode("read", false, body, b""), Err(Stop("read", "FORBIDDEN")));
+  assert_eq!(decode("list", false, b"", b"gh: sensitive detail (HTTP 403)"), Err(Stop("list", "HTTP 403")));
 }

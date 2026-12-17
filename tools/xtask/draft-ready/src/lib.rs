@@ -138,7 +138,7 @@ impl Snapshot {
 #[derive(Debug, PartialEq)]
 pub enum Failure {
   Skip,
-  Stop,
+  Stop(&'static str, &'static str),
 }
 
 fn out_of_quota<'a>(labels: impl Iterator<Item = &'a Value>) -> Result<bool, Failure> {
@@ -147,6 +147,15 @@ fn out_of_quota<'a>(labels: impl Iterator<Item = &'a Value>) -> Result<bool, Fai
     priority |= exempt(label["name"].as_str().ok_or(Failure::Skip)?);
   }
   Ok(priority)
+}
+
+fn missing_required_check(pr: &Value) -> bool {
+  let contexts = &pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+  let Some(nodes) = contexts["nodes"].as_array() else {
+    return false;
+  };
+  contexts["totalCount"] == nodes.len() as u64
+    && REQUIRED.iter().any(|(name, _)| !nodes.iter().any(|node| node["name"] == *name))
 }
 
 fn occupies_slot(s: &Snapshot) -> Result<bool, Failure> {
@@ -172,18 +181,18 @@ fn inventory<'a>(
   let mut count = 0u32;
   let mut drafts = Vec::new();
   for (id, p) in prs {
-    if p["isInMergeQueue"].as_bool().ok_or(Failure::Stop)? {
+    if p["isInMergeQueue"].as_bool().ok_or(Failure::Stop("inventory", "invalid isInMergeQueue"))? {
       continue;
     }
-    let labels = p["labels"]["nodes"].as_array().ok_or(Failure::Stop)?;
-    let total = p["labels"]["totalCount"].as_u64().ok_or(Failure::Stop)?;
-    let draft = p["isDraft"].as_bool().ok_or(Failure::Stop)?;
+    let labels = p["labels"]["nodes"].as_array().ok_or(Failure::Stop("inventory", "invalid labels.nodes"))?;
+    let total = p["labels"]["totalCount"].as_u64().ok_or(Failure::Stop("inventory", "invalid labels.totalCount"))?;
+    let draft = p["isDraft"].as_bool().ok_or(Failure::Stop("inventory", "invalid isDraft"))?;
     let priority = if total == labels.len() as u64 {
       out_of_quota(labels.iter())
     } else if total > 100 && labels.len() == 100 {
       read(id).and_then(|s| out_of_quota(s.labels.values()))
     } else {
-      return Err(Failure::Stop);
+      return Err(Failure::Stop("inventory", "incomplete labels"));
     };
     let priority = match priority {
       | Ok(value) => value,
@@ -196,12 +205,15 @@ fn inventory<'a>(
         }
         continue;
       },
-      | Err(Failure::Stop) => return Err(Failure::Stop),
+      | Err(e @ Failure::Stop(..)) => return Err(e),
     };
     if draft {
-      let created = p["createdAt"].as_str().filter(|v| !v.is_empty()).ok_or(Failure::Stop)?;
-      let number = p["number"].as_u64().ok_or(Failure::Stop)?;
+      let created =
+        p["createdAt"].as_str().filter(|v| !v.is_empty()).ok_or(Failure::Stop("inventory", "invalid createdAt"))?;
+      let number = p["number"].as_u64().ok_or(Failure::Stop("inventory", "invalid number"))?;
       drafts.push((Priority::new(priority, created, number), id.as_str()));
+    } else if !priority && missing_required_check(p) {
+      count = count.saturating_add(1);
     } else if !priority {
       let busy = match read(id).and_then(|s| occupies_slot(&s)) {
         | Ok(value) => value,
@@ -209,7 +221,7 @@ fn inventory<'a>(
           eprintln!("{id} incomplete Ready read counted as active");
           true
         },
-        | Err(Failure::Stop) => return Err(Failure::Stop),
+        | Err(e @ Failure::Stop(..)) => return Err(e),
       };
       count = count.saturating_add(u32::from(busy));
     }
@@ -244,7 +256,7 @@ pub fn reconcile(
       Ok(first == read(id)?)
     });
     let verdict = match candidate {
-      | Err(Failure::Stop) => return Err(Failure::Stop),
+      | Err(e @ Failure::Stop(..)) => return Err(e),
       | Err(Failure::Skip) => "defer:incomplete-read",
       | Ok(false) => "defer:ineligible-or-changed",
       | Ok(true) => match budget.admit(priority.exempt()) {
@@ -252,7 +264,10 @@ pub fn reconcile(
         | Verdict::AtCapacity => "defer:wip-cap",
         | decision => {
           if act {
-            promote(id).map_err(|_| Failure::Stop)?;
+            promote(id).map_err(|e| match e {
+              | Failure::Skip => Failure::Stop("promote", "unconfirmed mutation"),
+              | fatal => fatal,
+            })?;
           }
           if decision == Verdict::OutOfQuota {
             "promote:out-of-quota"

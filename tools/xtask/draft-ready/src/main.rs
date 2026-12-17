@@ -2,13 +2,20 @@
 use draft_ready::Failure::{Skip, Stop};
 use draft_ready::{reconcile, Failure, Nodes, Snapshot};
 use serde_json::Value;
-use std::{collections::HashSet, env, process::Command};
+use std::{
+  collections::HashSet,
+  env,
+  process::{Command, ExitCode},
+};
 
 const LIST: &str = r#"query($cursor:String){
   repository(owner:"fraktor-io", name:"fraktor-rs"){
     pullRequests(first:100,after:$cursor,states:OPEN,baseRefName:"main"){
       totalCount pageInfo{hasNextPage endCursor} nodes{
         id number isDraft createdAt isInMergeQueue labels(first:100){totalCount nodes{name}}
+        commits(last:1){nodes{commit{statusCheckRollup{
+          contexts(first:100){totalCount nodes{... on CheckRun{name}}}
+        }}}}
       }
     }
   }
@@ -41,8 +48,11 @@ struct Credentials {
 impl Credentials {
   fn new(act: bool, read: String, write: Option<String>) -> Result<Self, Failure> {
     let write = write.filter(|token| act && !token.trim().is_empty());
-    if read.trim().is_empty() || (act && write.is_none()) {
-      return Err(Stop);
+    if read.trim().is_empty() {
+      return Err(Stop("credentials", "missing read credential"));
+    }
+    if act && write.is_none() {
+      return Err(Stop("credentials", "missing write credential"));
     }
     Ok(Self { read, write })
   }
@@ -50,8 +60,8 @@ impl Credentials {
   fn command(&self, query: &str) -> Result<Command, Failure> {
     let token = match query {
       | LIST | READ => &self.read,
-      | READY => self.write.as_ref().ok_or(Stop)?,
-      | _ => return Err(Stop),
+      | READY => self.write.as_ref().ok_or(Stop("promote", "missing write credential"))?,
+      | _ => return Err(Stop("graphql", "unknown operation")),
     };
     let mut cmd = Command::new("timeout");
     cmd.env_remove("DRAFT_READY_READ_TOKEN").env_remove("DRAFT_READY_WRITE_TOKEN").env("GH_TOKEN", token);
@@ -67,24 +77,36 @@ fn graphql(auth: &Credentials, query: &str, vars: &[(&str, Option<&str>)]) -> Re
       cmd.args(["-f", &format!("{key}={v}")]);
     }
   }
-  let out = cmd.output().map_err(|_| Stop)?;
-  let error = String::from_utf8_lossy(&out.stderr);
-  if ["HTTP 401", "HTTP 403", "HTTP 429", "Resource not accessible", "rate limit"].iter().any(|s| error.contains(s)) {
-    return Err(Stop);
+  let operation = match query {
+    | LIST => "list",
+    | READ => "read",
+    | _ => "promote",
+  };
+  let out = cmd.output().map_err(|_| Stop(operation, "cannot start gh via timeout"))?;
+  decode(operation, out.status.success(), &out.stdout, &out.stderr)
+}
+
+fn decode(operation: &'static str, success: bool, stdout: &[u8], stderr: &[u8]) -> Result<Value, Failure> {
+  let error = String::from_utf8_lossy(stderr);
+  for reason in ["HTTP 401", "HTTP 403", "HTTP 429", "Resource not accessible", "rate limit"] {
+    if error.contains(reason) {
+      return Err(Stop(operation, reason));
+    }
   }
-  let body: Value = serde_json::from_slice(&out.stdout).map_err(|_| Skip)?;
-  if body["errors"].as_array().is_some_and(|errors| {
-    errors.iter().any(|e| {
-      matches!(e["type"].as_str(), Some("FORBIDDEN" | "UNAUTHORIZED" | "RATE_LIMITED"))
-        || matches!(
-          e["extensions"]["code"].as_str(),
-          Some("undefinedField" | "argumentLiteralsIncompatible" | "FORBIDDEN" | "UNAUTHENTICATED")
-        )
-    })
-  }) {
-    return Err(Stop);
+  let body: Value = serde_json::from_slice(stdout).map_err(|_| Skip)?;
+  if let Some(errors) = body["errors"].as_array() {
+    for e in errors {
+      let reason = ["FORBIDDEN", "UNAUTHORIZED", "RATE_LIMITED"].into_iter().find(|&s| e["type"] == s).or_else(|| {
+        ["undefinedField", "argumentLiteralsIncompatible", "FORBIDDEN", "UNAUTHENTICATED"]
+          .into_iter()
+          .find(|&s| e["extensions"]["code"] == s)
+      });
+      if let Some(reason) = reason {
+        return Err(Stop(operation, reason));
+      }
+    }
   }
-  if !out.status.success() || body.get("errors").is_some() || !body["data"].is_object() {
+  if !success || body.get("errors").is_some() || !body["data"].is_object() {
     return Err(Skip);
   }
   Ok(body["data"].clone())
@@ -174,15 +196,24 @@ fn promote(auth: &Credentials, id: &str) -> Result<(), Failure> {
   let data = graphql(auth, READY, &[("id", Some(id))])?;
   let result = &data["markPullRequestReadyForReview"]["pullRequest"];
   if result["id"] != id || result["isDraft"] != false {
-    return Err(Stop);
+    return Err(Stop("promote", "unexpected mutation response"));
   }
   Ok(())
 }
 
-fn main() -> Result<(), Failure> {
+fn main() -> ExitCode {
+  match run() {
+    | Ok(()) => return ExitCode::SUCCESS,
+    | Err(Stop(operation, reason)) => eprintln!("draft-ready: {operation}: {reason}"),
+    | Err(Skip) => eprintln!("draft-ready: list: incomplete GraphQL response or pagination"),
+  }
+  ExitCode::FAILURE
+}
+
+fn run() -> Result<(), Failure> {
   let auth = Credentials::new(
     env::var("AUTO_READY_MODE").as_deref() == Ok("act"),
-    env::var("DRAFT_READY_READ_TOKEN").map_err(|_| Stop)?,
+    env::var("DRAFT_READY_READ_TOKEN").unwrap_or_default(),
     env::var("DRAFT_READY_WRITE_TOKEN").ok(),
   )?;
   let mut prs = Pages::default();

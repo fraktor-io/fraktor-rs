@@ -117,7 +117,7 @@ fn replay(rows: &[Value]) -> Vec<Step> {
         reads[i] += 1;
         let v = &rows[i]["view"];
         if v["fatal"] == true {
-          return Err(Failure::Stop);
+          return Err(Failure::Stop("read", "FORBIDDEN"));
         }
         if v["readable"] == false || v["complete"] == false {
           return Err(Failure::Skip);
@@ -138,7 +138,7 @@ fn replay(rows: &[Value]) -> Vec<Step> {
         Ok(())
       },
     );
-    if outcome == Err(Failure::Stop) {
+    if matches!(outcome, Err(Failure::Stop(..))) {
       stopped_at = Some(last.unwrap());
       break;
     }
@@ -285,11 +285,11 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
     true,
     |id| {
       assert_eq!(id, "a");
-      Err(Failure::Stop)
+      Err(Failure::Stop("read", "FORBIDDEN"))
     },
     |_| panic!(),
   );
-  assert_eq!(result, Err(Failure::Stop));
+  assert_eq!(result, Err(Failure::Stop("read", "FORBIDDEN")));
 }
 
 fn clean() -> Snapshot {
@@ -457,7 +457,10 @@ fn admission_limits() {
 fn incomplete_inventory_prevents_writes_and_shadow_never_mutates() {
   let mut prs = listing(["1".into(), "2".into()]);
   prs.get_mut("2").unwrap()["labels"]["totalCount"] = json!(2);
-  assert_eq!(reconcile(prs, "1", true, |_| Ok(clean()), |_| panic!()), Err(Failure::Stop));
+  assert_eq!(
+    reconcile(prs, "1", true, |_| Ok(clean()), |_| panic!()),
+    Err(Failure::Stop("inventory", "incomplete labels"))
+  );
   let prs = listing(["1".into(), "2".into()]);
   let mut reads = 0;
   reconcile(
@@ -495,4 +498,56 @@ fn incomplete_label_pages_isolate_drafts_and_reserve_ready_slots() {
     assert_eq!(result, Ok(()), "draft={draft}");
     assert_eq!(writes, if draft { vec!["2", "3"] } else { vec!["2"] });
   }
+}
+
+#[test]
+fn missing_required_gate_reserves_capacity_without_a_detail_request() {
+  let mut prs = listing(["1".into(), "2".into()]);
+  let ready = prs.get_mut("1").unwrap();
+  ready["isDraft"] = json!(false);
+  ready["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":{
+    "totalCount":2,"nodes":[{"name":"Run CI / check"},{"name":"Docs CI Gate"}]
+  }}}}]});
+  let mut reads = Vec::new();
+  reconcile(
+    prs,
+    "1",
+    true,
+    |id| {
+      reads.push(id.to_owned());
+      Ok(clean())
+    },
+    |_| panic!("busy Ready PR must reserve the slot"),
+  )
+  .unwrap();
+  assert_eq!(reads, ["2", "2"]);
+}
+
+#[test]
+fn partial_or_potentially_green_inventory_retains_fatal_detail_errors() {
+  let names: Vec<_> = clean().checks.into_values().map(|c| json!({"name":c["name"]})).collect();
+  for contexts in [
+    json!({"totalCount":names.len(),"nodes":names}),
+    json!({"totalCount":101,"nodes":vec![json!({"name":"other"});100]}),
+  ] {
+    let mut prs = listing(["1".into()]);
+    let ready = prs.get_mut("1").unwrap();
+    ready["isDraft"] = json!(false);
+    ready["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":contexts}}}]});
+    let result = reconcile(prs, "1", false, |_| Err(Failure::Stop("read", "FORBIDDEN")), |_| panic!());
+    assert_eq!(result, Err(Failure::Stop("read", "FORBIDDEN")));
+  }
+}
+
+#[test]
+fn shadow_stop_identifies_missing_credentials_without_echoing_input() {
+  let out = std::process::Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+    .env("AUTO_READY_MODE", "shadow")
+    .env_remove("DRAFT_READY_READ_TOKEN")
+    .env_remove("DRAFT_READY_WRITE_TOKEN")
+    .env("DRAFT_READY_MAX_ACTIVE_READY", "sentinel-never-print")
+    .output()
+    .unwrap();
+  assert!(!out.status.success());
+  assert_eq!(String::from_utf8(out.stderr).unwrap().trim(), "draft-ready: credentials: missing read credential");
 }
