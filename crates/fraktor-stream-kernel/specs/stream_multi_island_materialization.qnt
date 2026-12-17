@@ -112,6 +112,11 @@ module stream_multi_island_materialization {
     },
   }
 
+  action finished: bool = all {
+    st.matFailed or (st.materialized and st.i0Stopped and st.i1Stopped),
+    st' = st,
+  }
+
   action step: bool = any {
     configureBadSecondDispatcher,
     materializeGraphOk,
@@ -120,6 +125,7 @@ module stream_multi_island_materialization {
     stopIsland0,
     fireIsland1Timer,
     stopIsland1,
+    finished,
   }
 
   val rollbackLeavesZeroRetainedAndTimers: bool =
