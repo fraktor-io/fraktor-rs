@@ -19,14 +19,20 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed::adapter::ClassicActorSystemOps;
 use fraktor_actor_typed::behavior::Behaviors;
+use fraktor_actor_typed::context::ActorContext;
 use fraktor_actor_typed::extension::{Extension, ExtensionId, ExtensionKey, ExtensionSetup, TypedExtensionsSetup};
+use fraktor_actor_typed::props::Props;
+use fraktor_testkit_typed::TestKitSettings;
 use serde_json::Value;
 
 #[derive(Debug)]
@@ -65,15 +71,15 @@ impl ExtensionId for ModelExtId {
 struct Obs([String; 2], [usize; 2], [String; 2], bool, String);
 
 fn pair<T>(v: &Value, f: impl Fn(&Value) -> T) -> [T; 2] {
-  let mut m: BTreeMap<u64, T> = v["#map"]
+  let m: BTreeMap<u64, T> = v["#map"]
     .as_array()
     .expect("#map")
     .iter()
     .map(|p| (p[0]["#bigint"].as_str().expect("k").parse().expect("u64"), f(&p[1])))
     .collect();
-  [m.remove(&1).expect("1"), m.remove(&2).expect("2")]
+  let mut vals = m.into_values();
+  [vals.next().expect("1"), vals.next().expect("2")]
 }
-
 fn expected(s: &Value) -> Obs {
   let sv = |v: &Value| v.as_str().expect("s").to_owned();
   let nv = |v: &Value| v["#bigint"].as_str().expect("n").parse().expect("usize");
@@ -85,13 +91,19 @@ fn expected(s: &Value) -> Obs {
     sv(&s["lastOutcome"]),
   )
 }
-
 fn run_missing(is_lib: bool) -> bool {
-  let missing: Result<ModelExtId, ExtensionError> = Err(ExtensionError::new("ClassNotFoundException", "missing"));
-  let ext = TypedExtensionsSetup::new();
-  let ext = if is_lib { ext.with_library_extension_result(missing) } else { ext.with_extension_result(missing) };
-  let cfg = ActorSystemSetup::empty().with_setup(ext);
-  match ActorSystem::<()>::try_with_setup(Behaviors::empty(), "MbtMissing", Arc::new(ChannelBoundary::new()), cfg) {
+  let err: Result<ModelExtId, ExtensionError> = Err(ExtensionError::new("ClassNotFoundException", "missing"));
+  let ext = if is_lib {
+    TypedExtensionsSetup::new().with_library_extension_result(err)
+  } else {
+    TypedExtensionsSetup::new().with_extension_result(err)
+  };
+  match ActorSystem::<()>::try_with_setup(
+    Behaviors::empty(),
+    "MbtMissing",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(ext),
+  ) {
     | Ok(mut s) => {
       s.close().expect("close");
       false
@@ -207,7 +219,6 @@ fn typed_extensions_replays_the_runs() {
     }
   }
 }
-
 #[test]
 fn typed_extensions_rejects_retrying_failed_creation() {
   let runs: BTreeMap<String, Vec<Value>> =
@@ -215,11 +226,40 @@ fn typed_extensions_rejects_retrying_failed_creation() {
   let (i, a, exp, act) = *replay("failedCreationNoRetryTest", &runs["failedCreationNoRetryTest"]).expect_err("diverge");
   assert_eq!((i, a.as_str(), exp.1[0], act.1[0]), (3, "registerFailed(1)", 2, 1));
 }
-
 #[test]
 fn typed_extensions_rejects_ignoring_setup_override() {
   let runs: BTreeMap<String, Vec<Value>> =
     serde_json::from_str(include_str!("typed_extensions_ignores_setup_override_traces.json")).expect("json");
   let (i, a, exp, act) = *replay("overrideSetupTest", &runs["overrideSetupTest"]).expect_err("diverge");
   assert_eq!((i, a.as_str(), exp.2[0].as_str(), act.2[0].as_str()), (2, "finishCreateOk(1)", "default", "override"));
+}
+#[test]
+fn guardian_and_classic_spawn_see_bound_typed_system_and_eager_extensions() {
+  let timeout = TestKitSettings::default().dilated(Duration::from_secs(3));
+  let eager = ModelExtId { key: 99, ..Default::default() };
+  let (tx, rx) = mpsc::channel();
+  let check_id = eager.clone();
+  let guardian = Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let typed = ctx.system().as_typed_system();
+    tx.send((typed.is_some(), typed.is_some_and(|s| s.has_extension(&check_id)))).expect("send");
+    Behaviors::empty()
+  });
+  let cfg = ActorSystemSetup::empty().with_setup(TypedExtensionsSetup::new().with_extension(eager));
+  let mut sys = ActorSystem::with_setup(guardian, "ThreadedGuardianExt", Arc::new(ChannelBoundary::new()), cfg);
+  sys.run_until_idle();
+  assert_eq!(rx.recv_timeout(timeout).expect("guardian"), (true, true));
+  sys.close().expect("close");
+  let mut classic = ClassicActorSystem::new("ClassicSpawnExt", Arc::new(ChannelBoundary::new()));
+  let (tx, rx) = mpsc::channel();
+  let probe = |tx: mpsc::Sender<bool>| {
+    Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+      tx.send(ctx.system().as_typed_system().is_some()).expect("send");
+      Behaviors::empty()
+    })
+  };
+  let _ = classic.spawn(probe(tx.clone()), "named", &Props::empty());
+  let _ = classic.spawn_anonymous(probe(tx), &Props::empty());
+  classic.run_until_idle();
+  assert!(rx.recv_timeout(timeout).expect("1") && rx.recv_timeout(timeout).expect("2"));
+  classic.close().expect("close");
 }

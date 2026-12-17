@@ -129,7 +129,7 @@ impl TypedExtensionRegistry {
     let reserved = match self.entries.lock().entry(key) {
       | Entry::Occupied(e) => match e.get() {
         | TypedExtensionEntry::Creating { owner, pending } if caller.may_wait_for_typed_owner(*owner) => {
-          Err(Some(Arc::clone(pending)))
+          Err(Arc::clone(pending))
         },
         | existing => return Self::resolve::<E>(existing.clone()),
       },
@@ -141,10 +141,10 @@ impl TypedExtensionRegistry {
     };
     let pending = match reserved {
       | Ok(pending) => pending,
-      | Err(Some(pending)) if pending.wait() => {
+      | Err(pending) if pending.wait() => {
         return self.entries.lock().get(&key).cloned().map_or_else(Self::not_registered, Self::resolve::<E>);
       },
-      | Err(_) => return Err(ExtensionError::new("ExtensionInProgress", "extension is being created")),
+      | Err(_) => return Err(Self::in_progress()),
     };
     let mut guard = ReservationGuard { registry: self, key, pending, finished: false };
     let created = match sys.settings().setup().get::<ExtensionSetup<E>>() {
@@ -175,12 +175,12 @@ impl TypedExtensionRegistry {
   fn lookup_or_wait(&self, key: ExtensionKey) -> Result<Option<TypedExtensionEntry>, ExtensionError> {
     let caller = ExtensionCaller::Weak(execution_host().context_id());
     match self.entries.lock().get(&key).cloned() {
-      | Some(TypedExtensionEntry::Creating { owner, pending }) => {
-        if !caller.may_wait_for_typed_owner(owner) || !pending.wait() {
-          return Err(ExtensionError::new("ExtensionInProgress", "extension is being created"));
-        }
+      | Some(TypedExtensionEntry::Creating { owner, pending })
+        if caller.may_wait_for_typed_owner(owner) && pending.wait() =>
+      {
         Ok(self.entries.lock().get(&key).cloned())
       },
+      | Some(TypedExtensionEntry::Creating { .. }) => Err(Self::in_progress()),
       | other => Ok(other),
     }
   }
@@ -188,6 +188,10 @@ impl TypedExtensionRegistry {
   fn publish(&self, key: ExtensionKey, entry: TypedExtensionEntry, pending: &PendingTypedExtension) {
     drop(self.entries.lock().insert(key, entry));
     pending.complete();
+  }
+
+  fn in_progress() -> ExtensionError {
+    ExtensionError::new("ExtensionInProgress", "extension is being created")
   }
 
   fn not_registered<T>() -> Result<T, ExtensionError> {
@@ -198,9 +202,7 @@ impl TypedExtensionRegistry {
     match entry {
       | TypedExtensionEntry::Created(erased) => Ok(erased.downcast::<E::Ext>().expect("typed extension type matches")),
       | TypedExtensionEntry::Failed(error) => Err(error),
-      | TypedExtensionEntry::Creating { .. } => {
-        Err(ExtensionError::new("ExtensionInProgress", "extension is being created"))
-      },
+      | TypedExtensionEntry::Creating { .. } => Err(Self::in_progress()),
     }
   }
 }

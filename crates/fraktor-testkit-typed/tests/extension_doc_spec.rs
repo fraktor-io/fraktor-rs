@@ -21,16 +21,16 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
-use fraktor_actor_typed::context::ActorContext;
-use fraktor_actor_typed::extension::{Extension, ExtensionId, TypedExtensionsSetup};
+use fraktor_actor_kernel::kernel::actor::{extension::ExtensionError, setup::ActorSystemSetup};
+use fraktor_actor_typed::{
+  actor_system::ActorSystem,
+  behavior::Behaviors,
+  context::ActorContext,
+  extension::{Extension, ExtensionId, TypedExtensionsSetup},
+};
 
 struct DatabasePool(Mutex<Vec<String>>);
 impl Extension for DatabasePool {}
-
 struct DatabasePoolId;
 impl ExtensionId for DatabasePoolId {
   type Ext = DatabasePool;
@@ -39,27 +39,16 @@ impl ExtensionId for DatabasePoolId {
   }
 }
 
-fn initial_behavior() -> Behavior<()> {
-  Behaviors::setup(|ctx: &mut dyn ActorContext<()>| {
-    let typed = ctx.system().as_typed_system().expect("live typed system");
-    DatabasePoolId
-      .apply(&typed)
-      .expect("database pool")
-      .0
-      .lock()
-      .expect("queries")
-      .push(String::from("insert into..."));
-    Behaviors::empty()
-  })
-}
-
 #[test]
 fn extension_doc_example_shares_database_pool_across_behaviors() {
+  let behavior = Behaviors::setup(|ctx: &mut dyn ActorContext<()>| {
+    let typed = ctx.system().as_typed_system().expect("live typed system");
+    DatabasePoolId.apply(&typed).expect("pool").0.lock().expect("queries").push(String::from("insert into..."));
+    Behaviors::empty()
+  });
   let setup = ActorSystemSetup::empty().with_setup(TypedExtensionsSetup::new().with_extension(DatabasePoolId));
-  let mut sys =
-    ActorSystem::with_setup(initial_behavior(), "ExtensionDocSpec", Arc::new(ChannelBoundary::new()), setup);
+  let mut sys = ActorSystem::with_setup(behavior, "ExtensionDocSpec", Arc::new(ChannelBoundary::new()), setup);
   sys.run_until_idle();
-  let pool = DatabasePoolId.get(&sys).expect("database pool");
-  assert_eq!(*pool.0.lock().expect("queries"), vec![String::from("insert into...")]);
+  assert_eq!(*DatabasePoolId.get(&sys).expect("pool").0.lock().expect("queries"), vec![String::from("insert into...")]);
   sys.close().expect("close");
 }

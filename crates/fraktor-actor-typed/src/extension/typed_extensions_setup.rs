@@ -81,10 +81,7 @@ impl TypedExtensionsSetup {
 
 impl fmt::Debug for TypedExtensionsSetup {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("TypedExtensionsSetup")
-      .field("library", &self.library_extensions.len())
-      .field("extensions", &self.extensions.len())
-      .finish()
+    f.debug_tuple("TypedExtensionsSetup").field(&(self.library_extensions.len(), self.extensions.len())).finish()
   }
 }
 

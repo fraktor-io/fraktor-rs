@@ -40,17 +40,9 @@ pub trait ExtensionId: Any + Send + Sync {
   }
 
   /// Creates the extension instance for `system` (`ExtensionId.createExtension`).
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ExtensionError`] when initialization fails.
   fn create_extension(&self, system: &ActorSystem<Infallible>) -> Result<Self::Ext, ExtensionError>;
 
   /// Looks up or creates this extension on `system` (`ExtensionId.apply`).
-  ///
-  /// # Errors
-  ///
-  /// Returns any [`ExtensionError`] from [`ActorSystem::register_extension`].
   fn apply<T: Send + 'static>(&self, system: &ActorSystem<T>) -> Result<Arc<Self::Ext>, ExtensionError>
   where
     Self: Sized,
@@ -59,10 +51,6 @@ pub trait ExtensionId: Any + Send + Sync {
   }
 
   /// Java-style accessor delegating to [`ActorSystem::register_extension`] (`ExtensionId.get`).
-  ///
-  /// # Errors
-  ///
-  /// Returns any [`ExtensionError`] from [`ActorSystem::register_extension`].
   fn get<T: Send + 'static>(&self, system: &ActorSystem<T>) -> Result<Arc<Self::Ext>, ExtensionError>
   where
     Self: Sized,

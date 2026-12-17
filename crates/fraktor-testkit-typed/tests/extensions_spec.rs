@@ -54,7 +54,6 @@ impl ExtensionId for DummyExtId {
     Ok(DummyExt(false))
   }
 }
-
 struct SlowExt(usize);
 impl Extension for SlowExt {}
 struct SlowExtId(Arc<AtomicUsize>, Duration);
@@ -65,7 +64,6 @@ impl ExtensionId for SlowExtId {
     Ok(SlowExt(self.0.fetch_add(1, Ordering::SeqCst) + 1))
   }
 }
-
 struct FailingExtId(Arc<AtomicUsize>);
 impl ExtensionId for FailingExtId {
   type Ext = DummyExt;
@@ -74,7 +72,6 @@ impl ExtensionId for FailingExtId {
     Err(ExtensionError::new("RuntimeException", "I cannot be trusted!"))
   }
 }
-
 struct MultiExt(u64);
 impl Extension for MultiExt {}
 struct MultiExtId(u64);
@@ -87,7 +84,6 @@ impl ExtensionId for MultiExtId {
     Ok(MultiExt(self.0))
   }
 }
-
 static COUNTS: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
 struct CountingId;
 impl CountingId {
@@ -102,7 +98,6 @@ impl ExtensionId for CountingId {
     Ok(DummyExt(false))
   }
 }
-
 struct CountingBridge;
 impl ClassicExtension for CountingBridge {}
 struct CountingBridgeId;
@@ -114,7 +109,6 @@ impl ClassicExtensionId for CountingBridgeId {
   }
 }
 library_extension!(CountingBridgeId);
-
 struct ConstructorAccessId;
 impl ExtensionId for ConstructorAccessId {
   type Ext = DummyExt;
@@ -124,15 +118,12 @@ impl ExtensionId for ConstructorAccessId {
     Ok(DummyExt(false))
   }
 }
-
 fn new_sys(name: &str, setup: ActorSystemSetup) -> ActorSystem<()> {
   ActorSystem::with_setup(Behaviors::empty(), name, Arc::new(ChannelBoundary::new()), setup)
 }
-
 fn try_sys(name: &str, setup: ActorSystemSetup) -> Result<ActorSystem<()>, ExtensionError> {
   ActorSystem::try_with_setup(Behaviors::empty(), name, Arc::new(ChannelBoundary::new()), setup)
 }
-
 fn with_ext(ext: TypedExtensionsSetup) -> ActorSystemSetup {
   ActorSystemSetup::empty().with_setup(ext)
 }
@@ -140,21 +131,17 @@ fn with_ext(ext: TypedExtensionsSetup) -> ActorSystemSetup {
 #[test]
 fn return_the_same_instance_for_the_same_id() {
   let mut sys = new_sys("ExtensionsSpec01", ActorSystemSetup::empty());
-  let i1 = sys.register_extension(&DummyExtId).expect("1");
-  let i2 = sys.register_extension(&DummyExtId).expect("2");
-  let i3 = DummyExtId.apply(&sys).expect("3");
-  let i4 = DummyExtId.get(&sys).expect("4");
+  let (i1, i2) = (sys.register_extension(&DummyExtId).expect("1"), sys.register_extension(&DummyExtId).expect("2"));
+  let (i3, i4) = (DummyExtId.apply(&sys).expect("3"), DummyExtId.get(&sys).expect("4"));
   assert!(Arc::ptr_eq(&i1, &i2) && Arc::ptr_eq(&i2, &i3) && Arc::ptr_eq(&i3, &i4));
   sys.close().expect("close");
 }
-
 #[test]
 fn return_the_same_instance_for_the_same_id_concurrently() {
   let delay = TestKitSettings::default().dilated(Duration::from_millis(25));
   let mut sys = new_sys("ExtensionsSpec02", ActorSystemSetup::empty());
-  let shared = sys.classic().to_typed();
-  let id = Arc::new(SlowExtId(Arc::default(), delay));
-  let barrier = Arc::new(Barrier::new(16));
+  let (shared, id, barrier) =
+    (sys.classic().to_typed(), Arc::new(SlowExtId(Arc::default(), delay)), Arc::new(Barrier::new(16)));
   let handles: Vec<_> = (0..16)
     .map(|_| {
       let (t, ext, b) = (Arc::clone(&shared), Arc::clone(&id), Arc::clone(&barrier));
@@ -169,18 +156,16 @@ fn return_the_same_instance_for_the_same_id_concurrently() {
   assert!(instances.iter().all(|inst| Arc::ptr_eq(&instances[0], inst)));
   sys.close().expect("close");
 }
-
 #[test]
 fn load_extensions_from_the_configuration() {
-  let slow = SlowExtId(Arc::default(), Duration::ZERO);
-  let ext = TypedExtensionsSetup::new().with_extension(DummyExtId).with_extension(slow);
+  let ext =
+    TypedExtensionsSetup::new().with_extension(DummyExtId).with_extension(SlowExtId(Arc::default(), Duration::ZERO));
   let mut sys = new_sys("ExtensionsSpec03", with_ext(ext));
   assert!(sys.has_extension(&DummyExtId) && !sys.extension(&DummyExtId).expect("d").0);
-  let slow_lookup = SlowExtId(Arc::default(), Duration::ZERO);
-  assert!(sys.has_extension(&slow_lookup) && sys.extension(&slow_lookup).expect("s").0 == 1);
+  let slow = SlowExtId(Arc::default(), Duration::ZERO);
+  assert!(sys.has_extension(&slow) && sys.extension(&slow).expect("s").0 == 1);
   sys.close().expect("close");
 }
-
 #[test]
 fn handle_extensions_that_fail_to_initialize() {
   let fail_cfg = || with_ext(TypedExtensionsSetup::new().with_extension(FailingExtId(Arc::default())));
@@ -193,19 +178,19 @@ fn handle_extensions_that_fail_to_initialize() {
   assert!(!sys.has_extension(&failing));
   sys.close().expect("close");
 }
-
 #[test]
 fn support_multiple_instances_of_the_same_type_of_extension_with_different_ids() {
   let mut sys = new_sys("ExtensionsSpec05", ActorSystemSetup::empty());
   let (id1, id2) = (MultiExtId(1), MultiExtId(2));
-  let e1 = sys.register_extension(&id1).expect("1");
-  let e2 = sys.register_extension(&id2).expect("2");
-  let e1b = sys.register_extension(&id1).expect("1b");
+  let (e1, e2, e1b) = (
+    sys.register_extension(&id1).expect("1"),
+    sys.register_extension(&id2).expect("2"),
+    sys.register_extension(&id1).expect("1b"),
+  );
   assert_eq!((e1.0, e2.0, e1b.0), (1, 2, 1));
   assert!(Arc::ptr_eq(&e1, &e1b) && !Arc::ptr_eq(&e1, &e2));
   sys.close().expect("close");
 }
-
 #[test]
 fn allow_for_auto_loading_of_library_extensions() {
   let name = "ExtensionsSpec06AutoLoad";
@@ -213,29 +198,23 @@ fn allow_for_auto_loading_of_library_extensions() {
   assert!(sys.has_extension(&CountingId) && CountingId::count(name) == 1);
   sys.close().expect("close");
 }
-
 #[test]
 fn fail_the_system_if_a_library_extension_cannot_be_loaded() {
   let cfg = with_ext(TypedExtensionsSetup::new().with_library_extension(FailingExtId(Arc::default())));
   assert_eq!(try_sys("ExtensionsSpec07", cfg).err().expect("fail").cause_name(), "RuntimeException");
 }
-
 #[test]
 fn fail_the_system_if_a_library_extension_is_missing() {
   let missing: Result<DummyExtId, ExtensionError> = Err(ExtensionError::new("ClassNotFoundException", "Missing"));
   let cfg = with_ext(TypedExtensionsSetup::new().with_library_extension_result(missing));
   assert_eq!(try_sys("ExtensionsSpec08", cfg).err().expect("fail").cause_name(), "ClassNotFoundException");
 }
-
 #[test]
 fn load_an_extension_via_singleton_get_accessor() {
   let mut sys = new_sys("ExtensionsSpec09", ActorSystemSetup::empty());
-  let i1 = DummyExtId::instance().get(&sys).expect("1");
-  let i2 = DummyExtId::instance().get(&sys).expect("2");
-  assert!(Arc::ptr_eq(&i1, &i2));
+  assert!(Arc::ptr_eq(&DummyExtId::instance().get(&sys).expect("1"), &DummyExtId::instance().get(&sys).expect("2")));
   sys.close().expect("close");
 }
-
 #[test]
 fn load_registered_extensions_eagerly_even_for_classic_system() {
   let name = "ExtensionsSpecClassicEager";
@@ -246,16 +225,15 @@ fn load_registered_extensions_eagerly_even_for_classic_system() {
   assert_eq!((before, CountingId::count(name)), (before_creation + 1, before));
   classic.close().expect("close");
 }
-
 #[test]
 fn not_create_an_extension_multiple_times_when_using_the_actor_system_adapter() {
   let mut classic = ClassicActorSystem::new("ExtensionsSpecAdapter", Arc::new(ChannelBoundary::new()));
-  let e1 = DummyExtId.apply(&classic.to_typed()).expect("1");
-  let e2 = DummyExtId.apply(&classic.to_typed()).expect("2");
-  assert!(Arc::ptr_eq(&e1, &e2));
+  assert!(Arc::ptr_eq(
+    &DummyExtId.apply(&classic.to_typed()).expect("1"),
+    &DummyExtId.apply(&classic.to_typed()).expect("2")
+  ));
   classic.close().expect("close");
 }
-
 #[test]
 fn override_extensions_via_actor_system_setup() {
   let ext =
@@ -269,7 +247,6 @@ fn override_extensions_via_actor_system_setup() {
   assert_eq!(sys.extension(&SlowExtId(Arc::default(), Duration::ZERO)).expect("slow").0, 1);
   sys.close().expect("close");
 }
-
 #[test]
 fn allow_for_interaction_with_log_from_extension_constructor() {
   let mut sys = new_sys("ExtensionsSpec11", with_ext(TypedExtensionsSetup::new().with_extension(ConstructorAccessId)));

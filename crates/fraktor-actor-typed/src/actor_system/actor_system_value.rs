@@ -149,12 +149,7 @@ impl<T: Send + 'static> ActorSystem<T> {
       .unwrap_or_else(|error| panic!("failed to load typed extensions: {error}"))
   }
 
-  /// Fallible counterpart of [`with_setup`](Self::with_setup) returning
-  /// [`ExtensionError`] when eager typed extensions fail to load.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ExtensionError`] on eager extension startup failure.
+  /// Fallible counterpart of [`with_setup`](Self::with_setup) returning [`ExtensionError`] on failure.
   pub fn try_with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -174,15 +169,14 @@ impl<T: Send + 'static> ActorSystem<T> {
     let setup = Receptionist::preparation().prepend_to(setup);
     let setup = Self::typed_serialization_setup().prepend_to(setup);
     let guardian = ActorAdapter::props_with(guardian_behavior, &guardian_props.into());
-    let typed = Self::from_classic(ClassicActorSystem::with_guardian(name, boundary, setup, guardian));
-    let untyped = typed.classic.to_typed();
-    if let Some(ext_setup) = untyped.settings().setup().get::<TypedExtensionsSetup>() {
-      if let Err(error) = ext_setup.load_into(&untyped) {
-        drop(typed.terminate());
-        return Err(error);
+    let classic = ClassicActorSystem::try_with_guardian_init(name, boundary, setup, guardian, |classic| {
+      let untyped = classic.to_typed();
+      if let Some(ext_setup) = untyped.settings().setup().get::<TypedExtensionsSetup>() {
+        ext_setup.load_into(&untyped)?;
       }
-    }
-    Ok(typed)
+      Ok(())
+    })?;
+    Ok(Self::from_classic(classic))
   }
 
   fn typed_serialization_setup() -> SerializationSetup {
@@ -451,20 +445,12 @@ impl<T: Send + 'static> ActorSystem<T> {
   }
 
   /// Registers `id` and returns its shared extension instance (`Extensions.registerExtension`).
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ExtensionError`] if creation fails, panics, or re-enters on the same context.
   pub fn register_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let untyped = self.classic.to_typed();
     TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.register_extension(id, &untyped)
   }
 
   /// Looks up a previously registered extension without creating it (`Extensions.extension`).
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ExtensionError`] if unregistered, failed, or in-progress on the same context.
   pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.extension(id)
   }

@@ -82,6 +82,7 @@ impl ClassicActorSystemOps for ClassicActorSystem {
   }
 
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T> {
+    drop(self.to_typed());
     let child = self.actor_of(PropsAdapter::props(behavior, props));
     let no_sender = child.no_sender();
     ActorRef::new(Arc::new(ClassicRef::new(child, no_sender)))
@@ -93,6 +94,7 @@ impl ClassicActorSystemOps for ClassicActorSystem {
     name: &str,
     props: &Props,
   ) -> Result<ActorRef<T>, ActorCreationError> {
+    drop(self.to_typed());
     let child = self.try_actor_of(PropsAdapter::props(behavior, props), Some(name))?;
     let no_sender = child.no_sender();
     Ok(ActorRef::new(Arc::new(ClassicRef::new(child, no_sender))))
