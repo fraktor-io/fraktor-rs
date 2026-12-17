@@ -435,6 +435,15 @@ pub const fn fraktor_remote_kernel::kernel::control::ProtoWriter::new() -> Self	
 pub const fn fraktor_remote_kernel::kernel::control::UniqueAddress::address(&self) -> &Address	stored-value
 pub const fn fraktor_remote_kernel::kernel::control::UniqueAddress::new(address: Address, uid: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::control::UniqueAddress::uid(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::demand(&self) -> usize	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::is_stopped(&self) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::new() -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::request(&mut self, count: usize) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::JunctionMessage::is_control(&self) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::demand(&self) -> usize	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::dropped_control_count(&self) -> u64	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::is_stopped(&self) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::new(max_control_buffer_size: usize) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::envelope(&self) -> Option<&InboundEnvelope>	stored-value
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::new() -> Self	remote-envelope-decoder
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::owns_buffer(&self) -> bool	remote-envelope-decoder
@@ -507,6 +516,10 @@ pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_known(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_quarantined(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::new(known: bool, quarantined: bool, harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::inbound_lane_partition_hash(destination_hash: i32, origin_uid: i64) -> i32	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::from_elements(patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::new(enclosed_message: Vec<u8>, serializer_id: i32, patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::pattern_type_number(&self) -> i32	remote-control-junction
 pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> u32	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> u32	remote-restart-counter
@@ -1159,6 +1172,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-valu
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
+pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1345,6 +1359,9 @@ pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
+pub enum fraktor_remote_kernel::kernel::control_junction::InboundControlAction<M>	remote-control-junction
+pub enum fraktor_remote_kernel::kernel::control_junction::JunctionMessage<M>	remote-control-junction
+pub enum fraktor_remote_kernel::kernel::control_junction::OutboundControlAction<M>	remote-control-junction
 pub enum fraktor_remote_kernel::kernel::envelope::DecodeResult	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::DecoderPhase	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::EnvelopeError	data-value
@@ -1359,6 +1376,7 @@ pub enum fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin	data-v
 pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
+pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
 pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
@@ -3711,6 +3729,17 @@ pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::decode(message: &[
 pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::decode_address(message: &[u8]) -> Result<Address, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::encode_address(address: &Address) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::attach(&mut self) -> Option<u64>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::detach(&mut self, observer_id: u64) -> bool	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::observer_ids(&self) -> &[u64]	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::on_push<M>(&mut self, message: JunctionMessage<M>) -> InboundControlAction<M>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::stop(&mut self) -> Vec<u64>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::JunctionMessage::into_inner(self) -> M	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::buffered_len(&self) -> usize	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::on_push(&mut self, message: M) -> OutboundControlAction<M>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::request(&mut self, count: usize) -> Vec<JunctionMessage<M>>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::send_control_message(&mut self, message: M) -> OutboundControlAction<M>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::stop(&mut self) -> Vec<JunctionMessage<M>>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::acquire(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::close(&mut self)	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::decode(&mut self) -> Result<&InboundEnvelope, EnvelopeError>	remote-envelope-decoder
@@ -3785,6 +3814,14 @@ pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_co
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_probe(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::stop_idle_lanes(&mut self) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::tick_unused(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::inbound_lane(destination_hash: i32, origin_uid: i64, inbound_lanes: usize) -> usize	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::outbound_queue_index(elements: &[SelectionPathElement], outbound_lanes: usize) -> usize	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_bytes(bytes: &[u8]) -> Option<i32>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_elements(elements: &[SelectionPathElement]) -> i32	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_envelope(envelope: &SelectionEnvelope) -> i32	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::encode_protobuf(&self) -> Vec<u8>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::patterns(&self) -> &[SelectionPathElement]	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::matcher(&self) -> Option<&str>	remote-control-junction
 pub fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
 pub fn fraktor_remote_kernel_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::confirm(self, version: TableVersion) -> Self	remote-compression-inbound-versions
@@ -5949,6 +5986,14 @@ pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Embedded { parent: &'a ControlPayload<'a>, number: u32 }	data-value
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Message(&'a [u8])	data-value
+pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::Dropped(JunctionMessage<M>)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::ForwardDownstream(M)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::NotifyControl { observers: Vec<u64>, message: M, pull_upstream: bool }	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::JunctionMessage::Control(M)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::JunctionMessage::Ordinary(M)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::OutboundControlAction::Buffered	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::OutboundControlAction::Dropped(JunctionMessage<M>)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::OutboundControlAction::Emit(JunctionMessage<M>)	remote-control-junction
 pub fraktor_remote_kernel::kernel::envelope::DecodeResult::Decoded(FixedHeader)	data-value
 pub fraktor_remote_kernel::kernel::envelope::DecodeResult::Rejected(EnvelopeError)	data-value
 pub fraktor_remote_kernel::kernel::envelope::DecodeResult::Unread	data-value
@@ -6020,6 +6065,9 @@ pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ControlSen
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::Dropped	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::OrdinarySent(u64)	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	data-value
+pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
+pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
+pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
@@ -6650,11 +6698,13 @@ pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
+pub mod fraktor_remote_kernel::kernel::control_junction	namespace
 pub mod fraktor_remote_kernel::kernel::envelope	namespace
 pub mod fraktor_remote_kernel::kernel::failure_detector	data-value
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
+pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
@@ -7163,6 +7213,8 @@ pub struct fraktor_remote_kernel::kernel::control::HandshakeReq	data-value
 pub struct fraktor_remote_kernel::kernel::control::HandshakeRsp	data-value
 pub struct fraktor_remote_kernel::kernel::control::ProtoWriter	data-value
 pub struct fraktor_remote_kernel::kernel::control::UniqueAddress	data-value
+pub struct fraktor_remote_kernel::kernel::control_junction::InboundControlJunction	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction<M>	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder	remote-envelope-decoder
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value
@@ -7185,6 +7237,8 @@ pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision	
 pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	data-value
+pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
