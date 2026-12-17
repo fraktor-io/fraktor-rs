@@ -157,18 +157,19 @@ fn installer_child() {
     };
     let real = observed();
     if real != model {
-      writeln!(io::stdout().lock(), "MBT {index} {} {model:?} {real:?}", row.action).expect("report divergence");
+      writeln!(io::stdout().lock(), "\nMBT {index} {} {model:?} {real:?}", row.action).expect("report divergence");
       return;
     }
   }
-  writeln!(io::stdout().lock(), "MBT complete {}", rows.len()).expect("report completion");
+  writeln!(io::stdout().lock(), "\nMBT complete {}", rows.len()).expect("report completion");
 }
 
 fn replay(run: &str) -> String {
   let rows = trace(run);
   let output = run_child_test(CHILD, RUN, run);
   let stdout = String::from_utf8(output.stdout).expect("child stdout");
-  let line = stdout.lines().find(|line| line.starts_with("MBT ")).expect("child reported a result");
+  let line =
+    stdout.lines().find_map(|line| line.find("MBT ").map(|offset| &line[offset..])).expect("child reported a result");
   if line.starts_with("MBT complete") {
     assert_eq!(line, format!("MBT complete {}", rows.len()));
   }
