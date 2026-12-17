@@ -15,11 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Predicate-delimited substream stage (`Split`, `StreamOfStreams.scala:580-775`).
-
-use alloc::{boxed::Box, vec};
-
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
-
 use super::{
   substream_outlet::{pull_in, supervision_decider},
   SplitDecision, SubstreamControl, SubstreamHandle, SubstreamOutlet,
@@ -33,6 +28,8 @@ use crate::kernel::{
   sync::Arc,
   traversal::NotUsed,
 };
+use alloc::{boxed::Box, vec};
+use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 type PredDyn<T> = dyn Fn(&T) -> Result<bool, StreamError> + Send + Sync;
@@ -51,14 +48,12 @@ impl<T> SplitStage<T> {
     let f: Box<PredDyn<T>> = Box::new(predicate);
     Self { decision: SplitDecision::SplitBefore, predicate: Arc::from(f) }
   }
-
   /// Splits after each element for which `predicate` returns `Ok(true)` (`Split.after`).
   #[must_use]
   pub fn after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self {
     let f: Box<PredDyn<T>> = Box::new(predicate);
     Self { decision: SplitDecision::SplitAfter, predicate: Arc::from(f) }
   }
-
   /// Returns whether this stage splits before or after matching elements.
   #[must_use]
   pub const fn decision(&self) -> SplitDecision {
@@ -140,16 +135,19 @@ impl<T: Send + 'static> Core<T> {
     let Some(matched) = self.eval_pred(cx, &elem)? else { return Ok(()) };
     if matched {
       if let Some(mut cur) = self.current.take() {
-        let after = self.decision == SplitDecision::SplitAfter;
-        if !cur.cancelled && after {
-          cur.outlet.push(elem);
-          cur.outlet.finish(None);
+        if self.decision == SplitDecision::SplitAfter {
+          if !cur.cancelled {
+            cur.outlet.push(elem);
+            cur.outlet.finish(None);
+          }
+          if cx.is_closed_out(OUT) {
+            cx.complete_stage();
+            return Ok(());
+          }
           return pull_in(cx, IN);
         }
         if !cur.cancelled {
           cur.outlet.finish(None);
-        } else if after {
-          return pull_in(cx, IN);
         }
       }
       return self.hand_over(cx, Some(elem), false);
@@ -181,8 +179,10 @@ impl<T: Send + 'static> Core<T> {
         if cur.complete_after_first {
           cur.outlet.finish(None);
           self.current = None;
-          if cx.is_closed_in(IN) {
+          if cx.is_closed_in(IN) || cx.is_closed_out(OUT) {
             cx.complete_stage();
+          } else if cx.is_available_out(OUT) {
+            pull_in(cx, IN)?;
           }
         }
         return Ok(());

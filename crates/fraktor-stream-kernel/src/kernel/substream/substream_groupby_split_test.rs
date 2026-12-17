@@ -132,18 +132,19 @@ impl Probe {
     let attrs = Attributes::from_attribute(SupervisionStrategyAttribute::new(dec));
     let env = MaterializationEnv::empty();
     let cx = CreateContext::new(&attrs, &env);
-    let (logic, _) = match op_mode {
+    let logic = match op_mode {
       | 0 => GroupByStage::<Item, u8>::new(NonZeroUsize::new(2).unwrap(), |i| match i {
         | Item::Key(k) => Ok(*k),
         | Item::Split => Ok(0),
         | Item::Fail => Err(StreamError::from_message("key")),
       })
       .with_allow_closed_substream_recreation(allow_recreation)
-      .create_logic_and_materialized_value(0, 1, &cx)
-      .unwrap(),
-      | 1 => SplitStage::when(pred).create_logic_and_materialized_value(0, 1, &cx).unwrap(),
-      | _ => SplitStage::after(pred).create_logic_and_materialized_value(0, 1, &cx).unwrap(),
-    };
+      .create_logic_and_materialized_value(0, 1, &cx),
+      | 1 => SplitStage::when(pred).create_logic_and_materialized_value(0, 1, &cx),
+      | _ => SplitStage::after(pred).create_logic_and_materialized_value(0, 1, &cx),
+    }
+    .unwrap()
+    .0;
     let log = Arc::new(Mutex::new(IoLog::default()));
     let (mut src, mut sink) = (StageLogic::new(vec![], vec![0]), StageLogic::new(vec![1], vec![]));
     src.set_out_handler(0, Box::new(Io(log.clone())));
@@ -169,13 +170,10 @@ impl Probe {
   fn push(&mut self, item: Item) {
     let out = self.graph.port_state(1);
     if !out.in_closed && !out.out_closed && out.phase != PortPhase::OutReady {
-      self.graph.with_stage_context(2, |cx| cx.pull(IN).unwrap()).unwrap();
-      self.graph.execute(100);
+      self.run_stage_op(2, |cx| cx.pull(IN).unwrap());
     }
     self.log.lock().unwrap().pending = false;
-    self.graph.with_stage_context(0, |cx| cx.push(OUT, item).unwrap()).unwrap();
-    self.graph.execute(100);
-    self.sync_closed();
+    self.run_stage_op(0, |cx| cx.push(OUT, item).unwrap());
   }
   fn take_handle(&mut self) -> Option<SubstreamHandle<Item>> {
     let mut l = self.log.lock().unwrap();
@@ -208,11 +206,19 @@ impl Probe {
       | _ => 0,
     }
   }
+  fn pull_sub(&mut self, h: &SubstreamHandle<Item>) {
+    h.pull();
+    self.run_async();
+  }
+  fn push_open(&mut self, item: Item) -> SubstreamHandle<Item> {
+    self.push(item);
+    self.take_handle().unwrap()
+  }
   fn open_into(&mut self, idx: usize) {
     let key = self.next_key;
     self.next_key = key.wrapping_add(1);
-    self.push(Item::Key(key));
-    self.slots[idx] = Some((self.take_handle().unwrap(), key, false));
+    let h = self.push_open(Item::Key(key));
+    self.slots[idx] = Some((h, key, false));
   }
   fn drive(&mut self, action: &str) {
     match action {
@@ -229,15 +235,13 @@ impl Probe {
         self.rollovers += 1;
       },
       | "rejectOverMaxSubstreamsStop" | "bugExceedMaxSubstreams" => {
-        let key = self.next_key;
-        self.next_key = key.wrapping_add(1);
-        self.push(Item::Key(key));
+        self.next_key = self.next_key.wrapping_add(1);
+        self.push(Item::Key(self.next_key.wrapping_sub(1)));
       },
       | "resumeSkipOnError" => self.push(Item::Fail),
       | "holdNextElementBackpressure" => {
         let t = usize::from(self.slot_state(0) != 2);
-        let key = self.slots[t].as_ref().unwrap().1;
-        self.push(Item::Key(key));
+        self.push(Item::Key(self.slots[t].as_ref().unwrap().1));
         assert!(self.slots[t].as_ref().unwrap().0.poll_event().is_none());
         self.next_owner = t as isize;
       },
@@ -256,23 +260,16 @@ impl Probe {
           if was_first || was_held {
             assert!(matches!(h.poll_event(), Some(SubstreamEvent::Element(_))));
           }
-          if was_first {
-            *delivered = true;
-          }
+          *delivered |= was_first;
         }
-        if was_held {
-          self.next_owner = -1;
-        }
-        self.sync_closed();
+        self.next_owner = if was_held { -1 } else { self.next_owner };
       },
       | "substreamCancelOrTimeout" => {
         let idx = usize::from(self.slots[1].is_some());
         let (h, _, _) = self.slots[idx].take().unwrap();
         h.cancel(None);
         self.closed += usize::from(self.op_mode == 0 && !self.allow_recreation);
-        if self.next_owner == idx as isize {
-          self.next_owner = -1;
-        }
+        self.next_owner = if self.next_owner == idx as isize { -1 } else { self.next_owner };
         self.run_async();
         assert!(h.is_closed());
       },
@@ -369,33 +366,46 @@ fn rejects_substream_groupby_split_defects() {
 #[test]
 fn verifies_closed_key_skip_split_when_and_abrupt_stop() {
   let mut gb = Probe::new(0, false, false, false);
-  gb.push(Item::Key(1));
-  let h1 = gb.take_handle().unwrap();
+  let h1 = gb.push_open(Item::Key(1));
   h1.cancel(None);
   gb.run_async();
   gb.push(Item::Key(1));
   assert!(h1.is_closed() && gb.take_handle().is_none() && gb.observe().parent_in_pulled);
-  gb.push(Item::Key(2));
-  let h2 = gb.take_handle().unwrap();
+  let h2 = gb.push_open(Item::Key(2));
   gb.push(Item::Key(3));
   let err = gb.log.lock().unwrap().failure.clone().unwrap();
   assert_eq!(err.downcast_ref::<TooManySubstreamsOpenError>().unwrap().max_substreams(), 2);
   assert!(h2.is_closed());
   assert_eq!(SplitStage::when(pred).decision(), SplitDecision::SplitBefore);
   let mut sp = Probe::new(1, false, false, true);
-  sp.push(Item::Key(1));
-  let s0 = sp.take_handle().unwrap();
-  for _ in 0..2 {
-    s0.pull();
-    sp.run_async();
-  }
-  sp.push(Item::Split);
-  let s1 = sp.take_handle().unwrap();
-  s1.pull();
-  sp.run_async();
+  let s0 = sp.push_open(Item::Key(1));
+  sp.pull_sub(&s0);
+  sp.pull_sub(&s0);
+  let s1 = sp.push_open(Item::Split);
+  sp.pull_sub(&s1);
   assert!(matches!(s0.poll_event(), Some(SubstreamEvent::Element(Item::Key(1)))));
   assert!(matches!(s0.poll_event(), Some(SubstreamEvent::Complete)));
   assert!(matches!(s1.poll_event(), Some(SubstreamEvent::Element(Item::Split))));
   sp.graph.finish();
   assert!(s1.is_closed());
+  let mut sa = Probe::new(2, false, false, true);
+  let a0 = sa.push_open(Item::Split);
+  sa.run_stage_op(2, |cx| cx.pull(IN).unwrap());
+  sa.pull_sub(&a0);
+  assert!(a0.is_closed() && sa.observe().parent_in_pulled);
+  assert!(!sa.push_open(Item::Key(7)).is_closed());
+  let mut sc = Probe::new(2, false, false, true);
+  let c0 = sc.push_open(Item::Split);
+  sc.run_stage_op(2, |cx| cx.cancel(IN, None));
+  sc.pull_sub(&c0);
+  assert!(c0.is_closed() && sc.observe().stage_completed);
+  let mut gc = Probe::new(0, false, false, false);
+  let g0 = gc.push_open(Item::Key(1));
+  gc.pull_sub(&g0);
+  gc.run_stage_op(2, |cx| cx.cancel(IN, None));
+  gc.pull_sub(&g0);
+  gc.push(Item::Key(2));
+  assert!(gc.observe().parent_in_pulled);
+  gc.run_stage_op(0, |cx| cx.complete(OUT));
+  assert!(g0.is_closed() && gc.observe().stage_completed);
 }

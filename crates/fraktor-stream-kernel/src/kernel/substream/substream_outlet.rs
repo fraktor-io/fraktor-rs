@@ -15,9 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Parent-side outlet for a substream (`SubSourceOutlet`, `StreamOfStreams.scala`).
-
-use alloc::collections::VecDeque;
-
 use super::{SubstreamEvent, SubstreamHandle};
 use crate::kernel::{
   attributes::SupervisionStrategyAttribute,
@@ -27,6 +24,7 @@ use crate::kernel::{
   supervision::SupervisionDecider,
   sync::{Arc, LockCell},
 };
+use alloc::collections::VecDeque;
 pub(super) type EventChannel<T> = Arc<LockCell<(VecDeque<SubstreamEvent<T>>, bool)>>;
 pub(crate) enum SubstreamControl {
   Pull(u64),

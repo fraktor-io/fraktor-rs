@@ -15,16 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Key-partitioned substream fan-out stage (`GroupBy`, `StreamOfStreams.scala:385-575`).
-
-use alloc::{
-  boxed::Box,
-  collections::{BTreeMap, BTreeSet},
-  vec,
-};
-use core::{mem, num::NonZeroUsize};
-
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
-
 use super::{
   substream_outlet::{pull_in, supervision_decider},
   SubstreamControl, SubstreamHandle, SubstreamOutlet, TooManySubstreamsOpenError,
@@ -38,6 +28,13 @@ use crate::kernel::{
   sync::Arc,
   traversal::NotUsed,
 };
+use alloc::{
+  boxed::Box,
+  collections::{BTreeMap, BTreeSet},
+  vec,
+};
+use core::{mem, num::NonZeroUsize};
+use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 type KeyDyn<T, K> = dyn Fn(&T) -> Result<K, StreamError> + Send + Sync;
@@ -60,20 +57,17 @@ impl<T, K> GroupByStage<T, K> {
     let f: Box<KeyDyn<T, K>> = Box::new(key_for);
     Self { max_substreams, allow_closed_substream_recreation: false, key_for: Arc::from(f) }
   }
-
   /// Configures whether a closed substream key may open a fresh substream (`allowClosedSubstreamRecreation`).
   #[must_use]
   pub const fn with_allow_closed_substream_recreation(mut self, allow: bool) -> Self {
     self.allow_closed_substream_recreation = allow;
     self
   }
-
   /// Returns the configured maximum number of substreams.
   #[must_use]
   pub const fn max_substreams(&self) -> NonZeroUsize {
     self.max_substreams
   }
-
   /// Returns `true` when closed substream keys may be recreated without consuming budget.
   #[must_use]
   pub const fn allow_closed_substream_recreation(&self) -> bool {
@@ -126,6 +120,9 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     pull_in(cx, IN)
   }
   fn open(&mut self, cx: &mut StageContext<'_>, key: K, elem: T) -> Result<(), StreamError> {
+    if cx.is_closed_out(OUT) {
+      return pull_in(cx, IN);
+    }
     let cb = self.control.clone().ok_or_else(|| StreamError::from_message("control unset"))?;
     let id = self.next_id;
     self.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("id exhausted"))?;
