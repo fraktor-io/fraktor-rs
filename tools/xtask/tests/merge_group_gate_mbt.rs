@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::Value;
 use std::{
   env, fs,
   path::{Path, PathBuf},
   process::{id, Command},
-  sync::OnceLock,
 };
 
-// (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check, quint_ran, quint_specs, changes, should_run, full_needed, verify_pr, verify_full, lean_should_run, lean_verify)
+use serde_json::Value;
+use workflow_verify::xtask_cli;
+
+// (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
+// quint_ran, quint_specs, changes, should_run, full_needed, verify_pr, verify_full,
+// lean_should_run, lean_verify)
 type Row = (
   &'static str,
   &'static str,
@@ -227,20 +230,7 @@ const SCENARIOS: [Row; 10] = [
 ];
 
 fn cli() -> Command {
-  static BIN: OnceLock<PathBuf> = OnceLock::new();
-  Command::new(BIN.get_or_init(|| {
-    let result = Command::new(env!("CARGO"))
-      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
-      .output()
-      .unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    String::from_utf8(result.stdout)
-      .unwrap()
-      .lines()
-      .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-      .find_map(|v| v["executable"].as_str().map(PathBuf::from))
-      .unwrap()
-  }))
+  xtask_cli()
 }
 
 fn run_cli(args: &[&str]) -> String {
@@ -361,92 +351,74 @@ fn real_workflow_gate_scripts_match_domain() {
   let lean = extract_gate_script("lean-verify.yml", "Require Lean Verify success");
 
   // 1. merge_group happy path: Quint skipped -> all 3 real gate scripts exit 0.
-  assert!(bash_gate_ok(
-    &fraktor,
-    &[
-      ("EVENT", "merge_group"),
-      ("DRAFT", "false"),
-      ("ATTEMPT", "1"),
-      ("DOCS_ONLY", "false"),
-      ("CI_RESULT", "success"),
-      ("CHECK_RESULT", "success"),
-      ("FAST_GATES_RESULT", "success"),
-      ("DOCS_CHECK_RESULT", ""),
-      ("FULL_CHECK", "true"),
-      ("QUINT_SPECS", ""),
-      ("QUINT_RAN", ""),
-    ],
-  ));
-  assert!(bash_gate_ok(
-    &quint,
-    &[
-      ("EVENT", "merge_group"),
-      ("DRAFT", "false"),
-      ("ATTEMPT", "1"),
-      ("CHANGES_RESULT", "success"),
-      ("SHOULD_RUN", "true"),
-      ("PR_SHARDS", "[1,2,3,4,5,6,7]"),
-      ("FULL_COUNT", "1"),
-      ("VERIFY_RESULT", "skipped"),
-      ("FULL_RESULT", "skipped"),
-    ],
-  ));
-  assert!(bash_gate_ok(
-    &lean,
-    &[
-      ("DRAFT", "false"),
-      ("ATTEMPT", "1"),
-      ("CHANGES_RESULT", "success"),
-      ("SHOULD_RUN", "true"),
-      ("VERIFY_RESULT", "success")
-    ],
-  ));
+  assert!(bash_gate_ok(&fraktor, &[
+    ("EVENT", "merge_group"),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("DOCS_ONLY", "false"),
+    ("CI_RESULT", "success"),
+    ("CHECK_RESULT", "success"),
+    ("FAST_GATES_RESULT", "success"),
+    ("DOCS_CHECK_RESULT", ""),
+    ("FULL_CHECK", "true"),
+    ("QUINT_SPECS", ""),
+    ("QUINT_RAN", ""),
+  ],));
+  assert!(bash_gate_ok(&quint, &[
+    ("EVENT", "merge_group"),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("CHANGES_RESULT", "success"),
+    ("SHOULD_RUN", "true"),
+    ("PR_SHARDS", "[1,2,3,4,5,6,7]"),
+    ("FULL_COUNT", "1"),
+    ("VERIFY_RESULT", "skipped"),
+    ("FULL_RESULT", "skipped"),
+  ],));
+  assert!(bash_gate_ok(&lean, &[
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("CHANGES_RESULT", "success"),
+    ("SHOULD_RUN", "true"),
+    ("VERIFY_RESULT", "success")
+  ],));
 
   // 2. Negative control: pull_request ready with skipped Quint MUST fail closed.
-  assert!(!bash_gate_ok(
-    &fraktor,
-    &[
-      ("EVENT", "pull_request"),
-      ("DRAFT", "false"),
-      ("ATTEMPT", "1"),
-      ("DOCS_ONLY", "false"),
-      ("CI_RESULT", "success"),
-      ("CHECK_RESULT", "success"),
-      ("FAST_GATES_RESULT", "success"),
-      ("DOCS_CHECK_RESULT", ""),
-      ("FULL_CHECK", "true"),
-      ("QUINT_SPECS", ""),
-      ("QUINT_RAN", ""),
-    ],
-  ));
-  assert!(!bash_gate_ok(
-    &quint,
-    &[
-      ("EVENT", "pull_request"),
-      ("DRAFT", "false"),
-      ("ATTEMPT", "1"),
-      ("CHANGES_RESULT", "success"),
-      ("SHOULD_RUN", "true"),
-      ("PR_SHARDS", "[1,2,3,4,5,6,7]"),
-      ("FULL_COUNT", "1"),
-      ("VERIFY_RESULT", "skipped"),
-      ("FULL_RESULT", "skipped"),
-    ],
-  ));
+  assert!(!bash_gate_ok(&fraktor, &[
+    ("EVENT", "pull_request"),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("DOCS_ONLY", "false"),
+    ("CI_RESULT", "success"),
+    ("CHECK_RESULT", "success"),
+    ("FAST_GATES_RESULT", "success"),
+    ("DOCS_CHECK_RESULT", ""),
+    ("FULL_CHECK", "true"),
+    ("QUINT_SPECS", ""),
+    ("QUINT_RAN", ""),
+  ],));
+  assert!(!bash_gate_ok(&quint, &[
+    ("EVENT", "pull_request"),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("CHANGES_RESULT", "success"),
+    ("SHOULD_RUN", "true"),
+    ("PR_SHARDS", "[1,2,3,4,5,6,7]"),
+    ("FULL_COUNT", "1"),
+    ("VERIFY_RESULT", "skipped"),
+    ("FULL_RESULT", "skipped"),
+  ],));
 
   // 3. Negative control: merge_group with non-skipped Quint Verify MUST fail closed.
-  assert!(!bash_gate_ok(
-    &quint,
-    &[
-      ("EVENT", "merge_group"),
-      ("DRAFT", "false"),
-      ("ATTEMPT", "1"),
-      ("CHANGES_RESULT", "success"),
-      ("SHOULD_RUN", "true"),
-      ("PR_SHARDS", "[1,2,3,4,5,6,7]"),
-      ("FULL_COUNT", "1"),
-      ("VERIFY_RESULT", "failure"),
-      ("FULL_RESULT", "skipped"),
-    ],
-  ));
+  assert!(!bash_gate_ok(&quint, &[
+    ("EVENT", "merge_group"),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("CHANGES_RESULT", "success"),
+    ("SHOULD_RUN", "true"),
+    ("PR_SHARDS", "[1,2,3,4,5,6,7]"),
+    ("FULL_COUNT", "1"),
+    ("VERIFY_RESULT", "failure"),
+    ("FULL_RESULT", "skipped"),
+  ],));
 }

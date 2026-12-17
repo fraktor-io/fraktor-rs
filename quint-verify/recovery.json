@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/recovery.qnt",
+  "main": "recovery",
+  "invariant": "safe",
+  "max_steps": 8,
+  "timeout_sec": 30,
+  "full_max_steps": 10,
+  "full_timeout_sec": 60
+}

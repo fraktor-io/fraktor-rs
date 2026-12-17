@@ -1,9 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Offline observations of the Python workflows for comparison with Quint.
 
-use std::process::Command;
+use std::{path::PathBuf, process::Command, sync::OnceLock};
 
 use serde_json::Value;
+
+/// Build and return a command targeting the `xtask` CLI binary in this workspace.
+pub fn xtask_cli() -> Command {
+  static BIN: OnceLock<PathBuf> = OnceLock::new();
+  Command::new(BIN.get_or_init(|| {
+    let result = Command::new(env!("CARGO"))
+      .current_dir(env!("CARGO_MANIFEST_DIR"))
+      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
+      .output()
+      .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    String::from_utf8(result.stdout)
+      .unwrap()
+      .lines()
+      .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+      .find_map(|v| v["executable"].as_str().map(PathBuf::from))
+      .unwrap()
+  }))
+}
 
 /// Run a workflow against scripted GitHub or registry responses.
 pub fn observe(workflow: &str, inputs: &Value, fault: &str) -> Vec<Value> {

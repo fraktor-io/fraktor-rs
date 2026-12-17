@@ -1,27 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::{json, Value};
 use std::{
   env, fs,
   path::PathBuf,
   process::{id, Command, Output},
-  sync::OnceLock,
 };
 
+use serde_json::{json, Value};
+use workflow_verify::xtask_cli;
+
 fn cli() -> Command {
-  static BIN: OnceLock<PathBuf> = OnceLock::new();
-  Command::new(BIN.get_or_init(|| {
-    let result = Command::new(env!("CARGO"))
-      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
-      .output()
-      .unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    String::from_utf8(result.stdout)
-      .unwrap()
-      .lines()
-      .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-      .find_map(|v| v["executable"].as_str().map(PathBuf::from))
-      .unwrap()
-  }))
+  xtask_cli()
 }
 
 fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
