@@ -484,27 +484,29 @@ fn deliver_all_during_throttling_and_random_dropping() {
 
 #[test]
 fn not_be_delivered_when_concurrent_idle_stopping() {
-  let allow_unsafe_remote_watch = false;
   let mut harness = DeliveryHarness::new(&[]);
+  assert!(harness.delivery.idle_transport());
 
   for round in 1..=5 {
-    assert!(harness.delivery.idle_transport());
-    if allow_unsafe_remote_watch {
-      harness.offer_and_transmit(format!("Watch({round})"));
-      harness.offer_and_transmit(format!("Unwatch({round})"));
-    }
-    assert!(harness.delivery.resume_transport());
-    harness.drain_resends();
-  }
-
-  if allow_unsafe_remote_watch {
-    harness.offer_and_transmit("Watch(echo)".to_string());
-    harness.offer_and_transmit("Terminated(echo)".to_string());
+    let watch_seq = SeqNo::new((round * 2 - 1) as u64);
+    let unwatch_seq = SeqNo::new((round * 2) as u64);
+    assert_eq!(harness.delivery.offer(format!("Watch({round})")), OfferOutcome::Buffered(watch_seq));
+    assert_eq!(harness.delivery.offer(format!("Unwatch({round})")), OfferOutcome::Buffered(unwatch_seq));
+    assert!(harness.delivery.resend().is_none());
   }
 
   assert!(harness.delivered.is_empty());
   assert!(harness.reply_probe.is_empty());
-  assert!(harness.delivery.unacknowledged().is_empty());
-  assert!(harness.delivery.upstream_finished());
+  assert_eq!(harness.delivery.unacknowledged().len(), 10);
+
+  assert!(harness.delivery.stop());
   assert_eq!(harness.delivery.phase(), DeliveryPhase::Stopped);
+  assert!(harness.delivery.quarantine_on_stop());
+  assert_eq!(harness.delivery.dead_letters().len(), 10);
+  assert_eq!(harness.delivery.offer("Watch(echo)".to_string()), OfferOutcome::Rejected);
+  assert_eq!(harness.delivery.offer("Terminated(echo)".to_string()), OfferOutcome::Rejected);
+
+  assert!(harness.delivered.is_empty());
+  assert!(harness.reply_probe.is_empty());
+  assert!(harness.delivery.unacknowledged().is_empty());
 }
