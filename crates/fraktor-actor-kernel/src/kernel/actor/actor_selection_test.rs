@@ -134,7 +134,7 @@ fn compare_equally() {
   let c21_hell = ActorSelection::from_path(fixture.c21.clone(), "../*/hell");
 
   assert_eq!(c21_hello, ActorSelection::from_path(fixture.c21.clone(), "../*/hello"));
-  assert_eq!(hash_of(&c21_hello), hash_of(&ActorSelection::from_path(fixture.c21.clone(), "../*/hello")));
+  assert_eq!(hash_of(&c21_hello), hash_of(&ActorSelection::from_path(fixture.c21, "../*/hello")));
   assert_ne!(c2_hello, c21_hello);
   assert_ne!(hash_of(&c2_hello), hash_of(&c21_hello));
   assert_ne!(c21_hell, c21_hello);
@@ -185,7 +185,7 @@ fn have_a_stringly_serializable_path() {
     "pekko://ActorSelectionSpec/user/c2/../*/hello"
   );
   assert_eq!(
-    ActorSelection::from_path(fixture.c2.clone(), "/../*/hello").to_serialization_format(),
+    ActorSelection::from_path(fixture.c2, "/../*/hello").to_serialization_format(),
     "pekko://ActorSelectionSpec/user/c2/../*/hello"
   );
 }
@@ -502,7 +502,7 @@ fn from_path_and_from_elements_normalize_slashes_and_empty_segments() {
 
   let empty_a = ActorSelection::from_path(fixture.c2.clone(), "");
   let empty_b = ActorSelection::from_path(fixture.c2.clone(), "///");
-  let empty_c = ActorSelection::from_elements(fixture.c2.clone(), ["", ""]);
+  let empty_c = ActorSelection::from_elements(fixture.c2, ["", ""]);
   assert_eq!(empty_a, empty_b);
   assert_eq!(empty_a, empty_c);
   assert_eq!(empty_a.to_serialization_format(), "pekko://ActorSelectionSpec/user/c2");
@@ -627,7 +627,7 @@ fn a_selection_from_a_stopped_anchor_does_not_reach_a_later_incarnation_of_its_p
 
   generations.send(&ActorSelection::from_path(stale.clone(), ".."), &second);
   generations.send(&ActorSelection::from_path(stale.clone(), "../c"), &second);
-  generations.send(&ActorSelection::from_path(stale.clone(), "../*"), &second);
+  generations.send(&ActorSelection::from_path(stale, "../*"), &second);
 
   assert!(seen.lock().is_empty(), "a later incarnation got the message: {:?}", seen.lock());
   assert_eq!(generations.dead.lock().len(), 3);

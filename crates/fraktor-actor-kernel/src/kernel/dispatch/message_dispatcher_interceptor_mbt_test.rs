@@ -39,6 +39,7 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
     logging::{LoggerSpec, LoggersSetup},
+    scheduler::WeakScheduler,
     setup::ActorSystemSetup,
     supervision::ActorError,
     Actor, ActorContext, Props,
@@ -390,7 +391,7 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
     TEST_DISPATCHER.into(),
     Arc::new(HeldFactory(Arc::clone(&held))),
     Duration::from_secs(1),
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor)),
   );
   let pool = DispatcherPool::with_dispatchers(
@@ -480,7 +481,7 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
     TEST_DISPATCHER.into(),
     Arc::new(HeldFactory(Arc::clone(&held))),
     Duration::from_secs(1),
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor)),
   );
   let pool = DispatcherPool::with_dispatchers(

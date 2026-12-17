@@ -180,7 +180,6 @@ fn a_subscriber_resolves_the_logging_actor_as_alive() {
   let receiver = system.function_ref("resolveOnLog", {
     let resolved = Arc::clone(&resolved);
     let actor = actor.clone();
-    let source = source.clone();
     move |_: Option<&ActorRef>, message: Message| {
       if let Some(event) = message.downcast_ref::<Debug>() {
         if event.log_source() == source

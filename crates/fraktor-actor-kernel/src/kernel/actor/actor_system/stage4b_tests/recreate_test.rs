@@ -248,7 +248,7 @@ fn a_child_created_while_the_restart_waits_is_restarted_with_the_survivors() {
     "the restart left the parent or `y` suspended: {seen:?}"
   );
 
-  y.tell("ping", guardian.clone());
+  y.tell("ping", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert!(
@@ -311,7 +311,7 @@ fn a_child_created_in_the_new_instances_post_restart_does_not_take_the_answered_
 
   // The guardian restarts the parent, which answers its one suspend and
   // then creates `born` and sends it `ping` in its `post_restart`.
-  failing.tell("boom", guardian.clone());
+  failing.tell("boom", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(counted(&log, "parent:post_restart"), 1, "the parent did not restart: {seen:?}");
@@ -422,7 +422,6 @@ fn a_child_created_in_the_child_terminated_hook_is_restarted_with_the_survivors(
     Props::new({
       let log = Arc::clone(&log);
       let children = Arc::clone(&children);
-      let strategy = strategy.clone();
       move || StartsChildFromTheHook {
         log: Arc::clone(&log),
         children: Arc::clone(&children),
@@ -471,7 +470,7 @@ fn a_child_created_in_the_child_terminated_hook_is_restarted_with_the_survivors(
     "the restart left the parent or `y` suspended: {seen:?}"
   );
 
-  y.tell("ping", guardian.clone());
+  y.tell("ping", guardian);
   system.run_until_idle();
   let seen = entries(&log);
   assert_eq!(counted(&log, "y:ping"), 1, "`y` did not take `ping` after its restart: {seen:?}");

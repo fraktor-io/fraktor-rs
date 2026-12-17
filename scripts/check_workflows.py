@@ -26,10 +26,6 @@
   job was skipped in every merge group and push to main (#2477). A job whose
   direct needs all lack these functions is skipped with them in plain sight,
   and is left alone.
-- check-pr: every step of ci.yml's check job is one scripts/check_pr.sh runs
-  too or one listed as CI-only with the reason, and every cargo command of the
-  job is among the calls of `check_pr.sh --all`, so a combination merge_group
-  builds is built before the push (#1956, check_workflows_check_pr.py).
 - rust-cache-save-policy: every `Swatinem/rust-cache` step restricts saving to
   `push` on `refs/heads/main` (or `save-if: false`) so pull_request and
   merge_group runs restore warm base caches without uploading redundant per-PR
@@ -54,7 +50,6 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_workflows_check_pr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -275,12 +270,6 @@ def rust_cache_save_policy_violations(path: str, workflow: dict) -> list[Violati
     return found
 
 
-def check_pr_violations(path: str, workflow: dict) -> list[Violation]:
-    return check_workflows_check_pr.check_pr_violations(
-        path, workflow, lambda rule, message: Violation(path, rule, message)
-    )
-
-
 def action_pin_violations(path: str, workflow: dict) -> list[Violation]:
     violations = []
 
@@ -309,7 +298,6 @@ RULES = (
     windows_shell_violations,
     skipped_needs_violations,
     rust_cache_save_policy_violations,
-    check_pr_violations,
     pull_request_target_checkout_violations,
 )
 

@@ -3,11 +3,19 @@
   "source": "crates/fraktor-actor/tests/dispatcher_fallback_executor_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox.rs",
+    "crates/fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/dispatch_settings/dispatch_settings_value.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/deploy/deployment_section.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/deploy/deployer_value.rs"
+  ],
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
     "dispatcher-fallback-executor-no-fallback-for-balancing",
-    "dispatcher-fallback-executor-pool-dispatcher-not-configured"
+    "dispatcher-fallback-executor-pool-dispatcher-not-configured",
+    "dispatcher-fallback-executor-ignores-own-executor-settings"
   ],
   "package": "fraktor-actor",
   "target": "dispatcher_fallback_executor_mbt_test",

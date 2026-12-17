@@ -7,7 +7,8 @@ use syn::{
 };
 
 use crate::{
-  ast, check_context::CheckContext, paths, position::Position, rule::Rule, sink::Sink, source_file::SourceFile,
+  ast, check_context::CheckContext, paths, position::Position, remediation::Remediation, rule::Rule, sink::Sink,
+  source_file::SourceFile,
 };
 
 /// Flags names that end in a vague suffix such as `Manager` or `Service`.
@@ -44,6 +45,10 @@ enum NameStyle {
 impl Rule for AmbiguousSuffix {
   fn id(&self) -> &'static str {
     "ambiguous-suffix"
+  }
+
+  fn help(&self) -> &'static str {
+    "Rename the symbol or file to a concrete domain noun that states its single responsibility (e.g., Registry, Coordinator, Dispatcher, Gateway, Executor, Scheduler, Processor) and update all callers directly without compatibility aliases or suppression comments."
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -243,15 +248,18 @@ fn is_binding(pat: &PatIdent) -> bool {
 fn report(sink: &mut Sink, at: Position, name: &str, kind: &str, forbidden: &Forbidden) {
   let suffix = forbidden.camel;
   let alternatives = forbidden.alternatives;
-  sink.report(
-        at,
-        format!(
-            "`{name}` ({kind}) は曖昧なサフィックス `{suffix}` を含んでいます。\
-             `{suffix}` は責務の境界が不明確になりやすいサフィックスです。代替案: {alternatives}。\
-             判定基準: この名前だけで「何に依存してよいか」「責務を一文で説明できるか」を確認してください。\
-             抑制はできません（#1044）。外部API/フレームワーク由来の名前でも、名前の付け方かモジュールの置き方で直してください"
-        ),
-    );
+  sink.report_with_help(
+    at,
+    format!(
+      "`{name}` ({kind}) は曖昧なサフィックス `{suffix}` を含んでいます。\
+       `{suffix}` は責務の境界が不明確になりやすいサフィックスです。代替案: {alternatives}。\
+       判定基準: この名前だけで「何に依存してよいか」「責務を一文で説明できるか」を確認してください。\
+       抑制はできません（#1044）。外部API/フレームワーク由来の名前でも、名前の付け方かモジュールの置き方で直してください"
+    ),
+    Remediation::from_non_empty(format!(
+      "Rename `{name}` to a specific domain responsibility (such as {alternatives}), update all call sites directly, and do not leave compatibility aliases or suppression comments."
+    )),
+  );
 }
 
 fn camel_has_suffix(name: &str, suffix: &str) -> bool {

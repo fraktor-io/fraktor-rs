@@ -752,7 +752,7 @@ mod initialization_restart_window {
     assert!(system.is_actor_terminated(&worker));
     assert_eq!(clock.monotonic(), Duration::from_millis(100 + cleanup_millis));
     assert_eq!(system.is_actor_terminated(&child), stopped);
-    child.tell("ping", parent.clone());
+    child.tell("ping", parent);
     system.run_until_idle();
     let observed = observed.lock().unwrap();
     assert_eq!(observed.attempts.len(), expected_attempts);
@@ -1129,7 +1129,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
   let mut death_watch = DeathWatch::new();
   let notice_a = Terminated::new(watchee_a.clone(), true, false);
   executor.stash(owner.clone(), 1, Message::new(notice_a.clone()), watchee_a.clone());
-  executor.stash(owner.clone(), 2, Message::new(notice_a), watchee_a.clone());
+  executor.stash(owner.clone(), 2, Message::new(notice_a), watchee_a);
   executor.unstash_all(&owner, &mut death_watch);
   assert_eq!(
     executor.queued_notices.load(Ordering::Relaxed),
@@ -1138,7 +1138,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
   );
 
   let notice_b = Terminated::new(watchee_b.clone(), true, false);
-  executor.stash(owner.clone(), 3, Message::new(notice_b), watchee_b.clone());
+  executor.stash(owner.clone(), 3, Message::new(notice_b), watchee_b);
   executor.unstash_all(&owner, &mut death_watch);
   assert_eq!(
     executor.queued_notices.load(Ordering::Relaxed),
@@ -2750,7 +2750,7 @@ mod stage3 {
       }
     });
     let failing_sender = system.function_ref("failing-sender", |_: Option<&ActorRef>, _: Message| {});
-    let (actor_log, to) = (Arc::clone(&log), reply_to.clone());
+    let (actor_log, to) = (Arc::clone(&log), reply_to);
     let actor =
       system.actor_of(Props::new(move || StopsThenFails { log: Arc::clone(&actor_log), reply_to: to.clone() }));
     actor.tell("boom", failing_sender);
@@ -4255,8 +4255,7 @@ mod stage4a {
         reply_log.lock().unwrap().push(String::from("reply"));
       }
     });
-    let to = reply_to.clone();
-    let actor = system.actor_of(Props::new(move || RepliesWhenItStops { reply_to: to.clone() }));
+    let actor = system.actor_of(Props::new(move || RepliesWhenItStops { reply_to: reply_to.clone() }));
     let watched = actor.clone();
     system.downgrade().on_termination(move |stopped| {
       if *stopped == watched {
@@ -4315,8 +4314,7 @@ mod stage4a {
     let mut system = with_catcher("Stage4aDrop");
     let log = new_log();
     let peer = system.actor_of(Node::new("peer", &log).props());
-    let to = peer.clone();
-    let actor = system.actor_of(Props::new(move || SendsWhenDropped { peer: to.clone() }));
+    let actor = system.actor_of(Props::new(move || SendsWhenDropped { peer: peer.clone() }));
     system.run_until_idle();
 
     system.stop(&actor);
@@ -5623,7 +5621,7 @@ mod stage4a {
     let log = new_log();
     let guardian = system.actor_of(Node::new("g", &log).props());
     let marker = system.actor_of(Node::new("marker", &log).props());
-    let marker_for_hook = marker.clone();
+    let marker_for_hook = marker;
     let hook_parent = spawn(
       &system,
       &guardian,
@@ -5642,7 +5640,7 @@ mod stage4a {
     system.run_until_idle();
 
     // `c1` fails and is restarted by `p`, retaining `Failed(c1)` while `p` is not failed.
-    c1.tell("boom", guardian.clone());
+    c1.tell("boom", guardian);
     system.run_until_idle();
 
     // Stopping `c2` triggers `p`'s hook (which queues `"tick"` to `marker` and panics).
@@ -5742,7 +5740,7 @@ mod stage4a {
     }
 
     arm_observation(fatal_system.executor_for_test());
-    fc1.tell("boom", fatal_guardian.clone());
+    fc1.tell("boom", fatal_guardian);
     assert!(observed_run_one(&mut fatal_system));
     assert!(observed_run_one(&mut fatal_system));
     let trace = take_observation(fatal_system.executor_for_test()).unwrap();
@@ -7265,7 +7263,7 @@ mod closed_mailbox_system_messages {
     executor.run_until_idle();
     // Two more envelopes stay in the queue while the stop runs.
     owner.tell("late1", sender.clone());
-    owner.tell("late2", sender.clone());
+    owner.tell("late2", sender);
     executor.stop(&owner);
     let mailbox = executor.mailbox_of(&owner).expect("the actor is in the table");
     assert!(Mailbox::system_send(&mailbox, SystemMessage::Resume { cause: None }).is_ok());
@@ -9170,7 +9168,7 @@ mod stage4c2_tests {
     let parent_ref = parent.clone();
     let parent_path = parent.path();
     let tree_for_thread = Arc::clone(&tree);
-    let expected_children = vec![cell_a.clone(), cell_b.clone()];
+    let expected_children = vec![cell_a, cell_b];
     let expected_fn = fn_ref.as_actor_ref();
     thread::scope(|scope| {
       scope.spawn(move || {
@@ -9244,9 +9242,7 @@ mod stage4c2_tests {
       .send_system_message(SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() })
       .is_ok());
     // Unwatch on a closed mailbox is also handled directly and silently.
-    assert!(target
-      .send_system_message(SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() })
-      .is_ok());
+    assert!(target.send_system_message(SystemMessage::Unwatch { watchee: target.clone(), watcher }).is_ok());
 
     executor.run_until_idle();
     assert_eq!(*seen.lock(), vec![(target, false, false)]);
@@ -10139,7 +10135,7 @@ mod stage4c2_tests {
     let shared = executor.shared_arc();
     let dead_letters = shared.dead_letters();
     let runner_shared = Arc::clone(&shared);
-    let runner_actor = actor.clone();
+    let runner_actor = actor;
     let runner = thread::spawn(move || runner_shared.receive_directly(&runner_actor, Message::new("go"), dead_letters));
 
     if let Err(error) = entered_rx.recv_timeout(dilated(RECEIVE_ENTER_TIMEOUT)) {
@@ -10266,7 +10262,7 @@ fn user_guardian_receive_keeps_a_newer_failure_sender_of_the_same_child() {
   executor.complete_user_guardian_receive(started_with);
   assert_eq!(
     executor.inner.with(|s| s.user_guardian_last_sender.clone()),
-    Some(child.clone()),
+    Some(child),
     "the same child failing again during the receive leaves a newer record"
   );
 
@@ -10284,7 +10280,7 @@ fn a_valid_user_guardian_watch_delivery_clears_the_failure_sender() {
   executor.run_until_idle();
   failing.tell(Kill, executor.dead_letters());
   executor.run_until_idle();
-  assert_eq!(executor.inner.with(|s| s.user_guardian_last_sender.clone()), Some(failing.clone()));
+  assert_eq!(executor.inner.with(|s| s.user_guardian_last_sender.clone()), Some(failing));
   executor.stop(&target);
   executor.run_until_idle();
   assert!(executor.is_actor_terminated(&target));

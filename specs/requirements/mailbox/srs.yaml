@@ -78,3 +78,12 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-595
+  - id: SRS-MBX-009
+    parent: SRS-MBX-000
+    title: Priority・StablePriority メールボックスの優先順序と安定 FIFO 順序
+    description: 無界・有界の Priority メールボックスはコンパレータの優先順（低ランク先出し）でメッセージを取り出し、StablePriority メールボックスは同優先度内で到着順（FIFO）を保ち、有界時は容量超過を DeadLetter へ送ること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:755-846
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:1-100
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala:1-107

@@ -127,13 +127,16 @@ fn optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries() {
 fn utc_offset_follows_new_york_transitions_at_the_supplied_instant() {
   // Isolate TZ and the process-wide system time zone cache from other tests.
   if env::var_os("FRAKTOR_TZ_CHILD").is_none() {
-    let status = Command::new(env::current_exe().unwrap())
-      .arg("utc_offset_follows_new_york_transitions_at_the_supplied_instant")
+    let output = Command::new(env::current_exe().unwrap())
+      .args(["--exact", "host::tests::utc_offset_follows_new_york_transitions_at_the_supplied_instant"])
       .env("FRAKTOR_TZ_CHILD", "1")
       .env("TZ", "America/New_York")
-      .status()
+      .output()
       .unwrap();
-    assert!(status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "child test process failed ({}):\n{stdout}\n{stderr}", output.status);
+    assert!(stdout.contains("1 passed"), "child test did not run:\n{stdout}\n{stderr}");
     return;
   }
 

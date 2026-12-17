@@ -1,7 +1,8 @@
 use std::path::{Component, Path};
 
 use crate::{
-  check_context::CheckContext, layout::Layout, position::Position, rule::Rule, sink::Sink, source_file::SourceFile,
+  check_context::CheckContext, layout::Layout, position::Position, remediation::Remediation, rule::Rule, sink::Sink,
+  source_file::SourceFile,
 };
 
 /// Forbids runnable examples inside a crate's `examples` directory.
@@ -13,15 +14,21 @@ impl Rule for ModuleExamples {
     "module-examples"
   }
 
+  fn help(&self) -> &'static str {
+    "Move runnable examples out of crate-local `examples/` into `examples/examples/<example-name>.rs` (`fraktor-examples` crate), update workspace references directly, and do not add suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
-    let (crates_dir, message) = match cx.layout {
+    let (crates_dir, message, help) = match cx.layout {
       | Layout::Legacy => (
         "modules",
         "modules/**/examples 配下に runnable example を置いてはいけません。example は `showcases/std/<example-name>/main.rs` へ移動してください",
+        "Move runnable examples out of `modules/<crate>/examples/` into `showcases/std/<example-name>/main.rs`, update references directly, and do not add suppression comments.",
       ),
       | Layout::Ng => (
         "crates",
         "crates/**/examples 配下に runnable example を置いてはいけません。example はワークスペース直下の `examples/examples/<example-name>.rs`（`fraktor-examples` クレート）へ移動してください",
+        self.help(),
       ),
     };
     if !is_example_file(file.path(), crates_dir) {
@@ -34,7 +41,7 @@ impl Rule for ModuleExamples {
     if ast.items.is_empty() {
       return;
     }
-    sink.report(Position::START, message);
+    sink.report_with_help(Position::START, message, Remediation::from_non_empty(help));
   }
 }
 

@@ -1523,7 +1523,7 @@ fn a_terminate_from_outside_ends_a_pool_busy_with_runs() {
     };
     let ping = system.actor_of(bouncer(&hits));
     let pong = system.actor_of(bouncer(&hits));
-    ping.tell("ball", pong.clone());
+    ping.tell("ball", pong);
     await_condition(wait, "the actors bounce the ball on the pool", || hits.load(Ordering::Relaxed) > 200);
 
     let end = system.terminate();

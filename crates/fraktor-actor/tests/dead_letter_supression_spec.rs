@@ -121,7 +121,7 @@ fn suppress_message_sent_to_a_dead_actor() {
   // so the original checks only the message.
   let selection = spec.system().actor_selection(&dead_actor.path());
   selection.tell(SuppressedMsg, test_actor.clone());
-  selection.tell(NormalMsg, test_actor.clone());
+  selection.tell(NormalMsg, test_actor);
 
   let event = expect_dead_letter(&mut dead_listener);
   assert_eq!(event.message().downcast_ref::<NormalMsg>(), Some(&NormalMsg), "the message is NormalMsg");

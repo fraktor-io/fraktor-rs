@@ -4,11 +4,15 @@
 //! it. It never compiles the code it checks, so it has no type information,
 //! does not expand macros, and does not resolve names.
 
-use std::{path::PathBuf, time::Instant};
+use std::{
+  path::{Path, PathBuf},
+  time::Instant,
+};
 
 pub mod ast;
 mod cargo_targets;
 pub mod check_context;
+mod cohesion;
 pub mod layout;
 pub mod metrics;
 pub mod options;
@@ -16,6 +20,7 @@ pub mod parse_failure;
 mod paths;
 pub mod position;
 pub mod pub_api;
+pub mod remediation;
 pub mod report;
 pub mod rule;
 mod rules;
@@ -32,6 +37,7 @@ pub use time_factor_helpers::non_wall_clock_call_sites;
 use check_context::CheckContext;
 use options::Options;
 use parse_failure::ParseFailure;
+use remediation::Remediation;
 use report::Report;
 use rule::Rule;
 use run_error::RunError;
@@ -42,14 +48,24 @@ use workspace::Workspace;
 
 /// The id of every rule, and whether it runs by default.
 pub fn rule_ids() -> Vec<(&'static str, bool)> {
-  rules::all().iter().map(|rule| (rule.id(), rule.default_enabled())).collect()
+  rules::all().iter().map(|rule| (rule.id(), rule.default_enabled())).chain([(cohesion::ID, true)]).collect()
+}
+
+/// The id and default remediation guidance of every rule.
+pub fn rule_helps() -> Vec<(&'static str, &'static str)> {
+  rules::all().iter().map(|rule| (rule.id(), rule.help())).chain([(cohesion::ID, cohesion::HELP)]).collect()
 }
 
 /// Checks every `.rs` file under `roots`.
 pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
+  run_with_baseline(roots, options, None)
+}
+
+/// Check a separate source tree with its own cohesion locks, or use the workspace ratchet.
+pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<&Path>) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
-  let known: Vec<&'static str> = all.iter().map(|rule| rule.id()).collect();
+  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID]).collect();
   if let Some(unknown) = options.rules.iter().flatten().find(|id| !known.contains(&id.as_str())) {
     return Err(RunError::UnknownRule(unknown.clone()));
   }
@@ -74,6 +90,11 @@ pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
     elapsed: started.elapsed(),
   };
 
+  if options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == cohesion::ID)) {
+    report.rules.push(cohesion::ID);
+    report.violations = cohesion::check(roots, &files, baseline)?;
+  }
+
   for path in files {
     let Some(file) = workspace.source(&path) else {
       report.parse_failures.push(ParseFailure { path, message: "the file cannot be read as UTF-8 text".to_string() });
@@ -86,8 +107,15 @@ pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
     for rule in &selected {
       let mut sink = Sink::new();
       rule.check(&file, &cx, &mut sink);
-      for (position, message) in sink.into_findings() {
-        report.violations.push(Violation { rule: rule.id().to_string(), path: path.clone(), position, message });
+      let default_help = Remediation::from_non_empty(rule.help());
+      for (position, message, help) in sink.into_findings() {
+        report.violations.push(Violation {
+          rule: rule.id().to_string(),
+          path: path.clone(),
+          position,
+          message,
+          help: help.unwrap_or_else(|| default_help.clone()),
+        });
       }
     }
     for position in suppression::find(&file) {
@@ -96,6 +124,7 @@ pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
         path: path.clone(),
         position,
         message: suppression::MESSAGE.to_string(),
+        help: Remediation::from_non_empty(suppression::HELP),
       });
     }
   }

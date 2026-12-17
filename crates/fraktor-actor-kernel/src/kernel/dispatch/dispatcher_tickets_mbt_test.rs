@@ -42,6 +42,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::next_actor_ref,
+  actor::scheduler::WeakScheduler,
   dispatch::{
     DispatcherPool, LazyDispatcherExecutor, Mailbox, MailboxCell, MailboxRun, ManualExecutor, ManualTask, Next,
     ReadyTask, RunLimits, SystemMessage, Throughput, UnboundedQueue, DEFAULT_SHUTDOWN_TIMEOUT,
@@ -118,7 +119,7 @@ fn a_panicking_lazy_factory_restores_the_mailbox_reservation() {
     "pool".into(),
     Arc::new(FailsOnFirstCreate::default()),
     DEFAULT_SHUTDOWN_TIMEOUT,
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
   );
   let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
   let ticket = Box::new(|_slot: usize| -> Task { Box::new(|| {}) });

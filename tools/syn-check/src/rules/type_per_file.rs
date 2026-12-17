@@ -19,6 +19,10 @@ impl Rule for TypePerFile {
     "type-per-file"
   }
 
+  fn help(&self) -> &'static str {
+    "Move each extra public `struct`, `enum`, or `trait` into its own `snake_case` file, declare it as a child module in the parent, and update callers directly without compatibility re-export shims or suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
     if paths::is_test_or_build_output(file.path()) {
       return;

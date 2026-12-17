@@ -21,6 +21,8 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use fraktor_actor_port::executor::ExecutorSettings;
+
 use super::{
   CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,
   PushTimeout,
@@ -82,6 +84,7 @@ pub struct DispatchSettings {
   dispatcher_aliases: BTreeMap<String, String>,
   dispatcher_mailbox_kinds: BTreeMap<String, MailboxKind>,
   dispatcher_mailbox_requirements: BTreeMap<String, MailboxRequirement>,
+  dispatcher_executor_settings: BTreeMap<String, ExecutorSettings>,
   mailbox_kinds: BTreeMap<String, MailboxKind>,
   mailbox_requirements: Vec<(MailboxRequirement, String)>,
   custom_mailbox_requirements: BTreeMap<String, Vec<MailboxRequirement>>,
@@ -131,6 +134,7 @@ impl DispatchSettings {
     self.dispatchers.remove(alias);
     self.dispatcher_mailbox_kinds.remove(alias);
     self.dispatcher_mailbox_requirements.remove(alias);
+    self.dispatcher_executor_settings.remove(alias);
     self.dispatcher_aliases.insert(String::from(alias), String::from(target));
     self
   }
@@ -165,6 +169,20 @@ impl DispatchSettings {
     self.dispatcher_aliases.remove(name);
     self.dispatchers.entry(String::from(name)).or_default();
     self.dispatcher_mailbox_requirements.insert(String::from(name), requirement);
+    self
+  }
+
+  /// Sets the [`ExecutorSettings`] for dispatcher `name` (mirrors a dispatcher
+  /// section's `executor`, `fork-join-executor`, `thread-pool-executor`, and
+  /// `throughput` keys in `Dispatchers.scala:218-232`).
+  ///
+  /// Drops any alias of the same name, ensures `name` is registered in the
+  /// dispatcher table (preserving any existing [`MailboxDefinition`]), and
+  /// records `settings`.
+  pub fn set_dispatcher_executor_settings(&mut self, name: &str, settings: ExecutorSettings) -> &mut Self {
+    self.dispatcher_aliases.remove(name);
+    self.dispatchers.entry(String::from(name)).or_default();
+    self.dispatcher_executor_settings.insert(String::from(name), settings);
     self
   }
 
@@ -221,6 +239,10 @@ impl DispatchSettings {
 
   pub(crate) fn dispatcher_mailbox_kind(&self, name: &str) -> Option<&MailboxKind> {
     self.dispatcher_mailbox_kinds.get(name)
+  }
+
+  pub(crate) fn dispatcher_executor_settings(&self, name: &str) -> Option<ExecutorSettings> {
+    self.dispatcher_executor_settings.get(name).copied()
   }
 
   pub(crate) fn dispatcher_mailbox_requirement(

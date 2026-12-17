@@ -34,7 +34,9 @@ use alloc::{
 use fraktor_actor_kernel_domain::dispatch::{
   DefaultDispatcherPolicy, DispatcherLookupVerdict, DispatcherRef, DispatcherSelection, ExecutionContextTarget,
 };
-use fraktor_actor_port::{sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload};
+use fraktor_actor_port::{
+  executor::ExecutorSettings, sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload,
+};
 
 use super::{
   actor_cell::ActorCell,
@@ -278,15 +280,7 @@ impl SharedTables {
                 && kind == Some(DispatcherKind::Pinned)))
             .then(|| Throughput::new(u32::MAX))
           })
-          .or_else(|| {
-            Self::inherits_default_executor(kind).then(|| Self::builtin_default_throughput(terminal)).flatten()
-          })
-          .or_else(|| {
-            Self::inherits_default_executor(kind)
-              .then(|| s.default_executor_factory.as_ref().map(|(_, throughput, _)| *throughput))
-              .flatten()
-          })
-          .unwrap_or(Throughput::new(MANUAL_THROUGHPUT));
+          .unwrap_or_else(|| fallback_settings(s, terminal, kind).0);
         Ok(MessageDispatcher::new(terminal.to_string(), throughput))
       },
       | DispatcherLookup::Undefined => Err(format!("Dispatcher [{id}] not configured")),
@@ -314,18 +308,15 @@ impl SharedTables {
   pub(crate) fn execution_context_of(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, String> {
     let terminal = self.lookup_dispatcher(id)?.id().to_string();
     let is_default = terminal == self.lookup_dispatcher(DEFAULT_DISPATCHER_ID)?.id();
-    let (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, builtin_throughput) =
+    let (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, fallback_throughput, settings) =
       self.inner.with(|s| {
         let kind = s.dispatchers.kind_of(terminal.as_str());
         let existing_slot = s.pool_slots.get(terminal.as_str()).map(|(slot, _)| *slot);
         let pinned_factory = Self::pinned_factory_in(s, terminal.as_str(), existing_slot.is_some(), kind);
         let shutdown_timeout = s.dispatchers.shutdown_timeout_of(terminal.as_str());
-        let builtin_throughput = Self::builtin_default_throughput(terminal.as_str());
-        let default_fallback = s
-          .default_executor_factory
-          .as_ref()
-          .map(|(factory, throughput, _)| (Arc::clone(factory), builtin_throughput.unwrap_or(*throughput)));
-        (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, builtin_throughput)
+        let (ft, settings) = fallback_settings(s, terminal.as_str(), kind);
+        let default_fallback = s.default_executor_factory.as_ref().map(|(factory, _, _)| (Arc::clone(factory), ft));
+        (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, ft, settings)
       });
     let builtin_factory = self.builtin_factory_for(terminal.as_str());
     let pool = self.manual.pool();
@@ -345,14 +336,12 @@ impl SharedTables {
       },
       | ExecutionContextTarget::BuiltinFallbackSlot | ExecutionContextTarget::DefaultFallbackSlot => {
         let (factory, throughput) = if target == ExecutionContextTarget::BuiltinFallbackSlot {
-          (
-            builtin_factory.expect("BuiltinFallbackSlot implies a built-in factory"),
-            builtin_throughput.unwrap_or(Throughput::new(MANUAL_THROUGHPUT)),
-          )
+          (builtin_factory.expect("BuiltinFallbackSlot implies a built-in factory"), fallback_throughput)
         } else {
           default_fallback.expect("DefaultFallbackSlot implies a default factory")
         };
-        let slot = self.ensure_fallback_pool(pool.expect("fallback implies a pool"), terminal, factory, throughput).0;
+        let slot =
+          self.ensure_fallback_pool(pool.expect("fallback implies a pool"), terminal, factory, throughput, settings).0;
         Ok(Arc::new(self.dispatcher_execution_context.on_slot(slot)))
       },
       | ExecutionContextTarget::PinnedDedicated => {
@@ -360,7 +349,7 @@ impl SharedTables {
           return Err(format!("Dispatcher [{id}] has no executor to run tasks on"));
         };
         let name = format!("{}-{terminal}", self.root.root().address().system());
-        let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.scheduler_weak());
+        let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.active_scheduler_weak());
         Ok(Arc::new(self.dispatcher_execution_context.on_pinned(dispatcher)))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
@@ -434,14 +423,15 @@ impl SharedTables {
     let system = self.root.root().address().system().to_string();
     let lazy = |id: &str,
                 factory: &Arc<dyn DispatcherExecutorFactory>,
+                settings: Option<ExecutorSettings>,
                 interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>| {
-      LazyDispatcherExecutor::intercepted(
-        format!("{system}-{id}"),
-        Arc::clone(factory),
-        dispatchers.shutdown_timeout_of(id),
-        self.scheduler_weak(),
-        interceptor,
-      )
+      let (name, timeout, sched) =
+        (format!("{system}-{id}"), dispatchers.shutdown_timeout_of(id), self.active_scheduler_weak());
+      if settings.is_some() {
+        LazyDispatcherExecutor::with_settings(name, Arc::clone(factory), settings, timeout, sched, interceptor)
+      } else {
+        LazyDispatcherExecutor::intercepted(name, Arc::clone(factory), timeout, sched, interceptor)
+      }
     };
     let mut executors: Vec<Arc<LazyDispatcherExecutor>> = Vec::new();
     let mut slots = BTreeMap::new();
@@ -452,7 +442,7 @@ impl SharedTables {
       .collect();
     for registration in registrations.iter().filter(|registration| !registration.pinned) {
       slots.insert(registration.id.clone(), (executors.len(), registration.throughput));
-      executors.push(lazy(&registration.id, &registration.factory, registration.interceptor.clone()));
+      executors.push(lazy(&registration.id, &registration.factory, None, registration.interceptor.clone()));
     }
     // The work of no mailbox, such as the user guardian's turns, runs where
     // an actor that names no dispatcher runs (#1630). When that resolved
@@ -464,16 +454,18 @@ impl SharedTables {
     if !slots.contains_key(default_id.as_str())
       && Self::inherits_default_executor(dispatchers.kind_of(default_id.as_str()))
     {
-      let builtin_factory = match classify_dispatcher_ref(Some(default_id.as_str())) {
-        | DispatcherRef::Internal => self.boundary.internal_dispatcher_executor_factory(),
-        | DispatcherRef::BlockingIo => self.boundary.blocking_io_dispatcher_executor_factory(),
-        | _ => None,
-      };
-      if let Some(factory) = builtin_factory {
-        let throughput =
-          Self::builtin_default_throughput(default_id.as_str()).unwrap_or(Throughput::new(MANUAL_THROUGHPUT));
+      if let Some(factory) = self.builtin_factory_for(default_id.as_str()) {
+        let ds_settings = self.inner.with(|s| s.dispatch_settings.dispatcher_executor_settings(default_id.as_str()));
+        let (throughput, effective) = dispatchers.resolve_fallback_settings(
+          default_id.as_str(),
+          default_id.as_str(),
+          Self::builtin_default_throughput(default_id.as_str()),
+          None,
+          MANUAL_THROUGHPUT,
+          |_| ds_settings,
+        );
         slots.insert(default_id.clone(), (executors.len(), throughput));
-        executors.push(lazy(&default_id, &factory, None));
+        executors.push(lazy(&default_id, &factory, effective, None));
       }
     }
     let default_slot = slots.get(default_id.as_str()).map(|(slot, _)| *slot);
@@ -761,69 +753,40 @@ impl SharedTables {
     deferred: bool,
     attached: bool,
   ) -> Result<BuiltMailbox, PanicPayload> {
-    let (capacities, kind, push_timeout, pool, pinned, fallback, builtin_fallback, manual_throughput, calling_thread) =
+    let (capacities, kind, push_timeout, pool, pinned, fallback, manual_throughput, calling_thread) =
       self.inner.with(|s| {
         let (kind, capacities, push_timeout) = Self::select_actor_mailbox(s, dispatcher, mailbox_name, requirement)
           .unwrap_or_else(|error| panic!("{error}"));
-        let (pool, pinned, fallback, builtin_fallback, manual_throughput, calling_thread) =
+        let (pool, pinned, fallback, manual_throughput, calling_thread) =
           match Self::lookup_dispatcher_in(s, dispatcher) {
             | DispatcherLookup::Configured(terminal) => {
               let kind = s.dispatchers.kind_of(terminal);
               let pool = s.pool_slots.get(terminal).copied();
               let pinned = Self::pinned_factory_in(s, terminal, pool.is_some(), kind)
                 .map(|factory| (terminal.to_string(), factory));
-              let builtin_throughput =
-                Self::inherits_default_executor(kind).then(|| Self::builtin_default_throughput(terminal)).flatten();
-              let builtin_ref = classify_dispatcher_ref(Some(terminal));
-              let fallback = if pool.is_none() && pinned.is_none() && Self::inherits_default_executor(kind) {
-                s.default_executor_factory.as_ref().map(|(factory, throughput, _)| {
-                  (terminal.to_string(), Arc::clone(factory), builtin_throughput.unwrap_or(*throughput))
-                })
-              } else {
-                None
-              };
-              let builtin_fallback = if pool.is_none()
-                && pinned.is_none()
-                && Self::inherits_default_executor(kind)
-                && matches!(builtin_ref, DispatcherRef::Internal | DispatcherRef::BlockingIo)
-              {
-                Some((
-                  terminal.to_string(),
-                  builtin_ref,
-                  builtin_throughput.unwrap_or(Throughput::new(MANUAL_THROUGHPUT)),
-                ))
-              } else {
-                None
-              };
-              let manual_throughput = builtin_throughput.unwrap_or(Throughput::new(MANUAL_THROUGHPUT));
-              let calling_thread = kind == Some(DispatcherKind::CallingThread);
-              (pool, pinned, fallback, builtin_fallback, manual_throughput, calling_thread)
+              let (ft, settings) = fallback_settings(s, terminal, kind);
+              let can_fallback = pool.is_none() && pinned.is_none() && Self::inherits_default_executor(kind);
+              let is_builtin =
+                matches!(classify_dispatcher_ref(Some(terminal)), DispatcherRef::Internal | DispatcherRef::BlockingIo);
+              let default_factory = s.default_executor_factory.as_ref().map(|(f, _, _)| Arc::clone(f));
+              let fallback = (can_fallback && (is_builtin || default_factory.is_some()))
+                .then(|| (terminal.to_string(), is_builtin, default_factory, ft, settings));
+              (pool, pinned, fallback, ft, kind == Some(DispatcherKind::CallingThread))
             },
-            | _ => (None, None, None, None, Throughput::new(MANUAL_THROUGHPUT), false),
+            | _ => (None, None, None, Throughput::new(MANUAL_THROUGHPUT), false),
           };
-        (
-          capacities,
-          kind.into_owned(),
-          push_timeout,
-          pool,
-          pinned,
-          fallback,
-          builtin_fallback,
-          manual_throughput,
-          calling_thread,
-        )
+        (capacities, kind.into_owned(), push_timeout, pool, pinned, fallback, manual_throughput, calling_thread)
       });
     if let (Some((id, factory)), Some(pool)) = (pinned, self.manual.pool()) {
       let system = self.root.root().address().system().to_string();
       let executor: Arc<dyn DispatcherExecutor> = Arc::from(factory.create_pinned(&format!("{system}-{id}")));
       let slot = pool.add(executor);
-      let place = Some((slot, Throughput::new(u32::MAX), true));
       let built = self.build_mailbox_with_timeout(
         (capacities, push_timeout),
         kind,
         deferred,
         attached,
-        place,
+        Some((slot, Throughput::new(u32::MAX), true)),
         Throughput::new(MANUAL_THROUGHPUT),
         false,
       );
@@ -832,23 +795,14 @@ impl SharedTables {
       }
       return built;
     }
-    let resolved_fallback = match (builtin_fallback, fallback) {
-      | (Some((id, DispatcherRef::Internal, throughput)), default_fb) => self
-        .boundary
-        .internal_dispatcher_executor_factory()
-        .or_else(|| default_fb.map(|(_, factory, _)| factory))
-        .map(|factory| (id, factory, throughput)),
-      | (Some((id, DispatcherRef::BlockingIo, throughput)), default_fb) => self
-        .boundary
-        .blocking_io_dispatcher_executor_factory()
-        .or_else(|| default_fb.map(|(_, factory, _)| factory))
-        .map(|factory| (id, factory, throughput)),
-      | (_, default_fb) => default_fb,
-    };
+    let resolved_fallback = fallback.and_then(|(id, is_builtin, default_factory, throughput, settings)| {
+      let factory = if is_builtin { self.builtin_factory_for(&id).or(default_factory) } else { default_factory };
+      factory.map(|factory| (id, factory, throughput, settings))
+    });
     let place = match (pool, resolved_fallback, self.manual.pool()) {
       | (Some((slot, throughput)), _, _) => Some((slot, throughput, false)),
-      | (None, Some((id, factory, throughput)), Some(dispatcher_pool)) => {
-        Some(self.ensure_fallback_pool(dispatcher_pool, id, factory, throughput))
+      | (None, Some((id, factory, throughput, settings)), Some(dispatcher_pool)) => {
+        Some(self.ensure_fallback_pool(dispatcher_pool, id, factory, throughput, settings))
       },
       | _ => None,
     };
@@ -864,18 +818,25 @@ impl SharedTables {
   }
 
   /// Lazily creates and caches a shared executor for a configured dispatcher
-  /// `id` that inherited the system's default executor factory (#1753, #1754).
+  /// `id` that inherited the system's default executor factory (#1753, #1754, #88).
   fn ensure_fallback_pool(
     &self,
     pool: &DispatcherPool,
     id: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     throughput: Throughput,
+    executor_settings: Option<ExecutorSettings>,
   ) -> PoolPlace {
     let system = self.root.root().address().system().to_string();
     let shutdown_timeout = self.inner.with(|s| s.dispatchers.shutdown_timeout_of(&id));
-    let dispatcher =
-      LazyDispatcherExecutor::new(format!("{system}-{id}"), factory, shutdown_timeout, self.scheduler_weak());
+    let dispatcher = LazyDispatcherExecutor::with_settings(
+      format!("{system}-{id}"),
+      factory,
+      executor_settings,
+      shutdown_timeout,
+      self.active_scheduler_weak(),
+      None,
+    );
     let slot = pool.add_dispatcher(dispatcher);
     let (chosen, duplicate) = self.inner.with(|s| {
       if let Some(&existing) = s.pool_slots.get(&id) {
@@ -1096,4 +1057,32 @@ impl SharedTables {
     )?;
     Ok((kind, (capacity, stash_capacity), push_timeout))
   }
+}
+
+fn fallback_settings(
+  state: &ExecutorState,
+  terminal: &str,
+  kind: Option<DispatcherKind>,
+) -> (Throughput, Option<ExecutorSettings>) {
+  if !SharedTables::inherits_default_executor(kind) {
+    return (Throughput::new(MANUAL_THROUGHPUT), None);
+  }
+  let configured = state.dispatchers.default_id();
+  let resolved_default = match SharedTables::resolve_dispatcher_id_in(state, configured) {
+    | DispatcherLookup::Configured(resolved) => resolved,
+    | _ => configured,
+  };
+  state.dispatchers.resolve_fallback_settings(
+    terminal,
+    resolved_default,
+    SharedTables::builtin_default_throughput(terminal),
+    state.default_executor_factory.as_ref().map(|(_, t, _)| t.messages()),
+    MANUAL_THROUGHPUT,
+    |id| {
+      [state.dispatch_settings.dispatcher_executor_settings(id), state.deployer.pool_dispatcher_settings(id)]
+        .into_iter()
+        .flatten()
+        .reduce(ExecutorSettings::with_fallback)
+    },
+  )
 }

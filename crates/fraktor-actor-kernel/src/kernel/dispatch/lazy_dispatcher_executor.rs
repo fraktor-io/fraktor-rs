@@ -26,14 +26,13 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
-  execution_host, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal,
+  execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution,
+  WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::MessageDispatcherInterceptor;
-use crate::kernel::actor::scheduler::{
-  InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, SchedulerTask, TaskExecutor,
-};
+use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -117,8 +116,9 @@ pub(crate) struct LazyDispatcherExecutor {
   name: String,
   factory: Arc<dyn DispatcherExecutorFactory>,
   pinned: bool,
+  executor_settings: Option<ExecutorSettings>,
   shutdown_timeout: Duration,
-  scheduler: Weak<LightArrayRevolverScheduler>,
+  scheduler: WeakScheduler,
   interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   state: LockCell<LazyState>,
   this: Weak<Self>,
@@ -133,9 +133,9 @@ impl LazyDispatcherExecutor {
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     shutdown_timeout: Duration,
-    scheduler: Weak<LightArrayRevolverScheduler>,
+    scheduler: WeakScheduler,
   ) -> Arc<Self> {
-    Self::intercepted(name, factory, shutdown_timeout, scheduler, None)
+    Self::build(name, factory, false, None, shutdown_timeout, scheduler, None)
   }
 
   /// A pinned dispatcher whose single-thread executors `factory.create_pinned`
@@ -145,9 +145,9 @@ impl LazyDispatcherExecutor {
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     shutdown_timeout: Duration,
-    scheduler: Weak<LightArrayRevolverScheduler>,
+    scheduler: WeakScheduler,
   ) -> Arc<Self> {
-    Self::build(name, factory, true, shutdown_timeout, scheduler, None)
+    Self::build(name, factory, true, None, shutdown_timeout, scheduler, None)
   }
 
   /// A dispatcher as [`new`](Self::new) makes it, which reports what it does
@@ -156,24 +156,39 @@ impl LazyDispatcherExecutor {
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     shutdown_timeout: Duration,
-    scheduler: Weak<LightArrayRevolverScheduler>,
+    scheduler: WeakScheduler,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
-    Self::build(name, factory, false, shutdown_timeout, scheduler, interceptor)
+    Self::build(name, factory, false, None, shutdown_timeout, scheduler, interceptor)
+  }
+
+  /// A dispatcher whose executors `factory` makes with optional
+  /// `executor_settings` overrides (#88) and optional `interceptor`.
+  pub(crate) fn with_settings(
+    name: String,
+    factory: Arc<dyn DispatcherExecutorFactory>,
+    executor_settings: Option<ExecutorSettings>,
+    shutdown_timeout: Duration,
+    scheduler: WeakScheduler,
+    interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
+  ) -> Arc<Self> {
+    Self::build(name, factory, false, executor_settings, shutdown_timeout, scheduler, interceptor)
   }
 
   fn build(
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     pinned: bool,
+    executor_settings: Option<ExecutorSettings>,
     shutdown_timeout: Duration,
-    scheduler: Weak<LightArrayRevolverScheduler>,
+    scheduler: WeakScheduler,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
     Arc::new_cyclic(|this| Self {
       name,
       factory,
       pinned,
+      executor_settings,
       shutdown_timeout,
       scheduler,
       interceptor,
@@ -274,6 +289,8 @@ impl LazyDispatcherExecutor {
   fn create_from_factory(&self) -> Arc<dyn DispatcherExecutor> {
     if self.pinned {
       Arc::from(self.factory.create_pinned(&self.name))
+    } else if let Some(settings) = &self.executor_settings {
+      Arc::from(self.factory.create_with_settings(&self.name, settings))
     } else {
       Arc::from(self.factory.create(&self.name))
     }
@@ -400,16 +417,10 @@ impl LazyDispatcherExecutor {
   /// A refused action is dropped by the scheduler, and its `Drop` reports
   /// the refusal.
   fn schedule_shutdown(&self) {
-    let Some(scheduler) = self.scheduler.upgrade() else {
-      self.shutdown_timer_lost();
-      return;
-    };
     let timer = ShutdownTimer { target: self.this.clone(), armed: AtomicBool::new(true) };
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(timer) as Box<dyn SchedulerTask>);
     let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-    let scheduled = scheduler.schedule_once(self.shutdown_timeout, task, inline);
-    drop(scheduler);
-    drop(scheduled);
+    drop(self.scheduler.schedule_once(self.shutdown_timeout, task, inline));
   }
 }
 

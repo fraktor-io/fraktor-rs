@@ -184,7 +184,7 @@ fn pressure_below_one_counts_routees_processing_a_message() {
   system.run_until_idle();
   // Queued but not processing: not busy.
   actor.tell(1_u32, system.dead_letters());
-  assert_eq!(with_threshold(0).pressure(&[Routee::ActorRef(actor.clone())]), 0);
+  assert_eq!(with_threshold(0).pressure(&[Routee::ActorRef(actor)]), 0);
   system.run_until_idle();
   assert_eq!(*seen.lock(), Some(1));
 }

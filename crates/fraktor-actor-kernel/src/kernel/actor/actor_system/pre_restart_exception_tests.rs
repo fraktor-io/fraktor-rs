@@ -171,7 +171,7 @@ fn a_parent_restarted_by_an_escalation_sees_the_failure_as_its_message_and_the_c
     .expect("the parent takes a child that inherits its strategy");
   system.run_until_idle();
 
-  child.tell("boom", guardian.clone());
+  child.tell("boom", guardian);
   system.run_until_idle();
 
   let recorded = errors.lock().unwrap().clone();

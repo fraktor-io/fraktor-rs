@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Replay one complete Quint trace per fault with two independent objects.
+#[cfg(unix)]
+mod replay {
+  use md5::{Digest, Md5};
+  use serde_json::{json, Value};
+  use std::{
+    env, fs,
+    os::unix::fs::symlink,
+    path::Path,
+    process::{self, Command},
+  };
+
+  fn fixture(fault: &str, first: bool) -> (String, String, String, String) {
+    let mut raw = String::new();
+    let mut view = String::new();
+    let mut funcs = String::new();
+    let mut lf = 0;
+    let covered = |n| u8::from(n != 2 && n != if first { 3 } else { 1 });
+    for line in 1..=14 {
+      let size = match line {
+        | 1..=12 => 3,
+        | 13 => 1,
+        | _ => 7,
+      };
+      let source = if line == 14 { "register(|system| run(system))" } else { "work()" };
+      let hit = covered(line);
+      view += &format!("{line}|{hit}|{source}\n");
+      for i in 0..size {
+        let name =
+          if line == 14 { format!("caller{}::REGISTRATION::{{closure#0}}", i % 5) } else { format!("fn{line}<{i}>") };
+        raw += &format!("FN:{line},{name}\n");
+        funcs += &format!("{name}:\n{line}|{hit}|{source}\n");
+        if size > 1 {
+          view += &format!("  | {name}:\n");
+        }
+      }
+      lf += 1;
+    }
+    let file = env::current_dir().unwrap().join("crates/demo/src/library_extension.rs");
+    let sf = format!("SF:{}\n", file.display());
+    raw = format!("{sf}{raw}FNF:{}\n", if fault == "group" { 18 } else { 14 });
+    for i in 1..=lf {
+      if fault != "missing" || i != 2 {
+        raw += &format!("DA:{i},{}\n", covered(i));
+      }
+    }
+    let totals = "LF:14\nLH:12\nend_of_record\n";
+    (raw + totals, sf + totals, view, funcs)
+  }
+
+  fn tool(name: &str, args: &[String]) {
+    let fault = env::var("SCENARIO").unwrap();
+    let last = args.last().unwrap();
+    match name {
+      | "readelf" => println!("Build ID: {}", fs::read_to_string(last).unwrap()),
+      | "llvm-objcopy" => {
+        let mut header = [0u8; 32];
+        header[..8].copy_from_slice(&Md5::digest(b"demo")[..8]);
+        header[8] = 4;
+        fs::write(last, header).unwrap();
+      },
+      | "llvm-profdata" if args.iter().any(|a| a == "--all-functions") => {
+        println!("Counters:\n  demo:\n    Hash: 0x1234")
+      },
+      | "llvm-profdata" if args[0] == "show" => println!("Binary IDs:\n{}", fs::read_to_string(last).unwrap()),
+      | "llvm-profdata" => {
+        assert!(!args.iter().any(|s| s.contains("sparse")));
+        let out = args.iter().position(|s| s == "-o").unwrap();
+        let ids: Vec<_> = args[1..out].iter().map(|p| fs::read_to_string(p).unwrap()).collect();
+        if fault == "clean" {
+          assert_eq!(ids.len(), 2);
+        }
+        assert!(ids.iter().all(|id| id == &ids[0]));
+        fs::write(&args[out + 1], &ids[0]).unwrap();
+      },
+      | "llvm-cov" => {
+        assert!(args.iter().any(|a| a == "--num-threads=1"));
+        assert!(!args.iter().any(|a| a == "--dump"));
+        let first = last.ends_with("one");
+        let scenario = if first { &fault[..] } else { "clean" };
+        if scenario == "abort" {
+          process::abort()
+        }
+        if scenario == "mismatch" {
+          eprintln!("warning: 13702 functions have mismatched data");
+        }
+        let (lcov, summary, view, functions) = fixture(scenario, first);
+        if args[0] == "export" {
+          assert!(args.iter().any(|a| a == "--format=lcov"));
+          print!("{}", if args.iter().any(|a| a == "--summary-only") { summary } else { lcov });
+        } else {
+          let dir = args.iter().find_map(|a| a.strip_prefix("--output-dir=")).unwrap();
+          let file =
+            format!("{dir}/coverage{}/crates/demo/src/library_extension.rs.txt", env::current_dir().unwrap().display());
+          fs::create_dir_all(Path::new(&file).parent().unwrap()).unwrap();
+          fs::write(file, if args.iter().any(|a| a == "--name-regex=.*") { functions } else { view }).unwrap();
+        }
+      },
+      | _ => panic!("unknown tool"),
+    }
+  }
+
+  pub fn run() {
+    let args: Vec<_> = env::args().collect();
+    let name = Path::new(&args[0]).file_name().unwrap().to_str().unwrap();
+    if matches!(name, "llvm-cov" | "llvm-profdata" | "readelf" | "llvm-objcopy") {
+      return tool(name, &args[1..]);
+    }
+    let cli = env!("CARGO_BIN_EXE_coverage");
+    let root = env::temp_dir().join(format!("coverage-mbt-%workspace-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    for tool in ["llvm-cov", "llvm-profdata", "readelf", "llvm-objcopy"] {
+      symlink(env::current_exe().unwrap(), root.join(tool)).unwrap();
+    }
+    let cases: Value = serde_json::from_str(include_str!("data/coverage.json")).unwrap();
+    assert_eq!(cases.as_object().unwrap().len(), 8);
+    for (fault, expected) in cases.as_object().unwrap() {
+      let dir = root.join(fault);
+      fs::create_dir_all(dir.join("crates/demo/src")).unwrap();
+      fs::write(
+        dir.join("crates/demo/src/library_extension.rs"),
+        format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(14)),
+      )
+      .unwrap();
+      fs::create_dir_all(dir.join("coverage-work/target")).unwrap();
+      fs::create_dir_all(dir.join("coverage-work/raw")).unwrap();
+      fs::create_dir(dir.join("diagnostics")).unwrap();
+      let manifest = dir.join("crates/demo/Cargo.toml");
+      fs::write(
+        dir.join("diagnostics/metadata.json"),
+        json!({"packages":[{"name":"demo","manifest_path":manifest}]}).to_string(),
+      )
+      .unwrap();
+      for (obj, id) in [("one", "aaaa"), ("two", "bbbb")] {
+        let bin = dir.join("coverage-work/target").join(obj);
+        fs::write(&bin, id).unwrap();
+        let raw = dir.join("coverage-work/raw").join(obj);
+        fs::create_dir(&raw).unwrap();
+        fs::write(raw.join("owner"), bin.to_str().unwrap()).unwrap();
+        fs::write(raw.join("completed"), "").unwrap();
+        let actual = if fault == "swap" && obj == "one" { "bbbb" } else { id };
+        fs::write(raw.join(format!("{actual}-1-1.profraw")), actual).unwrap();
+        if fault == "clean" && obj == "one" {
+          fs::write(raw.join("bbbb-2-2.profraw"), "bbbb").unwrap();
+          fs::write(dir.join("coverage-work/raw/aaaa-3-3.profraw"), "aaaa").unwrap();
+        }
+        if fault == "child" && obj == "one" {
+          fs::write(raw.join("cccc-2-2.profraw"), "cccc").unwrap();
+        }
+      }
+      let run =
+        Command::new(cli).arg("collect").current_dir(&dir).env("SCENARIO", fault).env("PATH", &root).output().unwrap();
+      let trace = fs::read_to_string(dir.join("diagnostics/trace.json")).unwrap();
+      let observed: Value = serde_json::from_str(&trace).unwrap();
+      assert_eq!(&observed, expected, "{fault} {}", String::from_utf8_lossy(&run.stderr));
+      assert_eq!(run.status.success(), expected[5][3] == true);
+      assert_eq!(dir.join("llvm.info").exists(), run.status.success());
+      assert!(dir.join("diagnostics/bbbb/status").exists());
+      if fault == "mismatch" {
+        let status = fs::read_to_string(dir.join("diagnostics/aaaa/status")).unwrap();
+        assert!(status.contains("mismatches=13702"));
+        let hashes = fs::read_to_string(dir.join("diagnostics/aaaa/rejected-hashes.txt")).unwrap();
+        assert!(hashes.contains("demo requested=0x0"));
+      }
+      if fault == "abort" {
+        assert!(fs::read_to_string(dir.join("diagnostics/aaaa/status")).unwrap().contains("signal: 6"));
+      }
+      if run.status.success() {
+        let lines = fs::read_to_string(dir.join("llvm.info")).unwrap();
+        assert!(lines.contains("DA:2,0\n"));
+        assert_eq!(lines.matches("DA:").count(), 14);
+        assert!(lines.contains("LF:14\nLH:13"));
+      }
+    }
+    let mut paths = Vec::new();
+    for _ in 0..2 {
+      let out = Command::new(cli)
+        .arg("launch")
+        .args(["/usr/bin/printenv", "LLVM_PROFILE_FILE"])
+        .env("COVERAGE_RAW", &root)
+        .output()
+        .unwrap();
+      assert!(out.status.success());
+      let path = String::from_utf8(out.stdout).unwrap();
+      assert!(path.ends_with("/%b-%p-%m.profraw\n"));
+      assert!(!path.contains("coverage-binary"));
+      assert!(String::from_utf8(out.stderr).unwrap().starts_with("coverage-binary="));
+      paths.push(path);
+    }
+    assert_ne!(paths[0], paths[1]);
+    let reexec_raw = root.join("reexec-raw");
+    fs::create_dir(&reexec_raw).unwrap();
+    let reexec_out = Command::new(cli)
+      .arg("launch")
+      .args([
+        "/bin/sh",
+        "-c",
+        "test -z \"${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER:-}\" && test -n \"${COVERAGE_RAW:-}\" && test -n \"${LLVM_PROFILE_FILE:-}\" && printf 'running 1 test\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.00s\\ntest result: ok. 123 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s\\n'",
+      ])
+      .env("COVERAGE_RAW", &reexec_raw)
+      .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", format!("{cli} launch"))
+      .output()
+      .unwrap();
+    assert!(reexec_out.status.success());
+    let launch_dir = fs::read_dir(&reexec_raw).unwrap().next().unwrap().unwrap().path();
+    assert!(launch_dir.join("completed").is_file());
+    assert_eq!(fs::read_to_string(launch_dir.join("passed")).unwrap(), "123");
+    let wf = include_str!("../../../../.github/workflows/linux-coverage.yml");
+    assert!(!wf.contains("--dump"));
+    assert!(wf.contains("if: always()"));
+    assert!(wf.contains("cargo run"));
+    assert!(wf.contains("linux-coverage-evidence"));
+    for artifact in ["linux-coverage-html", "linux-coverage-lcov"] {
+      let step = wf.split("      - uses:").find(|s| s.contains(artifact)).unwrap();
+      assert!(!step.contains("if:"));
+      assert!(wf.find("cargo run").unwrap() < wf.find(artifact).unwrap());
+    }
+    fs::remove_dir_all(root).unwrap();
+    println!("{}", json!({"traces":8,"states":48}));
+  }
+}
+fn main() {
+  #[cfg(unix)]
+  replay::run();
+}
