@@ -33,8 +33,9 @@ scenarios:
     - substreamCancelOrTimeout
     - onUpstreamFinish
     - substreamPullDeliversPending
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-566
   SCN-SGS-002:
@@ -48,8 +49,9 @@ scenarios:
     - openSubstream
     - substreamCancelOrTimeout
     - onMasterDownstreamCancel
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:466-566
   SCN-SGS-003:
@@ -61,8 +63,9 @@ scenarios:
     - configureSplitEagerCancel
     - openSubstream
     - substreamCancelOrTimeout
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:623-728
   SCN-SGS-004:
@@ -74,8 +77,9 @@ scenarios:
     quint_actions:
     - openSubstream
     - rejectOverMaxSubstreamsStop
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:484-494
   SCN-SGS-005:
@@ -86,8 +90,9 @@ scenarios:
     quint_actions:
     - openSubstream
     - onUpstreamFailureAbort
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462-463
   SCN-SGS-006:
@@ -103,8 +108,9 @@ scenarios:
     - splitRolloverToNextSubstream
     - substreamPullDeliversPending
     - onUpstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:642-675
 negative_control_runs:
@@ -113,29 +119,25 @@ negative_control_runs:
     - EARS-SGS-001
     breaks:
     - budgetNeverExceeded
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
   bugCompleteDroppingFirstPushTest:
     ears_ids:
     - EARS-SGS-002
     breaks:
     - firstPushKeptAliveBeforeComplete
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
   bugAbortLeaksActiveSubstreamTest:
     ears_ids:
     - EARS-SGS-003
     breaks:
     - abortDrainsAllSubstreams
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
   bugReentrantDoublePullTest:
     ears_ids:
     - EARS-SGS-004
     breaks:
     - noReentrantDoublePull
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-groupby-split-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
   case: work in the happy case

@@ -115,7 +115,7 @@ fn tail_chopping_group_returns_response_from_second_actor_after_interval() {
   let silent_hits = Arc::new(AtomicUsize::new(0));
   let active_hits = Arc::new(AtomicUsize::new(0));
   let silent = system.actor_of(Props::new({
-    let hits = silent_hits.clone();
+    let hits = silent_hits;
     move || CountingResponder { hits: hits.clone(), reply_on_receive: false, reply_text: "never" }
   }));
   let active = system.actor_of(Props::new({

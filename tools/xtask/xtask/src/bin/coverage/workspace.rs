@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
+#[cfg(test)]
+#[path = "workspace_test.rs"]
+mod tests;
+
 use super::{checked, collect, log, Path, PathBuf, Result};
 use serde_json::Value;
 use std::{
   collections::{BTreeMap, BTreeSet},
   env,
   ffi::{OsStr, OsString},
-  fs, iter,
+  fs,
+  io::{self, Write},
+  iter,
   process::Command,
   str,
   time::{SystemTime, UNIX_EPOCH},
 };
+
+const RUNNER_ENV: &str = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER";
 
 pub(super) fn compile(rustc: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
   let status = Command::new(rustc)
@@ -22,6 +30,16 @@ pub(super) fn compile(rustc: &OsStr, args: impl Iterator<Item = OsString>) -> Re
   Ok(())
 }
 
+fn parse_test_result(stdout: &str) -> Option<usize> {
+  let line = stdout.lines().rev().find(|s| s.starts_with("test result: "))?;
+  let rest = line.strip_prefix("test result: ok. ")?;
+  let (passed, tail) = rest.split_once(" passed; 0 failed;")?;
+  if !tail.contains("; 0 filtered out;") {
+    return None;
+  }
+  passed.parse::<usize>().ok()
+}
+
 pub(super) fn launch(mut args: impl Iterator<Item = OsString>) -> Result<()> {
   let binary = PathBuf::from(args.next().ok_or("missing runner binary")?).canonicalize()?;
   let root = PathBuf::from(env::var_os("COVERAGE_RAW").ok_or("missing profile root")?);
@@ -29,9 +47,19 @@ pub(super) fn launch(mut args: impl Iterator<Item = OsString>) -> Result<()> {
   fs::create_dir(&dir)?;
   fs::write(dir.join("owner"), binary.to_str().ok_or("non UTF-8 executable")?)?;
   eprintln!("coverage-binary={}", binary.display());
-  let status = Command::new(binary).args(args).env("LLVM_PROFILE_FILE", dir.join("%b-%p-%m.profraw")).status()?;
-  if !status.success() {
-    return Err(format!("test process {status}").into());
+  let output = Command::new(&binary)
+    .args(args)
+    .env_remove(RUNNER_ENV)
+    .env("LLVM_PROFILE_FILE", dir.join("%b-%p-%m.profraw"))
+    .output()?;
+  io::stdout().write_all(&output.stdout)?;
+  io::stdout().flush()?;
+  io::stderr().write_all(&output.stderr)?;
+  if !output.status.success() {
+    return Err(format!("test process {}", output.status).into());
+  }
+  if let Some(passed) = parse_test_result(&String::from_utf8_lossy(&output.stdout)) {
+    fs::write(dir.join("passed"), passed.to_string())?;
   }
   fs::write(dir.join("completed"), "")?;
   Ok(())
@@ -85,6 +113,38 @@ fn plan(events: &str, metadata: &Value) -> Result<BTreeSet<PathBuf>> {
   Ok(expected)
 }
 
+fn verify_workspace_results(success: bool, raw: &Path, expected: &BTreeSet<PathBuf>) -> Result<()> {
+  if !success {
+    return Err("incomplete workspace test results".into());
+  }
+  let mut remaining = expected.clone();
+  let mut total_passed = 0usize;
+  for entry in fs::read_dir(raw)? {
+    let dir = entry?.path();
+    if !dir.is_dir() {
+      continue;
+    }
+    if !dir.join("completed").is_file() {
+      return Err("incomplete workspace test results".into());
+    }
+    let binary = PathBuf::from(fs::read_to_string(dir.join("owner"))?);
+    if !remaining.remove(&binary) {
+      return Err("incomplete workspace test results".into());
+    }
+    let Some(passed) = fs::read_to_string(dir.join("passed")).ok().and_then(|s| s.trim().parse::<usize>().ok()) else {
+      return Err("incomplete workspace test results".into());
+    };
+    total_passed = total_passed.checked_add(passed).ok_or("test count overflow")?;
+  }
+  if !remaining.is_empty() {
+    return Err(format!("unexecuted tests: {remaining:?}").into());
+  }
+  if total_passed == 0 {
+    return Err("incomplete workspace test results".into());
+  }
+  Ok(())
+}
+
 fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
   let cli = env::current_exe()?;
   let mut cargo = Command::new("cargo");
@@ -94,39 +154,20 @@ fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
     .env("RUSTC_WORKSPACE_WRAPPER", &cli)
     .env("COVERAGE_RAW", raw)
     .env("LLVM_PROFILE_FILE", raw.join("%b-%p-%m.profraw"))
-    .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", format!("{} launch", cli.display()));
+    .env(RUNNER_ENV, format!("{} launch", cli.display()));
   let build = cargo.args(["--no-run", "--message-format=json-render-diagnostics"]).output()?;
   fs::write("diagnostics/binaries.jsonl", &build.stdout)?;
   fs::write("diagnostics/build.log", &build.stderr)?;
   if !build.status.success() {
     return Err("test build failed".into());
   }
-  let mut expected = plan(str::from_utf8(&build.stdout)?, metadata)?;
+  let expected = plan(str::from_utf8(&build.stdout)?, metadata)?;
   let mut tests = Command::new("cargo");
   tests.envs(cargo.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))));
   let output = tests.args(["test", "--locked", "--workspace", "--tests"]).output()?;
   fs::write("diagnostics/tests.log", &output.stdout)?;
   fs::write("diagnostics/tests.stderr", &output.stderr)?;
-  let results: Vec<_> = String::from_utf8_lossy(&output.stdout)
-    .lines()
-    .filter_map(|s| s.strip_prefix("test result: ok. "))
-    .filter_map(|s| s.split_once(" passed; 0 failed;"))
-    .filter_map(|(n, _)| n.parse::<usize>().ok())
-    .collect();
-  if !output.status.success() || results.len() != expected.len() || results.iter().sum::<usize>() == 0 {
-    return Err("incomplete workspace test results".into());
-  }
-  for entry in fs::read_dir(raw)? {
-    let dir = entry?.path();
-    if dir.is_dir() {
-      let binary = fs::read_to_string(dir.join("owner"))?;
-      expected.remove(Path::new(&binary));
-    }
-  }
-  if !expected.is_empty() {
-    return Err(format!("unexecuted tests: {expected:?}").into());
-  }
-  Ok(())
+  verify_workspace_results(output.status.success(), raw, &expected)
 }
 
 pub(super) fn run() -> Result<()> {

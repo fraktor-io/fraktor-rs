@@ -35,7 +35,7 @@ use fraktor_actor_kernel_domain::dispatch::{
   DefaultDispatcherPolicy, DispatcherLookupVerdict, DispatcherRef, DispatcherSelection, ExecutionContextTarget,
 };
 use fraktor_actor_port::{
-  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutorSettings, PanicPayload,
+  executor::ExecutorSettings, sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload,
 };
 
 use super::{

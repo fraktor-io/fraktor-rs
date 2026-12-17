@@ -1,0 +1,27 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala": {
+      "lines": 63
+    },
+    "persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala": {
+      "lines": 1126
+    },
+    "persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala": {
+      "lines": 997
+    },
+    "persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala": {
+      "lines": 506
+    },
+    "persistence/src/main/scala/org/apache/pekko/persistence/SnapshotProtocol.scala": {
+      "lines": 307
+    },
+    "persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala": {
+      "lines": 190
+    },
+    "persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala": {
+      "lines": 64
+    }
+  },
+  "ref": "v2.0.0"
+}

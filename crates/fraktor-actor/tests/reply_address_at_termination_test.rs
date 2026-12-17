@@ -430,7 +430,7 @@ fn a_scatter_gather_whose_routee_system_terminated_stays_pending_past_within_and
     let replies = replies.clone();
     move |_, message| replies.lock().unwrap().push(message)
   });
-  pool.tell(AddRoutee::new(Routee::ActorRef(routee.clone())), asker.clone());
+  pool.tell(AddRoutee::new(Routee::ActorRef(routee)), asker.clone());
   gathering.run_until_idle();
   pool.tell("question", asker);
   gathering.run_until_idle();

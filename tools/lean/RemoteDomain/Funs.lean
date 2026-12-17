@@ -21,6 +21,154 @@ set_option maxRecDepth 2048
 
 namespace fraktor_remote_kernel_domain
 
+/-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::INITIAL_INCARNATION]
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 40:2-40:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def
+  association_state.association_incarnation.AssociationIncarnation.INITIAL_INCARNATION
+  : Std.U32 :=
+  1#u32
+
+/-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::new]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 44:2-46:3
+    Visibility: public -/
+def association_state.association_incarnation.AssociationIncarnation.new
+  :
+  Result association_state.association_incarnation.AssociationIncarnation
+  := do
+  ok
+    {
+      incarnation :=
+        association_state.association_incarnation.AssociationIncarnation.INITIAL_INCARNATION,
+      peer_uid := none
+    }
+
+/-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::uid_state]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 63:2-71:3
+    Visibility: public -/
+def association_state.association_incarnation.AssociationIncarnation.uid_state
+  (self : association_state.association_incarnation.AssociationIncarnation)
+  (quarantine_status :
+  association_state.uid_quarantine_status.UidQuarantineStatus) :
+  Result association_state.remote_uid_state.RemoteUidState
+  := do
+  match self.peer_uid with
+  | none => ok association_state.remote_uid_state.RemoteUidState.UidUnknown
+  | some _ =>
+    match quarantine_status with
+    |
+      association_state.uid_quarantine_status.UidQuarantineStatus.NotQuarantined
+      =>
+      ok association_state.remote_uid_state.RemoteUidState.UidKnown
+    |
+      association_state.uid_quarantine_status.UidQuarantineStatus.HarmlessQuarantined
+      =>
+      ok association_state.remote_uid_state.RemoteUidState.UidQuarantined
+    | association_state.uid_quarantine_status.UidQuarantineStatus.Quarantined
+      =>
+      ok association_state.remote_uid_state.RemoteUidState.UidQuarantined
+
+/-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::complete_handshake]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 75:2-86:3
+    Visibility: public -/
+def
+  association_state.association_incarnation.AssociationIncarnation.complete_handshake
+  (self : association_state.association_incarnation.AssociationIncarnation)
+  (uid : Std.U64) :
+  Result (association_state.association_incarnation.AssociationIncarnation ×
+    association_state.incarnation_transition.IncarnationTransition)
+  := do
+  match self.peer_uid with
+  | none =>
+    ok ({ self with peer_uid := (some uid) },
+      association_state.incarnation_transition.IncarnationTransition.InitialRegistration)
+  | some current =>
+    if current = uid
+    then
+      ok (self,
+        association_state.incarnation_transition.IncarnationTransition.Unchanged)
+    else
+      let i ← lift (core.num.U32.saturating_add self.incarnation 1#u32)
+      ok ({ incarnation := i, peer_uid := (some uid) },
+        association_state.incarnation_transition.IncarnationTransition.NewIncarnation
+        current)
+
+/-- [fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::{fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::InboundDeliveryDecision}::evaluate]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 44:2-63:3
+    Visibility: public -/
+def
+  association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+  (origin_uid : Std.U64) (connection_association : Std.U32)
+  (registered_owner : Option Std.U32) (peer_uid : Option Std.U64)
+  (quarantine_status :
+  association_state.uid_quarantine_status.UidQuarantineStatus) :
+  Result association_state.inbound_delivery_decision.InboundDeliveryDecision
+  := do
+  match registered_owner with
+  | none =>
+    ok
+      association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUnknownOrigin
+  | some owner =>
+    if owner != connection_association
+    then
+      ok
+        association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUidOwnerMismatch
+    else
+      match quarantine_status with
+      |
+        association_state.uid_quarantine_status.UidQuarantineStatus.NotQuarantined
+        =>
+        match peer_uid with
+        | none =>
+          ok
+            association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUnknownOrigin
+        | some peer =>
+          if peer = origin_uid
+          then
+            ok
+              association_state.inbound_delivery_decision.InboundDeliveryDecision.Deliver
+          else
+            ok
+              association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUnknownOrigin
+      |
+        association_state.uid_quarantine_status.UidQuarantineStatus.HarmlessQuarantined
+        =>
+        ok
+          association_state.inbound_delivery_decision.InboundDeliveryDecision.DropHarmlessQuarantined
+      | association_state.uid_quarantine_status.UidQuarantineStatus.Quarantined
+        =>
+        ok
+          association_state.inbound_delivery_decision.InboundDeliveryDecision.DropQuarantined
+
+/-- [fraktor_remote_kernel_domain::association_state::uid_registration_decision::{fraktor_remote_kernel_domain::association_state::uid_registration_decision::UidRegistrationDecision}::evaluate]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/uid_registration_decision.rs', lines 45:2-54:3
+    Visibility: public -/
+def
+  association_state.uid_registration_decision.UidRegistrationDecision.evaluate
+  (same_as_local_address : Bool) (target_association : Std.U32)
+  (existing_owner : Option Std.U32) :
+  Result association_state.uid_registration_decision.UidRegistrationDecision
+  := do
+  if same_as_local_address
+  then
+    ok
+      association_state.uid_registration_decision.UidRegistrationDecision.RejectedSelfAddress
+  else
+    match existing_owner with
+    | none =>
+      ok
+        association_state.uid_registration_decision.UidRegistrationDecision.Registered
+    | some owner =>
+      if owner = target_association
+      then
+        ok
+          association_state.uid_registration_decision.UidRegistrationDecision.AlreadyOwned
+      else
+        ok
+          (association_state.uid_registration_decision.UidRegistrationDecision.Collision
+          owner)
+
 /-- [fraktor_remote_kernel_domain::compression_table::compression_index::{fraktor_remote_kernel_domain::compression_table::compression_index::CompressionIndex}::lookup]:
     Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/compression_index.rs', lines 27:2-33:3
     Visibility: public -/

@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_association.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_association_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-remote-kernel-domain",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-remote-kernel/tests/remote_association_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "remote-association-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_association_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_association_runs_replay"
+}

@@ -198,7 +198,7 @@ fn actor_selection_routee_scores_zero_and_loses_only_to_earlier_idle_local_route
   let logic = SmallestMailboxRoutingLogic::new();
   let probe = Message::new(0_u32);
 
-  assert_eq!(logic.select(&probe, &[Routee::ActorRef(queued.clone()), selection.clone()]), selection);
+  assert_eq!(logic.select(&probe, &[Routee::ActorRef(queued), selection.clone()]), selection);
   assert_eq!(logic.select(&probe, &[Routee::ActorRef(idle.clone()), selection]), Routee::ActorRef(idle));
 
   system.run_until_idle();

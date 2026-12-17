@@ -13,8 +13,8 @@ use syn::{
 };
 
 use crate::{
-  ast, check_context::CheckContext, position::Position, rule::Rule, sink::Sink, source_file::SourceFile,
-  workspace::Workspace,
+  ast, check_context::CheckContext, position::Position, remediation::Remediation, rule::Rule, sink::Sink,
+  source_file::SourceFile, workspace::Workspace,
 };
 use import::{Import, ImportKind};
 use module_dir::{FileModule, ModuleDir, PathAttribute};
@@ -29,6 +29,10 @@ pub(crate) struct ModuleWiring;
 impl Rule for ModuleWiring {
   fn id(&self) -> &'static str {
     "module-wiring"
+  }
+
+  fn help(&self) -> &'static str {
+    "Wire modules strictly by file layout (`mod child;` for leaf modules and `pub use child::Type;` only in the direct parent of a leaf module); remove `#[path]`, `include!`, `pub mod` on leaf modules, and cross-module re-export shims without suppression comments."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -102,13 +106,16 @@ impl Walker<'_, '_> {
         // 見つからず、アイテムの位置で報告していた。
         | Some(PathAttribute::CfgAttr) => ast::decl_start(module),
       };
-      self.sink.report(
-                at,
-                format!(
-                    "モジュール宣言で `#[path = \"...\"]` 属性は禁止されています（{WIRING}）。詳細: 属性 `{}` が設定されています。モジュールファイルを規約どおりの場所に配置し、`mod foo;` として宣言してください",
-                    self.snippet(ast::start(attr), attr.span().end().into())
-                ),
-            );
+      self.sink.report_with_help(
+        at,
+        format!(
+          "モジュール宣言で `#[path = \"...\"]` 属性は禁止されています（{WIRING}）。詳細: 属性 `{}` が設定されています。モジュールファイルを規約どおりの場所に配置し、`mod foo;` として宣言してください",
+          self.snippet(ast::start(attr), attr.span().end().into())
+        ),
+        Remediation::from_non_empty(
+          "Move the module file to the path expected by Rust's standard module layout and replace `#[path = \"...\"]` with a plain `mod <name>;` declaration.",
+        ),
+      );
       return;
     }
     if allowed_test_path {
@@ -119,12 +126,15 @@ impl Walker<'_, '_> {
       // 旧 lint は外側のインラインモジュールでも同じ include! を見つけた。rustc は同じ診断を
       // 1 度しか出さないので、同じ位置は 1 件にまとめる。
       if self.reported_includes.insert(at) {
-        self.sink.report(
-                    at,
-                    format!(
-                        "モジュール内で `include!` マクロを用いた結線は禁止されています（{WIRING}）。詳細: マクロ `include!` によって外部ファイルを結線しようとしています。対象ファイルを所定のパスに配置し、`mod child;` でモジュールを宣言してください"
-                    ),
-                );
+        self.sink.report_with_help(
+          at,
+          format!(
+            "モジュール内で `include!` マクロを用いた結線は禁止されています（{WIRING}）。詳細: マクロ `include!` によって外部ファイルを結線しようとしています。対象ファイルを所定のパスに配置し、`mod child;` でモジュールを宣言してください"
+          ),
+          Remediation::from_non_empty(
+            "Place the included file at its standard module path and declare it with `mod <name>;` instead of `include!`.",
+          ),
+        );
       }
       return;
     }
@@ -136,13 +146,16 @@ impl Walker<'_, '_> {
       return;
     }
     let at = ast::decl_start(module);
-    self.sink.report(
-            at,
-            format!(
-                "末端モジュールの宣言では `mod` のみを使用してください。詳細: 宣言 `{}` に公開可視性が設定されています。宣言から可視性修飾子を削除し、公開が必要なシンボルは末端モジュール内で `pub` を付けてください",
-                self.snippet(at, module.ident.span().end().into())
-            ),
-        );
+    self.sink.report_with_help(
+      at,
+      format!(
+        "末端モジュールの宣言では `mod` のみを使用してください。詳細: 宣言 `{}` に公開可視性が設定されています。宣言から可視性修飾子を削除し、公開が必要なシンボルは末端モジュール内で `pub` を付けてください",
+        self.snippet(at, module.ident.span().end().into())
+      ),
+      Remediation::from_non_empty(
+        "Change this leaf module declaration to private `mod <name>;` and re-export only its public items from this parent module with `pub use <name>::Item;`.",
+      ),
+    );
   }
 
   fn evaluate_use(&mut self, item: &ItemUse) {
@@ -152,20 +165,27 @@ impl Walker<'_, '_> {
       return;
     }
     for import in import::lower(item) {
-      if let Some(message) = self.import_violation(&import) {
-        self.sink.report(import.at, message);
+      if let Some((message, help)) = self.import_violation(&import) {
+        self.sink.report_with_help(import.at, message, help);
       }
     }
   }
 
-  fn import_violation(&self, import: &Import) -> Option<String> {
-    let reexport =
-      |label: &str, detail: &str, help: &str| Some(format!("{REEXPORT}（{label}）。詳細: {detail}。{help}"));
+  fn import_violation(&self, import: &Import) -> Option<(String, Remediation)> {
+    let default_reexport_help = || {
+      Remediation::from_non_empty(
+        "Remove this re-export and update callers to import the item from its defining crate/module path (only a leaf module's direct parent may write `pub use child::Item;` without `as` aliases or compatibility shims).",
+      )
+    };
+    let reexport = |label: &str, detail: &str, help: &str, remediation: Remediation| {
+      Some((format!("{REEXPORT}（{label}）。詳細: {detail}。{help}"), remediation))
+    };
     if matches!(import.kind, ImportKind::Single { .. }) && import.segments.len() < 2 {
       return reexport(
         PRINCIPLE,
         "子モジュールを介さない再エクスポートは許可されていません",
         "末端モジュールにシンボルを配置し、親から `pub use child::Type;` として公開してください",
+        default_reexport_help(),
       );
     }
     let first = import.segments.first()?;
@@ -174,6 +194,7 @@ impl Walker<'_, '_> {
         PRINCIPLE,
         "特殊パス（self / super / crate）を経由した再エクスポートは禁止されています",
         "末端モジュールの直属親からのみ再エクスポートしてください",
+        default_reexport_help(),
       );
     }
     if let ImportKind::Single { binding } = &import.kind
@@ -183,6 +204,9 @@ impl Walker<'_, '_> {
         EXCEPTION,
         "`as` を用いた再エクスポートは許可されていません",
         "末端モジュール内で元の名前を公開するか、呼び出し側で名前を付け替えてください",
+        Remediation::from_non_empty(
+          "Remove the `as` alias from this re-export (export the original name with `pub use child::Item;` or rename the item in its defining module, and let callers alias locally only if needed), without suppression comments.",
+        ),
       );
     }
     let Some(child) = module_items::declared_modules(self.scope().items)
@@ -193,6 +217,7 @@ impl Walker<'_, '_> {
         PRINCIPLE,
         &format!("モジュール `{first}` はこのモジュールの直属の子として定義されていません"),
         "`mod child;` を定義した親モジュール内でのみ `pub use child::Type;` を記述してください",
+        default_reexport_help(),
       );
     };
     if self.leafness(child) == Leafness::Branch {
@@ -200,6 +225,7 @@ impl Walker<'_, '_> {
         EXCEPTION,
         &format!("モジュール `{first}` にさらに子モジュールが存在するため末端モジュールではありません"),
         "再エクスポートは葉モジュールの直属親でのみ行い、階層が深い場合は子モジュール側で公開してください",
+        default_reexport_help(),
       );
     }
     None

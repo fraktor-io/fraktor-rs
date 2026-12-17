@@ -38,12 +38,13 @@ fn main() {
   let response = fs::read_to_string(format!("{kind}{count}"))
     .or_else(|_| fs::read_to_string(format!("{kind}-default")))
     .expect("unexpected request");
-  // Model a server committing a queued write after the client was killed and the correction
-  // arrived.
+  // Model a server committing a queued write after the client was killed and a later write
+  // arrived. The commit happens at the next listing.
   if kind == "list" && Path::new("queued").exists() && Path::new("corrected").exists() {
     let pending = fs::read_to_string("queued").unwrap();
-    writeln!(fs::OpenOptions::new().append(true).open("accepted").unwrap(), "{pending}").unwrap();
+    writeln!(fs::OpenOptions::new().append(true).create(true).open("accepted").unwrap(), "{pending}").unwrap();
     fs::remove_file("queued").unwrap();
+    fs::remove_file("corrected").unwrap();
   }
   if kind == "post" && response == "late" {
     fs::write("queued", args.join(" ")).unwrap();
@@ -51,7 +52,7 @@ fn main() {
       thread::park();
     }
   }
-  if kind == "post" && count == 1 && Path::new("queued").exists() {
+  if kind == "post" && Path::new("queued").exists() {
     fs::write("corrected", "").unwrap();
   }
   if kind == "post" && response != "fail" {

@@ -261,7 +261,7 @@ fn the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arriv
   let probe_ref = watcher.ref_handle();
   let shared = Arc::new(Shared { old_actor: Mutex::new(None), termination: Mutex::new(TerminationReport::default()) });
   let parent_props = Props::new({
-    let probe = probe_ref.clone();
+    let probe = probe_ref;
     let shared = Arc::clone(&shared);
     move || RestartingActor { probe: probe.clone(), shared: Arc::clone(&shared), restarted_one: None }
   });
