@@ -112,28 +112,52 @@ def encode : Verdict → String
 end PrReadiness
 
 namespace PrReadiness
-def fits (used ms reserved reread : Nat) : Bool :=
+-- One attempt may take `slot` ms: a write 4 s, a read its wait, a 12 s timeout and 1 s overhead.
+-- Each reread call and each reserved correction counts one 4 s write slot.
+def fits (used ms slot reserved reread : Nat) : Bool :=
   let normal := 1 + reread
   let total := normal + reserved
-  (used + total ≤ 200 && ms + total * 4000 ≤ 480000) &&
-    (used + normal ≤ 160 && ms + normal * 4000 ≤ 400000)
+  (used + total ≤ 200 && ms + slot + (reread + reserved) * 4000 ≤ 480000) &&
+    (used + normal ≤ 160 && ms + slot + reread * 4000 ≤ 400000)
 
-theorem protectedAfterAdmission (used ms reserved reread : Nat)
-    (h : fits used ms reserved reread) :
+theorem protectedAfterAdmission (used ms slot reserved reread : Nat)
+    (h : fits used ms slot reserved reread) :
     used + (1 + reread + reserved) ≤ 200 ∧
-    ms + (1 + reread + reserved) * 4000 ≤ 480000 := by
+    ms + slot + (reread + reserved) * 4000 ≤ 480000 := by
   have split : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide
   unfold fits at h
   have h₁ := (split _ _ h).1
   have h₂ := split _ _ h₁
   exact ⟨of_decide_eq_true h₂.1, of_decide_eq_true h₂.2⟩
 
+-- An admitted attempt, retry or not, ends by the 480 s deadline inside the 600 s job timeout.
+theorem attemptEndsBeforeDeadline (used ms slot reserved reread : Nat)
+    (h : fits used ms slot reserved reread) : ms + slot ≤ 480000 :=
+  Nat.le_trans (Nat.le_add_right _ _) (protectedAfterAdmission used ms slot reserved reread h).2
+
+-- Admission only gets harder as time passes or as an attempt grows: what is refused now stays
+-- refused for a later or slower attempt.
+theorem budgetMonotone (used ms ms' slot slot' reserved reread : Nat)
+    (early : ms ≤ ms') (short : slot ≤ slot') (h : fits used ms' slot' reserved reread) :
+    fits used ms slot reserved reread := by
+  unfold fits at *
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at *
+  have step : ∀ k bound, ms' + slot' + k ≤ bound → ms + slot + k ≤ bound :=
+    fun k bound hk => Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add early short) k) hk
+  exact ⟨⟨h.1.1, step _ _ h.1.2⟩, h.2.1, step _ _ h.2.2⟩
+
 #print axioms protectedAfterAdmission
+#print axioms attemptEndsBeforeDeadline
+#print axioms budgetMonotone
 #eval show IO Unit from do
   for used in [104,105,106] do
     for ms in [100000,100001] do
       for reserved in [83,84] do
-        IO.println s!"case {fits used ms reserved 11}"
+        IO.println s!"case {fits used ms 4000 reserved 11}"
+  for slot in [4000,13000,15000] do
+    for ms in [383000,385000,386000,388000] do
+      for reserved in [0,21] do
+        IO.println s!"case {fits 0 ms slot reserved 0}"
 end PrReadiness
 
 namespace PrReadiness
@@ -148,4 +172,86 @@ theorem noRepeatAfterFailedCorrection (d c : Bool) : canSend true d c = false :=
 
 #print axioms deferredProtectsCorrection
 #print axioms noRepeatAfterFailedCorrection
+end PrReadiness
+
+namespace PrReadiness
+-- Mirrors retry.rs. Only a read the client stopped waiting for is repeated.
+inductive Call where
+  | read | write
+
+inductive Failure where
+  | timedOut | transient | fatal
+
+inductive Attempt where
+  | first | second | third
+
+def retry : Call → Failure → Attempt → Option (Attempt × Nat)
+  | .read, .timedOut, .first => some (.second, 1000)
+  | .read, .timedOut, .second => some (.third, 2000)
+  | _, _, _ => none
+
+theorem fatalNeverRetried (c : Call) (a : Attempt) : retry c .fatal a = none := by
+  cases c <;> cases a <;> rfl
+
+theorem writeNeverRetried (f : Failure) (a : Attempt) : retry .write f a = none := by
+  cases f <;> cases a <;> rfl
+
+-- Attempts and total wait of one call whose every attempt fails with `f`, given `fuel` retries.
+def exhaust : Nat → Call → Failure → Attempt → Nat × Nat
+  | 0, _, _, _ => (1, 0)
+  | fuel + 1, c, f, a =>
+    match retry c f a with
+    | none => (1, 0)
+    | some (next, wait) =>
+      let rest := exhaust fuel c f next
+      (rest.1 + 1, rest.2 + wait)
+
+-- However much fuel is offered, a call ends after at most three attempts and three seconds of
+-- waiting.
+theorem boundedRetry (fuel : Nat) (c : Call) (f : Failure) :
+    (exhaust fuel c f .first).1 ≤ 3 ∧ (exhaust fuel c f .first).2 ≤ 3000 := by
+  rcases fuel with _ | _ | _ | fuel <;> cases c <;> cases f <;> simp [exhaust, retry]
+
+inductive Delivery where
+  | idle | settled | inFlight | overtakable | blocked
+
+-- Mirrors delivery.rs.
+def posted : Delivery → Bool → Bool → Delivery
+  | .blocked, _, _ => .blocked
+  | .inFlight, true, _ => .overtakable
+  | .overtakable, true, _ => .overtakable
+  | _, true, _ => .settled
+  | _, false, true => .blocked
+  | _, false, false => .inFlight
+
+def mustRepair : Delivery → Bool
+  | .inFlight | .overtakable | .blocked => true
+  | _ => false
+
+-- A write that timed out is not repeated. It stays in flight, and a correction sent after it
+-- leaves the run in a state the next run must repair.
+theorem timedOutWriteSafe (a : Attempt) :
+    retry .write .timedOut a = none ∧
+      posted .idle false false = .inFlight ∧
+      mustRepair (posted .idle false false) = true ∧
+      mustRepair (posted (posted .idle false false) true true) = true := by
+  cases a <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
+#print axioms fatalNeverRetried
+#print axioms writeNeverRetried
+#print axioms boundedRetry
+#print axioms timedOutWriteSafe
+
+def encodeAttempt : Attempt → String
+  | .first => "First"
+  | .second => "Second"
+  | .third => "Third"
+
+#eval show IO Unit from do
+  for c in [Call.read, Call.write] do
+    for f in [Failure.timedOut, Failure.transient, Failure.fatal] do
+      for a in [Attempt.first, Attempt.second, Attempt.third] do
+        match retry c f a with
+        | none => IO.println "case none"
+        | some (next, wait) => IO.println s!"case {encodeAttempt next} {wait}"
 end PrReadiness

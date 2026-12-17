@@ -6,7 +6,7 @@ use std::{
   cell::Cell,
   env,
   error::Error,
-  fmt::{Display, Formatter, Result as FmtResult},
+  fmt::{Debug, Display, Formatter, Result as FmtResult},
   fs,
   io::{Read, Write},
   process::{Command, Stdio},
@@ -44,6 +44,18 @@ impl Display for NotSent {
   }
 }
 impl Error for NotSent {}
+struct TimedOut;
+impl Display for TimedOut {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("GitHub request timed out")
+  }
+}
+impl Debug for TimedOut {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    Display::fmt(self, f)
+  }
+}
+impl Error for TimedOut {}
 struct Session {
   name: String,
   started: Instant,
@@ -51,6 +63,8 @@ struct Session {
   held: Cell<usize>,
   read_cost: Cell<usize>,
   limited: Cell<bool>,
+  retries: Cell<usize>,
+  waited: Cell<u64>,
 }
 impl Session {
   fn new(name: String) -> Self {
@@ -61,14 +75,49 @@ impl Session {
       held: Cell::new(0),
       read_cost: Cell::new(0),
       limited: Cell::new(false),
+      retries: Cell::new(0),
+      waited: Cell::new(0),
     }
   }
 
-  fn gh(&self, args: &[&str], correction: bool, reread: usize) -> Result<Value> {
-    if !admits(self.calls.get(), self.started.elapsed().as_millis() as u64, self.held.get(), reread, correction) {
-      self.limited.set(true);
-      return Err(NotSent.into());
+  fn retried(&self) -> String {
+    format!("Read retries after a timeout {}, {} ms waited", self.retries.get(), self.waited.get())
+  }
+
+  /// One call. Each attempt is admitted against its own slot, so a retry never uses the time or
+  /// the calls reserved for corrections.
+  fn gh(&self, args: &[&str], call: Call, correction: bool, reread: usize) -> Result<Value> {
+    let (mut attempt, mut wait) = (Attempt::First, 0);
+    loop {
+      let elapsed = self.started.elapsed().as_millis() as u64;
+      if !admits(self.calls.get(), elapsed, slot_ms(call, wait), self.held.get(), reread, correction) {
+        self.limited.set(true);
+        return Err(NotSent.into());
+      }
+      if wait > 0 {
+        self.retries.set(self.retries.get() + 1);
+        self.waited.set(self.waited.get() + wait);
+        thread::sleep(Duration::from_millis(wait));
+      }
+      let err = match self.attempt(args, call) {
+        | Ok(value) => return Ok(value),
+        | Err(err) => err,
+      };
+      let failure = if err.is::<TimedOut>() {
+        Failure::TimedOut
+      } else if err.is::<Fatal>() {
+        Failure::Fatal
+      } else {
+        Failure::Transient
+      };
+      match retry(call, failure, attempt) {
+        | Some((next, delay)) => (attempt, wait) = (next, delay),
+        | None => return Err(err),
+      }
     }
+  }
+
+  fn attempt(&self, args: &[&str], call: Call) -> Result<Value> {
     let mut child = Command::new("gh")
       .arg("api")
       .args(args)
@@ -92,10 +141,10 @@ impl Session {
       if let Some(status) = child.try_wait()? {
         break status;
       }
-      if start.elapsed() >= Duration::from_millis(REQUEST_MS) {
+      if start.elapsed() >= Duration::from_millis(timeout_ms(call)) {
         child.kill().ok();
         child.wait().ok();
-        return Err("GitHub request timed out".into());
+        return Err(TimedOut.into());
       }
       thread::sleep(Duration::from_millis(5));
     };
@@ -124,7 +173,7 @@ fn heads(repo: &Session) -> Result<Heads> {
     let mut page = 1;
     loop {
       let path = format!("repos/{}/pulls?base=main&state=open&per_page=100&page={page}", repo.name);
-      let value = repo.gh(&[&path], false, 0)?;
+      let value = repo.gh(&[&path], Call::Read, false, 0)?;
       let rows = value.as_array().filter(|v| v.len() <= 100).ok_or("bad page")?;
       for pr in rows {
         let n = pr["number"].as_u64().filter(|n| *n > 0).ok_or("invalid number")?;
@@ -159,7 +208,7 @@ fn graph(repo: &Session, numbers: &[u64], cursor: Option<&str>) -> Result<Value>
   if cursor.is_some() {
     args.extend(["-f", after.as_str()])
   }
-  let mut data = repo.gh(&args, false, 0)?;
+  let mut data = repo.gh(&args, Call::Read, false, 0)?;
   if data.get("errors").is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty())) {
     return Err("partial GraphQL".into());
   }
@@ -245,7 +294,7 @@ fn prior_status(repo: &Session, head: &str) -> Result<Option<(String, String)>> 
   let mut page = 1;
   loop {
     let path = format!("repos/{}/commits/{head}/status?per_page=100&page={page}", repo.name);
-    let body = repo.gh(&[&path], false, 0)?;
+    let body = repo.gh(&[&path], Call::Read, false, 0)?;
     if body["sha"] != head {
       return Err("Cannot verify prior status SHA".into());
     }
@@ -315,6 +364,7 @@ fn publish(repo: &Session, head: &str, status: &Status, correcting: bool) -> Res
       "-f",
       &target,
     ],
+    Call::Write,
     correcting,
     if correcting { 0 } else { repo.read_cost.get() },
   )?;
@@ -393,7 +443,7 @@ fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
   writeln!(output, "## PR readiness (display only, never a required gate)")?;
   let mut groups = collect(repo).inspect_err(|_| {
-    let _ = writeln!(output, "Listing or prior status unavailable. No writes attempted.");
+    let _ = writeln!(output, "Listing or prior status unavailable. No writes attempted.\n{}", repo.retried());
   })?;
   let mut j = Journal::default();
   let result = sync(repo, &mut groups, &mut j);
@@ -419,6 +469,7 @@ fn reconcile(repo: &Session) -> Result<()> {
     writeln!(output, "- {head} delivery {delivery:?}{repair}")?
   }
   writeln!(output, "API invocations {} (one per REST page)", repo.calls.get())?;
+  writeln!(output, "{}", repo.retried())?;
   result?;
   if j.failed() {
     return Err("A status was deferred, rejected or unconfirmed. See the job summary.".into());
