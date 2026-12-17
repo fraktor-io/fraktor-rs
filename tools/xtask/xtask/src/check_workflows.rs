@@ -288,7 +288,13 @@ fn events(name: &str, doc: &Value) -> bool {
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
-  if expected.is_some() {
+  if name == "pr-agent.yml" {
+    if on
+      != &json!({"workflow_run":{"workflows":["PR-Agent Signal"],"types":["completed"]},"issue_comment":{"types":["created"]}})
+    {
+      return false;
+    }
+  } else if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))

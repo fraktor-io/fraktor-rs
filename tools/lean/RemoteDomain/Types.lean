@@ -201,6 +201,15 @@ inductive quarantine.quarantine_stream_state.QuarantineStreamState where
 | Idle : quarantine.quarantine_stream_state.QuarantineStreamState
 | Removed : quarantine.quarantine_stream_state.QuarantineStreamState
 
+/-- [fraktor_remote_kernel_domain::restart_window::RestartWindow]
+    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 29:0-34:1
+    Visibility: public -/
+structure restart_window.RestartWindow where
+  max_restarts : Std.U32
+  timeout_nanos : Std.U64
+  count : Std.U32
+  deadline_nanos : Std.U64
+
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase]
     Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 22:0-29:1
     Visibility: public -/

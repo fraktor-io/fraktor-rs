@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -85,7 +86,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: cargo test (host DNS configuration)
         run: |
           cargo test -p fraktor-actor-adaptor-std --lib system_host_dns_configuration
@@ -125,6 +126,197 @@ jobs:
     steps:
       - run: bash scripts/quint-check-specs.sh
 """
+
+
+class PrAgentWorkflowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[1] / ".github/workflows/pr-agent.yml"
+        cls.source = path.read_text()
+        cls.workflow = yaml.safe_load(cls.source)
+        cls.guard = cls.workflow["jobs"]["authorize"]
+        cls.agent = cls.workflow["jobs"]["agent"]
+
+    def test_pr_agent_signal_is_hosted_and_read_only(self):
+        path = check_workflows.WORKFLOWS / "pr-agent-signal.yml"
+        signal = yaml.safe_load(path.read_text())
+        self.assertEqual(signal["name"], "PR-Agent Signal")
+        self.assertEqual(
+            check_workflows.triggers(signal),
+            {"pull_request": {"branches": ["main"], "types": ["opened", "reopened", "ready_for_review"]}},
+        )
+        self.assertEqual(signal["permissions"], {})
+        self.assertEqual(
+            signal["concurrency"],
+            {"group": "pr-agent-signal-${{ github.event.pull_request.number }}", "cancel-in-progress": True},
+        )
+        self.assertEqual(
+            signal["jobs"],
+            {
+                "signal": {
+                    "runs-on": "ubuntu-latest",
+                    "timeout-minutes": 1,
+                    "steps": [{"run": 'echo "PR-Agent requested"'}],
+                }
+            },
+        )
+        self.assertNotIn("secrets", path.read_text())
+
+    def test_only_ready_local_prs_and_trusted_commands(self):
+        self.assertEqual(
+            check_workflows.triggers(self.workflow),
+            {
+                "workflow_run": {"workflows": ["PR-Agent Signal"], "types": ["completed"]},
+                "issue_comment": {"types": ["created"]},
+            },
+        )
+        self.assertEqual(
+            " ".join(self.guard["if"].split()),
+            (
+                "github.ref == 'refs/heads/main' && vars.PR_AGENT_ENABLED == 'true' && vars.PR_AGENT_MODEL != '' && ( "
+                "(github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && "
+                "github.event.workflow_run.conclusion == 'success' && "
+                "github.event.workflow_run.head_repository.full_name == github.repository) || "
+                "(github.event_name == 'issue_comment' && github.event.issue.pull_request != null && "
+                'contains(fromJSON(\'["OWNER","MEMBER","COLLABORATOR"]\'), github.event.comment.author_association) && '
+                "(github.event.comment.body == '/review' || github.event.comment.body == '/improve' || "
+                "github.event.comment.body == '/describe')) )"
+            ),
+        )
+        self.assertEqual(self.guard["runs-on"], "ubuntu-latest")
+        self.assertEqual(self.agent["needs"], "authorize")
+        self.assertEqual(self.agent["if"], "needs.authorize.outputs.allowed == 'true'")
+        for key in ("allowed", "pr_number", "command"):
+            self.assertEqual(self.guard["outputs"][key], "${{ steps.check.outputs." + key + " }}")
+        self.assertIn("github.run_id", self.workflow["concurrency"]["group"])
+
+    def test_forks_cannot_queue_agent(self):
+        (step,) = self.guard["steps"]
+        self.assertIn(
+            'select(.state == "open" and .draft == false and .base.ref == "main") | .head.repo.full_name', step["run"]
+        )
+        self.assertIn('gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"', step["run"])
+        self.assertEqual(
+            step["env"]["PR_NUMBER"],
+            "${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number }}",
+        )
+        self.assertEqual(step["env"]["COMMENT"], "${{ github.event.comment.body }}")
+        for event, body, number, head, command in [
+            ("workflow_run", "", "42", "org/project", "auto"),
+            ("workflow_run", "", "42", "fork/project", ""),
+            ("workflow_run", "", "", "org/project", ""),
+            ("workflow_run", "", "42", "", ""),
+            ("issue_comment", "/review", "42", "fork/project", ""),
+            ("issue_comment", "/review", "42", "org/project", "review"),
+            ("issue_comment", "/improve", "42", "org/project", "improve"),
+            ("issue_comment", "/describe", "42", "org/project", "describe"),
+            ("issue_comment", "/review --extra", "42", "org/project", ""),
+            ("issue_comment", "/review", "42/other", "org/project", ""),
+        ]:
+            with (
+                self.subTest(event=event, body=body, head=head, number=number),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                output = Path(directory) / "output"
+                output.touch()
+                subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", 'gh() { echo "$HEAD_REPO"; }\n' + step["run"]],
+                    env={
+                        "HEAD_REPO": head,
+                        "GITHUB_REPOSITORY": "org/project",
+                        "PR_NUMBER": number,
+                        "GITHUB_OUTPUT": str(output),
+                        "GITHUB_EVENT_NAME": event,
+                        "COMMENT": body,
+                    },
+                    check=True,
+                )
+                expected = ["allowed=true", "pr_number=42", f"command={command}"] if command else []
+                self.assertCountEqual(output.read_text().splitlines(), expected)
+
+    def test_isolated_runner_and_no_actions_or_checkout(self):
+        self.assertEqual(set(self.workflow["jobs"]), {"authorize", "agent"})
+        self.assertEqual(self.agent["runs-on"], ["self-hosted", "linux", "fraktor-pr-agent"])
+        self.assertEqual(self.workflow["permissions"], {})
+        self.assertEqual(self.guard["permissions"], {"pull-requests": "read"})
+        self.assertEqual(self.agent["permissions"], {"contents": "read", "pull-requests": "write"})
+        self.assertEqual(
+            self.agent["concurrency"],
+            {
+                "group": "pr-agent-review-${{ needs.authorize.outputs.pr_number }}-${{ needs.authorize.outputs.command }}",
+                "cancel-in-progress": False,
+            },
+        )
+        self.assertNotIn("uses:", self.source)
+        self.assertNotIn("checkout", self.source)
+        self.assertNotRegex(self.source, r"(?:https?://|\b(?:\d{1,3}\.){3}\d{1,3}\b|\.local\b|\.lan\b)")
+
+    def test_summary_only(self):
+        (step,) = self.agent["steps"]
+        self.assertIn('version("pr-agent") != "0.50.0"', step["run"])
+        env = step["env"]
+        self.assertEqual(env["PR_NUMBER"], "${{ needs.authorize.outputs.pr_number }}")
+        self.assertEqual(env["COMMAND"], "${{ needs.authorize.outputs.command }}")
+        self.assertNotIn("PR_AGENT_OPENAI_API_BASE", self.source)
+        self.assertEqual(self.source.count("OPENAI__API_BASE"), 1)
+        self.assertEqual(env["CONFIG__MODEL"], "${{ vars.PR_AGENT_MODEL }}")
+        for key in (
+            "CONFIG__USE_REPO_SETTINGS_FILE",
+            "PR_REVIEWER__INLINE_KEY_ISSUES",
+            "PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS",
+        ):
+            self.assertEqual(env[key], "false")
+        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "-1")
+        self.assertEqual(env["PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT"], "true")
+        self.assertEqual(env["CONFIG__FALLBACK_MODELS"], "[]")
+
+    def test_command_routing(self):
+        (step,) = self.agent["steps"]
+        self.assertEqual(step["run"].splitlines()[0], 'test -n "${OPENAI__API_BASE:-}"')
+        probe = """
+        python3() {
+          echo "$OPENAI__API_BASE"
+          echo "$OPENAI__API_BASE" >&2
+          if [[ "$1" == -m ]]; then echo "$4" >> "$RECORD"; fi
+        }
+        """
+        for number, command, commands in [
+            ("42", "auto", ["review", "improve"]),
+            ("42", "review", ["review"]),
+            ("42", "improve", ["improve"]),
+            ("42", "describe", ["describe"]),
+            ("42", "review --config.foo=true", []),
+            ("42", "", []),
+            ("42/other", "review", []),
+        ]:
+            with self.subTest(number=number, command=command), tempfile.TemporaryDirectory() as directory:
+                record = Path(directory) / "commands"
+                record.touch()
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", probe + step["run"]],
+                    env={
+                        "PR_NUMBER": number,
+                        "COMMAND": command,
+                        "GITHUB_SERVER_URL": "example",
+                        "GITHUB_REPOSITORY": "org/project",
+                        "OPENAI__API_BASE": "endpoint-sentinel",
+                        "RECORD": str(record),
+                    },
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
+                self.assertEqual(record.read_text().splitlines(), commands)
+                self.assertNotIn("endpoint-sentinel", result.stdout + result.stderr)
+        for env in ({}, {"OPENAI__API_BASE": ""}):
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", "python3() { echo invoked; }\n" + step["run"]],
+                env={"PR_NUMBER": "42", "COMMAND": "auto", **env},
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout + result.stderr, b"")
 
 
 class PrReadinessTriggers(unittest.TestCase):
@@ -331,7 +523,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 """
         self.assertEqual(rules(missing), ["rust-cache-save-policy"])
 
@@ -345,7 +537,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: {bad_value}
 """
@@ -362,7 +554,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: {good_value}
 """
@@ -376,7 +568,10 @@ jobs:
             "Actions/Checkout@v4",
         ):
             with self.subTest(uses=uses):
-                self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), ["pull-request-target-checkout"])
+                expected = ["action-pin"] if uses.endswith("@v4") else []
+                self.assertEqual(
+                    rules(PULL_REQUEST_TARGET.format(uses=uses)), expected + ["pull-request-target-checkout"]
+                )
 
     def test_pull_request_target_without_a_checkout_passes(self):
         labeler = "actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13"
@@ -384,7 +579,7 @@ jobs:
 
     def test_a_checkout_on_pull_request_passes(self):
         on_pr = PULL_REQUEST_TARGET.replace("pull_request_target", "pull_request")
-        self.assertEqual(rules(on_pr.format(uses="actions/checkout@v4")), [])
+        self.assertEqual(rules(on_pr.format(uses="actions/checkout@11d5960a326750d5838078e36cf38b85af677262")), [])
 
 
 # A pull_request_target run holds a write token and the base's secrets, so a checkout hands both to PR code (#501).
@@ -466,6 +661,7 @@ class CheckPrJobsTest(unittest.TestCase):
 
     setUp = CheckPrTest.setUp
     check_pr = CheckPrTest.check_pr
+
     def test_the_armv5te_half_is_merge_group_only_until_a_machine_runs_it(self):
         command = [sys.executable, str(check_workflows_check_pr.__file__), "--merge-group-only"]
         armv5te = "cargo test -j 4 --locked --manifest-path scripts/issue-263/irq-model/Cargo.toml --target armv5te-unknown-linux-gnueabi"
@@ -555,6 +751,52 @@ class CheckPrJobsTest(unittest.TestCase):
         self.assertIn(warning_line, text)
         result = self.run_id_allocator_with_listed_armv5te(self.check_pr(text.replace(warning_line, pre_fix, 1)))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+
+class ActionPinTests(unittest.TestCase):
+    def test_external_steps_require_exact_lowercase_commit(self):
+        for ref in ("v6", "main", "abc1234", "A" * 40, "a" * 39, "a" * 41, "g" * 40, "a" * 40 + "/extra"):
+            with self.subTest(ref=ref):
+                uses = f"owner/repo/subdir@{ref}"
+                text = f"permissions: {{}}\njobs:\n  build:\n    steps:\n      - uses: '{uses}'"
+                violations = check_workflows.lint("example.yml", text)
+                self.assertEqual([v.rule for v in violations], ["action-pin"])
+                self.assertIn(uses, violations[0].message)
+
+    def test_reusable_workflows_and_local_paths(self):
+        text = """
+permissions: {}
+jobs:
+  external:
+    uses: owner/repo/.github/workflows/build.yml@main
+  local:
+    uses: ./.github/workflows/build.yml
+  build:
+    steps:
+      - uses: ./.github/actions/build
+      - uses: docker://alpine:3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          uses: input/value@v1
+"""
+        self.assertEqual(rules(text), ["action-pin"])
+        self.assertEqual(rules(text.replace("@main", "@" + "a" * 40)), [])
+
+    def test_default_scan_includes_composite_steps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            action = root / "actions" / "build" / "action.yml"
+            action.parent.mkdir(parents=True)
+            action.write_text("runs:\n  using: composite\n  steps:\n    - uses: actions/cache@v5\n")
+            errors = io.StringIO()
+            with (
+                mock.patch.object(check_workflows, "WORKFLOWS", root / "workflows"),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(errors),
+            ):
+                self.assertEqual(check_workflows.main([]), 1)
+            self.assertIn(f"{action}: [action-pin]", errors.getvalue())
+            self.assertEqual(check_workflows.lint(str(action), action.read_text().replace("v5", "a" * 40)), [])
 
 
 class LeanVerifyRunnerSelectionTest(unittest.TestCase):

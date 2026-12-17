@@ -189,5 +189,6 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "974757feb134baf6b7d335bf6171a320e98631a7430ae0f77977f41484579a8c"),
   ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
+  ("pr-agent.yml", "7c087dfa1c2bf79da490ad9ec6e2c3333bc4d97ab15b1118e1cb517778e16a13"),
   ("quint-verify.yml", "9d2e7659b1d3492cc4def5521811ef16b5c96e2b6f2b504365fd26889c373532"),
 ];

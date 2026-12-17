@@ -24,8 +24,9 @@ use core::fmt;
 use crate::kernel::actor::logging::default_logging_filter::DefaultLoggingFilter;
 use crate::kernel::actor::logging::log_publisher::format_template;
 use crate::kernel::actor::logging::logging_filter::LoggingFilter;
-use crate::kernel::actor::logging::{Error, Info, LogClass, LogMarker};
+use crate::kernel::actor::logging::{Debug, Error, Info, LogClass, LogLevel, LogMarker, Warning};
 use crate::kernel::event::EventStream;
+use crate::kernel::sync::Arc;
 
 /// Publishes marked log events on an event stream.
 ///
@@ -106,5 +107,85 @@ impl LogMarkerAdapter {
     )
     .with_marker(marker);
     self.event_stream.publish(event);
+  }
+
+  /// Publishes an unmarked event at `level` whose message formats `template` with `args`.
+  ///
+  /// Mirrors `LoggingAdapter.log(level, template, args)` inherited by `MarkerLoggingAdapter`.
+  pub fn log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A]) {
+    if !self.is_enabled(level) {
+      return;
+    }
+    let message = format_template(template, args);
+    let log_class = self.log_class.value();
+    match level {
+      | LogLevel::Off => {},
+      | LogLevel::Error => self.event_stream.publish(Error::new(self.log_source.clone(), log_class, &message)),
+      | LogLevel::Warning => self.event_stream.publish(Warning::new(self.log_source.clone(), log_class, &message)),
+      | LogLevel::Info => self.event_stream.publish(Info::new(self.log_source.clone(), log_class, &message)),
+      | LogLevel::Debug => self.event_stream.publish(Debug::new(self.log_source.clone(), log_class, &message)),
+    }
+  }
+
+  /// Publishes a marked event at `level` whose message formats `template` with `args`.
+  ///
+  /// Mirrors `MarkerLoggingAdapter.log(marker, level, template, args)`.
+  pub fn log_with_marker<A: fmt::Display>(&self, marker: LogMarker, level: LogLevel, template: &str, args: &[A]) {
+    if !self.is_enabled_with_marker(level, &marker) {
+      return;
+    }
+    let message = format_template(template, args);
+    let log_class = self.log_class.value();
+    match level {
+      | LogLevel::Off => {},
+      | LogLevel::Error => {
+        self.event_stream.publish(Error::new(self.log_source.clone(), log_class, &message).with_marker(marker))
+      },
+      | LogLevel::Warning => {
+        self.event_stream.publish(Warning::new(self.log_source.clone(), log_class, &message).with_marker(marker))
+      },
+      | LogLevel::Info => {
+        self.event_stream.publish(Info::new(self.log_source.clone(), log_class, &message).with_marker(marker))
+      },
+      | LogLevel::Debug => {
+        self.event_stream.publish(Debug::new(self.log_source.clone(), log_class, &message).with_marker(marker))
+      },
+    }
+  }
+
+  /// Publishes an unmarked error event carrying `cause` and formatting `template` with `args`.
+  ///
+  /// Mirrors `LoggingAdapter.error(cause, template, args)` inherited by `MarkerLoggingAdapter`.
+  pub fn error_with_cause<C, A>(&self, cause: Arc<C>, template: &str, args: &[A])
+  where
+    C: fmt::Debug + fmt::Display + Send + Sync + 'static,
+    A: fmt::Display,
+  {
+    if !self.filter.is_error_enabled(None, &self.log_source) {
+      return;
+    }
+    let message = format_template(template, args);
+    let event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message);
+    self.event_stream.publish(event);
+  }
+
+  fn is_enabled(&self, level: LogLevel) -> bool {
+    match level {
+      | LogLevel::Off => false,
+      | LogLevel::Error => self.filter.is_error_enabled(None, &self.log_source),
+      | LogLevel::Warning => self.filter.is_warning_enabled(None, &self.log_source),
+      | LogLevel::Info => self.filter.is_info_enabled(None, &self.log_source),
+      | LogLevel::Debug => self.filter.is_debug_enabled(None, &self.log_source),
+    }
+  }
+
+  fn is_enabled_with_marker(&self, level: LogLevel, marker: &LogMarker) -> bool {
+    match level {
+      | LogLevel::Off => false,
+      | LogLevel::Error => self.filter.is_error_enabled_with_marker(None, &self.log_source, marker),
+      | LogLevel::Warning => self.filter.is_warning_enabled_with_marker(None, &self.log_source, marker),
+      | LogLevel::Info => self.filter.is_info_enabled_with_marker(None, &self.log_source, marker),
+      | LogLevel::Debug => self.filter.is_debug_enabled_with_marker(None, &self.log_source, marker),
+    }
   }
 }

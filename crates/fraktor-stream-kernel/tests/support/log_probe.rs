@@ -26,7 +26,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{ActorSystem, WeakActorSystem},
-    logging::{Debug, Error, Info, LogEvent, LogLevel, Warning},
+    logging::{Debug, Error, Info, LogEvent, LogLevel, LogMarker, Warning},
   },
   event::EventClass,
 };
@@ -40,15 +40,34 @@ pub(crate) struct CapturedLog {
   pub(crate) message: String,
   pub(crate) has_cause: bool,
   pub(crate) cause_message: Option<String>,
+  pub(crate) marker: Option<LogMarker>,
 }
 
 impl CapturedLog {
   pub(crate) fn plain(level: LogLevel, source: impl Into<String>, message: impl Into<String>) -> Self {
-    Self { level, source: source.into(), message: message.into(), has_cause: false, cause_message: None }
+    Self { level, source: source.into(), message: message.into(), has_cause: false, cause_message: None, marker: None }
+  }
+
+  pub(crate) fn with_marker(
+    level: LogLevel,
+    source: impl Into<String>,
+    message: impl Into<String>,
+    marker: LogMarker,
+  ) -> Self {
+    Self {
+      level,
+      source: source.into(),
+      message: message.into(),
+      has_cause: false,
+      cause_message: None,
+      marker: Some(marker),
+    }
   }
 
   fn from_event<E: LogEvent>(level: LogLevel, ev: &E) -> Self {
-    Self::plain(level, ev.log_source(), ev.message().unwrap_or_default())
+    let mut entry = Self::plain(level, ev.log_source(), ev.message().unwrap_or_default());
+    entry.marker = ev.marker().cloned();
+    entry
   }
 }
 

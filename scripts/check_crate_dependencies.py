@@ -69,7 +69,7 @@ REMOTE_ALLOWED = {
     REMOTE_KERNEL_DOMAIN: set(),
     REMOTE_KERNEL: {REMOTE_PORT, REMOTE_KERNEL_DOMAIN, PORT, KERNEL, KERNEL_DOMAIN, STREAM_KERNEL},
     REMOTE_BUNDLE: {REMOTE_PORT, REMOTE_KERNEL, REMOTE_ADAPTOR_STD, REMOTE_ADAPTOR_TOKIO, BUNDLE, "fraktor-stream"},
-    REMOTE_TESTKIT: {REMOTE_KERNEL, "fraktor-testkit"},
+    REMOTE_TESTKIT: {REMOTE_PORT, REMOTE_KERNEL, "fraktor-testkit"},
 }
 REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_ALLOWED)
 ALLOWED = {
@@ -113,6 +113,7 @@ DEV_ONLY = {
     # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
     KERNEL_TESTS: {KERNEL_TEST_HOST},
+    REMOTE_KERNEL: {REMOTE_TESTKIT},
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {

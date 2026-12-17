@@ -132,6 +132,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 68 | `typed_scheduler` | Typed `ActorSystem::scheduler()` and `ActorContext::schedule_once` (one-off message, closure, fixed-delay/fixed-rate periodic, cancel) | Intermediate | typed | `docs/src/test/scala/docs/actor/SchedulerDocSpec.scala` (`#schedule-one-off-message`, `#schedule-one-off-thunk`, `#schedule-recurring`) |
 | 69 | `typed_graceful_stop` | Stopping a typed coordinator with `graceful_stop_with` and `CoordinatorCommand::Shutdown`; coordinator watches its worker, stops it via `ActorContext::stop`, switches behavior to reject new jobs, and returns `Behaviors::stopped` on `Signal::Terminated` | Intermediate | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala` (`#gracefulStop-actor`, `#gracefulStop`) |
 | 70 | `typed_receive_timeout` | Typed `ActorContext::set_receive_timeout` and `ActorContext::cancel_receive_timeout` (initial timeout, update, message reset, and cancellation) | Basic | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala` (`#receive-timeout`) |
+| 71 | `classic_mini_bank_account` | Mini app: bank account (in-memory open, deposit, withdraw, overdraft/overflow rejection, query, close) | Intermediate | classic | None (fraktor extension) |
+| 72 | `classic_mini_chatroom` | Mini app: chat room (`ChatRoom`, `Session`, `Gabbler` with session validation and broadcast) | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala` (`#chatroom-protocol`, `#chatroom-behavior`, `#chatroom-gabbler`, `#chatroom-main`) |
+| 73 | `classic_iot_tutorial` | IoT tutorial (hierarchy, `IotSupervisor`, `Device`, `DeviceGroup`, `DeviceManager`, `DeviceGroupQuery`) | Applied | classic | `docs/src/test/scala/docs/tutorial_1/`–`tutorial_5/` |
 
 ### Test Examples (`examples/tests/`)
 

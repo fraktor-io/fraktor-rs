@@ -22,7 +22,7 @@ use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
-  logging::LogPublisher,
+  logging::{LogMarker, LogMarkerAdapter, LogPublisher},
   scheduler::{FnSchedulerTask, SchedulerTask},
 };
 
@@ -35,7 +35,7 @@ use crate::kernel::{
   error::{AbruptTerminationError, SpecViolationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   materializer::StreamMaterializer,
-  operators::{LogStage, TypedFlowStage},
+  operators::{LogStage, LogWithMarkerStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
@@ -320,6 +320,59 @@ impl<Out: Send + 'static> Source<Out> {
     adapter: LogPublisher,
   ) -> Self {
     self.via_stage(LogStage::with_extract(name, extract).with_adapter(adapter))
+  }
+
+  /// Logs each element with a [`LogMarker`], plus completion, failure, and cancellation
+  /// (`Source.logWithMarker`).
+  #[must_use]
+  pub fn log_with_marker(
+    self,
+    name: impl Into<String>,
+    marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static,
+  ) -> Self
+  where
+    Out: fmt::Display,
+  {
+    self.via_stage(LogWithMarkerStage::new(name, marker))
+  }
+
+  /// Logs each element with a [`LogMarker`] and custom value extractor
+  /// (`Source.logWithMarker(name, marker, extract)`).
+  #[must_use]
+  pub fn log_with_marker_and_extract<U: fmt::Display>(
+    self,
+    name: impl Into<String>,
+    marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static,
+    extract: impl Fn(&Out) -> U + Send + Sync + 'static,
+  ) -> Self {
+    self.via_stage(LogWithMarkerStage::with_extract(name, marker, extract))
+  }
+
+  /// Logs each element with a [`LogMarker`] using a custom [`LogMarkerAdapter`]
+  /// (`Source.logWithMarker(name, marker)(log)`).
+  #[must_use]
+  pub fn log_with_marker_and_adapter(
+    self,
+    name: impl Into<String>,
+    marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static,
+    adapter: LogMarkerAdapter,
+  ) -> Self
+  where
+    Out: fmt::Display,
+  {
+    self.via_stage(LogWithMarkerStage::new(name, marker).with_adapter(adapter))
+  }
+
+  /// Logs each element with a [`LogMarker`], custom extractor, and [`LogMarkerAdapter`].
+  #[must_use]
+  pub fn log_with_marker_and_extract_and_adapter<U: fmt::Display>(
+    self,
+    name: impl Into<String>,
+    marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static,
+    extract: impl Fn(&Out) -> U + Send + Sync + 'static,
+    adapter: LogMarkerAdapter,
+  ) -> Self {
+    self.via_stage(LogWithMarkerStage::with_extract(name, marker, extract).with_adapter(adapter))
   }
 }
 

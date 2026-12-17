@@ -100,7 +100,7 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
-  for file in ["lean-verify.yml", "quint-verify.yml"] {
+  for file in ["lean-verify.yml", "quint-verify.yml", "pr-agent.yml"] {
     fs::copy(
       Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows").join(file),
       root.join(".github/workflows").join(file),

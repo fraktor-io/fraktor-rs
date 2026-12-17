@@ -71,6 +71,8 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "  check:\n", "  check-tests: {}\n  check:\n", "invalid worker set"),
     (ci, "  check:\n", "  surprise: {}\n  check:\n", "layout=false"),
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
+    (".github/workflows/pr-agent.yml", "fraktor-pr-agent", "fraktor-pr", "runner or event contract changed"),
+    (".github/workflows/pr-agent.yml", "needs: authorize", "needs: []", "runner or event contract changed"),
     (
       script,
       r#"cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings"#,
