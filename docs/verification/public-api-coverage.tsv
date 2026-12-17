@@ -4977,6 +4977,27 @@ pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::is_closed(&sel
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::poll_event(&self) -> Option<SubstreamEvent<T>>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::pull(&self)	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::timeout(&self)	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::cancel(&self, cause: Option<StreamError>)	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::grab(&self) -> Result<T, StreamError>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::has_been_pulled(&self) -> bool	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::is_available(&self) -> bool	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::is_closed(&self) -> bool	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::new(cx: &mut StageContext<'_>, mut handler: impl SubSinkInletHandler<T> + 'static) -> Self	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::pull(&self) -> Result<(), StreamError>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::sink(&self) -> SubSink<T>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInletHandler::on_push(&mut self, cx: &mut StageContext<'_>, inlet: &SubSinkInlet<T>) -> Result<(), StreamError>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInletHandler::on_upstream_failure(&mut self, cx: &mut StageContext<'_>, _inlet: &SubSinkInlet<T>, error: StreamError) -> Result<(), StreamError>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInletHandler::on_upstream_finish(&mut self, cx: &mut StageContext<'_>, _inlet: &SubSinkInlet<T>) -> Result<(), StreamError>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::complete(&self)	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::fail(&self, error: StreamError)	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::is_available(&self) -> bool	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::is_closed(&self) -> bool	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::new(cx: &mut StageContext<'_>, mut handler: impl SubSourceOutletHandler<T> + 'static) -> Self	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::push(&self, element: T) -> Result<(), StreamError>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::source(&self) -> SubSource<T>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet::timeout(&self, after: Duration)	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutletHandler::on_downstream_finish(&mut self, cx: &mut StageContext<'_>, _outlet: &SubSourceOutlet<T>, cause: Option<StreamError>) -> Result<(), StreamError>	stream-substream-lifecycle
+pub fn fraktor_stream_kernel::kernel::substream::source::SubSourceOutletHandler::on_pull(&mut self, cx: &mut StageContext<'_>, outlet: &SubSourceOutlet<T>) -> Result<(), StreamError>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::decide(&self, error: &StreamError) -> SupervisionDirective	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::keeps_stage_open(&self, error: &StreamError) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::new(decider: impl Fn(&StreamError) -> SupervisionDirective + Send + Sync + 'static) -> Self	gap-stream-runtime
@@ -7252,6 +7273,8 @@ pub mod fraktor_stream_kernel::kernel::stage	namespace
 pub mod fraktor_stream_kernel::kernel::stage_actor	namespace
 pub mod fraktor_stream_kernel::kernel::stream_ref	namespace
 pub mod fraktor_stream_kernel::kernel::substream	stream-substream-groupby-split
+pub mod fraktor_stream_kernel::kernel::substream::sink	namespace
+pub mod fraktor_stream_kernel::kernel::substream::source	namespace
 pub mod fraktor_stream_kernel::kernel::supervision	namespace
 pub mod fraktor_stream_kernel::kernel::sync	namespace
 pub mod fraktor_stream_kernel::kernel::traversal	namespace
@@ -8029,7 +8052,12 @@ pub struct fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver	stream-r
 pub struct fraktor_stream_kernel::kernel::substream::GroupByStage<T, K>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SubstreamHandle<T>	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::SubstreamMaterializedTwiceError	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::sink::SubSink<T>	stream-substream-lifecycle
+pub struct fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet<T>	stream-substream-lifecycle
+pub struct fraktor_stream_kernel::kernel::substream::source::SubSource<T>	stream-substream-lifecycle
+pub struct fraktor_stream_kernel::kernel::substream::source::SubSourceOutlet<T>	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::supervision::SupervisionDecider	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::sync::LockCell<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::IslandTracking	gap-stream-runtime
@@ -8302,6 +8330,8 @@ pub trait fraktor_stream_kernel::kernel::operators::SourceStage: Send + Sync + '
 pub trait fraktor_stream_kernel::kernel::operators::TypedFlowStage: FlowStage	stream-graph-fragment-composition
 pub trait fraktor_stream_kernel::kernel::stage::InHandler: Send	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::stage::OutHandler: Send	gap-stream-runtime
+pub trait fraktor_stream_kernel::kernel::substream::sink::SubSinkInletHandler<T>: Send	stream-substream-lifecycle
+pub trait fraktor_stream_kernel::kernel::substream::source::SubSourceOutletHandler<T>: Send	stream-substream-lifecycle
 pub trait fraktor_stream_port::BlockingByteSinkPort: Send	stream-converter-sink
 pub trait fraktor_stream_port::BlockingByteSourcePort: Send	stream-converter-source
 pub trait fraktor_stream_port::DeflateCodecFactoryPort: Send + Sync	stream-compression-port

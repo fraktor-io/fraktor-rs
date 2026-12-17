@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Parent-side outlet feeding a [`SubSource`] (`SubSourceOutlet`, `GraphStage.scala:1771-1868`).
+use super::{SubSource, SubSourceOutletHandler};
+use crate::kernel::{
+  error::StreamError,
+  stage::{StageContext, SubstreamPort},
+  substream::sink::SubSinkCommand,
+  sync::{Arc, LockCell},
+};
+use alloc::boxed::Box;
+use core::{mem, time::Duration};
+#[derive(Default)]
+struct Flags {
+  available: bool,
+  closed: bool,
+}
+
+/// Outlet of a parent stage through which it pushes elements into a [`SubSource`].
+///
+/// Demand and cancellation from the materialized source reach the handler only while the outlet
+/// is open: a command still queued when the outlet closes is dropped. When the parent stage
+/// stops, an outlet it left open fails its source with the stage's failure, or completes it.
+pub struct SubSourceOutlet<T> {
+  flags: Arc<LockCell<Flags>>,
+  source: SubSource<T>,
+}
+impl<T> Clone for SubSourceOutlet<T> {
+  fn clone(&self) -> Self {
+    Self { flags: self.flags.clone(), source: self.source.clone() }
+  }
+}
+impl<T: Send + 'static> SubSourceOutlet<T> {
+  /// Creates an outlet of the running stage of `cx` whose demand runs `handler`.
+  pub fn new(cx: &mut StageContext<'_>, mut handler: impl SubSourceOutletHandler<T> + 'static) -> Self {
+    let slot = Arc::new(LockCell::new(None::<Self>));
+    let shared = slot.clone();
+    let dispatcher = cx.async_callback(move |cx, command: SubSinkCommand| {
+      let Some(outlet) = shared.with(|slot| slot.clone()) else {
+        return Ok(());
+      };
+      let open = outlet.flags.with(|flags| {
+        if flags.closed {
+          return false;
+        }
+        match &command {
+          | SubSinkCommand::RequestOne => flags.available = true,
+          | SubSinkCommand::Cancel(_) => *flags = Flags { available: false, closed: true },
+        }
+        true
+      });
+      match command {
+        | _ if !open => Ok(()),
+        | SubSinkCommand::RequestOne => handler.on_pull(cx, &outlet),
+        | SubSinkCommand::Cancel(cause) => handler.on_downstream_finish(cx, &outlet, cause),
+      }
+    });
+    let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), source: SubSource::new(dispatcher) };
+    slot.with(|slot| *slot = Some(outlet.clone()));
+    cx.own_substream(Box::new(outlet.clone()));
+    outlet
+  }
+
+  /// Returns the source this outlet feeds; materialize it once.
+  #[must_use]
+  pub fn source(&self) -> SubSource<T> {
+    self.source.clone()
+  }
+
+  /// Returns `true` when the source requested an element not yet pushed.
+  #[must_use]
+  pub fn is_available(&self) -> bool {
+    self.flags.with(|flags| flags.available)
+  }
+
+  /// Returns `true` once the outlet completed, failed, timed out or was cancelled.
+  #[must_use]
+  pub fn is_closed(&self) -> bool {
+    self.flags.with(|flags| flags.closed)
+  }
+
+  /// Pushes `element` into the source.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] when the source has not requested an element.
+  pub fn push(&self, element: T) -> Result<(), StreamError> {
+    let demanded = self.flags.with(|flags| mem::take(&mut flags.available));
+    if !demanded {
+      return Err(StreamError::from_message("cannot push a substream outlet before it is pulled"));
+    }
+    self.source.push_substream(element)
+  }
+
+  /// Completes the source.
+  pub fn complete(&self) {
+    self.close();
+    self.source.terminate(None);
+  }
+
+  /// Fails the source with `error`.
+  pub fn fail(&self, error: StreamError) {
+    self.close();
+    self.source.terminate(Some(error));
+  }
+
+  /// Closes the outlet when its source was not materialized within `after`; a later
+  /// materialization fails with [`SubscriptionTimeoutError`](crate::kernel::error::SubscriptionTimeoutError).
+  pub fn timeout(&self, after: Duration) {
+    if self.source.timeout(after) {
+      self.close();
+    }
+  }
+
+  fn close(&self) {
+    self.flags.with(|flags| *flags = Flags { available: false, closed: true });
+  }
+}
+impl<T: Send + 'static> SubstreamPort for SubSourceOutlet<T> {
+  fn is_closed(&self) -> bool {
+    Self::is_closed(self)
+  }
+
+  fn close_with_stage(&self, failure: Option<&StreamError>) {
+    match failure {
+      | Some(error) => self.fail(error.clone()),
+      | None => self.complete(),
+    }
+  }
+}

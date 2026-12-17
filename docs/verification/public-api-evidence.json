@@ -2405,6 +2405,15 @@
     ],
     "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, eager cancel, supervision, and parent pull re-entry guards."
   },
+  "stream-substream-lifecycle": {
+    "mbt": [
+      "stream-substream-lifecycle"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/substream_lifecycle.qnt#invariant"
+    ],
+    "scope": "SubSource and SubSink materialized at most once, SubSink commands scheduled before materialization with cancel overriding a pending pull, SubSource subscription timeout and late materialization, outlet commands dropped after close including re-entrant close, and parent stop closing open substream ports."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"
