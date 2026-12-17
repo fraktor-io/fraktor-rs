@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use draft_ready::Failure::{Skip, Stop};
 use draft_ready::{reconcile, Failure, Nodes, Snapshot};
+use draft_ready_domain::admission::isolate_forbidden;
 use serde_json::Value;
 use std::{
   collections::HashSet,
@@ -86,25 +87,68 @@ fn graphql(auth: &Credentials, query: &str, vars: &[(&str, Option<&str>)]) -> Re
   decode(operation, out.status.success(), &out.stdout, &out.stderr)
 }
 
+fn denied_field(path: &Value) -> &'static str {
+  let fields = path.as_array().map(Vec::as_slice).unwrap_or_default();
+  [
+    "slug",
+    "app",
+    "workflowRun",
+    "workflow",
+    "checkSuite",
+    "timelineItems",
+    "statusCheckRollup",
+    "headRepository",
+    "labels",
+  ]
+  .into_iter()
+  .find(|field| fields.iter().any(|part| part == field))
+  .unwrap_or("unknown field")
+}
+
 fn decode(operation: &'static str, success: bool, stdout: &[u8], stderr: &[u8]) -> Result<Value, Failure> {
   let error = String::from_utf8_lossy(stderr);
-  for reason in ["HTTP 401", "HTTP 403", "HTTP 429", "Resource not accessible", "rate limit"] {
+  for reason in ["HTTP 401", "HTTP 403", "HTTP 429", "rate limit"] {
     if error.contains(reason) {
       return Err(Stop(operation, reason));
     }
   }
-  let body: Value = serde_json::from_slice(stdout).map_err(|_| Skip)?;
+  let inaccessible = error.contains("Resource not accessible");
+  let body: Value = serde_json::from_slice(stdout).map_err(|_| {
+    if inaccessible {
+      Stop(operation, "Resource not accessible")
+    } else {
+      Skip
+    }
+  })?;
+  let mut denied = None;
   if let Some(errors) = body["errors"].as_array() {
     for e in errors {
-      let reason = ["FORBIDDEN", "UNAUTHORIZED", "RATE_LIMITED"].into_iter().find(|&s| e["type"] == s).or_else(|| {
-        ["undefinedField", "argumentLiteralsIncompatible", "FORBIDDEN", "UNAUTHENTICATED"]
-          .into_iter()
-          .find(|&s| e["extensions"]["code"] == s)
-      });
-      if let Some(reason) = reason {
-        return Err(Stop(operation, reason));
+      for reason in [
+        "UNAUTHORIZED",
+        "RATE_LIMITED",
+        "undefinedField",
+        "argumentLiteralsIncompatible",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+      ] {
+        if e["type"] != reason && e["extensions"]["code"] != reason {
+          continue;
+        }
+        if reason != "FORBIDDEN"
+          || !isolate_forbidden(operation == "read", body["data"]["node"].is_object(), e["path"][0] == "node")
+        {
+          return Err(Stop(operation, reason));
+        }
+        denied = Some(denied_field(&e["path"]));
       }
     }
+  }
+  if let Some(field) = denied {
+    eprintln!("draft-ready: read: FORBIDDEN on {field}, discarding PR detail");
+    return Err(Skip);
+  }
+  if inaccessible {
+    return Err(Stop(operation, "Resource not accessible"));
   }
   if !success || body.get("errors").is_some() || !body["data"].is_object() {
     return Err(Skip);
