@@ -60,7 +60,8 @@ def evidence.evidence_verdict
     Source: 'check-domain/src/evidence.rs', lines 22:0-39:1
     Visibility: public -/
 def evidence.bind
-  (expected : evidence.Run) (actual : evidence.Run) (status : status.Status) :
+  (expected : evidence.Run) (actual : evidence.Run)
+  (current_status : status.Status) :
   Result status.Status
   := do
   if expected.id != actual.id
@@ -106,17 +107,17 @@ def evidence.bind
               | event_kind.EventKind.Push => ok false
               | event_kind.EventKind.Dispatch => ok true
           if b
-          then ok status
+          then ok current_status
           else ok status.Status.Stale
 
 /-- [check_domain::evidence::advance]:
     Source: 'check-domain/src/evidence.rs', lines 41:0-55:1
     Visibility: public -/
 def evidence.advance
-  (phase : phase.Phase) (msg : notification.Notification) :
+  (current_phase : phase.Phase) (msg : notification.Notification) :
   Result phase.Phase
   := do
-  match phase with
+  match current_phase with
   | phase.Phase.Planned =>
     match msg with
     | notification.Notification.Inventory => ok phase.Phase.InventoryVerified
@@ -171,9 +172,9 @@ def evidence.advance
     | notification.Notification.Verify => ok phase.Phase.Verified
     | notification.Notification.Cancel => ok phase.Phase.Cancelled
     | notification.Notification.Failure => ok phase.Phase.Failed
-  | phase.Phase.Verified => ok phase
-  | phase.Phase.Failed => ok phase
-  | phase.Phase.Cancelled => ok phase
+  | phase.Phase.Verified => ok current_phase
+  | phase.Phase.Failed => ok current_phase
+  | phase.Phase.Cancelled => ok current_phase
 
 /-- [check_domain::inventory_parity]:
     Source: 'check-domain/src/lib.rs', lines 44:0-55:1
@@ -273,10 +274,10 @@ def plan.CheckPlan.lane
     Source: 'check-domain/src/release.rs', lines 9:0-25:1
     Visibility: public -/
 def release.release
-  (platform : platform.Platform) :
+  (target_platform : platform.Platform) :
   Result (Option release.NextestReleaseAsset)
   := do
-  match platform with
+  match target_platform with
   | platform.Platform.LinuxX64 =>
     ok (some
       {

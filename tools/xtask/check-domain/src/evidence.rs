@@ -19,7 +19,7 @@ pub fn evidence_verdict(tests: Status, lints: Status) -> EvidenceVerdict {
   }
 }
 
-pub fn bind(expected: Run, actual: Run, status: Status) -> Status {
+pub fn bind(expected: Run, actual: Run, current_status: Status) -> Status {
   if expected.id != actual.id
     || expected.sha.0 != actual.sha.0
     || expected.sha.1 != actual.sha.1
@@ -34,13 +34,13 @@ pub fn bind(expected: Run, actual: Run, status: Status) -> Status {
   {
     Status::Stale
   } else {
-    status
+    current_status
   }
 }
 
-pub fn advance(phase: Phase, msg: Notification) -> Phase {
-  match (phase, msg) {
-    | (Phase::Cancelled | Phase::Failed | Phase::Verified, _) => phase,
+pub fn advance(current_phase: Phase, msg: Notification) -> Phase {
+  match (current_phase, msg) {
+    | (Phase::Cancelled | Phase::Failed | Phase::Verified, _) => current_phase,
     | (_, Notification::Cancel) => Phase::Cancelled,
     | (Phase::Planned, Notification::Inventory) => Phase::InventoryVerified,
     | (Phase::InventoryVerified, Notification::Start) => Phase::Running,

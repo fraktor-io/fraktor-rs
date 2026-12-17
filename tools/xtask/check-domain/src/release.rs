@@ -6,8 +6,8 @@ pub struct NextestReleaseAsset {
   pub sha256: &'static str,
 }
 
-pub fn release(platform: Platform) -> Option<NextestReleaseAsset> {
-  match platform {
+pub fn release(target_platform: Platform) -> Option<NextestReleaseAsset> {
+  match target_platform {
     | Platform::LinuxX64 => Some(NextestReleaseAsset {
       target: "x86_64-unknown-linux-gnu",
       sha256: "4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31",
