@@ -61,3 +61,11 @@ path = "tests/duplicate_flush_spec.rs"
 [[test]]
 name = "flush_on_shutdown_spec"
 path = "tests/flush_on_shutdown_spec.rs"
+
+[[test]]
+name = "outbound_idle_shutdown_spec"
+path = "tests/outbound_idle_shutdown_spec.rs"
+
+[[test]]
+name = "artery_transport_shutdown_spec"
+path = "tests/artery_transport_shutdown_spec.rs"

@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala`
+//! (Pekko v2.0.0) plus 1:1 MBT replay of `remote_idle_shutdown.qnt` (#443).
+//!
+//! Time is a virtual clock passed into the sans-IO association, so no test waits on real time.
+
+mod support {
+  mod remote_mbt;
+
+  pub(super) use remote_mbt::{call, load, mismatch};
+}
+
+use core::time::Duration;
+
+use fraktor_remote_kernel::kernel::{
+  quarantine::{InboundPacket, InboundPacketKind, InboundQuarantineCheck},
+  shutdown::{
+    ArteryTransportShutdown, IdleShutdownSettings, OutboundIdleAssociation, OutboundStreamState, TransportShutdownPhase,
+  },
+};
+use fraktor_remote_kernel_domain::framing::StreamId;
+use serde_json::{json, Value};
+use support::{call, load, mismatch};
+
+const REMOTE_UID: u64 = 7001;
+const PATIENCE: Duration = Duration::from_secs(10);
+
+fn at(millis: u64) -> Duration {
+  Duration::from_millis(millis)
+}
+
+/// `stop-idle-outbound-after = 1 s`, `connection-timeout = 2 s`,
+/// `remove-quarantined-association-after = 1 s` (spec config), other values from `reference.conf`.
+fn settings() -> IdleShutdownSettings {
+  let one = Duration::from_secs(1);
+  assert!(IdleShutdownSettings::new(Duration::ZERO, one).is_none(), "stop-idle-outbound-after must be positive");
+  assert!(IdleShutdownSettings::new(one, one).is_none(), "quarantine-idle must exceed stop-idle");
+  let settings = IdleShutdownSettings::new(one, Duration::from_secs(6 * 60 * 60)).expect("valid idle settings");
+  assert!(settings.with_stop_quarantined_after_idle(Duration::ZERO).is_none());
+  assert!(settings.with_remove_quarantined_association_after(Duration::ZERO).is_none());
+  settings
+    .with_connection_timeout(Duration::from_secs(2))
+    .with_stop_quarantined_after_idle(Duration::from_secs(3))
+    .and_then(|s| s.with_remove_quarantined_association_after(one))
+    .expect("valid idle shutdown settings")
+}
+
+#[derive(Clone, Copy)]
+enum Lane {
+  Control,
+  Ordinary,
+}
+
+/// Mirrors `assertStreamActive`: an idle control stream stays active and only drops its
+/// idle kill switch, while ordinary streams become inactive.
+fn assert_stream_active(association: &OutboundIdleAssociation, lane: Lane, expected: bool) {
+  match lane {
+    | Lane::Control if expected => assert_eq!(association.control_state(), OutboundStreamState::Active),
+    | Lane::Control => {
+      if !association.is_removed() {
+        assert!(!association.has_control_idle_kill_switch());
+      }
+    },
+    | Lane::Ordinary => assert_eq!(association.ordinary_state() == OutboundStreamState::Active, expected),
+  }
+}
+
+/// Test setup fixture: an association whose first `ping` completed the handshake at time zero.
+fn with_association() -> OutboundIdleAssociation {
+  let mut association = OutboundIdleAssociation::new(settings(), at(0));
+  assert!(association.complete_handshake(REMOTE_UID));
+  assert!(association.send(at(0)));
+  association
+}
+
+fn eventually_stopped(association: &mut OutboundIdleAssociation) {
+  association.advance(PATIENCE);
+  assert_stream_active(association, Lane::Control, false);
+  assert_stream_active(association, Lane::Ordinary, false);
+}
+
+fn eliminate_quarantined(harmless: bool) {
+  let mut association = with_association();
+  assert_stream_active(&association, Lane::Control, true);
+  assert_stream_active(&association, Lane::Ordinary, true);
+  assert!(association.quarantine(REMOTE_UID, harmless, at(200)));
+  let policy = association.quarantine_policy(REMOTE_UID);
+  assert!(policy.is_quarantined());
+  assert_eq!(policy.is_harmless(), harmless);
+  association.advance(at(3_200));
+  assert_eq!(association.control_state(), OutboundStreamState::StoppedQuarantined);
+  assert_stream_active(&association, Lane::Ordinary, false);
+  assert_eq!((association.idle_timer_due(), association.stop_quarantined_due()), (None, None));
+  assert!(association.remove_if_unused(at(3_200)));
+  assert!(association.is_removed());
+  association.advance(PATIENCE);
+  assert_eq!((association.idle_timer_due(), association.stop_quarantined_due()), (None, None));
+  assert!(!association.send(at(3_300)));
+}
+
+fn echo_after_quarantine(harmless: bool, propagate_harmless: bool) {
+  let mut association = with_association();
+  assert!(association.quarantine(REMOTE_UID, harmless, at(100)));
+  assert!(!association.send(at(150)));
+  let ping = InboundPacket::new(REMOTE_UID, StreamId::Ordinary, InboundPacketKind::Payload, propagate_harmless);
+  let policy = association.quarantine_policy(REMOTE_UID);
+  assert!(policy.is_quarantined() && policy.is_harmless() == harmless);
+  assert!(InboundQuarantineCheck::can_reply(policy, &ping), "Quarantined must be sent back to the remote system");
+}
+
+#[test]
+fn be_stopped_when_they_are_idle() {
+  let mut association = with_association();
+  assert_stream_active(&association, Lane::Control, true);
+  assert_stream_active(&association, Lane::Ordinary, true);
+  association.advance(at(2_999));
+  assert_stream_active(&association, Lane::Ordinary, true);
+  assert!(association.has_control_idle_kill_switch());
+  eventually_stopped(&mut association);
+  assert_eq!(association.idle_timer_due(), Some(PATIENCE + at(500)), "a late fixed-delay tick runs once");
+  assert_eq!(association.ordinary_state(), OutboundStreamState::StoppedIdle);
+  assert!(association.idle_timer_due().is_some(), "the idle timer keeps running until quarantine or removal");
+  association.advance(Duration::MAX);
+  assert_eq!(association.idle_timer_due(), None, "a saturated idle deadline cannot fire forever");
+}
+
+#[test]
+fn still_be_resumable_after_they_have_been_stopped() {
+  let mut association = with_association();
+  eventually_stopped(&mut association);
+  assert!(association.send(PATIENCE + at(100)));
+  assert_stream_active(&association, Lane::Control, true);
+  assert_stream_active(&association, Lane::Ordinary, true);
+  association.advance(PATIENCE + at(1_000));
+  assert_stream_active(&association, Lane::Ordinary, true);
+  association.advance(PATIENCE + at(1_500));
+  assert_stream_active(&association, Lane::Ordinary, false);
+}
+
+#[test]
+fn eliminate_quarantined_association_when_not_used() {
+  eliminate_quarantined(false);
+}
+
+#[test]
+fn eliminate_quarantined_association_when_not_used_harmless_true() {
+  eliminate_quarantined(true);
+}
+
+#[test]
+fn eliminate_quarantined_association_when_not_used_echo_test() {
+  echo_after_quarantine(false, true);
+}
+
+#[test]
+fn eliminate_quarantined_association_when_not_used_echo_test_harmless_true() {
+  echo_after_quarantine(true, true);
+}
+
+#[test]
+fn remove_inbound_compression_after_quarantine() {
+  let mut association = with_association();
+  assert!(association.compression_origins().contains(&REMOTE_UID));
+  association.advance(PATIENCE);
+  assert_stream_active(&association, Lane::Ordinary, false);
+  assert!(association.compression_origins().contains(&REMOTE_UID), "compression still exists when idle");
+  assert!(association.quarantine(REMOTE_UID, false, PATIENCE));
+  assert!(!association.compression_origins().contains(&REMOTE_UID));
+}
+
+#[test]
+fn remove_inbound_compression_after_restart_with_same_host_port() {
+  let mut association = with_association();
+  assert!(association.compression_origins().contains(&REMOTE_UID));
+  let restarted_uid = REMOTE_UID + 1;
+  assert!(association.complete_handshake(restarted_uid));
+  assert!(association.send(at(500)));
+  assert_ne!(restarted_uid, REMOTE_UID);
+  assert!(association.compression_origins().contains(&restarted_uid));
+  assert!(!association.compression_origins().contains(&REMOTE_UID));
+}
+
+/// One Quint time unit of `remote_idle_shutdown.qnt`.
+const UNIT: Duration = Duration::from_millis(250);
+
+fn units(value: Duration) -> i64 {
+  i64::try_from(value.as_millis() / UNIT.as_millis()).expect("units fit i64")
+}
+
+fn bigint(value: i64) -> Value {
+  json!({ "#bigint": value.to_string() })
+}
+
+fn uid_set(uids: impl Iterator<Item = u64>) -> Value {
+  json!({ "#set": uids.map(|uid| bigint(i64::try_from(uid).expect("uid fits i64"))).collect::<Vec<_>>() })
+}
+
+fn stream_name(state: OutboundStreamState) -> &'static str {
+  match state {
+    | OutboundStreamState::Active => "active",
+    | OutboundStreamState::StoppedIdle => "stopped_idle",
+    | OutboundStreamState::StoppedQuarantined => "stopped_quarantined",
+    | OutboundStreamState::Removed => "removed",
+  }
+}
+
+fn phase_name(phase: TransportShutdownPhase) -> &'static str {
+  match phase {
+    | TransportShutdownPhase::Running => "running",
+    | TransportShutdownPhase::Flushing => "flushing",
+    | TransportShutdownPhase::DrainingStreams => "draining",
+    | TransportShutdownPhase::ShuttingDownTransport => "shutting_down",
+    | TransportShutdownPhase::Terminated => "terminated",
+  }
+}
+
+struct Harness {
+  association: OutboundIdleAssociation,
+  transport: ArteryTransportShutdown,
+  now: Duration,
+  streams: Vec<u8>,
+}
+
+impl Harness {
+  fn new() -> Self {
+    let settings = IdleShutdownSettings::new(Duration::from_secs(1), Duration::from_secs(4))
+      .map(|s| s.with_connection_timeout(Duration::from_secs(2)))
+      .and_then(|s| s.with_remove_quarantined_association_after(Duration::from_secs(1)))
+      .expect("valid MBT settings");
+    Self {
+      association: OutboundIdleAssociation::new(settings, Duration::ZERO),
+      transport: ArteryTransportShutdown::new(),
+      now: Duration::ZERO,
+      streams: Vec::new(),
+    }
+  }
+
+  fn apply(&mut self, action: &str) -> Value {
+    let (name, args) = call(action);
+    let a = &mut self.association;
+    match name {
+      | "init" => *self = Self::new(),
+      | "handshake" => assert!(a.complete_handshake(args[0].parse().expect("uid"))),
+      | "elapse" => self.now += UNIT * args[0].parse::<u32>().expect("units"),
+      | "send" => assert!(a.send(self.now)),
+      | "sendControl" => assert!(a.send_control(self.now)),
+      | "quarantine" => assert!(a.quarantine(a.peer_uid().expect("peer uid"), false, self.now)),
+      | "fireTimers" => {
+        self.now = [a.idle_timer_due(), a.stop_quarantined_due()].into_iter().flatten().min().expect("armed timer");
+        a.advance(self.now);
+      },
+      | "staleTick" => a.advance(self.now),
+      | "removeUnused" => assert!(a.remove_if_unused(self.now)),
+      | "registerStream" => {
+        let id = u8::try_from(self.streams.len() + 1).expect("stream id");
+        assert!(self.transport.register_inbound_stream(id));
+        self.streams.push(id);
+      },
+      | "transportShutdown" => {
+        let first = self.transport.phase() == TransportShutdownPhase::Running;
+        assert_eq!(self.transport.shutdown(), first);
+      },
+      | "flushFinished" => self.transport.on_flush_finished(args[0] == "true"),
+      | "streamCompleted" => self.transport.on_stream_completed(self.streams.pop().expect("pending stream")),
+      | "streamsTimeout" => self.transport.on_streams_timeout(),
+      | "transportShutdownFinished" => self.transport.on_transport_shutdown_finished(),
+      | other => panic!("unexpected Quint action: {other}"),
+    }
+    self.observe()
+  }
+
+  fn observe(&self) -> Value {
+    let a = &self.association;
+    let quarantined = [1_u64, 2].into_iter().filter(|uid| a.quarantine_policy(*uid).is_quarantined());
+    let due = |deadline: Option<Duration>| bigint(deadline.map_or(-1, units));
+    json!({
+      "lastUsed": bigint(units(a.last_used())),
+      "ordinary": stream_name(a.ordinary_state()),
+      "control": stream_name(a.control_state()),
+      "killSwitch": a.has_control_idle_kill_switch(),
+      "idleNext": due(a.idle_timer_due()),
+      "stopNext": due(a.stop_quarantined_due()),
+      "peerUid": bigint(a.peer_uid().map_or(0, |uid| i64::try_from(uid).expect("uid fits i64"))),
+      "quarantined": uid_set(quarantined),
+      "compression": uid_set(a.compression_origins().iter().copied()),
+      "tPhase": phase_name(self.transport.phase()),
+      "pending": bigint(i64::try_from(self.transport.pending_streams()).expect("pending fits i64")),
+      "timeoutArmed": self.transport.streams_timeout_armed(),
+      "tsCount": bigint(i64::from(self.transport.transport_shutdown_count())),
+    })
+  }
+}
+
+#[test]
+fn remote_idle_shutdown_replay() {
+  for (run, rows) in load::<Value>(include_str!("remote_idle_shutdown_traces.json")) {
+    let mut harness = Harness::new();
+    let diff = mismatch(&rows, |action| harness.apply(action));
+    assert!(diff.is_none(), "{run}: {diff:#?}");
+  }
+}
+
+#[test]
+fn remote_idle_shutdown_rejects_mutants() {
+  let cases = [
+    (include_str!("remote_idle_shutdown_traffic_keeps_idle_traces.json"), "idleStopAndResumeTest", 4, "send"),
+    (
+      include_str!("remote_idle_shutdown_removal_leaks_idle_timer_traces.json"),
+      "unknownPeerRemovalTest",
+      3,
+      "removeUnused",
+    ),
+    (
+      include_str!("remote_idle_shutdown_stale_timeout_reshuts_transport_traces.json"),
+      "transportStreamsTimeoutTest",
+      6,
+      "streamsTimeout",
+    ),
+  ];
+  for (json_text, run, expected_step, expected_action) in cases {
+    let traces = load::<Value>(json_text);
+    let mut harness = Harness::new();
+    let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("mutant must diverge");
+    assert_eq!((diff.step, diff.action.as_str()), (expected_step, expected_action), "{run}");
+    assert_ne!(diff.actual, diff.expected, "{run}");
+  }
+}

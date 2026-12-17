@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Fixture for `crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt` (#443)."""
+
+from __future__ import annotations
+
+from quint_fixtures import Fixture, Mutant
+
+FIXTURE = Fixture(
+    spec="crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt",
+    out="crates/fraktor-remote-kernel/tests/remote_idle_shutdown_traces.json",
+    runs=(
+        "idleStopAndResumeTest",
+        "idleQuarantineTest",
+        "quarantineRemovalTest",
+        "unknownPeerRemovalTest",
+        "transportStreamsTimeoutTest",
+        "transportSchedulerUnavailableTest",
+    ),
+    fields=(
+        "lastUsed",
+        "ordinary",
+        "control",
+        "killSwitch",
+        "idleNext",
+        "stopNext",
+        "peerUid",
+        "quarantined",
+        "compression",
+        "tPhase",
+        "pending",
+        "timeoutArmed",
+        "tsCount",
+    ),
+    mutants=(
+        Mutant(
+            name="traffic_keeps_idle",
+            edits=(
+                (
+                    "now' = now, lastUsed' = now, lastTraffic' = now,",
+                    "now' = now, lastUsed' = lastUsed, lastTraffic' = now,",
+                ),
+            ),
+            runs=("idleStopAndResumeTest",),
+            violates=("idleStopRespectsTraffic", "fireTimers"),
+        ),
+        Mutant(
+            name="removal_leaks_idle_timer",
+            edits=(
+                (
+                    "ordinary' = \"removed\", control' = \"removed\", killSwitch' = false, idleNext' = -1,",
+                    "ordinary' = \"removed\", control' = \"removed\", killSwitch' = false, idleNext' = idleNext,",
+                ),
+            ),
+            runs=("unknownPeerRemovalTest",),
+            violates=("removedHasNoTimers", "removeUnused"),
+        ),
+        Mutant(
+            name="stale_timeout_reshuts_transport",
+            edits=(
+                (
+                    'if (tPhase == "draining") beginTransportShutdown',
+                    'if (tPhase == "draining" or tPhase == "shutting_down") beginTransportShutdown',
+                ),
+            ),
+            runs=("transportStreamsTimeoutTest",),
+            violates=("transportShutdownAtMostOnce", "streamsTimeout"),
+        ),
+    ),
+)
