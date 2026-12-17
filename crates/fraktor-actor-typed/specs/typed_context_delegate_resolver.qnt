@@ -30,6 +30,8 @@ module typed_context_delegate_resolver {
   var delegateSameBroken: bool
   var unhandledSkipped: bool
   var foreignCellAccepted: bool
+  var debugEnabled: bool
+  var deserLogBroken: bool
 
   action init = all {
     activeBehavior' = "Ping",
@@ -40,6 +42,8 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = false,
     unhandledSkipped' = false,
     foreignCellAccepted' = false,
+    debugEnabled' = false,
+    deserLogBroken' = false,
   }
 
   action delegatePongFromPing = all {
@@ -54,6 +58,8 @@ module typed_context_delegate_resolver {
       delegateSameBroken' = (nextAfterSame != "Pong"),
       unhandledSkipped' = unhandledSkipped,
       foreignCellAccepted' = foreignCellAccepted,
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = deserLogBroken,
     },
   }
 
@@ -67,6 +73,8 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = delegateSameBroken,
     unhandledSkipped' = unhandledSkipped,
     foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = debugEnabled,
+    deserLogBroken' = deserLogBroken,
   }
 
   action delegatePingFromPong = all {
@@ -79,6 +87,8 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = delegateSameBroken,
     unhandledSkipped' = unhandledSkipped,
     foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = debugEnabled,
+    deserLogBroken' = deserLogBroken,
   }
 
   action delegateUnPingableFromPong = all {
@@ -94,6 +104,8 @@ module typed_context_delegate_resolver {
       delegateSameBroken' = delegateSameBroken,
       unhandledSkipped' = (unhandledDelta == 0),
       foreignCellAccepted' = foreignCellAccepted,
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = deserLogBroken,
     },
   }
 
@@ -109,6 +121,8 @@ module typed_context_delegate_resolver {
       delegateSameBroken' = delegateSameBroken,
       unhandledSkipped' = (consumedUnhandledDelta == 0),
       foreignCellAccepted' = foreignCellAccepted,
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = deserLogBroken,
     },
   }
 
@@ -125,6 +139,8 @@ module typed_context_delegate_resolver {
       delegateSameBroken' = delegateSameBroken,
       unhandledSkipped' = unhandledSkipped,
       foreignCellAccepted' = foreignCellAccepted,
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = deserLogBroken,
     },
   }
 
@@ -138,6 +154,8 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = delegateSameBroken,
     unhandledSkipped' = unhandledSkipped,
     foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = debugEnabled,
+    deserLogBroken' = deserLogBroken,
   }
 
   action serializeSameSystemRef = all {
@@ -149,6 +167,8 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = delegateSameBroken,
     unhandledSkipped' = unhandledSkipped,
     foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = debugEnabled,
+    deserLogBroken' = deserLogBroken,
   }
 
   action resolveSameSystemRef = all {
@@ -161,6 +181,8 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = delegateSameBroken,
     unhandledSkipped' = unhandledSkipped,
     foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = debugEnabled,
+    deserLogBroken' = deserLogBroken,
   }
 
   action serializeForeignCellRef = all {
@@ -174,6 +196,8 @@ module typed_context_delegate_resolver {
       delegateSameBroken' = delegateSameBroken,
       unhandledSkipped' = unhandledSkipped,
       foreignCellAccepted' = (foreignOutcome != "Rejected"),
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = deserLogBroken,
     },
   }
 
@@ -186,6 +210,8 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = delegateSameBroken,
     unhandledSkipped' = unhandledSkipped,
     foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = debugEnabled,
+    deserLogBroken' = deserLogBroken,
   }
 
   action resolveInvalidOrForeign = all {
@@ -197,6 +223,85 @@ module typed_context_delegate_resolver {
     delegateSameBroken' = delegateSameBroken,
     unhandledSkipped' = unhandledSkipped,
     foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = debugEnabled,
+    deserLogBroken' = deserLogBroken,
+  }
+
+  action enableDeserDebug = all {
+    activeBehavior' = activeBehavior,
+    lastEvent' = "DeserDebugOn",
+    unhandledCount' = unhandledCount,
+    lastSerialized' = lastSerialized,
+    lastResolved' = lastResolved,
+    delegateSameBroken' = delegateSameBroken,
+    unhandledSkipped' = unhandledSkipped,
+    foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = true,
+    deserLogBroken' = deserLogBroken,
+  }
+
+  action disableDeserDebug = all {
+    activeBehavior' = activeBehavior,
+    lastEvent' = "DeserDebugOff",
+    unhandledCount' = unhandledCount,
+    lastSerialized' = lastSerialized,
+    lastResolved' = lastResolved,
+    delegateSameBroken' = delegateSameBroken,
+    unhandledSkipped' = unhandledSkipped,
+    foreignCellAccepted' = foreignCellAccepted,
+    debugEnabled' = false,
+    deserLogBroken' = deserLogBroken,
+  }
+
+  action resolveInvalidPath = all {
+    val deserLogOnInvalid = if (debugEnabled) "DeserDebugInvalid" else "DeserDebugSuppressed"
+    val expected = if (debugEnabled) "DeserDebugInvalid" else "DeserDebugSuppressed"
+    all {
+      activeBehavior' = activeBehavior,
+      lastEvent' = deserLogOnInvalid,
+      unhandledCount' = unhandledCount,
+      lastSerialized' = lastSerialized,
+      lastResolved' = "DeadLetters",
+      delegateSameBroken' = delegateSameBroken,
+      unhandledSkipped' = unhandledSkipped,
+      foreignCellAccepted' = foreignCellAccepted,
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = (deserLogBroken or (deserLogOnInvalid != expected)),
+    },
+  }
+
+  action resolveForeignPath = all {
+    val deserLogOnForeign = if (debugEnabled) "DeserDebugForeign" else "DeserDebugSuppressed"
+    val expected = if (debugEnabled) "DeserDebugForeign" else "DeserDebugSuppressed"
+    all {
+      activeBehavior' = activeBehavior,
+      lastEvent' = deserLogOnForeign,
+      unhandledCount' = unhandledCount,
+      lastSerialized' = lastSerialized,
+      lastResolved' = "DeadLetters",
+      delegateSameBroken' = delegateSameBroken,
+      unhandledSkipped' = unhandledSkipped,
+      foreignCellAccepted' = foreignCellAccepted,
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = (deserLogBroken or (deserLogOnForeign != expected)),
+    },
+  }
+
+  action resolveMissingPath = all {
+    val deserLogOnMissing = if (debugEnabled) "DeserDebugMissing" else "DeserDebugSuppressed"
+    val expected = if (debugEnabled) "DeserDebugMissing" else "DeserDebugSuppressed"
+    all {
+      activeBehavior' = activeBehavior,
+      lastEvent' = deserLogOnMissing,
+      unhandledCount' = unhandledCount,
+      lastSerialized' = lastSerialized,
+      lastResolved' = "Empty",
+      delegateSameBroken' = delegateSameBroken,
+      unhandledSkipped' = unhandledSkipped,
+      foreignCellAccepted' = foreignCellAccepted,
+      debugEnabled' = debugEnabled,
+      deserLogBroken' = (deserLogBroken or (deserLogOnMissing != expected)),
+    },
   }
 
   action step = any {
@@ -212,6 +317,11 @@ module typed_context_delegate_resolver {
     serializeForeignCellRef,
     serializeMinimalRefOnOtherSystem,
     resolveInvalidOrForeign,
+    enableDeserDebug,
+    disableDeserDebug,
+    resolveInvalidPath,
+    resolveForeignPath,
+    resolveMissingPath,
   }
 
   val delegateSameSwitchesToDelegator = not(delegateSameBroken)
@@ -221,11 +331,13 @@ module typed_context_delegate_resolver {
       and (lastEvent == "ForwardToPing" implies activeBehavior == "Ping")
   val foreignCellSerializationRejected = not(foreignCellAccepted)
   val delegateFailureResumesTypedSupervisor = activeBehavior != "Stopped"
+  val deserDebugLoggingMatchesFilter = not(deserLogBroken)
   val invariant =
     delegateSameSwitchesToDelegator
       and delegateUnhandledPublishesAndSwitches
       and foreignCellSerializationRejected
       and delegateFailureResumesTypedSupervisor
+      and deserDebugLoggingMatchesFilter
 
   run delegateSameImmediateTest =
     init
@@ -267,4 +379,17 @@ module typed_context_delegate_resolver {
       .then(serializeMinimalRefOnOtherSystem)
       .then(resolveInvalidOrForeign)
       .expect(lastSerialized == "Sys2" and lastResolved == "DeadLetters" and invariant)
+
+  run resolverDeserDebugLoggingTest =
+    init
+      .then(resolveInvalidPath)
+      .then(resolveForeignPath)
+      .then(resolveMissingPath)
+      .then(enableDeserDebug)
+      .then(resolveInvalidPath)
+      .then(resolveForeignPath)
+      .then(resolveMissingPath)
+      .then(disableDeserDebug)
+      .then(resolveInvalidPath)
+      .expect(lastEvent == "DeserDebugSuppressed" and lastResolved == "DeadLetters" and invariant)
 }

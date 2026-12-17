@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/check_runner.qnt",
+  "source": "tools/xtask/tests/check_runner_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "workflow-verify",
+  "target_files": [
+    "tools/xtask/check-domain/src/evidence.rs",
+    "tools/xtask/xtask/src/check.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "workflow-check-runner-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "check_runner_mbt",
+  "test": "check_runner_replays",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/check_runner.json",
+  "generator": "tools/xtask/examples/check_runner_trace.rs"
+}

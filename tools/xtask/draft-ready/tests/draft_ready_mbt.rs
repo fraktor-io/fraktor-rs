@@ -165,6 +165,8 @@ fn expected(rows: &[Value], i: usize) -> Step {
 
 #[test]
 fn draft_ready_replays() {
+  #[cfg(unix)]
+  cli::check(false);
   let rows = trace(include_str!("decisions.json"));
   assert_eq!(rows.len(), 34);
   for row in &rows {
@@ -183,6 +185,8 @@ fn draft_ready_replays() {
 
 #[test]
 fn rejects_ignored_hold_and_retry_after_timeout() {
+  #[cfg(unix)]
+  cli::check(true);
   let rows = trace(include_str!("decisions.json"));
   for (i, field) in [
     (0, "first"),
@@ -474,7 +478,7 @@ fn incomplete_inventory_prevents_writes_and_shadow_never_mutates() {
     |_| panic!(),
   )
   .unwrap();
-  assert_eq!(reads, 4);
+  assert_eq!(reads, 2);
 }
 
 #[test]
@@ -520,7 +524,7 @@ fn missing_required_gate_reserves_capacity_without_a_detail_request() {
     |_| panic!("busy Ready PR must reserve the slot"),
   )
   .unwrap();
-  assert_eq!(reads, ["2", "2"]);
+  assert!(reads.is_empty());
 }
 
 #[test]
@@ -550,4 +554,110 @@ fn shadow_stop_identifies_missing_credentials_without_echoing_input() {
     .unwrap();
   assert!(!out.status.success());
   assert_eq!(String::from_utf8(out.stderr).unwrap().trim(), "draft-ready: credentials: missing read credential");
+}
+
+#[cfg(unix)]
+mod cli {
+  use super::{clean, listing, trace};
+  use serde_json::{json, Value};
+  use std::{env::temp_dir, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+
+  fn page(nodes: Vec<Value>) -> Value {
+    json!({"totalCount":nodes.len(),"nodes":nodes,"pageInfo":{"hasNextPage":false}})
+  }
+
+  fn fixtures(dir: &Path, fault: &str) {
+    let mut prs = listing(["1".into(), "2".into()]);
+    for (id, pr) in &mut prs {
+      pr["id"] = json!(id);
+      let snapshot = clean();
+      let mut detail = snapshot.pr;
+      detail["id"] = json!(id);
+      detail["labels"] = page(vec![]);
+      let checks = snapshot
+        .checks
+        .into_iter()
+        .map(|(key, mut check)| {
+          check["id"] = json!(key);
+          check
+        })
+        .collect();
+      detail["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = page(checks);
+      let mut response = json!({"data":{"node":detail}});
+      if id == "1" {
+        match fault {
+          | "partial" => response["errors"] = json!([{"type":"FORBIDDEN"}]),
+          | "path" => {
+            response = json!({"data":{"node":null},"errors":[{"extensions":{"code":"FORBIDDEN"},"path":["node","timelineItems"]}]})
+          },
+          | "global" | "zero" => response = json!({"errors":[{"type":"FORBIDDEN"}]}),
+          | "clean" => (),
+          | _ => panic!("unknown fault"),
+        }
+      }
+      fs::write(dir.join(id), response.to_string()).unwrap();
+    }
+    let list = json!({"data":{"repository":{"pullRequests":page(prs.into_values().collect())}}});
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+  }
+
+  fn observe(dir: &Path, fault: &str, response: &str) -> Value {
+    fixtures(dir, response);
+    fs::write(dir.join("calls"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(dir)
+      .env_clear()
+      .env("PATH", dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", if response == "zero" { "0" } else { "1" })
+      .output()
+      .unwrap();
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert!(writes.len() <= 1);
+    assert_eq!(out.status.code(), Some(if response == "global" { 1 } else { 0 }), "{out:?}");
+    json!({"fault":fault,"aborted":!out.status.success(),"reads":calls.lines().filter(|s| *s=="read").count(),
+    "promoted":writes.first().map_or(0,|id|id.parse::<usize>().unwrap())})
+  }
+
+  pub(super) fn check(negative: bool) {
+    let dir = temp_dir().join(format!("draft-ready-{}-{negative}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let stub = dir.join("timeout");
+    fs::write(
+      &stub,
+      r#"#!/bin/sh
+case "$6" in
+  *pullRequests*) /bin/cat list ;;
+  *markPullRequestReadyForReview*)
+    echo "write ${8#id=}" >> calls
+    printf '{"data":{"markPullRequestReadyForReview":{"pullRequest":{"id":"%s","isDraft":false}}}}' "${8#id=}" ;;
+  *'node(id:'*)
+    echo read >> calls
+    /bin/cat "${8#id=}" ;;
+  *) exit 2 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(stub, fs::Permissions::from_mode(0o700)).unwrap();
+    for row in trace(include_str!("decisions.json")) {
+      let expected = &row["detail"];
+      let fault = expected["fault"].as_str().unwrap();
+      let actual = observe(&dir, fault, fault);
+      assert_eq!(&actual, expected);
+      if negative && matches!(fault, "zero" | "partial" | "path") {
+        // Simulate accepting a denied snapshot or spending a nonexistent slot.
+        let promoted = observe(&dir, fault, "clean");
+        assert_eq!(promoted["promoted"], 1);
+        assert_ne!(&promoted, expected);
+        let aborted = observe(&dir, fault, "global");
+        assert_eq!(aborted["aborted"], true);
+        assert_ne!(&aborted, expected);
+      }
+    }
+    fs::remove_dir_all(dir).unwrap();
+  }
 }

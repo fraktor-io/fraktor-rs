@@ -30,7 +30,9 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
+    - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
     - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1704
@@ -67,7 +69,9 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
+    - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
     - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1791
@@ -81,7 +85,9 @@ scenarios:
     - upstreamFail
     mbt_replays:
     - mbt-replays/stream-log.json
+    - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
     - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1683-1697
@@ -96,7 +102,9 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
+    - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
     - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1655-1662
@@ -112,7 +120,9 @@ scenarios:
     - upstreamFinish
     mbt_replays:
     - mbt-replays/stream-log.json
+    - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
     - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1672-1678
@@ -127,7 +137,9 @@ scenarios:
     - downstreamCancel
     mbt_replays:
     - mbt-replays/stream-log.json
+    - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
+    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
     - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1706-1716
@@ -185,96 +197,61 @@ source_cases:
   case: debug each element
   scenarios:
   - SCN-SLG-001
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
   case: debug each element
   scenarios:
   - SCN-SLG-001
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   case: allow disabling element logging
   scenarios:
   - SCN-SLG-002
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
   case: allow disabling element logging
   scenarios:
   - SCN-SLG-002
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   case: allow extracting value to be logged
   scenarios:
   - SCN-SLG-001
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
   case: allow extracting value to be logged
   scenarios:
   - SCN-SLG-001
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   case: log upstream failure
   scenarios:
   - SCN-SLG-004
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
   case: log upstream failure
   scenarios:
   - SCN-SLG-004
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   case: allow passing in custom LoggingAdapter
   scenarios:
   - SCN-SLG-005
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
   case: allow passing in custom LoggingAdapter
   scenarios:
   - SCN-SLG-005
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   case: allow configuring log levels via Attributes
   scenarios:
   - SCN-SLG-003
   - SCN-SLG-004
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
   case: allow configuring log levels via Attributes
   scenarios:
   - SCN-SLG-003
   - SCN-SLG-004
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
   case: follow supervision strategy when exception thrown
   scenarios:
   - SCN-SLG-006
-  gaps:
-  - GAP-SLG-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
   case: follow supervision strategy when exception thrown
   scenarios:
   - SCN-SLG-006
-  gaps:
-  - GAP-SLG-001
 gaps:
-- id: GAP-SLG-001
-  kind: unported-stage9
-  issue: '#78'
-  note: >-
-    The shared replay for #256 and #716 covers unmarked Flow and Source logging only.
-    The marker runs disabledElementLoggingSkipsExtractTest and attributeLevelsAndMarkerTest
-    remain outside that replay, as do marker extraction and marker records.
 - id: GAP-SLG-002
   kind: log-format
   issue: '#78'

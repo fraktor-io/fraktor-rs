@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Unmarked Flow and Source logging through the stream interpreter."""
+"""Flow and Source logging (plain and marked) through the stream interpreter."""
 
 from quint_fixtures import Mutant, stream_fixture
 
@@ -8,8 +8,10 @@ FIXTURE = stream_fixture(
     fields=("s",),
     runs=(
         "defaultLevelsDebugEachElementThenFinishTest",
+        "disabledElementLoggingSkipsExtractTest",
         "plainLogDisabledElementTest",
         "plainLogAttributeLevelsTest",
+        "attributeLevelsAndMarkerTest",
         "upstreamFailureErrorLevelLogsCauseTest",
         "customAdapterIsRecordSourceTest",
         "extractFailureResumeSkipsEveryElementTest",
@@ -25,7 +27,12 @@ FIXTURE = stream_fixture(
                     "s' = { ...onPush(s), nextElem: s.nextElem + 1, extractCalls: s.extractCalls + 1 }",
                 ),
             ),
-            runs=("plainLogDisabledElementTest",),
+            runs=("plainLogDisabledElementTest", "disabledElementLoggingSkipsExtractTest"),
+        ),
+        Mutant(
+            name="marker_on_finish",
+            edits=(("marker: st.withMarker and kind == KIND_ELEMENT", "marker: st.withMarker"),),
+            runs=("attributeLevelsAndMarkerTest",),
         ),
     ),
 )

@@ -20,7 +20,7 @@ use alloc::{format, string::String, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem,
-  address::AddressDisplay, extension::Extension, ClassicActorSystemProvider,
+  address::AddressDisplay, extension::Extension, logging::Debug, ClassicActorSystemProvider,
 };
 use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
@@ -28,6 +28,8 @@ use crate::{
   actor_ref::{actor_ref_resolver_id::ActorRefResolverId, ActorRef},
   internal::adapter::ClassicRef,
 };
+
+const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
 
 /// System extension for serializing and deserializing typed [`ActorRef`] values.
 ///
@@ -107,17 +109,38 @@ impl ActorRefResolver {
     ActorRef::new(Arc::new(ClassicRef::new(resolved, self.system.dead_letters())))
   }
 
+  fn log_invalid_path(&self, serialized_actor_ref: &str) {
+    let Some(stream) = self.system.event_stream() else {
+      return;
+    };
+    if !stream.logging_filter().is_debug_enabled(None, DESER_LOGGER) {
+      return;
+    }
+    let message =
+      format!("Resolve (deserialization) of unknown (invalid) path [{serialized_actor_ref}], using deadLetters.");
+    let event = Debug::new(String::from(DESER_LOGGER), 0, &message).with_logger_name(String::from(DESER_LOGGER));
+    stream.publish(event);
+  }
+
   fn resolve_classic(&self, serialized_actor_ref: &str) -> ClassicActorRef {
     let (path_part, expected_uid) = match serialized_actor_ref.split_once('#') {
       | Some((path, fragment)) => match ActorPathUid::parse(fragment) {
         | Some(uid) => (path, Some(uid.get())),
-        | None => return self.system.dead_letters(),
+        | None => {
+          self.log_invalid_path(serialized_actor_ref);
+          return self.system.dead_letters();
+        },
       },
       | None => (serialized_actor_ref, None),
     };
     let Some(path) = ActorPath::from_string(path_part) else {
+      self.log_invalid_path(serialized_actor_ref);
       return self.system.dead_letters();
     };
+    if *path.root().address() != self.address {
+      self.log_invalid_path(serialized_actor_ref);
+      return self.system.dead_letters();
+    }
     let resolved = self.system.resolve_actor_ref(&path);
     if let Some(uid) = expected_uid {
       if uid != 0 && resolved.uid() != uid {

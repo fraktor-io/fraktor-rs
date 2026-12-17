@@ -34,7 +34,7 @@ use super::{
 use crate::kernel::{
   actor::{
     logging::{EventSink, LogEvent, LogLevel},
-    scheduler::TaskExecutor,
+    scheduler::{TaskExecutor, WeakScheduler},
   },
   dispatch::{LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT},
   execution_host::catch_unwind,
@@ -135,8 +135,13 @@ fn context_with_sink(
   let sink = Arc::new(RecordingSink::default());
   let slot: Arc<LockCell<Option<Arc<dyn EventSink>>>> =
     Arc::new(LockCell::new(SpinLockFactory.new_lock(), "test::event_sink", Some(sink.clone() as Arc<dyn EventSink>)));
-  let ctx =
-    Arc::new(DispatcherExecutionContext::new(String::from("sys-default"), Weak::new(), slot, factory, Weak::new()));
+  let ctx = Arc::new(DispatcherExecutionContext::new(
+    String::from("sys-default"),
+    Weak::new(),
+    slot,
+    factory,
+    WeakScheduler::wheel(Weak::new()),
+  ));
   (ctx, sink)
 }
 
@@ -293,7 +298,7 @@ fn pinned_context_uses_create_pinned_and_shuts_down_without_arc_cycles() {
     String::from("sys-pinned"),
     Arc::clone(&factory),
     DEFAULT_SHUTDOWN_TIMEOUT,
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
   );
   let weak_lazy = Arc::downgrade(&lazy);
   let pinned_ctx = Arc::new(root.on_pinned(lazy));
@@ -329,7 +334,7 @@ fn pinned_context_survives_shutdown_during_create_pinned_without_panicking() {
     String::from("sys-pinned"),
     Arc::clone(&factory),
     DEFAULT_SHUTDOWN_TIMEOUT,
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
   );
   let weak_lazy = Arc::downgrade(&lazy);
   let pinned_ctx = Arc::new(root.on_pinned(lazy));
@@ -367,7 +372,7 @@ fn dropping_pinned_context_keeps_executor_alive_until_accepted_task_finishes() {
     String::from("sys-pinned"),
     Arc::clone(&factory),
     DEFAULT_SHUTDOWN_TIMEOUT,
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
   );
   let weak_lazy = Arc::downgrade(&lazy);
   let pinned_ctx = Arc::new(root.on_pinned(lazy));

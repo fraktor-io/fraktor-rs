@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "pr-signal-yaml"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+signal-policy-domain = { path = "../signal-policy-domain" }
+serde_yaml_ng = "0.10"

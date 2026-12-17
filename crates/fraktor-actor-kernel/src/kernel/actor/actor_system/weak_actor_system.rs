@@ -74,7 +74,7 @@ use crate::kernel::actor::actor_path::ActorPath;
 /// (`ShardBoundary::reentry_context_id`); otherwise it takes the permit
 /// again and is refused in the same way (#689).
 use crate::kernel::actor::InvalidActorNameException;
-use crate::kernel::event::EventStreamBusWeak;
+use crate::kernel::event::{EventStream, EventStreamBusWeak};
 #[cfg(feature = "test-support")]
 use crate::kernel::sync;
 #[cfg(feature = "test-support")]
@@ -465,6 +465,11 @@ impl WeakActorSystem {
   pub fn dead_letters(&self) -> ActorRef {
     let _executor = self.upgrade();
     self.dead_letters.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name)).as_ref().clone()
+  }
+
+  /// Returns the system's [`EventStream`] while the system is still alive.
+  pub fn event_stream(&self) -> Option<EventStream> {
+    self.executor.upgrade().and_then(|executor| executor.event_stream())
   }
 
   /// Returns the tick duration of the system's scheduler, as the

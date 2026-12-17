@@ -20,6 +20,7 @@ use alloc::{
   borrow::ToOwned,
   collections::BTreeMap,
   string::{String, ToString},
+  vec::Vec,
 };
 use core::cell::RefCell;
 
@@ -33,6 +34,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventStream,
 };
+use fraktor_actor_port::execution_host;
 
 use crate::logging::{ActorLogger, LogLevel, TraceLogEvent};
 
@@ -40,6 +42,8 @@ const TYPED_ACTOR_LOG_CLASS: i32 = 3;
 const PEKKO_SOURCE_KEY: &str = "pekkoSource";
 const SOURCE_ACTOR_SYSTEM_KEY: &str = "sourceActorSystem";
 const PEKKO_ADDRESS_KEY: &str = "pekkoAddress";
+const PEKKO_TAGS_KEY: &str = "pekkoTags";
+const SOURCE_THREAD_KEY: &str = "sourceThread";
 
 /// Real-system [`ActorLogger`] backed by the kernel [`EventStream`].
 ///
@@ -57,6 +61,7 @@ pub(crate) struct KernelActorLogger {
   log_source: String,
   system_name: String,
   address: String,
+  tags: String,
   logger_name: Option<String>,
   extra_mdc: RefCell<BTreeMap<String, String>>,
 }
@@ -67,6 +72,7 @@ impl KernelActorLogger {
     let self_ref = classic.self_ref();
     let path = self_ref.path();
     let address = path.root().address();
+    let tags = classic.actor_tags().into_iter().collect::<Vec<_>>().join(",");
     Self {
       event_stream: classic.event_stream(),
       system: classic.system(),
@@ -74,6 +80,7 @@ impl KernelActorLogger {
       log_source: path.to_string(),
       system_name: address.system().to_owned(),
       address: AddressDisplay::new(address).to_string(),
+      tags,
       logger_name: None,
       extra_mdc: RefCell::new(BTreeMap::new()),
     }
@@ -89,6 +96,12 @@ impl KernelActorLogger {
     mdc.insert(PEKKO_SOURCE_KEY.to_owned(), MdcValue::from(self.log_source.clone()));
     mdc.insert(SOURCE_ACTOR_SYSTEM_KEY.to_owned(), MdcValue::from(self.system_name.clone()));
     mdc.insert(PEKKO_ADDRESS_KEY.to_owned(), MdcValue::from(self.address.clone()));
+    if let Some(thread_name) = execution_host().current_thread_name() {
+      mdc.insert(SOURCE_THREAD_KEY.to_owned(), MdcValue::from(thread_name));
+    }
+    if !self.tags.is_empty() {
+      mdc.insert(PEKKO_TAGS_KEY.to_owned(), MdcValue::from(self.tags.clone()));
+    }
     for (key, value) in self.extra_mdc.borrow().iter() {
       mdc.insert(key.clone(), MdcValue::from(value.clone()));
     }

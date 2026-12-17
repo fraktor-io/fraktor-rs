@@ -246,8 +246,7 @@ fn install_drops_the_replaced_snapshot_outside_the_lock() {
   let (reader, written) = (handle.clone(), seen.clone());
   state.arm_drop(move || *written.lock() = Some(reader.state_name().map(|state| state.value)));
 
-  let writer = handle.clone();
-  returns(move || writer.install(Some((&Reading::new(3), &Reading::new(30))), cloner()));
+  returns(move || handle.install(Some((&Reading::new(3), &Reading::new(30))), cloner()));
 
   assert_eq!(*seen.lock(), Some(Some(3)), "the replaced state's drop reads the installed snapshot");
 }
@@ -261,8 +260,7 @@ fn set_state_names_drops_the_replaced_names_outside_the_lock() {
   let (reader, written) = (handle.clone(), seen.clone());
   named.arm_drop(move || *written.lock() = Some(reader.has_state_function(&Reading::new(2))));
 
-  let writer = handle.clone();
-  returns(move || writer.set_state_names(vec![Reading::new(2)]));
+  returns(move || handle.set_state_names(vec![Reading::new(2)]));
 
   assert_eq!(*seen.lock(), Some(true), "the replaced name's drop reads the new names");
 }

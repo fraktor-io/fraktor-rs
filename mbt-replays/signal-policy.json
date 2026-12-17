@@ -1,0 +1,23 @@
+{
+  "spec": "tools/xtask/specs/signal_policy.qnt",
+  "source": "tools/xtask/xtask/tests/signal_policy_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "pr-signal-yaml",
+  "target_files": [
+    "tools/xtask/signal-policy-domain/src/lib.rs",
+    "tools/xtask/pr-signal-yaml/src/lib.rs",
+    "tools/xtask/xtask/src/bin/signal_policy.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "signal-policy-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "signal_policy_mbt",
+  "test": "signal_policy",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/signal_policy.json",
+  "generator": "tools/xtask/examples/signal_policy_trace.rs"
+}

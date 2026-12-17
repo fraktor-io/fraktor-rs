@@ -435,6 +435,15 @@ pub const fn fraktor_remote_kernel::kernel::control::ProtoWriter::new() -> Self	
 pub const fn fraktor_remote_kernel::kernel::control::UniqueAddress::address(&self) -> &Address	stored-value
 pub const fn fraktor_remote_kernel::kernel::control::UniqueAddress::new(address: Address, uid: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::control::UniqueAddress::uid(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::demand(&self) -> usize	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::is_stopped(&self) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::new() -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::request(&mut self, count: usize) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::JunctionMessage::is_control(&self) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::demand(&self) -> usize	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::dropped_control_count(&self) -> u64	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::is_stopped(&self) -> bool	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::new(max_control_buffer_size: usize) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::envelope(&self) -> Option<&InboundEnvelope>	stored-value
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::new() -> Self	remote-envelope-decoder
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::owns_buffer(&self) -> bool	remote-envelope-decoder
@@ -507,6 +516,10 @@ pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_known(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_quarantined(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::new(known: bool, quarantined: bool, harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::inbound_lane_partition_hash(destination_hash: i32, origin_uid: i64) -> i32	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::from_elements(patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::new(enclosed_message: Vec<u8>, serializer_id: i32, patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::pattern_type_number(&self) -> i32	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::new(reply: SystemMessageReply, peer_at_receipt: u64) -> Self	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::peer_at_receipt(&self) -> u64	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::reply(&self) -> SystemMessageReply	remote-system-message-runtime
@@ -746,6 +759,7 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::id(self) -> InletI
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::new(stage: usize, port: usize) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::port(self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::stage(self) -> usize	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::cross_island_edge_count(&self) -> usize	stream-graph-dsl-async-islands
 pub const fn fraktor_stream_kernel::kernel::graph_ops::MergePrioritized::with_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::OrElse::new() -> Self	stream-or-else-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Outlet::id(self) -> OutletId	gap-stream-runtime
@@ -1193,6 +1207,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-valu
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
+pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1360,6 +1375,7 @@ pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdo
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
+pub enum fraktor_actor_typed::eventstream::AllDeadLetters	data-value
 pub enum fraktor_actor_typed::internal::supervision::SupervisorSignal	gap-typed-runtime
 pub enum fraktor_actor_typed::logging::LogLevel	gap-actor-event
 pub enum fraktor_actor_typed::props::DispatcherSelector	data-value
@@ -1378,6 +1394,9 @@ pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
+pub enum fraktor_remote_kernel::kernel::control_junction::InboundControlAction<M>	remote-control-junction
+pub enum fraktor_remote_kernel::kernel::control_junction::JunctionMessage<M>	remote-control-junction
+pub enum fraktor_remote_kernel::kernel::control_junction::OutboundControlAction<M>	remote-control-junction
 pub enum fraktor_remote_kernel::kernel::envelope::DecodeResult	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::DecoderPhase	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::EnvelopeError	data-value
@@ -1392,6 +1411,7 @@ pub enum fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin	data-v
 pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
+pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
 pub enum fraktor_remote_kernel::kernel::system_message::DeliveryCallback	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::DeliveryDecision	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::OfferOutcome<T>	remote-system-message-runtime
@@ -1561,6 +1581,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_of_anonymous(&mu
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_of_with_strategy(&mut self, props: Props, strategy: SupervisorStrategy) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_selection(&self, path: &ActorPath) -> ActorSelection	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_selection_from_string(&self, path: &str) -> ActorSelection	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::actor_tags(&self) -> BTreeSet<String>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::add_function_ref<H>(&mut self, handler: H) -> FunctionRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::add_function_ref_with_name<H>(&mut self, name: &str, handler: H) -> FunctionRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::change_behavior<F>(&mut self, behavior: F) where F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static	gap-actor-executor
@@ -1929,6 +1950,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::event_stream(&self) -> Option<EventStream>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address>	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref<H>(&self, name: &str, handler: H) -> ActorRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	stream-stage-actor
@@ -2112,8 +2134,11 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::new(name: &str) 
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::security() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::with_properties(name: &str, properties: Mdc) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::error<C>(&self, marker: LogMarker, cause: C, message: &str) where C: fmt::Debug + fmt::Display	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::error_with_cause<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::info(&self, marker: LogMarker, message: &str)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::info_with_args<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A])	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	stream-log
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::log_with_marker<A: fmt::Display>(&self, marker: LogMarker, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::new(event_stream: EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::clear_mdc(&mut self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::error<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	gap-actor-event
@@ -3411,6 +3436,11 @@ pub fn fraktor_actor_typed::eventstream::EventStream::get(system: &(impl Classic
 pub fn fraktor_actor_typed::eventstream::EventStream::publish<E: Send + 'static>(event: E) -> EventStreamCommand	typed-event-stream
 pub fn fraktor_actor_typed::eventstream::EventStream::subscribe<E: Clone + Send + 'static>(subscriber: ActorRef<E>) -> EventStreamCommand	typed-event-stream
 pub fn fraktor_actor_typed::eventstream::EventStream::unsubscribe<M: 'static>(subscriber: ActorRef<M>) -> EventStreamCommand	typed-event-stream
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::classic(&self) -> &ClassicSuppressedDeadLetter	stored-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::from_classic(classic: ClassicSuppressedDeadLetter) -> Self	data-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::recipient(&self) -> &ClassicActorRef	stored-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::sender(&self) -> &ClassicActorRef	stored-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	stored-value
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::classic(&self) -> &ClassicUnhandledMessage	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::from_classic(classic: ClassicUnhandledMessage) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::recipient(&self) -> &ClassicActorRef	gap-actor-event
@@ -3737,6 +3767,17 @@ pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::decode(message: &[
 pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::decode_address(message: &[u8]) -> Result<Address, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::encode_address(address: &Address) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::attach(&mut self) -> Option<u64>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::detach(&mut self, observer_id: u64) -> bool	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::observer_ids(&self) -> &[u64]	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::on_push<M>(&mut self, message: JunctionMessage<M>) -> InboundControlAction<M>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::InboundControlJunction::stop(&mut self) -> Vec<u64>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::JunctionMessage::into_inner(self) -> M	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::buffered_len(&self) -> usize	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::on_push(&mut self, message: M) -> OutboundControlAction<M>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::request(&mut self, count: usize) -> Vec<JunctionMessage<M>>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::send_control_message(&mut self, message: M) -> OutboundControlAction<M>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::stop(&mut self) -> Vec<JunctionMessage<M>>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::acquire(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>>	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::close(&mut self)	remote-envelope-decoder
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::decode(&mut self) -> Result<&InboundEnvelope, EnvelopeError>	remote-envelope-decoder
@@ -3811,6 +3852,14 @@ pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_co
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_probe(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::stop_idle_lanes(&mut self) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::tick_unused(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::inbound_lane(destination_hash: i32, origin_uid: i64, inbound_lanes: usize) -> usize	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::outbound_queue_index(elements: &[SelectionPathElement], outbound_lanes: usize) -> usize	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_bytes(bytes: &[u8]) -> Option<i32>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_elements(elements: &[SelectionPathElement]) -> i32	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_envelope(envelope: &SelectionEnvelope) -> i32	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::encode_protobuf(&self) -> Vec<u8>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::patterns(&self) -> &[SelectionPathElement]	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::matcher(&self) -> Option<&str>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::last_received(&self, origin_uid: u64) -> SeqNo	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::reset(&mut self)	remote-system-message-runtime
@@ -4186,6 +4235,10 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::log(name: impl Into<String>) ->
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_adapter(name: impl Into<String>, adapter: LogPublisher) -> LogStage<T> where T: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_extract<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> LogStage<T>	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_extract_and_adapter<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static, adapter: LogPublisher) -> LogStage<T>	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static) -> LogWithMarkerStage<T> where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_adapter(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, adapter: LogMarkerAdapter) -> LogWithMarkerStage<T> where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_extract<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> LogWithMarkerStage<T>	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_extract_and_adapter<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static, adapter: LogMarkerAdapter) -> LogWithMarkerStage<T>	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::materialize_with_attrs(&self, materializer: &StreamMaterializer, outer_attrs: &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
@@ -4216,6 +4269,10 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::log(self, name: impl Into<Str
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_adapter(self, name: impl Into<String>, adapter: LogPublisher) -> Self where Out: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_extract<U: fmt::Display>(self, name: impl Into<String>, extract: impl Fn(&Out) -> U + Send + Sync + 'static) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_extract_and_adapter<U: fmt::Display>(self, name: impl Into<String>, extract: impl Fn(&Out) -> U + Send + Sync + 'static, adapter: LogPublisher) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static) -> Self where Out: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_adapter(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, adapter: LogMarkerAdapter) -> Self where Out: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_extract<U: fmt::Display>(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&Out) -> U + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_extract_and_adapter<U: fmt::Display>(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&Out) -> U + Send + Sync + 'static, adapter: LogMarkerAdapter) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::run_with<Mat: 'static>(&self, sink: &Sink<Out, Mat>, materializer: &StreamMaterializer) -> Mat	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::single(element: Out) -> Self where Out: Clone	stream-blueprint-reuse
@@ -4313,9 +4370,13 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::new(output_ports: us
 pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::with_non_eager_cancel_outputs(output_ports: usize, eager_cancel: bool, non_eager_cancel_outputs: &[usize]) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::add_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::async_boundary(self) -> Self	stream-subgraph-attributes
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::cross_island_edge_count(&self) -> usize	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::island_count(&self) -> usize	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::materialize(&self, env: &MaterializationEnv) -> Result<(GraphInterpreter, M), StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::materialize_islands(&self, env: &MaterializationEnv) -> Result<(IslandGraph, M), StreamError>	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::named(self, name: impl Into<String>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::stage_count(&self) -> usize	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::stage_island(&self, stage: usize) -> Option<usize>	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::with_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::Concat::new(input_ports: usize) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add<G: GraphStage>(&mut self, stage: impl Into<StageRef<G>>) -> G::Shape	stream-blueprint-reuse
@@ -4367,6 +4428,14 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_count(&self) 
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::outlet_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::shape(&self, stage: usize) -> Self::Shape	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::Interleave::new(input_ports: usize, segment_size: usize, eager_close: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::execute(&mut self, max_rounds: usize, event_limit: usize) -> usize	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::finish(&mut self)	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::init(&mut self)	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::init_island(&mut self, index: usize) -> bool	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::is_completed(&self) -> bool	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::island_count(&self) -> usize	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::step_island(&mut self, index: usize, input_limit: usize, event_limit: usize) -> usize	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::try_abort(&mut self, error: StreamError)	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::Merge::new(input_ports: usize, eager_complete: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::MergePrioritized::new(priorities: &[u64], eager_complete: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::add_attributes(mut self, attributes: Attributes) -> Self	stream-blueprint-reuse
@@ -4534,6 +4603,11 @@ pub fn fraktor_stream_kernel::kernel::operators::LogStage::try_with_extract<U: f
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_adapter(mut self, adapter: LogPublisher) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_extract<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::new(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static) -> Self where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::try_with_extract<U: fmt::Display, E: Error + Send + Sync + 'static>(name: impl Into<String>, marker: impl Fn(&T) -> Result<LogMarker, E> + Send + Sync + 'static, extract: impl Fn(&T) -> Result<U, E> + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::with_adapter(mut self, adapter: LogMarkerAdapter) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::with_extract<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::new(f: impl Fn(&StreamError) -> Option<StreamError> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::new(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -5893,6 +5967,10 @@ pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::PreRestart	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
 pub fraktor_actor_typed::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
+pub fraktor_actor_typed::eventstream::AllDeadLetters::DeadLetter(DeadLetter)	data-value
+pub fraktor_actor_typed::eventstream::AllDeadLetters::Dropped(Dropped)	data-value
+pub fraktor_actor_typed::eventstream::AllDeadLetters::SuppressedDeadLetter(SuppressedDeadLetter)	data-value
+pub fraktor_actor_typed::eventstream::AllDeadLetters::UnhandledMessage(UnhandledMessage)	data-value
 pub fraktor_actor_typed::internal::supervision::SupervisorSignal::ResetRestartCount { current: u32, owner_id: u64 }	gap-typed-runtime
 pub fraktor_actor_typed::internal::supervision::SupervisorSignal::ScheduledRestart { owner_id: u64 }	gap-typed-runtime
 pub fraktor_actor_typed::logging::LogLevel::Debug	gap-actor-event
@@ -5966,6 +6044,14 @@ pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Embedded { parent: &'a ControlPayload<'a>, number: u32 }	data-value
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Message(&'a [u8])	data-value
+pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::Dropped(JunctionMessage<M>)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::ForwardDownstream(M)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::InboundControlAction::NotifyControl { observers: Vec<u64>, message: M, pull_upstream: bool }	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::JunctionMessage::Control(M)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::JunctionMessage::Ordinary(M)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::OutboundControlAction::Buffered	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::OutboundControlAction::Dropped(JunctionMessage<M>)	remote-control-junction
+pub fraktor_remote_kernel::kernel::control_junction::OutboundControlAction::Emit(JunctionMessage<M>)	remote-control-junction
 pub fraktor_remote_kernel::kernel::envelope::DecodeResult::Decoded(FixedHeader)	data-value
 pub fraktor_remote_kernel::kernel::envelope::DecodeResult::Rejected(EnvelopeError)	data-value
 pub fraktor_remote_kernel::kernel::envelope::DecodeResult::Unread	data-value
@@ -6037,6 +6123,9 @@ pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ControlSen
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::Dropped	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::OrdinarySent(u64)	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	data-value
+pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
+pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
+pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
 pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::Applying { admitted: AdmittedReply, retry_head: Option<SeqNo> }	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::None	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::AppliedReply { before: SeqNo, highest: SeqNo, seq: SeqNo }	remote-system-message-runtime
@@ -6677,11 +6766,13 @@ pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
+pub mod fraktor_remote_kernel::kernel::control_junction	namespace
 pub mod fraktor_remote_kernel::kernel::envelope	namespace
 pub mod fraktor_remote_kernel::kernel::failure_detector	data-value
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
+pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
@@ -7127,6 +7218,7 @@ pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event
 pub struct fraktor_actor_typed::eventstream::Dropped	data-value
 pub struct fraktor_actor_typed::eventstream::EventStream	stored-value
 pub struct fraktor_actor_typed::eventstream::EventStreamCommand	stored-value
+pub struct fraktor_actor_typed::eventstream::SuppressedDeadLetter	data-value
 pub struct fraktor_actor_typed::eventstream::UnhandledMessage	gap-actor-event
 pub struct fraktor_actor_typed::internal::receptionist::LocalReceptionist	data-value
 pub struct fraktor_actor_typed::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
@@ -7190,6 +7282,8 @@ pub struct fraktor_remote_kernel::kernel::control::HandshakeReq	data-value
 pub struct fraktor_remote_kernel::kernel::control::HandshakeRsp	data-value
 pub struct fraktor_remote_kernel::kernel::control::ProtoWriter	data-value
 pub struct fraktor_remote_kernel::kernel::control::UniqueAddress	data-value
+pub struct fraktor_remote_kernel::kernel::control_junction::InboundControlJunction	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction<M>	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder	remote-envelope-decoder
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value
@@ -7212,6 +7306,8 @@ pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision	
 pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	data-value
+pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::system_message::AdmittedReply	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageAcker	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery<T>	remote-system-message-runtime
@@ -7366,6 +7462,7 @@ pub struct fraktor_stream_kernel::kernel::graph_ops::GraphDsl	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::GraphFragment<S, M>	stream-graph-fragment-composition
 pub struct fraktor_stream_kernel::kernel::graph_ops::Inlet<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::Interleave<T>	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::graph_ops::IslandGraph	stream-graph-dsl-async-islands
 pub struct fraktor_stream_kernel::kernel::graph_ops::Mat<M>	stream-map-async
 pub struct fraktor_stream_kernel::kernel::graph_ops::Merge<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::MergePrioritized<T>	gap-stream-runtime
@@ -7410,6 +7507,7 @@ pub struct fraktor_stream_kernel::kernel::operators::ExpandStage<In, Out>	gap-st
 pub struct fraktor_stream_kernel::kernel::operators::FlattenStage<T>	stream-substream-flatten-concat
 pub struct fraktor_stream_kernel::kernel::operators::ForeachSink<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::LogStage<T>	stream-log
+pub struct fraktor_stream_kernel::kernel::operators::LogWithMarkerStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::MapErrorStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::MapStage<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::OnCompleteSink<T>	gap-stream-runtime

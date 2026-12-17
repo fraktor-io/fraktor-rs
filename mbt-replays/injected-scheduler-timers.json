@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-testkit/specs/injected_scheduler_timers.qnt",
+  "source": "crates/fraktor-testkit/src/injected_scheduler_timers_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "injected-scheduler-timers-mutants"
+  ],
+  "test": "manual_scheduler::tests::injected_scheduler_timers_mbt_test::injected_scheduler_timers_matches_quint_spec"
+}

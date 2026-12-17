@@ -19,6 +19,7 @@
 //! first hook, so the watcher hands the signal back to it once every hook has
 //! finished instead of terminating the child.
 
+mod unix_shutdown_installer_mbt_test;
 mod unix_signal_handler_mbt_test;
 
 use alloc::{boxed::Box, vec::Vec};
@@ -112,14 +113,14 @@ fn unix_signal_child_helper() {
   }
 }
 
-fn pipe_failure_child() {
-  install_counting_sigterm_handler();
+fn add_with_exhausted_descriptors() {
   let mut current = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
   let mut held = Vec::new();
   // SAFETY: `current` is a valid `rlimit`; `dup(2)` only duplicates stderr.
   unsafe {
-    libc::getrlimit(libc::RLIMIT_NOFILE, &mut current);
-    libc::setrlimit(libc::RLIMIT_NOFILE, &libc::rlimit { rlim_cur: 64, ..current });
+    assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut current), 0);
+    let limit = libc::rlimit { rlim_cur: current.rlim_cur.min(64), ..current };
+    assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
     loop {
       let fd = libc::dup(2);
       if fd < 0 {
@@ -135,6 +136,13 @@ fn pipe_failure_child() {
       libc::close(fd);
     }
   }
+  // SAFETY: restore the soft limit saved in this child.
+  assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &current) }, 0);
+}
+
+fn pipe_failure_child() {
+  install_counting_sigterm_handler();
+  add_with_exhausted_descriptors();
   StdShutdownHooks.add_hook("second", counting_hook()).expect("register hook after descriptors are released");
   raise_sigterm_and_wait();
   assert_eq!(EXECUTED.load(Ordering::Acquire), 2, "SIGTERM must run both hooks once the setup is retried");

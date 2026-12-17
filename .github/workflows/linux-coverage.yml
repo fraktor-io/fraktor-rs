@@ -22,204 +22,27 @@ jobs:
       CARGO_PROFILE_TEST_STRIP: none
       CARGO_TERM_COLOR: never
     steps:
-      - name: Record measurement scope
-        run: |
-          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
-          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ## Linux line coverage at \`$GITHUB_SHA\`
-
-          [Run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) on standard ubuntu-24.04, $(nproc) CPUs.
-          [GitHub runner pricing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) gives this public repository free standard compute. Storage is separate.
-
-          Cargo runs locked workspace unit and integration tests with unified default features on Linux.
-          This includes no_std libraries in the host build. It skips embedded targets, separate no-default-features and optional feature runs,
-          doctests, ignored tests and the separate actor kernel unit suite in tools/kernel-source-tests.
-          Counts cover instrumented Rust sources under crate src directories.
-          Exclusions include tests, test_support, examples, benches, build scripts, generated files and target output.
-          EOF
-
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
-      - name: Install coverage tools
-        run: |
-          rustup component add llvm-tools-preview
-          archive=cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz
-          curl -fsSL --retry 3 "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/$archive" -o "$RUNNER_TEMP/$archive"
-          echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  $RUNNER_TEMP/$archive" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" cargo-llvm-cov
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          cargo metadata --locked --no-deps --format-version 1 > metadata.json
-          echo "Toolchain: $(rustc --version), $(cargo --version), cargo-llvm-cov 0.9.4." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Check LLVM report reconciliation
-        run: |
-          exec > >(tee check-reconciliation.log) 2>&1
-          rustc --edition=2021 --test tools/xtask/linux_coverage.rs -o "$RUNNER_TEMP/check-reconciliation"
-          "$RUNNER_TEMP/check-reconciliation" --test-threads=1
-
-      - name: Run instrumented tests
-        id: tests
-        run: |
-          cargo llvm-cov show-env --sh > "$RUNNER_TEMP/coverage.env"
-          source "$RUNNER_TEMP/coverage.env"
-          cargo llvm-cov clean --workspace
-          cat > "$RUNNER_TEMP/package-runner" <<'EOF'
-          #!/usr/bin/env bash
-          set -eu
-          directory=$(mktemp -d "$RUNNER_TEMP/coverage.XXXXXXXX")
-          printf '%s\t%s\n' "$1" "$directory" >> "$RUNNER_TEMP/launches.tsv"
-          export LLVM_PROFILE_FILE="$directory/%p-%m.profraw"
-          printf 'coverage-binary=%s\n' "$1" >&2
-          exec "$@"
-          EOF
-          chmod +x "$RUNNER_TEMP/package-runner"
-          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$RUNNER_TEMP/package-runner"
-          selection=(--locked --workspace --tests)
-          touch tests.log
-          /usr/bin/time -f 'Build took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
-            -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" --no-run --message-format=json-render-diagnostics > binaries.jsonl
-          /usr/bin/time -f 'Tests took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
-            -a -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" 2>&1 | tee tests.log
-
-          mkdir diagnostics
-          cp "$RUNNER_TEMP/launches.tsv" diagnostics/
-          [[ $LLVM_PROFILE_FILE =~ ^(.*/[^/]+)-%p-%[0-9]*m\.profraw$ ]] || {
-            echo "Unexpected cargo-llvm-cov profile filename" >&2
-            exit 1
-          }
-          prefix=${BASH_REMATCH[1]}
-          printf '%s\n' "$prefix" > diagnostics/profile-prefix.txt
-          while IFS=$'\t' read -r binary directory; do
-            for raw in "$directory"/*.profraw; do
-              staged="$prefix-${directory##*/}-${raw##*/}"
-              cp "$raw" "$staged"
-              printf '%s\t%s\t%s\n' "$binary" "$raw" "$staged" >> diagnostics/profiles.tsv
-            done
-          done < diagnostics/launches.tsv
-
-      - name: Generate LCOV and HTML from the same profiles
-        id: reports
-        run: |
-          source "$RUNNER_TEMP/coverage.env"
-          exclude=$(python3 scripts/linux_coverage.py --exclude)
-          report() {
-            /usr/bin/time -f 'Report %e s wall, %U s user, %S s system, %M KiB maximum RSS' \
-              cargo llvm-cov report --ignore-filename-regex "$exclude" "$@" 2>&1 | tee -a reports.log
-          }
-          report --lcov --output-path llvm.info
-          report --lcov --summary-only --output-path summary.info
-          LLVM_COV_FLAGS="--binary-counters --show-instantiations=true" report --text --output-dir views
-          LLVM_COV_FLAGS="--binary-counters --show-instantiations=false --name-regex=.*" report --text --output-dir functions
-          du -sb llvm.info summary.info views functions | tee -a reports.log
-          rustc --edition=2021 tools/xtask/linux_coverage.rs -o "$RUNNER_TEMP/line-coverage"
-          "$RUNNER_TEMP/line-coverage" 2>&1 | tee reconciliation.log
-          echo "Coverage counts distinct source lines. LLVM function summaries can count a shared line more than once." >> "$GITHUB_STEP_SUMMARY"
-          report --html
-          test -s target/llvm-cov/html/index.html
-
-      - name: Compare individual and merged LLVM profiles
-        id: diagnostics
-        if: always() && steps.tests.outcome == 'success'
-        run: |
-          source "$RUNNER_TEMP/coverage.env"
-          host=$(rustc -vV | awk '/^host:/ {print $2}')
-          sysroot=$(rustc --print sysroot)
-          export PATH="$sysroot/lib/rustlib/$host/bin:$PATH"
-          {
-            rustc -vV
-            llvm-cov --version
-            llvm-profdata --version
-            cargo llvm-cov --version
-          } > diagnostics/versions.txt
-
-          exclude=$(python3 scripts/linux_coverage.py --exclude)
-          LLVM_COV_FLAGS=--dump cargo llvm-cov report --lcov --ignore-filename-regex "$exclude" \
-            > /dev/null 2> diagnostics/export.stderr
-          IFS= read -r prefix < diagnostics/profile-prefix.txt
-          cp "$prefix-profraw-list" diagnostics/merged-inputs.txt
-          awk '/hash-mismatch:/' diagnostics/export.stderr > diagnostics/hash-mismatch.txt
-          summarize() {
-            echo "$1"
-            llvm-profdata show --all-functions --counts "$1" | awk -F"'" '
-              FILENAME != "-" { rejected[$2] = 1; next }
-              /^  [^ ]/ { name = substr($0, 3, length($0)-3) }
-              /^    Hash:/ { hash = $0 }
-              /^    Function count:/ && name in rejected { print name, hash, $0 }
-              /^(Total functions|Total count):/ { print }
-            ' diagnostics/hash-mismatch.txt -
-          }
-          summarize "$prefix.profdata" > diagnostics/comparison.txt
-          while IFS=$'\t' read -r binary directory; do
-            echo "$binary $directory" >> diagnostics/individual.stderr
-            llvm-profdata merge -sparse "$directory"/*.profraw -o "$RUNNER_TEMP/individual.profdata"
-            llvm-cov export --dump --format=lcov --instr-profile="$RUNNER_TEMP/individual.profdata" \
-              --ignore-filename-regex="$exclude" "$binary" > /dev/null 2>> diagnostics/individual.stderr
-            {
-              echo "$binary $directory"
-              summarize "$RUNNER_TEMP/individual.profdata"
-            } >> diagnostics/comparison.txt
-          done < diagnostics/launches.tsv
-
-      - name: Reject mismatched coverage before publishing a baseline
-        id: integrity
-        if: always() && steps.tests.outcome == 'success'
-        run: |
-          test -s diagnostics/profiles.tsv
-          test -s diagnostics/merged-inputs.txt
-          test -s reports.log
-          test -f diagnostics/export.stderr
-          test -s diagnostics/individual.stderr
-          awk -F'\t' '
-            NR == FNR { merged[$0] = 1; next }
-            !($3 in merged) { print "Missing from merged profile:", $3; failed = 1 }
-            END { exit failed }
-          ' diagnostics/merged-inputs.txt diagnostics/profiles.tsv
-          awk '
-            /functions have mismatched data|function has mismatched data|hash-mismatch:/ {
-              failed = 1
-              if ($0 !~ /hash-mismatch:/) print FILENAME, $0
-              else rejected[FILENAME]++
-            }
-            END {
-              for (file in rejected) print file, rejected[file], "hash mismatches"
-              if (!failed) print "LLVM reported zero mismatches."
-              exit failed
-            }
-          ' reports.log diagnostics/export.stderr diagnostics/individual.stderr | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify Linux coverage per object
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin coverage -- run
 
       - name: Preserve LLVM inputs and reconciliation diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-coverage-evidence
-          path: |
-            binaries.jsonl
-            diagnostics/
-            tests.log
-            check-reconciliation.log
-            llvm.info
-            summary.info
-            reports.log
-            reconciliation.log
-          if-no-files-found: warn
+          path: diagnostics/
+          if-no-files-found: error
           retention-days: 14
-
-      - name: Reconcile LCOV with completed tests
-        if: always() && steps.tests.outcome != 'skipped'
-        env:
-          STATUS: ${{ job.status }}
-        run: |
-          args=()
-          if [[ "$STATUS" != success ]]; then args+=(--failed); fi
-          python3 scripts/linux_coverage.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: html
         with:
           name: linux-coverage-html
-          path: target/llvm-cov/html/
+          path: html/
           if-no-files-found: error
           retention-days: 14
 
@@ -227,28 +50,6 @@ jobs:
         id: lcov
         with:
           name: linux-coverage-lcov
-          path: coverage.info
+          path: llvm.info
           if-no-files-found: error
           retention-days: 14
-
-      - name: Record run evidence
-        if: always()
-        env:
-          STATUS: ${{ job.status }}
-          HTML: ${{ steps.html.outputs.artifact-url }}
-          LCOV: ${{ steps.lcov.outputs.artifact-url }}
-        run: |
-          {
-            echo
-            echo "Job status: $STATUS. Elapsed through artifact steps: $(($(date +%s) - STARTED)) s."
-            if [[ -f reports.log ]] && grep -Fq 'functions have mismatched data' reports.log; then
-              echo "LLVM reported mismatched function data. Coverage completeness is unverified. See reports.log in linux-coverage-evidence."
-            fi
-            if [[ -f "$RUNNER_TEMP/usage" ]]; then cat "$RUNNER_TEMP/usage"; fi
-            if [[ "$STATUS" == success ]]; then
-              echo "[HTML with uncovered lines]($HTML) and [LCOV]($LCOV) expire after 14 days. Extract HTML and open index.html."
-              echo "Uncompressed sizes in bytes: $(du -sb target/llvm-cov/html | cut -f1) HTML and $(stat -c %s coverage.info) LCOV."
-            else
-              echo "No verified baseline. Check the failed step in the run log."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
