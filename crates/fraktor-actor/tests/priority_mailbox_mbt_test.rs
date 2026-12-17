@@ -20,7 +20,7 @@
 //! controls.
 
 use std::cmp::Ordering;
-use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -197,8 +197,38 @@ fn entry_priority(message: &Message) -> MessagePriority {
   MessagePriority::new(entry.prio)
 }
 
-fn entry_of(envelope: Envelope) -> Entry {
-  *envelope.message().downcast_ref::<Entry>().expect("Entry payload")
+struct EntryReader {
+  queue: PriorityQueue,
+  last_id: Arc<AtomicI32>,
+  last_prio: Arc<AtomicI32>,
+}
+
+impl EntryReader {
+  fn new() -> Self {
+    let last_id = Arc::new(AtomicI32::new(0));
+    let last_prio = Arc::new(AtomicI32::new(0));
+    let id_slot = last_id.clone();
+    let prio_slot = last_prio.clone();
+    let queue = PriorityQueue::new(
+      move |message: &Message| {
+        let entry = *message.downcast_ref::<Entry>().expect("Entry payload");
+        id_slot.store(entry.id, AtomicOrdering::SeqCst);
+        prio_slot.store(entry.prio, AtomicOrdering::SeqCst);
+        MessagePriority::new(entry.prio)
+      },
+      false,
+      &SpinLockFactory,
+    );
+    Self { queue, last_id, last_prio }
+  }
+
+  fn read(&self, envelope: Envelope) -> Entry {
+    let classified = self.queue.classify(envelope);
+    let id = self.last_id.load(AtomicOrdering::SeqCst);
+    let prio = self.last_prio.load(AtomicOrdering::SeqCst);
+    assert_eq!(classified.priority().rank(), prio);
+    Entry { id, prio }
+  }
 }
 
 struct Envelopes {
@@ -233,6 +263,7 @@ enum Backend {
 
 struct Driver {
   envelopes: Envelopes,
+  reader: EntryReader,
   backend: Backend,
   bounded: bool,
   stable: bool,
@@ -278,6 +309,7 @@ impl Driver {
 
     Self {
       envelopes: Envelopes::new(),
+      reader: EntryReader::new(),
       backend,
       bounded,
       stable,
@@ -306,13 +338,13 @@ impl Driver {
         | Backend::Unbounded(queue) => {
           let envelope = self.envelopes.envelope(entry);
           if let Err(refused) = queue.enqueue(envelope) {
-            self.dead_letters.push(entry_of(refused));
+            self.dead_letters.push(self.reader.read(refused));
           }
         },
         | Backend::Bounded(queue) => {
           let envelope = self.envelopes.envelope(entry);
           if let Err(refused) = queue.enqueue(envelope) {
-            self.dead_letters.push(entry_of(refused));
+            self.dead_letters.push(self.reader.read(refused));
           }
         },
         | Backend::Blocking { queue, .. } => {
@@ -327,8 +359,8 @@ impl Driver {
 
     if action == "dequeue" {
       let popped = match &self.backend {
-        | Backend::Unbounded(queue) => queue.dequeue().map(entry_of),
-        | Backend::Bounded(queue) => queue.dequeue().map(entry_of),
+        | Backend::Unbounded(queue) => queue.dequeue().map(|envelope| self.reader.read(envelope)),
+        | Backend::Bounded(queue) => queue.dequeue().map(|envelope| self.reader.read(envelope)),
         | Backend::Blocking { queue, .. } => queue.poll().map(|item| Entry { id: item.id, prio: item.prio }),
       };
       if let Some(entry) = popped {
@@ -363,12 +395,12 @@ impl Driver {
       match &self.backend {
         | Backend::Unbounded(queue) => {
           for envelope in queue.drain() {
-            self.dead_letters.push(entry_of(envelope));
+            self.dead_letters.push(self.reader.read(envelope));
           }
         },
         | Backend::Bounded(queue) => {
           for envelope in queue.drain() {
-            self.dead_letters.push(entry_of(envelope));
+            self.dead_letters.push(self.reader.read(envelope));
           }
         },
         | Backend::Blocking { queue, .. } => {
