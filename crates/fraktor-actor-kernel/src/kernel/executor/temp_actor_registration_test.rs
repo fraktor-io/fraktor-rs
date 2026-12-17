@@ -47,7 +47,7 @@ fn a_registered_address_is_found_by_its_name_until_it_is_released() {
 
   let registration = TempActorRegistration::register(&tree, String::from("ask$1"), &actor);
 
-  assert_eq!(tree.temp_actor("ask$1"), Some(actor.clone()));
+  assert_eq!(tree.temp_actor("ask$1"), Some(actor));
   assert_eq!(tree.temp_actor("ask$2"), None);
   registration.release();
   assert_eq!(tree.temp_actor("ask$1"), None);

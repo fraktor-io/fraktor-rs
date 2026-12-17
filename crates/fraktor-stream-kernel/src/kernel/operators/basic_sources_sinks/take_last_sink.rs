@@ -14,85 +14,98 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reusable `Sink.head` (`Sinks.scala:189-229`).
+//! Reusable `Sink.takeLast` (`Sinks.scala:141-188`).
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use super::{SinkStage, SinkValue};
+use super::SinkValue;
 use crate::kernel::{
   error::StreamError,
+  operators::SinkStage,
   shape::InletId,
   stage::{CreateContext, InHandler, StageContext, StageLogic},
 };
 
-/// Materializes the first element of the stream and cancels upstream, failing on an empty stream.
-pub struct HeadSink<T> {
+/// Retains at most the last `n` elements of the stream and materializes them on completion.
+pub struct TakeLastSink<T> {
+  limit: usize,
   _element: PhantomData<fn(T)>,
 }
 
-impl<T> Clone for HeadSink<T> {
+impl<T> Clone for TakeLastSink<T> {
   fn clone(&self) -> Self {
-    Self { _element: PhantomData }
+    Self { limit: self.limit, _element: PhantomData }
   }
 }
 
-impl<T> Default for HeadSink<T> {
-  fn default() -> Self {
-    Self::new()
-  }
-}
-
-impl<T> HeadSink<T> {
-  /// Creates a reusable `Sink.head`.
+impl<T> TakeLastSink<T> {
+  /// Creates a reusable `Sink.takeLast(limit)`.
   #[must_use]
-  pub const fn new() -> Self {
-    Self { _element: PhantomData }
+  pub const fn new(limit: usize) -> Self {
+    Self { limit, _element: PhantomData }
+  }
+
+  /// Returns the maximum number of trailing elements retained.
+  #[must_use]
+  pub const fn limit(&self) -> usize {
+    self.limit
   }
 }
 
-struct HeadInHandler<T> {
-  result: SinkValue<T>,
+struct TakeLastInHandler<T> {
+  limit: usize,
+  buffer: VecDeque<T>,
+  result: SinkValue<Vec<T>>,
 }
 
-impl<T: Send + 'static> InHandler for HeadInHandler<T> {
+impl<T: Send + 'static> InHandler for TakeLastInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
-    self.result.complete(Ok(elem));
+    if self.buffer.len() == self.limit {
+      drop(self.buffer.pop_front());
+    }
+    self.buffer.push_back(elem);
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let items: Vec<T> = self.buffer.drain(..).collect();
+    self.result.complete(Ok(items));
     cx.complete_stage();
     Ok(())
   }
 
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let error = StreamError::from_message("head of empty stream");
-    self.result.complete(Err(error.clone()));
-    cx.fail_stage(error);
-    Ok(())
-  }
-
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    self.buffer.clear();
     self.result.complete(Err(error.clone()));
     cx.fail_stage(error);
     Ok(())
   }
 }
 
-impl<T: Send + 'static> SinkStage for HeadSink<T> {
-  type Mat = SinkValue<T>;
+impl<T: Send + 'static> SinkStage for TakeLastSink<T> {
+  type Mat = SinkValue<Vec<T>>;
 
   fn create_logic_and_materialized_value(
     &self,
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    if self.limit == 0 {
+      return Err(StreamError::from_message("requirement failed: n must be greater than 0"));
+    }
     let result = SinkValue::new();
     let stop_result = result.clone();
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
-    logic.set_label("headSink");
+    logic.set_label("takeLastSink");
     logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_pre_start(|stage_cx| stage_cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
-    logic.set_post_stop(move || stop_result.abort("headSink"));
-    logic.set_in_handler(0, Box::new(HeadInHandler { result: result.clone() }));
+    logic.set_post_stop(move || stop_result.abort("takeLastSink"));
+    logic.set_in_handler(
+      0,
+      Box::new(TakeLastInHandler { limit: self.limit, buffer: VecDeque::new(), result: result.clone() }),
+    );
     Ok((logic, result))
   }
 }

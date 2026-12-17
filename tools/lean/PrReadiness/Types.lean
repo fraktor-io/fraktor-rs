@@ -40,4 +40,15 @@ inductive verdict.Verdict where
 | Error : verdict.Verdict
 | Success : verdict.Verdict
 
+/-- [pr_readiness_domain::delivery::Delivery]
+    Source: 'pr-readiness-domain/src/delivery.rs', lines 8:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive delivery.Delivery where
+| Idle : delivery.Delivery
+| Settled : delivery.Delivery
+| InFlight : delivery.Delivery
+| Overtakable : delivery.Delivery
+| Blocked : delivery.Delivery
+
 end pr_readiness_domain

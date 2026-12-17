@@ -20,6 +20,7 @@ pub mod parse_failure;
 mod paths;
 pub mod position;
 pub mod pub_api;
+pub mod remediation;
 pub mod report;
 pub mod rule;
 mod rules;
@@ -36,6 +37,7 @@ pub use time_factor_helpers::non_wall_clock_call_sites;
 use check_context::CheckContext;
 use options::Options;
 use parse_failure::ParseFailure;
+use remediation::Remediation;
 use report::Report;
 use rule::Rule;
 use run_error::RunError;
@@ -47,6 +49,11 @@ use workspace::Workspace;
 /// The id of every rule, and whether it runs by default.
 pub fn rule_ids() -> Vec<(&'static str, bool)> {
   rules::all().iter().map(|rule| (rule.id(), rule.default_enabled())).chain([(cohesion::ID, true)]).collect()
+}
+
+/// The id and default remediation guidance of every rule.
+pub fn rule_helps() -> Vec<(&'static str, &'static str)> {
+  rules::all().iter().map(|rule| (rule.id(), rule.help())).chain([(cohesion::ID, cohesion::HELP)]).collect()
 }
 
 /// Checks every `.rs` file under `roots`.
@@ -100,8 +107,15 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
     for rule in &selected {
       let mut sink = Sink::new();
       rule.check(&file, &cx, &mut sink);
-      for (position, message) in sink.into_findings() {
-        report.violations.push(Violation { rule: rule.id().to_string(), path: path.clone(), position, message });
+      let default_help = Remediation::from_non_empty(rule.help());
+      for (position, message, help) in sink.into_findings() {
+        report.violations.push(Violation {
+          rule: rule.id().to_string(),
+          path: path.clone(),
+          position,
+          message,
+          help: help.unwrap_or_else(|| default_help.clone()),
+        });
       }
     }
     for position in suppression::find(&file) {
@@ -110,6 +124,7 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
         path: path.clone(),
         position,
         message: suppression::MESSAGE.to_string(),
+        help: Remediation::from_non_empty(suppression::HELP),
       });
     }
   }

@@ -1,0 +1,3 @@
+{
+"connectFailureFailsPromiseTest":[{"action":"init","st":{"buffered":0,"closePending":false,"completed":false,"connection":0,"downstreamClosed":false,"failed":false,"halfClose":true,"promise":0,"promiseCompletions":0,"sentClose":0,"upstreamFinished":false,"writeInFlight":0}},{"action":"connectFails","st":{"buffered":0,"closePending":false,"completed":false,"connection":0,"downstreamClosed":false,"failed":true,"halfClose":true,"promise":0,"promiseCompletions":0,"sentClose":0,"upstreamFinished":false,"writeInFlight":0}}]
+}

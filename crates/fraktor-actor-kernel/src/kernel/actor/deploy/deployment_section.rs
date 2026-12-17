@@ -20,7 +20,7 @@ use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::DeploySetting;
-use fraktor_actor_port::ExecutorSettings;
+use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   number_of_instances::NumberOfInstances, optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection,

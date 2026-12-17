@@ -190,6 +190,23 @@ mod replay {
       paths.push(path);
     }
     assert_ne!(paths[0], paths[1]);
+    let reexec_raw = root.join("reexec-raw");
+    fs::create_dir(&reexec_raw).unwrap();
+    let reexec_out = Command::new(cli)
+      .arg("launch")
+      .args([
+        "/bin/sh",
+        "-c",
+        "test -z \"${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER:-}\" && test -n \"${COVERAGE_RAW:-}\" && test -n \"${LLVM_PROFILE_FILE:-}\" && printf 'running 1 test\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.00s\\ntest result: ok. 123 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s\\n'",
+      ])
+      .env("COVERAGE_RAW", &reexec_raw)
+      .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", format!("{cli} launch"))
+      .output()
+      .unwrap();
+    assert!(reexec_out.status.success());
+    let launch_dir = fs::read_dir(&reexec_raw).unwrap().next().unwrap().unwrap().path();
+    assert!(launch_dir.join("completed").is_file());
+    assert_eq!(fs::read_to_string(launch_dir.join("passed")).unwrap(), "123");
     let wf = include_str!("../../../../.github/workflows/linux-coverage.yml");
     assert!(!wf.contains("--dump"));
     assert!(wf.contains("if: always()"));

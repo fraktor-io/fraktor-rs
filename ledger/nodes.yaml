@@ -3547,10 +3547,10 @@ nodes:
     module: actor-tests
     class: ExecutionContextSpec
     test_cases_approx: 12
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: "Pekko v2.0.0 の前半10件を、Scala・JVM 固有の実行機構を対象とするためオーナー承認で除外。後半4件（SerializedSuspendableExecutionContext、L260・L280・L303・L316）は未移植で #1769 が追跡する。"
+    reason: "Pekko v2.0.0 の前半10件を、Scala・JVM 固有の実行機構を対象とするためオーナー承認で除外。後半4件（SerializedSuspendableExecutionContext、L260・L280・L303・L316）は crates/fraktor-actor/tests/execution_context_spec.rs に移植した。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'default-timeout', 'expect-msg', 'test-probe', 'test-latch', 'await-cond', 'test-actor-ref', 'calling-thread-dispatcher']
     premise_flags: ['thread-sleep']
@@ -3559,8 +3559,8 @@ nodes:
     coverage: approx
   cases:
     total: 14
-    ported: 0
-    passing: 0
+    ported: 4
+    passing: 4
     excluded:
     - name: "be instantiable"
       reason: "原典 L52-69。Java ExecutorService を Scala ExecutionContext に変換するラッパーを除外する。Rust は crates/fraktor-actor-adaptor-std/src/thread_pool_executor.rs:81-98 で具象の実行器を作る。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:31-35,82-85 は Rust の TaskExecutor を既定 dispatcher につなぐ。ワーカー上の実行は crates/fraktor-actor-adaptor-std/src/thread_pool_executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool、既定 dispatcher の配線は crates/fraktor-actor/tests/dispatcher_pool_test.rs:224 the_default_dispatcher_runs_on_the_execution_context_of_the_bootstrap_setup で確認する。"
@@ -3603,9 +3603,14 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/fraktor-actor/tests/execution_context_spec.rs
+    tests_not_counted:
+    - test: a_context_over_another_one_runs_on_its_underlying_context
+      kind: auxiliary
+      reason: "#69 で追加した、外側の context() を包み直すと同じ下の文脈で走ることを確かめる補助試験（SerializedSuspendableExecutionContext.scala:29-33、docs/pekko-differences/69-nested-serialized-context.yaml）。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/pattern/extended/ExplicitAskSpec.scala
   name: actor-tests:ExplicitAskSpec
   kind: test

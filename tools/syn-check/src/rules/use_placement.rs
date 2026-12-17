@@ -2,7 +2,9 @@ use std::path::Path;
 
 use syn::{Item, visit::Visit};
 
-use crate::{ast, check_context::CheckContext, paths, rule::Rule, sink::Sink, source_file::SourceFile};
+use crate::{
+  ast, check_context::CheckContext, paths, remediation::Remediation, rule::Rule, sink::Sink, source_file::SourceFile,
+};
 
 /// Requires `use` and `mod` declarations at the top of a file or module, and
 /// forbids `use` inside functions and blocks. Ported from the old
@@ -14,6 +16,10 @@ pub(crate) struct UsePlacement;
 impl Rule for UsePlacement {
   fn id(&self) -> &'static str {
     "use-placement"
+  }
+
+  fn help(&self) -> &'static str {
+    "Hoist all `use` and out-of-line `mod` declarations to the top of the file or module before other items, and remove `use` statements from inside functions or blocks without suppression comments."
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -46,7 +52,13 @@ fn enforce_module_items(items: &[Item], sink: &mut Sink) {
     match classify_item(item) {
       | ItemClass::UseOrMod => {
         if seen_non_top {
-          sink.report(ast::start(item), "`use` と `mod` 宣言はファイルまたはモジュール冒頭にまとめて配置してください");
+          sink.report_with_help(
+            ast::start(item),
+            "`use` と `mod` 宣言はファイルまたはモジュール冒頭にまとめて配置してください",
+            Remediation::from_non_empty(
+              "Move this `use` or `mod` declaration to the top of the file or module, before any structs, enums, traits, functions, or `impl` blocks.",
+            ),
+          );
         }
       },
       | ItemClass::Ignored => {},
@@ -87,9 +99,12 @@ struct BlockLocalUseVisitor<'a> {
 
 impl<'ast> Visit<'ast> for BlockLocalUseVisitor<'_> {
   fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-    self.sink.report(
-            ast::start(item),
-            "関数やブロック内での `use` インポートは禁止です。ファイルまたはモジュール冒頭の `use` ブロックへ移動してください",
-        );
+    self.sink.report_with_help(
+      ast::start(item),
+      "関数やブロック内での `use` インポートは禁止です。ファイルまたはモジュール冒頭の `use` ブロックへ移動してください",
+      Remediation::from_non_empty(
+        "Move this block-local `use` statement to the top-level `use` block of the file or enclosing module.",
+      ),
+    );
   }
 }

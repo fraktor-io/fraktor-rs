@@ -244,12 +244,9 @@ fn listeners_call_back_into_the_breaker() {
       breaker.succeed();
     }
   });
-  breaker.on_half_open({
-    let shared = shared.clone();
-    move || {
-      let probe = handle(&shared).call_with_sync_circuit_breaker(|| Ok::<_, ()>(7));
-      assert_eq!(probe, Ok(7), "a half-open listener's own call is the probe");
-    }
+  breaker.on_half_open(move || {
+    let probe = handle(&shared).call_with_sync_circuit_breaker(|| Ok::<_, ()>(7));
+    assert_eq!(probe, Ok(7), "a half-open listener's own call is the probe");
   });
 
   breaker.fail();

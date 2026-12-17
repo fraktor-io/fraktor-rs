@@ -24,7 +24,10 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{DefaultDispatcherPolicy, DispatcherRef};
-use fraktor_actor_port::{DispatcherExecutorFactory, ExecutorKind, ExecutorSettings};
+use fraktor_actor_port::{
+  executor::{ExecutorKind, ExecutorSettings},
+  DispatcherExecutorFactory,
+};
 
 use crate::kernel::{
   actor::{check_max_delay, deploy::classify_dispatcher_ref, setup::Setup, ConfigurationException},
