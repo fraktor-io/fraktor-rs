@@ -37,6 +37,7 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemMessageDelivery<T> {
   peer: u64,
+  prior_peer: Option<u64>,
   peer_quarantined: bool,
   incarnation: u64,
   phase: DeliveryPhase,
@@ -62,6 +63,7 @@ impl<T> SystemMessageDelivery<T> {
   pub const fn new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self {
     Self {
       peer,
+      prior_peer: None,
       peer_quarantined: false,
       incarnation: peer,
       phase: DeliveryPhase::Open,
@@ -370,7 +372,7 @@ impl<T> SystemMessageDelivery<T> {
       }
       self.quarantine_peer();
       true
-    } else if incarnation.checked_add(1) == Some(self.peer) {
+    } else if self.prior_peer == Some(incarnation) {
       self.clear_notices.insert(incarnation);
       true
     } else {
@@ -398,6 +400,7 @@ impl<T> SystemMessageDelivery<T> {
     if self.phase.is_stopped() || next_peer == self.peer {
       return false;
     }
+    self.prior_peer = Some(self.peer);
     self.peer = next_peer;
     self.peer_quarantined = false;
     self.idle = false;

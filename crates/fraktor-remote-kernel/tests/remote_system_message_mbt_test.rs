@@ -299,3 +299,17 @@ fn stopped_stage_does_not_reopen_on_new_incarnation() {
   assert!(!delivery.new_incarnation(2));
   assert_eq!(delivery.phase(), DeliveryPhase::Stopped);
 }
+
+#[test]
+fn request_clear_accepts_non_adjacent_prior_peer_uid() {
+  let mut delivery = SystemMessageDelivery::new(100, 2, 2, 2);
+  assert!(matches!(delivery.offer(10_u64), OfferOutcome::Sent(_)));
+  assert!(matches!(delivery.offer(20_u64), OfferOutcome::Sent(_)));
+  assert!(delivery.new_incarnation(500));
+  assert!(!delivery.request_clear(499));
+  assert!(delivery.request_clear(100));
+  assert!(delivery.clear_delivery(100));
+  assert!(delivery.window().is_empty());
+  assert_eq!(delivery.incarnation(), 500);
+  assert_eq!(delivery.dead_letters(), &[10, 20]);
+}
