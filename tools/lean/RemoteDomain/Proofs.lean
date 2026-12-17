@@ -1478,9 +1478,8 @@ theorem restart_window_within_deadline_increments (w : RestartWindow) (now_nanos
   unfold restart_window.RestartWindow.record_restart
   have hlt : now_nanos < w.deadline_nanos := by scalar_tac
   simp only [hlt, ↓reduceIte, lift, bind_ok]
-  dsimp only
-  simp only [WP.spec_ok]
-  refine ⟨rfl, rfl, rfl, rfl, u32_saturating_add_one_pos w.count, u32_saturating_add_one_val w.count, ?_⟩
+  refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, rfl,
+    u32_saturating_add_one_pos w.count, u32_saturating_add_one_val w.count, ?_⟩
   congr 1
 
 /- Informal: once `deadline ≤ now` (the timeout window has expired), `record_restart` resets
@@ -1501,9 +1500,8 @@ theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U6
   unfold restart_window.RestartWindow.record_restart
   have hnot : ¬ (now_nanos < w.deadline_nanos) := by scalar_tac
   simp only [hnot, ↓reduceIte, lift, bind_ok]
-  dsimp only
-  simp only [WP.spec_ok]
-  refine ⟨rfl, rfl, rfl, rfl, u64_saturating_add_ge_right now_nanos w.timeout_nanos,
+  refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, rfl,
+    u64_saturating_add_ge_right now_nanos w.timeout_nanos,
     u64_saturating_add_le_sum now_nanos w.timeout_nanos, ?_⟩
   have h1 : (1#u32).val = 1 := by scalar_tac
   rw [← h1]
