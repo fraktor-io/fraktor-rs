@@ -2644,6 +2644,12 @@ pub fn fraktor_actor_kernel::kernel::event::ScanningEventBus::new<F, P>(matches:
 pub fn fraktor_actor_kernel::kernel::event::ScanningEventBus::publish(&mut self, event: &E)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ScanningEventBus::subscribe(&mut self, subscriber: S, to: C) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ScanningEventBus::unsubscribe(&mut self, subscriber: &S, from: &C) -> bool	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::context(&self) -> Arc<dyn TaskExecutor>	serialized-suspendable-execution-context
+pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::is_empty(&self) -> bool	serialized-suspendable-execution-context
+pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::new(throughput: NonZeroUsize, context: Arc<dyn TaskExecutor>) -> Self	serialized-suspendable-execution-context
+pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::resume(&self)	serialized-suspendable-execution-context
+pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::size(&self) -> usize	serialized-suspendable-execution-context
+pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::suspend(&self)	serialized-suspendable-execution-context
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::blocking_io_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::close(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>>	gap-actor-executor
@@ -6568,6 +6574,7 @@ pub mod fraktor_actor_kernel::kernel::collections::segmented_recency_list	namesp
 pub mod fraktor_actor_kernel::kernel::collections::wildcard_index	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch	namespace
 pub mod fraktor_actor_kernel::kernel::event	namespace
+pub mod fraktor_actor_kernel::kernel::execution_context	namespace
 pub mod fraktor_actor_kernel::kernel::executor	namespace
 pub mod fraktor_actor_kernel::kernel::io	namespace
 pub mod fraktor_actor_kernel::kernel::io::dns	namespace
@@ -6931,6 +6938,7 @@ pub struct fraktor_actor_kernel::kernel::event::EventStream	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventStreamBus	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::LookupEventBus<E, C: PartialEq, S: PartialEq>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::ScanningEventBus<E, C: PartialEq, S: PartialEq>	gap-actor-event
+pub struct fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext	serialized-suspendable-execution-context
 pub struct fraktor_actor_kernel::kernel::io::dns::DnsSettings	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues	gap-host-sync
