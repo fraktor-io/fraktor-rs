@@ -4,7 +4,7 @@
   "layer": "domain",
   "target_crate": "xtask-release-domain",
   "mode": "quint-connect",
-  "manifest": "tools/xtask/Cargo.toml",
+  "manifest": "tools/xtask/xtask/Cargo.toml",
   "target": "release",
   "job": "check",
   "selection_tracking_issue": 561,
