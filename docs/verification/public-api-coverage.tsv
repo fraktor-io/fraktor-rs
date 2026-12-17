@@ -1567,6 +1567,7 @@ pub enum fraktor_stream_kernel::kernel::stream_ref::SourceRefState	stream-ref-pa
 pub enum fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand	stream-ref-pairing
 pub enum fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage	stream-ref-pairing
 pub enum fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer	stream-ref-pairing
+pub enum fraktor_stream_kernel::kernel::stream_ref::UpstreamFinish	stream-ref-sink-stage
 pub enum fraktor_stream_kernel::kernel::substream::SplitDecision	stream-substream-groupby-split
 pub enum fraktor_stream_kernel::kernel::substream::SubstreamEvent<T>	stream-substream-groupby-split
 pub enum fraktor_stream_kernel::kernel::traversal::TraversalStep	gap-stream-runtime
@@ -4958,10 +4959,17 @@ pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::clock(&self
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::start(system: &ActorSystem) -> Result<Self, ActorCreationError>	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::with_drain_batch(mut self, batch: usize) -> Self	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stream_ref::MaterializationClaim::try_claim(&self) -> bool	stream-ref-pairing
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::on_cumulative_demand(&mut self, demand: NonZeroU64) -> Vec<StreamRefCommand>	stream-ref-sink-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::on_partner_terminated(&mut self) -> Vec<StreamRefCommand>	stream-ref-sink-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::on_push(&mut self) -> Vec<StreamRefCommand>	stream-ref-sink-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::on_remote_stream_completed(&mut self) -> Vec<StreamRefCommand>	stream-ref-sink-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::on_timer(&mut self, timer: StreamRefTimer) -> Vec<StreamRefCommand>	stream-ref-sink-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::on_upstream_finish(&mut self, finish: UpstreamFinish) -> Vec<StreamRefCommand>	stream-ref-sink-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefStage::start(initial_partner: bool) -> (Self, Vec<StreamRefCommand>)	stream-ref-sink-stage
 pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_partner_terminated(&mut self) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_remote_stream_completed(&mut self) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_timer(&mut self, _timer: StreamRefTimer) -> Vec<StreamRefCommand>	stream-ref-pairing
-pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_upstream_finish(&mut self, seq_nr: u64) -> Vec<StreamRefCommand>	stream-ref-pairing
+pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_upstream_finish(&mut self, seq_nr: u64, finish: UpstreamFinish) -> Vec<StreamRefCommand>	stream-ref-sink-stage
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_ack(&mut self) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_downstream_cancel(&mut self, expecting_seq_nr: u64, buffered: usize) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_partner_terminated(&mut self) -> Vec<StreamRefCommand>	stream-ref-pairing-pending
@@ -6661,7 +6669,7 @@ pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { del
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::PropagateFailure	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::AwaitingPartnerTermination	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::AwaitingPartnerTermination(UpstreamFinish)	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::Running	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::Stopped	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::WaitingForFinalSignal	stream-ref-pairing
@@ -6671,15 +6679,24 @@ pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::UpstreamCompleted
 pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::UpstreamTerminated	stream-ref-pairing-pending
 pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::WaitingForCancelAck	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::CancelStage	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::CancelTimer(StreamRefTimer)	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::CompleteStage	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::FailStage	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::PullUpstream	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::Schedule(StreamRefTimer)	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::SendToPartner(StreamRefMessage)	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::UnwatchPartner	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::WatchPartner	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::Ack	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::OnSubscribeHandshake	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::RemoteStreamCompleted { seq_nr: u64 }	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::RemoteStreamFailure	stream-ref-sink-stage
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::SequencedOnNext { seq_nr: u64 }	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer::CancellationDeadline	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer::SubscriptionTimeout	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer::TerminationDeadline	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::UpstreamFinish::Completed	stream-ref-sink-stage
+pub fraktor_stream_kernel::kernel::stream_ref::UpstreamFinish::Failed	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::substream::SplitDecision::SplitAfter	stream-substream-groupby-split
 pub fraktor_stream_kernel::kernel::substream::SplitDecision::SplitBefore	stream-substream-groupby-split
 pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Complete	stream-substream-groupby-split
@@ -8025,6 +8042,7 @@ pub struct fraktor_stream_kernel::kernel::stage_actor::StageActor	stream-stage-a
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActorReceive	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stream_ref::MaterializationClaim	stream-ref-pairing
+pub struct fraktor_stream_kernel::kernel::stream_ref::SinkRefStage	stream-ref-sink-stage
 pub struct fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver	stream-ref-pairing
 pub struct fraktor_stream_kernel::kernel::substream::GroupByStage<T, K>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substream-groupby-split

@@ -25,7 +25,7 @@ use serde::Deserialize;
 
 use crate::kernel::stream_ref::{
   MaterializationClaim, SinkRefState, SourceRefState, StreamRefCommand, StreamRefMessage, StreamRefResolver,
-  StreamRefTimer,
+  StreamRefTimer, UpstreamFinish,
 };
 
 // The spec's addresses: LOCAL (no host), DEFAULT_ADDRESS and a foreign one.
@@ -83,6 +83,12 @@ fn carry_out(commands: Vec<StreamRefCommand>, own: &mut Endpoint, partner: &mut 
         own.termination_deadline = false;
         own.terminated_pending = true;
       },
+      | other @ (StreamRefCommand::WatchPartner
+      | StreamRefCommand::CancelTimer(_)
+      | StreamRefCommand::PullUpstream
+      | StreamRefCommand::Schedule(StreamRefTimer::SubscriptionTimeout)) => {
+        panic!("the termination exchange never issues {other:?}")
+      },
     }
   }
 }
@@ -92,6 +98,7 @@ fn message_code(message: Option<StreamRefMessage>) -> usize {
     | None => 0,
     | Some(StreamRefMessage::RemoteStreamCompleted { .. }) => 1,
     | Some(StreamRefMessage::Ack) => 2,
+    | Some(other) => panic!("the termination exchange never sends {other:?}"),
   }
 }
 
@@ -142,7 +149,9 @@ impl Probe {
       | "srcDownstreamCancel" | "bugCancelWithoutDeadline" => {
         carry_out(self.source.on_downstream_cancel(0, 0), &mut self.src, &mut self.snk)
       },
-      | "snkUpstreamComplete" => carry_out(self.sink.on_upstream_finish(0), &mut self.snk, &mut self.src),
+      | "snkUpstreamComplete" => {
+        carry_out(self.sink.on_upstream_finish(0, UpstreamFinish::Completed), &mut self.snk, &mut self.src)
+      },
       | "deliverToSnk" => {
         let commands = match self.snk.inbox.take() {
           | Some(StreamRefMessage::RemoteStreamCompleted { .. }) => self.sink.on_remote_stream_completed(),
@@ -154,7 +163,7 @@ impl Probe {
         let commands = match self.src.inbox.take() {
           | Some(StreamRefMessage::RemoteStreamCompleted { .. }) => self.source.on_remote_stream_completed(0),
           | Some(StreamRefMessage::Ack) => self.source.on_ack(),
-          | None => panic!("nothing in flight to the source side"),
+          | other => panic!("the source side never receives {other:?}"),
         };
         carry_out(commands, &mut self.src, &mut self.snk);
       },
@@ -223,7 +232,7 @@ impl Probe {
       },
       snk_st: match self.sink {
         | SinkRefState::Running => 0,
-        | SinkRefState::AwaitingPartnerTermination => 1,
+        | SinkRefState::AwaitingPartnerTermination(_) => 1,
         | SinkRefState::WaitingForFinalSignal => 2,
         | SinkRefState::Stopped => 3,
       },

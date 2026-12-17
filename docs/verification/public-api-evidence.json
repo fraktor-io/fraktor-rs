@@ -2423,6 +2423,15 @@
     ],
     "scope": "Single-use materialization claim, StreamRefResolver serialization with the default address and parsing back to the partner path, and the SourceRef and SinkRef termination exchange: cancellation with its Ack and deadline, completion awaiting partner termination, crossed cancel and completion, and the final-signal deadline."
   },
+  "stream-ref-sink-stage": {
+    "mbt": [
+      "stream-ref-sink-stage"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_ref_sink_stage.qnt#invariant"
+    ],
+    "scope": "SinkRef stage decisions from preStart to stop: partner discovery with the subscription timeout, cumulative demand that never decreases, sequence numbers that advance before the send and the re-entrant pull, completion or failure before the partner connected, partner cancellation with its Ack, the termination deadline, and late messages dropped after stop. A zero CumulativeDemand is unrepresentable because demand is a NonZeroU64."
+  },
   "stream-ref-pairing-pending": {
     "exclude": "pending-issue:#707",
     "reason": "No stream_ref_pairing.qnt run delivers Terminated(partner) to a running SourceRef stage or leaves elements buffered, so the UpstreamTerminated and UpstreamCompleted transitions are not replayed here. Unit tests cover them against SourceRefImpl.scala, and #707 replays them through the SourceRef stage."
