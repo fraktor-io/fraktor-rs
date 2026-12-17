@@ -134,8 +134,9 @@ fn a_detached_noop_keeps_the_identity_and_path_over_a_separate_delivery() {
     "the detached reference must post into a separate delivery entity"
   );
   assert!(detached.is_detached(), "the detached reference must be tagged as no-op for the watch boundary");
+  let cloned = original.clone();
+  assert!(!cloned.is_detached(), "a clone of the original must not become no-op");
   assert!(!original.is_detached(), "the original handle must not be tagged as no-op");
-  assert!(!original.clone().is_detached(), "a clone of the original must not become no-op");
 }
 
 // What the tests of stage 3 read of a handle's mailbox (#252).
