@@ -66,6 +66,12 @@ impl ShardBoundary for ClocklessBoundary {
   fn poll(&self) -> Option<Envelope> {
     self.0.poll()
   }
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
   fn close(&self) {
     self.0.close();
   }
@@ -78,10 +84,15 @@ fn manual_setup(manual: &Arc<ManualScheduler>) -> ActorSystemSetup {
 
 fn manual_system(name: &str) -> (ActorSystem, Arc<ManualScheduler>, Arc<ControlledClock>) {
   let manual = Arc::new(ManualScheduler::new());
-  let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), manual_setup(&manual));
+  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), manual_setup(&manual));
   let clock = Arc::new(ControlledClock::default());
   system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   (system, manual, clock)
+}
+
+fn step(system: &mut ActorSystem, manual: &ManualScheduler, ms: u64) {
+  manual.time_passes(Duration::from_millis(ms));
+  system.run_until_idle();
 }
 
 #[derive(Clone, Copy)]
@@ -131,43 +142,39 @@ fn receive_timeout_fires_only_on_manual_time_passes_and_respects_reschedule_and_
     initial: ReceiveTimeoutSetting::Finite(delay),
     timeouts: Arc::clone(&recorded),
   }));
-  let step = |sys: &mut ActorSystem, ms: u64| {
-    manual.time_passes(Duration::from_millis(ms));
-    sys.run_until_idle();
-  };
   system.run_until_idle();
 
   clock.advance(Duration::from_secs(10));
   system.run_until_idle();
   assert!(timeouts.lock().unwrap().is_empty());
-  step(&mut system, 49);
+  step(&mut system, &manual, 49);
   assert!(timeouts.lock().unwrap().is_empty());
-  step(&mut system, 1);
+  step(&mut system, &manual, 1);
   assert_eq!(*timeouts.lock().unwrap(), vec![(delay, true)]);
 
   // Influencing message cancels and reschedules; non-influencing preserves deadline.
-  step(&mut system, 30);
+  step(&mut system, &manual, 30);
   actor.tell(RegularTick, actor.no_sender());
   system.run_until_idle();
-  step(&mut system, 30);
+  step(&mut system, &manual, 30);
   assert_eq!(timeouts.lock().unwrap().len(), 1);
   actor.tell(TransparentTick, actor.no_sender());
   system.run_until_idle();
-  step(&mut system, 20);
+  step(&mut system, &manual, 20);
   assert_eq!(timeouts.lock().unwrap().len(), 2);
 
   // Undefined, Infinite, and actor stop cancel pending tasks.
   for setting in [ReceiveTimeoutSetting::Undefined, ReceiveTimeoutSetting::Infinite] {
     actor.tell(SetTimeoutCmd(setting), actor.no_sender());
     system.run_until_idle();
-    step(&mut system, 100);
+    step(&mut system, &manual, 100);
     assert_eq!(timeouts.lock().unwrap().len(), 2);
     actor.tell(SetTimeoutCmd(ReceiveTimeoutSetting::Finite(delay)), actor.no_sender());
     system.run_until_idle();
   }
   actor.tell(StopSelf, actor.no_sender());
   system.run_until_idle();
-  step(&mut system, 100);
+  step(&mut system, &manual, 100);
   assert_eq!(timeouts.lock().unwrap().len(), 2);
   system.terminate_and_run();
 
@@ -228,19 +235,15 @@ fn fsm_state_and_named_timers_fire_only_on_manual_time_passes() {
   let (state_timeouts, named_fires) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
   let (st, nf) = (Arc::clone(&state_timeouts), Arc::clone(&named_fires));
   let fsm = system.actor_of(Props::new(move || build_fsm(Arc::clone(&st), Arc::clone(&nf))));
-  let step = |sys: &mut ActorSystem, ms: u64| {
-    manual.time_passes(Duration::from_millis(ms));
-    sys.run_until_idle();
-  };
 
   fsm.tell(ArmStateTimeout, fsm.no_sender());
   system.run_until_idle();
   clock.advance(Duration::from_secs(10));
   system.run_until_idle();
   assert_eq!(state_timeouts.load(Ordering::SeqCst), 0);
-  step(&mut system, 49);
+  step(&mut system, &manual, 49);
   assert_eq!(state_timeouts.load(Ordering::SeqCst), 0);
-  step(&mut system, 1);
+  step(&mut system, &manual, 1);
   assert_eq!(state_timeouts.load(Ordering::SeqCst), 1);
 
   fsm.tell(ArmNamed, fsm.no_sender());
@@ -248,13 +251,13 @@ fn fsm_state_and_named_timers_fire_only_on_manual_time_passes() {
   clock.advance(Duration::from_secs(10));
   system.run_until_idle();
   assert_eq!(named_fires.load(Ordering::SeqCst), 0);
-  step(&mut system, 30);
+  step(&mut system, &manual, 30);
   assert_eq!(named_fires.load(Ordering::SeqCst), 1);
-  step(&mut system, 30);
+  step(&mut system, &manual, 30);
   assert_eq!(named_fires.load(Ordering::SeqCst), 2);
   fsm.tell(CancelNamed, fsm.no_sender());
   system.run_until_idle();
-  step(&mut system, 120);
+  step(&mut system, &manual, 120);
   assert_eq!(named_fires.load(Ordering::SeqCst), 2);
   system.terminate_and_run();
 }
@@ -285,14 +288,11 @@ fn scatter_gather_timeout_fires_only_on_manual_time_passes() {
   clock.advance(Duration::from_secs(10));
   system.run_until_idle();
   assert!(replies.lock().unwrap().is_empty());
-  manual.time_passes(Duration::from_millis(49));
-  system.run_until_idle();
+  step(&mut system, &manual, 49);
   assert!(replies.lock().unwrap().is_empty());
-  manual.time_passes(Duration::from_millis(1));
-  system.run_until_idle();
+  step(&mut system, &manual, 1);
   let received = replies.lock().unwrap();
   assert_eq!(received.len(), 1);
   assert!(received[0].downcast_ref::<Status>().and_then(Status::cause).is_some_and(|c| c.is::<AskTimeoutException>()));
-
   system.terminate_and_run();
 }
