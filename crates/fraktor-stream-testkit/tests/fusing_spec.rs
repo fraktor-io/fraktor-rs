@@ -34,8 +34,9 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::{IslandTracking, NotUsed},
 };
-use fraktor_stream_testkit::testkit::{GraphSeqResult, GraphSeqSink, GraphVecSource};
+use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphVecSource};
 
+// FusingSpec: work with async boundaries (IslandTracking slot/wire locality)
 #[test]
 fn same_island_stages_fuse_while_async_boundaries_create_cross_island_wires() {
   let mut tracking = IslandTracking::new();
@@ -54,6 +55,7 @@ fn same_island_stages_fuse_while_async_boundaries_create_cross_island_wires() {
   assert_eq!(s1, 1);
 }
 
+// FusingSpec: boundary batch delivery and failure
 #[test]
 fn boundary_batch_delivery_respects_demand_and_stops_on_failure() {
   let mut actor = ActorGraphInterpreter::new("disp-a", 4, GraphInterpreterShell::new(1, "island-a"));
@@ -68,6 +70,7 @@ fn boundary_batch_delivery_respects_demand_and_stops_on_failure() {
   assert_eq!(actor.delivered_from_batch(), &[10, 20]);
 }
 
+// FusingSpec: sync processing limit resume
 #[test]
 fn sync_processing_limit_one_yields_with_resume_and_continues() {
   let mut actor = ActorGraphInterpreter::new("disp-b", 1, GraphInterpreterShell::new(1, "island-b"));
@@ -81,6 +84,7 @@ fn sync_processing_limit_one_yields_with_resume_and_continues() {
   assert_eq!(actor.current_limit(), 0);
 }
 
+// FusingSpec: non-Sync element across async boundary
 #[test]
 fn non_sync_element_crosses_async_boundary_via_send_box() {
   fn require_send_sync<T: Send + Sync>(_: &T) {}
@@ -92,29 +96,34 @@ fn non_sync_element_crosses_async_boundary_via_send_box() {
   assert!(!payload.is_present());
 }
 
+#[derive(Default)]
+struct Obs {
+  got: Vec<i32>,
+  cancel: Option<Option<String>>,
+  err: Option<String>,
+}
+
 #[derive(Clone)]
 struct TestSource {
   items: VecDeque<i32>,
   fail: Option<&'static str>,
-  cancel: Option<Arc<Mutex<Option<Option<String>>>>>,
+  obs: Arc<Mutex<Obs>>,
 }
 
 impl OutHandler for TestSource {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if let Some(e) = self.items.pop_front() {
       let _ = cx.push(OutletId::new(0), e);
-    } else if let Some(m) = self.fail.take() {
-      cx.fail(OutletId::new(0), StreamError::from_message(m));
-      cx.complete_stage();
     } else {
+      if let Some(m) = self.fail.take() {
+        cx.fail(OutletId::new(0), StreamError::from_message(m));
+      }
       cx.complete_stage();
     }
     Ok(())
   }
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    if let Some(slot) = &self.cancel {
-      *slot.lock().unwrap() = Some(cause.map(|e| e.to_string()));
-    }
+    self.obs.lock().unwrap().cancel = Some(cause.map(|e| e.to_string()));
     cx.complete_stage();
     Ok(())
   }
@@ -147,23 +156,21 @@ impl GraphStage for TestSource {
 #[derive(Clone)]
 struct ControlledSink {
   fail: Option<&'static str>,
-  got: Arc<Mutex<Vec<i32>>>,
-  on_fail: Option<Arc<Mutex<Option<String>>>>,
+  obs: Arc<Mutex<Obs>>,
+  cancel_on_push: bool,
 }
 
 impl InHandler for ControlledSink {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.got.lock().unwrap().push(cx.grab(InletId::new(0))?);
-    if self.on_fail.is_none() {
+    self.obs.lock().unwrap().got.push(cx.grab(InletId::new(0))?);
+    if self.cancel_on_push {
       cx.cancel(InletId::new(0), None);
       cx.complete_stage();
     }
     Ok(())
   }
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, err: StreamError) -> Result<(), StreamError> {
-    if let Some(slot) = &self.on_fail {
-      *slot.lock().unwrap() = Some(err.to_string());
-    }
+    self.obs.lock().unwrap().err = Some(err.to_string());
     cx.complete_stage();
     Ok(())
   }
@@ -202,102 +209,87 @@ impl GraphStage for ControlledSink {
   }
 }
 
-fn run_async_seq(src: GraphFragment<Outlet<i32>, NotUsed>, rounds: usize) -> GraphSeqResult<i32> {
-  let mut b = GraphDsl::new();
-  let (s, m) = src.async_boundary().add_to(&mut b).unwrap();
-  b.discard(m).unwrap();
-  let (sink, mat) = b.add_mat_with_attributes(GraphSeqSink::new(), Attributes::input_buffer(16, 16).unwrap());
-  b.connect(s, sink).unwrap();
-  let closed = b.build(mat).unwrap();
-  assert_eq!((closed.island_count(), closed.cross_island_edge_count()), (2, 1));
-  assert!(closed.materialize(&MaterializationEnv::empty()).is_err());
-  let (mut g, res) = closed.materialize_islands(&MaterializationEnv::empty()).unwrap();
-  g.init();
-  g.execute(rounds, 1_024);
-  assert!(g.is_completed());
-  res
-}
-
+// FusingSpec: preserve elements across repeated and chained async boundary batches
 #[test]
 fn preserve_elements_across_repeated_and_chained_asynchronous_boundary_batches() {
-  let elems: Vec<i32> = (1..=5000).collect();
-  let res = run_async_seq(GraphFragment::from_stage(GraphVecSource::new(elems.clone())), 10_000);
-  assert_eq!((res.terminal(), res.elements()), (Some(Ok(())), elems.clone()));
-
-  let buf = Attributes::input_buffer(16, 16).unwrap();
-  let mut b = GraphDsl::new();
-  let (s, m1) = GraphFragment::from_stage(GraphVecSource::new(elems.clone())).async_boundary().add_to(&mut b).unwrap();
-  let (mid, m2) =
-    GraphFlow::<i32, i32, NotUsed>::identity().add_attributes(buf.clone()).async_boundary().add_to(&mut b).unwrap();
-  let (sink, mat) = b.add_mat_with_attributes(GraphSeqSink::new(), buf);
-  b.discard(m1).unwrap();
-  b.discard(m2).unwrap();
-  b.connect(s, mid.inlet()).unwrap();
-  b.connect(mid.outlet(), sink).unwrap();
-  let closed = b.build(mat).unwrap();
-  assert_eq!((closed.island_count(), closed.cross_island_edge_count()), (3, 2));
-  let (mut g, res) = closed.materialize_islands(&MaterializationEnv::empty()).unwrap();
-  g.init();
-  g.execute(20_000, 1_024);
-  assert!(g.is_completed() && res.terminal() == Some(Ok(())) && res.elements() == elems);
+  let (elems, buf) = ((1..=5000).collect::<Vec<i32>>(), Attributes::input_buffer(16, 16).unwrap());
+  for chained in [false, true] {
+    let mut b = GraphDsl::new();
+    let (s, m1) =
+      GraphFragment::from_stage(GraphVecSource::new(elems.clone())).async_boundary().add_to(&mut b).unwrap();
+    let (sink, mat) = b.add_mat_with_attributes(GraphSeqSink::new(), buf.clone());
+    b.discard(m1).unwrap();
+    if chained {
+      let (mid, m2) =
+        GraphFlow::<i32, i32, NotUsed>::identity().add_attributes(buf.clone()).async_boundary().add_to(&mut b).unwrap();
+      b.discard(m2).unwrap();
+      b.connect(s, mid.inlet()).unwrap();
+      b.connect(mid.outlet(), sink).unwrap();
+    } else {
+      b.connect(s, sink).unwrap();
+    }
+    let closed = b.build(mat).unwrap();
+    assert_eq!((closed.island_count(), closed.cross_island_edge_count()), if chained { (3, 2) } else { (2, 1) });
+    assert!(closed.materialize(&MaterializationEnv::empty()).is_err());
+    let (mut g, res) = closed.materialize_islands(&MaterializationEnv::empty()).unwrap();
+    g.init();
+    g.execute(if chained { 20_000 } else { 10_000 }, 1_024);
+    assert!(g.is_completed() && res.terminal() == Some(Ok(())) && res.elements() == elems);
+  }
 }
 
-#[test]
-fn drain_asynchronous_boundary_batches_before_failing() {
-  let elems: Vec<i32> = (1..=64).collect();
-  let res = run_async_seq(
-    GraphFragment::from_stage(TestSource { items: elems.iter().copied().collect(), fail: Some("boom"), cancel: None }),
-    1_000,
-  );
-  assert_eq!(res.elements(), elems);
-  assert!(matches!(res.terminal(), Some(Err(msg)) if msg.contains("boom")));
-  let (got, seen_err) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(None)));
-  let (mut g, _, _) = make_controlled_graph(
-    TestSource { items: [1].into(), fail: Some("boom"), cancel: None },
-    ControlledSink { fail: None, got: got.clone(), on_fail: Some(seen_err.clone()) },
-  );
-  g.init();
-  g.execute(1_000, 256);
-  assert!(g.is_completed() && *got.lock().unwrap() == [1]);
-  assert!(matches!(seen_err.lock().unwrap().as_deref(), Some(m) if m.contains("boom")));
-}
-
-fn make_controlled_graph(src: TestSource, sink: ControlledSink) -> (IslandGraph, usize, usize) {
-  let mut b = GraphDsl::new();
+fn make_controlled(
+  count: i32,
+  src_fail: Option<&'static str>,
+  sink_fail: Option<&'static str>,
+  cancel_on_push: bool,
+) -> (IslandGraph, usize, usize, Arc<Mutex<Obs>>) {
+  let (obs, mut b) = (Arc::new(Mutex::new(Obs::default())), GraphDsl::new());
+  let src = TestSource { items: (1..=count).collect(), fail: src_fail, obs: obs.clone() };
   let (s, m) = GraphFragment::from_stage(src).async_boundary().add_to(&mut b).unwrap();
   b.discard(m).unwrap();
+  let sink = ControlledSink { fail: sink_fail, obs: obs.clone(), cancel_on_push };
   let k = b.add_with_attributes(sink, Attributes::input_buffer(16, 16).unwrap());
   b.connect(s, k).unwrap();
   let closed = b.build_closed().unwrap();
   let (src_i, sink_i) = (closed.stage_island(0).unwrap(), closed.stage_island(1).unwrap());
-  (closed.materialize_islands(&MaterializationEnv::empty()).unwrap().0, src_i, sink_i)
+  (closed.materialize_islands(&MaterializationEnv::empty()).unwrap().0, src_i, sink_i, obs)
 }
 
+// FusingSpec: propagate upstream failure immediately across async boundary
 #[test]
-fn propagate_cancellation_with_asynchronous_boundary_elements_in_flight() {
-  let (cancel, got) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())));
-  let (mut g, _, _) = make_controlled_graph(
-    TestSource { items: (1..=64).collect(), fail: None, cancel: Some(cancel.clone()) },
-    ControlledSink { fail: None, got: got.clone(), on_fail: None },
-  );
+fn propagate_upstream_failure_across_asynchronous_boundary_immediately() {
+  let (mut g, _, _, obs) = make_controlled(8, Some("boom"), None, false);
   g.init();
   g.execute(1_000, 256);
-  assert!(g.is_completed() && *got.lock().unwrap() == vec![1] && cancel.lock().unwrap().is_some());
+  let o = obs.lock().unwrap();
+  assert!(g.is_completed() && o.got == [1] && matches!(o.err.as_deref(), Some(m) if m.contains("boom")));
+  let (mut idle, _, _, _) = make_controlled(4, None, None, false);
+  idle.init();
+  idle.try_abort(StreamError::from_message("abort"));
+  idle.finish();
+  assert!(idle.is_completed());
 }
 
+// FusingSpec: propagate cancellation with async boundary elements in flight
+#[test]
+fn propagate_cancellation_with_asynchronous_boundary_elements_in_flight() {
+  let (mut g, _, _, obs) = make_controlled(64, None, None, true);
+  g.init();
+  g.execute(1_000, 256);
+  assert!(g.is_completed() && obs.lock().unwrap().got == [1] && obs.lock().unwrap().cancel.is_some());
+}
+
+// FusingSpec: propagate downstream errors through async boundary (akka#29194)
 #[test]
 fn propagate_downstream_errors_through_async_boundary() {
-  let cancel = Arc::new(Mutex::new(None));
-  let (mut g, src_i, sink_i) = make_controlled_graph(
-    TestSource { items: (1..=100).collect(), fail: None, cancel: Some(cancel.clone()) },
-    ControlledSink { fail: Some("I hate mondays"), got: Arc::new(Mutex::new(Vec::new())), on_fail: None },
-  );
+  let (mut g, src_i, sink_i, obs) = make_controlled(100, None, Some("I hate mondays"), true);
   assert!(g.init_island(sink_i));
   g.step_island(sink_i, 64, 64);
-  assert!(cancel.lock().unwrap().is_none() && g.init_island(src_i));
+  assert!(obs.lock().unwrap().cancel.is_none() && g.init_island(src_i));
   g.execute(100, 64);
   assert!(
-    g.is_completed() && matches!(cancel.lock().unwrap().clone(), Some(Some(msg)) if msg.contains("I hate mondays"))
+    g.is_completed() && matches!(obs.lock().unwrap().cancel.clone(), Some(Some(m)) if m.contains("I hate mondays"))
   );
 }
 
@@ -305,11 +297,8 @@ fn propagate_downstream_errors_through_async_boundary() {
 fn graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_islands() {
   let inner = GraphFlow::from_fn(|x: i32| x * 10).async_boundary();
   let mut b = GraphDsl::new();
-  let (src, bcast, merge) = (
-    b.add(GraphVecSource::new(vec![1, 2, 3])),
-    b.add(Broadcast::new(2, false).unwrap()),
-    b.add(Merge::new(2, false).unwrap()),
-  );
+  let src = b.add(GraphVecSource::new(vec![1, 2, 3]));
+  let (bcast, merge) = (b.add(Broadcast::new(2, false).unwrap()), b.add(Merge::new(2, false).unwrap()));
   let (branch, m) = GraphFlow::from_fn(|x: i32| x * 2).via(inner).async_boundary().add_to(&mut b).unwrap();
   b.discard(m).unwrap();
   let (sink, mat) = b.add_mat(GraphSeqSink::new());

@@ -1745,7 +1745,7 @@
     "quint": [
       "crates/fraktor-stream-kernel/specs/graph_dsl_async_islands.qnt#invariant"
     ],
-    "scope": "GraphDsl async boundary island splitting, cross-island batching handoff, drain-before-terminal semantics, and downstream cancel-cause propagation (#114)."
+    "scope": "GraphDsl async boundary island splitting, cross-island batching handoff, drain-before-complete and immediate-error-discard semantics, and downstream cancel-cause propagation (#114)."
   },
   "stream-blueprint-test-harness": {
     "exclude": "test-harness",

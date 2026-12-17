@@ -33550,7 +33550,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) ported 4 representative cases; #114 added GraphDsl async boundary island splitting and ported 5 upstream cases to fusing_spec.rs (remaining cases tracked)."
+    reason: "Stage 3B (#1888) ported 4 representative cases; #114 added GraphDsl async boundary island splitting and ported 4 upstream cases to fusing_spec.rs (remaining cases tracked)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'receive-n']
     premise_flags: []

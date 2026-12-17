@@ -33,15 +33,9 @@ use crate::kernel::{
 struct InputState {
   budget: InputBufferBudget,
   buffer: VecDeque<Box<dyn Any + Send>>,
-  upstream_terminal: Option<Result<(), StreamError>>,
+  upstream_completed: bool,
   downstream_cancelled: bool,
   to_upstream: Option<AsyncCallback<UpstreamBoundaryEvent>>,
-}
-
-impl InputState {
-  fn is_closed(&self) -> bool {
-    self.downstream_cancelled || self.upstream_terminal.is_some()
-  }
 }
 
 struct InputOutHandler(Arc<LockCell<InputState>>);
@@ -72,14 +66,14 @@ impl IslandInputBoundary {
     let state = Arc::new(LockCell::new(InputState {
       budget: InputBufferBudget::new(capacity),
       buffer: VecDeque::with_capacity(capacity as usize),
-      upstream_terminal: None,
+      upstream_completed: false,
       downstream_cancelled: false,
       to_upstream: None,
     }));
     let mut logic = StageLogic::new(Vec::new(), vec![out_connection]);
     logic.set_label("IslandInputBoundary");
     logic.set_out_handler(0, Box::new(InputOutHandler(state.clone())));
-    let start_st = state.clone();
+    let (start_st, cb_st, stop_st) = (state.clone(), state.clone(), state.clone());
     logic.set_pre_start(move |_| {
       let (n, cb) = start_st.with(|st| {
         if st.downstream_cancelled {
@@ -94,17 +88,13 @@ impl IslandInputBoundary {
       }
       Ok(())
     });
-    let cb_st = state.clone();
     let to_down = logic.async_callback(move |cx, ev| {
       handle_downstream_event(&cb_st, cx, ev);
       Ok(())
     });
-    let stop_st = state.clone();
     logic.set_post_stop(move || {
-      cancel_upstream(
-        &stop_st,
-        Some(StreamError::from_error(AbruptTerminationError::new("Downstream island terminated abruptly"))),
-      );
+      let err = StreamError::from_error(AbruptTerminationError::new("Downstream island terminated abruptly"));
+      cancel_upstream(&stop_st, Some(err));
     });
     (Self { state }, logic, to_down)
   }
@@ -121,7 +111,7 @@ fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>
       return (dropped, None);
     }
     st.budget = st.budget.on_cancel();
-    (dropped, st.upstream_terminal.is_none().then(|| st.to_upstream.clone()).flatten())
+    (dropped, (!st.upstream_completed).then(|| st.to_upstream.clone()).flatten())
   });
   drop(dropped);
   if let Some(cb) = cb {
@@ -138,7 +128,7 @@ fn handle_downstream_event(
     | DownstreamBoundaryEvent::Next(element) => {
       let mut slot = Some(element);
       let overrun = state.with(|st| {
-        if st.is_closed() {
+        if st.downstream_cancelled || st.upstream_completed {
           return false;
         }
         let Some(next) = st.budget.on_next() else {
@@ -157,18 +147,26 @@ fn handle_downstream_event(
         return;
       }
     },
-    | DownstreamBoundaryEvent::Complete | DownstreamBoundaryEvent::Error(_) => {
-      let mut term = Some(match event {
-        | DownstreamBoundaryEvent::Error(e) => Err(e),
-        | _ => Ok(()),
-      });
-      state.with(|st| {
-        if !st.is_closed() {
-          st.upstream_terminal = term.take();
-          st.budget = st.budget.on_complete();
+    | DownstreamBoundaryEvent::Complete => state.with(|st| {
+      if !st.downstream_cancelled && !st.upstream_completed {
+        (st.upstream_completed, st.budget) = (true, st.budget.on_complete());
+      }
+    }),
+    | DownstreamBoundaryEvent::Error(err) => {
+      let mut slot = Some(err);
+      let (dropped, fail_err) = state.with(|st| {
+        if st.downstream_cancelled || st.upstream_completed {
+          return (VecDeque::new(), None);
         }
+        (st.upstream_completed, st.budget) = (true, st.budget.on_complete());
+        (mem::take(&mut st.buffer), slot.take())
       });
-      drop(term);
+      drop((dropped, slot));
+      if let Some(err) = fail_err {
+        cx.fail(OutletId::new(0), err);
+        cx.complete_stage();
+      }
+      return;
     },
   }
   try_deliver(state, cx);
@@ -179,41 +177,34 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) {
     return;
   }
   let avail = cx.is_available_out(OutletId::new(0));
-  let (push, terminal) = state.with(|st| {
+  let (push, complete) = state.with(|st| {
     if st.downstream_cancelled {
-      return (None, None);
+      return (None, false);
     }
     if avail {
       if let Some((next, rep)) = st.budget.on_dequeue() {
         st.budget = next;
         if let Some(elem) = st.buffer.pop_front() {
-          let cb = (rep > 0 && st.upstream_terminal.is_none()).then(|| st.to_upstream.clone()).flatten();
-          let term_after = st.buffer.is_empty().then(|| st.upstream_terminal.take()).flatten();
-          return (Some((elem, rep, cb, term_after)), None);
+          let cb = (rep > 0 && !st.upstream_completed).then(|| st.to_upstream.clone()).flatten();
+          let complete_after = st.buffer.is_empty() && st.upstream_completed;
+          return (Some((elem, rep, cb, complete_after)), false);
         }
       }
     }
-    let term = if st.buffer.is_empty() { st.upstream_terminal.take() } else { None };
-    (None, term)
+    (None, st.buffer.is_empty() && st.upstream_completed)
   });
-  if let Some(term) = terminal {
-    deliver_terminal(cx, term);
-  } else if let Some((elem, rep, cb, term_after)) = push {
+  if complete {
+    cx.complete(OutletId::new(0));
+    cx.complete_stage();
+  } else if let Some((elem, rep, cb, complete_after)) = push {
     if cx.push_any(OutletId::new(0), elem).is_ok() {
       if let Some(cb) = cb {
         cb.invoke(UpstreamBoundaryEvent::RequestMore(rep));
       }
-      if let Some(term) = term_after {
-        deliver_terminal(cx, term);
+      if complete_after {
+        cx.complete(OutletId::new(0));
+        cx.complete_stage();
       }
     }
   }
-}
-
-fn deliver_terminal(cx: &mut StageContext<'_>, term: Result<(), StreamError>) {
-  match term {
-    | Ok(()) => cx.complete(OutletId::new(0)),
-    | Err(err) => cx.fail(OutletId::new(0), err),
-  }
-  cx.complete_stage();
 }

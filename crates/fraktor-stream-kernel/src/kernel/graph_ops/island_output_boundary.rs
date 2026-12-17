@@ -88,19 +88,14 @@ impl IslandOutputBoundary {
     let mut logic = StageLogic::new(vec![in_connection], Vec::new());
     logic.set_label("IslandOutputBoundary");
     logic.set_in_handler(0, Box::new(OutputInHandler(state.clone())));
-    let cb_st = state.clone();
+    let (cb_st, stop_st) = (state.clone(), state.clone());
     let to_up = logic.async_callback(move |cx, ev| {
       handle_upstream_event(&cb_st, cx, ev);
       Ok(())
     });
-    let stop_st = state.clone();
     logic.set_post_stop(move || {
-      finish_upstream(
-        &stop_st,
-        DownstreamBoundaryEvent::Error(StreamError::from_error(AbruptTerminationError::new(
-          "Upstream island terminated abruptly",
-        ))),
-      );
+      let err = StreamError::from_error(AbruptTerminationError::new("Upstream island terminated abruptly"));
+      finish_upstream(&stop_st, DownstreamBoundaryEvent::Error(err));
     });
     (Self { state }, logic, to_up)
   }

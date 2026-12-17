@@ -122,10 +122,9 @@ impl GraphStage for MbtSource {
           cx.complete_stage();
         },
         | Some(true) => {
-          {
-            let mut s = st.lock().unwrap();
-            (s.up_done, s.up_failed) = (true, true);
-          }
+          let mut s = st.lock().unwrap();
+          (s.up_done, s.up_failed) = (true, true);
+          drop(s);
           cx.fail_stage(StreamError::from_message("upstream-boom"));
         },
       }
@@ -149,10 +148,9 @@ impl InHandler for MbtSink {
     Ok(())
   }
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, _: StreamError) -> Result<(), StreamError> {
-    {
-      let mut s = self.0.lock().unwrap();
-      (s.down_failed, s.down_failed_by_upstream) = (true, true);
-    }
+    let mut s = self.0.lock().unwrap();
+    (s.down_failed, s.down_failed_by_upstream) = (true, true);
+    drop(s);
     cx.complete_stage();
     Ok(())
   }
@@ -187,10 +185,9 @@ impl GraphStage for MbtSink {
           cx.complete_stage();
         },
         | Some(true) => {
-          {
-            let mut s = st.lock().unwrap();
-            (s.down_cancelled, s.down_failed) = (true, true);
-          }
+          let mut s = st.lock().unwrap();
+          (s.down_cancelled, s.down_failed) = (true, true);
+          drop(s);
           cx.fail_stage(StreamError::from_message("downstream-early-fail"));
         },
       }
@@ -225,13 +222,14 @@ fn replay_trace(rows: &[Row<Action, Snapshot>]) -> Option<Mismatch<Action, Snaps
       | Action::DeliverRequestToUpstream | Action::DeliverCancelToUpstream => {
         graph.step_island(up, if matches!(action, Action::DeliverCancelToUpstream) { 16 } else { 1 }, 64);
       },
-      | Action::UpstreamPushElement => {
-        src_cb.invoke(None);
-        graph.step_island(up, 1, 16);
-      },
-      | Action::UpstreamComplete | Action::UpstreamFail => {
-        src_cb.invoke(Some(matches!(action, Action::UpstreamFail)));
-        while !obs.lock().unwrap().up_done && graph.step_island(up, 1, 16) > 0 {}
+      | Action::UpstreamPushElement | Action::UpstreamComplete | Action::UpstreamFail => {
+        let is_push = matches!(action, Action::UpstreamPushElement);
+        src_cb.invoke((!is_push).then_some(matches!(action, Action::UpstreamFail)));
+        if is_push {
+          graph.step_island(up, 1, 16);
+        } else {
+          while !obs.lock().unwrap().up_done && graph.step_island(up, 1, 16) > 0 {}
+        }
       },
       | Action::DownstreamReceiveElement | Action::DownstreamReceiveComplete | Action::DownstreamReceiveError => {
         graph.step_island(down, 1, 16);
@@ -262,11 +260,13 @@ fn graph_dsl_async_islands_runs_replay() {
 
 #[test]
 fn graph_dsl_async_islands_rejects_broken_modes() {
-  for fixture in [
-    include_str!("graph_dsl_async_islands_drop_on_next_when_error_pending_traces.json"),
-    include_str!("graph_dsl_async_islands_lose_cancel_cause_traces.json"),
-  ] {
-    let traces = load::<Action, Snapshot>(fixture);
-    assert!(traces.iter().any(|(_, rows)| replay_trace(rows).is_some()));
-  }
+  let complete = load::<Action, Snapshot>(include_str!("graph_dsl_async_islands_complete_before_drain_traces.json"));
+  let m = replay_trace(&complete["normalDrainAndCompleteTest"]).expect("complete_before_drain must diverge");
+  assert_eq!((m.step, m.action), (14, Action::DownstreamReceiveComplete));
+  assert!(m.expected.st.down_completed && !m.actual.st.down_completed && m.actual.st.down_delivered == 2);
+
+  let cancel = load::<Action, Snapshot>(include_str!("graph_dsl_async_islands_lose_cancel_cause_traces.json"));
+  let m = replay_trace(&cancel["downstreamErrorBeforeUpstreamInitTest"]).expect("lose_cancel_cause must diverge");
+  assert_eq!((m.step, m.action), (4, Action::DeliverCancelToUpstream));
+  assert!(!m.expected.st.up_cancel_has_cause && m.actual.st.up_cancel_has_cause && m.actual.st.up_cancelled);
 }

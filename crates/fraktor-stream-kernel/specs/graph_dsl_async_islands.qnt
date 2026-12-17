@@ -48,7 +48,7 @@ module graph_dsl_async_islands {
     },
   }
   action downstreamReceiveComplete: bool = all { st.downInit, st.pendingComplete, st.toDownQueue == 0, st.downBuffered == 0, not(st.downCancelled), not(st.downCompleted), not(st.downFailed), st' = { ...st, pendingComplete: false, downCompleted: true } }
-  action downstreamReceiveError: bool = all { st.downInit, st.pendingError, st.toDownQueue == 0, st.downBuffered == 0, not(st.downCancelled), not(st.downCompleted), not(st.downFailed), st' = { ...st, pendingError: false, downFailed: true, downFailedByUpstream: true } }
+  action downstreamReceiveError: bool = all { st.downInit, st.pendingError, not(st.downCancelled), not(st.downCompleted), not(st.downFailed), st' = { ...st, pendingError: false, toDownQueue: 0, downBuffered: 0, downFailed: true, downFailedByUpstream: true } }
   action downstreamCancelNormal: bool = all { st.downInit, not(st.downCancelled), not(st.downCompleted), not(st.downFailed), st' = { ...st, downCancelled: true, downBuffered: 0, toDownQueue: 0, pendingCancel: true, pendingCancelCause: false } }
   action downstreamFailEarly: bool = all { st.downInit, not(st.downCancelled), not(st.downCompleted), not(st.downFailed), st' = { ...st, downCancelled: true, downFailed: true, downBuffered: 0, toDownQueue: 0, pendingCancel: true, pendingCancelCause: true } }
   action deliverCancelToUpstream: bool = all {
@@ -71,10 +71,10 @@ module graph_dsl_async_islands {
   val bufferWithinCapacity = st.downBuffered >= 0 and st.downBuffered <= BUFFER_CAP
   val deliveredBoundedBySent = st.downDelivered >= 0 and st.downDelivered <= st.upSent
   val completeOnlyAfterDrain = st.downCompleted implies (st.downBuffered == 0 and st.downDelivered == st.upSent)
-  val errorPreservesDelivered = st.downFailedByUpstream implies (st.downBuffered == 0 and st.downDelivered == st.upSent)
+  val errorClearsBuffer = st.downFailedByUpstream implies (st.downBuffered == 0 and st.downDelivered <= st.upSent)
   val cancelCausePropagated = (st.upCancelled and st.downFailed and not(st.downFailedByUpstream)) implies st.upCancelHasCause
   val invariant = and {
-    bufferWithinCapacity, deliveredBoundedBySent, completeOnlyAfterDrain, errorPreservesDelivered, cancelCausePropagated,
+    bufferWithinCapacity, deliveredBoundedBySent, completeOnlyAfterDrain, errorClearsBuffer, cancelCausePropagated,
   }
 
   run normalDrainAndCompleteTest = init.then(initDownstream).then(initUpstream).then(deliverRequestToUpstream)
@@ -84,10 +84,11 @@ module graph_dsl_async_islands {
     .then(downstreamConsumeElement).then(downstreamReceiveElement).then(downstreamConsumeElement)
     .then(upstreamComplete).then(downstreamReceiveComplete).expect(st.downCompleted and st.downDelivered == 3)
 
-  run drainBeforeUpstreamErrorTest = init.then(initDownstream).then(initUpstream).then(deliverRequestToUpstream)
-    .then(upstreamPushElement).then(upstreamFail)
-    .then(downstreamReceiveElement).then(downstreamConsumeElement).then(downstreamReceiveError)
-    .expect(st.downFailed and st.downDelivered == 1)
+  run upstreamErrorDiscardsBufferTest = init.then(initDownstream).then(initUpstream).then(deliverRequestToUpstream)
+    .then(upstreamPushElement).then(upstreamPushElement)
+    .then(downstreamReceiveElement).then(downstreamReceiveElement).then(downstreamConsumeElement)
+    .then(upstreamFail).then(downstreamReceiveError)
+    .expect(st.downFailed and st.downBuffered == 0 and st.downDelivered == 1)
 
   run downstreamErrorBeforeUpstreamInitTest = init.then(initDownstream).then(downstreamFailEarly)
     .then(initUpstream).then(deliverCancelToUpstream).expect(st.upCancelled and st.upCancelHasCause)

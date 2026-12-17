@@ -19,7 +19,7 @@
 
 use alloc::vec::Vec;
 
-use crate::kernel::interpreter::GraphInterpreter;
+use crate::kernel::{error::StreamError, interpreter::GraphInterpreter};
 
 /// A materialized [`ClosedGraph`](super::ClosedGraph) split into independent
 /// [`GraphInterpreter`] islands connected by asynchronous boundaries.
@@ -51,9 +51,7 @@ impl IslandGraph {
 
   /// Initializes every island interpreter.
   pub fn init(&mut self) {
-    for island in &mut self.islands {
-      island.init();
-    }
+    self.islands.iter_mut().for_each(GraphInterpreter::init);
   }
 
   /// Initializes a single island interpreter, returning `false` if `index` is out of bounds.
@@ -87,5 +85,15 @@ impl IslandGraph {
   #[must_use]
   pub fn is_completed(&self) -> bool {
     self.islands.iter().all(GraphInterpreter::is_completed)
+  }
+
+  /// Finalizes every owned island interpreter, running `post_stop` at most once per stage.
+  pub fn finish(&mut self) {
+    self.islands.iter_mut().for_each(GraphInterpreter::finish);
+  }
+
+  /// Abruptly terminates every unfinished island interpreter with `error`.
+  pub fn try_abort(&mut self, error: StreamError) {
+    self.islands.iter_mut().for_each(|i| i.try_abort(error.clone()));
   }
 }
