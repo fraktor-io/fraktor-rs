@@ -7984,10 +7984,10 @@ nodes:
     module: actor-typed-tests
     class: AdaptationFailureSpec
     test_cases_approx: 0
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 9 of 11 cases (all 8 Behaviors::* cases plus ExtensibleBehavior handling MessageAdaptionFailure; Part of #427). Two AbstractBehavior default-crashing cases (AdaptationFailureSpec.scala:73-74) remain pending exclusion approval because fraktor-actor-typed intentionally omits AbstractBehavior; covered by two ExtensibleBehavior Rust alternative tests.'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -7995,13 +7995,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/adaptation_failure_spec.rs
+    tests_not_counted:
+    - test: extensible_behavior_propagating_adaption_failure_crashes_actor
+      kind: auxiliary
+      reason: 'Rust alternative for AbstractBehavior default-crashing case (AdaptationFailureSpec.scala:73, 89-101) under #427; fraktor-actor-typed omits AbstractBehavior in favor of ExtensibleBehavior.'
+    - test: extensible_behavior_propagating_adaption_failure_while_handling_other_signals_crashes_actor
+      kind: auxiliary
+      reason: 'Rust alternative for AbstractBehavior handling other signals case (AdaptationFailureSpec.scala:74, 89-101) under #427; fraktor-actor-typed omits AbstractBehavior in favor of ExtensibleBehavior.'
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/adapter/AdapterSpec.scala
   name: actor-typed-tests:AdapterSpec
@@ -8065,10 +8072,10 @@ nodes:
     module: actor-typed-tests
     class: AggregatorSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported all 3 cases (collect replies, timeout if not all replies received, and HotelCustomer usage example) using receive timeout, messageAdapter, and Behaviors::monitor (Part of #427).'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8076,14 +8083,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/aggregator_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/AggregatorTest.java
   name: actor-typed-tests:AggregatorTest
   kind: test
@@ -9098,10 +9106,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatternsSpec
     test_cases_approx: 10
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'Ported 1 of 10 cases ("contain a sample for pipeToSelf") using pipe_to_self (#138); 9 remaining cases are unported.'
+    reason: 'Ported all 10 documentation interaction pattern cases including fire-and-forget, request-response, adapted response, timers, actor ask, actor askWithStatus, per-session child, standalone AskPattern ask/askWithStatus, and pipeToSelf (Part of #427).'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9110,13 +9118,14 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 1
-    passing: 1
+    ported: 10
+    passing: 10
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/interaction_patterns_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/InteractionPatternsTest.java
   name: actor-typed-tests:InteractionPatternsTest
   kind: test
