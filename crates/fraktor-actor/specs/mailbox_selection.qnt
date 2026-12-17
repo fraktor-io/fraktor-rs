@@ -228,4 +228,49 @@ module mailbox_selection {
   val complete = cursor == cases.length()
 
   run selectsMailboxesTest = init.then(cases.length().reps(_ => step.expect(invariant))).expect(complete)
+
+  run withoutFallbackBreaksInvariantTest =
+    init.then(6.reps(_ => withoutFallback.expect(invariant)))
+      .then(withoutFallback)
+      .expect(not(invariant) and input.name == "fallback-incompatible" and observed == outcome(rejected, 0, 0))
+
+  run withoutDispatcherCheckBreaksInvariantTest =
+    init.then(11.reps(_ => withoutDispatcherCheck.expect(invariant)))
+      .then(withoutDispatcherCheck)
+      .expect(not(invariant) and input.name == "dispatcher-mismatch" and observed == outcome(fifo, 0, 0))
+
+  run withoutBalancingControlBreaksInvariantTest =
+    init.then(13.reps(_ => withoutBalancingControl.expect(invariant)))
+      .then(withoutBalancingControl)
+      .expect(not(invariant) and input.name == "balancing-control" and observed == outcome(rejected, 0, 0))
+
+  run withoutDefaultKindBreaksInvariantTest =
+    init.then(17.reps(_ => withoutDefaultKind.expect(invariant)))
+      .then(withoutDefaultKind)
+      .expect(not(invariant) and input.name == "omitted-dispatcher-configured-default" and observed == outcome(fifo, 0, 0))
+
+  run withoutEmptyDispatcherStashBreaksInvariantTest =
+    init.then(18.reps(_ => withoutEmptyDispatcherStash.expect(invariant)))
+      .then(withoutEmptyDispatcherStash)
+      .expect(not(invariant) and input.name == "empty-dispatcher-capacity" and observed == outcome(boundedPriority, 3, 0))
+
+  run withoutDefaultStashBreaksInvariantTest =
+    init.then(21.reps(_ => withoutDefaultStash.expect(invariant)))
+      .then(withoutDefaultStash)
+      .expect(not(invariant) and input.name == "stash-falls-back-to-default" and observed == outcome(fifo, 0, 0))
+
+  run withDefaultMailboxStashFirstBreaksInvariantTest =
+    init.then(22.reps(_ => withDefaultMailboxStashFirst.expect(invariant)))
+      .then(withDefaultMailboxStashFirst)
+      .expect(not(invariant) and input.name == "stash-explicit-default-uses-dispatcher" and observed == outcome(fifo, 0, 2))
+
+  run withoutBuiltinLookupBreaksInvariantTest =
+    init.then(1.reps(_ => withoutBuiltinLookup.expect(invariant)))
+      .then(withoutBuiltinLookup)
+      .expect(not(invariant) and input.name == "explicit-mailbox" and observed == outcome(rejected, 0, 0))
+
+  run withoutBuiltinInheritanceBreaksInvariantTest =
+    init.then(3.reps(_ => withoutBuiltinInheritance.expect(invariant)))
+      .then(withoutBuiltinInheritance)
+      .expect(not(invariant) and input.name == "builtin-bounded-deque-inherits-default" and observed == outcome(fifo, 1001, 0))
 }
