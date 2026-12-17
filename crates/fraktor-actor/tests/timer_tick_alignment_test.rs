@@ -225,7 +225,6 @@ fn zero_delay_receive_timeout_and_fsm_timers_fire_immediately() {
 
   let fsm_events = Arc::new(Mutex::new(Vec::<(&'static str, Duration)>::new()));
   let fsm_actor = system.actor_of(Props::new({
-    let clock = clock.clone();
     let fsm_events = Arc::clone(&fsm_events);
     move || {
       let mut fsm = Fsm::new();

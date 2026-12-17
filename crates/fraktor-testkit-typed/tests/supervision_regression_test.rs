@@ -843,7 +843,7 @@ fn a_nested_read_of_another_type_of_a_dropped_message_returns_none_at_once() {
   let event = dropped.receive_message();
 
   let (read_tx, read_rx) = mpsc::channel();
-  let reader = event.clone();
+  let reader = event;
   thread::spawn(move || {
     let read = reader.with_message(|outer: &u32| (*outer, reader.with_message(|other: &String| other.len())));
     let _receiver_gone = read_tx.send(read);

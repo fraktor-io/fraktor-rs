@@ -23,6 +23,9 @@
 use fraktor_actor_port::{execution_context_id, execution_host, PanicPayload};
 
 /// Runs `body`, and returns its payload instead when it unwinds.
+use alloc::boxed::Box;
+use alloc::string::String;
+use core::any::{self, Any};
 use core::mem;
 use core::time::Duration;
 pub(crate) fn catch_unwind<R>(body: impl FnOnce() -> R) -> Result<R, PanicPayload> {
@@ -58,6 +61,19 @@ pub(crate) fn settle_unwind<R>(body: impl FnOnce() -> R, settle: impl FnOnce()) 
       resume_panic(payload)
     },
   }
+}
+
+/// Names the type of a panic payload and the text it carries: `&str` and
+/// `String` payloads by their own type and text, any other payload as a boxed
+/// `Any` without text.
+pub(crate) fn describe_panic_payload(payload: &(dyn Any + Send)) -> (&'static str, Option<String>) {
+  if let Some(text) = payload.downcast_ref::<&'static str>() {
+    return (any::type_name::<&str>(), Some(String::from(*text)));
+  }
+  if let Some(text) = payload.downcast_ref::<String>() {
+    return (any::type_name::<String>(), Some(text.clone()));
+  }
+  (any::type_name::<Box<dyn Any + Send>>(), None)
 }
 
 /// Raises `payload` as a panic, as the code that threw it did.

@@ -43,6 +43,10 @@ name = "outbound_control_junction_spec"
 path = "tests/outbound_control_junction_spec.rs"
 
 [[test]]
+name = "reliable_delivery_supervisor_spec"
+path = "tests/reliable_delivery_supervisor_spec.rs"
+
+[[test]]
 name = "large_messages_stream_spec"
 path = "tests/large_messages_stream_spec.rs"
 
