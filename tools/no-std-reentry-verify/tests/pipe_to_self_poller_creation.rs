@@ -253,20 +253,14 @@ impl Actor for DeadLetterCounter {
 /// a queued task over on whichever thread is already handing tasks over, so
 /// A's own dispatch of the poller actor reaches the gate on A's thread only
 /// while no other thread is inside the dispatcher.
-fn creator_behavior(
-  gate_armed: GateOwner,
-  go_rx: mpsc::Receiver<()>,
-  done_tx: mpsc::Sender<()>,
-  after_create_rx: mpsc::Receiver<()>,
-) -> Behavior<bool> {
-  let (go_rx, after_create_rx) = (Mutex::new(go_rx), Mutex::new(after_create_rx));
+fn creator_behavior(gate_armed: GateOwner, go_rx: mpsc::Receiver<()>, done_tx: mpsc::Sender<()>) -> Behavior<bool> {
+  let go_rx = Mutex::new(go_rx);
   Behaviors::receive(move |ctx, create| {
     if create {
       go_rx.lock().unwrap().recv_timeout(dilated(LIMIT)).expect("actor A was not signalled to create");
       *gate_armed.lock().unwrap() = Some(thread::current().id());
       ctx.pipe_to_self(async { Ok::<(), ()>(()) }, |_| false);
       let _sent = done_tx.send(());
-      let _released = after_create_rx.lock().unwrap().recv_timeout(dilated(LIMIT));
     }
     Behaviors::same()
   })
@@ -336,7 +330,6 @@ struct DeferredHarness {
   a_go_tx: Option<mpsc::Sender<()>>,
   release_tx: Option<mpsc::Sender<()>>,
   a_done_rx: mpsc::Receiver<()>,
-  a_after_create_tx: Option<mpsc::Sender<()>>,
   b_go_tx: Option<mpsc::Sender<()>>,
   b_after_pipe_tx: Option<mpsc::Sender<()>>,
   b_piped_rx: mpsc::Receiver<()>,
@@ -361,11 +354,10 @@ impl DeferredHarness {
     pool.async_mode.store(true, Ordering::SeqCst);
 
     let ((a_done_tx, a_done_rx), (b_go_tx, b_go_rx)) = (mpsc::channel(), mpsc::channel());
-    let ((a_go_tx, a_go_rx), (a_after_create_tx, a_after_create_rx)) = (mpsc::channel(), mpsc::channel());
+    let (a_go_tx, a_go_rx) = mpsc::channel();
     let ((b_after_pipe_tx, b_after_pipe_rx), (b_piped_tx, b_piped_rx)) = (mpsc::channel(), mpsc::channel());
-    let actor_a = system
-      .spawn(creator_behavior(gate_armed, a_go_rx, a_done_tx, a_after_create_rx), "actor-a", &TypedProps::empty())
-      .unwrap();
+    let actor_a =
+      system.spawn(creator_behavior(gate_armed, a_go_rx, a_done_tx), "actor-a", &TypedProps::empty()).unwrap();
     let behavior_b = actor_b_behavior(Arc::clone(&shared), b_go_rx, b_after_pipe_rx, b_piped_tx);
     let actor_b = system.spawn(behavior_b, "actor-b", &TypedProps::empty()).unwrap();
     *shared.actor_b_path.lock().unwrap() = Some(actor_b.path().clone());
@@ -381,7 +373,6 @@ impl DeferredHarness {
       a_go_tx: Some(a_go_tx),
       release_tx: Some(release_tx),
       a_done_rx,
-      a_after_create_tx: Some(a_after_create_tx),
       b_go_tx: Some(b_go_tx),
       b_after_pipe_tx: Some(b_after_pipe_tx),
       b_piped_rx,
@@ -406,7 +397,6 @@ impl DeferredHarness {
       let _sent = release.send(());
       let _finished = self.a_done_rx.recv_timeout(dilated(LIMIT));
     }
-    Self::signal_once(&mut self.a_after_create_tx);
     if let Some(mut system) = self.system.take() {
       let terminated = system.terminate();
       Self::wait_until(Some(&mut system), || terminated.is_completed(), "the system did not terminate");
@@ -477,7 +467,6 @@ impl DeferredHarness {
         Self::signal_once(&mut self.b_after_pipe_tx);
         Self::signal_once(&mut self.release_tx);
         self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
-        Self::signal_once(&mut self.a_after_create_tx);
         // A pending pipe stays with the poller after its first poll; a ready
         // one has sent its result once the actor handled it and the future
         // is dropped. The outcome comes from the pipe step, as a ready pipe
@@ -519,51 +508,62 @@ impl DeferredHarness {
         );
       },
       | "stopSystem" => {
-        // The system stops while the creation is held, and waits for it.
-        // Actor A, still in the message that created the poller, holds the stop
-        // of the user actors, and so of the poller, back until the poller has
-        // taken the deferred pipe's first poll (and for a ready pipe, until
-        // actor B has handled the delivered result ahead of termination).
-        let terminated = self.system.as_ref().expect("system already stopped").terminate();
-        Self::signal_once(&mut self.release_tx);
-        self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
-        let piped_ready = self.piped_ready;
-        if piped_ready {
+        if self.piped_ready {
+          // Select the delivery-before-stop interleaving deterministically:
+          // let poller creation finish and actor B handle the ready adaptation
+          // before starting system termination, so a slow ready poll cannot
+          // race with actor B receiving `Terminate`.
           Self::signal_once(&mut self.b_after_pipe_tx);
+          Self::signal_once(&mut self.release_tx);
+          self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
+          Self::wait_until(
+            self.system.as_mut(),
+            || {
+              self.shared.polls.load(Ordering::SeqCst) == 1
+                && self.shared.live.load(Ordering::SeqCst) == 0
+                && self.shared.handled.lock().unwrap().len() == 1
+            },
+            "deferred ready pipe was not delivered before system stop",
+          );
+          let terminated = self.system.as_ref().expect("system already stopped").terminate();
+          Self::wait_until(
+            self.system.as_mut(),
+            || terminated.is_completed() && self.shared.live.load(Ordering::SeqCst) == 0,
+            "deferred future leaked on system stop",
+          );
+          self.stop();
+        } else {
+          // The system stops while the creation is held, and waits for it.
+          // Actor B, still in the message that piped, holds the stop of the
+          // user actors, and so of the poller, back until the poller has taken
+          // the deferred pipe's first poll: the interleaving `stopSystem` from
+          // `Deferred` describes.
+          let terminated = self.system.as_ref().expect("system already stopped").terminate();
+          Self::signal_once(&mut self.release_tx);
+          self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
+          Self::wait_until(
+            self.system.as_mut(),
+            || self.shared.polls.load(Ordering::SeqCst) == 1 && self.shared.live.load(Ordering::SeqCst) == 1,
+            "deferred pipe was not polled while the system stopped",
+          );
+          Self::signal_once(&mut self.b_after_pipe_tx);
+          Self::wait_until(
+            self.system.as_mut(),
+            || terminated.is_completed() && self.shared.live.load(Ordering::SeqCst) == 0,
+            "deferred future leaked on system stop",
+          );
+          self.stop();
         }
-        Self::wait_until(
-          self.system.as_mut(),
-          || {
-            let polled = self.shared.polls.load(Ordering::SeqCst) == 1;
-            let live = self.shared.live.load(Ordering::SeqCst);
-            let handled = self.shared.handled.lock().unwrap().len();
-            if piped_ready {
-              polled && live == 0 && handled == 1
-            } else {
-              polled && live == 1
-            }
-          },
-          "deferred pipe was not polled while the system stopped",
-        );
-        Self::signal_once(&mut self.a_after_create_tx);
-        Self::signal_once(&mut self.b_after_pipe_tx);
-        Self::wait_until(
-          self.system.as_mut(),
-          || terminated.is_completed() && self.shared.live.load(Ordering::SeqCst) == 0,
-          "deferred future leaked on system stop",
-        );
-        self.stop();
       },
       | "stopSystemBehindStop" => {
-        // Actor B stops before handling the deferred ready result while poller
-        // creation is still held and the system begins stopping. Actor A holds
-        // user teardown back until the poller's first poll delivers the ready
-        // adaptation to dead letters.
+        // Select the termination-before-delivery interleaving deterministically:
+        // actor B stops while poller creation is still held, then poller
+        // creation finishes and delivers the ready adaptation to dead letters
+        // before system termination stops the dead-letter observer.
         self.actor_b.tell(ActorBCmd::Stop);
         Self::signal_once(&mut self.b_after_pipe_tx);
         Self::wait_until(self.system.as_mut(), || self.shared.stopped.load(Ordering::SeqCst), "actor B did not stop");
         self.actor_stopped_before_system_stop = true;
-        let terminated = self.system.as_ref().expect("system already stopped").terminate();
         Self::signal_once(&mut self.release_tx);
         self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
         Self::wait_until(
@@ -575,7 +575,7 @@ impl DeferredHarness {
           },
           "deferred ready pipe was not dead-lettered while the system stopped",
         );
-        Self::signal_once(&mut self.a_after_create_tx);
+        let terminated = self.system.as_ref().expect("system already stopped").terminate();
         Self::wait_until(
           self.system.as_mut(),
           || terminated.is_completed() && self.shared.live.load(Ordering::SeqCst) == 0,
