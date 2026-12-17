@@ -306,7 +306,7 @@ mod replay {
 
   use quint_connect::*;
 
-  use super::{graph, paged, pr, Run, Value};
+  use crate::{graph, paged, pr, Run, Value};
   #[derive(Default, Clone, Debug, Eq, PartialEq, serde::Deserialize)]
   struct StateView {
     phase: usize,
@@ -481,7 +481,7 @@ mod replay {
       })
     }
   }
-  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 31)]
+  #[quint_run(spec = "../specs/pr_readiness.qnt", max_samples = 1, max_steps = 31)]
   fn alternating() -> impl Driver {
     Cli::default()
   }
@@ -510,7 +510,7 @@ mod replay {
     let config = ReplayConfig {
       test_name: name.into(),
       gen_config: RunConfig {
-        spec: "pr_readiness.qnt".into(),
+        spec: "../specs/pr_readiness.qnt".into(),
         main: None,
         init: None,
         step: None,
@@ -1268,9 +1268,11 @@ fn both_events_select_complete_suite() {
 }
 
 mod budget_trace {
+  use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
   use quint_connect::*;
+  use std::{cell::Cell, rc::Rc};
 
-  use super::{graph, pr, Run, Value};
+  use crate::{graph, pr, Run, Value};
   #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
   struct Counts {
     phase: usize,
@@ -1283,6 +1285,7 @@ mod budget_trace {
     counts: Counts,
     offset: usize,
     drop_last: bool,
+    observed_phase: Rc<Cell<usize>>,
   }
   impl State<Replay> for Counts {
     fn from_driver(driver: &Replay) -> Result<Self> {
@@ -1291,6 +1294,7 @@ mod budget_trace {
   }
   impl Replay {
     fn observe(&mut self, phase: usize) {
+      self.observed_phase.set(phase);
       let r = self.run.as_ref().unwrap();
       let mut g = graph(138);
       let first = if phase == 3 { self.counts.sent + 1 } else { 1 };
@@ -1318,18 +1322,33 @@ mod budget_trace {
       failedRead=>self.observe(1),
       partial=>self.observe(2),
       recover=>self.observe(3),
-      deferredUpdate=>{let (sent,corrected)=super::deferred_shared(138,true,false);self.counts=Counts{phase:4,sent,corrected};}
+      deferredUpdate=>{let (sent,corrected)=crate::deferred_shared(138,true,false);self.counts=Counts{phase:4,sent,corrected};}
       })
     }
   }
-  #[quint_run(spec = "pr_readiness_budget.qnt", max_samples = 1, max_steps = 4)]
+  #[quint_run(spec = "../specs/pr_readiness_budget.qnt", max_samples = 1, max_steps = 4)]
   fn full_recovery() -> impl Driver {
     Replay::default()
   }
-  #[quint_run(spec = "pr_readiness_budget.qnt", max_samples = 1, max_steps = 1)]
-  #[should_panic(expected = "State invariant failed")]
-  fn detects_missing_correction() -> impl Driver {
-    Replay { drop_last: true, ..Default::default() }
+  #[test]
+  fn detects_missing_correction() {
+    let driver = Replay { drop_last: true, ..Default::default() };
+    let observed = Rc::clone(&driver.observed_phase);
+    let config = ReplayConfig {
+      test_name: "missing-correction".into(),
+      gen_config: RunConfig {
+        spec: "../specs/pr_readiness_budget.qnt".into(),
+        main: None,
+        init: None,
+        step: None,
+        max_samples: Some(1),
+        max_steps: Some(1),
+        seed: "0x561".into(),
+      },
+    };
+    let err = run_test(driver, config).expect_err("mutant survived");
+    assert!(err.to_string().contains("State invariant failed"), "{err}");
+    assert_eq!(observed.get(), 1, "the dropped correction must diverge at failedRead");
   }
 }
 
