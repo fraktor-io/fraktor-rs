@@ -439,6 +439,12 @@ pub const fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::capacity(&s
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::from_raw(uid: u64) -> Self	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::long_address_uid(self, artery_enabled: bool) -> u64	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::value(self) -> u64	remote-artery-system-uid
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::confidence(&self) -> f64	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::depth(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::relative_error(&self) -> f64	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::size(&self) -> i64	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::width(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::HeavyHitters::max(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -630,6 +636,12 @@ pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDec
 pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::permits_completion(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::sends_quarantined(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::adjusted_max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::is_disabled(&self) -> bool	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::new(max: u32) -> Option<Self>	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::qualifies_new(count: i64, lowest_hitter_weight: i64) -> bool	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::table_capacity(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::new() -> Self	remote-compression-inbound-versions
@@ -638,6 +650,9 @@ pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersio
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::promote(self) -> Self	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::resends(&self) -> u8	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::start_advertisement(self) -> Option<Self>	remote-compression-inbound-versions
+pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::depth(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::new(depth: u32, width: u32) -> Option<Self>	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::width(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::from_wire(byte: u8) -> Option<Self>	remote-compression-version-input
 pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::new(value: u8) -> Option<Self>	remote-compression-version-input
 pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::next(self) -> Self	remote-compression-version-cycle
@@ -1307,6 +1322,7 @@ pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDI
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
+pub const fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::MAX_SUPPORTED: u32	remote-heavy-hitters
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1496,6 +1512,8 @@ pub enum fraktor_remote_adaptor_std::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
+pub enum fraktor_remote_kernel::kernel::compress::CountMinSketchError	remote-heavy-hitters
+pub enum fraktor_remote_kernel::kernel::compress::HeavyHittersError	remote-heavy-hitters
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::control_junction::InboundControlAction<M>	remote-control-junction
@@ -3882,6 +3900,14 @@ pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::poll(&mut self) -
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::generate(hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::local(timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::resolve(test_only_uid: Option<u64>, hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
+pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::add_and_estimate<T: SketchHashable + ?Sized>(&mut self, item: &T, count: i64) -> Result<i64, CountMinSketchError>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::estimate_count<T: SketchHashable + ?Sized>(&mut self, item: &T) -> i64	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::new(depth: u32, width: u32, _seed: i32) -> Result<Self, CountMinSketchError>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::iter(&self) -> impl Iterator<Item = & T>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::lowest_hitter_weight(&self) -> i64	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::new(max: u32) -> Result<Self, HeavyHittersError>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::update(&mut self, item: T, count: i64) -> bool	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::SketchHashable::sketch_hash(&self) -> i32	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress(&self, entry: &T) -> Option<u32>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
@@ -4067,10 +4093,13 @@ pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::wai
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::into_payload(self) -> T	remote-system-message-runtime
 pub fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
 pub fn fraktor_remote_kernel_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
+pub fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::hash_slot(&self, hash_code: i32) -> u32	remote-heavy-hitters
+pub fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::next_slot(&self, slot: u32) -> u32	remote-heavy-hitters
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::confirm(self, version: TableVersion) -> Self	remote-compression-inbound-versions
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::old_versions(&self) -> &[TableVersion]	remote-compression-inbound-versions
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::resolve(self, version: TableVersion) -> (Self, Option<TableSlot>)	remote-compression-inbound-versions
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::select(&self, version: TableVersion) -> Option<TableSlot>	remote-compression-inbound-versions
+pub fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::bucket_index(&self, hash1: i32, hash2: i32, row: i32) -> u32	remote-heavy-hitters
 pub fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::decode(bytes: &[u8]) -> Result<Self, EnvelopeHeaderError>	remote-envelope-fixed
 pub fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::encode(&self) -> [u8; 28]	remote-envelope-fixed
 pub fn fraktor_remote_kernel_domain::envelope_header::HeaderTag::compressed(index: u16) -> u32	remote-envelope-tags
@@ -6345,6 +6374,9 @@ pub fraktor_remote_kernel::kernel::artery::SendQueueError::AlreadyInjected	data-
 pub fraktor_remote_kernel::kernel::artery::SendQueueError::Full	data-value
 pub fraktor_remote_kernel::kernel::artery::SendQueueError::NotInjected	data-value
 pub fraktor_remote_kernel::kernel::artery::SendQueueError::Stopped	data-value
+pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::InvalidDimensions { depth: u32, width: u32 }	remote-heavy-hitters
+pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::NegativeIncrement { count: i64 }	remote-heavy-hitters
+pub fraktor_remote_kernel::kernel::compress::HeavyHittersError::InvalidMax { max: u32 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16	data-value
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
@@ -7202,6 +7234,7 @@ pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
+pub mod fraktor_remote_kernel::kernel::compress	remote-heavy-hitters
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
@@ -7729,6 +7762,8 @@ pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockP
 pub struct fraktor_remote_kernel::kernel::artery::SendQueue<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::artery::SendQueueBuffer<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
+pub struct fraktor_remote_kernel::kernel::compress::CountMinSketch	remote-heavy-hitters
+pub struct fraktor_remote_kernel::kernel::compress::HeavyHitters<T>	remote-heavy-hitters
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime
@@ -7790,7 +7825,9 @@ pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
 pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
+pub struct fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity	remote-heavy-hitters
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
+pub struct fraktor_remote_kernel_domain::compression_table::SketchDimensions	remote-heavy-hitters
 pub struct fraktor_remote_kernel_domain::compression_table::TableVersion	remote-compression-version-input
 pub struct fraktor_remote_kernel_domain::envelope_header::FixedHeader	remote-envelope-fixed
 pub struct fraktor_remote_kernel_domain::envelope_header::HeaderTag	data-value
@@ -8275,6 +8312,7 @@ pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
 pub trait fraktor_actor_typed::logging::LoggerOps: ActorLogger	typed-log-is-enabled-for-classic-level-code
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
 pub trait fraktor_remote_kernel::kernel::artery::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
+pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime

@@ -25896,9 +25896,9 @@ nodes:
     module: remote
     class: HeavyHittersSpec
     test_cases_approx: 13
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: []
@@ -25907,14 +25907,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 13
+    ported: 13
+    passing: 13
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/heavy_hitters_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ImmutableLongMapSpec.scala
   name: remote:ImmutableLongMapSpec
   kind: test
