@@ -1,6 +1,6 @@
 case success
 case failure
-case error
+case pending
 case failure
 case failure
 case failure
@@ -8,7 +8,7 @@ case failure
 case failure
 case pending
 case failure
-case error
+case pending
 case failure
 case error
 case error
@@ -72,7 +72,7 @@ case false
 case false
 case false
 case false
-case error
+case pending
 case success
 case failure
 case failure

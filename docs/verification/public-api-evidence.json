@@ -317,12 +317,14 @@
   },
   "coordinated-shutdown-hooks": {
     "mbt": [
-      "coordinated-shutdown-system"
+      "coordinated-shutdown-system",
+      "coordinated-shutdown-duplicate-drop"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#invariant"
+      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#invariant",
+      "crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt#invariant"
     ],
-    "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks."
+    "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks, including duplicate extension-candidate Shared::drop cleanup (#867)."
   },
   "coordinated-shutdown-process-exit": {
     "lean": [

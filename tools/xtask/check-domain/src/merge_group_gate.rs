@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TriggerEvent {
+  PullRequest,
+  MergeGroup,
+  PushMain,
+  WorkflowDispatch,
+  Schedule,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JobOutcome {
+  Success,
+  Failure,
+  Cancelled,
+  Skipped,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GateVerdict {
+  Pass,
+  Fail,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DownstreamWorkflow {
+  QuintResultRecord,
+  QuintNet,
+  PrReadiness,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FraktorGateInput {
+  pub event: TriggerEvent,
+  pub docs_only: bool,
+  pub draft: bool,
+  pub ci_result: JobOutcome,
+  pub check_result: JobOutcome,
+  pub fast_gates_result: JobOutcome,
+  pub docs_check_result: JobOutcome,
+  pub full_check: bool,
+  pub quint_ran: bool,
+  pub quint_specs_valid: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct QuintVerifyGateInput {
+  pub event: TriggerEvent,
+  pub draft: bool,
+  pub changes_result: JobOutcome,
+  pub should_run: bool,
+  pub full_needed: bool,
+  pub verify_pr_result: JobOutcome,
+  pub verify_full_result: JobOutcome,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LeanVerifyGateInput {
+  pub event: TriggerEvent,
+  pub draft: bool,
+  pub changes_result: JobOutcome,
+  pub should_run: bool,
+  pub verify_result: JobOutcome,
+}
+
+pub fn ci_quint_runs(event: TriggerEvent, docs_only: bool, draft: bool, dispatch_runs_quint: bool) -> bool {
+  match event {
+    | TriggerEvent::PullRequest => !docs_only && !draft,
+    | TriggerEvent::MergeGroup => false,
+    | TriggerEvent::PushMain => true,
+    | TriggerEvent::WorkflowDispatch => dispatch_runs_quint,
+    | TriggerEvent::Schedule => false,
+  }
+}
+
+pub fn quint_verify_pr_runs(event: TriggerEvent, due: bool, draft: bool) -> bool {
+  match event {
+    | TriggerEvent::PullRequest => due && !draft,
+    | TriggerEvent::MergeGroup | TriggerEvent::PushMain | TriggerEvent::WorkflowDispatch | TriggerEvent::Schedule => {
+      false
+    },
+  }
+}
+
+pub fn quint_verify_full_schedule_runs(event: TriggerEvent) -> bool {
+  matches!(event, TriggerEvent::Schedule | TriggerEvent::WorkflowDispatch)
+}
+
+pub fn downstream_workflow_run_triggered(workflow: DownstreamWorkflow, upstream_event: TriggerEvent) -> bool {
+  match workflow {
+    | DownstreamWorkflow::QuintResultRecord => matches!(upstream_event, TriggerEvent::PullRequest),
+    | DownstreamWorkflow::QuintNet => matches!(upstream_event, TriggerEvent::PushMain),
+    | DownstreamWorkflow::PrReadiness => false,
+  }
+}
+
+pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
+  if !matches!(input.event, TriggerEvent::PullRequest | TriggerEvent::MergeGroup) {
+    return GateVerdict::Fail;
+  }
+  if input.docs_only {
+    return if matches!(input.ci_result, JobOutcome::Success) && matches!(input.docs_check_result, JobOutcome::Success) {
+      GateVerdict::Pass
+    } else {
+      GateVerdict::Fail
+    };
+  }
+  if matches!(input.event, TriggerEvent::PullRequest) && input.draft {
+    return if matches!(input.ci_result, JobOutcome::Success) && matches!(input.fast_gates_result, JobOutcome::Success) {
+      GateVerdict::Pass
+    } else {
+      GateVerdict::Fail
+    };
+  }
+  let core_ok = matches!(input.ci_result, JobOutcome::Success)
+    && matches!(input.check_result, JobOutcome::Success)
+    && matches!(input.fast_gates_result, JobOutcome::Success)
+    && input.full_check;
+  if !core_ok {
+    return GateVerdict::Fail;
+  }
+  match input.event {
+    | TriggerEvent::MergeGroup => GateVerdict::Pass,
+    | TriggerEvent::PullRequest => {
+      if input.quint_ran && input.quint_specs_valid {
+        GateVerdict::Pass
+      } else {
+        GateVerdict::Fail
+      }
+    },
+    | _ => GateVerdict::Fail,
+  }
+}
+
+pub fn quint_verify_gate(input: QuintVerifyGateInput) -> GateVerdict {
+  if !matches!(input.event, TriggerEvent::PullRequest | TriggerEvent::MergeGroup) {
+    return GateVerdict::Fail;
+  }
+  if !matches!(input.changes_result, JobOutcome::Success) {
+    return GateVerdict::Fail;
+  }
+  if matches!(input.event, TriggerEvent::MergeGroup) {
+    return if matches!(input.verify_pr_result, JobOutcome::Skipped)
+      && matches!(input.verify_full_result, JobOutcome::Skipped)
+    {
+      GateVerdict::Pass
+    } else {
+      GateVerdict::Fail
+    };
+  }
+  if input.draft && (input.should_run || input.full_needed) {
+    return if matches!(input.verify_pr_result, JobOutcome::Skipped)
+      && matches!(input.verify_full_result, JobOutcome::Skipped)
+    {
+      GateVerdict::Pass
+    } else {
+      GateVerdict::Fail
+    };
+  }
+  let pr_ok = if input.should_run {
+    matches!(input.verify_pr_result, JobOutcome::Success)
+  } else {
+    matches!(input.verify_pr_result, JobOutcome::Success | JobOutcome::Skipped)
+  };
+  let full_ok = if input.full_needed {
+    matches!(input.verify_full_result, JobOutcome::Success)
+  } else {
+    matches!(input.verify_full_result, JobOutcome::Success | JobOutcome::Skipped)
+  };
+  if pr_ok && full_ok {
+    GateVerdict::Pass
+  } else {
+    GateVerdict::Fail
+  }
+}
+
+pub fn lean_verify_gate(input: LeanVerifyGateInput) -> GateVerdict {
+  if !matches!(input.event, TriggerEvent::PullRequest | TriggerEvent::MergeGroup) {
+    return GateVerdict::Fail;
+  }
+  if !matches!(input.changes_result, JobOutcome::Success) {
+    return GateVerdict::Fail;
+  }
+  if matches!(input.event, TriggerEvent::PullRequest) && input.draft && input.should_run {
+    return if matches!(input.verify_result, JobOutcome::Skipped) { GateVerdict::Pass } else { GateVerdict::Fail };
+  }
+  let ok = if input.should_run {
+    matches!(input.verify_result, JobOutcome::Success)
+  } else {
+    matches!(input.verify_result, JobOutcome::Success | JobOutcome::Skipped)
+  };
+  if ok {
+    GateVerdict::Pass
+  } else {
+    GateVerdict::Fail
+  }
+}

@@ -7607,7 +7607,7 @@ nodes:
     module: actor-typed-tests
     class: ActorLoggingSpec
     test_cases_approx: 19
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -7618,14 +7618,61 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 20
+    ported: 14
+    passing: 14
+    excluded:
+      - name: contain the class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:133 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace caller class name reflection has no Rust equivalent; alternative test: alternative_default_logger_name_identifies_behavior_actor_type.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: contain the object class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:153 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace reflection for Scala companion object class name has no Rust equivalent; alternative test: alternative_explicit_module_logger_name_identifies_definition_module.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: contain the abstract behavior class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:164 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace reflection for Scala AbstractBehavior class name has no Rust equivalent; alternative test: alternative_explicit_struct_logger_name_identifies_behavior_struct.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: by default be amended to use Slf4jLogger
+        reason: 'ActorLoggingSpec.scala:300 (Pekko v2.0.0 9fbd2283, #429, #899). JVM pekko-slf4j HOCON classpath auto-amendment to Slf4jLogger/Slf4jLoggingFilter has no Rust equivalent; alternative test: alternative_typed_system_uses_default_logging_settings_and_filter.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: by default be amended to use Slf4jLogger when starting classic ActorSystem
+        reason: 'ActorLoggingSpec.scala:309 (Pekko v2.0.0 9fbd2283, #429, #899). JVM pekko-slf4j HOCON classpath auto-amendment for classic ActorSystem has no Rust equivalent; alternative test: alternative_classic_system_uses_default_logging_settings_and_filter.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: not be amended when use-slf4j=off
+        reason: 'ActorLoggingSpec.scala:324 (Pekko v2.0.0 9fbd2283, #429, #899). JVM ClassicActorSystem.Settings.amendSlf4jConfig with HOCON and DynamicAccess has no Rust equivalent; alternative test: alternative_custom_logging_settings_override_default_log_level.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_logging_spec.rs
+    tests_not_counted:
+      - test: alternative_default_logger_name_identifies_behavior_actor_type
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:133 caller class name reflection (#429).'
+      - test: alternative_explicit_module_logger_name_identifies_definition_module
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:153 object class name reflection (#429).'
+      - test: alternative_explicit_struct_logger_name_identifies_behavior_struct
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:164 abstract behavior class name reflection (#429).'
+      - test: alternative_typed_system_uses_default_logging_settings_and_filter
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:300 SLF4J default config amendment (#429).'
+      - test: alternative_classic_system_uses_default_logging_settings_and_filter
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:309 classic ActorSystem SLF4J default config amendment (#429).'
+      - test: alternative_custom_logging_settings_override_default_log_level
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:324 use-slf4j=off config amendment (#429).'
+      - test: logging_in_an_actor_uses_final_classic_props_tags_override
+        kind: auxiliary
+        reason: 'Regression test verifying KernelActorLogger reads final classic Props::with_tags overrides (#429).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/ActorLoggingTest.java
   name: actor-typed-tests:ActorLoggingTest
   kind: test
@@ -8589,7 +8636,7 @@ nodes:
     module: actor-typed-tests
     class: EventStreamDocSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8601,14 +8648,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/event_stream_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamDocTest.java
   name: actor-typed-tests:EventStreamDocTest
   kind: test
@@ -8644,7 +8692,7 @@ nodes:
     module: actor-typed-tests
     class: EventStreamSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8655,14 +8703,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/event_stream_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamSuperClassDocTest.java
   name: actor-typed-tests:EventStreamSuperClassDocTest
   kind: test
@@ -9261,7 +9310,7 @@ nodes:
     module: actor-typed-tests
     class: LocalActorRefProviderLogMessagesSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -9272,14 +9321,22 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/local_actor_ref_provider_log_messages_spec.rs
+    tests_not_counted:
+      - test: local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolver_first
+        kind: auxiliary
+        reason: 'Regression test verifying deserialization debug logging stays active when MiscMessageSerializer initializes ActorRefResolver via for_system before ActorRefResolver::get (#429).'
+      - test: local_actor_ref_provider_logs_unknown_path_for_foreign_serialized_string
+        kind: auxiliary
+        reason: 'Regression test verifying typed ActorRefResolver::resolve_actor_ref(String) emits unknown (invalid) path debug log for foreign serialized addresses (#429).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/pubsub/LocalPubSubSpec.scala
   name: actor-typed-tests:LocalPubSubSpec
   kind: test

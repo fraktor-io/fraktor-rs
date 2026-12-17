@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-pub const GATE: &str = "1dca878ad8aae13dde99972d1cae052df879f601cb20386ed0366c2c7e834591";
+pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
 pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
   && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
   || (github.event_name == 'pull_request'
@@ -186,9 +186,9 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
   ("Fast gates (docs-only)", "2865f0f9ff1d264079007b40136724c97de3c45329e0ee5aadf6a7e7fe59662f"),
 ];
 pub const EVENTS: &[(&str, &str)] = &[
-  ("ci.yml", "974757feb134baf6b7d335bf6171a320e98631a7430ae0f77977f41484579a8c"),
+  ("ci.yml", "1f3ade61b8754469b3d11aba501729b9358d94537e6b8743213e777070fc0f4e"),
   ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("pr-agent.yml", "7c087dfa1c2bf79da490ad9ec6e2c3333bc4d97ab15b1118e1cb517778e16a13"),
-  ("quint-verify.yml", "9d2e7659b1d3492cc4def5521811ef16b5c96e2b6f2b504365fd26889c373532"),
+  ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),
 ];
