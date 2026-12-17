@@ -99,19 +99,17 @@ impl SerializationBuilder {
   fn register_reference_types(types: &mut SerializableTypes) {
     types.register::<Vec<u8>>("[B");
     types.register::<String>("java.lang.String");
-    types.register_abstract(SerializableTypes::BYTE_STRING_ABSTRACT);
-    types.register::<ByteString>(SerializableTypes::BYTE_STRING_1C);
-    types.register_abstract(SerializableTypes::BYTE_STRING_1);
-    types.register_abstract(SerializableTypes::BYTE_STRING_2);
-    types.register_abstract(SerializableTypes::BYTE_STRINGS);
+    types.register::<ByteString>(SerializableTypes::BYTE_STRING_ABSTRACT);
     for concrete in [
       SerializableTypes::BYTE_STRING_1C,
       SerializableTypes::BYTE_STRING_1,
       SerializableTypes::BYTE_STRING_2,
       SerializableTypes::BYTE_STRINGS,
     ] {
+      types.register_abstract(concrete);
       types.declare_subclass(concrete, SerializableTypes::BYTE_STRING_ABSTRACT);
     }
+    types.set_primary_name::<ByteString>(SerializableTypes::BYTE_STRING_1C);
     types.register::<i64>("java.lang.Long");
     types.register::<i64>("scala.Long");
     types.register::<i32>("java.lang.Integer");

@@ -165,6 +165,11 @@ impl SerializableTypes {
     self.named.get(name)
   }
 
+  pub(super) fn set_primary_name<T: Any>(&mut self, name: &str) {
+    let ty = self.named.get(name).unwrap_or_else(|| panic!("serialization name [{name}] is not registered"));
+    self.primary_names.insert(TypeId::of::<T>(), Arc::clone(&ty.name));
+  }
+
   /// Resolves the runtime type descriptor for a message payload.
   ///
   /// For [`ByteString`], derives the upstream Pekko representation class name

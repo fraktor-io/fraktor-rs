@@ -394,3 +394,52 @@ fn byte_string_representation_maps_to_upstream_pekko_class_name() {
     }
   }
 }
+
+#[test]
+fn byte_string_custom_type_alias_binds_all_representations() {
+  let alias_serializer = serializer(118, "example.CustomByteStringAliasSerializer");
+  let setup = SerializationSetup::new({
+    let alias_serializer = Arc::clone(&alias_serializer);
+    move |cx| {
+      let alias = cx.types().register::<ByteString>("example.CustomByteStringAlias");
+      vec![SerializerDetails::new("bs-alias", Arc::clone(&alias_serializer), vec![alias])]
+    }
+  });
+  let mut all_none = SerializationSettings::default();
+  for name in ["ByteString1C", "ByteString1", "ByteString2", "ByteStrings"] {
+    all_none = all_none.with_binding(&format!("org.apache.pekko.util.ByteString${name}"), "none");
+  }
+  let system = new_system("ByteStringAliasAll", ActorSystemSetup::empty().with_setup(setup).with_setup(all_none));
+  let serialization = system.extension(&SerializationExtension).unwrap();
+  for (value, class_name) in byte_string_samples() {
+    let selected = serialization.find_serializer_for(&Message::new(value)).unwrap();
+    assert!(Arc::ptr_eq(&selected, &alias_serializer), "{class_name} should resolve via ByteString alias");
+    assert_eq!(selected.identifier(), SerializerId::new(118));
+  }
+
+  let setup_partial = SerializationSetup::new({
+    let alias_serializer = Arc::clone(&alias_serializer);
+    move |cx| {
+      let alias = cx.types().register::<ByteString>("example.CustomByteStringAlias");
+      vec![SerializerDetails::new("bs-alias", Arc::clone(&alias_serializer), vec![alias])]
+    }
+  });
+  let only_bs2_none =
+    SerializationSettings::default().with_binding("org.apache.pekko.util.ByteString$ByteString2", "none");
+  let partial_system =
+    new_system("ByteStringAliasPartial", ActorSystemSetup::empty().with_setup(setup_partial).with_setup(only_bs2_none));
+  let partial = partial_system.extension(&SerializationExtension).unwrap();
+  for (value, class_name) in byte_string_samples() {
+    let selected = partial.find_serializer_for(&Message::new(value)).unwrap();
+    if class_name == "org.apache.pekko.util.ByteString$ByteString2" {
+      assert!(Arc::ptr_eq(&selected, &alias_serializer), "{class_name} should fall back to ByteString alias");
+      assert_eq!(selected.identifier(), SerializerId::new(118));
+    } else {
+      assert_eq!(
+        selected.identifier(),
+        SerializerId::PRIMITIVE_BYTESTRING,
+        "{class_name} should keep concrete binding"
+      );
+    }
+  }
+}
