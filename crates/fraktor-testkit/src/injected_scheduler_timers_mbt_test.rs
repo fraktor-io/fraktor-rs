@@ -98,7 +98,7 @@ impl Actor for MbtTimeoutActor {
     Ok(())
   }
 
-  fn post_stop(&mut self, _context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
+  fn post_stop(&mut self) -> result::Result<(), ActorError> {
     self.0.alive.store(false, Ordering::SeqCst);
     Ok(())
   }
