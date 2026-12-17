@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from quint_fixtures import Fixture, Mutant
+from quint_fixtures import Fixture
 
 FIXTURE = Fixture(
     spec="crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt",
@@ -14,9 +14,9 @@ FIXTURE = Fixture(
         "resetCountAfterTimeoutTest",
         "exactDeadlineExpiryResetsTest",
         "zeroMaxRestartsAlwaysDeniesTest",
+        "bugNoResetOnExpiryTest",
+        "bugResetToZeroTest",
+        "bugStrictLimitTest",
     ),
     fields=("now", "count", "allowed"),
-    mutants=(
-        Mutant(name="bug_runs", edits=(), runs=("bugNoResetOnExpiryTest", "bugResetToZeroTest", "bugStrictLimitTest")),
-    ),
 )

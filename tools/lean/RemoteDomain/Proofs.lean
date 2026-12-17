@@ -1397,10 +1397,17 @@ private theorem u32_saturating_add_one_val (x : U32) (h : x.val < U32.max) :
 
 private theorem u32_saturating_add_one_pos (x : U32) :
     1 ≤ (core.num.U32.saturating_add x 1#u32).val := by
-  have hx : x.val < 2 ^ 32 := by scalar_tac
+  have hm : UScalar.max UScalarTy.U32 = 2 ^ 32 - 1 := by simp [U32.max_eq]
+  have h1 : (1#u32).val = 1 := by scalar_tac
   simp only [core.num.U32.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
-  simp only [UScalar.val] at hx
+  rw [hm]
+  simp only [UScalar.val] at h1
+  rw [h1]
   simp only [UScalarTy.numBits]
+  have hmod : (Min.min (2 ^ 32 - 1) (x.bv.toNat + 1)) % 2 ^ 32 =
+      Min.min (2 ^ 32 - 1) (x.bv.toNat + 1) :=
+    Nat.mod_eq_of_lt (by scalar_tac)
+  rw [hmod]
   scalar_tac
 
 private theorem u32_saturating_add_one_at_max (x : U32) (h : x.val = U32.max) :
@@ -1411,7 +1418,7 @@ private theorem u32_saturating_add_one_at_max (x : U32) (h : x.val = U32.max) :
   have h1 : (1#u32).val = 1 := by scalar_tac
   simp only [UScalar.val] at h1
   rw [h1, Nat.min_eq_left (by scalar_tac)]
-  simp only [UScalarTy.numBits]
+  simp only [UScalarTy.numBits, U32.max_eq]
   exact Nat.mod_eq_of_lt (by scalar_tac)
 
 private theorem u64_saturating_add_ge_right (x y : U64) :
@@ -1470,8 +1477,10 @@ theorem restart_window_within_deadline_increments (w : RestartWindow) (now_nanos
       r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
   unfold restart_window.RestartWindow.record_restart
   have hlt : now_nanos < w.deadline_nanos := by scalar_tac
-  simp only [hlt, ↓reduceIte, lift, bind_ok, WP.spec_ok, true_and]
-  refine ⟨u32_saturating_add_one_pos w.count, u32_saturating_add_one_val w.count, ?_⟩
+  simp only [hlt, ↓reduceIte, lift, bind_ok]
+  dsimp only
+  simp only [WP.spec_ok]
+  refine ⟨rfl, rfl, rfl, rfl, u32_saturating_add_one_pos w.count, u32_saturating_add_one_val w.count, ?_⟩
   congr 1
 
 /- Informal: once `deadline ≤ now` (the timeout window has expired), `record_restart` resets
@@ -1491,8 +1500,10 @@ theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U6
       r.2 = decide (1 ≤ w.max_restarts.val) ⦄ := by
   unfold restart_window.RestartWindow.record_restart
   have hnot : ¬ (now_nanos < w.deadline_nanos) := by scalar_tac
-  simp only [hnot, ↓reduceIte, lift, bind_ok, WP.spec_ok, true_and]
-  refine ⟨u64_saturating_add_ge_right now_nanos w.timeout_nanos,
+  simp only [hnot, ↓reduceIte, lift, bind_ok]
+  dsimp only
+  simp only [WP.spec_ok]
+  refine ⟨rfl, rfl, rfl, rfl, u64_saturating_add_ge_right now_nanos w.timeout_nanos,
     u64_saturating_add_le_sum now_nanos w.timeout_nanos, ?_⟩
   have h1 : (1#u32).val = 1 := by scalar_tac
   rw [← h1]
@@ -1510,7 +1521,7 @@ theorem restart_window_allowed_matches_limit (w : RestartWindow) (now_nanos : U6
   · have hexp : w.deadline_nanos.val ≤ now_nanos.val := by scalar_tac
     step with restart_window_expired_resets_to_one w now_nanos hexp
     have h1 : (1#u32).val = 1 := by scalar_tac
-    refine ⟨by simp [*, h1], by simp [*, h1]⟩
+    refine ⟨by simp [*], by simp [*]⟩
 
 /- Informal: when `count` is already at `u32::MAX` inside an active window and
 `max_restarts < u32::MAX`, saturating addition keeps `count = u32::MAX` and `allowed = false`
@@ -1523,10 +1534,10 @@ theorem restart_window_saturating_overflow_stays_denied (w : RestartWindow) (now
       r.1.count.val = U32.max ∧ r.2 = false ⦄ := by
   step with restart_window_within_deadline_increments w now_nanos hleft
   have hsat := u32_saturating_add_one_at_max w.count hmax
-  refine ⟨by simp [*, hsat], ?_⟩
+  refine ⟨by simp [*], ?_⟩
   have hnotle : ¬ (r.1.count.val ≤ w.max_restarts.val) := by
     rw [‹r.1.count = core.num.U32.saturating_add w.count 1#u32›, hsat]
     scalar_tac
-  simp [*, hnotle]
+  simp [*]
 
 end RemoteDomain.Proofs

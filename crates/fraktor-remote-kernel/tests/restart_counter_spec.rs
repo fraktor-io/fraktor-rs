@@ -158,6 +158,9 @@ impl Harness {
 #[test]
 fn remote_restart_counter_replay() {
   for (run, rows) in load::<Value>(include_str!("remote_restart_counter_traces.json")) {
+    if run.starts_with("bug") {
+      continue;
+    }
     let mut harness = Harness::new();
     let diff = mismatch(&rows, |action| harness.apply(action));
     assert!(diff.is_none(), "{run}: {diff:#?}");
@@ -166,7 +169,7 @@ fn remote_restart_counter_replay() {
 
 #[test]
 fn remote_restart_counter_rejects_mutants() {
-  let traces = load::<Value>(include_str!("remote_restart_counter_bug_runs_traces.json"));
+  let traces = load::<Value>(include_str!("remote_restart_counter_traces.json"));
   let cases = [
     (
       "bugNoResetOnExpiryTest",

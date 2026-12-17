@@ -6,7 +6,7 @@
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-remote-kernel/tests/remote_restart_counter_bug_runs_traces.json"
+    "crates/fraktor-remote-kernel/tests/remote_restart_counter_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

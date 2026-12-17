@@ -27190,6 +27190,19 @@ nodes:
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/fraktor-remote-kernel/tests/restart_counter_spec.rs
+    tests_not_counted:
+    - test: domain_window_saturates_count_at_u32_max
+      kind: auxiliary
+      reason: 'Domain value object saturation boundary test for RestartWindow (#550).'
+    - test: fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay
+      kind: auxiliary
+      reason: 'Deterministic fake clock, timer saturation, and transport tests for fraktor-remote-testkit (#550).'
+    - test: remote_restart_counter_replay
+      kind: auxiliary
+      reason: 'Quint MBT positive trace replay against RestartCounter (#550).'
+    - test: remote_restart_counter_rejects_mutants
+      kind: auxiliary
+      reason: 'Quint MBT negative control mutant divergence assertions against RestartCounter (#550).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RollingEventLogSimulationSpec.scala
