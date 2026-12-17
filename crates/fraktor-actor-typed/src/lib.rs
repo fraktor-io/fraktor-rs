@@ -31,6 +31,7 @@ pub mod adapter;
 pub mod behavior;
 pub mod context;
 pub mod eventstream;
+pub mod extension;
 pub mod internal;
 pub mod logging;
 pub mod pattern;

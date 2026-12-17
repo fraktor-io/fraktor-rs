@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use std::{env, panic, process};
+use std::{cell::Cell, env, panic, process};
 
 const RAW: &str = "SF:a.rs\nFN:3,outer\nFN:3,inner\nFNF:2\nDA:3,9\nDA:5,0\nLF:3\nLH:1\nend_of_record\n";
 const SUMMARY: &str = "SF:a.rs\nLF:3\nLH:1\nend_of_record\n";
@@ -388,4 +388,38 @@ fn unmatched_subview_names_the_function() {
 #[should_panic(expected = "a.rs: 5|0|unused()")]
 fn disagreeing_function_names_the_source_line() {
   verify(RAW, VIEW, &FUNCTIONS.replace("5|0", "5|1"), (3, 1));
+}
+
+#[test]
+fn macro_lookups_reuse_the_first_parse_of_a_source_file() {
+  let file = env::temp_dir().join(format!("coverage-macro-{}.rs", process::id()));
+  fs::write(&file, "fn f() {}\nmacro_rules! m {\n  () => {};\n}\n").expect("write source");
+  let file = file.to_str().expect("utf-8 temp path");
+  assert!(in_macro(file, 3));
+  fs::remove_file(file).expect("remove source");
+  assert!(in_macro(file, 3), "later objects reuse the parsed tokens");
+  assert!(!in_macro(file, 1));
+}
+
+#[test]
+fn each_source_path_is_parsed_once_and_paths_stay_separate() {
+  let parses = Cell::new(0);
+  let parse = |text: &'static str| {
+    let parses = &parses;
+    move |_: &str| {
+      parses.set(parses.get() + 1);
+      text.parse().ok()
+    }
+  };
+  let one: Vec<_> =
+    (0..3).map(|_| source_tokens("/cache/one.rs", parse("fn one() {}")).map(|t| t.to_string())).collect();
+  assert_eq!(parses.get(), 1);
+  assert!(one.iter().all(|tokens| tokens.as_deref() == Some("fn one () { }")));
+  let two = source_tokens("/cache/two.rs", parse("fn two() {}")).map(|t| t.to_string());
+  assert_eq!(parses.get(), 2);
+  assert_eq!(two.as_deref(), Some("fn two () { }"));
+  for _ in 0..2 {
+    assert!(source_tokens("/cache/broken.rs", parse("fn (")).is_none());
+  }
+  assert_eq!(parses.get(), 3, "an unparseable file is also parsed once");
 }

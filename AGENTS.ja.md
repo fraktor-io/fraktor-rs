@@ -12,6 +12,7 @@
 
 - Apache Pekko v2.0.0（Apache-2.0）が約束する振る舞いを保つ。互換性を保った拡張は、既定の振る舞いを原典と同じにする。環境差やケース除外は承認を得て記録する。[移植と設計](docs/guides/porting-and-design.md)・[移植規約](docs/guides/porting-rules.ja.md)
 - **クリーンルームとライセンス方針**：OpenJDK・GPL・LGPL・AGPL のコードや成果物を参照・複製・依存することを厳禁とし、Java から逐語的に移さない。実装する担当は JDK や GPL 系の実装のソースを読まない。根拠は Apache Pekko v2.0.0 の公開の振る舞いと Spec、Rust の標準ライブラリと依存 crate の公開 API の文書に限る。Cargo の依存は `deny.toml` が許可する 6 つの SPDX ライセンス（`Apache-2.0`、`MIT`、`BSD-2-Clause`、`BSD-3-Clause`、`Unicode-3.0`、`MPL-2.0`）のみとする。GPL 系でしか使えない依存を足さない。[GPL 系のコードと依存](docs/guides/porting-and-design.md#9-gpl-系のコードと依存を入れない)
+- **config 系の参照の例外（#974）**：`fraktor-config-*` に限り、Lightbend `config` v1.4.9 の `HOCON.md`・`README.md`・`config/src/test` も根拠にしてよい。`config/src/main` は読まず、原典の試験の本体やベクタは写さない。[GPL 系のコードと依存](docs/guides/porting-and-design.md#9-gpl-系のコードと依存を入れない)
 - `port`・`kernel`・`kernel-domain`・`adaptor` の境界を守る。製品コードに試験用の処理を足さず、構造規約は `syn-check` の抑制なしで満たす。外部依存を最小限にし、`parking_lot` を追加しない。[Rust コーディング規約](docs/guides/coding-rules.ja.md)・[設計と Rust の構造規約](docs/guides/porting-and-design.md#6-モジュール構造命名境界構造規約)
 - 原典 Spec を先に移す（テスト先行・RED 確認）。実時間を待つ試験には `FRAKTOR_TEST_TIME_FACTOR`（`dilated`）を適用する。[Spec 移植と試験](docs/guides/testing-and-verification.md)
 - 変えた振る舞いを Quint で検証し、対象に応じて実経路の MBT と負の対照、純粋な判定の Lean 4 証明を同じ PR に入れる。[Quint と MBT](docs/guides/testing-and-verification.md#3-quint-と-mbt)・[Lean 4 と Aeneas](docs/guides/lean-aeneas.md)

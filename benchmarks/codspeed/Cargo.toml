@@ -34,5 +34,9 @@ harness = false
 name = "remote_codec"
 harness = false
 
+[[bench]]
+name = "serialization_addressing"
+harness = false
+
 [profile.bench]
 debug = "line-tables-only"
