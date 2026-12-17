@@ -32,8 +32,8 @@ crates/fraktor-stream-kernel/src/async_map map 6
 crates/fraktor-stream-kernel/src/async_map map_async 6
 crates/fraktor-stream-kernel/src/async_time - 30
 crates/fraktor-stream-kernel/src/kernel/compression zstd 6
-crates/fraktor-stream-kernel/src/kernel/graph_ops - 36
-crates/fraktor-stream-kernel/src/kernel/operators - 30
+crates/fraktor-stream-kernel/src/kernel/graph_ops - 41
+crates/fraktor-stream-kernel/src/kernel/operators - 31
 crates/fraktor-stream-kernel/src/kernel/stage - 23
 crates/fraktor-stream-kernel/src/kernel/stage async 6
 crates/fraktor-stream-kernel-domain/src/port port 7
