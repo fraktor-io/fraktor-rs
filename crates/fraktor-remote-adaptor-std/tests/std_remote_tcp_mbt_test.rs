@@ -118,7 +118,7 @@ fn run_loopback(
   let w = thread::spawn(move || {
     let mut c = StdTcpConnection::connect(addr, &c_cfg).expect("connect");
     chunks.iter().for_each(|b| c.write(b));
-    c.shutdown_write().expect("shutdown_write");
+    assert!(matches!(c.shutdown_write(), Ok(()) | Err(TcpTransportError::Closed)));
     c.close();
   });
   let mut srv = listener.accept().expect("accept");
@@ -246,8 +246,9 @@ fn adaptor_edge_cases_and_reentrancy() {
   let w = thread::spawn(move || {
     let mut c = StdTcpConnection::connect(addr, &c_cfg).expect("connect");
     c.write(b"WRONPEKK\x02\x00\x00\x00\x00");
-    c.shutdown_write().expect("shutdown_write");
+    assert!(matches!(c.shutdown_write(), Ok(()) | Err(TcpTransportError::Closed)));
     c.close();
+    assert_eq!(c.shutdown_write(), Err(TcpTransportError::Closed));
   });
   let mut srv = l.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");

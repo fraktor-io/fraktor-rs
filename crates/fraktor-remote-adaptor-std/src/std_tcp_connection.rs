@@ -84,15 +84,19 @@ impl StdTcpConnection {
 
   /// Shuts down the write half of the socket so the peer observes EOF.
   ///
+  /// Maps `ErrorKind::NotConnected` (`ENOTCONN` when the peer already closed the socket) to
+  /// [`TcpTransportError::Closed`] so callers observe a consistent domain error across platforms.
+  ///
   /// # Errors
-  /// Returns [`TcpTransportError::Closed`] or [`TcpTransportError::Io`] on failure.
+  /// Returns [`TcpTransportError::Closed`] if the connection is already closed, or
+  /// [`TcpTransportError::Io`] on any other socket error.
   pub fn shutdown_write(&self) -> Result<(), TcpTransportError> {
-    self
-      .stream
-      .as_ref()
-      .ok_or(TcpTransportError::Closed)?
-      .shutdown(Shutdown::Write)
-      .map_err(|e| TcpTransportError::Io(e.to_string()))
+    let stream = self.stream.as_ref().ok_or(TcpTransportError::Closed)?;
+    match stream.shutdown(Shutdown::Write) {
+      | Ok(()) => Ok(()),
+      | Err(e) if e.kind() == ErrorKind::NotConnected => Err(TcpTransportError::Closed),
+      | Err(e) => Err(TcpTransportError::Io(e.to_string())),
+    }
   }
 
   /// Reads from the socket until EOF, delivering complete frames in order to `sink`.
