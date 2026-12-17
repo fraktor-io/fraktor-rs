@@ -266,7 +266,7 @@ module typed_context_delegate_resolver {
       unhandledSkipped' = unhandledSkipped,
       foreignCellAccepted' = foreignCellAccepted,
       debugEnabled' = debugEnabled,
-      deserLogBroken' = deserLogBroken or (deserLogOnInvalid != expected),
+      deserLogBroken' = (deserLogBroken or (deserLogOnInvalid != expected)),
     },
   }
 
@@ -283,7 +283,7 @@ module typed_context_delegate_resolver {
       unhandledSkipped' = unhandledSkipped,
       foreignCellAccepted' = foreignCellAccepted,
       debugEnabled' = debugEnabled,
-      deserLogBroken' = deserLogBroken or (deserLogOnForeign != expected),
+      deserLogBroken' = (deserLogBroken or (deserLogOnForeign != expected)),
     },
   }
 
@@ -300,7 +300,7 @@ module typed_context_delegate_resolver {
       unhandledSkipped' = unhandledSkipped,
       foreignCellAccepted' = foreignCellAccepted,
       debugEnabled' = debugEnabled,
-      deserLogBroken' = deserLogBroken or (deserLogOnMissing != expected),
+      deserLogBroken' = (deserLogBroken or (deserLogOnMissing != expected)),
     },
   }
 
