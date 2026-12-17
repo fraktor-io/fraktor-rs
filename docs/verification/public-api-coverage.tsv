@@ -8,6 +8,14 @@ pub async fn fraktor_actor_kernel::kernel::pattern::pipe_to_selection<T, E>(futu
 pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E> where F: Future<Output = Result<T, E>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
+pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<TokioTcpListener, TokioTransportError>	remote-bundle
+pub async fn fraktor_remote::TokioRemoteBundle::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError>	remote-bundle
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::flush_outbound(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
 pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	gap-host-sync
 pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	gap-host-sync
 pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	gap-host-sync
@@ -419,6 +427,16 @@ pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_transport(mut self,
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::requires_non_tls_warning(&self) -> bool	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::transport(&self) -> TokioTransportKind	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_bind_port(mut self, port: u16) -> Self	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_frame_limits(mut self, max_frame_size: usize, max_large_frame_size: usize) -> Self	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_transport(mut self, transport: TokioTransportKind) -> Self	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind_port(&self) -> u16	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_port(&self) -> u16	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::as_str(self) -> &'static str	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::is_tls(self) -> bool	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
@@ -1494,6 +1512,8 @@ pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_remote_adaptor_std::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
+pub enum fraktor_remote_adaptor_tokio::TokioTransportError	remote-adaptor-tokio-tcp
+pub enum fraktor_remote_adaptor_tokio::TokioTransportKind	remote-adaptor-tokio-tcp
 pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
@@ -3832,6 +3852,14 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TcpBindConfig	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::clock() -> StdRemoteClock	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<StdTcpConnection, TcpTransportError>	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::timer() -> StdRemoteTimer	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TokioBindConfig	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::clock() -> TokioRemoteClock	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::timer() -> TokioRemoteTimer	remote-bundle
 pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::events(&self) -> Vec<String>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::StdRemoteClock::new() -> Self	remote-adaptor-std-tcp
@@ -3849,6 +3877,16 @@ pub fn fraktor_remote_adaptor_std::StdTcpListener::close(self, recorder: &dyn Re
 pub fn fraktor_remote_adaptor_std::TcpBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::TcpBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteClock::new() -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::new() -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::next_deadline(&self) -> Option<Instant>	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::poll_due(&mut self, now: Instant) -> Vec<TimerKey>	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind_host(&self) -> &str	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_host(&self) -> &str	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
@@ -6338,6 +6376,19 @@ pub fraktor_remote_adaptor_std::TransportKind::ArteryTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTlsTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ClassicNettySsl	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ClassicNettyTcp	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::Closed	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::FailedToBind(String)	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::FrameTooLarge	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::InvalidFrameLength	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::InvalidMagic	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::Io(String)	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::Truncated	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::UnknownStream(u8)	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryAeronUdp	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTcp	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTlsTcp	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettySsl	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettyTcp	remote-adaptor-tokio-tcp
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
@@ -7713,6 +7764,8 @@ pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-rout
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_remote::StdRemoteBundle	remote-bundle
+pub struct fraktor_remote::TokioRemoteBundle	remote-bundle
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdRemoteClock	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdRemoteTimer	remote-adaptor-std-tcp
@@ -7720,6 +7773,11 @@ pub struct fraktor_remote_adaptor_std::StdTcpConnection	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdTcpListener	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::TcpBindConfig	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::TracingFlightRecorder	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioBindConfig	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioRemoteClock	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioRemoteTimer	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioTcpConnection	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioTcpListener	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
