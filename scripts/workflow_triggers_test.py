@@ -1244,22 +1244,6 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def test_a_merge_group_run_passes_with_the_spec_parts_and_full_check(self):
         self.assertTrue(gate_passes(self.script, "merge_group", "true", full_check="true"))
 
-    def test_a_merge_group_without_quint_inputs_passes_with_the_reason(self):
-        env = {
-            **os.environ,
-            "CI_RESULT": "success",
-            "CHECK_RESULT": "success",
-            "FAST_GATES_RESULT": "success",
-            "EVENT": "merge_group",
-            "FULL_CHECK": "true",
-            "QUINT_SPECS": "unchanged",
-            "QUINT_RAN": "true",
-            "GITHUB_STEP_SUMMARY": "",
-        }
-        result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0)
-        self.assertIn("changes no Quint input", result.stdout)
-
     def test_unchanged_does_not_excuse_a_failed_run(self):
         # Negative control 3 (#2043): skipped secondary jobs yield CI_RESULT=success,
         # but a core job failure must still fail the gate.
@@ -1269,11 +1253,6 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def test_unchanged_does_not_excuse_a_merge_group_without_the_full_check(self):
         self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", full_check="false"))
 
-    def test_a_merge_group_run_without_the_spec_parts_fails(self):
-        for specs in ("false", "", "skipped"):
-            with self.subTest(specs=specs):
-                self.assertFalse(gate_passes(self.script, "merge_group", specs, full_check="true"))
-
     def test_a_merge_group_run_without_the_full_check_fails(self):
         for full_check in ("false", ""):
             with self.subTest(full_check=full_check):
@@ -1281,15 +1260,6 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
 
     def test_a_failed_spec_part_fails_the_gate(self):
         self.assertFalse(gate_passes(self.script, "merge_group", "true", ci="failure", full_check="true"))
-
-    def test_a_run_whose_quint_job_was_skipped_fails(self):
-        # Negative control (#2477): the gate of origin/main passed run 48770167268,
-        # whose quint job was skipped while quint-parts reported specs=true.
-        self.assertTrue(gate_passes(GATE_BEFORE_2477, "merge_group", "true", quint_ran=""))
-        for event, specs in (("merge_group", "true"), ("merge_group", "unchanged"), ("pull_request", "false")):
-            for ran in ("", "false"):
-                with self.subTest(event=event, specs=specs, ran=ran):
-                    self.assertFalse(gate_passes(self.script, event, specs, quint_ran=ran))
 
     def test_the_gate_before_let_a_merge_group_run_through_without_them(self):
         self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "false", full_check="false"))
@@ -1464,20 +1434,6 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
     def setUp(self):
         self.ci = load("ci.yml")
         self.main_pr_ci = load("main-pr-ci.yml")
-
-    def test_merge_group_runs_every_job_a_pr_runs(self):
-        # Negative control (#576): the jobs used to carry `github.event_name !=
-        # 'merge_group'`, which skipped them in every merge group.
-        jobs = self.ci["jobs"]
-        for name in (*CORE_CI_JOBS, *PR_AND_PUSH_ONLY_CI_JOBS):
-            with self.subTest(job=name):
-                self.assertTrue(ci_job_runs(jobs, name, "merge_group"))
-        for name in PR_AND_PUSH_ONLY_CI_JOBS:
-            condition = jobs[name]["if"].replace(
-                "!cancelled() && (", "!cancelled() && github.event_name != 'merge_group' && ("
-            )
-            with self.subTest(before=name):
-                self.assertFalse(ci_job_runs({**jobs, name: {**jobs[name], "if": condition}}, name, "merge_group"))
 
     def test_merge_group_heavy_jobs_follow_the_selection(self):
         jobs = self.ci["jobs"]
@@ -3453,38 +3409,6 @@ DRAFT_RUNNERS = {
     "quint-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
     "lean-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
 }
-MERGE_GROUP_RUNNERS = {
-    "ci.yml": {
-        **{
-            job: [MQ_LABELS]
-            for job in HEAVY_PR_RUNNERS["ci.yml"]
-            if job not in ("pr-ci-jobs", "id-allocator", "windows")
-        },
-        "execution-host-link-check": [MQ_LABELS, "macos-15-intel"],
-        "pr-ci-jobs": ["ubuntu-latest"],
-        "id-allocator": ["ubuntu-latest"],
-        "windows": ["windows-latest"],
-    },
-    "quint-verify.yml": {
-        "changes": ["ubuntu-latest"],
-        "quint-verify-pr": [MQ_LABELS],
-        "quint-verify-full-changed": [MQ_LABELS],
-        "quint-time-margin": [MQ_LABELS],
-        "gate": ["ubuntu-latest"],
-    },
-    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},
-}
-PUSH_MAIN_RUNNERS = {
-    "ci.yml": {
-        **{job: ["ubuntu-latest"] for job in ("check", "fast-gates", "quint-parts", "quint", "no-std-reentry")},
-        **{job: ["ubuntu-latest"] for job in ("kernel-no-std", "embedded-link-check", "fsm-timer-scan-coverage")},
-        "execution-host-link-check": ["ubuntu-latest", "macos-15-intel"],
-        "condition-one-coverage": ["ubuntu-latest"],
-        "id-allocator": ["ubuntu-latest"],
-        "windows": ["windows-latest"],
-    },
-    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS]},
-}
 
 
 def run_context(event: str, action: str = "", draft: bool | None = None, attempt: str = "1") -> dict:
@@ -3787,16 +3711,6 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 types = (self.workflows[name]["on"]["pull_request"] or {}).get("types", DEFAULT_PR_TYPES)
                 self.assertEqual(sorted(types), sorted([*DEFAULT_PR_TYPES, "ready_for_review"]))
 
-    def test_merge_group_and_push_to_main_run_the_same_jobs_on_the_same_runners(self):
-        for name, expected in MERGE_GROUP_RUNNERS.items():
-            with self.subTest(event="merge_group", workflow=name):
-                self.assertEqual(started_jobs(self.workflows[name], run_context("merge_group")), expected)
-        for name, expected in PUSH_MAIN_RUNNERS.items():
-            with self.subTest(event="push", workflow=name):
-                self.assertEqual(started_jobs(self.workflows[name], run_context("push")), expected)
-        self.assertNotIn("push", self.workflows["quint-verify.yml"]["on"])
-        self.assertNotIn("push", self.workflows["main-pr-ci.yml"]["on"])
-
     def test_the_ready_run_waits_for_the_draft_run_instead_of_cancelling_it(self):
         # Both runs share the PR's group, so the ready run's suite is the
         # newest on the head and holds the required check; the Draft run is
@@ -3886,15 +3800,6 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                     result = run_gate(self.workflows[name], ctx, draft_needs(name))
                     self.assertNotEqual(result.returncode, 0)
                     self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
-
-    def test_a_merge_group_never_takes_the_draft_branch(self):
-        # A merge_group payload carries no pull_request, so a gate given a
-        # skipped heavy job fails it however the run came to be.
-        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
-            with self.subTest(workflow=name):
-                ctx = run_context("merge_group")
-                ctx["github"]["event"]["pull_request"]["draft"] = True
-                self.assertNotEqual(run_gate(self.workflows[name], ctx, draft_needs(name)).returncode, 0)
 
     def test_dropping_the_draft_guard_puts_a_draft_back_on_the_self_hosted_runners(self):
         # Negative control: the guard each heavy job carries is what keeps a

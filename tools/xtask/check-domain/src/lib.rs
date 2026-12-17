@@ -30,6 +30,7 @@ mod plan;
 pub use plan::CheckPlan;
 mod release;
 pub use release::{release, NextestReleaseAsset};
+pub mod merge_group_gate;
 
 /// A name alone is ambiguous across packages and test targets.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
