@@ -25,6 +25,10 @@ use fraktor_persistence_port::{
   SnapshotSelection, SnapshotStorePort,
 };
 
+type Pc<T> = PortCompletion<T>;
+type Env = ReadJournalEnvelope;
+type RjErr = ReadJournalError;
+
 struct StubPlugins;
 
 fn sample_record(id: &str, sequence_nr: u64) -> JournalRecord {
@@ -77,65 +81,40 @@ impl JournalPort for StubPlugins {
 }
 
 impl SnapshotStorePort for StubPlugins {
-  fn load_snapshot(
-    &self,
-    _: &str,
-    _: SnapshotSelection,
-    cb: PortCompletion<Result<Option<SnapshotRecord>, SnapshotError>>,
-  ) {
+  fn load_snapshot(&self, _: &str, _: SnapshotSelection, cb: Pc<Result<Option<SnapshotRecord>, SnapshotError>>) {
     cb.complete(Ok(None));
   }
-
-  fn save_snapshot(&self, _: SnapshotRecord, cb: PortCompletion<Result<(), SnapshotError>>) {
+  fn save_snapshot(&self, _: SnapshotRecord, cb: Pc<Result<(), SnapshotError>>) {
     cb.complete(Ok(()));
   }
-  fn delete_snapshot(&self, _: &str, _: u64, _: Option<u64>, cb: PortCompletion<Result<(), SnapshotError>>) {
+  fn delete_snapshot(&self, _: &str, _: u64, _: Option<u64>, cb: Pc<Result<(), SnapshotError>>) {
     cb.complete(Ok(()));
   }
-  fn delete_snapshots(&self, _: &str, _: SnapshotSelection, cb: PortCompletion<Result<(), SnapshotError>>) {
+  fn delete_snapshots(&self, _: &str, _: SnapshotSelection, cb: Pc<Result<(), SnapshotError>>) {
     cb.complete(Ok(()));
   }
 }
 
 impl DurableStateStorePort for StubPlugins {
-  fn get_object(&self, _: &str, cb: PortCompletion<Result<(Option<DurableStateRecord>, u64), DurableStateError>>) {
+  fn get_object(&self, _: &str, cb: Pc<Result<(Option<DurableStateRecord>, u64), DurableStateError>>) {
     cb.complete(Ok((None, 2)));
   }
-
-  fn upsert_object(&self, r: DurableStateRecord, cb: PortCompletion<Result<(), DurableStateError>>) {
-    cb.complete(if r.revision == 0 {
-      Err(DurableStateError::RevisionConflict { expected: 1, actual: 0 })
-    } else {
-      Ok(())
-    });
+  fn upsert_object(&self, _: DurableStateRecord, cb: Pc<Result<(), DurableStateError>>) {
+    cb.complete(Ok(()));
   }
-
-  fn delete_object(&self, _: &str, _: Option<u64>, cb: PortCompletion<Result<(), DurableStateError>>) {
+  fn delete_object(&self, _: &str, _: Option<u64>, cb: Pc<Result<(), DurableStateError>>) {
     cb.complete(Ok(()));
   }
 }
 
 impl ReadJournalPort for StubPlugins {
-  fn events_by_persistence_id(
-    &self,
-    _: &str,
-    _: u64,
-    _: u64,
-    _: usize,
-    cb: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>,
-  ) {
+  fn events_by_persistence_id(&self, _: &str, _: u64, _: u64, _: usize, cb: Pc<Result<Vec<Env>, RjErr>>) {
     cb.complete(Ok(Vec::new()));
   }
-  fn events_by_tag(
-    &self,
-    _: &str,
-    _: &ReadJournalOffset,
-    _: usize,
-    cb: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>,
-  ) {
+  fn events_by_tag(&self, _: &str, _: &ReadJournalOffset, _: usize, cb: Pc<Result<Vec<Env>, RjErr>>) {
     cb.complete(Ok(Vec::new()));
   }
-  fn persistence_ids(&self, _: Option<&str>, _: usize, cb: PortCompletion<Result<Vec<String>, ReadJournalError>>) {
+  fn persistence_ids(&self, _: Option<&str>, _: usize, cb: Pc<Result<Vec<String>, RjErr>>) {
     cb.complete(Ok(Vec::new()));
   }
   fn durable_state_changes(
@@ -143,7 +122,7 @@ impl ReadJournalPort for StubPlugins {
     _: &str,
     _: &ReadJournalOffset,
     _: usize,
-    cb: PortCompletion<Result<Vec<ReadJournalChange>, ReadJournalError>>,
+    cb: Pc<Result<Vec<ReadJournalChange>, RjErr>>,
   ) {
     cb.complete(Ok(Vec::new()));
   }
@@ -237,6 +216,8 @@ fn selection_and_errors_match_specifications() {
   assert!(DurableStateError::RevisionConflict { expected: 3, actual: 2 }.is_revision_conflict());
   assert!(ReadJournalError::UnsupportedQuery("tag".into()).to_string().contains("tag"));
   assert_eq!(ReadJournalOffset::default(), ReadJournalOffset::NoOffset);
+  assert_eq!(format!("{:?}", ReadJournalOffset::TimeBasedUuid("raw-uuid".into())), "TimeBasedUuid(..)");
+  assert_eq!(format!("{:?}", ReadJournalOffset::Opaque("raw-tok".into())), "Opaque(..)");
 
   let unsorted = JournalWriteBatch::new(
     String::from("p-1"),

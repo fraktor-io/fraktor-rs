@@ -17,9 +17,10 @@
 //! Cursor offset representation for read-journal event and state-change queries.
 
 use alloc::boxed::Box;
+use core::fmt;
 
 /// Offset cursor passed to and returned by [`crate::ReadJournalPort`] queries.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub enum ReadJournalOffset {
   /// Start from the beginning of the query stream.
   #[default]
@@ -30,4 +31,15 @@ pub enum ReadJournalOffset {
   TimeBasedUuid(Box<str>),
   /// Backend-defined opaque cursor token.
   Opaque(Box<str>),
+}
+
+impl fmt::Debug for ReadJournalOffset {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::NoOffset => f.write_str("NoOffset"),
+      | Self::Sequence(seq) => f.debug_tuple("Sequence").field(seq).finish(),
+      | Self::TimeBasedUuid(_) => f.write_str("TimeBasedUuid(..)"),
+      | Self::Opaque(_) => f.write_str("Opaque(..)"),
+    }
+  }
 }
