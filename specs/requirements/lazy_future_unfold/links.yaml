@@ -43,8 +43,9 @@ scenarios:
     - resourceRestartClose
     - aggregateFlushBoundary
     - completeLazyStage
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/lazy_future_unfold/lazy_future_unfold_mbt_test.rs::replays_lazy_future_unfold
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:53-67
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:655-773
@@ -58,8 +59,9 @@ scenarios:
     - neverMatHasZeroFactoryCalls
     quint_actions:
     - cancelBeforeLazyTrigger
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/lazy_future_unfold/lazy_future_unfold_mbt_test.rs::replays_lazy_future_unfold
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:48-52
 negative_control_runs:
@@ -68,36 +70,31 @@ negative_control_runs:
     - EARS-SLF-001
     breaks:
     - factoryNeverCalledBeforeTrigger
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
   bugFactoryCalledAfterNeverMatTest:
     ears_ids:
     - EARS-SLF-002
     breaks:
     - neverMatHasZeroFactoryCalls
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
   bugDoubleCloseResourceTest:
     ears_ids:
     - EARS-SLF-003
     breaks:
     - closeAtMostOncePerGeneration
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
   bugCloseDuringPendingReadTest:
     ears_ids:
     - EARS-SLF-004
     breaks:
     - noCloseWhileAsyncReadPending
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
   bugCloseWithoutCreateTest:
     ears_ids:
     - EARS-SLF-005
     breaks:
     - noCloseWithoutCreate
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: produce one element from already successful Future
@@ -925,12 +922,14 @@ source_cases:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
   case: split aggregator by total duration
   scenarios:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
   case: down stream back pressure should not miss data on completion with pull on
     start
@@ -938,12 +937,14 @@ source_cases:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
   case: drop current aggregate when timer predicate throws and supervision is Resume
   scenarios:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 gaps:
 - id: GAP-SLF-001
   kind: unported-stage6
@@ -953,3 +954,7 @@ gaps:
   kind: cross-stage-dependency
   issue: '#77'
   note: LazySourceSpec の KillSwitch 利用ケースは段 8（#1896）着地後に検証
+- id: GAP-SLF-003
+  kind: unported-stage6
+  issue: '#75'
+  note: AggregateWithBoundaryStage has no emitOnTimer option yet, so the timer-driven harvest cases wait for #75
