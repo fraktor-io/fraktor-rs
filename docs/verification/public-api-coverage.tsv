@@ -1326,6 +1326,7 @@ pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdo
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
+pub enum fraktor_actor_typed::eventstream::AllDeadLetters	data-value
 pub enum fraktor_actor_typed::internal::supervision::SupervisorSignal	gap-typed-runtime
 pub enum fraktor_actor_typed::logging::LogLevel	gap-actor-event
 pub enum fraktor_actor_typed::props::DispatcherSelector	data-value
@@ -3379,6 +3380,11 @@ pub fn fraktor_actor_typed::eventstream::EventStream::get(system: &(impl Classic
 pub fn fraktor_actor_typed::eventstream::EventStream::publish<E: Send + 'static>(event: E) -> EventStreamCommand	typed-event-stream
 pub fn fraktor_actor_typed::eventstream::EventStream::subscribe<E: Clone + Send + 'static>(subscriber: ActorRef<E>) -> EventStreamCommand	typed-event-stream
 pub fn fraktor_actor_typed::eventstream::EventStream::unsubscribe<M: 'static>(subscriber: ActorRef<M>) -> EventStreamCommand	typed-event-stream
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::classic(&self) -> &ClassicSuppressedDeadLetter	stored-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::from_classic(classic: ClassicSuppressedDeadLetter) -> Self	data-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::recipient(&self) -> &ClassicActorRef	stored-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::sender(&self) -> &ClassicActorRef	stored-value
+pub fn fraktor_actor_typed::eventstream::SuppressedDeadLetter::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	stored-value
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::classic(&self) -> &ClassicUnhandledMessage	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::from_classic(classic: ClassicUnhandledMessage) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::recipient(&self) -> &ClassicActorRef	gap-actor-event
@@ -5866,6 +5872,10 @@ pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::PreRestart	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
 pub fraktor_actor_typed::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
+pub fraktor_actor_typed::eventstream::AllDeadLetters::DeadLetter(DeadLetter)	data-value
+pub fraktor_actor_typed::eventstream::AllDeadLetters::Dropped(Dropped)	data-value
+pub fraktor_actor_typed::eventstream::AllDeadLetters::SuppressedDeadLetter(SuppressedDeadLetter)	data-value
+pub fraktor_actor_typed::eventstream::AllDeadLetters::UnhandledMessage(UnhandledMessage)	data-value
 pub fraktor_actor_typed::internal::supervision::SupervisorSignal::ResetRestartCount { current: u32, owner_id: u64 }	gap-typed-runtime
 pub fraktor_actor_typed::internal::supervision::SupervisorSignal::ScheduledRestart { owner_id: u64 }	gap-typed-runtime
 pub fraktor_actor_typed::logging::LogLevel::Debug	gap-actor-event
@@ -7089,6 +7099,7 @@ pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event
 pub struct fraktor_actor_typed::eventstream::Dropped	data-value
 pub struct fraktor_actor_typed::eventstream::EventStream	stored-value
 pub struct fraktor_actor_typed::eventstream::EventStreamCommand	stored-value
+pub struct fraktor_actor_typed::eventstream::SuppressedDeadLetter	data-value
 pub struct fraktor_actor_typed::eventstream::UnhandledMessage	gap-actor-event
 pub struct fraktor_actor_typed::internal::receptionist::LocalReceptionist	data-value
 pub struct fraktor_actor_typed::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
