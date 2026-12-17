@@ -23,8 +23,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, LogClass, LogEvent, LogLevel, LogPublisher};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, PoisonPill, PoolKind, Props, RouterConfig,
-  UnhandledMessage,
+  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+  Actor, ActorContext, PoisonPill, PoolKind, Props, RouterConfig, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::event::{ActorEventBus, EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;

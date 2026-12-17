@@ -27,7 +27,8 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, DeadLetterLogLimit, DeadLetterSettings, Props,
+  dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings},
+  Actor, ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::dispatch::ControlMessage;
 use fraktor_actor_kernel::kernel::event::EventClass;

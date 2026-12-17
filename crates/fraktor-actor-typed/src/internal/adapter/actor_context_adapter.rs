@@ -33,9 +33,9 @@ use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
+    dead_letter::DeadLetter,
     scheduler::{Cancellable, FnSchedulerTask},
-    ActorContext as ClassicActorContext, ActorCreationError, DeadLetter, Dropped, Props as ClassicProps,
-    ReceiveTimeoutSetting,
+    ActorContext as ClassicActorContext, ActorCreationError, Dropped, Props as ClassicProps, ReceiveTimeoutSetting,
   },
   message::Message,
   pattern::AskStart,

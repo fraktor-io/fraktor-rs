@@ -28,8 +28,9 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    dead_letter::DeadLetter,
     logging::{Error, LogEvent},
-    DeadLetter, Kill, PoisonPill, Terminated,
+    Kill, PoisonPill, Terminated,
   },
   event::EventClass,
 };

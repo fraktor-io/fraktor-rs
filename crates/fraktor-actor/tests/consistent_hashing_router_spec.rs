@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::{
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig,
+  dead_letter::DeadLetter, Actor, ActorContext, FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

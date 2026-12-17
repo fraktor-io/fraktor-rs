@@ -55,7 +55,7 @@ use serde::Deserialize;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
-  actor::{Actor, ActorContext, ActorSelection, ActorSelectionMessage, DeadLetter, Props},
+  actor::{dead_letter::DeadLetter, Actor, ActorContext, ActorSelection, ActorSelectionMessage, Props},
   event::EventClass,
   executor::Executor,
   message::Message,

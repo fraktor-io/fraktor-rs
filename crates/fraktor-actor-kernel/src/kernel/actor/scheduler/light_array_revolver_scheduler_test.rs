@@ -32,7 +32,7 @@ use crate::kernel::actor::scheduler::{
   SchedulerLogEvent, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
-use crate::kernel::actor::{Actor, ActorContext, DeadLetter, Props, SchedulerSettings};
+use crate::kernel::actor::{dead_letter::DeadLetter, Actor, ActorContext, Props, SchedulerSettings};
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;

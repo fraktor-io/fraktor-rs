@@ -29,8 +29,8 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorIdentity, DeadLetter, Identify, NotInfluenceReceiveTimeout, PoisonPill, PoolKind, Props,
-  ReceiveTimeout, RouterConfig, UnhandledMessage,
+  dead_letter::DeadLetter, Actor, ActorContext, ActorIdentity, Identify, NotInfluenceReceiveTimeout, PoisonPill,
+  PoolKind, Props, ReceiveTimeout, RouterConfig, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

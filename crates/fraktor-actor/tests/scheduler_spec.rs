@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{RestartWindow, SupervisorStrategy};
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, DeadLetter, Props, SchedulerSettings};
+use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Actor, ActorContext, Props, SchedulerSettings};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

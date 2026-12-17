@@ -31,7 +31,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
   ActorError, Directive, RestartLimit, RestartWindow, SupervisorStrategy,
 };
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, Kill, PoisonPill, Props, SchedulerSettings, SuppressedDeadLetter,
+  dead_letter::{DeadLetter, SuppressedDeadLetter},
+  Actor, ActorContext, Kill, PoisonPill, Props, SchedulerSettings,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

@@ -42,8 +42,9 @@ use crate::kernel::{
   actor::actor_system::ActorSystem,
   actor::setup::ActorSystemSetup,
   actor::{
+    dead_letter::SuppressedDeadLetter,
     logging::{Info, LogEvent},
-    Actor, ActorContext, Props, SuppressedDeadLetter,
+    Actor, ActorContext, Props,
   },
   dispatch::SystemMessage,
   event::EventClass,

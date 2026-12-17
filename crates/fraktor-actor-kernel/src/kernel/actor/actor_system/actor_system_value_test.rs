@@ -43,6 +43,8 @@ use super::ActorSystem;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::tests::ChannelBoundary;
 
+use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
+use crate::kernel::actor::dead_letter::DeadLetterSettings;
 use crate::kernel::actor::logging;
 use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::logging::EventSink;
@@ -51,8 +53,6 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::Directive;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::actor::ActorCreationError;
-use crate::kernel::actor::DeadLetterLogLimit;
-use crate::kernel::actor::DeadLetterSettings;
 use crate::kernel::actor::DebugSettings;
 use crate::kernel::event;
 use crate::kernel::event::EventStream;
