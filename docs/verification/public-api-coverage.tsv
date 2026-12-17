@@ -789,6 +789,13 @@ pub const fn fraktor_stream_kernel::kernel::stage::StageLogic::shutdown_counter(
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::actor_ref(&self) -> &ActorRef	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::event_stream(&self) -> &EventStream	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::system(&self) -> &WeakActorSystem	stream-stage-actor
+pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::allow_closed_substream_recreation(&self) -> bool	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::max_substreams(&self) -> NonZeroUsize	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::with_allow_closed_substream_recreation(mut self, allow: bool) -> Self	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::SplitStage::decision(&self) -> SplitDecision	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::id(&self) -> u64	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::max_substreams(&self) -> usize	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::new(max_substreams: usize) -> Self	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::global_offset(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::last_wire_locality(&self) -> Option<WireLocality>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::wired_count(&self) -> usize	gap-stream-runtime
@@ -1387,6 +1394,8 @@ pub enum fraktor_stream_kernel::kernel::io::Truncation	stream-compression-stage
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::substream::SplitDecision	stream-substream-groupby-split
+pub enum fraktor_stream_kernel::kernel::substream::SubstreamEvent<T>	stream-substream-groupby-split
 pub enum fraktor_stream_kernel::kernel::traversal::TraversalStep	gap-stream-runtime
 pub enum fraktor_stream_kernel_domain::actor_interop::AckGate	stream-actor-ref-backpressure-source
 pub enum fraktor_stream_kernel_domain::actor_interop::AckGateAdmission	stream-actor-ref-backpressure-source
@@ -4607,6 +4616,14 @@ pub fn fraktor_stream_kernel::kernel::stage_actor::StageActorReceive::new(receiv
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::clock(&self) -> Option<SharedClock>	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::start(system: &ActorSystem) -> Result<Self, ActorCreationError>	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::with_drain_batch(mut self, batch: usize) -> Self	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::new(max_substreams: NonZeroUsize, key_for: impl Fn(&T) -> Result<K, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SplitStage::after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SplitStage::when(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::cancel(&self, cause: Option<StreamError>)	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::is_closed(&self) -> bool	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::poll_event(&self) -> Option<SubstreamEvent<T>>	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::pull(&self)	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::timeout(&self)	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::decide(&self, error: &StreamError) -> SupervisionDirective	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::keeps_stage_open(&self, error: &StreamError) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::new(decider: impl Fn(&StreamError) -> SupervisionDirective + Send + Sync + 'static) -> Self	gap-stream-runtime
@@ -6133,6 +6150,11 @@ pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { del
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::PropagateFailure	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::substream::SplitDecision::SplitAfter	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SplitDecision::SplitBefore	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Complete	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Element(T)	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Fail(StreamError)	stream-substream-groupby-split
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Compose { combine: ComposeFn, reverse: bool }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::EnterIsland(u32)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::ExitIsland	gap-stream-runtime
@@ -6683,6 +6705,7 @@ pub mod fraktor_stream_kernel::kernel::operators	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
 pub mod fraktor_stream_kernel::kernel::stage	namespace
 pub mod fraktor_stream_kernel::kernel::stage_actor	namespace
+pub mod fraktor_stream_kernel::kernel::substream	stream-substream-groupby-split
 pub mod fraktor_stream_kernel::kernel::supervision	namespace
 pub mod fraktor_stream_kernel::kernel::sync	namespace
 pub mod fraktor_stream_kernel::kernel::traversal	namespace
@@ -7402,6 +7425,10 @@ pub struct fraktor_stream_kernel::kernel::stage::StageLogic	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActor	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActorReceive	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor	stream-stage-actor
+pub struct fraktor_stream_kernel::kernel::substream::GroupByStage<T, K>	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::SubstreamHandle<T>	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::supervision::SupervisionDecider	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::sync::LockCell<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::IslandTracking	gap-stream-runtime
