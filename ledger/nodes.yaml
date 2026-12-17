@@ -28123,7 +28123,8 @@ nodes:
     module: remote
     class: ReliableDeliverySupervisorSpec
     test_cases_approx: 5
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
     kind: pending
     reason: null
@@ -28134,13 +28135,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/reliable_delivery_supervisor_spec.rs
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ActorSelectionQueueDistributionSpec.scala
   name: remote:ActorSelectionQueueDistributionSpec
