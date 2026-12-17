@@ -63,9 +63,9 @@ flowchart TD
     end
 ```
 
-## 全 27 ワークフロー一覧
+## 全 28 ワークフロー一覧
 
-`.github/workflows/` 配下の全 27 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
+`.github/workflows/` 配下の全 28 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
 
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
@@ -80,7 +80,8 @@ flowchart TD
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |
 | [`pr-review-signal.yml`](pr-review-signal.yml)（`PR Review Signal`） | main 宛ての PR（opened、reopened、synchronize、ready_for_review、closed）、全ブランチ宛てのレビューの提出・却下とレビューコメントの作成・削除 | `ubuntu-latest` | トークン権限、チェックアウト、シークレット、成果物を使わず、固定の echo コマンドだけを実行する。同じ PR の新しい通知は前の実行をキャンセルする。 | なし |
 | [draft-ready.yml](draft-ready.yml) | ワークフローとチェック一式の完了、main への push、定期実行、手動実行 | ubuntu-latest | main のコードで Draft 解除の条件を確認する。 | なし |
-| [pr-agent.yml](pr-agent.yml) | 同一リポジトリから main への Draft 以外の PR（作成、再オープン、レビュー準備完了）と、オーナー・メンバー・コラボレーターによるコマンド単独の PR コメント | ubuntu-latest で作成元を確認後、`fraktor-pr-agent` で実行 | `/review` と `/improve` を自動実行。両コマンドと `/describe` は個別に手動実行できる。結果は通常の PR コメントに掲載する。リポジトリ変数に `PR_AGENT_ENABLED=true` と `PR_AGENT_MODEL` を設定する。`OPENAI__API_BASE` はランナーコンテナの非公開 `.env`（権限 `0600`）からのみ渡し、空なら実行を中止する。 | なし |
+| [pr-agent-signal.yml](pr-agent-signal.yml) | main 宛て PR の作成、再オープン、レビュー準備完了 | ubuntu-latest | トークン権限なしで固定メッセージのみを出力する。 | なし |
+| [pr-agent.yml](pr-agent.yml) | PR-Agent Signal の完了、またはオーナー・メンバー・コラボレーターによるコマンド単独の PR コメント | main の定義を使い、ubuntu-latest で対象 PR を確認後、`fraktor-pr-agent` で実行 | 同一リポジトリから main 宛ての、開いている Draft 以外の PR が対象。PR ごとにコマンド別の待機枠を使う。`/review` と `/improve` を自動実行。両コマンドと `/describe` は個別に手動実行できる。結果は通常の PR コメントに掲載する。リポジトリ変数に `PR_AGENT_ENABLED=true` と `PR_AGENT_MODEL` を設定する。`OPENAI__API_BASE` はランナーコンテナの非公開 `.env`（権限 `0600`）からのみ渡し、空なら実行を中止する。ランナー登録前に、グループの利用を `fraktor-io/fraktor-rs/.github/workflows/pr-agent.yml@refs/heads/main` に限定する。 | なし |
 | [pr-readiness.yml](pr-readiness.yml) | `PR Review Signal` の完了（`workflow_run`）、main への push、5分ごと | ubuntu-latest | ベース変更時に即時起動せず、5分ごとの全件照合でmainへの変更とmainからの変更を反映する。読取専用ジョブでmainからビルドし、main宛てPRをSHAごとに集計。複数ページの全解決は入替を識別できないためerrorとする。発行後の再取得に失敗したら今回の成功を可能な範囲で訂正する。 | なし |
 | [pr-readiness-tests.yml](pr-readiness-tests.yml) | 全PR、マージグループ、main更新 | ubuntu-latest | パスによる除外なしでRust CLIの回帰試験とQuintトレースを実行する。 | なし |
 | [`merge-line.yml`](merge-line.yml) (`Merge Line`) | `check_suite`（`completed`）、`workflow_run`（`Main PR CI`、`Docs CI`、`Quint Verify`、`Lean Verify`、`Bug PR MBT` の `completed`）、`push`（`main`）、`schedule`（`*/5 * * * *`） | `ubuntu-latest` | マージ待ち行列を進める（`scripts/merge_line.py`、`scripts/merge_line_github.py`）。`bug` ラベルの PR を先に、次に変更行数の多い順、その次に作成の古い順に並べる。必須チェックが失敗中または実行中の PR（PR が最後に Ready になる前に始まった必須チェックは、Draft 実行のゲートを含めて未報告として扱う）、未解決のレビュースレッドがある PR、コンフリクトのある PR、`merge-hold` ラベルの PR は飛ばす。マージ状態が準備済みで、まだ auto-merge のない PR すべてに head コミットを固定した auto-merge を設定する。`main` より遅れた PR も対象にし（マージグループが `main` の上で試験する）、ブランチは更新しない。コンフリクトのある PR には head ごとに 1 回だけ作成者へのコメントを付ける。マージキューが失敗で外した head は新しい push まで飛ばし、その間 `queue:ejected` ラベルを付ける。同じ head で PR のチェックだけを再実行しても外したままで、新しい push だけが再び対象に戻す。ジョブサマリーには、同じファイルに触れる auto-merge 設定済みの PR の組と共有パスを載せる。リポジトリ変数 `MERGE_LINE_STAGE` が `1` のときはバージョン 1 の動作に戻り、`main` を含む準備済みの最初の PR だけに auto-merge を設定し、`main` より遅れた緑の PR を先頭から 2 件 update-branch し、マージキューに PR がある間は何もしない。リポジトリ変数 `MERGE_LINE_MODE` が `act` のときだけ GitHub App のトークンで実行し、それ以外はジョブサマリーに判断を書くだけのシャドーモード | なし（マージ待ち行列の管理） |

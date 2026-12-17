@@ -1,25 +1,26 @@
 name: PR-Agent
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, ready_for_review]
+  workflow_run:
+    workflows: [PR-Agent Signal]
+    types: [completed]
   issue_comment:
     types: [created]
 
 permissions: {}
 concurrency:
   # Unrelated comments must not replace pending reviews before authorization.
-  group: pr-agent-event-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.comment.id || github.run_id }}
+  group: pr-agent-event-${{ github.event.issue.number || github.event.workflow_run.id }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
   authorize:
     if: >-
-      vars.PR_AGENT_ENABLED == 'true' && vars.PR_AGENT_MODEL != '' &&
+      github.ref == 'refs/heads/main' && vars.PR_AGENT_ENABLED == 'true' && vars.PR_AGENT_MODEL != '' &&
       (
-        (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
-         github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository) ||
         (github.event_name == 'issue_comment' && github.event.issue.pull_request != null &&
          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
          (github.event.comment.body == '/review' || github.event.comment.body == '/improve' ||
@@ -31,17 +32,30 @@ jobs:
     timeout-minutes: 2
     outputs:
       allowed: ${{ steps.check.outputs.allowed }}
+      pr_number: ${{ steps.check.outputs.pr_number }}
+      command: ${{ steps.check.outputs.command }}
     steps:
-      # Comment events omit the head repository. Resolve it before scheduling a private runner.
+      # Treat the event as a pointer only. Recheck the live PR before scheduling a private runner.
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number }}
+          COMMENT: ${{ github.event.comment.body }}
         run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 0
+          case "$GITHUB_EVENT_NAME:$COMMENT" in
+            workflow_run:) command=auto ;;
+            issue_comment:/review|issue_comment:/improve|issue_comment:/describe) command=${COMMENT#/} ;;
+            *) exit 0 ;;
+          esac
           head_repo=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
             --jq 'select(.state == "open" and .draft == false and .base.ref == "main") | .head.repo.full_name')
           if [[ "$head_repo" == "$GITHUB_REPOSITORY" ]]; then
-            echo "allowed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "allowed=true"
+              echo "pr_number=$PR_NUMBER"
+              echo "command=$command"
+            } >> "$GITHUB_OUTPUT"
           fi
 
   agent:
@@ -52,14 +66,14 @@ jobs:
       contents: read
       pull-requests: write
     concurrency:
-      group: pr-agent-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: pr-agent-review-${{ needs.authorize.outputs.pr_number }}-${{ needs.authorize.outputs.command }}
       cancel-in-progress: false
     timeout-minutes: 20
     steps:
       - name: Publish summary comments with the preinstalled PR-Agent CLI
         env:
-          PR_URL: ${{ github.server_url }}/${{ github.repository }}/pull/${{ github.event.pull_request.number || github.event.issue.number }}
-          COMMAND: ${{ github.event.comment.body }}
+          PR_NUMBER: ${{ needs.authorize.outputs.pr_number }}
+          COMMAND: ${{ needs.authorize.outputs.command }}
           GITHUB__USER_TOKEN: ${{ github.token }}
           OPENAI__KEY: unused
           CONFIG__MODEL: ${{ vars.PR_AGENT_MODEL }}
@@ -81,11 +95,13 @@ jobs:
           test -n "${OPENAI__API_BASE:-}"
           # Client diagnostics may contain the private endpoint. Preserve only exit status.
           exec >/dev/null 2>&1
-          python3 -c 'from importlib.metadata import version; import sys; sys.exit(version("pr-agent") != "0.50.0")'
-          case "$GITHUB_EVENT_NAME:$COMMAND" in
-            pull_request:) python3 -m pr_agent.cli --pr_url="$PR_URL" review
-                           python3 -m pr_agent.cli --pr_url="$PR_URL" improve ;;
-            issue_comment:/review) python3 -m pr_agent.cli --pr_url="$PR_URL" review ;;
-            issue_comment:/improve) python3 -m pr_agent.cli --pr_url="$PR_URL" improve ;;
-            issue_comment:/describe) python3 -m pr_agent.cli --pr_url="$PR_URL" describe ;;
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 0
+          case "$COMMAND" in
+            auto) set -- review improve ;;
+            review|improve|describe) set -- "$COMMAND" ;;
+            *) exit 0 ;;
           esac
+          python3 -c 'from importlib.metadata import version; import sys; sys.exit(version("pr-agent") != "0.50.0")'
+          for command in "$@"; do
+            python3 -m pr_agent.cli --pr_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" "$command"
+          done

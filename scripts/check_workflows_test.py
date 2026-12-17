@@ -138,20 +138,46 @@ class PrAgentWorkflowTest(unittest.TestCase):
         cls.guard = cls.workflow["jobs"]["authorize"]
         cls.agent = cls.workflow["jobs"]["agent"]
 
+    def test_pr_agent_signal_is_hosted_and_read_only(self):
+        path = check_workflows.WORKFLOWS / "pr-agent-signal.yml"
+        signal = yaml.safe_load(path.read_text())
+        self.assertEqual(signal["name"], "PR-Agent Signal")
+        self.assertEqual(
+            check_workflows.triggers(signal),
+            {"pull_request": {"branches": ["main"], "types": ["opened", "reopened", "ready_for_review"]}},
+        )
+        self.assertEqual(signal["permissions"], {})
+        self.assertEqual(
+            signal["concurrency"],
+            {"group": "pr-agent-signal-${{ github.event.pull_request.number }}", "cancel-in-progress": True},
+        )
+        self.assertEqual(
+            signal["jobs"],
+            {
+                "signal": {
+                    "runs-on": "ubuntu-latest",
+                    "timeout-minutes": 1,
+                    "steps": [{"run": 'echo "PR-Agent requested"'}],
+                }
+            },
+        )
+        self.assertNotIn("secrets", path.read_text())
+
     def test_only_ready_local_prs_and_trusted_commands(self):
         self.assertEqual(
             check_workflows.triggers(self.workflow),
             {
-                "pull_request": {"branches": ["main"], "types": ["opened", "reopened", "ready_for_review"]},
+                "workflow_run": {"workflows": ["PR-Agent Signal"], "types": ["completed"]},
                 "issue_comment": {"types": ["created"]},
             },
         )
         self.assertEqual(
             " ".join(self.guard["if"].split()),
             (
-                "vars.PR_AGENT_ENABLED == 'true' && vars.PR_AGENT_MODEL != '' && ( "
-                "(github.event_name == 'pull_request' && !github.event.pull_request.draft && "
-                "github.event.pull_request.head.repo.full_name == github.repository) || "
+                "github.ref == 'refs/heads/main' && vars.PR_AGENT_ENABLED == 'true' && vars.PR_AGENT_MODEL != '' && ( "
+                "(github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && "
+                "github.event.workflow_run.conclusion == 'success' && "
+                "github.event.workflow_run.head_repository.full_name == github.repository) || "
                 "(github.event_name == 'issue_comment' && github.event.issue.pull_request != null && "
                 'contains(fromJSON(\'["OWNER","MEMBER","COLLABORATOR"]\'), github.event.comment.author_association) && '
                 "(github.event.comment.body == '/review' || github.event.comment.body == '/improve' || "
@@ -161,7 +187,9 @@ class PrAgentWorkflowTest(unittest.TestCase):
         self.assertEqual(self.guard["runs-on"], "ubuntu-latest")
         self.assertEqual(self.agent["needs"], "authorize")
         self.assertEqual(self.agent["if"], "needs.authorize.outputs.allowed == 'true'")
-        self.assertEqual(self.guard["outputs"]["allowed"], "${{ steps.check.outputs.allowed }}")
+        for key in ("allowed", "pr_number", "command"):
+            self.assertEqual(self.guard["outputs"][key], "${{ steps.check.outputs." + key + " }}")
+        self.assertIn("github.run_id", self.workflow["concurrency"]["group"])
 
     def test_forks_cannot_queue_agent(self):
         (step,) = self.guard["steps"]
@@ -169,8 +197,27 @@ class PrAgentWorkflowTest(unittest.TestCase):
             'select(.state == "open" and .draft == false and .base.ref == "main") | .head.repo.full_name', step["run"]
         )
         self.assertIn('gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"', step["run"])
-        for head in ("org/project", "fork/project", ""):
-            with self.subTest(head=head), tempfile.TemporaryDirectory() as directory:
+        self.assertEqual(
+            step["env"]["PR_NUMBER"],
+            "${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number }}",
+        )
+        self.assertEqual(step["env"]["COMMENT"], "${{ github.event.comment.body }}")
+        for event, body, number, head, command in [
+            ("workflow_run", "", "42", "org/project", "auto"),
+            ("workflow_run", "", "42", "fork/project", ""),
+            ("workflow_run", "", "", "org/project", ""),
+            ("workflow_run", "", "42", "", ""),
+            ("issue_comment", "/review", "42", "fork/project", ""),
+            ("issue_comment", "/review", "42", "org/project", "review"),
+            ("issue_comment", "/improve", "42", "org/project", "improve"),
+            ("issue_comment", "/describe", "42", "org/project", "describe"),
+            ("issue_comment", "/review --extra", "42", "org/project", ""),
+            ("issue_comment", "/review", "42/other", "org/project", ""),
+        ]:
+            with (
+                self.subTest(event=event, body=body, head=head, number=number),
+                tempfile.TemporaryDirectory() as directory,
+            ):
                 output = Path(directory) / "output"
                 output.touch()
                 subprocess.run(
@@ -178,12 +225,15 @@ class PrAgentWorkflowTest(unittest.TestCase):
                     env={
                         "HEAD_REPO": head,
                         "GITHUB_REPOSITORY": "org/project",
-                        "PR_NUMBER": "42",
+                        "PR_NUMBER": number,
                         "GITHUB_OUTPUT": str(output),
+                        "GITHUB_EVENT_NAME": event,
+                        "COMMENT": body,
                     },
                     check=True,
                 )
-                self.assertEqual(output.read_text().strip(), "allowed=true" if head == "org/project" else "")
+                expected = ["allowed=true", "pr_number=42", f"command={command}"] if command else []
+                self.assertCountEqual(output.read_text().splitlines(), expected)
 
     def test_isolated_runner_and_no_actions_or_checkout(self):
         self.assertEqual(set(self.workflow["jobs"]), {"authorize", "agent"})
@@ -194,7 +244,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
         self.assertEqual(
             self.agent["concurrency"],
             {
-                "group": "pr-agent-review-${{ github.event.pull_request.number || github.event.issue.number }}",
+                "group": "pr-agent-review-${{ needs.authorize.outputs.pr_number }}-${{ needs.authorize.outputs.command }}",
                 "cancel-in-progress": False,
             },
         )
@@ -206,6 +256,8 @@ class PrAgentWorkflowTest(unittest.TestCase):
         (step,) = self.agent["steps"]
         self.assertIn('version("pr-agent") != "0.50.0"', step["run"])
         env = step["env"]
+        self.assertEqual(env["PR_NUMBER"], "${{ needs.authorize.outputs.pr_number }}")
+        self.assertEqual(env["COMMAND"], "${{ needs.authorize.outputs.command }}")
         self.assertNotIn("PR_AGENT_OPENAI_API_BASE", self.source)
         self.assertEqual(self.source.count("OPENAI__API_BASE"), 1)
         self.assertEqual(env["CONFIG__MODEL"], "${{ vars.PR_AGENT_MODEL }}")
@@ -229,23 +281,25 @@ class PrAgentWorkflowTest(unittest.TestCase):
           if [[ "$1" == -m ]]; then echo "$4" >> "$RECORD"; fi
         }
         """
-        for event, body, commands in [
-            ("pull_request", "", ["review", "improve"]),
-            ("issue_comment", "/review", ["review"]),
-            ("issue_comment", "/improve", ["improve"]),
-            ("issue_comment", "/describe", ["describe"]),
-            ("issue_comment", "/review --config.foo=true", []),
-            ("issue_comment", "", []),
+        for number, command, commands in [
+            ("42", "auto", ["review", "improve"]),
+            ("42", "review", ["review"]),
+            ("42", "improve", ["improve"]),
+            ("42", "describe", ["describe"]),
+            ("42", "review --config.foo=true", []),
+            ("42", "", []),
+            ("42/other", "review", []),
         ]:
-            with self.subTest(event=event, body=body), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(number=number, command=command), tempfile.TemporaryDirectory() as directory:
                 record = Path(directory) / "commands"
                 record.touch()
                 result = subprocess.run(
                     ["bash", "-eo", "pipefail", "-c", probe + step["run"]],
                     env={
-                        "GITHUB_EVENT_NAME": event,
-                        "COMMAND": body,
-                        "PR_URL": "example",
+                        "PR_NUMBER": number,
+                        "COMMAND": command,
+                        "GITHUB_SERVER_URL": "example",
+                        "GITHUB_REPOSITORY": "org/project",
                         "OPENAI__API_BASE": "endpoint-sentinel",
                         "RECORD": str(record),
                     },
@@ -258,7 +312,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
         for env in ({}, {"OPENAI__API_BASE": ""}):
             result = subprocess.run(
                 ["bash", "-eo", "pipefail", "-c", "python3() { echo invoked; }\n" + step["run"]],
-                env={"GITHUB_EVENT_NAME": "pull_request", **env},
+                env={"PR_NUMBER": "42", "COMMAND": "auto", **env},
                 capture_output=True,
                 check=False,
             )
