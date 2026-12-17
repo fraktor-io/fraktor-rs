@@ -36,6 +36,7 @@ mod actor_context_pipe_to_self_spec;
 mod actor_context_pipe_to_self_test;
 mod actor_context_real_system_test;
 mod actor_context_spec;
+mod actor_ref_narrow_test;
 mod actor_ref_serialization_spec;
 mod actor_system_spec;
 mod actor_system_test;

@@ -2600,6 +2600,18 @@
     ],
     "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled (with an empty typed envelope when the delegator consumed the message, on every ActorContext implementation), and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
   },
+  "typed-event-stream": {
+    "mbt": [
+      "typed-event-stream-forwarder"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#subscribe",
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#unsubscribe",
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#publish",
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#invariant"
+    ],
+    "scope": "Subscribe narrowed references of one actor, publish events of a declared subclass, unsubscribe and subscribe again on a real system: each event reaches a subscriber once, in publication order, including the events published before Unsubscribe."
+  },
   "typed-event-subclass-links": {
     "lean": [
       "tools/lean/EventSubclassLinks/Proofs.lean#mem_declare",

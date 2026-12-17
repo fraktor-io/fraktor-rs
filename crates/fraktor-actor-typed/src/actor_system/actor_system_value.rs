@@ -43,6 +43,7 @@ use crate::{
   actor_system::{ActorSystemView, Settings},
   adapter::{ClassicSchedulerOps, PropsAdapter},
   behavior::Behavior,
+  eventstream::{EventStream, EventStreamCommand},
   internal::{
     adapter::{ActorAdapter, ClassicRef, SystemActorLogger},
     receptionist::ServiceKeySerializer,
@@ -299,6 +300,19 @@ impl<T: Send + 'static> ActorSystem<T> {
     Receptionist::get(self).actor_ref().clone()
   }
 
+  /// Returns the main event stream of this system, used for example for
+  /// logging, which accepts [`EventStreamCommand`]s.
+  ///
+  /// Mirrors `ActorSystem.eventStream`, whose actor `EventStreamExtension`
+  /// starts on the first access.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the kernel cannot start the event stream's actor.
+  pub fn event_stream(&self) -> ActorRef<EventStreamCommand> {
+    EventStream::get(self).actor_ref().clone()
+  }
+
   /// Starts an actor below `/system` named `name` that runs `behavior`.
   ///
   /// Mirrors `ActorSystem.systemActorOf`, which libraries and the test kit
@@ -445,5 +459,9 @@ impl<T: Send + 'static> ActorSystemView for ActorSystem<T> {
 
   fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
     self.receptionist()
+  }
+
+  fn event_stream(&self) -> ActorRef<EventStreamCommand> {
+    self.event_stream()
   }
 }

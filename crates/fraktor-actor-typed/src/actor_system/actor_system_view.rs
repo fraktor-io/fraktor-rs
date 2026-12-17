@@ -21,7 +21,7 @@ use core::convert::Infallible;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel_domain::actor::Address;
 
-use crate::{actor_ref::ActorRef, receptionist::ReceptionistCommand};
+use crate::{actor_ref::ActorRef, eventstream::EventStreamCommand, receptionist::ReceptionistCommand};
 
 /// Read-only view of a typed actor system exposed through
 /// [`ActorContext::system`](crate::context::ActorContext::system).
@@ -59,6 +59,13 @@ pub trait ActorSystemView {
   /// wait, and selecting the preparation avoids it.
   fn receptionist(&self) -> ActorRef<ReceptionistCommand>;
 
+  /// Returns the main event stream of this system, which accepts
+  /// [`EventStreamCommand`]s.
+  ///
+  /// Mirrors `ActorSystem.eventStream`. For a real system this is
+  /// [`EventStream::get`](crate::eventstream::EventStream::get).
+  fn event_stream(&self) -> ActorRef<EventStreamCommand>;
+
   /// Returns whether this actor system has finished startup initialization.
   ///
   /// Mirrors the initialization state checked by `ActorSystemImpl.assertInitialized`.
@@ -72,7 +79,6 @@ pub trait ActorSystemView {
   fn assert_initialized(&self) {
     assert!(self.is_initialized(), "ActorSystem is not yet initialized");
   }
-
   /// Returns an actor reference that ignores all incoming messages.
   ///
   /// Mirrors `ActorSystem.ignoreRef` (`ActorSystem.scala:179`). Callers that

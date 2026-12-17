@@ -26,6 +26,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
+  eventstream::{EventStream, EventStreamCommand},
   receptionist::{Receptionist, ReceptionistCommand},
 };
 
@@ -67,5 +68,9 @@ impl ActorSystemView for KernelActorSystemView {
 
   fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
     Receptionist::for_system(&self.system).actor_ref().clone()
+  }
+
+  fn event_stream(&self) -> ActorRef<EventStreamCommand> {
+    EventStream::for_system(&self.system).actor_ref().clone()
   }
 }

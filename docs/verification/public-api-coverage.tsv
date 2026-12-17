@@ -3110,6 +3110,7 @@ pub fn fraktor_actor_port::sync::RawLock::lock(&self, section: &mut dyn FnMut())
 pub fn fraktor_actor_port::sync::RawLock::try_lock(&self, section: &mut dyn FnMut()) -> bool	gap-ports
 pub fn fraktor_actor_typed::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
+pub fn fraktor_actor_typed::actor_ref::ActorRef::narrow<U: 'static>(&self) -> ActorRef<U> where T: From<U>	typed-event-stream
 pub fn fraktor_actor_typed::actor_ref::ActorRef::new(inner: Arc<dyn ActorRefImpl<T>>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
@@ -3124,6 +3125,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::address(&self) -> &Addres
 pub fn fraktor_actor_typed::actor_system::ActorSystem::classic(&self) -> &ClassicActorSystem	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
 pub fn fraktor_actor_typed::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
 pub fn fraktor_actor_typed::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::guardian(&self) -> &ActorRef<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::ignore_ref<U: 'static>(&self) -> ActorRef<U>	typed-actor-ref-ignore
@@ -3147,6 +3149,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup(guardian_behav
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup_and_props(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian_props: impl Into<Props>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::address(&self) -> &Address	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::assert_initialized(&self)	typed-system-view
+pub fn fraktor_actor_typed::actor_system::ActorSystemView::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::ignore_ref(&self) -> ActorRef<Infallible>	typed-actor-ref-ignore
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::is_initialized(&self) -> bool	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::is_terminated(&self) -> bool	typed-system-view
@@ -3354,6 +3357,12 @@ pub fn fraktor_actor_typed::eventstream::Dropped::reason(&self) -> &str	stored-v
 pub fn fraktor_actor_typed::eventstream::Dropped::recipient(&self) -> &ClassicActorRef	stored-value
 pub fn fraktor_actor_typed::eventstream::Dropped::sender(&self) -> Option<&ClassicActorRef>	stored-value
 pub fn fraktor_actor_typed::eventstream::Dropped::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	stored-value
+pub fn fraktor_actor_typed::eventstream::EventStream::actor_ref(&self) -> &ActorRef<EventStreamCommand>	stored-value
+pub fn fraktor_actor_typed::eventstream::EventStream::declare_subclass<Child, Parent>() -> EventStreamCommand where Child: Clone + Send + 'static, Parent: From<Child> + Send + 'static	typed-event-stream
+pub fn fraktor_actor_typed::eventstream::EventStream::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	typed-event-stream
+pub fn fraktor_actor_typed::eventstream::EventStream::publish<E: Send + 'static>(event: E) -> EventStreamCommand	typed-event-stream
+pub fn fraktor_actor_typed::eventstream::EventStream::subscribe<E: Clone + Send + 'static>(subscriber: ActorRef<E>) -> EventStreamCommand	typed-event-stream
+pub fn fraktor_actor_typed::eventstream::EventStream::unsubscribe<M: 'static>(subscriber: ActorRef<M>) -> EventStreamCommand	typed-event-stream
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::classic(&self) -> &ClassicUnhandledMessage	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::from_classic(classic: ClassicUnhandledMessage) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::recipient(&self) -> &ClassicActorRef	gap-actor-event
@@ -7021,6 +7030,8 @@ pub struct fraktor_actor_typed::context::PipedRun	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::SentAsk<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event
 pub struct fraktor_actor_typed::eventstream::Dropped	data-value
+pub struct fraktor_actor_typed::eventstream::EventStream	stored-value
+pub struct fraktor_actor_typed::eventstream::EventStreamCommand	stored-value
 pub struct fraktor_actor_typed::eventstream::UnhandledMessage	gap-actor-event
 pub struct fraktor_actor_typed::internal::receptionist::LocalReceptionist	data-value
 pub struct fraktor_actor_typed::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
