@@ -1697,8 +1697,6 @@ pub fn fraktor_actor_kernel::kernel::actor::DeadLetterSettings::defaults() -> Se
 pub fn fraktor_actor_kernel::kernel::actor::DeadLetterSettings::limit(&self) -> DeadLetterLogLimit	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::DeadLetterSettings::new(limit: DeadLetterLogLimit, suspend_duration: Option<Duration>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::DeadLetterSettings::suspend_duration(&self) -> Option<Duration>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::DeathPactException::dead(&self) -> &ActorRef	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::DeathPactException::message(&self) -> &str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging::log(&mut self) -> &mut LogPublisher	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging::mdc(&mut self, _current_message: &Message) -> Mdc	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Dropped::message(&self) -> &Message	gap-actor-executor
@@ -2284,6 +2282,8 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::into_boxed_
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::is<T: Any>(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::message(message: impl Into<String>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::same_instance(&self, other: &Self) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactException::dead(&self) -> &ActorRef	death-pact-supervision
+pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactException::message(&self) -> &str	death-pact-supervision
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::actor_path(&self) -> Option<&ActorPath>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::cause(&self) -> Option<&FailureCause>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::cause_type(&self) -> Option<&'static str>	gap-actor-executor
@@ -6991,7 +6991,6 @@ pub struct fraktor_actor_kernel::kernel::actor::ConfigurationException	gap-actor
 pub struct fraktor_actor_kernel::kernel::actor::CurrentState<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::DeadLetter	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::DeadLetterSettings	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::DeathPactException	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::DebugSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Dropped	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::FromConfig	gap-actor-executor
@@ -7104,6 +7103,7 @@ pub struct fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup	gap-actor-
 pub struct fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup	scheduler-setup-injection
 pub struct fraktor_actor_kernel::kernel::actor::supervision::ActorError	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::CauseReadBusy	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::supervision::DeathPactException	death-pact-supervision
 pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureCause	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureDescriptions	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorStrategy	gap-actor-executor

@@ -351,6 +351,12 @@
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
   },
+  "death-pact-supervision": {
+    "quint": [
+      "crates/fraktor-actor/specs/death_pact_supervision.qnt#invariant"
+    ],
+    "scope": "Unhandled Terminated delivery raises DeathPactException and drives supervision directives (Stop, Restart, Resume, Escalate) against the Quint death-pact supervision model."
+  },
   "deploy-fallback": {
     "lean": [
       "tools/lean/DeploySetting/Proofs.lean#with_fallback_refines",

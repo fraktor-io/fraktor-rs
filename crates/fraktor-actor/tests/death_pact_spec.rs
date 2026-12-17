@@ -35,10 +35,10 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
-use fraktor_actor_kernel::kernel::actor::supervision::{Directive, FailureKind, SupervisorStrategy};
-use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeathPactException, Kill, Props, Terminated, UnhandledMessage,
+use fraktor_actor_kernel::kernel::actor::supervision::{
+  DeathPactException, Directive, FailureKind, SupervisorStrategy,
 };
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props, Terminated, UnhandledMessage};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::event_filter::EventFilter;

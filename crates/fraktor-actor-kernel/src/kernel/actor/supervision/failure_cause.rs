@@ -50,7 +50,7 @@ mod tests;
 /// - `ActorKilledException` and `DeathPactException` are causes of kind
 ///   [`FailureKind::Killed`] and [`FailureKind::DeathPact`] whose value is the
 ///   port's [`ActorKilledException`](crate::kernel::actor::ActorKilledException)
-///   and [`DeathPactException`](crate::kernel::actor::DeathPactException).
+///   and [`DeathPactException`](super::DeathPactException).
 ///
 /// A clone shares the value, as Pekko passes one `Throwable` along an
 /// escalation.

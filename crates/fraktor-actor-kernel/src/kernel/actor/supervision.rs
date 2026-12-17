@@ -18,6 +18,9 @@
 
 mod actor_error;
 mod cause_read_busy;
+mod death_pact_exception;
+#[cfg(all(test, feature = "test-support"))]
+mod death_pact_supervision_mbt_test;
 mod describing_catcher;
 mod directive;
 mod error_cause;
@@ -32,6 +35,7 @@ mod supervisor_strategy;
 
 pub use actor_error::ActorError;
 pub use cause_read_busy::CauseReadBusy;
+pub use death_pact_exception::DeathPactException;
 pub(crate) use describing_catcher::DescribingCatcher;
 pub use directive::Directive;
 pub(crate) use error_cause::ErrorCause;

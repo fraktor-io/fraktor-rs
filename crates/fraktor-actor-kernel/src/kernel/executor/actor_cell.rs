@@ -24,7 +24,7 @@ use core::any::Any;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::supervision::SupervisorStrategy;
-use crate::kernel::actor::supervision::{run_actor_hook, ActorError, FailureCause, HookOutcome};
+use crate::kernel::actor::supervision::{run_actor_hook, ActorError, DeathPactException, FailureCause, HookOutcome};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::{
@@ -32,9 +32,7 @@ use crate::kernel::{
   actor::dispatch_settings::CapacityLimit,
   actor::BeforeInstallToken,
   actor::DeliveryToken,
-  actor::{
-    Actor, ActorContext, BehaviorStack, DeathPactException, Props, TimerMsgHeader, TimerScheduler, TimerSchedulerImpl,
-  },
+  actor::{Actor, ActorContext, BehaviorStack, Props, TimerMsgHeader, TimerScheduler, TimerSchedulerImpl},
   dispatch::SystemMessage,
   executor::{FailedMessage, SharedTables},
   message::{Envelope, Message},
