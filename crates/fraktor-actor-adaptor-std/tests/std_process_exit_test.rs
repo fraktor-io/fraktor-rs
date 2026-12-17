@@ -17,6 +17,7 @@
 //! Child-process integration tests for [`StdProcessExit`] (#549).
 
 use std::env;
+use std::io::{self, Write};
 use std::process::Command;
 
 use fraktor_actor_adaptor_std::StdProcessExit;
@@ -42,7 +43,7 @@ fn std_process_exit_exits_child_with_requested_status_code() {
     let code: i32 = raw_code.parse().expect("child exit code env var must be a valid i32");
     let exit = StdProcessExit;
     exit.exit(code);
-    println!("{POST_EXIT_MARKER}");
+    io::stdout().write_all(POST_EXIT_MARKER.as_bytes()).expect("write post-exit marker");
     return;
   }
 
