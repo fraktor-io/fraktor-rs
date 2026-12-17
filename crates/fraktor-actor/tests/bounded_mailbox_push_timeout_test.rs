@@ -145,8 +145,6 @@ fn bounded_mailbox_waits_for_room_and_delivers_when_actor_drains_in_time() {
 
   target.tell("queued", sender.clone());
   let waiting_sender = {
-    let target = target.clone();
-    let sender = sender.clone();
     thread::spawn(move || {
       let started = Instant::now();
       target.tell("waited", sender);
@@ -204,12 +202,7 @@ fn bounded_mailbox_routes_overflow_to_dead_letters_on_sender_thread_after_push_t
   let records = dead_letters.lock().unwrap().clone();
   assert_eq!(
     records,
-    [DeadLetterRecord {
-      payload: Some("overflow"),
-      sender: sender.clone(),
-      recipient: target.clone(),
-      thread_id: sender_thread_id,
-    }],
+    [DeadLetterRecord { payload: Some("overflow"), sender, recipient: target, thread_id: sender_thread_id }],
     "refused envelope must be routed to DeadLetters on the sender thread"
   );
 
@@ -240,7 +233,7 @@ fn builtin_bounded_mailbox_inherits_default_mailbox_push_timeout() {
 
   let started = Instant::now();
   let caller_thread = thread::current().id();
-  target.tell("overflow-builtin", sender.clone());
+  target.tell("overflow-builtin", sender);
   let elapsed = started.elapsed();
 
   assert!(elapsed >= push_timeout, "built-in bounded waited for default pushTimeOut, took {elapsed:?}");
@@ -274,7 +267,7 @@ fn bounded_capacity_id_refuses_immediately_even_when_default_mailbox_waits() {
 
   let started = Instant::now();
   let caller_thread = thread::current().id();
-  target.tell("overflow-immediate", sender.clone());
+  target.tell("overflow-immediate", sender);
   let elapsed = started.elapsed();
 
   let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(1));
@@ -379,7 +372,7 @@ fn bounded_control_aware_mailbox_honors_push_timeout_on_overflow() {
 
   let started = Instant::now();
   let caller_thread = thread::current().id();
-  target.tell("overflow-control-aware", sender.clone());
+  target.tell("overflow-control-aware", sender);
   let elapsed = started.elapsed();
 
   assert!(elapsed >= push_timeout, "bounded-control-aware must wait pushTimeOut, took {elapsed:?}");

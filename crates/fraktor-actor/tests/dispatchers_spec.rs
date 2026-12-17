@@ -26,9 +26,11 @@
 //! chosen for the actor changes.
 
 use core::error::Error;
+use fraktor_actor_port::{ExecutorKind, ExecutorSettings};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -40,11 +42,12 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, M
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, ActorIdentity, ConfigurationException, FromConfig, Identify, Props,
+  Actor, ActorContext, ActorCreationError, ActorIdentity, ConfigurationException, FromConfig, Identify, PoolKind,
+  Props, RouterConfig,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
   ControlMessage, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
-  DEFAULT_DISPATCHER_ID,
+  DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 
@@ -426,12 +429,209 @@ fn use_pool_dispatcher_router_of_deployment_config() {
   );
 }
 
-// Negative control for #1754: a deployment section without `pool_dispatcher_given`
-// does not configure `pekko.actor.deployment.<path>.pool-dispatcher`.
+// Negative control for #1754 & #88: a deployment section without `pool_dispatcher_given`
+// does not configure `pekko.actor.deployment.<path>.pool-dispatcher`, and wildcard
+// deployments (`/wild/*`) do not match concrete paths (`/wild/a`) because Pekko
+// checks `settings.config.hasPath(id)` on the exact path (`Dispatchers.scala:157, 218-220`).
 #[test]
 fn deployment_without_pool_dispatcher_does_not_configure_pool_dispatcher() {
   let system = pooled_system();
   assert!(system.lookup_dispatcher("pekko.actor.deployment./echo1.pool-dispatcher").is_err());
   assert!(system.lookup_dispatcher("pekko.actor.deployment./pool1.pool-dispatcher").is_ok());
-  assert!(system.lookup_dispatcher("pekko.actor.deployment./wild/a.pool-dispatcher").is_ok());
+  assert!(system.lookup_dispatcher("pekko.actor.deployment./wild/a.pool-dispatcher").is_err());
+}
+
+struct ConcurrentThreadGate {
+  target: usize,
+  seen: Arc<(Mutex<BTreeSet<String>>, Condvar)>,
+}
+
+impl Actor for ConcurrentThreadGate {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    let (lock, cvar) = &*self.seen;
+    let mut guard = lock.lock().unwrap();
+    guard.insert(thread::current().name().unwrap_or("").to_string());
+    if guard.len() >= self.target {
+      cvar.notify_all();
+    } else {
+      let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+      let (_guard, _) = cvar.wait_timeout_while(guard, timeout, |set| set.len() < self.target).unwrap();
+    }
+    Ok(())
+  }
+}
+
+fn observe_concurrent_threads(system: &mut ActorSystem, dispatcher_id: &str, expected: usize) -> BTreeSet<String> {
+  let seen = Arc::new((Mutex::new(BTreeSet::new()), Condvar::new()));
+  for _ in 0..expected {
+    let gate = Arc::clone(&seen);
+    let props = Props::new(move || ConcurrentThreadGate { target: expected, seen: Arc::clone(&gate) })
+      .with_dispatcher(dispatcher_id);
+    system.try_actor_of(props, None).expect("dispatcher is configured").tell("go", system.dead_letters());
+  }
+  let (lock, cvar) = &*seen;
+  let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  let result = cvar.wait_timeout_while(lock.lock().unwrap(), timeout, |set| set.len() < expected).unwrap().0.clone();
+  result
+}
+
+fn custom_pooled_system(
+  dispatchers: Dispatchers,
+  settings: Option<DispatchSettings>,
+  deployer: Option<Deployer>,
+) -> ActorSystem {
+  let mut setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers);
+  if let Some(s) = settings {
+    setup = setup.with_setup(s);
+  }
+  if let Some(d) = deployer {
+    setup = setup.with_setup(d);
+  }
+  ActorSystem::with_setup("DispatchersSpec", Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn one_thread_factory() -> Arc<ThreadPoolExecutorFactory> {
+  Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).expect("one thread")))
+}
+
+// #88: deployment `pool-dispatcher` settings precede `default-dispatcher` (DispatchersSpec.scala:62-69).
+#[test]
+fn pool_dispatcher_applies_own_parallelism_and_throughput_ahead_of_defaults() {
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(5));
+  let pool_disp = ExecutorSettings::empty().with_parallelism_min(3).with_parallelism_max(3).with_throughput(11);
+  let deployer = Deployer::from_sections([(
+    "/pool1".to_string(),
+    DeploymentSection {
+      router: RouterSelection::RandomPool.into(),
+      nr_of_instances: NumberOfInstances::Value(3).into(),
+      pool_dispatcher: pool_disp.into(),
+      ..DeploymentSection::empty()
+    },
+  )])
+  .expect("deployment is valid");
+  let mut system = custom_pooled_system(dispatchers, None, Some(deployer));
+  let pool_id = "pekko.actor.deployment./pool1.pool-dispatcher";
+  assert_eq!(system.lookup_dispatcher(pool_id).expect("pool-dispatcher").throughput(), Throughput::new(11));
+  let threads = observe_concurrent_threads(&mut system, pool_id, 3);
+  assert_eq!(threads.len(), 3, "expected 3 concurrent pool-dispatcher threads, got {threads:?}");
+  assert!(threads.iter().all(|n| n.starts_with("DispatchersSpec-pekko.actor.deployment./pool1.pool-dispatcher-")));
+}
+
+// #88: config-only dispatchers apply own settings and fallback unset fields (`Dispatchers.scala:218-232`).
+#[test]
+fn config_only_dispatchers_apply_own_executor_settings_and_fallback_unset_fields() {
+  let fj3 = ExecutorSettings::empty().with_parallelism_min(3).with_parallelism_max(3);
+  let tp3 =
+    ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(3).with_throughput(13);
+  let dispatchers = Dispatchers::new(vec![
+    DispatcherConfig { id: "myapp.tp-disp".into(), kind: DispatcherKind::ForkJoin },
+    DispatcherConfig { id: "myapp.partial-disp".into(), kind: DispatcherKind::Balancing },
+  ])
+  .with_executor_settings("myapp.tp-disp", tp3)
+  .with_executor_settings("myapp.partial-disp", fj3)
+  .with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(7));
+  let mut dispatch_settings = DispatchSettings::new();
+  dispatch_settings
+    .set_dispatcher_executor_settings("myapp.settings-disp", fj3.with_throughput(19))
+    .define_dispatcher("myapp.inherited-disp", MailboxDefinition::default());
+  let mut system = custom_pooled_system(dispatchers, Some(dispatch_settings), None);
+
+  assert_eq!(system.lookup_dispatcher("myapp.tp-disp").unwrap().throughput(), Throughput::new(13));
+  assert_eq!(system.lookup_dispatcher("myapp.settings-disp").unwrap().throughput(), Throughput::new(19));
+  assert_eq!(system.lookup_dispatcher("myapp.partial-disp").unwrap().throughput(), Throughput::new(7));
+  assert_eq!(system.lookup_dispatcher("myapp.inherited-disp").unwrap().throughput(), Throughput::new(7));
+  for id in ["myapp.tp-disp", "myapp.settings-disp", "myapp.partial-disp"] {
+    assert_eq!(observe_concurrent_threads(&mut system, id, 3).len(), 3);
+  }
+}
+
+// #88: normal pool preserves explicit routee dispatcher (`RouterConfig.scala:217-223`).
+#[test]
+fn pool_dispatcher_preserves_explicit_routee_dispatcher() {
+  let mut system = pooled_system();
+  let (names, named) = mpsc::channel();
+  let names = Arc::new(Mutex::new(names));
+  let props = Props::new(move || ThreadNameEcho { names: Arc::clone(&names) })
+    .with_dispatcher(MY_DISPATCHER)
+    .with_from_config(FromConfig::default());
+  let pool = system.try_actor_of(props, Some("pool1")).expect("pool router");
+  let wait = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
+  let id = pool.ask(Identify::new(None::<()>)).try_await_result(wait).expect("pool answered");
+  let routee = id.downcast_ref::<ActorIdentity>().unwrap().actor_ref().unwrap().clone();
+  routee.tell("what's the name?", system.dead_letters());
+  let name = named.recv_timeout(wait).expect("routee answered");
+  assert!(name.starts_with(&format!("DispatchersSpec-{MY_DISPATCHER}-")), "got {name:?}");
+}
+
+// #88: `BalancingPool` registers `BalancingPool-<deployPath>` from exact `pool-dispatcher` or empty config (`Balancing.scala:126-143`).
+#[test]
+fn balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_empty_config() {
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(7));
+  let pool_disp = ExecutorSettings::empty().with_parallelism_min(3).with_parallelism_max(3).with_throughput(11);
+  let bal_sec = |n, pd| DeploymentSection {
+    router: RouterSelection::BalancingPool.into(),
+    nr_of_instances: NumberOfInstances::Value(n).into(),
+    pool_dispatcher: pd,
+    ..DeploymentSection::empty()
+  };
+  let deployer = Deployer::from_sections([
+    ("/balanced".to_string(), bal_sec(3, pool_disp.into())),
+    ("/bal-empty".to_string(), bal_sec(2, Default::default())),
+    ("/bal-preset".to_string(), bal_sec(2, pool_disp.into())),
+  ])
+  .expect("balancing deployments");
+  let mut ds = DispatchSettings::new();
+  ds.set_dispatcher_executor_settings("BalancingPool-/bal-preset", ExecutorSettings::empty().with_throughput(23));
+  let mut system = custom_pooled_system(dispatchers, Some(ds), Some(deployer));
+  let echo = || Props::new(|| ThreadNameEcho { names: Arc::new(Mutex::new(mpsc::channel().0)) });
+  let _balanced = system.try_actor_of(echo().with_from_config(FromConfig::default()), Some("balanced")).expect("bal");
+  assert_eq!(system.lookup_dispatcher("BalancingPool-/balanced").unwrap().throughput(), Throughput::new(11));
+  assert_eq!(observe_concurrent_threads(&mut system, "BalancingPool-/balanced", 3).len(), 3);
+  let _empty =
+    system.try_actor_of(echo().with_router(RouterConfig::new(PoolKind::Balancing, 2)), Some("bal-empty")).expect("bal");
+  assert_eq!(system.lookup_dispatcher("BalancingPool-/bal-empty").unwrap().throughput(), Throughput::new(7));
+  let _preset = system
+    .try_actor_of(echo().with_router(RouterConfig::new(PoolKind::Balancing, 2)), Some("bal-preset"))
+    .expect("bal-preset");
+  assert_eq!(system.lookup_dispatcher("BalancingPool-/bal-preset").unwrap().throughput(), Throughput::new(23));
+}
+
+// #88: `PinnedDispatcher` keeps `u32::MAX` throughput and 1 thread (`PinnedDispatcher.scala:34-42`).
+#[test]
+fn pinned_dispatcher_ignores_executor_settings_parallelism_and_throughput() {
+  let settings = ExecutorSettings::empty().with_parallelism_min(4).with_parallelism_max(4).with_throughput(13);
+  let dispatchers =
+    Dispatchers::new(vec![DispatcherConfig { id: PINNED_DISPATCHER.into(), kind: DispatcherKind::Pinned }])
+      .with_executor_settings(PINNED_DISPATCHER, settings)
+      .with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(5));
+  let mut system = custom_pooled_system(dispatchers, None, None);
+  assert_eq!(system.lookup_dispatcher(PINNED_DISPATCHER).unwrap().throughput(), Throughput::new(u32::MAX));
+  let (tx, rx) = mpsc::channel();
+  let actor = system
+    .try_actor_of(
+      Props::new(move || ThreadNameEcho { names: Arc::new(Mutex::new(tx.clone())) }).with_dispatcher(PINNED_DISPATCHER),
+      None,
+    )
+    .expect("pinned actor");
+  for _ in 0..4 {
+    actor.tell("ping", system.dead_letters());
+  }
+  let wait = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  let seen: BTreeSet<String> = (0..4).map(|_| rx.recv_timeout(wait).expect("pinned reply")).collect();
+  assert_eq!(seen.len(), 1, "pinned actor must stay on 1 dedicated thread, got {seen:?}");
+}
+
+// #88: partial override on `default-blocking-io-dispatcher` preserves `ThreadPool` and throughput 1 (`reference.conf:653-676`).
+#[test]
+fn builtin_blocking_io_partial_override_preserves_thread_pool_and_throughput() {
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor_settings(DEFAULT_BLOCKING_IO_DISPATCHER_ID, ExecutorSettings::empty().with_fixed_pool_size(3))
+    .with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(7));
+  let mut system = custom_pooled_system(dispatchers, None, None);
+  assert_eq!(system.lookup_dispatcher(DEFAULT_BLOCKING_IO_DISPATCHER_ID).unwrap().throughput(), Throughput::new(1));
+  assert_eq!(observe_concurrent_threads(&mut system, DEFAULT_BLOCKING_IO_DISPATCHER_ID, 3).len(), 3);
 }

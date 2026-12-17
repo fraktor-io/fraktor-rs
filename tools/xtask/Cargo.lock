@@ -1329,7 +1329,12 @@ version = "0.0.0"
 dependencies = [
  "pr-signal-yaml",
  "serde_json",
+ "workflows-domain",
 ]
+
+[[package]]
+name = "workflows-domain"
+version = "0.1.0"
 
 [[package]]
 name = "xtask"
@@ -1347,10 +1352,14 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "sha2",
+ "shlex",
  "syn 2.0.119",
+ "tempfile",
  "toml",
  "toml_edit 0.25.15+spec-1.1.0",
+ "workflows-domain",
  "xtask-domain",
  "xtask-release-domain",
 ]

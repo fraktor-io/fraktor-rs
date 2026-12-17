@@ -161,7 +161,7 @@ fn independent_stream_without_unsubscriber_stops_delivering_after_drop() {
 
   drop(stream);
   log.log(LogLevel::Debug, "owned {}", &[7_i32]);
-  log.error(cause.clone(), "owned {}", &[7_i32]);
+  log.error(cause, "owned {}", &[7_i32]);
   spec.system_mut().run_until_idle();
   probe.expect_no_message(Duration::ZERO);
 

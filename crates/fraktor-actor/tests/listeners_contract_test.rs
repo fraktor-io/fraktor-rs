@@ -109,7 +109,7 @@ fn empty_set_deafen_absent_and_non_management_fallthrough() {
   let stranger = spawn_recording_listener(&mut spec, probe.ref_handle());
 
   let sender = spec.test_actor();
-  broadcaster.tell(Unsubscribe::new(stranger.clone()), sender.clone());
+  broadcaster.tell(Unsubscribe::new(stranger), sender.clone());
   let visits_ref = visits.clone();
   broadcaster.tell(
     WithSubscribers::new(move |_| {
@@ -117,7 +117,7 @@ fn empty_set_deafen_absent_and_non_management_fallthrough() {
     }),
     sender.clone(),
   );
-  broadcaster.tell("silent", sender.clone());
+  broadcaster.tell("silent", sender);
   broadcaster.tell("ping", probe.ref_handle());
 
   probe.expect_msg_within(expect_timeout(), "pong");
@@ -145,7 +145,7 @@ fn re_listen_after_deafen_resumes_delivery() {
 
   probe.expect_no_message(TestTimeFactor::from_env().dilated(no_delivery_timeout()));
 
-  broadcaster.tell(Subscribe::new(listener.clone()), sender.clone());
+  broadcaster.tell(Subscribe::new(listener), sender.clone());
   broadcaster.tell("resumed", sender);
 
   let (msg, observed_sender) = probe.expect_msg_type::<(&'static str, ActorRef)>();
@@ -168,7 +168,7 @@ fn gossip_delivers_with_broadcaster_or_explicit_sender() {
   let listener = spawn_recording_listener(&mut spec, probe.ref_handle());
 
   let sender = spec.test_actor();
-  broadcaster.tell(Subscribe::new(listener.clone()), sender.clone());
+  broadcaster.tell(Subscribe::new(listener), sender.clone());
 
   broadcaster.tell("default-sender", sender.clone());
   let (msg1, sender1) = probe.expect_msg_type::<(&'static str, ActorRef)>();
@@ -204,7 +204,7 @@ fn stopped_listener_without_deafen_does_not_block_live_listeners() {
 
   let sender = spec.test_actor();
   broadcaster.tell(Subscribe::new(dead_listener.clone()), sender.clone());
-  broadcaster.tell(Subscribe::new(live_listener.clone()), sender.clone());
+  broadcaster.tell(Subscribe::new(live_listener), sender.clone());
 
   dead_probe.watch(&dead_listener);
   spec.system_mut().stop(&dead_listener);

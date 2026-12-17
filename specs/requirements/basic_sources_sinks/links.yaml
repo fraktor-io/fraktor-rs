@@ -65,8 +65,9 @@ scenarios:
     - maybeResolveSome
     - maybeDownstreamCancel
     - maybeAbruptStop
-    mbt_excluded_reason: pending-issue:#711 the Maybe and sink paths await their own production replay.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
   SCN-SBS-003:
@@ -85,8 +86,9 @@ scenarios:
     - headUpstreamCompleteEmpty
     - takeLastReceive
     - neverSinkUpstreamComplete
-    mbt_excluded_reason: pending-issue:#711 the Maybe and sink paths await their own production replay.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-229
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:494-510

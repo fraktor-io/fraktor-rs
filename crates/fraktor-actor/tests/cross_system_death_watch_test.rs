@@ -446,7 +446,7 @@ fn r7_cross_system_watch_function_ref_and_guardian() {
   // (a) SysA actor watches SysB's FunctionRef and /user guardian.
   let dl_a = sys_a.dead_letters();
   watcher_a.tell(WatchCmd::Watch(fref_b.clone()), dl_a.clone());
-  watcher_a.tell(WatchCmd::Watch(user_guardian_b.clone()), dl_a.clone());
+  watcher_a.tell(WatchCmd::Watch(user_guardian_b.clone()), dl_a);
   sys_a.run_until_idle();
   sys_b.run_until_idle();
   probe_a.expect_no_message(TestTimeFactor::from_env().dilated(NO_MSG_WINDOW));

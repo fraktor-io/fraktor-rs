@@ -111,10 +111,10 @@ fn a_byte_iterator_should_match_byte_array_iterator_semantics_for_get_short_int_
   let bytes: Vec<u8> = (0..16_u32).map(|i| ((i * 31 + 7) & 0xFF) as u8).collect();
 
   let reference = |off: usize, byte_order: ByteOrder| -> (Option<i16>, Option<i32>, Option<i64>) {
-    let it = drop(ByteIterator::from_array(&bytes), off);
+    let mut it = drop(ByteIterator::from_array(&bytes), off);
     let s = it.clone().get_short(byte_order);
     let i = it.clone().get_int(byte_order);
-    let l = it.clone().get_long(byte_order);
+    let l = it.get_long(byte_order);
     (s, i, l)
   };
 

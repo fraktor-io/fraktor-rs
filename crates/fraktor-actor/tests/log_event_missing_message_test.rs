@@ -121,7 +121,7 @@ fn without_message_keeps_every_other_fact_of_the_event() {
     (SOURCE, 7, Some("IllegalStateException"), Some("audit"))
   );
 
-  let warning = Warning::new(SOURCE.to_string(), 7, "careful").with_marker(marker.clone()).without_message();
+  let warning = Warning::new(SOURCE.to_string(), 7, "careful").with_marker(marker).without_message();
   assert_eq!(warning.message(), None);
   assert_eq!((warning.log_source(), warning.marker_name()), (SOURCE, Some("audit")));
 

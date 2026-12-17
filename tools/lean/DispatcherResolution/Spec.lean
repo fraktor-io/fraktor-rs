@@ -153,4 +153,29 @@ def mutantBalancingOverwrittenToForkJoin (isDefaultId : Bool) (_existing : Optio
   else if isDefaultId then .defaultKind
   else .forkJoin
 
+/-- Fallback throughput precedence for config-only and `pool-dispatcher` sections,
+translated from `crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt`
+(`Dispatchers.scala:218-232`, Issue #88). -/
+def resolveFallbackThroughput (own builtin defaultOwn defaultRegistered : Option Nat)
+    (manualDefault : Nat) : Nat :=
+  match own with
+  | some v => v
+  | none =>
+    match builtin with
+    | some v => v
+    | none =>
+      match defaultOwn with
+      | some v => v
+      | none =>
+        match defaultRegistered with
+        | some v => v
+        | none => manualDefault
+
+/-- Negative-control mutant 7 (pre-#88, `ignores_own_executor_settings`):
+ignores the dispatcher's own configured throughput and falls back directly to
+built-in / default throughput. -/
+def mutantIgnoresOwnThroughput (_own builtin defaultOwn defaultRegistered : Option Nat)
+    (manualDefault : Nat) : Nat :=
+  resolveFallbackThroughput none builtin defaultOwn defaultRegistered manualDefault
+
 end DispatcherResolution.Spec

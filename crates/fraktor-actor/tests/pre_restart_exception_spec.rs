@@ -690,7 +690,7 @@ fn a_system_built_with_new_on_the_channel_boundary_publishes_a_pre_restart_excep
   system.run_until_idle();
   let dying = started.lock().unwrap().clone().expect("the parent started its child");
 
-  dying.tell(DieReply, parent.clone());
+  dying.tell(DieReply, parent);
   system.run_until_idle();
 
   assert!(!system.is_terminated(), "the panic ended the system");

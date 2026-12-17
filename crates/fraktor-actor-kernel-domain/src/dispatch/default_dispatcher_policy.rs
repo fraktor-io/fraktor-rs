@@ -155,4 +155,34 @@ impl DefaultDispatcherPolicy {
     }
     ExecutionContextTarget::NoExecutor
   }
+
+  /// Resolves the throughput of a non-pinned dispatcher that has no explicit
+  /// pool slot yet (`Dispatchers.scala:218-232`, `appConfig.withFallback(defaultDispatcherConfig)`).
+  ///
+  /// Precedence:
+  /// 1. The dispatcher's own configured `throughput` (`own`)
+  /// 2. Built-in default throughput (`builtin`, e.g., `1` for `default-blocking-io-dispatcher`)
+  /// 3. The default dispatcher's own configured `throughput` (`default_own`)
+  /// 4. The default dispatcher's registered executor throughput (`default_registered`)
+  /// 5. The manual fallback throughput (`manual_default`)
+  #[must_use]
+  pub const fn resolve_fallback_throughput(
+    own: Option<u32>,
+    builtin: Option<u32>,
+    default_own: Option<u32>,
+    default_registered: Option<u32>,
+    manual_default: u32,
+  ) -> u32 {
+    if let Some(value) = own {
+      value
+    } else if let Some(value) = builtin {
+      value
+    } else if let Some(value) = default_own {
+      value
+    } else if let Some(value) = default_registered {
+      value
+    } else {
+      manual_default
+    }
+  }
 }
