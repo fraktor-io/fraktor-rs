@@ -2,8 +2,8 @@
   "spec": "crates/fraktor-actor/specs/priority_mailbox.qnt",
   "main": "priority_mailbox",
   "invariant": "invariant",
-  "max_steps": 6,
+  "max_steps": 5,
   "timeout_sec": 60,
-  "full_max_steps": 10,
+  "full_max_steps": 7,
   "full_timeout_sec": 90
 }

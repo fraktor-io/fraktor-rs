@@ -40,11 +40,30 @@ use fraktor_actor_port::{ConditionTicket, QueueCondition};
 use serde::Deserialize;
 
 const CAP: usize = 3;
+const IN_QUEUE: i32 = 1;
+const DEQUEUED: i32 = 2;
+const DRAINED_TO: i32 = 3;
+const DEAD_LETTER: i32 = 4;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 struct Entry {
   id: i32,
   prio: i32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct SlotMap {
+  s1: i32,
+  s2: i32,
+  s3: i32,
+  s4: i32,
+  s5: i32,
+}
+
+impl SlotMap {
+  fn as_array(self) -> [i32; 5] {
+    [self.s1, self.s2, self.s3, self.s4, self.s5]
+  }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -54,10 +73,9 @@ struct Step {
   bounded: bool,
   stable: bool,
   closed: bool,
-  queued: Vec<Entry>,
-  dequeued: Vec<Entry>,
-  drained_to: Vec<Entry>,
-  dead_letters: Vec<Entry>,
+  loc: SlotMap,
+  prios: SlotMap,
+  out_pos: SlotMap,
   last_drain_moved: usize,
   last_drain_woke_putters: bool,
 }
@@ -86,16 +104,28 @@ struct Observed {
   last_drain_woke_putters: bool,
 }
 
+fn collect_bucket(loc: SlotMap, prios: SlotMap, out_pos: SlotMap, target: i32) -> Vec<Entry> {
+  let locs = loc.as_array();
+  let ps = prios.as_array();
+  let pos = out_pos.as_array();
+  let mut items: Vec<(i32, Entry)> = (0..5)
+    .filter(|&i| locs[i] == target)
+    .map(|i| (pos[i], Entry { id: i32::try_from(i + 1).expect("slot id"), prio: ps[i] }))
+    .collect();
+  items.sort_by_key(|(order, _)| *order);
+  items.into_iter().map(|(_, entry)| entry).collect()
+}
+
 impl Observed {
   fn from_step(step: &Step) -> Self {
     Self {
       bounded: step.bounded,
       stable: step.stable,
       closed: step.closed,
-      queued_len: step.queued.len(),
-      dequeued: step.dequeued.clone(),
-      drained_to: step.drained_to.clone(),
-      dead_letters: step.dead_letters.clone(),
+      queued_len: step.loc.as_array().into_iter().filter(|&slot| slot == IN_QUEUE).count(),
+      dequeued: collect_bucket(step.loc, step.prios, step.out_pos, DEQUEUED),
+      drained_to: collect_bucket(step.loc, step.prios, step.out_pos, DRAINED_TO),
+      dead_letters: collect_bucket(step.loc, step.prios, step.out_pos, DEAD_LETTER),
       last_drain_moved: step.last_drain_moved,
       last_drain_woke_putters: step.last_drain_woke_putters,
     }

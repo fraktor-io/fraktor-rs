@@ -15,22 +15,17 @@ FIXTURE = actor_fixture(
         "boundedPriorityDrainToTest",
         "priorityCleanUpOrderTest",
     ),
-    fields=(
-        "bounded",
-        "stable",
-        "closed",
-        "queued",
-        "dequeued",
-        "drainedTo",
-        "deadLetters",
-        "lastDrainMoved",
-        "lastDrainWokePutters",
-    ),
+    fields=("bounded", "stable", "closed", "loc", "prios", "outPos", "lastDrainMoved", "lastDrainWokePutters"),
     mutants=(
         # Dequeue picks arrival head (FIFO) instead of the lowest priority rank.
         Mutant(
             "fifo_instead_of_priority",
-            (("val picked = pickBest(queued)", "val picked = queued[0]"),),
+            (
+                (
+                    "pure def pickDequeueId(m: SlotMap, ps: SlotMap): int = pickBestId(m, ps)",
+                    "pure def pickDequeueId(m: SlotMap, ps: SlotMap): int = firstQueuedId(m)",
+                ),
+            ),
             runs=("unboundedPriorityOrderTest", "boundedPriorityOrderTest"),
             violates=("priorityRespected", "dequeue"),
         ),
@@ -39,8 +34,8 @@ FIXTURE = actor_fixture(
             "lifo_same_priority",
             (
                 (
-                    "val picked = pickBest(queued)",
-                    "val picked = queued.foldl(queued[0], (best, e) => if (e.prio <= best.prio) e else best)",
+                    "pure def pickDequeueId(m: SlotMap, ps: SlotMap): int = pickBestId(m, ps)",
+                    "pure def pickDequeueId(m: SlotMap, ps: SlotMap): int = pickLifoSamePrioId(m, ps)",
                 ),
             ),
             runs=("unboundedStablePriorityOrderTest", "boundedStablePriorityOrderTest"),
@@ -49,7 +44,12 @@ FIXTURE = actor_fixture(
         # Bounded priority queue accepts messages past capacity instead of routing overflow to dead letters.
         Mutant(
             "bounded_exceeds_capacity",
-            (("val accept = not(closed) and (not(bounded) or queued.length() < CAP)", "val accept = not(closed)"),),
+            (
+                (
+                    "val accept = not(closed) and (not(bounded) or countLoc(loc, IN_QUEUE) < CAP)",
+                    "val accept = not(closed)",
+                ),
+            ),
             runs=("boundedPriorityOrderTest",),
             violates=("withinCapacity", "enqueue"),
         ),
@@ -58,11 +58,8 @@ FIXTURE = actor_fixture(
             "drain_to_fifo_order",
             (
                 (
-                    "val drained = drainUpTo(queued, limit)",
-                    (
-                        "val n = if (limit < queued.length()) limit else queued.length()\n"
-                        "    val drained = { moved: queued.slice(0, n), rest: queued.slice(n, queued.length()) }"
-                    ),
+                    "pure def drainRank(m: SlotMap, ps: SlotMap, id: int): int = prioRank(m, ps, id)",
+                    "pure def drainRank(m: SlotMap, ps: SlotMap, id: int): int = fifoRank(m, id)",
                 ),
             ),
             runs=("boundedPriorityDrainToTest",),
@@ -71,7 +68,12 @@ FIXTURE = actor_fixture(
         # cleanUp on close appends queued messages to dead letters in arrival FIFO order instead of priority order.
         Mutant(
             "cleanup_fifo_order",
-            (("val cleaned = drainUpTo(queued, MAX_ID).moved", "val cleaned = queued"),),
+            (
+                (
+                    "pure def cleanRank(m: SlotMap, ps: SlotMap, id: int): int = prioRank(m, ps, id)",
+                    "pure def cleanRank(m: SlotMap, ps: SlotMap, id: int): int = fifoRank(m, id)",
+                ),
+            ),
             runs=("priorityCleanUpOrderTest",),
             violates=("cleanUpRespectsOrder", "closeAndCleanUp"),
         ),
