@@ -199,7 +199,7 @@ fn bench_p3() -> f64 {
 }
 
 #[test]
-#[ignore = "speed measurement of design section 7.5 for stage 5 (#256)"]
+#[ignore = "manual speed benchmark for design section 7.5 stage 5"]
 #[expect(clippy::print_stdout, reason = "the report of stage 5 reads the BENCH records")]
 fn stage5_bench_p1_to_p3() {
   println!("BENCH P1 {:.3}", bench_p1());
