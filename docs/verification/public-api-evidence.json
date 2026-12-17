@@ -2066,6 +2066,15 @@
     "exclude": "pending-issue:#1900",
     "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
   },
+  "stream-io-tcp": {
+    "mbt": [
+      "stream-io-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tcp.qnt#invariant"
+    ],
+    "scope": "Sans-IO TCP connection stage: outbound connect binding, single in-flight write coalescing, half-close and full-close transitions, deferred close during writes, and abort on failure."
+  },
   "stream-iterator-completion": {
     "lean": [
       "tools/lean/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
