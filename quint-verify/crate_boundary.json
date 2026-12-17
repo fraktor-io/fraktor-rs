@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/crate_boundary.qnt",
+  "main": "crate_boundary",
+  "invariant": "invariant",
+  "max_steps": 10,
+  "timeout_sec": 30,
+  "full_max_steps": 20,
+  "full_timeout_sec": 60
+}

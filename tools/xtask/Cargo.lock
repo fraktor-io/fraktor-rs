@@ -149,6 +149,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "crate-boundary-domain"
+version = "0.1.0"
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1328,6 +1332,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
+ "crate-boundary-domain",
  "pr-signal-yaml",
  "serde_json",
  "workflows-domain",
@@ -1344,6 +1349,7 @@ dependencies = [
  "anyhow",
  "check-domain",
  "coverage-domain",
+ "crate-boundary-domain",
  "md-5",
  "pr-readiness-domain",
  "pr-signal-yaml",
