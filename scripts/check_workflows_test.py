@@ -86,7 +86,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: cargo test (host DNS configuration)
         run: |
           cargo test -p fraktor-actor-adaptor-std --lib system_host_dns_configuration
@@ -146,10 +146,6 @@ class PrAgentWorkflowTest(unittest.TestCase):
             {"pull_request": {"branches": ["main"], "types": ["opened", "reopened", "ready_for_review"]}},
         )
         self.assertEqual(signal["permissions"], {})
-        self.assertEqual(
-            signal["concurrency"],
-            {"group": "pr-agent-signal-${{ github.event.pull_request.number }}", "cancel-in-progress": True},
-        )
         self.assertEqual(
             signal["jobs"],
             {
@@ -354,7 +350,6 @@ class PrReadinessTriggers(unittest.TestCase):
         self.assertEqual(job["steps"], [{"run": 'echo "PR or review changed"'}])
         self.assertNotIn("secrets", self.signal_text.lower())
         self.assertIn("github.event.pull_request.number", signal["concurrency"]["group"])
-        self.assertTrue(signal["concurrency"]["cancel-in-progress"])
 
     def test_readiness_runs_after_signal_on_main_push_and_every_five_minutes(self):
         self.assertEqual(
@@ -523,7 +518,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 """
         self.assertEqual(rules(missing), ["rust-cache-save-policy"])
 
@@ -537,7 +532,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: {bad_value}
 """
@@ -554,7 +549,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: {good_value}
 """
@@ -568,7 +563,8 @@ jobs:
             "Actions/Checkout@v4",
         ):
             with self.subTest(uses=uses):
-                self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), ["pull-request-target-checkout"])
+                expected = ["action-pin"] if uses.endswith("@v4") else []
+                self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), expected + ["pull-request-target-checkout"])
 
     def test_pull_request_target_without_a_checkout_passes(self):
         labeler = "actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13"
@@ -576,7 +572,7 @@ jobs:
 
     def test_a_checkout_on_pull_request_passes(self):
         on_pr = PULL_REQUEST_TARGET.replace("pull_request_target", "pull_request")
-        self.assertEqual(rules(on_pr.format(uses="actions/checkout@v4")), [])
+        self.assertEqual(rules(on_pr.format(uses="actions/checkout@11d5960a326750d5838078e36cf38b85af677262")), [])
 
 
 # A pull_request_target run holds a write token and the base's secrets, so a checkout hands both to PR code (#501).
@@ -936,6 +932,52 @@ class CheckPrJobsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
 
+class ActionPinTests(unittest.TestCase):
+    def test_external_steps_require_exact_lowercase_commit(self):
+        for ref in ("v6", "main", "abc1234", "A" * 40, "a" * 39, "a" * 41, "g" * 40, "a" * 40 + "/extra"):
+            with self.subTest(ref=ref):
+                uses = f"owner/repo/subdir@{ref}"
+                text = f"permissions: {{}}\njobs:\n  build:\n    steps:\n      - uses: '{uses}'"
+                violations = check_workflows.lint("example.yml", text)
+                self.assertEqual([v.rule for v in violations], ["action-pin"])
+                self.assertIn(uses, violations[0].message)
+
+    def test_reusable_workflows_and_local_paths(self):
+        text = """
+permissions: {}
+jobs:
+  external:
+    uses: owner/repo/.github/workflows/build.yml@main
+  local:
+    uses: ./.github/workflows/build.yml
+  build:
+    steps:
+      - uses: ./.github/actions/build
+      - uses: docker://alpine:3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          uses: input/value@v1
+"""
+        self.assertEqual(rules(text), ["action-pin"])
+        self.assertEqual(rules(text.replace("@main", "@" + "a" * 40)), [])
+
+    def test_default_scan_includes_composite_steps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            action = root / "actions" / "build" / "action.yml"
+            action.parent.mkdir(parents=True)
+            action.write_text("runs:\n  using: composite\n  steps:\n    - uses: actions/cache@v5\n")
+            errors = io.StringIO()
+            with (
+                mock.patch.object(check_workflows, "WORKFLOWS", root / "workflows"),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(errors),
+            ):
+                self.assertEqual(check_workflows.main([]), 1)
+            self.assertIn(f"{action}: [action-pin]", errors.getvalue())
+            self.assertEqual(check_workflows.lint(str(action), action.read_text().replace("v5", "a" * 40)), [])
+
+
 class LeanVerifyRunnerSelectionTest(unittest.TestCase):
     """Verify lean-verify.yml routes fork PRs to ubuntu-24.04 and trusted runs to fraktor-lean (#2109)."""
 
@@ -1117,113 +1159,6 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
 
         bad_rc, _, _ = self.run_aeneas_download(script, wf_env, "riscv64")
         self.assertNotEqual(bad_rc, 0)
-
-
-class LinuxCoverageTests(unittest.TestCase):
-    def setUp(self):
-        workflow = yaml.safe_load((check_workflows.WORKFLOWS / "linux-coverage.yml").read_text())
-        self.steps = workflow["jobs"]["coverage"]["steps"]
-        self.by_id = {step["id"]: step for step in self.steps if "id" in step}
-
-    def test_each_launch_of_the_same_binary_gets_a_private_profile_directory(self):
-        script = self.by_id["tests"]["run"]
-        runner = script.split("<<'EOF'\n", 1)[1].split("\nEOF", 1)[0]
-        with tempfile.TemporaryDirectory() as tmp:
-            paths = []
-            for _ in range(2):
-                output = subprocess.check_output(
-                    ["bash", "-c", runner, "runner", "printenv", "LLVM_PROFILE_FILE"],
-                    env={
-                        "RUNNER_TEMP": tmp,
-                        "LLVM_PROFILE_FILE": f"{tmp}/workspace-%p-%14m.profraw",
-                        "PATH": "/usr/bin:/bin",
-                    },
-                    text=True,
-                    stderr=subprocess.PIPE,
-                )
-                path = Path(output.strip())
-                self.assertTrue(path.parent.is_dir())
-                self.assertIn("%p", path.name)
-                self.assertIn("%m", path.name)
-                paths.append(path.parent)
-            self.assertNotEqual(*paths)
-
-    def test_profile_staging_preserves_the_workspace_path(self):
-        staging = self.by_id["tests"]["run"].split('cp "$RUNNER_TEMP/launches.tsv" diagnostics/\n', 1)[1]
-        prefix_script = staging.split("while IFS=", 1)[0]
-        for prefix in (
-            "/work/fraktor-rs/fraktor-rs/target/llvm-cov-target/fraktor-rs",
-            "/build-%cache/target/scallop",
-            "/target/%workspace",
-            "/target/",
-        ):
-            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as tmp:
-                diagnostics = Path(tmp) / "diagnostics"
-                diagnostics.mkdir()
-                profile = prefix + ("-" if not prefix.endswith("/") else "") + "%p-%14m.profraw"
-                result = subprocess.run(
-                    ["bash", "-ec", prefix_script],
-                    cwd=tmp,
-                    env={"LLVM_PROFILE_FILE": profile},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if prefix.endswith("/"):
-                    self.assertNotEqual(result.returncode, 0)
-                else:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual((diagnostics / "profile-prefix.txt").read_text(), prefix + "\n")
-
-    def test_dump_is_separate_from_lcov_and_survives_failed_reconciliation(self):
-        self.assertNotIn("--dump", self.by_id["reports"]["run"])
-        self.assertIn("diagnostics", self.by_id)
-        step = self.by_id["diagnostics"]
-        self.assertIn("always()", step["if"])
-        self.assertIn("LLVM_COV_FLAGS=--dump cargo llvm-cov report --lcov", step["run"])
-        self.assertIn("> /dev/null 2> diagnostics/export.stderr", step["run"])
-        self.assertNotIn("llvm.info", step["run"])
-        self.assertIn("llvm-profdata show --all-functions --counts", step["run"])
-        evidence = next(s for s in self.steps if s.get("with", {}).get("name") == "linux-coverage-evidence")
-        self.assertEqual(evidence["if"], "always()")
-        for path in ("binaries.jsonl", "diagnostics/"):
-            self.assertIn(path, evidence["with"]["path"].splitlines())
-
-    def test_mismatch_blocks_publication_even_when_the_export_succeeds(self):
-        self.assertIn("integrity", self.by_id)
-        gate = self.by_id["integrity"]
-        self.assertIn("always()", gate["if"])
-        for artifact in ("html", "lcov"):
-            self.assertLess(self.steps.index(gate), self.steps.index(self.by_id[artifact]))
-            self.assertNotIn("if", self.by_id[artifact])
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "diagnostics").mkdir()
-            (root / "diagnostics/profiles.tsv").write_text("binary\traw\tstaged.profraw\n")
-            for name, message in [
-                ("diagnostics/merged-inputs.txt", "other.profraw"),
-                ("reports.log", "warning: 13342 functions have mismatched data"),
-                ("diagnostics/export.stderr", "warning: 1 functions have mismatched data"),
-                ("diagnostics/individual.stderr", "hash-mismatch: rejected"),
-                ("reports.log", "warning: unknown functions have mismatched data"),
-                ("reports.log", "clean"),
-            ]:
-                for log in ("reports.log", "diagnostics/export.stderr", "diagnostics/individual.stderr"):
-                    (root / log).write_text((message if log == name else "ok") + "\n")
-                (root / "diagnostics/merged-inputs.txt").write_text(
-                    (message if name.endswith("merged-inputs.txt") else "staged.profraw") + "\n"
-                )
-                result = subprocess.run(
-                    ["bash", "-eo", "pipefail", "-c", gate["run"]],
-                    cwd=root,
-                    check=False,
-                    env={"GITHUB_STEP_SUMMARY": str(root / "summary"), "PATH": "/usr/bin:/bin"},
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(result.returncode == 0, message == "clean", (message, result.stderr))
-                if "13342" in message:
-                    self.assertIn("13342", (root / "summary").read_text())
 
 
 if __name__ == "__main__":

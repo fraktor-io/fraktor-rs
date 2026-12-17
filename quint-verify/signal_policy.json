@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/signal_policy.qnt",
+  "main": "signal_policy",
+  "invariant": "safe",
+  "max_steps": 8,
+  "timeout_sec": 30,
+  "full_max_steps": 9,
+  "full_timeout_sec": 60
+}

@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import DraftReady.Funs
 namespace DraftReady
 
 inductive Merge where
@@ -157,5 +158,24 @@ theorem scan_bound (ls : List Label) (left : Nat) :
       cases left with
       | zero => exact ih 0
       | succ n => exact Nat.succ_le_succ (ih n)
+
+end DraftReady
+
+namespace DraftReady
+open Aeneas Aeneas.Std Result draft_ready_domain
+
+theorem exhausted_regular : admission.needs_detail false 0#u32 = ok false := by
+  simp [admission.needs_detail]
+
+theorem exempt_detail (slotsLeft : U32) : admission.needs_detail true slotsLeft = ok true := by
+  rfl
+
+theorem partial_denial (hasNode hasPath : Bool) :
+    admission.isolate_forbidden true hasNode hasPath = ok (hasNode || hasPath) := by
+  cases hasNode <;> rfl
+
+theorem global_denial (hasNode hasPath : Bool) :
+    admission.isolate_forbidden false hasNode hasPath = ok false := by
+  rfl
 
 end DraftReady

@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/merge_group_gate.qnt",
+  "source": "tools/xtask/tests/merge_group_gate_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "workflow-verify",
+  "target_files": [
+    "tools/xtask/check-domain/src/merge_group_gate.rs",
+    "tools/xtask/xtask/src/merge_group_gate.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "workflow-merge-group-gate-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "merge_group_gate_mbt",
+  "test": "merge_group_gate_replays",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/merge_group_gate.json",
+  "generator": "tools/xtask/examples/merge_group_gate_trace.rs"
+}

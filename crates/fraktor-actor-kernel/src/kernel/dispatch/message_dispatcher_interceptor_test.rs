@@ -44,7 +44,7 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
-use crate::kernel::actor::scheduler::InlineTaskExecutor;
+use crate::kernel::actor::scheduler::{InlineTaskExecutor, WeakScheduler};
 use crate::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
@@ -378,7 +378,7 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
     TEST_DISPATCHER.into(),
     Arc::new(ThreadPerTaskFactory),
     Duration::from_secs(1),
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>),
   );
   let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| Box::new(|| {})), Box::new(|| {}));
@@ -495,7 +495,7 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
     TEST_DISPATCHER.into(),
     Arc::new(ThreadPerTaskFactory),
     Duration::from_secs(1),
-    Weak::new(),
+    WeakScheduler::wheel(Weak::new()),
     Some(Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>),
   );
   let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| Box::new(|| {})), Box::new(|| {}));

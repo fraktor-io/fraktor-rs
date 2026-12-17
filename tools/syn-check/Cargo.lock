@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "cohesion-domain"
+version = "0.1.0"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -100,6 +104,7 @@ dependencies = [
 name = "syn-check"
 version = "0.1.0"
 dependencies = [
+ "cohesion-domain",
  "proc-macro2",
  "quote",
  "serde_json",

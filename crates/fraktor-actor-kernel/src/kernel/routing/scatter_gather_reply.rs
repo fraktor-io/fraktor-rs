@@ -106,10 +106,16 @@ impl ScatterGatherReply {
         pending.finish(ReplyOutcome::TimedOut(cause));
       })
     };
-    let Some(timeout_key) = system.arm_scatter_gather_timeout(within, expire) else {
-      let cause = IllegalStateException::new(String::from("Scatter-gather requires a running system with a clock"));
-      request.complete(Message::new(Status::failure(cause)));
-      return None;
+    let timeout_key = match system.arm_scatter_gather_timeout(within, expire) {
+      | Ok(key) => key,
+      | Err(error) => {
+        let message = error.map_or_else(
+          || String::from("Scatter-gather requires a running system with a clock"),
+          |err| format!("{err}"),
+        );
+        request.complete(Message::new(Status::failure(IllegalStateException::new(message))));
+        return None;
+      },
     };
     let dead_letters = system.dead_letters();
     let id = next_actor_id();

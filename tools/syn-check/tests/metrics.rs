@@ -5,6 +5,7 @@ use std::{
   io::ErrorKind,
   path::{Path, PathBuf},
   process::{self, Command},
+  slice,
 };
 
 use syn_check::metrics::{FunctionMetric, MetricsOptions, Scope, analyze_source, run};
@@ -402,7 +403,7 @@ fn absolute_paths_with_tests_or_tools_ancestors_classify_using_root_relative_pat
   fs::write(&prod_file, "pub fn ok() -> i32 { 1 }\n").unwrap();
   fs::write(&bench_file, "pub fn bench_it() -> i32 { 2 }\n").unwrap();
 
-  let report = run(&[dir.clone()], &MetricsOptions::default()).unwrap();
+  let report = run(slice::from_ref(&dir), &MetricsOptions::default()).unwrap();
   assert_eq!(report.summaries.len(), 2);
   let prod = report.summaries.iter().find(|s| s.crate_name == "demo-crate").unwrap();
   assert_eq!(prod.scope, Scope::Prod);

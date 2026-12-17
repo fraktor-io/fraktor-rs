@@ -30,3 +30,15 @@ fraktor-remote-port = { workspace = true }
 fraktor-remote-testkit = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+
+[[test]]
+name = "actor_selection_queue_distribution_spec"
+path = "tests/actor_selection_queue_distribution_spec.rs"
+
+[[test]]
+name = "inbound_control_junction_spec"
+path = "tests/inbound_control_junction_spec.rs"
+
+[[test]]
+name = "outbound_control_junction_spec"
+path = "tests/outbound_control_junction_spec.rs"

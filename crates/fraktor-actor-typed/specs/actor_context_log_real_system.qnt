@@ -29,18 +29,25 @@ module actor_context_log_real_system {
   pure val DefaultLogger = "default"
   pure val CustomLoggers = Set("custom.a", "custom.b", "")
   pure val Markers = Set("", "M")
+  pure val TagSets = Set("", "tag1,tag2")
   pure val AllTypedLevels = Set(Error, Warn, Info, Debug, Trace)
 
-  type Entry = { level: int, logger: str, marker: str, hasCause: bool }
+  type Entry = { level: int, logger: str, marker: str, hasCause: bool, tags: str, hasSourceThread: bool }
 
   var streamLevel: int
   var hasCustomLogger: bool
   var customLogger: str
+  var actorTags: str
+  var hasThread: bool
   var published: List[Entry]
   var alive: bool
 
   pure def effectiveLogger(hasCustom: bool, custom: str): str =
     if (hasCustom) custom else DefaultLogger
+
+  pure def effectiveTags(tags: str): str = tags
+
+  pure def effectiveSourceThread(present: bool): bool = present
 
   pure def isClassicLevel(lvl: int): bool =
     lvl >= Error and lvl <= Debug
@@ -66,8 +73,22 @@ module actor_context_log_real_system {
     streamLevel' = Info,
     hasCustomLogger' = false,
     customLogger' = "",
+    actorTags' = "",
+    hasThread' = true,
     published' = [],
     alive' = true,
+  }
+
+  action configureTags(tags: str): bool = all {
+    alive,
+    published.length() == 0,
+    actorTags' = tags,
+    hasThread' = hasThread,
+    streamLevel' = streamLevel,
+    hasCustomLogger' = hasCustomLogger,
+    customLogger' = customLogger,
+    published' = published,
+    alive' = alive,
   }
 
   action setStreamLevel(lvl: int): bool = all {
@@ -76,6 +97,8 @@ module actor_context_log_real_system {
     streamLevel' = lvl,
     hasCustomLogger' = hasCustomLogger,
     customLogger' = customLogger,
+    actorTags' = actorTags,
+    hasThread' = hasThread,
     published' = published,
     alive' = alive,
   }
@@ -84,6 +107,8 @@ module actor_context_log_real_system {
     alive,
     hasCustomLogger' = true,
     customLogger' = name,
+    actorTags' = actorTags,
+    hasThread' = hasThread,
     streamLevel' = streamLevel,
     published' = published,
     alive' = alive,
@@ -99,12 +124,16 @@ module actor_context_log_real_system {
       logger: effectiveLogger(hasCustomLogger, customLogger),
       marker: marker,
       hasCause: if (keepsCause(lvl)) hasCause else false,
+      tags: effectiveTags(actorTags),
+      hasSourceThread: effectiveSourceThread(hasThread),
     }
     all {
       published' = if (allowed) published.append(entry) else published,
       streamLevel' = streamLevel,
       hasCustomLogger' = hasCustomLogger,
       customLogger' = customLogger,
+      actorTags' = actorTags,
+      hasThread' = hasThread,
       alive' = alive,
     },
   }
@@ -118,6 +147,8 @@ module actor_context_log_real_system {
       logger: effectiveLogger(hasCustomLogger, customLogger),
       marker: "",
       hasCause: false,
+      tags: effectiveTags(actorTags),
+      hasSourceThread: effectiveSourceThread(hasThread),
     }
     all {
       alive' = false,
@@ -125,10 +156,14 @@ module actor_context_log_real_system {
       streamLevel' = streamLevel,
       hasCustomLogger' = hasCustomLogger,
       customLogger' = customLogger,
+      actorTags' = actorTags,
+      hasThread' = hasThread,
     },
   }
 
   action step = any {
+    nondet tags = TagSets.oneOf()
+    configureTags(tags),
     nondet lvl = Set(Off, Error, Warn, Info, Debug).oneOf()
     setStreamLevel(lvl),
     nondet name = CustomLoggers.oneOf()
@@ -175,6 +210,8 @@ module actor_context_log_real_system {
       published[i].level >= Error
         and published[i].level <= Trace
         and (keepsCause(published[i].level) or not(published[i].hasCause))
+        and published[i].tags == actorTags
+        and published[i].hasSourceThread == hasThread
     ),
   }
 
@@ -223,5 +260,18 @@ module actor_context_log_real_system {
           and published[0].marker == "M"
           and published[0].hasCause
           and published[1].level == Error
+      )
+
+  run mdcTagsAndSourceThreadTest =
+    init
+      .then(configureTags("tag1,tag2"))
+      .then(logEvent(Info, "", false))
+      .then(stopAndLog)
+      .expect(
+        published.length() == 2
+          and published[0].tags == "tag1,tag2"
+          and published[0].hasSourceThread
+          and published[1].tags == "tag1,tag2"
+          and published[1].hasSourceThread
       )
 }

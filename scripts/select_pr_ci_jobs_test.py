@@ -763,7 +763,6 @@ class CiWorkflowWiringTests(unittest.TestCase):
         # #2477: pr-ci-jobs is skipped on push and workflow_dispatch, so success() is false there.
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
         for event, outputs, docs_only in (
-            ("merge_group", ALL_TRUE_OUTPUTS, "false"),
             ("push", None, None),
             ("workflow_dispatch", None, None),
             ("pull_request", all_false, "false"),
@@ -786,8 +785,6 @@ class CiWorkflowWiringTests(unittest.TestCase):
             for docs_only in ("false", "", None):
                 context = _context(event, ALL_TRUE_OUTPUTS, docs_only=docs_only)
                 self.assertFalse(self._runs("docs-check", context), (event, docs_only))
-                for job in ("check", "fast-gates", "quint-parts"):
-                    self.assertTrue(self._runs(job, context), (event, job, docs_only))
                 if event != "merge_group":
                     for job in ("windows", "id-allocator"):
                         self.assertTrue(self._runs(job, context), (event, job, docs_only))

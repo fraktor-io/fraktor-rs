@@ -153,3 +153,11 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-324
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392
+- id: EARS-LC-019
+  parent: SRS-LC-006
+  pattern: event_driven
+  text: Unixで終了フックの登録を再度求められたとき、標準アダプターは失敗したatexit登録と監視スレッド起動およびシグナルごとの設定を再試行し、シグナル返却時には置き換えた設定だけを復元し、返却後はシグナルハンドラーの再設置を防がなければならない。
+  status: reverse-draft
+  # Pekko delegates registration. The Unix lifecycle implements that contract in #593.
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
