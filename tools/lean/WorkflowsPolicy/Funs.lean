@@ -82,4 +82,21 @@ def accepts_workflow (p : Policy) : Result Bool := do
     else ok false
   else ok false
 
+/-- [workflows_domain::should_run_workflows]:
+    Source: 'workflows-domain/src/lib.rs', lines 56:0-58:1
+    Visibility: public -/
+def should_run_workflows
+  (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
+  (diff_readable : Bool) :
+  Result Bool
+  := do
+  if python_selected
+  then ok true
+  else
+    if docs_only
+    then ok false
+    else if xtask_changed
+         then ok true
+         else ok (¬ diff_readable)
+
 end workflows_domain

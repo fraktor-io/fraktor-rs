@@ -51,3 +51,8 @@ pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
     ..*policy
   })
 }
+
+/// Run the checker on Python gate inputs or a changed or unreadable local tooling diff.
+pub fn should_run_workflows(python_selected: bool, docs_only: bool, xtask_changed: bool, diff_readable: bool) -> bool {
+  python_selected || (!docs_only && (xtask_changed || !diff_readable))
+}

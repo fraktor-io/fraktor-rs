@@ -29,13 +29,12 @@ fn publish_requires_both_success_and_evidence() {
 }
 
 #[test]
-fn only_workflow_checker_is_queued_as_cargo() {
+fn only_workflow_checker_runs_as_cargo() {
   let script = include_str!("../../../../scripts/check_fast_gates.sh");
-  let invocation = r#"queue_task "python" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows"#;
+  let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
-  assert_eq!(calls, [invocation]);
-  assert!(script.split_once("if selected python; then").unwrap().1.split_once("\nfi").unwrap().0.contains(invocation));
+  assert_eq!(calls, [invocation, &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#)]);
 }
 
 #[test]
@@ -90,4 +89,77 @@ fn workflow_and_local_drift_are_rejected() {
     assert!(!output.status.success() && error.contains(reason), "{from}: {error}");
     fs::write(target, original).unwrap();
   }
+}
+
+#[test]
+fn workflow_selection_uses_real_git_and_cli() {
+  let root = tempdir().unwrap();
+  let output = Command::new("bash")
+    .current_dir(root.path())
+    .env_clear()
+    .env("HOME", root.path())
+    .env("PATH", env::var_os("PATH").unwrap())
+    .env("REPO", Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+    .env("XTASK", env!("CARGO_BIN_EXE_xtask"))
+    .args(["-ec", r#"
+      git init -q -b main
+      mkdir -p scripts docs/design tools/xtask/{xtask/src,workflows-domain/src} .git/bin .github/workflows
+      cp "$REPO"/scripts/{check_fast_gates.sh,select_fast_gates*.py,local_rust_pause_guard.py} scripts/
+      touch docs/design/issue-206-file-origin.tsv
+      echo 'jobs: {}' > .github/workflows/ci.yml
+      echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
+      files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})
+      touch "${files[@]}"
+      git add .
+      git -c user.name=Test -c user.email=test@example.invalid commit -qm base
+      git switch -qc topic
+      export PATH="$PWD/.git/bin:$PATH"
+      printf '%s\n' '#!/bin/sh' 'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
+      printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
+      chmod +x .git/bin/{cargo,uv}
+      # Only a real validation of the malformed fixture can produce this diagnostic.
+      must_validate() {
+        if bash scripts/check_fast_gates.sh --skip-aislop "$@" >.git/log 2>&1; then exit 1; fi
+        grep -q 'invalid worker set' .git/log || { cat .git/log; exit 1; }
+      }
+      touch unrelated.rs
+      bash scripts/check_fast_gates.sh --skip-aislop
+      rm unrelated.rs
+      echo changed >> "${files[0]}"
+      must_validate
+      git restore "${files[0]}"
+      for gates in "$(GITHUB_ACTIONS=true python3 scripts/select_fast_gates.py --skip-aislop)" "$(python3 scripts/select_fast_gates.py --all)"; do
+        if "$XTASK" check-workflows --if-needed --gates "$gates" >.git/log 2>&1; then exit 1; fi
+        grep -q "invalid worker set" .git/log
+      done
+      for file in "${files[@]}"; do
+        echo changed >> "$file"
+        must_validate
+        git restore "$file"
+      done
+      file="${files[0]}"
+      echo changed >> "$file"
+      bash scripts/check_fast_gates.sh --docs-only
+      git add "$file"
+      : > "$file"
+      must_validate
+      git restore --staged "$file"
+      touch tools/xtask/new.rs
+      must_validate
+      git add tools/xtask/new.rs
+      git -c user.name=Test -c user.email=test@example.invalid commit -qm changed
+      must_validate
+      git update-ref refs/remotes/origin/main HEAD
+      bash scripts/check_fast_gates.sh --skip-aislop
+      if GIT_DIR=missing "$XTASK" check-workflows --if-needed --gates '' >.git/log 2>&1; then exit 1; fi
+      grep -q 'invalid worker set' .git/log
+    "#])
+    .output()
+    .unwrap();
+  assert!(
+    output.status.success(),
+    "{}{}",
+    String::from_utf8_lossy(&output.stdout),
+    String::from_utf8_lossy(&output.stderr)
+  );
 }

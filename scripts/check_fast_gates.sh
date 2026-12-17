@@ -33,6 +33,7 @@ if ! selected python; then
 fi
 
 if [ -z "$gates" ]; then
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -125,8 +126,9 @@ if selected public-api; then
     uv run python3 scripts/check_public_api_verif_coverage.py
 fi
 
+queue_task "workflows" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
+
 if selected python; then
-  queue_task "python" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows
   echo "==> [1/5] python tests"
   python_tests="$(python3 scripts/select_fast_gates.py --python-tests "$@")"
   needs_yaml=1

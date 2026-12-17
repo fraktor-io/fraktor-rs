@@ -11,7 +11,7 @@
   "axioms_file": "WorkflowsPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/workflows-domain",
-    "start_from": "crate::accepts_workflow",
+    "start_from": "crate::accepts_workflow,crate::should_run_workflows",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "WorkflowsPolicy.llbc",

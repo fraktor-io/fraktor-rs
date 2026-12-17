@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use workflows_domain::{accepts_workflow, action_allowed, Policy};
+use workflows_domain::{accepts_workflow, action_allowed, should_run_workflows, Policy};
 
 #[test]
 fn cache_and_completion_truth_table() {
@@ -29,5 +29,13 @@ fn cache_and_completion_truth_table() {
     ] {
       assert_eq!(action_allowed(&policy, &format!("a/b@{rev}"), None), valid && allowed)
     }
+  }
+}
+
+#[test]
+fn workflow_selection_truth_table() {
+  for bits in 0..16 {
+    let selected = should_run_workflows(bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
+    assert_eq!(selected, matches!(bits, 0 | 2 | 3 | 8..=15), "case {bits}");
   }
 }

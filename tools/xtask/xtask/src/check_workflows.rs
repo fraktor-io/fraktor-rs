@@ -15,15 +15,56 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
-  FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
+  accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
 
+// Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
+fn xtask_changed() -> Option<bool> {
+  let base = ["refs/remotes/origin/main", "refs/heads/main"].iter().find_map(|reference| {
+    let result = Command::new("git").args(["merge-base", "HEAD", reference]).output().ok()?;
+    if !result.status.success() {
+      return None;
+    }
+    String::from_utf8(result.stdout).ok()
+  })?;
+  for options in [&["--cached"][..], &[]] {
+    let result = Command::new("git")
+      .args(["diff", "--quiet", "--no-renames"])
+      .args(options)
+      .args([base.trim(), "--", "tools/xtask"])
+      .output()
+      .ok()?;
+    match result.status.code() {
+      | Some(0) => (),
+      | Some(1) => return Some(true),
+      | _ => return None,
+    }
+  }
+  let result = Command::new("git")
+    .args(["ls-files", "-z", "--others", "--exclude-standard", "--", "tools/xtask"])
+    .output()
+    .ok()?;
+  result.status.success().then_some(!result.stdout.is_empty())
+}
+
+fn validate_if_needed(gates: &str) -> Check {
+  let selected = |name| gates.split_whitespace().any(|gate| gate == name);
+  let python = selected("python");
+  let docs = selected("docs");
+  let changed = if python || docs { Some(false) } else { xtask_changed() };
+  if should_run_workflows(python, docs, changed.unwrap_or(false), changed.is_some()) {
+    validate(None)?;
+  }
+  Ok(())
+}
+
 pub(super) fn run(args: &[String]) -> Check {
   match args {
     | [] => validate(None),
+    | [mode, option, gates] if mode == "--if-needed" && option == "--gates" => validate_if_needed(gates),
     | [mode] if mode == "--needs" => validate(Some(serde_json::from_str(&env::var("CHECK_NEEDS")?)?)),
     | [mode, tool, rest @ ..] if mode == "--record" => record(tool, rest),
     | [mode, lane] if mode == "--receipt" => receipt(lane),
@@ -35,7 +76,9 @@ pub(super) fn run(args: &[String]) -> Check {
       }
       Ok(())
     },
-    | _ => Err("expected check-workflows [--needs | --receipt tests|lints | --publish]".into()),
+    | _ => {
+      Err("expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints | --publish]".into())
+    },
   }
 }
 

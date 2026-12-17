@@ -34,6 +34,13 @@ module workflows_policy {
   }
   action init = visit(0)
   action step = visit((index+1) % cases.length())
-  val safe = accepted == Set("valid", "complete").contains(scenario)
+  pure def shouldRun(python, docs, changed, readable) =
+    python or (not(docs) and (changed or not(readable)))
+  pure val selectionSafe = Bool.forall(python => Bool.forall(docs =>
+    Bool.forall(changed => Bool.forall(readable =>
+      shouldRun(python, docs, changed, readable) ==
+        (if (python) true else if (docs) false else not(readable and not(changed)))))))
+  run selectionTest = init.then(all { assert(selectionSafe), step })
+  val safe = selectionSafe and (accepted == Set("valid", "complete").contains(scenario))
   run validTest = init.then(all {assert(accepted), step}).then(all {assert(not(accepted)), step})
 }

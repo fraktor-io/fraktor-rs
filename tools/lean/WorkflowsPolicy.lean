@@ -26,4 +26,14 @@ theorem cancelled_rejected (p : Policy) (c : p.cancelled = true) :
   have noCancel := (accepted p h).2.2.1
   simp [c] at noCancel
 
+theorem workflow_selection (python docs changed readable : Bool) :
+    should_run_workflows python docs changed readable =
+      ok (python || (!docs && (changed || !readable))) := by
+  cases python <;> cases docs <;> cases changed <;> cases readable <;> rfl
+
+theorem unreadable_diff_runs (changed : Bool) :
+    should_run_workflows false false changed false = ok true := by
+  rw [workflow_selection]
+  cases changed <;> rfl
+
 end workflows_domain
