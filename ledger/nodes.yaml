@@ -9298,6 +9298,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/local_actor_ref_provider_log_messages_spec.rs
+    tests_not_counted:
+      - test: local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolver_first
+        kind: auxiliary
+        reason: 'Regression test verifying deserialization debug logging stays active when MiscMessageSerializer initializes ActorRefResolver via for_system before ActorRefResolver::get (#429).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/pubsub/LocalPubSubSpec.scala

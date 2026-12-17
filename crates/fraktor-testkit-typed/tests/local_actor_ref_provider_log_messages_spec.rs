@@ -17,7 +17,11 @@
 //! Ported from Pekko's `LocalActorRefProviderLogMessagesSpec` (v2.0.0,
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/LocalActorRefProviderLogMessagesSpec.scala`).
 
-use fraktor_actor_kernel::kernel::actor::logging::LogLevel as KernelLogLevel;
+use std::any::Any;
+
+use fraktor_actor_kernel::kernel::{
+  actor::logging::LogLevel as KernelLogLevel, message::Message, serialization::SerializationExtension,
+};
 use fraktor_actor_typed::actor_ref::ActorRefResolver;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
@@ -74,5 +78,26 @@ fn local_actor_ref_provider_must_log_on_dedicated_serialization_logger_when_of_f
     });
 
   other_kit.shutdown_test_kit();
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolver_first() {
+  let mut kit = debug_kit();
+  let serialization = SerializationExtension::get(kit.system().classic());
+  let message = Message::new(kit.system().dead_letters::<Box<dyn Any + Send>>());
+  let serializer = serialization.find_serializer_for(&message).expect("serializer for ActorRef");
+  let bytes = serializer.to_binary(&message).expect("serialize ActorRef via MiscMessageSerializer");
+  assert!(!bytes.is_empty());
+
+  let resolver = ActorRefResolver::get(kit.system());
+  LoggingTestKit::debug("of unknown (invalid) path [dummy/path]").with_logger_name(DESER_LOGGER).expect(
+    kit.system(),
+    || {
+      let resolved = resolver.resolve_actor_ref::<()>("dummy/path");
+      assert_eq!(resolved.path(), kit.system().dead_letters::<()>().path());
+    },
+  );
+
   kit.shutdown_test_kit();
 }

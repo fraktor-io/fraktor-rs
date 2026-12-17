@@ -1881,6 +1881,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::event_stream(&self) -> Option<EventStream>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address>	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref<H>(&self, name: &str, handler: H) -> ActorRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	stream-stage-actor
