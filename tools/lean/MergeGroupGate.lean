@@ -21,7 +21,7 @@ theorem merge_group_all_three_gates_pass (draft : Bool) (dc : JobOutcome)
     fraktor_ci_gate ⟨.MergeGroup, false, draft, .Success, .Success, .Success, dc, true, false, false⟩ = ok .Pass ∧
     quint_verify_gate ⟨.MergeGroup, draft, .Success, should_run, full_needed, .Skipped, .Skipped⟩ = ok .Pass ∧
     lean_verify_gate ⟨.MergeGroup, draft, .Success, lean_should_run, .Success⟩ = ok .Pass := by
-  cases lean_should_run <;> exact ⟨rfl, rfl, rfl⟩
+  cases lean_should_run <;> simp [fraktor_ci_gate, quint_verify_gate, lean_verify_gate]
 
 theorem merge_group_fraktor_gate_requires_core
     (draft : Bool) (ci chk fg dc : JobOutcome) (fc qr qs : Bool)
@@ -62,7 +62,7 @@ theorem pr_ready_quint_skipped_fails_closed
     (dc : JobOutcome) (fn : Bool) (full : JobOutcome) :
     fraktor_ci_gate ⟨.PullRequest, false, false, .Success, .Success, .Success, dc, true, false, false⟩ = ok .Fail ∧
     quint_verify_gate ⟨.PullRequest, false, .Success, true, fn, .Skipped, full⟩ = ok .Fail := by
-  cases fn <;> cases full <;> exact ⟨rfl, rfl⟩
+  cases fn <;> cases full <;> simp [fraktor_ci_gate, quint_verify_gate]
 
 theorem pr_ready_runs_ci_quint (disp : Bool) :
     ci_quint_runs .PullRequest false false disp = ok true := by
