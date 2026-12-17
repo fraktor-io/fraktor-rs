@@ -126,9 +126,9 @@ enum BackendRequest {
 }
 
 enum BackendResponse {
-  JobStarted { task_id: usize },
-  JobProgress { task_id: usize, progress: f64 },
-  JobCompleted { task_id: usize, result: String },
+  Started { task_id: usize },
+  Progress { task_id: usize, progress: f64 },
+  Completed { task_id: usize, result: String },
 }
 
 enum FrontendCommand {
@@ -151,15 +151,15 @@ fn frontend_active(
       frontend_active(backend.clone(), backend_response_mapper.clone(), next_in_progress, task_id)
     },
     | FrontendCommand::WrappedBackendResponse(response) => match response {
-      | BackendResponse::JobStarted { task_id } => {
+      | BackendResponse::Started { task_id } => {
         context.log().info(&format!("Started {task_id}"));
         Behaviors::same()
       },
-      | BackendResponse::JobProgress { task_id, progress } => {
+      | BackendResponse::Progress { task_id, progress } => {
         context.log().info(&format!("Progress {task_id}: {progress}"));
         Behaviors::same()
       },
-      | BackendResponse::JobCompleted { task_id, result } => {
+      | BackendResponse::Completed { task_id, result } => {
         context.log().info(&format!("Completed {task_id}: {result}"));
         let mut next_in_progress = in_progress.clone();
         if let Some(reply_to) = next_in_progress.remove(&task_id) {
@@ -184,12 +184,12 @@ fn frontend_behavior(backend: ActorRef<BackendRequest>) -> Behavior<FrontendComm
 fn contain_a_sample_for_adapted_response() {
   let kit = ActorTestKit::new("InteractionPatternsSpec-adapted-response");
   let backend = kit.spawn(Behaviors::receive_message(|request| match request {
-    | BackendRequest::StartTranslationJob { task_id, reply_to, .. } => {
-      reply_to.tell(BackendResponse::JobStarted { task_id });
-      reply_to.tell(BackendResponse::JobProgress { task_id, progress: 0.25 });
-      reply_to.tell(BackendResponse::JobProgress { task_id, progress: 0.50 });
-      reply_to.tell(BackendResponse::JobProgress { task_id, progress: 0.75 });
-      reply_to.tell(BackendResponse::JobCompleted { task_id, result: "https://pekko.apache.org/docs/sv/".to_owned() });
+    | BackendRequest::StartTranslationJob { task_id, site, reply_to } => {
+      reply_to.tell(BackendResponse::Started { task_id });
+      reply_to.tell(BackendResponse::Progress { task_id, progress: 0.25 });
+      reply_to.tell(BackendResponse::Progress { task_id, progress: 0.50 });
+      reply_to.tell(BackendResponse::Progress { task_id, progress: 0.75 });
+      reply_to.tell(BackendResponse::Completed { task_id, result: format!("{site}sv/") });
       Behaviors::same()
     },
   }));

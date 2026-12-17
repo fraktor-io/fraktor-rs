@@ -23,6 +23,7 @@
 
 use std::{
   any::Any,
+  mem,
   sync::{Arc, Mutex},
   time::Duration,
 };
@@ -80,7 +81,7 @@ where
         let mut guard = replies.lock().expect("lock replies");
         guard.push(reply);
         if guard.len() == expected_replies {
-          let collected = std::mem::take(&mut *guard);
+          let collected = mem::take(&mut *guard);
           drop(guard);
           let result = aggregate_replies(collected);
           reply_to.tell(result);
@@ -90,7 +91,7 @@ where
         }
       },
       | AggregatorCommand::ReceiveTimeout => {
-        let collected = std::mem::take(&mut *replies.lock().expect("lock replies"));
+        let collected = mem::take(&mut *replies.lock().expect("lock replies"));
         let result = aggregate_replies(collected);
         reply_to.tell(result);
         Behaviors::stopped()
