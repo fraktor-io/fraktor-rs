@@ -64,6 +64,7 @@ impl ReliableDeliverySupervisor {
       }
     }
     let has_handle = initial_uid.is_some();
+    let resend_ms = config.sys_resend_timeout_ms;
     let supervisor = Self {
       resend_buffer: AckedSendBuffer::new(config.resend_buffer_capacity),
       config,
@@ -71,12 +72,16 @@ impl ReliableDeliverySupervisor {
       writer_id: 1,
       has_handle,
       uid: initial_uid,
-      uid_confirmed: initial_uid.is_some() && initial_uid != refuse_uid,
+      uid_confirmed: has_handle && initial_uid != refuse_uid,
       seq_counter: 0,
       bailout_at_ms: None,
       max_silence_scheduled: false,
     };
-    Ok((supervisor, vec![DeliveryEffect::CreateWriter(1, has_handle)]))
+    let mut effects = vec![DeliveryEffect::CreateWriter(1, has_handle)];
+    if resend_ms > 0 {
+      effects.push(DeliveryEffect::ScheduleSysMsgRedelivery(resend_ms));
+    }
+    Ok((supervisor, effects))
   }
 
   /// Processes a single `DeliveryEvent` and returns the resulting Sans-IO effects.
@@ -108,12 +113,15 @@ impl ReliableDeliverySupervisor {
         effects.push(DeliveryEffect::NotifyParentGotUid(received_uid));
         self.resend_all(&mut effects);
       },
-      | DeliveryEvent::AttemptSysMsgRedelivery if self.phase == DeliveryPhase::Active && self.uid_confirmed => {
-        self.resend_all(&mut effects);
-      },
-      | DeliveryEvent::AttemptSysMsgRedelivery if self.phase == DeliveryPhase::Idle && !self.resend_buffer.is_empty() =>
-      {
-        self.recreate_active(&mut effects);
+      | DeliveryEvent::AttemptSysMsgRedelivery if self.phase != DeliveryPhase::Stopped => {
+        if self.config.sys_resend_timeout_ms > 0 {
+          effects.push(DeliveryEffect::ScheduleSysMsgRedelivery(self.config.sys_resend_timeout_ms));
+        }
+        if self.phase == DeliveryPhase::Active && self.uid_confirmed {
+          self.resend_all(&mut effects);
+        } else if self.phase == DeliveryPhase::Idle && !self.resend_buffer.is_empty() {
+          self.recreate_active(&mut effects);
+        }
       },
       | DeliveryEvent::WriterFailed(now_ms) if self.phase == DeliveryPhase::Active => {
         self.uid_confirmed = false;
@@ -129,13 +137,12 @@ impl ReliableDeliverySupervisor {
       | DeliveryEvent::Ungate(now_ms) => self.on_ungate(now_ms, &mut effects)?,
       | DeliveryEvent::Reconnect => self.on_reconnect(&mut effects),
       | DeliveryEvent::ResumeReading => self.on_resume_reading(&mut effects),
-      | DeliveryEvent::StopReading(reply_to) if self.phase == DeliveryPhase::Active => {
-        effects.push(DeliveryEffect::ForwardStopReading(self.writer_id, reply_to));
-      },
-      | DeliveryEvent::StopReading(reply_to)
-        if matches!(self.phase, DeliveryPhase::Gated { .. } | DeliveryPhase::Idle) =>
-      {
-        effects.push(DeliveryEffect::ReplyStoppedReading(reply_to));
+      | DeliveryEvent::StopReading(reply_to) => match self.phase {
+        | DeliveryPhase::Active => effects.push(DeliveryEffect::ForwardStopReading(self.writer_id, reply_to)),
+        | DeliveryPhase::Gated { .. } | DeliveryPhase::Idle => {
+          effects.push(DeliveryEffect::ReplyStoppedReading(reply_to))
+        },
+        | _ => {},
       },
       | DeliveryEvent::IsIdle if matches!(self.phase, DeliveryPhase::Gated { .. } | DeliveryPhase::Idle) => {
         effects.push(DeliveryEffect::ReplyIdle);
@@ -143,14 +150,17 @@ impl ReliableDeliverySupervisor {
       | DeliveryEvent::TooLongIdle if self.phase == DeliveryPhase::Idle => {
         return Err(Box::new(HopelessAssociationError::TooLongIdle));
       },
-      | DeliveryEvent::FlushAndStop if self.phase == DeliveryPhase::Active => {
-        self.resend_all(&mut effects);
-        effects.push(DeliveryEffect::ForwardFlushAndStop(self.writer_id));
-        self.phase = DeliveryPhase::FlushWait;
-      },
-      | DeliveryEvent::FlushAndStop if matches!(self.phase, DeliveryPhase::Gated { .. } | DeliveryPhase::Idle) => {
-        self.phase = DeliveryPhase::Stopped;
-        effects.push(DeliveryEffect::SelfStop);
+      | DeliveryEvent::FlushAndStop => match self.phase {
+        | DeliveryPhase::Active => {
+          self.resend_all(&mut effects);
+          effects.push(DeliveryEffect::ForwardFlushAndStop(self.writer_id));
+          self.phase = DeliveryPhase::FlushWait;
+        },
+        | DeliveryPhase::Gated { .. } | DeliveryPhase::Idle => {
+          self.phase = DeliveryPhase::Stopped;
+          effects.push(DeliveryEffect::SelfStop);
+        },
+        | _ => {},
       },
       | DeliveryEvent::PostStop => self.on_post_stop(&mut effects),
       | _ => {},
@@ -299,15 +309,18 @@ impl ReliableDeliverySupervisor {
   }
 
   fn resend_nacked(&self, effects: &mut Vec<DeliveryEffect>) {
-    for send in &self.resend_buffer.nacked {
-      effects.push(DeliveryEffect::ForwardToWriter(self.writer_id, *send));
-    }
+    effects.extend(self.resend_buffer.nacked.iter().map(|s| DeliveryEffect::ForwardToWriter(self.writer_id, *s)));
   }
 
   fn resend_all(&self, effects: &mut Vec<DeliveryEffect>) {
     self.resend_nacked(effects);
-    for send in self.resend_buffer.non_acked.iter().take(self.config.sys_resend_limit) {
-      effects.push(DeliveryEffect::ForwardToWriter(self.writer_id, *send));
-    }
+    effects.extend(
+      self
+        .resend_buffer
+        .non_acked
+        .iter()
+        .take(self.config.sys_resend_limit)
+        .map(|s| DeliveryEffect::ForwardToWriter(self.writer_id, *s)),
+    );
   }
 }

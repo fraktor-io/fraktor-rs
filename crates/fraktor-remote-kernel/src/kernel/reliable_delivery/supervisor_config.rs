@@ -43,7 +43,7 @@ impl SupervisorConfig {
       sys_resend_limit,
       retry_gate_closed_for_ms: 5_000,
       initial_sys_msg_delivery_timeout_ms: 180_000,
-      quarantine_silent_system_timeout_ms: 432_000_000,
+      quarantine_silent_system_timeout_ms: 172_800_000,
       sys_resend_timeout_ms: 2_000,
     }
   }

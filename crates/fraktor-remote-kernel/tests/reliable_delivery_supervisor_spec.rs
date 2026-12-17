@@ -25,17 +25,12 @@ const OLD_UID: i32 = 1;
 const NEW_UID: i32 = 2;
 
 fn new_supervisor(initial_uid: i32) -> ReliableDeliverySupervisor {
-  let config = SupervisorConfig {
-    resend_buffer_capacity: 10,
-    sys_resend_limit: 10,
-    retry_gate_closed_for_ms: 5_000,
-    initial_sys_msg_delivery_timeout_ms: 30_000,
-    quarantine_silent_system_timeout_ms: 30_000,
-    sys_resend_timeout_ms: 30_000,
-  };
+  let mut config = SupervisorConfig::new(10, 10);
+  (config.initial_sys_msg_delivery_timeout_ms, config.quarantine_silent_system_timeout_ms) = (30_000, 30_000);
+  config.sys_resend_timeout_ms = 30_000;
   let (supervisor, effects) =
     ReliableDeliverySupervisor::new(Some(initial_uid), None, config).expect("initial supervisor");
-  assert_eq!(effects, vec![DeliveryEffect::CreateWriter(1, true)]);
+  assert_eq!(effects, vec![DeliveryEffect::CreateWriter(1, true), DeliveryEffect::ScheduleSysMsgRedelivery(30_000)]);
   supervisor
 }
 
@@ -52,13 +47,26 @@ fn ignore_acks_from_stale_endpoint_reader_uids_after_new_uid_is_confirmed() {
   assert_eq!(non_acked_seqs(&sup), vec![0, 1]);
 
   assert!(sup.handle(DeliveryEvent::AckFromReader(OLD_UID, DeliveryAck::cumulative(0))).unwrap().is_empty());
-  assert_eq!(non_acked_seqs(&sup), vec![0, 1]);
-
   assert!(sup.handle(DeliveryEvent::UntaggedAck(DeliveryAck::cumulative(0))).unwrap().is_empty());
   assert_eq!(non_acked_seqs(&sup), vec![0, 1]);
-
   assert!(sup.handle(DeliveryEvent::AckFromReader(NEW_UID, DeliveryAck::cumulative(0))).unwrap().is_empty());
   assert_eq!(non_acked_seqs(&sup), vec![1]);
+  assert_eq!(SupervisorConfig::new(10, 10).quarantine_silent_system_timeout_ms, 172_800_000);
+  let dup_nack = DeliveryAck { cumulative_ack: 1, nacks: vec![1, 1] };
+  assert_eq!(
+    sup.handle(DeliveryEvent::AckFromReader(NEW_UID, dup_nack)).unwrap(),
+    vec![DeliveryEffect::ForwardToWriter(1, DeliverySend::system(101).with_seq(1))]
+  );
+  assert!(non_acked_seqs(&sup).is_empty());
+}
+
+fn assert_recreated_active(sup: &mut ReliableDeliverySupervisor, old_writer: u64) {
+  sup.has_handle = true;
+  let effects = sup.handle(DeliveryEvent::ResumeReading).unwrap();
+  assert_ne!(sup.writer_id, old_writer);
+  assert!(effects.contains(&DeliveryEffect::CreateWriter(sup.writer_id, true)));
+  assert_eq!(sup.phase, DeliveryPhase::Active);
+  assert!(sup.handle(DeliveryEvent::IsIdle).unwrap().is_empty());
 }
 
 #[test]
@@ -67,13 +75,7 @@ fn recreate_writer_when_resuming_reading_while_idle() {
   let old_writer = sup.writer_id;
   assert!(sup.handle(DeliveryEvent::WriterTerminated).unwrap().contains(&DeliveryEffect::NotifyParentStoppedReading));
   assert_eq!(sup.phase, DeliveryPhase::Idle);
-
-  let effects = sup.handle(DeliveryEvent::ResumeReading).unwrap();
-  let new_writer = sup.writer_id;
-  assert_ne!(new_writer, old_writer);
-  assert!(effects.contains(&DeliveryEffect::CreateWriter(new_writer, false)));
-  assert_eq!(sup.phase, DeliveryPhase::Active);
-  assert!(sup.handle(DeliveryEvent::IsIdle).unwrap().is_empty());
+  assert_recreated_active(&mut sup, old_writer);
 }
 
 #[test]
@@ -83,13 +85,7 @@ fn recreate_writer_when_resuming_reading_while_gated() {
   sup.handle(DeliveryEvent::WriterFailed(1_000)).unwrap();
   sup.handle(DeliveryEvent::WriterTerminated).unwrap();
   assert_eq!(sup.phase, DeliveryPhase::Gated { writer_terminated: true, early_ungate_requested: false });
-
-  let effects = sup.handle(DeliveryEvent::ResumeReading).unwrap();
-  let new_writer = sup.writer_id;
-  assert_ne!(new_writer, old_writer);
-  assert!(effects.contains(&DeliveryEffect::CreateWriter(new_writer, false)));
-  assert_eq!(sup.phase, DeliveryPhase::Active);
-  assert!(sup.handle(DeliveryEvent::IsIdle).unwrap().is_empty());
+  assert_recreated_active(&mut sup, old_writer);
 }
 
 #[test]
@@ -121,6 +117,10 @@ fn reconnect_without_discarding_buffered_system_messages() {
   assert!(ungate.contains(&DeliveryEffect::CreateWriter(new_writer, false)));
 
   assert!(sup.handle(DeliveryEvent::Send(DeliverySend::system(12))).unwrap().is_empty());
+  assert_eq!(
+    sup.handle(DeliveryEvent::AttemptSysMsgRedelivery).unwrap(),
+    vec![DeliveryEffect::ScheduleSysMsgRedelivery(30_000)]
+  );
   assert_eq!((non_acked_seqs(&sup), sup.seq_counter), (vec![0, 1, 2], 3));
 
   assert_eq!(

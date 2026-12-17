@@ -81,20 +81,16 @@ impl AckedSendBuffer {
     if self.max_seq.is_none_or(|max| ack.cumulative_ack > max) {
       return Ok(());
     }
-    let new_nacked: Vec<DeliverySend> = if ack.nacks.is_empty() {
-      Vec::new()
-    } else {
-      self
-        .nacked
-        .iter()
-        .chain(self.non_acked.iter())
-        .copied()
-        .filter(|msg| msg.seq.is_some_and(|seq| ack.nacks.contains(&seq)))
-        .collect()
-    };
-    if new_nacked.len() < ack.nacks.len() {
+    if !ack.nacks.iter().all(|seq| self.nacked.iter().chain(self.non_acked.iter()).any(|m| m.seq == Some(*seq))) {
       return Err(Box::new(HopelessAssociationError::ResendUnfulfillable));
     }
+    let new_nacked: Vec<DeliverySend> = self
+      .nacked
+      .iter()
+      .chain(self.non_acked.iter())
+      .copied()
+      .filter(|msg| msg.seq.is_some_and(|seq| ack.nacks.contains(&seq)))
+      .collect();
     self.non_acked.retain(|msg| msg.seq.is_some_and(|seq| seq > ack.cumulative_ack));
     self.nacked = new_nacked;
     Ok(())
