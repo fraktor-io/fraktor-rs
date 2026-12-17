@@ -19,8 +19,7 @@
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
-use alloc::string::String;
-use core::any::{self, Any};
+use core::any::Any;
 use core::fmt;
 use core::num::NonZeroUsize;
 
@@ -29,14 +28,22 @@ use fraktor_actor_port::PanicPayload;
 use portable_atomic::{AtomicU8, Ordering};
 
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
+use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+
+#[cfg(test)]
+#[path = "serialized_suspendable_execution_context_test.rs"]
+mod tests;
 
 type Task = Box<dyn FnOnce() + Send>;
 
 const OFF: u8 = 0;
 const ON: u8 = 1;
 const SUSPENDED: u8 = 2;
+
+const IDLE: u8 = 0;
+const HANDING: u8 = 1;
+const DEFERRED: u8 = 2;
 
 /// Runs the tasks given to it in the order given, one at a time, on an
 /// underlying [`TaskExecutor`], and stops taking them while suspended.
@@ -66,17 +73,43 @@ struct Inner {
   throughput: NonZeroUsize,
   context: Arc<dyn TaskExecutor>,
   state: AtomicU8,
+  // Whether a sweep is being handed to the context (`HANDING`), and whether a
+  // sweep that ended inside that hand-over left the next submission to it
+  // (`DEFERRED`).
+  handing: AtomicU8,
   tasks: LockCell<VecDeque<Task>>,
 }
 
 /// Clears `On` when a sweep ends, also when a task unwinds out of it on a
 /// host that cannot catch a panic, and submits the sweep again for the tasks
-/// left.
+/// left. A sweep that ends while it is still being handed over, as on a
+/// context that runs a task inside `execute`, leaves that submission to the
+/// hand-over, so such a context runs one sweep after another instead of one
+/// inside another.
 struct SweepEnd<'a>(&'a Arc<Inner>);
 
 impl Drop for SweepEnd<'_> {
   fn drop(&mut self) {
-    self.0.remove_state(ON);
+    let inner = self.0;
+    inner.state.fetch_and(!ON, Ordering::AcqRel);
+    if inner.handing.compare_exchange(HANDING, DEFERRED, Ordering::AcqRel, Ordering::Acquire).is_err() {
+      inner.attach();
+    }
+  }
+}
+
+/// Ends a hand-over that unwinds out of the context's `execute`, and makes
+/// the submission a sweep left to it.
+struct HandOver<'a> {
+  inner: &'a Arc<Inner>,
+  returned: bool,
+}
+
+impl Drop for HandOver<'_> {
+  fn drop(&mut self) {
+    if !self.returned && self.inner.handing.swap(IDLE, Ordering::AcqRel) == DEFERRED {
+      self.inner.attach();
+    }
   }
 }
 
@@ -91,7 +124,9 @@ impl SerializedSuspendableExecutionContext {
   pub fn new(throughput: NonZeroUsize, context: Arc<dyn TaskExecutor>) -> Self {
     let tasks =
       LockCell::new(SpinLockFactory.new_lock(), "SerializedSuspendableExecutionContext::tasks", VecDeque::new());
-    Self { inner: Arc::new(Inner { throughput, context, state: AtomicU8::new(OFF), tasks }) }
+    Self {
+      inner: Arc::new(Inner { throughput, context, state: AtomicU8::new(OFF), handing: AtomicU8::new(IDLE), tasks }),
+    }
   }
 
   /// Returns the underlying context the tasks run on.
@@ -132,10 +167,19 @@ impl Inner {
   }
 
   fn attach(self: &Arc<Self>) {
-    let waiting = !self.tasks.with(|tasks| tasks.is_empty());
-    if waiting && self.state.compare_exchange(OFF, ON, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+    loop {
+      let waiting = !self.tasks.with(|tasks| tasks.is_empty());
+      if !waiting || self.state.compare_exchange(OFF, ON, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return;
+      }
+      self.handing.store(HANDING, Ordering::Release);
+      let mut hand_over = HandOver { inner: self, returned: false };
       let inner = self.clone();
       self.context.execute(Box::new(move || inner.sweep()));
+      hand_over.returned = true;
+      if self.handing.swap(IDLE, Ordering::AcqRel) != DEFERRED {
+        return;
+      }
     }
   }
 
@@ -155,12 +199,9 @@ impl Inner {
   }
 
   fn report_panic(&self, payload: PanicPayload) {
-    let message = payload
-      .downcast_ref::<&'static str>()
-      .map(|text| String::from(*text))
-      .or_else(|| payload.downcast_ref::<String>().cloned());
+    let (cause_type, message) = describe_panic_payload(payload.as_ref());
     ignore_unwind(|| {
-      self.context.report_failure_with_cause(message.as_deref(), any::type_name::<PanicPayload>(), Some(payload));
+      self.context.report_failure_with_cause(message.as_deref(), cause_type, Some(payload));
     });
   }
 }
