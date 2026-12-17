@@ -21,7 +21,7 @@ use std::{
   fmt::Debug,
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, LazyLock,
   },
   thread::yield_now,
   time::{Duration, Instant},
@@ -29,9 +29,10 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{ClassicActorSystemProvider, IllegalStateException, Status},
+  pattern::ErrorMessage,
   timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   graph_ops::{GraphDsl, GraphFlow},
@@ -93,8 +94,26 @@ fn collect<I: Clone + Send + Sync + 'static, O: Clone + Send + Debug + 'static>(
 #[derive(Clone)]
 struct Asking(String, ActorRef<String>);
 
-#[test]
-fn produce_asked_elements_context_and_termination() {
+struct Responses {
+  plain: Result<Vec<String>, String>,
+  contextual: Result<Vec<(String, i64)>, String>,
+}
+
+struct ReplierRun {
+  responses: Responses,
+  termination: String,
+}
+
+fn indexed_inputs() -> Vec<(String, i64)> {
+  (0..3).map(|n| ("hello".to_owned(), n)).collect()
+}
+
+fn indexed_outputs() -> Vec<(String, i64)> {
+  (0..3).map(|n| ("hello!!!".to_owned(), n)).collect()
+}
+
+// ActorFlowSpec uses the same replier for both flows and terminates it last.
+static REPLIER: LazyLock<ReplierRun> = LazyLock::new(|| {
   let mut kit = ActorTestKit::new("ActorFlowSpec");
   let replier = kit.spawn(Behaviors::receive_message(|Asking(s, to): Asking| {
     if s == "TERMINATE" {
@@ -104,15 +123,29 @@ fn produce_asked_elements_context_and_termination() {
     Behaviors::same()
   }));
   let flow = ActorFlow::ask(2, &replier, timeout(), Asking).unwrap();
-  assert_eq!(collect(&kit, vec!["hello".to_owned(); 3], flow.clone(), || {}).unwrap(), vec!["hello!!!"; 3]);
   let ctx = ActorFlow::ask_with_context(2, &replier, timeout(), Asking).unwrap();
-  assert_eq!(
-    collect(&kit, (0..3).map(|n| ("hello".to_owned(), n)).collect(), ctx, || {}).unwrap(),
-    (0..3).map(|n| ("hello!!!".to_owned(), n)).collect::<Vec<_>>()
-  );
-  let err = collect(&kit, vec![], flow, || replier.tell(Asking("TERMINATE".into(), ActorRef::ignore()))).unwrap_err();
-  assert!(err.starts_with("Actor watched by [ask()] has terminated!"), "{err}");
+  let plain = collect(&kit, vec!["hello".to_owned(); 3], flow.clone(), || {});
+  let contextual = collect(&kit, indexed_inputs(), ctx, || {});
+  let termination =
+    collect(&kit, vec![], flow, || replier.tell(Asking("TERMINATE".into(), ActorRef::ignore()))).unwrap_err();
   kit.shutdown_test_kit();
+  ReplierRun { responses: Responses { plain, contextual }, termination }
+});
+
+#[test]
+fn produce_asked_elements() {
+  assert_eq!(REPLIER.responses.plain.as_ref().unwrap(), &vec!["hello!!!"; 3]);
+}
+
+#[test]
+fn produce_asked_elements_with_context() {
+  assert_eq!(REPLIER.responses.contextual.as_ref().unwrap(), &indexed_outputs());
+}
+
+#[test]
+fn signal_failure_when_target_actor_is_terminated() {
+  let err = &REPLIER.termination;
+  assert!(err.starts_with("Actor watched by [ask()] has terminated!"), "{err}");
 }
 
 #[test]
@@ -137,7 +170,6 @@ fn signal_ask_timeout_failure() {
   assert!(err.starts_with("Ask timed out on [Actor"), "{err}");
   kit.shutdown_test_kit();
 }
-
 #[test]
 fn resume_after_make_message_panic() {
   let mut kit = ActorTestKit::new("ActorFlowSupervision");
@@ -176,4 +208,55 @@ fn preserve_failed_reply_cause_for_downcast() {
   assert_eq!(err, "boom");
   assert!(saw_cause.load(Ordering::SeqCst));
   kit.shutdown_test_kit();
+}
+
+#[derive(Clone)]
+struct StatusAsk(String, ActorRef<StatusReply<String>>);
+
+fn status_responses(success: bool) -> Responses {
+  let mut kit = ActorTestKit::new("ActorFlowStatus");
+  let actor = kit.spawn(Behaviors::receive_message(move |StatusAsk(s, to): StatusAsk| {
+    to.tell(if success {
+      StatusReply::success(format!("{s}!!!"))
+    } else {
+      StatusReply::error_message(format!("error!!!{s}"))
+    });
+    Behaviors::same()
+  }));
+  let flow = ActorFlow::ask_with_status(2, &actor, timeout(), StatusAsk).unwrap();
+  let ctx = ActorFlow::ask_with_status_and_context(2, &actor, timeout(), StatusAsk).unwrap();
+  let plain = collect(&kit, vec!["hello".to_owned(); 3], flow.via(check_error()), || {});
+  let contextual = collect(&kit, indexed_inputs(), ctx.via(check_error()), || {});
+  kit.shutdown_test_kit();
+  Responses { plain, contextual }
+}
+
+fn check_error<T: Send + 'static>() -> GraphFlow<T, T, NotUsed> {
+  GraphFlow::from_flow_stage(MapErrorStage::new(|err| {
+    assert!(err.downcast_ref::<ErrorMessage>().is_some(), "{err:?}");
+    None
+  }))
+}
+
+static SUCCESS: LazyLock<Responses> = LazyLock::new(|| status_responses(true));
+static ERROR: LazyLock<Responses> = LazyLock::new(|| status_responses(false));
+
+#[test]
+fn unwrap_status_success() {
+  assert_eq!(SUCCESS.plain.as_ref().unwrap(), &vec!["hello!!!"; 3]);
+}
+
+#[test]
+fn unwrap_status_success_with_context() {
+  assert_eq!(SUCCESS.contextual.as_ref().unwrap(), &indexed_outputs());
+}
+
+#[test]
+fn unwrap_status_error() {
+  assert_eq!(ERROR.plain.as_ref().unwrap_err(), "error!!!hello");
+}
+
+#[test]
+fn unwrap_status_error_with_context() {
+  assert_eq!(ERROR.contextual.as_ref().unwrap_err(), "error!!!hello");
 }

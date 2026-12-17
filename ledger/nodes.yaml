@@ -38823,8 +38823,8 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/actor_flow_compile_test.rs
   goal: null
   conditional_exclusion:
     bundle: bundle-1-javadsl
@@ -38837,7 +38837,8 @@ nodes:
       - kind: compile_test
         target: "crates/fraktor-stream-typed"
         description: "コンパイル専用テスト（@Test 0 件）: Rust 単一 DSL で typed ActorFlow の型結合を検証（段 12）"
-        fulfilled: false
+        fulfilled: true
+        evidence: "crates/fraktor-stream-typed/tests/actor_flow_compile_test.rs"
 - id: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   name: stream-typed:ActorFlowSpec
   kind: test
@@ -38845,10 +38846,11 @@ nodes:
     module: stream-typed
     class: ActorFlowSpec
     test_cases_approx: 9
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported the nine ActorFlowSpec cases including ordered status failures (#259)."
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'stream-testkit']
     premise_flags: []
@@ -38856,13 +38858,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/actor_flow_spec.rs
+    tests_not_counted:
+    - test: resume_after_make_message_panic
+      kind: auxiliary
+      reason: "Verify make_message panics route through ActorFlow supervision (#719)."
+    - test: preserve_failed_reply_cause_for_downcast
+      kind: auxiliary
+      reason: "Verify AskError::Failed preserves the original cause for downcast (#719)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/ActorSourceSinkCompileTest.java
   name: stream-typed:ActorSourceSinkCompileTest
