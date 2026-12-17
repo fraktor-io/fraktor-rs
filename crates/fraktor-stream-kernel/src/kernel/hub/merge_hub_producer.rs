@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A producer attached to a [`MergeHub`](crate::kernel::hub::MergeHub).
+
+use crate::kernel::{
+  hub::{merge_hub::MergeHubState, HubPeerStatus},
+  sync::{Arc, LockCell},
+};
+
+/// Producer handle of a `MergeHub` (the materialized `Sink` of `MergeHub.source`).
+pub struct MergeHubProducer<T> {
+  state: Arc<LockCell<MergeHubState<T>>>,
+  id: usize,
+}
+
+impl<T> MergeHubProducer<T> {
+  pub(crate) const fn new(state: Arc<LockCell<MergeHubState<T>>>, id: usize) -> Self {
+    Self { state, id }
+  }
+
+  /// Where this producer is in its lifecycle.
+  #[must_use]
+  pub fn status(&self) -> HubPeerStatus {
+    self.state.with(|state| state.status(self.id))
+  }
+
+  /// Buffers `element`; hands it back unless the producer is active on a running hub.
+  ///
+  /// # Errors
+  ///
+  /// Returns the element when the registration is still pending or the producer was closed.
+  pub fn push(&self, element: T) -> Result<(), T> {
+    self.state.with(|state| state.push(self.id, element))
+  }
+
+  /// Detaches the producer after its upstream finished (`Deregister`).
+  pub fn finish(&self) {
+    self.state.with(|state| state.finish(self.id));
+  }
+}
