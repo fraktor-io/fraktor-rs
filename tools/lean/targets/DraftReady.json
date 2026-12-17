@@ -8,5 +8,29 @@
     "tools/lean/DraftReady.lean",
     "tools/lean/DraftReady/*"
   ],
-  "axioms_file": "DraftReady/Axioms.lean"
+  "axioms_file": "DraftReady/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/draft-ready-domain",
+    "start_from": "crate::admission::needs_detail,crate::admission::isolate_forbidden",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DraftReady.llbc",
+    "aeneas_flags": [
+      "-all-computable",
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/DraftReady/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/DraftReady/Funs.lean"
+      }
+    ]
+  }
 }

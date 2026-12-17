@@ -73,3 +73,11 @@ impl Budget {
     }
   }
 }
+
+pub fn needs_detail(is_exempt: bool, remaining: u32) -> bool {
+  is_exempt || remaining > 0
+}
+
+pub fn isolate_forbidden(detail: bool, partial_node: bool, node_path: bool) -> bool {
+  detail && (partial_node || node_path)
+}

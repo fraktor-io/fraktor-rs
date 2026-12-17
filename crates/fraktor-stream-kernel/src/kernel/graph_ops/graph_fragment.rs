@@ -129,10 +129,8 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
     self.add_attributes(Attributes::name(name))
   }
 
-  /// Adds the async-boundary attribute.
-  ///
-  /// Linear stages see the attribute, but a graph built with [`GraphDsl`] runs in one interpreter,
-  /// so the attribute does not split it into islands.
+  /// Adds the async-boundary attribute, placing this fragment into its own execution island when
+  /// embedded into a [`GraphDsl`].
   #[must_use]
   pub fn async_boundary(self) -> Self {
     self.add_attributes(Attributes::async_boundary())

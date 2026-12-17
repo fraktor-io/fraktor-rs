@@ -28,7 +28,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::actor_cell::ActorCell;
 use super::executor_value::ACTOR_LOG_CLASS;
 use crate::kernel::actor::logging::{Error, EventSink};
-use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, TaskExecutor};
+use crate::kernel::actor::scheduler::{TaskExecutor, WeakScheduler};
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::{
   DispatchFailureReporting, LazyDispatcherExecutor, ManualExecutor, DEFAULT_SHUTDOWN_TIMEOUT,
@@ -85,7 +85,7 @@ pub(crate) struct DispatcherExecutionContext {
   event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
   boundary_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
   boundary_executor: LockCell<Option<Arc<LazyDispatcherExecutor>>>,
-  scheduler: Weak<LightArrayRevolverScheduler>,
+  scheduler: WeakScheduler,
   shutdown_timeout: LockCell<Duration>,
   pool_backed: AtomicBool,
   /// Live dedicated pinned execution-context dispatchers created via
@@ -118,7 +118,7 @@ impl DispatcherExecutionContext {
     manual: Weak<ManualExecutor<ActorCell>>,
     event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
     boundary_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
-    scheduler: Weak<LightArrayRevolverScheduler>,
+    scheduler: WeakScheduler,
   ) -> Self {
     let event_stream =
       Arc::new(LockCell::new(SpinLockFactory.new_lock(), "DispatcherExecutionContext::event_stream", None));

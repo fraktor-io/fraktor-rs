@@ -52,6 +52,7 @@ use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::LockCell;
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -257,6 +258,11 @@ impl<'a> ActorContext<'a> {
   /// Returns the class of the running actor, as Pekko's `clazz(actor)`.
   pub fn actor_log_class(&self) -> Option<ActorLogClass> {
     self.shared.actor_log_class(self.self_ref)
+  }
+
+  /// Returns the deployment tags of the running actor, as Pekko's `props.deploy.tags`.
+  pub fn actor_tags(&self) -> BTreeSet<String> {
+    self.shared.actor_tags(self.self_ref)
   }
 
   /// Records the diagnostic context of a `DiagnosticActorLogging` actor's

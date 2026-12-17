@@ -20,10 +20,14 @@
 use alloc::{boxed::Box, string::String};
 use core::fmt;
 
-use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+use fraktor_actor_kernel::kernel::actor::logging::{LogMarker, LogMarkerAdapter, LogPublisher};
 
 use crate::kernel::{
-  attributes::Attributes, error::StreamError, materializer::StreamMaterializer, operators::LogStage, sync::Arc,
+  attributes::Attributes,
+  error::StreamError,
+  materializer::StreamMaterializer,
+  operators::{LogStage, LogWithMarkerStage},
+  sync::Arc,
   traversal::NotUsed,
 };
 
@@ -178,5 +182,54 @@ impl<T: Send + 'static> Flow<T, T, NotUsed> {
     adapter: LogPublisher,
   ) -> LogStage<T> {
     LogStage::with_extract(name, extract).with_adapter(adapter)
+  }
+
+  /// Creates a reusable `logWithMarker` stage logging each element via [`fmt::Display`]
+  /// (`Flow.logWithMarker`).
+  #[must_use]
+  pub fn log_with_marker(
+    name: impl Into<String>,
+    marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static,
+  ) -> LogWithMarkerStage<T>
+  where
+    T: fmt::Display,
+  {
+    LogWithMarkerStage::new(name, marker)
+  }
+
+  /// Creates a reusable `logWithMarker` stage with a custom value extractor
+  /// (`Flow.logWithMarker(name, marker, extract)`).
+  #[must_use]
+  pub fn log_with_marker_and_extract<U: fmt::Display>(
+    name: impl Into<String>,
+    marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static,
+    extract: impl Fn(&T) -> U + Send + Sync + 'static,
+  ) -> LogWithMarkerStage<T> {
+    LogWithMarkerStage::with_extract(name, marker, extract)
+  }
+
+  /// Creates a reusable `logWithMarker` stage with a custom [`LogMarkerAdapter`]
+  /// (`Flow.logWithMarker(name, marker)(log)`).
+  #[must_use]
+  pub fn log_with_marker_and_adapter(
+    name: impl Into<String>,
+    marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static,
+    adapter: LogMarkerAdapter,
+  ) -> LogWithMarkerStage<T>
+  where
+    T: fmt::Display,
+  {
+    LogWithMarkerStage::new(name, marker).with_adapter(adapter)
+  }
+
+  /// Creates a reusable `logWithMarker` stage with a custom extractor and [`LogMarkerAdapter`].
+  #[must_use]
+  pub fn log_with_marker_and_extract_and_adapter<U: fmt::Display>(
+    name: impl Into<String>,
+    marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static,
+    extract: impl Fn(&T) -> U + Send + Sync + 'static,
+    adapter: LogMarkerAdapter,
+  ) -> LogWithMarkerStage<T> {
+    LogWithMarkerStage::with_extract(name, marker, extract).with_adapter(adapter)
   }
 }

@@ -27,6 +27,7 @@ mod event_filter_subclass_test;
 mod explicitly_triggered_scheduler_spec;
 mod file_descriptor_metric_set_spec;
 mod implicit_sender_spec;
+mod injected_scheduler_timers_spec;
 mod library_extension_from_another_crate_test;
 mod metrics_kit_edge_case_test;
 mod metrics_kit_overlapping_reports_test;

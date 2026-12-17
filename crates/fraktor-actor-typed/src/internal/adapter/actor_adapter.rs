@@ -93,11 +93,6 @@ fn classic_message<T: Clone + 'static>(message: &Message) -> Option<T> {
 }
 
 impl<T: Send + 'static> ActorAdapter<T> {
-  /// Returns the kernel recipe of an actor that runs `behavior`.
-  pub(crate) fn props(behavior: Behavior<T>) -> Props {
-    Self::props_from(move || behavior.clone(), None, true)
-  }
-
   /// Builds the system actor's behavior on start and stops it on typed failure.
   pub(crate) fn system_actor_props(make_behavior: impl Fn() -> Behavior<T> + Send + Sync + 'static) -> Props {
     Self::props_from(make_behavior, None, false)
@@ -148,7 +143,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// [`ActorTags`](crate::props::ActorTags) sets `Deploy.tags` if nonempty.
   /// An empty first set shadows later sets.
   pub(crate) fn props_with(behavior: Behavior<T>, props: &TypedProps) -> Props {
-    Self::apply_typed_props(Self::props(behavior), props)
+    Self::apply_typed_props(Self::props_from(move || behavior.clone(), None, true), props)
   }
 
   fn apply_typed_props(classic: Props, props: &TypedProps) -> Props {

@@ -1,6 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
 """The fixture of crates/fraktor-actor-typed/specs/actor_context_log_real_system.qnt (#2037).
 
-Integers as numbers, and each published entry as `[level, logger, marker, hasCause]`.
+Integers as numbers, and each published entry as `[level, logger, marker, hasCause, tags, hasSourceThread]`.
 """
 
 from __future__ import annotations
@@ -11,8 +12,15 @@ from quint_fixtures import Fixture, Mutant
 def project(field: str, value: object) -> object:
     if isinstance(value, dict) and "#bigint" in value:
         return int(value["#bigint"])
-    if isinstance(value, dict) and set(value) == {"level", "logger", "marker", "hasCause"}:
-        return [project(field, value["level"]), value["logger"], value["marker"], value["hasCause"]]
+    if isinstance(value, dict) and set(value) == {"level", "logger", "marker", "hasCause", "tags", "hasSourceThread"}:
+        return [
+            project(field, value["level"]),
+            value["logger"],
+            value["marker"],
+            value["hasCause"],
+            value["tags"],
+            value["hasSourceThread"],
+        ]
     if isinstance(value, list):
         return [project(field, item) for item in value]
     return value
@@ -25,6 +33,7 @@ FIXTURE = Fixture(
         "defaultInfoAndFilterTest",
         "setLoggerNamePersistsAcrossMessagesAndPostStopTest",
         "tracePublishedAtDebugAndSuppressedBelowTest",
+        "mdcTagsAndSourceThreadTest",
     ),
     fields=("streamLevel", "hasCustomLogger", "customLogger", "published", "alive"),
     project=project,
@@ -34,9 +43,11 @@ FIXTURE = Fixture(
             "noop_logger",
             (
                 (
-                    "if (currentStreamLevel < Error or currentStreamLevel > Debug) false\n"
-                    "    else if (lvl == Trace) currentStreamLevel == Debug\n"
-                    "    else lvl >= Error and lvl <= Debug and lvl <= currentStreamLevel",
+                    (
+                        "if (currentStreamLevel < Error or currentStreamLevel > Debug) false\n"
+                        "    else if (lvl == Trace) currentStreamLevel == Debug\n"
+                        "    else lvl >= Error and lvl <= Debug and lvl <= currentStreamLevel"
+                    ),
                     "false",
                 ),
             ),
@@ -58,9 +69,11 @@ FIXTURE = Fixture(
             "ignores_stream_level",
             (
                 (
-                    "if (currentStreamLevel < Error or currentStreamLevel > Debug) false\n"
-                    "    else if (lvl == Trace) currentStreamLevel == Debug\n"
-                    "    else lvl >= Error and lvl <= Debug and lvl <= currentStreamLevel",
+                    (
+                        "if (currentStreamLevel < Error or currentStreamLevel > Debug) false\n"
+                        "    else if (lvl == Trace) currentStreamLevel == Debug\n"
+                        "    else lvl >= Error and lvl <= Debug and lvl <= currentStreamLevel"
+                    ),
                     "lvl >= Error and lvl <= Trace",
                 ),
             ),
@@ -71,6 +84,23 @@ FIXTURE = Fixture(
             "drops_trace",
             (("else if (lvl == Trace) currentStreamLevel == Debug", "else if (lvl == Trace) false"),),
             runs=("tracePublishedAtDebugAndSuppressedBelowTest",),
+        ),
+        # Bug: KernelActorLogger omits pekkoTags from MDC (#429).
+        Mutant(
+            "drops_pekko_tags",
+            (("pure def effectiveTags(tags: str): str = tags", 'pure def effectiveTags(tags: str): str = ""'),),
+            runs=("mdcTagsAndSourceThreadTest",),
+        ),
+        # Bug: KernelActorLogger omits sourceThread from MDC (#429).
+        Mutant(
+            "drops_source_thread",
+            (
+                (
+                    "pure def effectiveSourceThread(present: bool): bool = present",
+                    "pure def effectiveSourceThread(present: bool): bool = false",
+                ),
+            ),
+            runs=("mdcTagsAndSourceThreadTest",),
         ),
     ),
 )

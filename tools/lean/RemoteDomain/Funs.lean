@@ -1755,6 +1755,63 @@ def quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound
   | quarantine.quarantine_stream_state.QuarantineStreamState.Removed =>
     ok false
 
+/-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::new]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 40:2-42:3
+    Visibility: public -/
+def restart_window.RestartWindow.new
+  (max_restarts : Std.U32) (timeout_nanos : Std.U64) (now_nanos : Std.U64) :
+  Result restart_window.RestartWindow
+  := do
+  let i ← lift (core.num.U64.saturating_add now_nanos timeout_nanos)
+  ok { max_restarts, timeout_nanos, count := 0#u32, deadline_nanos := i }
+
+/-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::max_restarts]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 46:2-48:3
+    Visibility: public -/
+def restart_window.RestartWindow.impl.max_restarts
+  (self : restart_window.RestartWindow) : Result Std.U32 := do
+  ok self.max_restarts
+
+/-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::timeout_nanos]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 52:2-54:3
+    Visibility: public -/
+def restart_window.RestartWindow.impl.timeout_nanos
+  (self : restart_window.RestartWindow) : Result Std.U64 := do
+  ok self.timeout_nanos
+
+/-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::count]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 58:2-60:3
+    Visibility: public -/
+def restart_window.RestartWindow.impl.count
+  (self : restart_window.RestartWindow) : Result Std.U32 := do
+  ok self.count
+
+/-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::deadline_nanos]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 64:2-66:3
+    Visibility: public -/
+def restart_window.RestartWindow.impl.deadline_nanos
+  (self : restart_window.RestartWindow) : Result Std.U64 := do
+  ok self.deadline_nanos
+
+/-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::record_restart]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 71:2-80:3
+    Visibility: public -/
+def restart_window.RestartWindow.record_restart
+  (self : restart_window.RestartWindow) (now_nanos : Std.U64) :
+  Result (restart_window.RestartWindow × Bool)
+  := do
+  let (count, deadline_nanos) ←
+    if now_nanos < self.deadline_nanos
+    then
+      do
+      let i ← lift (core.num.U32.saturating_add self.count 1#u32)
+      ok (i, self.deadline_nanos)
+    else
+      do
+      let i ← lift (core.num.U64.saturating_add now_nanos self.timeout_nanos)
+      ok (1#u32, i)
+  ok ({ self with count, deadline_nanos }, count <= self.max_restarts)
+
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::is_running]:
     Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 34:2-36:3
     Visibility: public -/

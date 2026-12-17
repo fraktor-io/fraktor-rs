@@ -175,6 +175,10 @@ name = "calling_thread_dispatch_mbt_test"
 path = "tests/calling_thread_dispatch_mbt_test.rs"
 
 [[test]]
+name = "circuit_breaker_drop_reentrancy_mbt_test"
+path = "tests/circuit_breaker_drop_reentrancy_mbt_test.rs"
+
+[[test]]
 name = "circuit_breaker_mbt_test"
 path = "tests/circuit_breaker_mbt_test.rs"
 
@@ -197,6 +201,10 @@ path = "tests/consistent_hashing_router_mbt_test.rs"
 [[test]]
 name = "coordinated_shutdown_dag_mbt_test"
 path = "tests/coordinated_shutdown_dag_mbt_test.rs"
+
+[[test]]
+name = "coordinated_shutdown_duplicate_drop_mbt_test"
+path = "tests/coordinated_shutdown_duplicate_drop_mbt_test.rs"
 
 [[test]]
 name = "coordinated_shutdown_hook_exit_mbt_test"

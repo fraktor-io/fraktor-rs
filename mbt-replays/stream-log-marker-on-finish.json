@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_log.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "stream_log_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "stream_log_rejects_marker_on_finish",
+  "source": "crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs",
+  "target_crate": "fraktor-stream-kernel",
+  "layer": "runtime",
+  "role": "negative",
+  "mode": "fixture",
+  "generator": "scripts/quint_run_fixtures.py",
+  "fixture": "crates/fraktor-stream-kernel/tests/stream_log_marker_on_finish_traces.json"
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use pr_readiness_domain::pr_readiness::{admits, unknown, Journal, Status};
+use pr_readiness_domain::{admits, unknown, Journal, Status};
 
 #[test]
 fn ordinary_deferral_retains_the_original_exposure() {

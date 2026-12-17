@@ -1,0 +1,36 @@
+{
+  "rust_paths": [
+    "tools/xtask/check-domain/src/merge_group_gate.rs",
+    "tools/xtask/xtask/src/merge_group_gate.rs",
+    "tools/xtask/specs/merge_group_gate.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/MergeGroupGate.lean",
+    "tools/lean/MergeGroupGate/*"
+  ],
+  "axioms_file": "MergeGroupGate/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/check-domain",
+    "start_from": "crate::merge_group_gate::ci_quint_runs,crate::merge_group_gate::quint_verify_pr_runs,crate::merge_group_gate::quint_verify_full_schedule_runs,crate::merge_group_gate::downstream_workflow_run_triggered,crate::merge_group_gate::fraktor_ci_gate,crate::merge_group_gate::quint_verify_gate,crate::merge_group_gate::lean_verify_gate",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "MergeGroupGate.llbc",
+    "aeneas_flags": [
+      "-all-computable",
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/MergeGroupGate/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/MergeGroupGate/Funs.lean"
+      }
+    ]
+  }
+}

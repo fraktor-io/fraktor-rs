@@ -11,6 +11,7 @@ members = [
     "crates/fraktor-remote-kernel",
     "crates/fraktor-remote-kernel-domain",
     "crates/fraktor-remote-port",
+    "crates/fraktor-remote-testkit",
     "crates/fraktor-stream",
     "crates/fraktor-stream-adaptor-deflate",
     "crates/fraktor-stream-adaptor-std",
@@ -46,6 +47,7 @@ fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/fraktor-actor-t
 fraktor-remote-kernel = { version = "0.0.0", path = "crates/fraktor-remote-kernel" }
 fraktor-remote-kernel-domain = { version = "0.0.0", path = "crates/fraktor-remote-kernel-domain" }
 fraktor-remote-port = { version = "0.0.0", path = "crates/fraktor-remote-port" }
+fraktor-remote-testkit = { version = "0.0.0", path = "crates/fraktor-remote-testkit" }
 fraktor-stream = { version = "0.0.0", path = "crates/fraktor-stream" }
 fraktor-stream-adaptor-deflate = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-deflate" }
 fraktor-stream-adaptor-std = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-std" }

@@ -76,3 +76,21 @@ fn diagnostics_only_include_known_error_categories() {
   assert_eq!(decode("read", false, body, b""), Err(Stop("read", "FORBIDDEN")));
   assert_eq!(decode("list", false, b"", b"gh: sensitive detail (HTTP 403)"), Err(Stop("list", "HTTP 403")));
 }
+
+#[test]
+fn partial_forbidden_is_local_only_for_detail_reads() {
+  use super::{decode, Skip, Stop};
+  let body = br#"{"data":{"node":{"number":919}},"errors":[{"extensions":{"code":"FORBIDDEN"}}]}"#;
+  assert_eq!(decode("read", false, body, b""), Err(Skip));
+  for op in ["list", "promote"] {
+    assert_eq!(decode(op, false, body, b""), Err(Stop(op, "FORBIDDEN")));
+  }
+  let mixed = br#"{"data":{"node":{}},"errors":[{"type":"FORBIDDEN"},{"type":"RATE_LIMITED"}]}"#;
+  assert_eq!(decode("read", false, mixed, b""), Err(Stop("read", "RATE_LIMITED")));
+}
+
+#[test]
+fn only_known_fields_reach_denial_diagnostics() {
+  assert_eq!(super::denied_field(&json!(["node", "statusCheckRollup", "checkSuite", "app", "slug"])), "slug");
+  assert_eq!(super::denied_field(&json!(["node", "sensitive detail"])), "unknown field");
+}
