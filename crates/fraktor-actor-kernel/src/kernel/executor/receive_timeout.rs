@@ -23,22 +23,22 @@
 //! Receive-timeout indexing, scheduling, cancellation, and firing for
 //! [`SharedTables`].
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
-use core::time::Duration;
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use core::{any::TypeId, time::Duration};
 
 use super::actor_cell::ActorCell;
 use super::clock_generation::ClockGeneration;
 use super::executor_value::{ActorKey, ExecutorState, SharedTables, ILLEGAL_ARGUMENT_CAUSE};
 use crate::kernel::{
+  actor::actor_ref::ActorRef,
   actor::check_max_delay,
-  actor::scheduler::wheel_deadline_rounded,
+  actor::scheduler::{wheel_deadline_rounded, ScheduleError, Scheduler, SchedulerTask},
   actor::{Identify, NotInfluenceReceiveTimeoutTimerMsg, ReceiveTimeout, ReceiveTimeoutSetting, ReceiveTimeoutState},
   message::Message,
-  sync::Arc,
+  sync::{Arc, Weak},
 };
 
 /// Ordered index of scheduled receive timeouts by `(deadline, seq)`.
-use core::any::TypeId;
 pub(super) type ReceiveTimeoutIndex = BTreeMap<(Duration, u64), (ActorKey, u32)>;
 
 /// The reverse of [`ReceiveTimeoutIndex`]: the row an actor stands in.
@@ -87,6 +87,9 @@ impl ExecutorState {
 impl SharedTables {
   /// Panics when a finite receive timeout cannot be timed.
   pub(crate) fn require_receive_timeout_clock(&self) {
+    if self.custom_scheduler.is_some() {
+      return;
+    }
     assert!(self.now_opt().is_some(), "a finite receive timeout needs a monotonic clock, but this system has none");
   }
 
@@ -177,7 +180,9 @@ impl SharedTables {
           s.receive_timeouts.insert(key, ReceiveTimeoutState::new(timeout));
         },
       }
-      s.sync_receive_timeout_index(key);
+      if self.custom_scheduler.is_none() {
+        s.sync_receive_timeout_index(key);
+      }
     });
   }
 
@@ -190,19 +195,27 @@ impl SharedTables {
   /// Runs `cancelReceiveTimeoutIfNeeded` for the handling of one message
   /// of `key`'s actor and returns the version from before the handling.
   fn receive_timeout_before(&self, key: ActorKey, influences: bool) -> u32 {
-    self.inner.with(|s| {
+    let (version, cancelled) = self.inner.with(|s| {
+      let mut cancelled = None;
       let version = match s.receive_timeouts.get_mut(&key) {
         | Some(state) => {
           if influences {
             state.cancel_task();
+            cancelled = s.receive_timeout_tasks.remove(&key);
           }
           state.version()
         },
         | None => 0,
       };
-      s.sync_receive_timeout_index(key);
-      version
-    })
+      if self.custom_scheduler.is_none() {
+        s.sync_receive_timeout_index(key);
+      }
+      (version, cancelled)
+    });
+    if let Some((_, Some(handle))) = cancelled {
+      handle.cancel();
+    }
+    version
   }
 
   /// Runs `checkReceiveTimeoutIfNeeded` after one handling of `key`'s actor.
@@ -220,6 +233,9 @@ impl SharedTables {
 
   /// Runs `checkReceiveTimeout` for `key`'s actor.
   pub(super) fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), String> {
+    if let Some(scheduler) = &self.custom_scheduler {
+      return self.check_receive_timeout_with_custom_scheduler(key, reschedule, scheduler);
+    }
     let (zero_timeout, finite) = self.inner.with(|s| {
       let setting = s.receive_timeouts.get(&key).map(|state| state.setting());
       (
@@ -300,10 +316,103 @@ impl SharedTables {
 
   /// Drops the receive timeout state of `key`'s actor.
   pub(super) fn clear_receive_timeout(&self, key: ActorKey) {
-    self.inner.with(|s| {
+    let cancelled = self.inner.with(|s| {
       s.receive_timeouts.remove(&key);
-      s.sync_receive_timeout_index(key);
+      if self.custom_scheduler.is_none() {
+        s.sync_receive_timeout_index(key);
+      }
+      s.receive_timeout_tasks.remove(&key)
     });
+    if let Some((_, Some(handle))) = cancelled {
+      handle.cancel();
+    }
+  }
+
+  fn check_receive_timeout_with_custom_scheduler(
+    &self,
+    key: ActorKey,
+    reschedule: bool,
+    scheduler: &Arc<dyn Scheduler>,
+  ) -> Result<(), String> {
+    let (old, plan) = self.inner.with(|s| {
+      let Some(state) = s.receive_timeouts.get_mut(&key) else {
+        return (s.receive_timeout_tasks.remove(&key), None);
+      };
+      let ReceiveTimeoutSetting::Finite(timeout) = state.setting() else {
+        state.check(reschedule, None);
+        return (s.receive_timeout_tasks.remove(&key), None);
+      };
+      if !state.needs_schedule(reschedule) {
+        return (None, None);
+      }
+      state.check(reschedule, Some(Duration::ZERO));
+      s.timer_seq += 1;
+      let token = s.timer_seq;
+      let old = s.receive_timeout_tasks.insert(key, (token, None));
+      let target = s.actors.get(&key).map(|entry| entry.self_ref.clone());
+      let shared = s.self_shared.clone();
+      (old, target.map(|target| (token, timeout, target, shared)))
+    });
+    if let Some((_, Some(handle))) = old {
+      handle.cancel();
+    }
+    let Some((token, timeout, target, shared)) = plan else {
+      return Ok(());
+    };
+    let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(ReceiveTimeoutSchedulerTask {
+      shared,
+      key,
+      token,
+      timeout,
+      target,
+    }) as Box<dyn SchedulerTask>);
+    match scheduler.schedule_once(timeout, task, Arc::clone(&self.default_task_executor)) {
+      | Ok(cancellable) => {
+        let stale = self.inner.with(|s| match s.receive_timeout_tasks.get_mut(&key) {
+          | Some(entry) if entry.0 == token => entry.1.replace(cancellable),
+          | _ => Some(cancellable),
+        });
+        if let Some(stale) = stale {
+          stale.cancel();
+        }
+        Ok(())
+      },
+      | Err(error) => {
+        let removed = self.inner.with(|s| {
+          if !s.receive_timeout_tasks.get(&key).is_some_and(|e| e.0 == token) {
+            return None;
+          }
+          if let Some(state) = s.receive_timeouts.get_mut(&key) {
+            state.clear_scheduled();
+          }
+          s.receive_timeout_tasks.remove(&key)
+        });
+        drop(removed);
+        match error {
+          | ScheduleError::DelayTooLong(message) | ScheduleError::InvalidPeriod(message) => Err(message),
+          | ScheduleError::SchedulerShutDown(_) => Ok(()),
+        }
+      },
+    }
+  }
+
+  fn fire_scheduled_receive_timeout(&self, key: ActorKey, token: u64, timeout: Duration, target: &ActorRef) {
+    let (send, old_handle) = self.inner.with(|s| {
+      if !s.receive_timeout_tasks.get(&key).is_some_and(|entry| entry.0 == token) {
+        return (false, None);
+      }
+      let old = s.receive_timeout_tasks.remove(&key);
+      let alive = s.actors.contains_key(&key);
+      if let Some(state) = s.receive_timeouts.get_mut(&key) {
+        state.mark_fired();
+      }
+      (alive, old)
+    });
+    drop(old_handle);
+    if send {
+      let sender = self.dead_letters();
+      target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
+    }
   }
 
   /// Fires the earliest receive timeout when its deadline has come by `now`, read
@@ -341,5 +450,21 @@ impl SharedTables {
       target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
     }
     true
+  }
+}
+
+struct ReceiveTimeoutSchedulerTask {
+  shared: Weak<SharedTables>,
+  key: ActorKey,
+  token: u64,
+  timeout: Duration,
+  target: ActorRef,
+}
+
+impl SchedulerTask for ReceiveTimeoutSchedulerTask {
+  fn run(&self) {
+    if let Some(shared) = self.shared.upgrade() {
+      shared.fire_scheduled_receive_timeout(self.key, self.token, self.timeout, &self.target);
+    }
   }
 }
