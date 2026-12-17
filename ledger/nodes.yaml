@@ -33584,7 +33584,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 4 件を fusing_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "Stage 3B (#1888) ported 4 representative cases; #114 added GraphDsl async boundary island splitting and ported 4 upstream cases to fusing_spec.rs (remaining cases tracked)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'receive-n']
     premise_flags: []
@@ -33593,12 +33593,16 @@ nodes:
     coverage: approx
   cases:
     total: 24
-    ported: 4
-    passing: 4
+    ported: 8
+    passing: 8
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/fraktor-stream-testkit/tests/fusing_spec.rs
+    tests_not_counted:
+    - test: graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_islands
+      kind: auxiliary
+      reason: "Auxiliary GraphDsl diamond and nested async-fragment island-splitting test added in #114; not an upstream FusingSpec.scala case."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
   name: stream-tests:GraphBackedFlowSpec

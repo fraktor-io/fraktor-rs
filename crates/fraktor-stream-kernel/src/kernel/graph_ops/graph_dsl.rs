@@ -30,7 +30,12 @@ use super::{
   ClosedGraph, Detacher, GraphStage, Inlet, Mat, Outlet, PartialGraph, PortOps, ReversePortOps, Shape, StageRef,
   UniformFanInShape, UniformFanOutShape,
 };
-use crate::kernel::{attributes::Attributes, error::StreamError, sync::Arc, traversal::NotUsed};
+use crate::kernel::{
+  attributes::{AsyncBoundaryAttribute, Attributes},
+  error::StreamError,
+  sync::Arc,
+  traversal::NotUsed,
+};
 
 static NEXT_BUILDER_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -42,6 +47,7 @@ pub struct GraphDsl {
   edges: Vec<GraphEdge>,
   ops: Vec<MatOp>,
   slot_count: usize,
+  island_count: usize,
   status: GraphBuildStatus,
   top_level_items: usize,
   root_attributes: Attributes,
@@ -58,6 +64,7 @@ impl GraphDsl {
       edges: Vec::new(),
       ops: Vec::new(),
       slot_count: 0,
+      island_count: 1,
       status: GraphBuildStatus::Building,
       top_level_items: 0,
       root_attributes: Attributes::none(),
@@ -131,7 +138,14 @@ impl GraphDsl {
     let index = self.nodes.len();
     let shape = stage_ref.shape(index);
     let slot = self.alloc_slot();
-    self.nodes.push(StageNode::from_stage_ref(stage_ref, attributes));
+    let island_id = if attributes.get::<AsyncBoundaryAttribute>().is_some() {
+      let id = self.island_count;
+      self.island_count += 1;
+      id
+    } else {
+      0
+    };
+    self.nodes.push(StageNode::from_stage_ref(stage_ref, attributes, island_id));
     self.ops.push(MatOp::Create { node: index, slot });
     self.top_level_items += 1;
     self.root_attributes = Attributes::none();
@@ -248,12 +262,23 @@ impl GraphDsl {
     let combined_attrs = inherited.and(graph.attributes());
     self.top_level_items += 1;
     self.root_attributes = if self.top_level_items == 1 { combined_attrs.clone() } else { Attributes::none() };
+    let enters_new_island = combined_attrs.get::<AsyncBoundaryAttribute>().is_some();
+    let island_base = self.island_count;
     for node in &graph.nodes {
       let mut cloned = node.clone();
       cloned.conceal_ports();
       cloned.prepend_attributes(&combined_attrs);
+      let remapped = if enters_new_island {
+        island_base + node.island_id()
+      } else if node.island_id() == 0 {
+        0
+      } else {
+        island_base + (node.island_id() - 1)
+      };
+      cloned.set_island_id(remapped);
       self.nodes.push(cloned);
     }
+    self.island_count += if enters_new_island { graph.island_count } else { graph.island_count.saturating_sub(1) };
     self.edges.extend(graph.edges.iter().map(|edge| edge.offset(node_offset)));
     for op in &graph.ops {
       match op.reindex(node_offset, slot_offset) {
@@ -390,7 +415,7 @@ impl GraphDsl {
       self.nodes[stage].set_outlet_slot(port, slot.expose());
     }
     self.finalize()?;
-    Ok(PartialGraph::new(self.nodes, self.edges, self.ops, self.slot_count, root.slot(), shape))
+    Ok(PartialGraph::new(self.nodes, self.edges, self.ops, self.slot_count, root.slot(), self.island_count, shape))
   }
 
   /// Finalizes a closed graph with materialized value `root` into a reusable [`ClosedGraph`].

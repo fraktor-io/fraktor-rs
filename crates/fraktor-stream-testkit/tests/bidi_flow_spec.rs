@@ -244,7 +244,7 @@ fn suitably_override_attribute_handling_methods() {
   b.connect(shape.bottom().outlet(), bottom_sink).unwrap();
 
   let closed = b.build(mat).unwrap().named("closed");
-  let _ = closed.materialize(&MaterializationEnv::empty()).unwrap();
+  let _ = closed.materialize_islands(&MaterializationEnv::empty()).unwrap();
   assert_eq!(
     *observed.lock().unwrap(),
     Some(ObservedBidiAttrs {
