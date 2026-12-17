@@ -276,8 +276,10 @@
     "scope": "設定の時間をミリ秒の整数部分に切り詰め、Pekko の有限ナノ秒の範囲を超える値を拒む。実経路の再生は取得した Duration 全体と、表現可能な境界の両側の取得結果を照合する。"
   },
   "circuit-breaker-weak-handle": {
-    "exclude": "pending-issue:#2460",
-    "reason": "判定を持たない弱い取っ手で、解放・upgrade・再入は circuit_breaker_value_test の単体試験だけが確かめる。検証軸の根拠は #2460 で決める。"
+    "pbt": [
+      "crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_value_test.rs#weak_upgrade_tracks_live_owners_across_drop_sequences"
+    ],
+    "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
   "classic-cached-adapter": {
     "mbt": [
@@ -332,8 +334,10 @@
     "scope": "CoordinatedShutdown actor-system-terminate process exit decision (#144)."
   },
   "coordinated-shutdown-process-exit-std": {
-    "exclude": "pending-issue:#549",
-    "reason": "StdProcessExit ends the calling process, so its evidence is a child-process test tracked in #549."
+    "pbt": [
+      "crates/fraktor-actor-adaptor-std/tests/std_process_exit_test.rs#std_process_exit_exits_child_with_requested_status_code"
+    ],
+    "scope": "StdProcessExit::exit terminates a child process with the requested exit status code across representative codes (#549)."
   },
   "coordinated-shutdown-process-exit-port": {
     "mbt": [
@@ -2595,6 +2599,18 @@
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateFailureResumesTypedSupervisor"
     ],
     "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled (with an empty typed envelope when the delegator consumed the message, on every ActorContext implementation), and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
+  },
+  "typed-event-stream": {
+    "mbt": [
+      "typed-event-stream-forwarder"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#subscribe",
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#unsubscribe",
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#publish",
+      "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt#invariant"
+    ],
+    "scope": "Subscribe narrowed references of one actor, publish events of a declared subclass, unsubscribe and subscribe again on a real system: each event reaches a subscriber once, in publication order, including the events published before Unsubscribe."
   },
   "typed-event-subclass-links": {
     "lean": [

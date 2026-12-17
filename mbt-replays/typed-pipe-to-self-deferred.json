@@ -8,7 +8,8 @@
   "negative_controls": [
     "typed-pipe-to-self-deferred-drops-deferred-wakeup",
     "typed-pipe-to-self-deferred-drops-deferred-on-restart",
-    "typed-pipe-to-self-deferred-skips-first-poll-at-system-stop"
+    "typed-pipe-to-self-deferred-skips-first-poll-at-system-stop",
+    "typed-pipe-to-self-deferred-delivers-behind-system-stop"
   ],
   "target_files": [
     "crates/fraktor-actor-kernel/src/kernel/actor/extension/pending_extension.rs",

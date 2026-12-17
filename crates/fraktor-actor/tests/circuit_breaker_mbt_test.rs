@@ -121,8 +121,7 @@ struct Observed {
   unscheduled_calls: usize,
   reset_refusals: usize,
   backoff_overflow_reports: usize,
-  /// The reset timeout, in reset units, the last refusal measured its time
-  /// left against: the time left plus the time since the breaker opened.
+  /// Remaining whole seconds reported by the last refusal.
   rejected_timeout: u64,
   reset_notes: Vec<TransitionNote>,
 }
@@ -196,6 +195,8 @@ struct Notes {
   fail_on_success: AtomicBool,
   /// Set for one failure notification, whose listener then succeeds the breaker inline.
   succeed_on_failure: AtomicBool,
+  succeed_on_timeout: AtomicBool,
+  predicate_reports: AtomicUsize,
 }
 
 /// The breaker's clock: the scheduler's, which can hold up the next thread
@@ -251,6 +252,7 @@ impl TaskExecutor for ReportingExecutor {
     let counter = match message {
       | Some(text) if text.contains("reset timer") => &self.notes.reset_refusals,
       | Some(text) if text.contains("back off") => &self.notes.backoff_overflows,
+      | Some("timeout predicate") => &self.notes.predicate_reports,
       | other => panic!("an unexpected failure report {other:?}"),
     };
     counter.fetch_add(1, Ordering::SeqCst);
@@ -295,6 +297,7 @@ struct DriverCall {
   ended: bool,
   script: Arc<Mutex<BodyScript>>,
   defined: Arc<AtomicBool>,
+  panic_on_timeout: Arc<AtomicBool>,
   /// How many times the breaker called the call's failure judgment.
   judged: Arc<AtomicUsize>,
   /// The outcome the failure judgment last received.
@@ -341,11 +344,6 @@ struct Driver {
   unscheduled_calls: usize,
   /// Whether the breaker has a call timeout, so an admitted call arms one timer.
   timed: bool,
-  /// When the breaker last entered the open state, on its scheduler's clock.
-  opened_at: Duration,
-  /// Whether the breaker was open after the last action.
-  was_open: bool,
-  /// The reset timeout the last refusal measured against, in reset units.
   rejected_timeout: u64,
   observe_reset_ordering: bool,
 }
@@ -376,6 +374,12 @@ fn args(action: &str) -> Vec<&str> {
 
 impl Driver {
   fn new(action: &str) -> Self {
+    if action == "initGrowingBackoff" {
+      let settings = CircuitBreakerSettings::new(1, Duration::ZERO, RESET_UNIT)
+        .with_max_reset_timeout(RESET_UNIT * 100_001)
+        .with_exponential_backoff_factor(100_000.0);
+      return Self::with_settings(settings, false, RESET_UNIT * 100_000, false);
+    }
     let args = args(action);
     if action.starts_with("initResetOrdering(") {
       let delay = RESET_UNIT * args[0].parse::<u32>().unwrap();
@@ -388,7 +392,7 @@ impl Driver {
     // The scheduler refuses each reset longer than this many reset units.
     let reset_limit = RESET_UNIT * args[3].parse::<u32>().unwrap();
     // 1e10 times the 1 s reset unit is 1e19 ns, finite and beyond Long.MaxValue.
-    let factor: f64 = if args[4] == "true" { 1e10 } else { args[5].parse().unwrap() };
+    let factor: f64 = args[4].parse().unwrap();
     let settings = CircuitBreakerSettings::new(max_failures, call_timeout, RESET_UNIT)
       .with_max_reset_timeout(RESET_UNIT * 5)
       .with_exponential_backoff_factor(factor);
@@ -435,10 +439,14 @@ impl Driver {
         }
       }
     };
-    let timed = |pick: fn(&Notes) -> &AtomicUsize| {
+    let timeout = {
       let notes = Arc::clone(&notes);
+      let weak = breaker.downgrade();
       move |_: Duration| {
-        pick(&notes).fetch_add(1, Ordering::SeqCst);
+        notes.timeout.fetch_add(1, Ordering::SeqCst);
+        if notes.succeed_on_timeout.swap(false, Ordering::SeqCst) {
+          weak.upgrade().expect("live during notification").succeed();
+        }
       }
     };
     let failed = {
@@ -474,7 +482,7 @@ impl Driver {
       .on_call_breaker_open(counter(|notes| &notes.breaker_open))
       .on_call_success(succeeded)
       .on_call_failure(failed)
-      .on_call_timeout(timed(|notes| &notes.timeout));
+      .on_call_timeout(timeout);
     Self {
       scheduler,
       clock,
@@ -484,8 +492,6 @@ impl Driver {
       calls: Vec::new(),
       unscheduled_calls: 0,
       timed: timed_calls,
-      opened_at: Duration::ZERO,
-      was_open: false,
       rejected_timeout: 0,
       observe_reset_ordering,
     }
@@ -525,13 +531,16 @@ impl Driver {
         })
       }
     };
+    let panic_on_timeout = Arc::new(AtomicBool::new(false));
     let verdict = {
+      let panic_on_timeout = Arc::clone(&panic_on_timeout);
       let defined = Arc::clone(&defined);
       let judged = Arc::clone(&judged);
       let judged_outcome = Arc::clone(&judged_outcome);
       move |result: &CallResult| {
         judged.fetch_add(1, Ordering::SeqCst);
         *judged_outcome.lock().unwrap() = Some(Judged::of(result));
+        assert!(!panic_on_timeout.load(Ordering::SeqCst), "timeout predicate");
         defined.load(Ordering::SeqCst)
       }
     };
@@ -552,21 +561,10 @@ impl Driver {
           return Err(String::from("a call the breaker refused ran its body"));
         }
         let remaining = open.remaining_duration();
-        self.rejected_timeout = if origin == Phase::Open {
-          if remaining.is_zero() {
-            return Err(String::from("an open breaker refused with no time left, which the model cannot place"));
-          }
-          let elapsed = self.scheduler.monotonic().saturating_sub(self.opened_at);
-          let timeout = remaining + elapsed;
-          if timeout.subsec_nanos() != 0 {
-            return Err(format!("an open breaker measured its time left against {timeout:?}"));
-          }
-          timeout.as_secs() / RESET_UNIT.as_secs()
-        } else if remaining.is_zero() {
-          0
-        } else {
-          return Err(format!("a half-open breaker refused with {remaining:?} left, not zero"));
-        };
+        if remaining.subsec_nanos() != 0 {
+          return Err(format!("unexpected fractional remaining time {remaining:?}"));
+        }
+        self.rejected_timeout = remaining.as_secs();
         return Ok(());
       },
       | Poll::Ready(Err(CircuitBreakerError::Unscheduled(_))) => {
@@ -586,6 +584,7 @@ impl Driver {
       ended,
       script,
       defined,
+      panic_on_timeout,
       judged,
       judged_outcome,
       timer,
@@ -644,16 +643,6 @@ impl Driver {
   }
 
   fn apply(&mut self, action: &str) -> Result<(), String> {
-    let applied = self.apply_action(action);
-    let open = self.phase() == Phase::Open;
-    if open && !self.was_open {
-      self.opened_at = self.scheduler.monotonic();
-    }
-    self.was_open = open;
-    applied
-  }
-
-  fn apply_action(&mut self, action: &str) -> Result<(), String> {
     let name = action.split_once('(').map_or(action, |(name, _)| name);
     let args = args(action);
     let outcome = |is_err: &str| if is_err == "true" { Err(()) } else { Ok(()) };
@@ -671,6 +660,24 @@ impl Driver {
         let completed = self.complete(args[0].parse().unwrap(), Err(()), args[1] == "true");
         self.notes.succeed_on_failure.store(false, Ordering::SeqCst);
         completed
+      },
+      | "timeoutReentrant" => {
+        self.notes.succeed_on_timeout.store(true, Ordering::SeqCst);
+        self.time_out(args[0].parse().unwrap(), true)?;
+        if self.notes.succeed_on_timeout.load(Ordering::SeqCst) {
+          return Err("timeout listener did not reenter".into());
+        }
+        Ok(())
+      },
+      | "timeoutPanic" => {
+        let index = args[0].parse::<usize>().unwrap();
+        self.calls[index].panic_on_timeout.store(true, Ordering::SeqCst);
+        let before = self.notes.predicate_reports.load(Ordering::SeqCst);
+        self.time_out(index, true)?;
+        if self.notes.predicate_reports.load(Ordering::SeqCst) != before + 1 {
+          return Err("expected one predicate panic report".into());
+        }
+        Ok(())
       },
       | "timeout" => self.time_out(args[0].parse().unwrap(), args[1] == "true"),
       | "dropCall" => {
@@ -718,6 +725,7 @@ impl Driver {
         .iter()
         .map(|call| ModelCall {
           origin: call.origin,
+
           settles: call.settles(),
           alive: call.future.is_some(),
           timer_armed: call.timer.is_some_and(|id| self.scheduler.is_pending(id)),
@@ -746,9 +754,7 @@ struct Divergence {
   step: usize,
   action: String,
   fields: Vec<&'static str>,
-  /// The reset timeout the last refusal measured against, in the model and
-  /// in the breaker, when their states differ.
-  rejected_timeouts: Option<(u64, u64)>,
+  states: Option<Box<(Observed, Observed)>>,
   detail: String,
 }
 
@@ -756,11 +762,11 @@ fn replay(steps: &[Step]) -> Result<(), Divergence> {
   let first = steps.first().expect("a run with steps");
   let mut driver = Driver::new(&first.action);
   for (index, step) in steps.iter().enumerate() {
-    let diverged = |fields: Vec<&'static str>, rejected_timeouts: Option<(u64, u64)>, detail: String| Divergence {
+    let diverged = |fields: Vec<&'static str>, states: Option<Box<(Observed, Observed)>>, detail: String| Divergence {
       step: index,
       action: step.action.clone(),
       fields,
-      rejected_timeouts,
+      states,
       detail,
     };
     if index > 0 {
@@ -776,8 +782,8 @@ fn replay(steps: &[Step]) -> Result<(), Divergence> {
     let observed = driver.observe();
     if observed != expected {
       let fields = observed.differing_fields(&expected);
-      let rejected_timeouts = Some((expected.rejected_timeout, observed.rejected_timeout));
-      return Err(diverged(fields, rejected_timeouts, format!("model {expected:?}, breaker {observed:?}")));
+      let detail = format!("model {expected:?}, breaker {observed:?}");
+      return Err(diverged(fields, Some(Box::new((expected, observed))), detail));
     }
   }
   Ok(())
@@ -786,6 +792,11 @@ fn replay(steps: &[Step]) -> Result<(), Divergence> {
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Traces {
+  later_overflow_test: Vec<Step>,
+  timeout_listener_test: Vec<Step>,
+  panic_holds_probe_test: Vec<Step>,
+  expired_open_test: Vec<Step>,
+  bug_notifies_timeout_first_test: Vec<Step>,
   trips_at_max_failures_test: Vec<Step>,
   success_resets_count_test: Vec<Step>,
   defined_verdict_test: Vec<Step>,
@@ -827,6 +838,10 @@ fn load(text: &str) -> Traces {
 fn circuit_breaker_matches_quint_spec() {
   let traces = load(include_str!("circuit_breaker_traces.json"));
   let runs = [
+    ("laterOverflowTest", &traces.later_overflow_test),
+    ("timeoutListenerTest", &traces.timeout_listener_test),
+    ("panicHoldsProbeTest", &traces.panic_holds_probe_test),
+    ("expiredOpenTest", &traces.expired_open_test),
     ("tripsAtMaxFailuresTest", &traces.trips_at_max_failures_test),
     ("successResetsCountTest", &traces.success_resets_count_test),
     ("definedVerdictTest", &traces.defined_verdict_test),
@@ -856,28 +871,61 @@ fn circuit_breaker_matches_quint_spec() {
   }
 }
 
-/// A negative control: its name, the step and action where it first parts
-/// from the breaker, the fields that differ there, the reset timeouts the
-/// model and the breaker measured a refusal against there when the control
-/// pins them, and its run.
-type Mutant = (&'static str, usize, &'static str, &'static [&'static str], Option<(u64, u64)>, Vec<Step>);
+type Mutant = (&'static str, usize, &'static str, &'static [&'static str], Vec<Step>);
+
+fn assert_first_values(name: &str, model: &Observed, real: &Observed) {
+  match name {
+    | "probe_twice" => {
+      assert_eq!((model.calls.len(), real.calls.len()), (2, 1));
+      assert_eq!((model.breaker_open_notes, real.breaker_open_notes), (0, 1));
+    },
+    | "keep_count_on_close" => assert_eq!((model.failure_count, real.failure_count), (1, 0)),
+    | "double_settle" => {
+      assert_eq!((model.calls[0].settles, real.calls[0].settles), (2, 1));
+      assert_eq!((model.failure_notes, real.failure_notes), (1, 0));
+      assert_eq!((model.phase, real.phase), (Phase::Open, Phase::Closed));
+      assert_eq!((model.failure_count, real.failure_count), (2, 1));
+      assert_eq!((model.pending_reset_timers, real.pending_reset_timers), (1, 0));
+      assert_eq!((model.scheduled_reset_timeout, real.scheduled_reset_timeout), (1, 0));
+      assert_eq!((model.opens, real.opens), (1, 0));
+    },
+    | "drop_cancels_timer" => assert_eq!((model.calls[0].timer_armed, real.calls[0].timer_armed), (false, true)),
+    | "arms_refused_reset" => assert_eq!((model.pending_reset_timers, real.pending_reset_timers), (1, 0)),
+    | "notifies_quiet_open" => assert_eq!((model.opens, real.opens), (1, 0)),
+    | "notifies_failure_first" | "notifies_timeout_first" => {
+      assert_eq!((model.phase, real.phase), (Phase::Closed, Phase::Open));
+      assert_eq!((model.failure_count, real.failure_count), (1, 2));
+      assert_eq!((model.pending_reset_timers, real.pending_reset_timers), (0, 1));
+      assert_eq!((model.scheduled_reset_timeout, real.scheduled_reset_timeout), (0, 1));
+      assert_eq!((model.opens, real.opens), (0, 1));
+    },
+    | "stamps_before_transition" => assert_eq!((model.rejected_timeout, real.rejected_timeout), (1, 2)),
+    | "notifies_open_before_reset" => {
+      let note = |notified, read_back| TransitionNote { notified, read_back };
+      let half = note(Phase::HalfOpen, Phase::HalfOpen);
+      let closed = note(Phase::Closed, Phase::Closed);
+      assert_eq!(model.reset_notes, [note(Phase::Open, Phase::Open), half, closed]);
+      assert_eq!(real.reset_notes, [half, closed, note(Phase::Open, Phase::Closed)]);
+    },
+    | other => panic!("missing expected values for {other}"),
+  }
+}
 
 #[test]
 fn circuit_breaker_rejects_broken_mutants() {
-  // Each mutant parts from the breaker at the step and on the fields its bug
-  // changes: the second probe is admitted, the count survives closing, the
-  // body settles a timed-out call again and trips the breaker, the dropped probe loses its timer,
-  // a refused reset is taken as armed, an opening whose reset was refused
-  // notifies the open listeners, a failure listener runs before a timed call's
-  // failure is counted, an opening keeps the time read before its thread was
-  // held up and reports too little time left.
-  let mutants: [Mutant; 9] = [
+  let mutants: [Mutant; 10] = [
+    (
+      "notifies_timeout_first",
+      3,
+      "timeoutReentrant(0)",
+      &["phase", "failure_count", "pending_reset_timers", "scheduled_reset_timeout", "opens"],
+      load(include_str!("circuit_breaker_notifies_timeout_first_traces.json")).bug_notifies_timeout_first_test,
+    ),
     (
       "probe_twice",
       4,
       "invoke",
       &["calls", "breaker_open_notes"],
-      None,
       load(include_str!("circuit_breaker_probe_twice_traces.json")).bug_probe_twice_test,
     ),
     (
@@ -885,7 +933,6 @@ fn circuit_breaker_rejects_broken_mutants() {
       4,
       "complete(0, false, false)",
       &["failure_count"],
-      None,
       load(include_str!("circuit_breaker_keep_count_on_close_traces.json")).bug_keep_count_on_close_test,
     ),
     (
@@ -893,7 +940,6 @@ fn circuit_breaker_rejects_broken_mutants() {
       3,
       "complete(0, true, true)",
       &["phase", "failure_count", "pending_reset_timers", "scheduled_reset_timeout", "calls", "opens", "failure_notes"],
-      None,
       load(include_str!("circuit_breaker_double_settle_traces.json")).bug_double_settle_test,
     ),
     (
@@ -901,7 +947,6 @@ fn circuit_breaker_rejects_broken_mutants() {
       4,
       "dropCall(0)",
       &["calls"],
-      None,
       load(include_str!("circuit_breaker_drop_cancels_timer_traces.json")).bug_drop_cancels_timer_test,
     ),
     (
@@ -909,7 +954,6 @@ fn circuit_breaker_rejects_broken_mutants() {
       1,
       "manualFail",
       &["pending_reset_timers"],
-      None,
       load(include_str!("circuit_breaker_arms_refused_reset_traces.json")).bug_arms_refused_reset_test,
     ),
     (
@@ -917,7 +961,6 @@ fn circuit_breaker_rejects_broken_mutants() {
       1,
       "manualFail",
       &["opens"],
-      None,
       load(include_str!("circuit_breaker_notifies_quiet_open_traces.json")).bug_notifies_quiet_open_test,
     ),
     (
@@ -925,7 +968,6 @@ fn circuit_breaker_rejects_broken_mutants() {
       3,
       "completeFailReentrant(0, true)",
       &["phase", "failure_count", "pending_reset_timers", "scheduled_reset_timeout", "opens"],
-      None,
       load(include_str!("circuit_breaker_notifies_failure_first_traces.json")).bug_notifies_failure_first_test,
     ),
     (
@@ -933,7 +975,6 @@ fn circuit_breaker_rejects_broken_mutants() {
       2,
       "invoke",
       &["rejected_timeout"],
-      Some((1, 2)),
       load(include_str!("circuit_breaker_stamps_before_transition_traces.json")).bug_stamps_before_transition_test,
     ),
     (
@@ -941,11 +982,10 @@ fn circuit_breaker_rejects_broken_mutants() {
       1,
       "failWithResetListener",
       &["reset_notes"],
-      None,
       load(include_str!("circuit_breaker_notifies_open_before_reset_traces.json")).bug_notifies_open_before_reset_test,
     ),
   ];
-  for (name, step, action, fields, rejected_timeouts, steps) in mutants {
+  for (name, step, action, fields, steps) in mutants {
     assert!(!steps.is_empty(), "{name} has steps");
     let divergence = replay(&steps).expect_err("the breaker must reject the mutant");
     assert_eq!(
@@ -954,8 +994,7 @@ fn circuit_breaker_rejects_broken_mutants() {
       "{name}: {}",
       divergence.detail
     );
-    if rejected_timeouts.is_some() {
-      assert_eq!(divergence.rejected_timeouts, rejected_timeouts, "{name}: {}", divergence.detail);
-    }
+    let (model, real) = *divergence.states.expect("the action completed before the mismatch");
+    assert_first_values(name, &model, &real);
   }
 }

@@ -800,6 +800,11 @@ impl ByteString {
     }
   }
 
+  /// Returns the number of backing chunks held by this byte string.
+  pub(crate) fn chunk_count(&self) -> usize {
+    self.chunks.len()
+  }
+
   /// Returns a byte string with the same bytes in one whole array.
   ///
   /// Corresponds to Pekko's `compact`.

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Controls for check_workflows.py.
 
@@ -22,8 +21,8 @@ from unittest import mock
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_workflows  # noqa: E402
-import check_workflows_check_pr  # noqa: E402
+import check_workflows
+import check_workflows_check_pr
 
 MAIN_PR_CI_BEFORE_694 = """
 permissions: {}
@@ -127,6 +126,54 @@ jobs:
     steps:
       - run: bash scripts/quint-check-specs.sh
 """
+
+
+class PrReadinessTriggers(unittest.TestCase):
+    def setUp(self):
+        directory = check_workflows.WORKFLOWS
+        self.signal_text = (directory / "pr-review-signal.yml").read_text(encoding="utf-8")
+        self.signal = yaml.safe_load(self.signal_text)
+        self.readiness = yaml.safe_load((directory / "pr-readiness.yml").read_text(encoding="utf-8"))
+
+    def test_no_workflow_uses_pull_request_target(self):
+        directory = check_workflows.WORKFLOWS
+        for path in sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")]):
+            with self.subTest(workflow=path.name):
+                self.assertNotIn(
+                    "pull_request_target", check_workflows.triggers(yaml.safe_load(path.read_text(encoding="utf-8")))
+                )
+
+    def test_pr_and_review_events_only_signal(self):
+        signal = self.signal
+        self.assertEqual(
+            check_workflows.triggers(signal),
+            {
+                "pull_request": {
+                    "branches": ["main"],
+                    "types": ["opened", "reopened", "synchronize", "ready_for_review", "closed"],
+                },
+                "pull_request_review": {"types": ["submitted", "dismissed"]},
+                "pull_request_review_comment": {"types": ["created", "deleted"]},
+            },
+        )
+        self.assertEqual(signal["permissions"], {})
+        self.assertEqual(list(signal["jobs"]), ["signal"])
+        job = signal["jobs"]["signal"]
+        self.assertNotIn("permissions", job)
+        self.assertEqual(job["steps"], [{"run": 'echo "PR or review changed"'}])
+        self.assertNotIn("secrets", self.signal_text.lower())
+        self.assertIn("github.event.pull_request.number", signal["concurrency"]["group"])
+        self.assertTrue(signal["concurrency"]["cancel-in-progress"])
+
+    def test_readiness_runs_after_signal_on_main_push_and_every_five_minutes(self):
+        self.assertEqual(
+            check_workflows.triggers(self.readiness),
+            {
+                "workflow_run": {"workflows": [self.signal["name"]], "types": ["completed"]},
+                "push": {"branches": ["main"]},
+                "schedule": [{"cron": "*/5 * * * *"}],
+            },
+        )
 
 
 class WorkflowLintTests(unittest.TestCase):
@@ -355,7 +402,7 @@ jobs:
 """
 
 
-CHECK_PR =Path(check_workflows_check_pr.CHECK_PR)
+CHECK_PR = Path(check_workflows_check_pr.CHECK_PR)
 CI_YML = Path(check_workflows.WORKFLOWS) / "ci.yml"
 KERNEL_ALONE = (
     "cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings",
@@ -879,6 +926,113 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
 
         bad_rc, _, _ = self.run_aeneas_download(script, wf_env, "riscv64")
         self.assertNotEqual(bad_rc, 0)
+
+
+class LinuxCoverageTests(unittest.TestCase):
+    def setUp(self):
+        workflow = yaml.safe_load((check_workflows.WORKFLOWS / "linux-coverage.yml").read_text())
+        self.steps = workflow["jobs"]["coverage"]["steps"]
+        self.by_id = {step["id"]: step for step in self.steps if "id" in step}
+
+    def test_each_launch_of_the_same_binary_gets_a_private_profile_directory(self):
+        script = self.by_id["tests"]["run"]
+        runner = script.split("<<'EOF'\n", 1)[1].split("\nEOF", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for _ in range(2):
+                output = subprocess.check_output(
+                    ["bash", "-c", runner, "runner", "printenv", "LLVM_PROFILE_FILE"],
+                    env={
+                        "RUNNER_TEMP": tmp,
+                        "LLVM_PROFILE_FILE": f"{tmp}/workspace-%p-%14m.profraw",
+                        "PATH": "/usr/bin:/bin",
+                    },
+                    text=True,
+                    stderr=subprocess.PIPE,
+                )
+                path = Path(output.strip())
+                self.assertTrue(path.parent.is_dir())
+                self.assertIn("%p", path.name)
+                self.assertIn("%m", path.name)
+                paths.append(path.parent)
+            self.assertNotEqual(*paths)
+
+    def test_profile_staging_preserves_the_workspace_path(self):
+        staging = self.by_id["tests"]["run"].split('cp "$RUNNER_TEMP/launches.tsv" diagnostics/\n', 1)[1]
+        prefix_script = staging.split("while IFS=", 1)[0]
+        for prefix in (
+            "/work/fraktor-rs/fraktor-rs/target/llvm-cov-target/fraktor-rs",
+            "/build-%cache/target/scallop",
+            "/target/%workspace",
+            "/target/",
+        ):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as tmp:
+                diagnostics = Path(tmp) / "diagnostics"
+                diagnostics.mkdir()
+                profile = prefix + ("-" if not prefix.endswith("/") else "") + "%p-%14m.profraw"
+                result = subprocess.run(
+                    ["bash", "-ec", prefix_script],
+                    cwd=tmp,
+                    env={"LLVM_PROFILE_FILE": profile},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if prefix.endswith("/"):
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual((diagnostics / "profile-prefix.txt").read_text(), prefix + "\n")
+
+    def test_dump_is_separate_from_lcov_and_survives_failed_reconciliation(self):
+        self.assertNotIn("--dump", self.by_id["reports"]["run"])
+        self.assertIn("diagnostics", self.by_id)
+        step = self.by_id["diagnostics"]
+        self.assertIn("always()", step["if"])
+        self.assertIn("LLVM_COV_FLAGS=--dump cargo llvm-cov report --lcov", step["run"])
+        self.assertIn("> /dev/null 2> diagnostics/export.stderr", step["run"])
+        self.assertNotIn("llvm.info", step["run"])
+        self.assertIn("llvm-profdata show --all-functions --counts", step["run"])
+        evidence = next(s for s in self.steps if s.get("with", {}).get("name") == "linux-coverage-evidence")
+        self.assertEqual(evidence["if"], "always()")
+        for path in ("binaries.jsonl", "diagnostics/"):
+            self.assertIn(path, evidence["with"]["path"].splitlines())
+
+    def test_mismatch_blocks_publication_even_when_the_export_succeeds(self):
+        self.assertIn("integrity", self.by_id)
+        gate = self.by_id["integrity"]
+        self.assertIn("always()", gate["if"])
+        for artifact in ("html", "lcov"):
+            self.assertLess(self.steps.index(gate), self.steps.index(self.by_id[artifact]))
+            self.assertNotIn("if", self.by_id[artifact])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "diagnostics").mkdir()
+            (root / "diagnostics/profiles.tsv").write_text("binary\traw\tstaged.profraw\n")
+            for name, message in [
+                ("diagnostics/merged-inputs.txt", "other.profraw"),
+                ("reports.log", "warning: 13342 functions have mismatched data"),
+                ("diagnostics/export.stderr", "warning: 1 functions have mismatched data"),
+                ("diagnostics/individual.stderr", "hash-mismatch: rejected"),
+                ("reports.log", "warning: unknown functions have mismatched data"),
+                ("reports.log", "clean"),
+            ]:
+                for log in ("reports.log", "diagnostics/export.stderr", "diagnostics/individual.stderr"):
+                    (root / log).write_text((message if log == name else "ok") + "\n")
+                (root / "diagnostics/merged-inputs.txt").write_text(
+                    (message if name.endswith("merged-inputs.txt") else "staged.profraw") + "\n"
+                )
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", gate["run"]],
+                    cwd=root,
+                    check=False,
+                    env={"GITHUB_STEP_SUMMARY": str(root / "summary"), "PATH": "/usr/bin:/bin"},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode == 0, message == "clean", (message, result.stderr))
+                if "13342" in message:
+                    self.assertIn("13342", (root / "summary").read_text())
 
 
 if __name__ == "__main__":

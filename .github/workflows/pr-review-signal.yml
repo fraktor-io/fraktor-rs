@@ -1,6 +1,9 @@
 name: PR Review Signal
 
 on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
   pull_request_review:
     types: [submitted, dismissed]
   pull_request_review_comment:
@@ -17,4 +20,4 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - run: echo "Review changed"
+      - run: echo "PR or review changed"

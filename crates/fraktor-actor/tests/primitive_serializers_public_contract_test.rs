@@ -176,10 +176,14 @@ fn abstract_byte_string_binding_selects_configured_serializer_when_concrete_bind
   let abstract_type = defaults.types().by_name(ABSTRACT).expect("abstract ByteString name is registered");
   let concrete_type =
     defaults.types().by_name("org.apache.pekko.util.ByteString$ByteString1C").expect("concrete ByteString1C name");
-  assert!(Arc::ptr_eq(
-    &must(defaults.serializer_for(abstract_type), "serializer_for(abstract)"),
-    &must(defaults.serializer_for(concrete_type), "serializer_for(concrete)"),
-  ));
+  assert_eq!(
+    defaults.serializer_for(abstract_type).err().expect("abstract ByteString is unbound in reference.conf").kind(),
+    SerializationErrorKind::NotSerializable,
+  );
+  assert_eq!(
+    must(defaults.serializer_for(concrete_type), "serializer_for(concrete)").identifier(),
+    SerializerId::PRIMITIVE_BYTESTRING,
+  );
 
   let both_settings = SerializationSettings::default().with_binding(ABSTRACT, "primitive-string");
   let _both_system = start("AbstractAndConcreteByteString", ActorSystemSetup::empty().with_setup(both_settings));

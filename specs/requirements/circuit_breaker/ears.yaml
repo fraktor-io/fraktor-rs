@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: circuit_breaker
+domain_code: CBR
+requirements:
+- id: EARS-CBR-001
+  parent: SRS-CBR-001
+  pattern: event_driven
+  text: タイマーが先に発火したとき、遮断器は結果を一度だけ判定してからタイムアウトを通知しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:804-857
+- id: EARS-CBR-002
+  parent: SRS-CBR-002
+  pattern: event_driven
+  text: HalfOpen の判定処理がパニックになったとき、遮断器は異常とタイムアウトを通知し、同じ HalfOpen の試行枠が保持されている間は次の試行を拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:927-994
+- id: EARS-CBR-003
+  parent: SRS-CBR-003
+  pattern: event_driven
+  text: 次の待ち時間が表現範囲を超えたとき、遮断器は予約済みのタイマーを残し、Open を通知せずに異常を報告しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1052-1065
+- id: EARS-CBR-004
+  parent: SRS-CBR-004
+  pattern: event_driven
+  text: リセット期限を過ぎてもタイマーが未実行のとき、遮断器は処理本体を実行せず残り時間ゼロで呼び出しを拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1007-1045
+- id: EARS-CBR-005
+  parent: SRS-CBR-005
+  pattern: event_driven
+  text: 最後の強い参照を解放したとき、弱い参照の upgrade は以後必ず失敗しなければならない。
+  status: reverse-draft
+  sources: []
+- id: EARS-CBR-006
+  parent: SRS-CBR-005
+  pattern: event_driven
+  text: キャンセル時にタイマーのタスクを解放したとき、遮断器は同期呼び出しから戻る前に判定処理の破棄と破棄中の再入を完了しなければならない。
+  status: reverse-draft
+  sources: []

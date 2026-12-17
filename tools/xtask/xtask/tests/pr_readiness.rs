@@ -105,7 +105,7 @@ impl Run {
   }
 
   fn sweep(&self) -> bool {
-    self.run(json!({"action":"opened","pull_request":{"base":{"ref":"main"}}}))
+    self.trigger("workflow_run", json!({"action":"completed"}))
   }
 }
 #[test]
@@ -308,15 +308,34 @@ mod replay {
   use super::{graph, paged, pr, Run, Value};
   #[derive(Default, Clone, Debug, Eq, PartialEq, serde::Deserialize)]
   struct StateView {
-    phase:  usize,
+    phase: usize,
     opened: BTreeSet<usize>,
-    seen:   BTreeSet<usize>,
-    green:  bool,
+    seen: BTreeSet<usize>,
+    status: String,
   }
   #[derive(Default)]
   struct Cli {
-    state:    StateView,
+    state: StateView,
     truncate: bool,
+  }
+  fn published(r: &Run) -> String {
+    assert!(r.sweep());
+    r.log("accepted")
+      .split_whitespace()
+      .find_map(|s| s.strip_prefix("state="))
+      .expect("expected a status write")
+      .to_owned()
+  }
+  fn single_page(merge: &str, blocked: bool) -> String {
+    let r = Run::new(1);
+    let mut g = graph(1);
+    pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+    pr(&mut g, 1)["mergeable"] = Value::from(merge);
+    if blocked {
+      super::block(&mut g, 1);
+    }
+    r.set("graph-default", g);
+    published(&r)
   }
   impl State<Cli> for StateView {
     fn from_driver(driver: &Cli) -> Result<Self> {
@@ -330,7 +349,7 @@ mod replay {
       let s = &mut self.state;
       s.phase += 1;
       switch!(step{
-      init=>*s=StateView{opened:BTreeSet::from([101]),..Default::default()},
+      init=>*s=StateView{opened:BTreeSet::from([101]),status:"unpublished".into(),..Default::default()},
       front=>s.seen=s.opened.range(..=100).copied().collect(),
       reopenFirst=>{s.opened.insert(1);},
       closeLast=>{s.opened.remove(&101);},
@@ -338,28 +357,124 @@ mod replay {
       reopenLast=>{s.opened.insert(101);},
       closeFirst=>{s.opened.remove(&1);},
       publish=>{
-      let r=Run::new(1);
-      if !self.truncate{paged(&r,s.seen.contains(&101))}
-      assert!(r.sweep());s.green=!r.log("post").contains("state=error")&&!r.log("post").contains("state=failure");
+        s.status = if self.truncate {
+          single_page("MERGEABLE", false)
+        } else {
+          let r = Run::new(1);
+          paged(&r, s.seen.contains(&101));
+          published(&r)
+        };
+      },
+      recalculate=>{
+        s.opened.clear();
+        s.seen.clear();
+        s.status = single_page("UNKNOWN", false);
+      },
+      review=>{
+        s.opened.insert(1);
+        s.seen.insert(1);
+        s.status = single_page("UNKNOWN", true);
       },
       recoverSinglePage=>{
-      s.opened.clear();s.seen.clear();let r=Run::new(1);
-      let mut g=graph(1);pr(&mut g,1)["commits"]["nodes"][0]["commit"]["status"]=Value::Null;
-      r.set("graph-default",g);assert!(r.sweep());s.green=r.log("post").contains("state=success");
+        s.opened.clear();
+        s.seen.clear();
+        s.status = single_page("MERGEABLE", false);
       }
       })
     }
   }
-  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 12)]
+  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 14)]
   fn alternating() -> impl Driver {
     Cli::default()
   }
-  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 12)]
+  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 14)]
   #[should_panic(expected = "State invariant failed")]
   fn detects_truncated_evidence() -> impl Driver {
     Cli { truncate: true, ..Default::default() }
   }
 }
+#[test]
+fn recalculating() {
+  for (merge, blocked, incomplete, expected) in
+    [("UNKNOWN", false, true, "error"), ("INVALID", true, false, "error"), ("UNKNOWN", false, false, "pending")]
+  {
+    let r = Run::new(1);
+    let mut g = graph(1);
+    pr(&mut g, 1)["mergeable"] = json!(merge);
+    if blocked {
+      block(&mut g, 1);
+    }
+    if incomplete {
+      pr(&mut g, 1)["reviewThreads"]["totalCount"] = json!(1);
+    }
+    r.set("graph-default", g);
+    assert!(r.sweep());
+    let post = r.log("accepted");
+    assert_eq!(r.log("summary").contains("GitHub is recalculating"), expected == "pending");
+    assert_eq!(post.lines().count(), 1);
+    assert!(post.contains(&format!("state={expected}")), "{post}");
+  }
+}
+
+#[test]
+fn recalculating_with_blocker() {
+  let r = Run::new(1);
+  let mut g = graph(1);
+  block(&mut g, 1);
+  pr(&mut g, 1)["mergeable"] = json!("UNKNOWN");
+  r.set("graph-default", g);
+  assert!(r.sweep());
+  assert!(r.log("accepted").contains("state=failure"));
+}
+
+#[test]
+fn recalculating_replaces_acknowledged_success() {
+  let r = Run::new(1);
+  let mut g = graph(1);
+  pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+  r.set("graph0", g.clone());
+  r.set("graph1", g.clone());
+  pr(&mut g, 1)["mergeable"] = json!("UNKNOWN");
+  r.set("graph-default", g);
+  assert!(r.sweep());
+  let posts = r.log("accepted");
+  let states = posts.split_whitespace().filter_map(|s| s.strip_prefix("state=")).collect::<Vec<_>>();
+  assert_eq!(states, ["success", "pending"]);
+}
+
+#[test]
+fn recalculating_shared_head() {
+  use pr_readiness_domain::pr_readiness::*;
+  let states = ["error", "failure", "pending", "success"];
+  for (i, a) in states.iter().enumerate() {
+    for (k, b) in states.iter().enumerate() {
+      let row = |number, state| Row { number, base: sha(9), status: Status(state, "detail".into()), previous: None };
+      assert_eq!(aggregate(&[row(1, a), row(2, b)]).0, states[i.min(k)]);
+    }
+  }
+}
+
+#[test]
+fn recalculating_correction() {
+  use pr_readiness_domain::pr_readiness::*;
+  let mut threads = Threads::default();
+  threads.page(0, vec![], false, None).unwrap();
+  let pending = threads.verdict("UNKNOWN");
+  let success = threads.verdict("MERGEABLE");
+  let mut journal = Journal::default();
+  journal.record("h", success.clone(), true, false);
+  journal.record("p", pending.clone(), true, false);
+  assert_eq!(compensate(&journal.acknowledged), Written::from([("h".into(), unknown())]));
+  journal.record("h", pending.clone(), false, false);
+  let row = |status| Row { number: 1, base: sha(9), status, previous: None };
+  assert_eq!(journal.correction("h", Some(&[row(success)])), Some(unknown()));
+  let correction = journal.correction("h", Some(&[row(pending)])).unwrap();
+  assert_eq!(correction.0, "pending");
+  journal.record("h", correction, true, true);
+  assert!(journal.failed && journal.outstanding() == 0);
+  assert!(!journal.needs_correction("h"));
+}
+
 #[test]
 fn malformed_or_stale() {
   for scenario in 0..8 {
@@ -370,7 +485,7 @@ fn malformed_or_stale() {
       | 1 => pr(&mut g, 1)["baseRef"]["target"]["oid"] = json!(sha(10)),
       | 2 => pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(10)),
       | 3 => pr(&mut g, 1)["reviewThreads"]["totalCount"] = json!(1),
-      | 4 => pr(&mut g, 1)["mergeable"] = json!("UNKNOWN"),
+      | 4 => pr(&mut g, 1)["mergeable"] = json!("INVALID"),
       | 5 => g["errors"] = json!([{"message":"partial"}]),
       | 6 => {
         pr(&mut g, 1)["reviewThreads"] = json!({"totalCount":2,"nodes":[{"id":"x","isResolved":true},{"id":"x","isResolved":true}],"pageInfo":{"hasNextPage":false}})
@@ -765,7 +880,7 @@ fn malformed_ack_is_uncertain() {
 fn lean_vectors() {
   use pr_readiness_domain::pr_readiness::*;
   let mut actual = Vec::new();
-  for state in ["MERGEABLE", "CONFLICTING", "UNKNOWN"] {
+  for state in ["MERGEABLE", "CONFLICTING", "UNKNOWN", "INVALID"] {
     for paged in [false, true] {
       for blocked in [false, true] {
         let mut t = Threads::default();
@@ -800,12 +915,12 @@ fn lean_vectors() {
       }
     }
   }
-  for state in ["success", "failure", "error"] {
+  for state in ["success", "failure", "error", "pending"] {
     for echo in [false, true] {
       let row = Row {
-        number:   1,
-        base:     sha(9),
-        status:   Status(state, "detail".into()),
+        number: 1,
+        base: sha(9),
+        status: Status(state, "detail".into()),
         previous: echo.then(|| (state.to_owned(), "#1 detail".into())),
       };
       let mut j = Journal::default();
@@ -1024,15 +1139,15 @@ mod budget_trace {
   use super::{graph, pr, Run, Value};
   #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
   struct Counts {
-    phase:     usize,
-    sent:      usize,
+    phase: usize,
+    sent: usize,
     corrected: usize,
   }
   #[derive(Default)]
   struct Replay {
-    run:       Option<Run>,
-    counts:    Counts,
-    offset:    usize,
+    run: Option<Run>,
+    counts: Counts,
+    offset: usize,
     drop_last: bool,
   }
   impl State<Replay> for Counts {

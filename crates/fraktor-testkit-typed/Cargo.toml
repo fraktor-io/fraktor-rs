@@ -136,6 +136,10 @@ name = "typed_classic_adapter_mbt_test"
 path = "tests/typed_classic_adapter_mbt_test.rs"
 
 [[test]]
+name = "typed_event_stream_forwarder_mbt_test"
+path = "tests/typed_event_stream_forwarder_mbt_test.rs"
+
+[[test]]
 name = "typed_group_router_mbt_test"
 path = "tests/typed_group_router_mbt_test.rs"
 

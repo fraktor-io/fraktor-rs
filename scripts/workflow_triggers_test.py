@@ -1592,7 +1592,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             rows = [row for workflow, job_id, row in SELF_HOSTED_RUNNERS if (workflow, job_id) == ("ci.yml", name)]
             for row in rows:
                 arm64 = SELF_HOSTED_RUNNERS[("ci.yml", name, row)][0] == ARM64_ONLY
-                pr_labels, labels = (ARM64_PR_LABELS, ARM64_LABELS) if arm64 else (COMMON_PR_LABELS, COMMON_LABELS)
+                pr_labels, labels = (ARM64_PR_LABELS, ARM64_LABELS) if arm64 else (COMMON_PR_LABELS, MQ_LABELS)
                 matrix = {"matrix": {"part": row}}
                 self.assertEqual(evaluate(runs_on, {**same_pr, **matrix}), pr_labels, (name, row))
                 self.assertEqual(evaluate(runs_on, {**fork_pr, **matrix}), "ubuntu-latest", (name, row))
@@ -1608,7 +1608,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         merge_group = ci_context("merge_group")
-        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), COMMON_LABELS)
+        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), MQ_LABELS)
         self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
 
         # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
@@ -2191,6 +2191,7 @@ class CheckTimeLimit(unittest.TestCase):
 ARM64_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
 ARM64_PR_LABELS = ["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]
 COMMON_LABELS = ["self-hosted", "linux", "fraktor"]
+MQ_LABELS = ["self-hosted", "linux", "fraktor-mq"]
 COMMON_PR_LABELS = ["self-hosted", "linux", "fraktor", "fraktor-pr"]
 
 
@@ -2285,29 +2286,28 @@ class MergeGroupRunners(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
 
-    def test_quint_parts_uses_fraktor_on_merge_group_and_fraktor_pr_on_same_repo_pr(self):
+    def test_quint_parts_uses_fraktor_mq_on_merge_group_and_fraktor_pr_on_same_repo_pr(self):
         runs_on = load("ci.yml")["jobs"]["quint-parts"]["runs-on"]
-        self.assertEqual(evaluate(runs_on, ci_context("merge_group")), COMMON_LABELS)
+        self.assertEqual(evaluate(runs_on, ci_context("merge_group")), MQ_LABELS)
         self.assertEqual(evaluate(runs_on, ci_context("pull_request")), COMMON_PR_LABELS)
         self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
         for event in ("push", "workflow_dispatch"):
             self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
 
-    def test_a_manual_run_takes_the_merge_group_runner_only_when_asked(self):
-        # The runner input measures quint as a merge group runs it (#2541); other events ignore it.
+    def test_a_manual_run_takes_the_common_pool_only_when_asked(self):
         ci = load("ci.yml")
         self.assertEqual(ci["on"]["workflow_dispatch"]["inputs"]["runner"]["default"], "ubuntu-latest")
-        for job, part, labels, pr_labels in (
-            ("quint-parts", None, COMMON_LABELS, COMMON_PR_LABELS),
-            ("quint", "specs", COMMON_LABELS, COMMON_PR_LABELS),
-            ("quint", "mbt", COMMON_LABELS, COMMON_PR_LABELS),
-        ):
+        for job, part in (("quint-parts", None), ("quint", "specs"), ("quint", "mbt")):
             runs_on = ci["jobs"][job]["runs-on"]
             matrix = {"matrix": {"part": part}}
-            for runner, expected in (("fraktor", labels), ("ubuntu-latest", "ubuntu-latest")):
+            for runner, expected in (("fraktor", COMMON_LABELS), ("ubuntu-latest", "ubuntu-latest")):
                 context = {**ci_context("workflow_dispatch"), "inputs": {"runner": runner}, **matrix}
                 self.assertEqual(evaluate(runs_on, context), expected, (job, part, runner))
-            for event, expected in (("push", "ubuntu-latest"), ("merge_group", labels), ("pull_request", pr_labels)):
+            for event, expected in (
+                ("push", "ubuntu-latest"),
+                ("merge_group", MQ_LABELS),
+                ("pull_request", COMMON_PR_LABELS),
+            ):
                 context = {**ci_context(event), "inputs": {"runner": "fraktor"}, **matrix}
                 self.assertEqual(evaluate(runs_on, context), expected, (job, part, event))
 
@@ -2421,6 +2421,10 @@ def runner_label_gaps(workflows: dict[str, dict]) -> list[str]:
                         gaps.append(f"{name}: ARM64-only job does not ask for ARM64")
                     if side == INDEPENDENT and "ARM64" in labels:
                         gaps.append(f"{name}: architecture-independent job asks for ARM64")
+                    if event == "merge_group" and workflow != "lean-verify.yml" and "fraktor-mq" not in labels:
+                        gaps.append(f"{name}: missing fraktor-mq")
+                    if event != "merge_group" and "fraktor-mq" in labels:
+                        gaps.append(f"{name}: unexpected fraktor-mq")
                     pool_event = event in ("pull_request", "merge_group") and "fraktor" in labels
                     if pool_event and ("fraktor-pr" in labels) != (event == "pull_request"):
                         gaps.append(f"{name}: fraktor-pr must be asked for on pull_request only")
@@ -2436,14 +2440,26 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
     def test_every_self_hosted_job_asks_for_the_labels_of_its_side(self):
         self.assertEqual(runner_label_gaps(self.workflows), [])
 
-    def test_the_independent_jobs_take_the_common_pool(self):
+    def test_shared_merge_group_runner_is_caught(self):
+        job = self.workflows["ci.yml"]["jobs"]["check"]
+        job["runs-on"] = job["runs-on"].replace('"fraktor-mq"', '"fraktor"')
+        self.assertIn("ci.yml check on merge_group: missing fraktor-mq", runner_label_gaps(self.workflows))
+
+    def test_queue_label_outside_merge_group_is_caught(self):
+        job = self.workflows["quint-verify.yml"]["jobs"]["quint-time-margin"]
+        job["runs-on"] = job["runs-on"].replace('"fraktor"', '"fraktor-mq"')
+        gaps = runner_label_gaps(self.workflows)
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            self.assertIn(f"quint-verify.yml quint-time-margin on {event}: unexpected fraktor-mq", gaps)
+
+    def test_independent_jobs_take_their_event_pool(self):
         for (workflow, job_id, row), (side, _) in SELF_HOSTED_RUNNERS.items():
             runs_on = self.workflows[workflow]["jobs"][job_id]["runs-on"]
             if side != INDEPENDENT or not isinstance(runs_on, str):
                 continue
             key = RUNNER_ROWS[(workflow, job_id)][0] if (workflow, job_id) in RUNNER_ROWS else None
             matrix = {key: row} if key else {}
-            expected_merge = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_LABELS
+            expected_merge = LEAN_LABELS if workflow == "lean-verify.yml" else MQ_LABELS
             expected_pr = LEAN_LABELS if workflow == "lean-verify.yml" else COMMON_PR_LABELS
             with self.subTest(workflow=workflow, job=job_id, row=row):
                 self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), expected_merge)
@@ -2471,7 +2487,7 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
 
     def test_re_adding_arm64_to_ci_check_is_caught(self):
         job = self.workflows["ci.yml"]["jobs"]["check"]
-        job["runs-on"] = job["runs-on"].replace('"linux", "fraktor"', '"linux", "ARM64", "fraktor"')
+        job["runs-on"] = job["runs-on"].replace('"linux", "fraktor-mq"', '"linux", "ARM64", "fraktor-mq"')
         self.assertIn(
             "ci.yml check on merge_group: architecture-independent job asks for ARM64",
             runner_label_gaps(self.workflows),
@@ -2486,7 +2502,10 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
         self.workflows["ci.yml"]["jobs"]["quint-parts"]["runs-on"] = before
         self.assertEqual(
             runner_label_gaps(self.workflows),
-            ["ci.yml quint-parts on merge_group: architecture-independent job asks for ARM64"],
+            [
+                "ci.yml quint-parts on merge_group: architecture-independent job asks for ARM64",
+                "ci.yml quint-parts on merge_group: missing fraktor-mq",
+            ],
         )
 
     def test_a_fork_pr_on_a_self_hosted_runner_is_caught(self):
@@ -3436,20 +3455,20 @@ DRAFT_RUNNERS = {
 MERGE_GROUP_RUNNERS = {
     "ci.yml": {
         **{
-            job: [COMMON_LABELS]
+            job: [MQ_LABELS]
             for job in HEAVY_PR_RUNNERS["ci.yml"]
             if job not in ("pr-ci-jobs", "id-allocator", "windows")
         },
-        "execution-host-link-check": [COMMON_LABELS, "macos-15-intel"],
+        "execution-host-link-check": [MQ_LABELS, "macos-15-intel"],
         "pr-ci-jobs": ["ubuntu-latest"],
         "id-allocator": ["ubuntu-latest"],
         "windows": ["windows-latest"],
     },
     "quint-verify.yml": {
         "changes": ["ubuntu-latest"],
-        "quint-verify-pr": [COMMON_LABELS],
-        "quint-verify-full-changed": [COMMON_LABELS],
-        "quint-time-margin": [COMMON_LABELS],
+        "quint-verify-pr": [MQ_LABELS],
+        "quint-verify-full-changed": [MQ_LABELS],
+        "quint-time-margin": [MQ_LABELS],
         "gate": ["ubuntu-latest"],
     },
     "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},

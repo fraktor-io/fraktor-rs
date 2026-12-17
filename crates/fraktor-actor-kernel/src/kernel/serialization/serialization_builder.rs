@@ -99,11 +99,17 @@ impl SerializationBuilder {
   fn register_reference_types(types: &mut SerializableTypes) {
     types.register::<Vec<u8>>("[B");
     types.register::<String>("java.lang.String");
-    for name in ["ByteString1C", "ByteString1", "ByteString2", "ByteStrings"] {
-      types.register::<ByteString>(&format!("org.apache.pekko.util.ByteString${name}"));
+    types.register::<ByteString>(SerializableTypes::BYTE_STRING_ABSTRACT);
+    for concrete in [
+      SerializableTypes::BYTE_STRING_1C,
+      SerializableTypes::BYTE_STRING_1,
+      SerializableTypes::BYTE_STRING_2,
+      SerializableTypes::BYTE_STRINGS,
+    ] {
+      types.register_abstract(concrete);
+      types.declare_subclass(concrete, SerializableTypes::BYTE_STRING_ABSTRACT);
     }
-    // The abstract class of the four representations, which a binding can name.
-    types.register::<ByteString>("org.apache.pekko.util.ByteString");
+    types.set_primary_name::<ByteString>(SerializableTypes::BYTE_STRING_1C);
     types.register::<i64>("java.lang.Long");
     types.register::<i64>("scala.Long");
     types.register::<i32>("java.lang.Integer");
@@ -166,7 +172,24 @@ impl SerializationBuilder {
         bindings.push((ty, Arc::clone(&detail.serializer)));
       }
     }
-    Ok(bindings)
+    Ok(Self::sort_bindings(bindings, types))
+  }
+
+  // Orders bindings so subtypes always precede their supertypes, matching
+  // Pekko's `Serialization.sort` (`Serialization.scala:510-523`).
+  fn sort_bindings(bindings: Bindings, types: &SerializableTypes) -> Bindings {
+    let mut sorted: Bindings = Vec::with_capacity(bindings.len());
+    for entry in bindings {
+      let position = sorted.iter().position(|(existing, _)| {
+        types.is_assignable_from(existing, &entry.0)
+          && (existing.name == entry.0.name || !types.is_assignable_from(&entry.0, existing))
+      });
+      match position {
+        | Some(index) => sorted.insert(index, entry),
+        | None => sorted.push(entry),
+      }
+    }
+    sorted
   }
 
   fn check_creation(cx: &SerializerFactoryContext<'_>) -> Result<(), ExtensionError> {

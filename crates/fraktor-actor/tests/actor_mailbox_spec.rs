@@ -597,7 +597,9 @@ fn selection_traces() -> SelectionTraces {
 #[test]
 fn mailbox_selection_matches_quint() {
   let mut mismatches = Vec::new();
-  for step in selection_traces().fixed {
+  let traces = selection_traces();
+  assert_eq!(traces.fixed.len(), 26, "one observation per creation");
+  for step in traces.fixed {
     let actual = step.input.observe();
     if actual != step.observed {
       mismatches.push((step.input.name, step.observed, actual));
@@ -615,23 +617,31 @@ fn mailbox_selection_rejects_quint_counterexamples() {
   let bounded_fifo: &[&str] = &["first", "control"];
   let bounded_priority: &[&str] = &["control", "first"];
   let mutants = [
-    (&traces.without_fallback, "fallback-incompatible", (bounded_fifo, 3, 0), (rejected, 0, 0)),
-    (&traces.without_dispatcher_check, "dispatcher-mismatch", (rejected, 0, 0), (fifo, 0, 0)),
-    (&traces.without_balancing_control, "balancing-control", (priority, 0, 0), (rejected, 0, 0)),
-    (&traces.without_default_kind, "omitted-dispatcher-configured-default", (priority, 0, 0), (fifo, 0, 0)),
+    (&traces.without_fallback, 6, "fallback-incompatible", (bounded_fifo, 3, 0), (rejected, 0, 0)),
+    (&traces.without_dispatcher_check, 11, "dispatcher-mismatch", (rejected, 0, 0), (fifo, 0, 0)),
+    (&traces.without_balancing_control, 13, "balancing-control", (priority, 0, 0), (rejected, 0, 0)),
+    (&traces.without_default_kind, 17, "omitted-dispatcher-configured-default", (priority, 0, 0), (fifo, 0, 0)),
     (
       &traces.without_empty_dispatcher_stash,
+      18,
       "empty-dispatcher-capacity",
       (bounded_priority, 3, 4),
       (bounded_priority, 3, 0),
     ),
-    (&traces.without_default_stash, "stash-falls-back-to-default", (fifo, 0, 3), (fifo, 0, 0)),
-    (&traces.with_default_mailbox_stash_first, "stash-explicit-default-uses-dispatcher", (fifo, 0, 4), (fifo, 0, 2)),
-    (&traces.without_builtin_lookup, "explicit-mailbox", (priority, 0, 0), (rejected, 0, 0)),
-    (&traces.without_builtin_inheritance, "builtin-bounded-deque-inherits-default", (fifo, 5, 0), (fifo, 1001, 0)),
+    (&traces.without_default_stash, 21, "stash-falls-back-to-default", (fifo, 0, 3), (fifo, 0, 0)),
+    (
+      &traces.with_default_mailbox_stash_first,
+      22,
+      "stash-explicit-default-uses-dispatcher",
+      (fifo, 0, 4),
+      (fifo, 0, 2),
+    ),
+    (&traces.without_builtin_lookup, 1, "explicit-mailbox", (priority, 0, 0), (rejected, 0, 0)),
+    (&traces.without_builtin_inheritance, 3, "builtin-bounded-deque-inherits-default", (fifo, 5, 0), (fifo, 1001, 0)),
   ];
-  for (mutant, case, (ordered, dead, overflow), (wrong_order, wrong_dead, wrong_overflow)) in mutants {
-    let fixed = traces.fixed.iter().find(|step| step.input.name == case).expect("fixed case for the counterexample");
+  for (mutant, index, case, (ordered, dead, overflow), (wrong_order, wrong_dead, wrong_overflow)) in mutants {
+    let fixed = &traces.fixed[index];
+    assert_eq!(fixed.input.name, case, "first divergent creation at index {index}");
     assert_eq!(mutant.input, fixed.input, "{case}: counterexample input");
     assert_eq!(fixed.observed, SelectionObservation::new(ordered, dead, overflow), "{case}: fixed observation");
     assert_eq!(

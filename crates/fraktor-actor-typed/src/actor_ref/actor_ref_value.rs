@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 
 use crate::internal::{
-  actor_ref::{ActorRefImpl, AnyActorRef, IgnoreRef, NothingRef, UpcastRef},
+  actor_ref::{ActorRefImpl, AnyActorRef, IgnoreRef, NarrowRef, NothingRef, UpcastRef},
   adapter::ClassicRef,
 };
 
@@ -117,6 +117,22 @@ impl<T: 'static> ActorRef<T> {
   /// `Infallible` plays the part of `Nothing`.
   pub fn to_nothing(&self) -> ActorRef<Infallible> {
     ActorRef::new(Arc::new(NothingRef::new(self.inner.clone())))
+  }
+
+  /// Returns a reference to the same actor that accepts `U`, a message type
+  /// the actor's `T` can be made from; each message arrives as
+  /// `T::from(message)`.
+  ///
+  /// Mirrors `ActorRef.narrow[U <: T]`, which is always safe. Rust has no
+  /// subtyping between message types, so `T: From<U>` stands for `U <: T`.
+  /// The reference names the same actor: it is equal to this one and has
+  /// its path and uid.
+  #[must_use]
+  pub fn narrow<U: 'static>(&self) -> ActorRef<U>
+  where
+    T: From<U>,
+  {
+    ActorRef::new(Arc::new(NarrowRef::new(self.inner.clone())))
   }
 
   /// Returns a reference to the same actor that accepts messages of type `U`.

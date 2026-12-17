@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! #150, #378: MBT replay of the deferred-poller-creation runs of
+//! #150, #378, #420: MBT replay of the deferred-poller-creation runs of
 //! `crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt` on a `no_std`
 //! host without a wait signal (`TestExecutionHost`), with zero production test hooks.
 
@@ -335,6 +335,7 @@ struct DeferredHarness {
   b_piped_rx: mpsc::Receiver<()>,
   future_b: Option<Arc<FutureState>>,
   piped_ready: bool,
+  actor_stopped_before_system_stop: bool,
 }
 
 impl DeferredHarness {
@@ -377,6 +378,7 @@ impl DeferredHarness {
       b_piped_rx,
       future_b: None,
       piped_ready: false,
+      actor_stopped_before_system_stop: false,
     }
   }
 
@@ -416,7 +418,8 @@ impl DeferredHarness {
   }
 
   fn snapshot(&self, action: &str) -> Frame {
-    let actor_stopped = self.system.is_some() && self.shared.stopped.load(Ordering::SeqCst);
+    let actor_stopped =
+      self.actor_stopped_before_system_stop || (self.system.is_some() && self.shared.stopped.load(Ordering::SeqCst));
     Frame {
       action: action.to_owned(),
       status: if actor_stopped { "stopped".to_owned() } else { "running".to_owned() },
@@ -475,7 +478,11 @@ impl DeferredHarness {
             let polled = self.shared.polls.load(Ordering::SeqCst) >= 1;
             let live = self.shared.live.load(Ordering::SeqCst);
             let sent = self.shared.handled.lock().unwrap().len() + self.shared.dead_lettered.load(Ordering::SeqCst);
-            if piped_ready { live == 0 && sent == 1 } else { polled && live == 1 && sent == 0 }
+            if piped_ready {
+              live == 0 && sent == 1
+            } else {
+              polled && live == 1 && sent == 0
+            }
           },
           "deferred pipe was not polled on completion",
         );
@@ -501,21 +508,74 @@ impl DeferredHarness {
         );
       },
       | "stopSystem" => {
-        // The system stops while the creation is held, and waits for it.
-        // Actor B, still in the message that piped, holds the stop of the
-        // user actors, and so of the poller, back until the poller has taken
-        // the deferred pipe's first poll: the interleaving `stopSystem` from
-        // `Deferred` describes. The system is driven as a host without a
-        // scheduler thread drives it.
-        let terminated = self.system.as_ref().expect("system already stopped").terminate();
+        if self.piped_ready {
+          // Select the delivery-before-stop interleaving deterministically:
+          // let poller creation finish and actor B handle the ready adaptation
+          // before starting system termination, so a slow ready poll cannot
+          // race with actor B receiving `Terminate`.
+          Self::signal_once(&mut self.b_after_pipe_tx);
+          Self::signal_once(&mut self.release_tx);
+          self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
+          Self::wait_until(
+            self.system.as_mut(),
+            || {
+              self.shared.polls.load(Ordering::SeqCst) == 1
+                && self.shared.live.load(Ordering::SeqCst) == 0
+                && self.shared.handled.lock().unwrap().len() == 1
+            },
+            "deferred ready pipe was not delivered before system stop",
+          );
+          let terminated = self.system.as_ref().expect("system already stopped").terminate();
+          Self::wait_until(
+            self.system.as_mut(),
+            || terminated.is_completed() && self.shared.live.load(Ordering::SeqCst) == 0,
+            "deferred future leaked on system stop",
+          );
+          self.stop();
+        } else {
+          // The system stops while the creation is held, and waits for it.
+          // Actor B, still in the message that piped, holds the stop of the
+          // user actors, and so of the poller, back until the poller has taken
+          // the deferred pipe's first poll: the interleaving `stopSystem` from
+          // `Deferred` describes.
+          let terminated = self.system.as_ref().expect("system already stopped").terminate();
+          Self::signal_once(&mut self.release_tx);
+          self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
+          Self::wait_until(
+            self.system.as_mut(),
+            || self.shared.polls.load(Ordering::SeqCst) == 1 && self.shared.live.load(Ordering::SeqCst) == 1,
+            "deferred pipe was not polled while the system stopped",
+          );
+          Self::signal_once(&mut self.b_after_pipe_tx);
+          Self::wait_until(
+            self.system.as_mut(),
+            || terminated.is_completed() && self.shared.live.load(Ordering::SeqCst) == 0,
+            "deferred future leaked on system stop",
+          );
+          self.stop();
+        }
+      },
+      | "stopSystemBehindStop" => {
+        // Select the termination-before-delivery interleaving deterministically:
+        // actor B stops while poller creation is still held, then poller
+        // creation finishes and delivers the ready adaptation to dead letters
+        // before system termination stops the dead-letter observer.
+        self.actor_b.tell(ActorBCmd::Stop);
+        Self::signal_once(&mut self.b_after_pipe_tx);
+        Self::wait_until(self.system.as_mut(), || self.shared.stopped.load(Ordering::SeqCst), "actor B did not stop");
+        self.actor_stopped_before_system_stop = true;
         Self::signal_once(&mut self.release_tx);
         self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
         Self::wait_until(
           self.system.as_mut(),
-          || self.shared.polls.load(Ordering::SeqCst) == 1,
-          "deferred pipe was not polled while the system stopped",
+          || {
+            self.shared.polls.load(Ordering::SeqCst) == 1
+              && self.shared.live.load(Ordering::SeqCst) == 0
+              && self.shared.dead_lettered.load(Ordering::SeqCst) == 1
+          },
+          "deferred ready pipe was not dead-lettered while the system stopped",
         );
-        Self::signal_once(&mut self.b_after_pipe_tx);
+        let terminated = self.system.as_ref().expect("system already stopped").terminate();
         Self::wait_until(
           self.system.as_mut(),
           || terminated.is_completed() && self.shared.live.load(Ordering::SeqCst) == 0,
@@ -564,6 +624,7 @@ struct DeferredTraces {
   deferred_pipe_after_actor_stop_is_dead_lettered_test: Vec<Frame>,
   deferred_ready_pipe_delivers_when_poller_creation_completes_test: Vec<Frame>,
   system_stop_delivers_the_deferred_ready_pipe_test: Vec<Frame>,
+  system_stop_dead_letters_deferred_ready_pipe_test: Vec<Frame>,
 }
 
 #[test]
@@ -579,6 +640,7 @@ fn typed_pipe_to_self_deferred_replays_the_runs() {
       &t.deferred_ready_pipe_delivers_when_poller_creation_completes_test,
     ),
     ("systemStopDeliversTheDeferredReadyPipeTest", &t.system_stop_delivers_the_deferred_ready_pipe_test),
+    ("systemStopDeadLettersDeferredReadyPipeTest", &t.system_stop_dead_letters_deferred_ready_pipe_test),
   ] {
     if let Err(divergence) = replay(frames) {
       let (step, expected, actual) = *divergence;
@@ -590,11 +652,27 @@ fn typed_pipe_to_self_deferred_replays_the_runs() {
 #[test]
 fn typed_pipe_to_self_deferred_replays_a_slow_ready_poll() {
   let t: DeferredTraces = itf::from_str(include_str!("typed_pipe_to_self_deferred_traces.json")).unwrap();
-  let frames = &t.deferred_ready_pipe_delivers_when_poller_creation_completes_test;
-  assert!(frames.iter().any(|frame| frame.action == "pollerCreationCompletes"), "the run has no completion step");
-  if let Err(divergence) = replay_with_ready_poll_delay(frames, dilated(Duration::from_millis(50))) {
-    let (step, expected, actual) = *divergence;
-    panic!("slow ready poll diverged at step {step} ({}): expected {expected:?}, got {actual:?}", expected.action);
+  for (name, frames, required_action) in [
+    (
+      "deferredReadyPipeDeliversWhenPollerCreationCompletesTest",
+      &t.deferred_ready_pipe_delivers_when_poller_creation_completes_test,
+      "pollerCreationCompletes",
+    ),
+    ("systemStopDeliversTheDeferredReadyPipeTest", &t.system_stop_delivers_the_deferred_ready_pipe_test, "stopSystem"),
+    (
+      "systemStopDeadLettersDeferredReadyPipeTest",
+      &t.system_stop_dead_letters_deferred_ready_pipe_test,
+      "stopSystemBehindStop",
+    ),
+  ] {
+    assert!(frames.iter().any(|frame| frame.action == required_action), "the run {name} has no {required_action} step");
+    if let Err(divergence) = replay_with_ready_poll_delay(frames, dilated(Duration::from_millis(50))) {
+      let (step, expected, actual) = *divergence;
+      panic!(
+        "slow ready poll in {name} diverged at step {step} ({}): expected {expected:?}, got {actual:?}",
+        expected.action
+      );
+    }
   }
 }
 
@@ -626,4 +704,14 @@ fn typed_pipe_to_self_deferred_rejects_skipping_first_poll_at_system_stop() {
   assert_eq!((step, expected.action.as_str()), (2, "stopSystem"));
   assert_eq!((expected.polls, expected.live), (0, 0));
   assert_eq!((actual.polls, actual.live), (1, 0));
+}
+
+#[test]
+fn typed_pipe_to_self_deferred_rejects_delivering_behind_system_stop() {
+  let t: DeferredTraces =
+    itf::from_str(include_str!("typed_pipe_to_self_deferred_delivers_behind_system_stop_traces.json")).unwrap();
+  let (step, expected, actual) = *replay(&t.system_stop_dead_letters_deferred_ready_pipe_test).unwrap_err();
+  assert_eq!((step, expected.action.as_str()), (2, "stopSystemBehindStop"));
+  assert_eq!((expected.status.as_str(), expected.map_runs, expected.dead_lettered), ("running", 1, 0));
+  assert_eq!((actual.status.as_str(), actual.map_runs, actual.dead_lettered), ("stopped", 0, 1));
 }

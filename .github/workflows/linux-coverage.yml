@@ -67,6 +67,10 @@ jobs:
           cargo llvm-cov clean --workspace
           cat > "$RUNNER_TEMP/package-runner" <<'EOF'
           #!/usr/bin/env bash
+          set -eu
+          directory=$(mktemp -d "$RUNNER_TEMP/coverage.XXXXXXXX")
+          printf '%s\t%s\n' "$1" "$directory" >> "$RUNNER_TEMP/launches.tsv"
+          export LLVM_PROFILE_FILE="$directory/%p-%m.profraw"
           printf 'coverage-binary=%s\n' "$1" >&2
           exec "$@"
           EOF
@@ -78,6 +82,22 @@ jobs:
             -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" --no-run --message-format=json-render-diagnostics > binaries.jsonl
           /usr/bin/time -f 'Tests took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
             -a -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" 2>&1 | tee tests.log
+
+          mkdir diagnostics
+          cp "$RUNNER_TEMP/launches.tsv" diagnostics/
+          [[ $LLVM_PROFILE_FILE =~ ^(.*/[^/]+)-%p-%[0-9]*m\.profraw$ ]] || {
+            echo "Unexpected cargo-llvm-cov profile filename" >&2
+            exit 1
+          }
+          prefix=${BASH_REMATCH[1]}
+          printf '%s\n' "$prefix" > diagnostics/profile-prefix.txt
+          while IFS=$'\t' read -r binary directory; do
+            for raw in "$directory"/*.profraw; do
+              staged="$prefix-${directory##*/}-${raw##*/}"
+              cp "$raw" "$staged"
+              printf '%s\t%s\t%s\n' "$binary" "$raw" "$staged" >> diagnostics/profiles.tsv
+            done
+          done < diagnostics/launches.tsv
 
       - name: Generate LCOV and HTML from the same profiles
         id: reports
@@ -99,12 +119,84 @@ jobs:
           report --html
           test -s target/llvm-cov/html/index.html
 
+      - name: Compare individual and merged LLVM profiles
+        id: diagnostics
+        if: always() && steps.tests.outcome == 'success'
+        run: |
+          source "$RUNNER_TEMP/coverage.env"
+          host=$(rustc -vV | awk '/^host:/ {print $2}')
+          sysroot=$(rustc --print sysroot)
+          export PATH="$sysroot/lib/rustlib/$host/bin:$PATH"
+          {
+            rustc -vV
+            llvm-cov --version
+            llvm-profdata --version
+            cargo llvm-cov --version
+          } > diagnostics/versions.txt
+
+          exclude=$(python3 scripts/linux_coverage.py --exclude)
+          LLVM_COV_FLAGS=--dump cargo llvm-cov report --lcov --ignore-filename-regex "$exclude" \
+            > /dev/null 2> diagnostics/export.stderr
+          IFS= read -r prefix < diagnostics/profile-prefix.txt
+          cp "$prefix-profraw-list" diagnostics/merged-inputs.txt
+          awk '/hash-mismatch:/' diagnostics/export.stderr > diagnostics/hash-mismatch.txt
+          summarize() {
+            echo "$1"
+            llvm-profdata show --all-functions --counts "$1" | awk -F"'" '
+              FILENAME != "-" { rejected[$2] = 1; next }
+              /^  [^ ]/ { name = substr($0, 3, length($0)-3) }
+              /^    Hash:/ { hash = $0 }
+              /^    Function count:/ && name in rejected { print name, hash, $0 }
+              /^(Total functions|Total count):/ { print }
+            ' diagnostics/hash-mismatch.txt -
+          }
+          summarize "$prefix.profdata" > diagnostics/comparison.txt
+          while IFS=$'\t' read -r binary directory; do
+            echo "$binary $directory" >> diagnostics/individual.stderr
+            llvm-profdata merge -sparse "$directory"/*.profraw -o "$RUNNER_TEMP/individual.profdata"
+            llvm-cov export --dump --format=lcov --instr-profile="$RUNNER_TEMP/individual.profdata" \
+              --ignore-filename-regex="$exclude" "$binary" > /dev/null 2>> diagnostics/individual.stderr
+            {
+              echo "$binary $directory"
+              summarize "$RUNNER_TEMP/individual.profdata"
+            } >> diagnostics/comparison.txt
+          done < diagnostics/launches.tsv
+
+      - name: Reject mismatched coverage before publishing a baseline
+        id: integrity
+        if: always() && steps.tests.outcome == 'success'
+        run: |
+          test -s diagnostics/profiles.tsv
+          test -s diagnostics/merged-inputs.txt
+          test -s reports.log
+          test -f diagnostics/export.stderr
+          test -s diagnostics/individual.stderr
+          awk -F'\t' '
+            NR == FNR { merged[$0] = 1; next }
+            !($3 in merged) { print "Missing from merged profile:", $3; failed = 1 }
+            END { exit failed }
+          ' diagnostics/merged-inputs.txt diagnostics/profiles.tsv
+          awk '
+            /functions have mismatched data|function has mismatched data|hash-mismatch:/ {
+              failed = 1
+              if ($0 !~ /hash-mismatch:/) print FILENAME, $0
+              else rejected[FILENAME]++
+            }
+            END {
+              for (file in rejected) print file, rejected[file], "hash mismatches"
+              if (!failed) print "LLVM reported zero mismatches."
+              exit failed
+            }
+          ' reports.log diagnostics/export.stderr diagnostics/individual.stderr | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Preserve LLVM inputs and reconciliation diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-coverage-evidence
           path: |
+            binaries.jsonl
+            diagnostics/
             tests.log
             check-reconciliation.log
             llvm.info

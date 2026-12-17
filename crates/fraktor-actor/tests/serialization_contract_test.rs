@@ -19,7 +19,7 @@ use std::{any::TypeId, convert::Infallible, sync::Arc};
 use crate::serialization_support::{serializer, start as new_system, startup_failure};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
-  bytes::ByteBuffer,
+  bytes::{byte_string::ByteString, ByteBuffer},
   message::Message,
   serialization::{
     DeserializeContext, NullSerializer, SerializableType, SerializableTypes, SerializationError,
@@ -291,4 +291,155 @@ fn null_and_unit_use_distinct_serializers() {
   assert!(bytes.is_empty());
   let restored = serialization.deserialize(&bytes, null_id, "").unwrap();
   assert_eq!(restored.downcast_ref::<Option<Infallible>>(), Some(&None));
+}
+
+fn byte_string_samples() -> [(ByteString, &'static str); 6] {
+  let empty = ByteString::empty();
+  let compact = ByteString::from_string("hello");
+  let sliced = ByteString::from_string("helloabc").take(5);
+  let two_chunks = ByteString::from_array(&[1, 2], 0, 2).concat(&ByteString::from_array(&[3, 4, 5], 0, 3));
+  let three_chunks = two_chunks.concat(&ByteString::from_array(&[6, 7], 0, 2));
+  let four_chunks = three_chunks.concat(&ByteString::from_array(&[8], 0, 1));
+  [
+    (empty, "org.apache.pekko.util.ByteString$ByteString1C"),
+    (compact, "org.apache.pekko.util.ByteString$ByteString1C"),
+    (sliced, "org.apache.pekko.util.ByteString$ByteString1"),
+    (two_chunks, "org.apache.pekko.util.ByteString$ByteString2"),
+    (three_chunks, "org.apache.pekko.util.ByteString$ByteStrings"),
+    (four_chunks, "org.apache.pekko.util.ByteString$ByteStrings"),
+  ]
+}
+
+#[test]
+fn byte_string_rebinding_single_representation_preserves_defaults_for_others() {
+  let custom = serializer(116, "example.CustomByteString2Serializer");
+  let setup = SerializationSetup::new({
+    let custom = Arc::clone(&custom);
+    move |_| vec![SerializerDetails::new("custom", Arc::clone(&custom), Vec::new())]
+  });
+  let settings =
+    SerializationSettings::default().with_binding("org.apache.pekko.util.ByteString$ByteString2", "custom");
+  let system =
+    new_system("ByteStringPerRepresentation", ActorSystemSetup::empty().with_setup(setup).with_setup(settings));
+  let serialization = system.extension(&SerializationExtension).unwrap();
+
+  for (value, class_name) in byte_string_samples() {
+    let selected = serialization.find_serializer_for(&Message::new(value)).unwrap();
+    if class_name == "org.apache.pekko.util.ByteString$ByteString2" {
+      assert!(Arc::ptr_eq(&selected, &custom), "{class_name} should use custom serializer");
+      assert_eq!(selected.identifier(), SerializerId::new(116));
+    } else {
+      assert_eq!(selected.identifier(), SerializerId::PRIMITIVE_BYTESTRING, "{class_name} should keep default");
+    }
+  }
+}
+
+#[test]
+fn byte_string_abstract_binding_acts_as_fallback_when_concrete_representation_is_none() {
+  let fallback = serializer(117, "example.AbstractByteStringFallbackSerializer");
+  let setup = SerializationSetup::new({
+    let fallback = Arc::clone(&fallback);
+    move |cx| {
+      let abstract_ty =
+        cx.types().by_name("org.apache.pekko.util.ByteString").expect("abstract ByteString registered").clone();
+      vec![SerializerDetails::new("abstract-fallback", Arc::clone(&fallback), vec![abstract_ty])]
+    }
+  });
+  let settings = SerializationSettings::default().with_binding("org.apache.pekko.util.ByteString$ByteString2", "none");
+  let system =
+    new_system("ByteStringAbstractFallback", ActorSystemSetup::empty().with_setup(setup).with_setup(settings));
+  let serialization = system.extension(&SerializationExtension).unwrap();
+
+  for (value, class_name) in byte_string_samples() {
+    let selected = serialization.find_serializer_for(&Message::new(value)).unwrap();
+    if class_name == "org.apache.pekko.util.ByteString$ByteString2" {
+      assert!(Arc::ptr_eq(&selected, &fallback), "{class_name} should fall back to abstract ByteString binding");
+      assert_eq!(selected.identifier(), SerializerId::new(117));
+    } else {
+      assert_eq!(
+        selected.identifier(),
+        SerializerId::PRIMITIVE_BYTESTRING,
+        "{class_name} should keep concrete binding"
+      );
+    }
+  }
+}
+
+#[test]
+fn byte_string_representation_maps_to_upstream_pekko_class_name() {
+  let system = new_system("ByteStringClassMapping", ActorSystemSetup::empty());
+  let serialization = system.extension(&SerializationExtension).unwrap();
+  let types = serialization.types();
+  let class_manifest = TaggedSerializer { id: SerializerId::new(20) };
+
+  for (value, expected_class) in byte_string_samples() {
+    let manifest = Serializers::manifest_for(&class_manifest, &Message::new(value), types).unwrap();
+    assert_eq!(manifest, expected_class);
+  }
+
+  let abstract_ty = types.by_name("org.apache.pekko.util.ByteString").expect("abstract ByteString registered");
+  let concretes = [
+    "org.apache.pekko.util.ByteString$ByteString1C",
+    "org.apache.pekko.util.ByteString$ByteString1",
+    "org.apache.pekko.util.ByteString$ByteString2",
+    "org.apache.pekko.util.ByteString$ByteStrings",
+  ];
+  for name in concretes {
+    let concrete_ty = types.by_name(name).expect("concrete ByteString registered");
+    assert!(types.is_assignable_from(abstract_ty, concrete_ty), "ByteString should be assignable from {name}");
+    assert!(!types.is_assignable_from(concrete_ty, abstract_ty), "{name} should not be assignable from ByteString");
+    for other_name in concretes {
+      let other_ty = types.by_name(other_name).expect("other concrete ByteString registered");
+      assert_eq!(types.is_assignable_from(concrete_ty, other_ty), name == other_name, "{name} vs {other_name}");
+    }
+  }
+}
+
+#[test]
+fn byte_string_custom_type_alias_binds_all_representations() {
+  let alias_serializer = serializer(118, "example.CustomByteStringAliasSerializer");
+  let setup = SerializationSetup::new({
+    let alias_serializer = Arc::clone(&alias_serializer);
+    move |cx| {
+      let alias = cx.types().register::<ByteString>("example.CustomByteStringAlias");
+      vec![SerializerDetails::new("bs-alias", Arc::clone(&alias_serializer), vec![alias])]
+    }
+  });
+  let mut all_none = SerializationSettings::default();
+  for name in ["ByteString1C", "ByteString1", "ByteString2", "ByteStrings"] {
+    all_none = all_none.with_binding(&format!("org.apache.pekko.util.ByteString${name}"), "none");
+  }
+  let system = new_system("ByteStringAliasAll", ActorSystemSetup::empty().with_setup(setup).with_setup(all_none));
+  let serialization = system.extension(&SerializationExtension).unwrap();
+  for (value, class_name) in byte_string_samples() {
+    let selected = serialization.find_serializer_for(&Message::new(value)).unwrap();
+    assert!(Arc::ptr_eq(&selected, &alias_serializer), "{class_name} should resolve via ByteString alias");
+    assert_eq!(selected.identifier(), SerializerId::new(118));
+  }
+
+  let setup_partial = SerializationSetup::new({
+    let alias_serializer = Arc::clone(&alias_serializer);
+    move |cx| {
+      let alias = cx.types().register::<ByteString>("example.CustomByteStringAlias");
+      vec![SerializerDetails::new("bs-alias", Arc::clone(&alias_serializer), vec![alias])]
+    }
+  });
+  let only_bs2_none =
+    SerializationSettings::default().with_binding("org.apache.pekko.util.ByteString$ByteString2", "none");
+  let partial_system =
+    new_system("ByteStringAliasPartial", ActorSystemSetup::empty().with_setup(setup_partial).with_setup(only_bs2_none));
+  let partial = partial_system.extension(&SerializationExtension).unwrap();
+  for (value, class_name) in byte_string_samples() {
+    let selected = partial.find_serializer_for(&Message::new(value)).unwrap();
+    if class_name == "org.apache.pekko.util.ByteString$ByteString2" {
+      assert!(Arc::ptr_eq(&selected, &alias_serializer), "{class_name} should fall back to ByteString alias");
+      assert_eq!(selected.identifier(), SerializerId::new(118));
+    } else {
+      assert_eq!(
+        selected.identifier(),
+        SerializerId::PRIMITIVE_BYTESTRING,
+        "{class_name} should keep concrete binding"
+      );
+    }
+  }
 }

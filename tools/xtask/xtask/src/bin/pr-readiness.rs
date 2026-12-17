@@ -19,12 +19,12 @@ impl std::fmt::Display for NotSent {
 }
 impl std::error::Error for NotSent {}
 struct Session {
-  name:      String,
-  started:   Instant,
-  calls:     Cell<usize>,
-  held:      Cell<usize>,
+  name: String,
+  started: Instant,
+  calls: Cell<usize>,
+  held: Cell<usize>,
   read_cost: Cell<usize>,
-  limited:   Cell<bool>,
+  limited: Cell<bool>,
 }
 impl Session {
   fn new(name: String) -> Self {
@@ -142,13 +142,13 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       let commit = &node["commit"];
       let evidence = Evidence {
         number: p["number"].as_u64()?,
-        state:  p["state"].as_str()?,
+        state: p["state"].as_str()?,
         target: p["baseRefName"].as_str()?,
-        head:   p["headRefOid"].as_str()?,
+        head: p["headRefOid"].as_str()?,
         commit: commit["oid"].as_str()?,
-        merge:  p["mergeable"].as_str()?,
-        base:   p["baseRef"]["target"]["oid"].as_str()?,
-        main:   page["main"]["target"]["oid"].as_str()?,
+        merge: p["mergeable"].as_str()?,
+        base: p["baseRef"]["target"]["oid"].as_str()?,
+        main: page["main"]["target"]["oid"].as_str()?,
       };
       if !evidence.matches(n, head, merge, base) {
         return None;
@@ -197,9 +197,9 @@ fn collect(repo: &Session) -> Result<Groups> {
     for &n in batch {
       let head = &all[&n];
       let view = row(repo, &data, n, head).unwrap_or_else(|| Row {
-        number:   n,
-        base:     String::new(),
-        status:   unknown(),
+        number: n,
+        base: String::new(),
+        status: unknown(),
         previous: None,
       });
       groups.entry(head.clone()).or_default().push(view);
@@ -252,8 +252,8 @@ fn send(repo: &Session, j: &mut Journal, h: &str, status: Status, correcting: bo
   }
 }
 fn retry_uncertain(repo: &Session, j: &mut Journal, groups: Option<&Groups>) {
-  let pending = j.uncertain.keys().cloned().collect::<Vec<_>>();
-  for h in pending {
+  let uncertain = j.uncertain.keys().cloned().collect::<Vec<_>>();
+  for h in uncertain {
     if j.blocked.contains(&h) {
       continue;
     }
@@ -312,6 +312,9 @@ fn reconcile(repo: &Session) -> Result<()> {
   })?;
   let mut j = Journal::default();
   let result = sync(repo, &mut groups, &mut j);
+  if groups.values().flatten().any(|row| row.status.0 == "pending") {
+    writeln!(output, "GitHub is recalculating mergeability for pending pull requests.")?;
+  }
   if result.is_err() {
     writeln!(output, "Confirmation unavailable. Observations below may be stale.")?
   }

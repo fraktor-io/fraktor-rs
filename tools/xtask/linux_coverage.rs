@@ -138,19 +138,34 @@ fn reconcile(raw: &str, summary: &str, read_view: impl Fn(&str) -> io::Result<(S
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Group {
   Single(usize),
-  Instantiations(Vec<usize>, String),
+  Instantiations(Vec<usize>, String, Option<usize>),
 }
 
-fn parent_path(name: &str) -> String {
+fn parent_path(name: &str, source: &str) -> (String, Option<usize>) {
   // LLVM also groups plain names generated at the same macro definition.
   if !name.contains('<') && !name.contains("::{closure#") {
-    return String::new();
+    return (String::new(), None);
   }
-  // Keep the qualified path and closure ordinals, dropping only type arguments.
+  // The leading '<' is retained, so depth zero inside it is the outer Self/trait boundary.
+  const AS: &str = " as ";
+  let mut outer = name.starts_with('<');
+  let mut trait_start = None;
+  let mut column = None;
   let mut path = String::new();
   let mut depth = 0;
   let mut previous = None;
-  for ch in name.chars() {
+  for (i, ch) in name.char_indices() {
+    if outer && depth == 0 {
+      if name[i..].starts_with(AS) {
+        trait_start = Some((path.len() + AS.len(), i));
+      } else if ch == '>' && previous != Some('-') {
+        if let Some((start, split)) = trait_start.filter(|_| name[i..].starts_with(">::")) {
+          column = method_column(source, &name[1..split], &name[split + AS.len()..i], &name[i + 3..]);
+          path.replace_range(1..start, "");
+        }
+        outer = false;
+      }
+    }
     match ch {
       | '<' if previous.is_some() => depth += 1,
       | '>' if depth > 0 && previous != Some('-') => depth -= 1,
@@ -159,7 +174,99 @@ fn parent_path(name: &str) -> String {
     }
     previous = Some(ch);
   }
-  path
+  (path, column)
+}
+
+// Preserve byte offsets while hiding example declarations from the header search.
+fn declaration_source(source: &str) -> String {
+  let bytes = source.as_bytes();
+  let mut code = bytes.to_vec();
+  let mut i = 0;
+  while i < bytes.len() {
+    let start = i;
+    match &bytes[i..] {
+      | [b'/', b'/', ..] => i = bytes.len(),
+      | [b'/', b'*', ..] => {
+        i += 2;
+        let mut depth = 1;
+        while depth > 0 && i < bytes.len() {
+          match &bytes[i..] {
+            | [b'/', b'*', ..] => {
+              depth += 1;
+              i += 2;
+            },
+            | [b'*', b'/', ..] => {
+              depth -= 1;
+              i += 2;
+            },
+            | _ => i += 1,
+          }
+        }
+      },
+      | [b'"', ..] => {
+        let prefix = source[..i].trim_end_matches('#');
+        let hashes = &bytes[prefix.len()..i];
+        let raw = prefix.ends_with('r');
+        i += 1;
+        while i < bytes.len() {
+          let ch = bytes[i];
+          i += 1;
+          if ch == b'"' && (!raw || bytes[i..].starts_with(hashes)) {
+            if raw {
+              i += hashes.len();
+            }
+            break;
+          }
+          if !raw && ch == b'\\' && i < bytes.len() {
+            i += 1;
+          }
+        }
+      },
+      | [b'\'', b'\\', _, b'\'', ..] => i += 4,
+      | [b'\'', _, b'\'', ..] => i += 3,
+      | _ => {
+        i += 1;
+        continue;
+      },
+    }
+    code[start..i].fill(b' ');
+  }
+  String::from_utf8(code).expect("masked complete source tokens")
+}
+
+// LLVM groups by definition position. The text view omits columns, but for
+// adjacent impls we can recover the method offset from their literal headers.
+// A repeated expansion of a single macro body still has only one definition.
+fn method_column(source: &str, receiver: &str, trait_name: &str, tail: &str) -> Option<usize> {
+  source.matches("fn ").nth(1)?;
+  let source = declaration_source(source);
+  source.matches("fn ").nth(1)?;
+  let method = tail.split("::").next()?;
+  let mut matches = source.match_indices("fn ").filter_map(|(offset, _)| {
+    let declared = source[offset + 3..].split(['(', '<', ' ']).next()?;
+    let (header, modifiers) = source[..offset].rsplit_once('{')?;
+    if declared != method || !modifiers.trim().is_empty() {
+      return None;
+    }
+    let (prefix, target) = header.rsplit_once(" for ")?;
+    let (_, implementation) = prefix.rsplit_once("impl")?;
+    let implementation = implementation.trim();
+    let target = target.trim();
+    let (tr, target, ty) = if implementation.starts_with('<') {
+      // Match named type constructors only. A bare parameter is a blanket impl.
+      let (_, tr) = implementation.split_once('>')?;
+      (tr.trim(), target.split_once('<')?.0, receiver.split_once('<')?.0)
+    } else {
+      (implementation, target, receiver)
+    };
+    (path_matches(ty, target) && path_matches(trait_name, tr)).then_some(offset)
+  });
+  let offset = matches.next()?;
+  matches.next().is_none().then_some(offset)
+}
+
+fn path_matches(path: &str, written: &str) -> bool {
+  path.strip_suffix(written).is_some_and(|prefix| prefix.is_empty() || prefix.ends_with("::"))
 }
 
 fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) -> (usize, usize) {
@@ -194,7 +301,13 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
     let key = match instances.get_mut(name) {
       | Some(count) if *count > 0 => {
         *count -= 1;
-        Group::Instantiations(lines.keys().copied().collect(), parent_path(name))
+        let source = body.lines().find_map(|row| {
+          let (_, rest) = row.split_once('|')?;
+          let (count, source) = rest.split_once('|')?;
+          (!count.trim().is_empty()).then_some(source)
+        });
+        let (path, column) = parent_path(name, source.unwrap_or_default());
+        Group::Instantiations(lines.keys().copied().collect(), path, column)
       },
       | _ => Group::Single(index),
     };
@@ -442,6 +555,172 @@ mod tests {
   fn matching_lines_alone_do_not_prove_instantiation() {
     let raw = RAW.replace("FNF:2", "FNF:1").replace("LF:3", "LF:2");
     verify(&raw, VIEW, "one:\n3|1|a\n5|0|b\ntwo:\n3|0|a\n5|0|b\n", (2, 1));
+  }
+
+  fn actor_name_record() -> (String, String, String) {
+    let mut raw = String::from("SF:actor_name_arg.rs\n");
+    let mut view = String::new();
+    let mut functions = String::new();
+    let mut counts = String::new();
+    for (line, receiver, hits) in [
+      (38, "&str", &[17074, 334, 27][..]),
+      (38, "&alloc::string::String", &[226, 283, 14, 0, 40]),
+      (38, "&alloc::boxed::Box<str>", &[1]),
+      (38, "&&str", &[1]),
+      (38, "&alloc::borrow::Cow<str>", &[1]),
+      (44, "core::option::Option<&str>", &[6, 0, 0]),
+    ] {
+      let name = format!("<{receiver} as actor_name_arg::ActorNameArg>::into_option");
+      for (index, &hit) in hits.iter().enumerate() {
+        raw.push_str(&format!("FN:{line},{name}.{index}\n"));
+        counts.push_str(&format!("FNDA:{hit},{name}.{index}\n"));
+        if hit == 0 {
+          view.push_str(&format!("  | Unexecuted instantiation: {name}\n"));
+        } else {
+          view.push_str(&format!("  | {name}:\n"));
+        }
+        functions.push_str(&format!("{name}:\n"));
+        for n in line..line + 3 {
+          functions.push_str(&format!("{n}|{}|source\n", u8::from(hit > 0)));
+        }
+      }
+    }
+    raw.push_str(&counts);
+    raw.push_str("FNF:2\nFNH:2\n");
+    for (start, hits) in [(38, 18001), (44, 6)] {
+      for n in start..start + 3 {
+        raw.push_str(&format!("DA:{n},{hits}\n"));
+        view.push_str(&format!("{n}|1|source\n"));
+      }
+    }
+    raw.push_str("LF:6\nLH:6\nend_of_record\n");
+    (raw, view, functions)
+  }
+
+  #[test]
+  fn blanket_receivers_share_one_body_and_option_has_its_own() {
+    let (raw, view, functions) = actor_name_record();
+    assert_eq!(verify(&raw, &view, &functions, (6, 6)), (6, 6));
+  }
+
+  #[test]
+  #[should_panic(expected = "actor_name_arg.rs: FNF:6")]
+  fn rejects_counting_concrete_receivers_as_separate_bodies() {
+    let (raw, view, functions) = actor_name_record();
+    verify(&raw.replace("FNF:2", "FNF:6"), &view, &functions, (6, 6));
+  }
+
+  fn check_trait_bodies(source: &str, receivers: [&str; 2], groups: usize) {
+    let raw = format!("SF:a.rs\nFN:1,a\nFN:1,b\nFN:1,c\nFN:1,d\nFNF:{groups}\nDA:1,1\nLF:{groups}\nLH:1\n");
+    let mut view = format!("1|1|{source}\n");
+    let mut functions = String::new();
+    for (receiver, hit) in receivers.into_iter().zip([1, 0]) {
+      for ty in ["u8", "u16"] {
+        let name = format!("<{receiver} as x::Tr>::m::<{ty}>");
+        view.push_str(&format!("  | {name}:\n"));
+        functions.push_str(&format!("{name}:\n1|{hit}|{source}\n"));
+      }
+    }
+    assert_eq!(verify(&raw, &view, &functions, (groups, 1)), (1, 1));
+  }
+
+  #[test]
+  fn separate_trait_definitions_on_one_line_keep_both_groups() {
+    check_trait_bodies("impl Tr for A {fn m<T>() {}} impl Tr for B {fn m<T>() {}}", ["x::A", "x::B"], 2);
+  }
+
+  #[test]
+  fn comments_and_literals_between_impls_keep_both_groups() {
+    for gap in [
+      "/* impl Tr for A {fn m<T>() {}} */",
+      "/* /* nested */ impl Tr for B {fn m<T>() {}} */",
+      r#"const _: &str = "impl Tr for A {fn m<T>() {}}";"#,
+      r#"const _: &str = "\" // impl Tr for B {fn m<T>() {}}";"#,
+      r##"const _: &str = r#" " // impl Tr for B {fn m<T>() {}}"#;"##,
+      r#"const _: char = '/'; const _: char = '"';"#,
+    ] {
+      let source = format!("impl Tr for A {{fn m<T>() {{}}}} {gap} impl Tr for B {{fn m<T>() {{}}}}");
+      check_trait_bodies(&source, ["x::A", "x::B"], 2);
+      assert_eq!(method_column(&source, "x::A", "x::Tr", "m"), source.find("fn m"));
+      assert_eq!(method_column(&source, "x::B", "x::Tr", "m"), source.rfind("fn m"));
+    }
+  }
+
+  #[test]
+  fn fake_impls_do_not_split_a_blanket_method() {
+    for example in [
+      "/* impl Tr for A {fn m<T>() {}} */",
+      r#"const _: &str = "impl Tr for A {fn m<T>() {}}";"#,
+      r##"const _: &str = r#" " impl Tr for A {fn m<T>() {}}"#;"##,
+    ] {
+      let source = format!("impl<S> Tr for S {{fn m<T>() {{}}}} {example}");
+      check_trait_bodies(&source, ["x::A", "x::B"], 1);
+    }
+  }
+
+  #[test]
+  fn generic_impls_on_one_line_keep_their_own_method_columns() {
+    check_trait_bodies(
+      "impl<S> Tr for A<S> {fn m<T>() {}} impl<S> Tr for B<S> {fn m<T>() {}}",
+      ["x::A<u8>", "x::B<u8>"],
+      2,
+    );
+    check_trait_bodies(
+      "impl Tr for A<u8> {fn m<T>() {}} impl Tr for A<u16> {fn m<T>() {}}",
+      ["x::A<u8>", "x::A<u16>"],
+      2,
+    );
+  }
+
+  #[test]
+  #[should_panic(expected = "FNF:1")]
+  fn rejects_collapsing_separate_trait_definitions() {
+    check_trait_bodies("impl Tr for A {fn m<T>() {}} impl Tr for B {fn m<T>() {}}", ["x::A", "x::B"], 1);
+  }
+
+  #[test]
+  fn one_macro_definition_shares_a_start_column() {
+    check_trait_bodies(
+      "macro_rules! gen {($t:ty)=>{impl Tr for $t {fn m<T>() {}}}} gen!(A); gen!(B);",
+      ["x::A", "x::B"],
+      1,
+    );
+  }
+
+  #[test]
+  fn commented_out_impl_does_not_split_a_blanket_method() {
+    check_trait_bodies("impl<S> Tr for S {fn m<T>() {}} // impl Tr for A {fn m<T>() {}}", ["x::A", "x::B"], 1);
+  }
+
+  #[test]
+  fn blanket_method_keeps_different_receiver_shapes_together() {
+    for receivers in [["x::A", "x::B"], ["&(A, B)", "[C; 4]"], ["<A as B>::C", "Pair<A, B>"]] {
+      check_trait_bodies("impl<S> Tr for S {fn m<T>() {}}", receivers, 1);
+    }
+  }
+
+  #[test]
+  fn trait_and_method_distinguish_same_line_closures() {
+    let raw = "SF:a.rs\nFN:1,a\nFN:1,b\nFN:1,c\nFN:1,d\nFNF:2\nDA:1,1\nLF:2\nLH:1\n";
+    for other in [("b::Trait", "run"), ("a::Trait", "stop")] {
+      let mut view = String::from("1|1|shared\n");
+      let mut functions = String::new();
+      for ((trait_name, method), hit) in [(("a::Trait", "run"), 1), (other, 0)] {
+        for receiver in ["&str", "&String"] {
+          let name = format!("<{receiver} as {trait_name}>::{method}::{{closure#0}}");
+          view.push_str(&format!("  | {name}:\n"));
+          functions.push_str(&format!("{name}:\n1|{hit}|shared\n"));
+        }
+      }
+      assert_eq!(verify(raw, &view, &functions, (2, 1)), (1, 1));
+    }
+  }
+
+  #[test]
+  fn nested_qualifications_and_function_arrows_do_not_split_the_outer_trait() {
+    let key = "<Baz>::method";
+    assert_eq!(parent_path("<<Foo<A> as Bar>::Assoc as Baz<Q>>::method", "").0, key);
+    assert_eq!(parent_path("<fn() -> Result<A, B> as Baz<fn() -> T>>::method", "").0, key);
   }
 
   #[test]
