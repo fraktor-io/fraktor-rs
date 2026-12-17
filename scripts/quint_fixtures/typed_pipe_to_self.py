@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#2468).
 
 Integers as numbers; the status and the handled messages and signals as strings.
@@ -59,7 +60,7 @@ FIXTURE = Fixture(
             "maps_outside_the_actor",
             (("    val runs = reaches", "    val runs = true"),),
             runs=("resultBehindStopIsDeadLetteredTest",),
-            violates=("everyResultRunsOrIsDeadLettered", "completeBehindStop"),
+            violates=("everyResultRunsOrIsDeadLettered", "stopSystemBehindStop"),
         ),
         # The poller keeps the future after it sent the result, so the
         # future and the poller's waker keep each other alive.
