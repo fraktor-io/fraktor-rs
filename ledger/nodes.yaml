@@ -8589,7 +8589,7 @@ nodes:
     module: actor-typed-tests
     class: EventStreamDocSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8601,14 +8601,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/event_stream_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamDocTest.java
   name: actor-typed-tests:EventStreamDocTest
   kind: test
@@ -8644,7 +8645,7 @@ nodes:
     module: actor-typed-tests
     class: EventStreamSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8655,14 +8656,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/event_stream_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamSuperClassDocTest.java
   name: actor-typed-tests:EventStreamSuperClassDocTest
   kind: test
