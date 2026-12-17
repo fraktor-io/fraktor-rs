@@ -2405,6 +2405,19 @@
     ],
     "scope": "TestSink.Probe の期待が届いた信号を消費して通るか、要素や終端の不一致、時間切れ、toStrict の失敗で AssertionError を出すかを再生する。"
   },
+  "stream-ref-pairing": {
+    "mbt": [
+      "stream-ref-pairing"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_ref_pairing.qnt#invariant"
+    ],
+    "scope": "Single-use materialization claim, StreamRefResolver serialization with the default address and parsing back to the partner path, and the SourceRef and SinkRef termination exchange: cancellation with its Ack and deadline, completion awaiting partner termination, crossed cancel and completion, and the final-signal deadline."
+  },
+  "stream-ref-pairing-pending": {
+    "exclude": "pending-issue:#707",
+    "reason": "No stream_ref_pairing.qnt run delivers Terminated(partner) to a running SourceRef stage or leaves elements buffered, so the UpstreamTerminated and UpstreamCompleted transitions are not replayed here. Unit tests cover them against SourceRefImpl.scala, and #707 replays them through the SourceRef stage."
+  },
   "stream-request": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#non_positive_request_rejected",

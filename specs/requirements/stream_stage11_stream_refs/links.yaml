@@ -173,8 +173,9 @@ scenarios:
     - stream_ref_pairing::singleMaterialization
     quint_actions:
     - stream_ref_pairing::materialize
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-pairing.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:33-42
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:136-142
@@ -188,8 +189,9 @@ scenarios:
     - stream_ref_pairing::resolverRoundTrip
     quint_actions:
     - stream_ref_pairing::resolveRef
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-pairing.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala:28-44
   SCN-SRF-010:
@@ -210,8 +212,9 @@ scenarios:
     - stream_ref_pairing::deliverSrcTerminated
     - stream_ref_pairing::snkDeadlineFires
     - stream_ref_pairing::deliverSnkTerminated
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-pairing.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:404-411
@@ -345,25 +348,25 @@ negative_control_runs:
     - EARS-SRF-021
     breaks:
     - stream_ref_pairing::singleMaterialization
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
   stream_ref_pairing::bugCheckThenSetTest:
     ears_ids:
     - EARS-SRF-022
     breaks:
     - stream_ref_pairing::singleMaterialization
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
   stream_ref_pairing::bugResolveWithoutAddressTest:
     ears_ids:
     - EARS-SRF-023
     breaks:
     - stream_ref_pairing::resolverRoundTrip
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
   stream_ref_pairing::bugCancelWithoutDeadlineTest:
     ears_ids:
     - EARS-SRF-024
     breaks:
     - stream_ref_pairing::pairNeverHangs
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-pairing-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
   case: send messages via remoting
@@ -542,6 +545,7 @@ source_cases:
   gaps:
   - GAP-SRF-001
   - GAP-SRF-002
+  - GAP-SRF-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
   case: serialize and deserialize SourceRefs
   scenarios:
@@ -573,3 +577,7 @@ gaps:
   kind: cross-stage-dependency
   issue: '#75'
   note: 購読タイムアウトが起きないことを確かめるケースは throttle（段 6、#1893）で流量を絞る
+- id: GAP-SRF-005
+  kind: modelled-subset
+  issue: '#707'
+  note: stream_ref_pairing の実行は、走っている SourceRef への Terminated(sink) とバッファの残る完了を通らない。SourceRefState の UpstreamTerminated と UpstreamCompleted は単体試験で SourceRefImpl.scala と照らし、SourceRef の段の再生（#707）で実経路に載せる
