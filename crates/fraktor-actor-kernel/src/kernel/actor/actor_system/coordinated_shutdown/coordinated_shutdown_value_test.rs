@@ -847,6 +847,7 @@ fn first_extension_access_after_termination_cleans_up_system_hook_immediately() 
 
 #[test]
 fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
+  let _hook_guard = RunningJvmHookGuard::cleared();
   let reentrant = Arc::new(RecordingShutdownHooks::new());
   let mut system =
     ActorSystem::new("reentrant-hooks", Arc::new(HooksBoundary(Arc::clone(&reentrant) as Arc<dyn ShutdownHooks>)));
@@ -856,7 +857,7 @@ fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
   assert!(handle.cancel());
   assert_eq!(reentrant.reentered.load(Ordering::Acquire), 2);
 
-  // Unexecuted drop of a registered hook leaves no Arc cycle.
+  // Extension is released while the registry still retains an unexecuted user hook.
   let recording = Arc::new(RecordingShutdownHooks::new());
   let weak_co = {
     let mut sys2 =
@@ -864,10 +865,94 @@ fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
     let co2 = sys2.register_extension(&CoordinatedShutdownId).expect("extension created");
     co2.add_jvm_shutdown_hook(|| {});
     assert_eq!(recording.count(), 2);
-    recording.hooks.lock().unwrap().clear();
     Arc::downgrade(&co2)
   };
-  assert!(weak_co.upgrade().is_none(), "CoordinatedShutdown must not leak via Arc cycle");
+  assert_eq!(recording.count(), 1, "system hook is cancelled on drop while unexecuted user hook remains");
+  assert!(
+    weak_co.upgrade().is_none(),
+    "CoordinatedShutdown must be released while registry still retains unexecuted user hook"
+  );
+  recording.hooks.lock().unwrap().clear();
+  assert_eq!(recording.count(), 0);
+}
+
+#[test]
+fn explicit_callback_discard_drops_unexecuted_hook_without_leaking() {
+  let _hook_guard = RunningJvmHookGuard::cleared();
+  let recording = Arc::new(RecordingShutdownHooks::new());
+  let mut system =
+    ActorSystem::new("discard-hooks", Arc::new(HooksBoundary(Arc::clone(&recording) as Arc<dyn ShutdownHooks>)));
+  let co = system.register_extension(&CoordinatedShutdownId).expect("extension created");
+  let handle = co.add_cancellable_jvm_shutdown_hook(|| {});
+  assert_eq!(recording.count(), 2);
+
+  recording.hooks.lock().unwrap().clear();
+  assert_eq!(recording.count(), 0);
+  assert!(!handle.cancel(), "discarded hook cannot be removed again");
+
+  system.terminate();
+  system.run_until_idle();
+  assert!(system.when_terminated().is_completed());
+  assert_eq!(recording.count(), 0);
+}
+
+#[test]
+fn discarded_duplicate_extension_candidate_cancels_its_system_hook() {
+  let _hook_guard = RunningJvmHookGuard::cleared();
+  struct RacingHooks {
+    next_id: AtomicUsize,
+    hooks: Mutex<BTreeMap<ShutdownHookId, HookFn>>,
+    race_system: Mutex<Option<Arc<ActorSystem>>>,
+    raced: AtomicBool,
+  }
+
+  impl RacingHooks {
+    fn new() -> Self {
+      Self {
+        next_id: AtomicUsize::new(1),
+        hooks: Mutex::new(BTreeMap::new()),
+        race_system: Mutex::new(None),
+        raced: AtomicBool::new(false),
+      }
+    }
+
+    fn count(&self) -> usize {
+      self.hooks.lock().unwrap().len()
+    }
+  }
+
+  impl ShutdownHooks for RacingHooks {
+    fn add_hook(&self, _name: &str, hook: HookFn) -> Result<ShutdownHookId, ShutdownHookError> {
+      let id = ShutdownHookId::new(self.next_id.fetch_add(1, Ordering::AcqRel) as u64);
+      self.hooks.lock().unwrap().insert(id, hook);
+      if !self.raced.swap(true, Ordering::AcqRel) {
+        let target = self.race_system.lock().unwrap().take();
+        if let Some(target) = target {
+          // Simulates two concurrent first `terminate()` calls creating separate
+          // `CoordinatedShutdown` candidates before publication picks one winner.
+          drop(target.terminate());
+        }
+      }
+      Ok(id)
+    }
+
+    fn remove_hook(&self, id: ShutdownHookId) -> Result<bool, ShutdownHookError> {
+      Ok(self.hooks.lock().unwrap().remove(&id).is_some())
+    }
+  }
+
+  let hooks = Arc::new(RacingHooks::new());
+  let system = Arc::new(ActorSystem::new(
+    "duplicate-candidate",
+    Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>)),
+  ));
+  *hooks.race_system.lock().unwrap() = Some(Arc::clone(&system));
+
+  drop(system.terminate());
+  assert!(hooks.raced.load(Ordering::Acquire), "race must have triggered a duplicate candidate");
+  system.downgrade().run_until_idle();
+  assert!(system.when_terminated().is_completed());
+  assert_eq!(hooks.count(), 0, "discarded duplicate candidate must not leak its system shutdown hook");
 }
 
 static RUNNING_JVM_HOOK_TEST_LOCK: Mutex<()> = Mutex::new(());

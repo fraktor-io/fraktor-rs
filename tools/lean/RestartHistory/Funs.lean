@@ -1444,6 +1444,122 @@ def actor.selection_anchor.SelectionAnchor.for_unparseable
   : Result actor.selection_anchor.SelectionAnchor := do
   ok actor.selection_anchor.SelectionAnchor.DeadLetters
 
+/-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:9-29:14
+    Visibility: public -/
+def actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCloneClone.clone
+  (self : actor.shutdown_hook_policy.ShutdownHookPolicy) :
+  Result actor.shutdown_hook_policy.ShutdownHookPolicy
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:9-29:14 -/
+@[reducible]
+def actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCloneClone :
+  core.clone.Clone actor.shutdown_hook_policy.ShutdownHookPolicy := {
+  clone :=
+    actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:16-29:20 -/
+@[reducible]
+def actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.shutdown_hook_policy.ShutdownHookPolicy := {
+  cloneInst :=
+    actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:22-29:27
+    Visibility: public -/
+def actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreFmtDebug.fmt
+  (self : actor.shutdown_hook_policy.ShutdownHookPolicy)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "ShutdownHookPolicy")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:22-29:27 -/
+@[reducible]
+def actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreFmtDebug :
+  core.fmt.Debug actor.shutdown_hook_policy.ShutdownHookPolicy := {
+  fmt := actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy> for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:29-29:38
+    Visibility: public -/
+def
+  actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCmpPartialEqShutdownHookPolicy.eq
+  (self : actor.shutdown_hook_policy.ShutdownHookPolicy)
+  (other : actor.shutdown_hook_policy.ShutdownHookPolicy) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy> for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def
+  actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCmpPartialEqShutdownHookPolicy
+  : core.cmp.PartialEq actor.shutdown_hook_policy.ShutdownHookPolicy
+  actor.shutdown_hook_policy.ShutdownHookPolicy := {
+  eq :=
+    actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCmpPartialEqShutdownHookPolicy.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCmpPartialEqShutdownHookPolicy
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:29-29:38 -/
+@[reducible]
+def
+  actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.shutdown_hook_policy.ShutdownHookPolicy := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:40-29:42 -/
+@[reducible]
+impl_def actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCmpEq :
+  core.cmp.Eq actor.shutdown_hook_policy.ShutdownHookPolicy := {
+  partialEqInst :=
+    actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCmpPartialEqShutdownHookPolicy
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.shutdown_hook_policy.ShutdownHookPolicy.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}::should_register_system_hook]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 38:2-40:3
+    Visibility: public -/
+def actor.shutdown_hook_policy.ShutdownHookPolicy.should_register_system_hook
+  (jvm_shutdown_hooks : Bool) (run_by_shutdown_hook : Bool) : Result Bool := do
+  if jvm_shutdown_hooks
+  then ok run_by_shutdown_hook
+  else ok false
+
+/-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}::should_admit_user_hook]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 49:2-51:3
+    Visibility: public -/
+def actor.shutdown_hook_policy.ShutdownHookPolicy.should_admit_user_hook
+  (shutdown_started : Bool) (has_shutdown_hooks : Bool) : Result Bool := do
+  if shutdown_started
+  then ok false
+  else ok has_shutdown_hooks
+
+/-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}::should_cleanup_system_hook]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 60:2-62:3
+    Visibility: public -/
+def actor.shutdown_hook_policy.ShutdownHookPolicy.should_cleanup_system_hook
+  (running_jvm_hook : Bool) (has_system_hook : Bool) : Result Bool := do
+  if running_jvm_hook
+  then ok false
+  else ok has_system_hook
+
 /-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:9-28:14
     Visibility: public -/

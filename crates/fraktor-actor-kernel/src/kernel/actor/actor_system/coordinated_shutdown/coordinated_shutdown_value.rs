@@ -57,7 +57,7 @@ use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::{Arc, LockCell, Weak};
-use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;
+use fraktor_actor_kernel_domain::actor::{ShutdownHookPolicy, SystemTerminateDecision};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
 
@@ -247,7 +247,8 @@ impl CoordinatedShutdown {
   /// (`initJvmHook`, `CoordinatedShutdown.scala:278-296`). Returns `true` when
   /// a live hook was registered and needs termination cleanup.
   fn init_jvm_hook(&self, jvm_shutdown_hooks: bool, when_terminated: TerminationFuture) -> bool {
-    if jvm_shutdown_hooks && self.shared.settings.run_by_shutdown_hook() {
+    if ShutdownHookPolicy::should_register_system_hook(jvm_shutdown_hooks, self.shared.settings.run_by_shutdown_hook())
+    {
       let this = self.shared.this.clone();
       let handle = self.add_cancellable_jvm_shutdown_hook(move || {
         RUNNING_JVM_HOOK.store(true, Ordering::Release);
@@ -414,10 +415,11 @@ impl CoordinatedShutdown {
     F: FnOnce() + Send + 'static,
   {
     let already_started = self.shared.reason.with(|started| started.is_some());
-    if already_started {
+    let hooks = self.shared.platform.shutdown_hooks();
+    if !ShutdownHookPolicy::should_admit_user_hook(already_started, hooks.is_some()) {
       return Arc::from(Box::new(AlreadyCancelled::new()) as Box<dyn Cancellable>);
     }
-    let Some(hooks) = self.shared.platform.shutdown_hooks() else {
+    let Some(hooks) = hooks else {
       return Arc::from(Box::new(AlreadyCancelled::new()) as Box<dyn Cancellable>);
     };
     let seq = self.shared.hook_seq.fetch_add(1, Ordering::AcqRel) + 1;
@@ -704,10 +706,14 @@ impl Shared {
   /// terminates, unless a process shutdown hook is currently running
   /// (`cleanupActorSystemJvmHook`, `CoordinatedShutdown.scala:224-231`).
   fn cleanup_actor_system_jvm_hook(&self) {
-    if is_running_jvm_hook() {
-      return;
-    }
-    let hook = self.actor_system_jvm_hook.with(Option::take);
+    let running = is_running_jvm_hook();
+    let hook = self.actor_system_jvm_hook.with(|slot| {
+      if ShutdownHookPolicy::should_cleanup_system_hook(running, slot.is_some()) {
+        slot.take()
+      } else {
+        None
+      }
+    });
     if let Some(cancellable) = hook {
       if !cancellable.is_cancelled() {
         cancellable.cancel();
@@ -1024,6 +1030,12 @@ impl Shared {
     }
     self.completion.complete(outcome);
     self.registry.close();
+  }
+}
+
+impl Drop for Shared {
+  fn drop(&mut self) {
+    self.cleanup_actor_system_jvm_hook();
   }
 }
 

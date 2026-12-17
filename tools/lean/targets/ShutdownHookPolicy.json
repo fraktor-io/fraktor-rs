@@ -1,0 +1,14 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ShutdownHookPolicy.lean",
+    "tools/lean/ShutdownHookPolicy/*"
+  ],
+  "axioms_file": "ShutdownHookPolicy/Axioms.lean",
+  "extract": null,
+  "depends_on": [
+    "RestartHistory"
+  ]
+}

@@ -300,6 +300,19 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "coordinated-shutdown-hook-policy": {
+    "lean": [
+      "tools/lean/ShutdownHookPolicy/Proofs.lean#should_register_system_hook_refines",
+      "tools/lean/ShutdownHookPolicy/Proofs.lean#should_admit_user_hook_refines",
+      "tools/lean/ShutdownHookPolicy/Proofs.lean#should_cleanup_system_hook_refines"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#shouldRegisterSystemHook",
+      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#shouldAdmitUserHook",
+      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#shouldCleanupSystemHook"
+    ],
+    "scope": "Pure CoordinatedShutdown shutdown-hook registration, admission, and cleanup predicates in ShutdownHookPolicy (#390)."
+  },
   "coordinated-shutdown-hooks": {
     "mbt": [
       "coordinated-shutdown-system"

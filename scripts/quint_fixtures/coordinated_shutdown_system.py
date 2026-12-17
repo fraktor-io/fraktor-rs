@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/coordinated_shutdown_system.qnt (#1261, #47, #144)."""
+"""The fixture of crates/fraktor-actor/specs/coordinated_shutdown_system.qnt (#1261, #47, #144, #390)."""
 
 from __future__ import annotations
 
@@ -24,10 +24,14 @@ FIXTURE = actor_fixture(
         "exitProcessImmediateWhenTerminateOffTest",
         "exitProcessOnPhaseTimeoutTest",
         "exitProcessWaitsWithoutWaitClockTest",
+        "cancelRefusedDuringShutdownInProgressThenSucceedsTest",
+        "addUserHookRefusedDuringShutdownInProgressTest",
+        "discardedUserHookClearsRegistrationTest",
+        "reentrantHookCallbackSucceedsTest",
     ),
     fields=("system",),
     mutants=(
-        # Before #1261 a run of the shutdown never ended its system; plus the #47
+        # Before #1261 a run of the shutdown never ended its system; plus the #47/#390
         # hook and #144 exit-process negative controls.
         Mutant(
             "unwired",
@@ -38,6 +42,9 @@ FIXTURE = actor_fixture(
                 "bugLeaksSystemHookOnTerminationTest",
                 "bugPostTerminationExtensionLeaksHookTest",
                 "exitProcessBugExitsWhenOffTest",
+                "bugCancelUserHookClearsDuringShutdownInProgressTest",
+                "bugAddUserHookAdmitsDuringShutdownInProgressTest",
+                "bugDiscardUserHookLeavesRegisteredTest",
             ),
         ),
         # The timeout waiter exits before termination without a wait clock to
@@ -51,7 +58,7 @@ FIXTURE = actor_fixture(
                 ),
             ),
             ("exitProcessWaitsWithoutWaitClockTest",),
-            violates=("invariant", "terminate"),
+            violates=("invariant", "runCustom"),
         ),
     ),
 )
