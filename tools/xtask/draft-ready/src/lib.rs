@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::BTreeMap;
 
-use draft_ready_domain::admission::{active, exempt, Budget, Priority, Verdict};
+use draft_ready_domain::admission::{active, exempt, needs_detail, Budget, Priority, Verdict};
 use serde_json::{json, Value};
 
 pub type Nodes = BTreeMap<String, Value>;
@@ -249,6 +249,11 @@ pub fn reconcile(
     })
   );
   for (priority, id) in drafts {
+    if !needs_detail(priority.exempt(), budget.remaining()) {
+      let verdict = if budget.cap().is_some() { "defer:wip-cap" } else { "defer:invalid-cap" };
+      println!("{}", json!({"mode":mode,"number":priority.number,"verdict":verdict,"remaining_budget":0}));
+      continue;
+    }
     let candidate = read(id).and_then(|first| {
       if !first.eligible() || out_of_quota(first.labels.values())? != priority.exempt() {
         return Ok(false);

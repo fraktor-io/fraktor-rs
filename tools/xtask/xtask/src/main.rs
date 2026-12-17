@@ -5,6 +5,7 @@ use std::{
   process::{Command, ExitCode},
   str::from_utf8,
 };
+mod check;
 mod check_workflows;
 mod envelope;
 use xtask_domain::selection::{select, Change};
@@ -96,6 +97,12 @@ fn run() -> Option<()> {
   let args: Vec<_> = env::args().skip(1).collect();
   if args.first().is_some_and(|s| s == "check-workflows") {
     return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(
+    args.first().map(String::as_str),
+    Some("check-inventory" | "check-run" | "check-verify" | "install-nextest")
+  ) {
+    return check::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }
   if let [mode, rev] = args.as_slice() {
     if mode == "inventory" {

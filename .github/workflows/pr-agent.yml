@@ -71,6 +71,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Publish summary comments with the preinstalled PR-Agent CLI
+        # Capture the endpoint check's status before enabling errexit.
+        shell: bash --noprofile --norc -o pipefail {0}
         env:
           PR_NUMBER: ${{ needs.authorize.outputs.pr_number }}
           COMMAND: ${{ needs.authorize.outputs.command }}
@@ -81,6 +83,7 @@ jobs:
           CONFIG__CUSTOM_MODEL_MAX_TOKENS: '32768'
           CONFIG__USE_REPO_SETTINGS_FILE: 'false'
           CONFIG__RESTRICTED_MODE: 'true'
+          CONFIG__PROPAGATE_TOOL_ERRORS: 'true'
           CONFIG__PUBLISH_OUTPUT_PROGRESS: 'false'
           PR_REVIEWER__INLINE_KEY_ISSUES: 'false'
           PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY: 'false'
@@ -93,15 +96,26 @@ jobs:
           PR_DESCRIPTION__PUBLISH_LABELS: 'false'
         run: |
           test -n "${OPENAI__API_BASE:-}"
-          # Client diagnostics may contain the private endpoint. Preserve only exit status.
+          endpoint_status=$?
+          set -e
+          # Only fixed diagnostics go to the runner. Close fd 3 in every client process.
+          exec 3>&2
           exec >/dev/null 2>&1
+          if (( endpoint_status != 0 )); then
+            echo 'pr-agent: missing_endpoint' >&3
+            exit 1
+          fi
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 0
           case "$COMMAND" in
             auto) set -- review improve ;;
             review|improve|describe) set -- "$COMMAND" ;;
             *) exit 0 ;;
           esac
-          python3 -c 'from importlib.metadata import version; import sys; sys.exit(version("pr-agent") != "0.50.0")'
+          python3 -c 'from importlib.metadata import version; import sys; sys.exit(version("pr-agent") != "0.50.0")' 3>&-
           for command in "$@"; do
-            python3 -m pr_agent.cli --pr_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" "$command"
+            python3 -m pr_agent.cli --pr_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" "$command" 3>&- || {
+              rc=$?
+              echo "pr-agent: command_failed command=$command exit=$rc" >&3
+              exit "$rc"
+            }
           done

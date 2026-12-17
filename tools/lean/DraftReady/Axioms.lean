@@ -16,3 +16,7 @@ import DraftReady
 #print axioms DraftReady.closed
 #print axioms DraftReady.at_capacity
 #print axioms DraftReady.scan_bound
+#print axioms DraftReady.exhausted_regular
+#print axioms DraftReady.exempt_detail
+#print axioms DraftReady.partial_denial
+#print axioms DraftReady.global_denial
