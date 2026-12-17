@@ -807,6 +807,7 @@ pub const fn fraktor_stream_kernel::kernel::io::IoResult::successful(count: u64)
 pub const fn fraktor_stream_kernel::kernel::io::IoResult::was_successful(&self) -> bool	stream-io-result
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::new(result: Option<T>, next_step: NextParseStep<T>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::with_accept_upstream_finish(result: Option<T>, next_step: NextParseStep<T>, accept: bool) -> Self	data-value
+pub const fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_half_close(mut self, half_close: bool) -> Self	stream-io-tcp
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::index(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::is_stopped(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
@@ -4581,6 +4582,16 @@ pub fn fraktor_stream_kernel::kernel::io::ParseStep::can_work_without_input(&sel
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::on_stop(&mut self)	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::on_truncation(&self) -> Truncation	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::parse(&mut self, reader: &mut ByteReader) -> Result<ParseResult<T>, ParseError>	stream-parser-recursion
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connect(&self, port: Box<dyn TcpConnectionPort>)	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connection_lost(&self, error: PortIoError)	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::fail_connect(&self, error: PortIoError)	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::is_bound(&self) -> bool	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::is_failed(&self) -> bool	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::outcome(&self) -> Option<Result<(), StreamError>>	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::poll_events(&self)	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::outbound() -> Self	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_write_buffer_size(mut self, size: usize) -> Self	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::label(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::new(index: usize, label: impl Into<String>, stopped: bool) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerState::stream_snapshots(materializer: &StreamMaterializer) -> Vec<StreamSnapshot>	gap-stream-runtime
@@ -6890,6 +6901,7 @@ pub mod fraktor_stream_kernel::kernel::fusing	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops	namespace
 pub mod fraktor_stream_kernel::kernel::interpreter	namespace
 pub mod fraktor_stream_kernel::kernel::io	namespace
+pub mod fraktor_stream_kernel::kernel::io::tcp	namespace
 pub mod fraktor_stream_kernel::kernel::materializer	namespace
 pub mod fraktor_stream_kernel::kernel::operators	namespace
 pub mod fraktor_stream_kernel::kernel::operators::basic_sources_sinks	namespace
@@ -7594,6 +7606,8 @@ pub struct fraktor_stream_kernel::kernel::io::IoResultFuture	stream-io-result
 pub struct fraktor_stream_kernel::kernel::io::NeedMoreData	data-value
 pub struct fraktor_stream_kernel::kernel::io::OutputStreamSinkStage	stream-converter-sink
 pub struct fraktor_stream_kernel::kernel::io::ParseResult<T>	data-value
+pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle	stream-io-tcp
+pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::materializer::LogicSnapshot	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::MaterializerState	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::StreamMaterializer	gap-stream-runtime
