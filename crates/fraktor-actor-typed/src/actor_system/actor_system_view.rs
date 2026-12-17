@@ -16,12 +16,15 @@
 
 //! Object-safe view of a typed actor system.
 
+use alloc::sync::Arc;
 use core::convert::Infallible;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel_domain::actor::Address;
 
-use crate::{actor_ref::ActorRef, eventstream::EventStreamCommand, receptionist::ReceptionistCommand};
+use crate::{
+  actor_ref::ActorRef, actor_system::ActorSystem, eventstream::EventStreamCommand, receptionist::ReceptionistCommand,
+};
 
 /// Read-only view of a typed actor system exposed through
 /// [`ActorContext::system`](crate::context::ActorContext::system).
@@ -86,5 +89,11 @@ pub trait ActorSystemView {
   /// [`ActorRef::ignore`].
   fn ignore_ref(&self) -> ActorRef<Infallible> {
     ActorRef::ignore()
+  }
+
+  /// Returns a handle to the live typed [`ActorSystem`] backing this view, or
+  /// `None` when backed by a stubbed test system.
+  fn as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
+    None
   }
 }

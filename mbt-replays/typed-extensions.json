@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_extensions.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_extensions_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_extensions_traces.json",
+  "negative_controls": [
+    "typed-extensions-retries-failed-creation",
+    "typed-extensions-ignores-setup-override"
+  ],
+  "test": "typed_extensions_replays_the_runs",
+  "mode": "fixture",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_extensions_mbt_test",
+  "job": "check",
+  "step": "cargo test"
+}

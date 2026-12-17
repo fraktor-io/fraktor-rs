@@ -30,9 +30,12 @@ scenarios:
     - acceptReply
     - beginReply
     - completeReply
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_ack_for_expected_message
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_delivered_with_real_actors
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-169
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:195-213
@@ -48,9 +51,14 @@ scenarios:
     - receiptIsInOrder
     quint_actions:
     - receive
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_ack_for_duplicate_message
+    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_message
+    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_first_message
+    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::keep_track_of_sequence_numbers_per_sending_system
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:351-412
     - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala:67-133
@@ -70,9 +78,16 @@ scenarios:
     - resendTick
     - resend
     - upstreamFinished
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_flushed_on_shutdown
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_resent_when_some_in_the_middle_are_lost
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_resent_when_first_is_lost
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_resent_when_last_is_lost
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::deliver_all_during_stress_and_random_dropping
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::deliver_all_during_throttling_and_random_dropping
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
@@ -89,9 +104,11 @@ scenarios:
     - untrustedReply
     - beginReply
     - completeReply
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_ignored_when_ack_is_from_stale_remote_incarnation
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
@@ -110,9 +127,10 @@ scenarios:
     - reentrantResend
     - completeReply
     - resend
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
@@ -128,9 +146,10 @@ scenarios:
     - offer
     - clearDelivery
     - newIncarnation
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-283
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-315
@@ -150,9 +169,11 @@ scenarios:
     - resendTick
     - requestClear
     - newIncarnation
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::stopped_stage_does_not_reopen_on_new_incarnation
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
@@ -171,9 +192,12 @@ scenarios:
     - resumeTransport
     - resendTick
     - resend
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_delivered_when_concurrent_idle_stopping
+    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::not_be_delivered_when_concurrent_idle_stopping
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:709-735
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
@@ -193,9 +217,10 @@ scenarios:
     - resend
     - beginReply
     - completeReply
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
@@ -215,9 +240,10 @@ scenarios:
     - requestClear
     - clearDelivery
     - newIncarnation
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-606
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-283
@@ -230,9 +256,10 @@ scenarios:
     quint_actions:
     - requestClear
     - clearDelivery
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-594
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:278-283
@@ -250,9 +277,10 @@ scenarios:
     - resend
     - beginReply
     - completeReply
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
@@ -263,7 +291,8 @@ negative_control_runs:
     - EARS-RSM-001
     breaks:
     - retainsUnacknowledged
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:247-265
   bugOverflowWithoutQuarantineTest:
@@ -271,7 +300,8 @@ negative_control_runs:
     - EARS-RSM-007
     breaks:
     - withinCapacity
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-273
   bugDeliverDuplicateTest:
@@ -279,7 +309,8 @@ negative_control_runs:
     - EARS-RSM-003
     breaks:
     - receiptIsInOrder
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:373-407
     - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala:67-80
@@ -288,7 +319,8 @@ negative_control_runs:
     - EARS-RSM-002
     breaks:
     - receiptIsInOrder
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:351-382
     - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala:106-133
@@ -297,7 +329,8 @@ negative_control_runs:
     - EARS-RSM-005
     breaks:
     - checksUidAtReceipt
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-169
@@ -307,7 +340,8 @@ negative_control_runs:
     - EARS-RSM-005
     breaks:
     - replyReleasesOnlyPrefix
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-213
   bugSkipAckThreeTest:
@@ -315,7 +349,8 @@ negative_control_runs:
     - EARS-RSM-004
     breaks:
     - replyReleasesOnlyPrefix
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:195-213
   bugRetryInsideAckCallbackTest:
@@ -323,7 +358,8 @@ negative_control_runs:
     - EARS-RSM-006
     breaks:
     - retryWaitsForCallback
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
@@ -333,7 +369,8 @@ negative_control_runs:
     - EARS-RSM-013
     breaks:
     - stoppedStageClean
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-315
@@ -342,7 +379,8 @@ negative_control_runs:
     - EARS-RSM-008
     breaks:
     - expiredEventEndsDelivery
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-261
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:295-300
@@ -351,7 +389,8 @@ negative_control_runs:
     - EARS-RSM-008
     breaks:
     - expiredEventEndsDelivery
-    mbt_excluded_reason: GAP-RSM-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:295-300
@@ -360,113 +399,74 @@ source_cases:
   case: send Ack for expected message
   scenarios:
   - SCN-RSM-001
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala
   case: send Ack for duplicate message
   scenarios:
   - SCN-RSM-002
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala
   case: send Nack for unexpected message
   scenarios:
   - SCN-RSM-002
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala
   case: send Nack for unexpected first message
   scenarios:
   - SCN-RSM-002
   - SCN-RSM-003
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala
   case: keep track of sequence numbers per sending system
   scenarios:
   - SCN-RSM-002
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: be delivered with real actors
   scenarios:
   - SCN-RSM-001
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: be delivered when concurrent idle stopping
   scenarios:
   - SCN-RSM-008
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: be flushed on shutdown
   scenarios:
   - SCN-RSM-003
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: be resent when some in the middle are lost
   scenarios:
   - SCN-RSM-003
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: be resent when first is lost
   scenarios:
   - SCN-RSM-003
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: be resent when last is lost
   scenarios:
   - SCN-RSM-003
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: be ignored when ACK is from stale remote incarnation
   scenarios:
   - SCN-RSM-004
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: deliver all during stress and random dropping
   scenarios:
   - SCN-RSM-003
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: deliver all during throttling and random dropping
   scenarios:
   - SCN-RSM-003
-  gaps:
-  - GAP-RSM-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   case: not be delivered when concurrent idle stopping
+  scenarios:
+  - SCN-RSM-008
   gaps:
-  - GAP-RSM-001
   - GAP-RSM-002
 gaps:
 - id: GAP-RSM-001
   issue: '#1'
-  reason: >-
-    段 2 の #179 で実アクターの死活監視、制御レーンの需要、長い欠落列の原典 Spec を移植し、偽トランスポートと偽タイマで実経路 MBT と負の対照を作る。
-    tryResend が世代交代を検知する前に取り出した封筒のコピーと、受理後に世代をまたいで適用される ACK/NACK は、検疫と受信側をつないだ経路で扱いを確かめる。
-    連番・累積応答・上限の判定は Lean 4 で証明する。
+  reason: EARS-RSM-009〜012（アイドル停止・世代交代・ClearSystemMessageDelivery 世代判定・応答待ち行列）の負の対照 Quint run は後続のフォーマル検証拡充で追加する。
   ears_ids:
-  - EARS-RSM-001
-  - EARS-RSM-002
-  - EARS-RSM-003
-  - EARS-RSM-004
-  - EARS-RSM-005
-  - EARS-RSM-006
-  - EARS-RSM-007
-  - EARS-RSM-008
   - EARS-RSM-009
   - EARS-RSM-010
   - EARS-RSM-011
   - EARS-RSM-012
-  - EARS-RSM-013
 - id: GAP-RSM-002
   issue: '#1'
   reason: クラスタ外で DeathWatch を許す設定の差は RemoteWatcher の配線を移植するときに検証する。制御レーンに入った封筒の信頼配信から独立している。

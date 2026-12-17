@@ -4,6 +4,8 @@ use std::process::Command;
 
 const TELL: &str = "typed_actor/tell_100";
 const ASK: &str = "typed_actor/ask_10";
+const SPAWN_STOP: &str = "typed_actor/spawn_stop";
+const PING_PONG: &str = "typed_actor/ping_pong";
 
 fn check_process(success: bool, stdout: &str, stderr: &str) -> Result<(), &'static str> {
   for output in [stdout, stderr] {
@@ -60,6 +62,8 @@ fn check_filter(filter: Option<&str>, expected: &[&str]) {
 fn only_selected_systems_run_and_terminate() {
   check_filter(Some("^typed_actor/tell_100$"), &[TELL]);
   check_filter(Some("^typed_actor/ask_10$"), &[ASK]);
-  check_filter(None, &[TELL, ASK]);
+  check_filter(Some("^typed_actor/spawn_stop$"), &[SPAWN_STOP]);
+  check_filter(Some("^typed_actor/ping_pong$"), &[PING_PONG]);
+  check_filter(None, &[TELL, ASK, SPAWN_STOP, PING_PONG]);
   check_filter(Some("^typed_actor/no_match$"), &[]);
 }

@@ -136,7 +136,7 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertFalse(checkout["with"]["persist-credentials"])
         self.assertEqual(token["if"], "${{ vars.AUTO_READY_MODE == 'act' }}")
         permissions = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
-        self.assertEqual(permissions, {"permission-pull-requests": "write"})
+        self.assertEqual(permissions, {"permission-contents": "write", "permission-pull-requests": "write"})
         env = job["steps"][-1]["env"]
         self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
         self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
