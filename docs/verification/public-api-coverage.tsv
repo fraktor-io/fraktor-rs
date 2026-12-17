@@ -2074,8 +2074,11 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::new(name: &str) 
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::security() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::with_properties(name: &str, properties: Mdc) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::error<C>(&self, marker: LogMarker, cause: C, message: &str) where C: fmt::Debug + fmt::Display	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::error_with_cause<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::info(&self, marker: LogMarker, message: &str)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::info_with_args<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A])	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	stream-log
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::log_with_marker<A: fmt::Display>(&self, marker: LogMarker, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarkerAdapter::new(event_stream: EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::clear_mdc(&mut self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::error<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	gap-actor-event
@@ -4128,6 +4131,10 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::log(name: impl Into<String>) ->
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_adapter(name: impl Into<String>, adapter: LogPublisher) -> LogStage<T> where T: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_extract<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> LogStage<T>	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_extract_and_adapter<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static, adapter: LogPublisher) -> LogStage<T>	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static) -> LogWithMarkerStage<T> where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_adapter(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, adapter: LogMarkerAdapter) -> LogWithMarkerStage<T> where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_extract<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> LogWithMarkerStage<T>	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_marker_and_extract_and_adapter<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static, adapter: LogMarkerAdapter) -> LogWithMarkerStage<T>	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::materialize_with_attrs(&self, materializer: &StreamMaterializer, outer_attrs: &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
@@ -4158,6 +4165,10 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::log(self, name: impl Into<Str
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_adapter(self, name: impl Into<String>, adapter: LogPublisher) -> Self where Out: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_extract<U: fmt::Display>(self, name: impl Into<String>, extract: impl Fn(&Out) -> U + Send + Sync + 'static) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_extract_and_adapter<U: fmt::Display>(self, name: impl Into<String>, extract: impl Fn(&Out) -> U + Send + Sync + 'static, adapter: LogPublisher) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static) -> Self where Out: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_adapter(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, adapter: LogMarkerAdapter) -> Self where Out: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_extract<U: fmt::Display>(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&Out) -> U + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_marker_and_extract_and_adapter<U: fmt::Display>(self, name: impl Into<String>, marker: impl Fn(&Out) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&Out) -> U + Send + Sync + 'static, adapter: LogMarkerAdapter) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::run_with<Mat: 'static>(&self, sink: &Sink<Out, Mat>, materializer: &StreamMaterializer) -> Mat	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::single(element: Out) -> Self where Out: Clone	stream-blueprint-reuse
@@ -4476,6 +4487,11 @@ pub fn fraktor_stream_kernel::kernel::operators::LogStage::try_with_extract<U: f
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_adapter(mut self, adapter: LogPublisher) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_extract<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::new(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static) -> Self where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::try_with_extract<U: fmt::Display, E: Error + Send + Sync + 'static>(name: impl Into<String>, marker: impl Fn(&T) -> Result<LogMarker, E> + Send + Sync + 'static, extract: impl Fn(&T) -> Result<U, E> + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::with_adapter(mut self, adapter: LogMarkerAdapter) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::with_extract<U: fmt::Display>(name: impl Into<String>, marker: impl Fn(&T) -> LogMarker + Send + Sync + 'static, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::new(f: impl Fn(&StreamError) -> Option<StreamError> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::new(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -7335,6 +7351,7 @@ pub struct fraktor_stream_kernel::kernel::operators::ExpandStage<In, Out>	gap-st
 pub struct fraktor_stream_kernel::kernel::operators::FlattenStage<T>	stream-substream-flatten-concat
 pub struct fraktor_stream_kernel::kernel::operators::ForeachSink<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::LogStage<T>	stream-log
+pub struct fraktor_stream_kernel::kernel::operators::LogWithMarkerStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::MapErrorStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::MapStage<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::OnCompleteSink<T>	gap-stream-runtime

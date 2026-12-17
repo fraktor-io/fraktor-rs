@@ -2131,10 +2131,13 @@
       "tools/lean/StreamStage9/Proofs.lean#extract_evaluated_iff_element_logging_enabled",
       "tools/lean/StreamStage9/Proofs.lean#default_log_levels_match_pekko"
     ],
+    "mbt": [
+      "stream-log"
+    ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/stream_log.qnt#invariant"
     ],
-    "scope": "Flow::log, Source::log, Attributes::log_levels, LogStage, and pure LogLevelsPolicy: Off suppression, per-event levels, extract evaluation gating, Error-only cause object attachment, custom adapter routing, supervision, and single termination record."
+    "scope": "Flow::log, Source::log, Flow::log_with_marker, Source::log_with_marker, Attributes::log_levels, LogStage, LogWithMarkerStage, LogMarkerAdapter level/marker methods, and pure LogLevelsPolicy: Off suppression, per-event levels, extract/marker evaluation gating, marker-on-element-only enforcement, Error-only cause object attachment, custom adapter routing, supervision, and single termination record."
   },
   "stream-map-async": {
     "mbt": [
