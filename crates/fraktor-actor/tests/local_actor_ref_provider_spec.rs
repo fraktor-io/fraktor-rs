@@ -109,7 +109,7 @@ fn guardian_reports_unhandled(spec: &mut FraktorSpec, elements: &[&str]) {
     .with_message(&format!("unhandled message from Actor[{}]: {message}", dead_letters.path()))
     .with_occurrences(1);
   let selection = spec.system().actor_selection(&path);
-  let from = dead_letters.clone();
+  let from = dead_letters;
   EventFilter::intercept(&filter, spec.system_mut(), move || {
     selection.tell(message, from);
   });

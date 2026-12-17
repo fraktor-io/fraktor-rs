@@ -279,7 +279,7 @@ fn replay_trace(name: &str, steps: &[TraceStep]) -> Result<(), Box<Divergence>> 
       let guardian_props = props_for_tag(&props_tag);
       system =
         ActorSystem::with_guardian(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), build_setup(steps), guardian_props);
-      let guardian = system.guardian().clone();
+      let guardian = system.guardian();
       let (tag, throughput) = observe_actor_dispatcher(&system, &guardian);
       custom_guardian = Some(guardian);
       observed.guardian_disp = tag.to_string();
@@ -343,10 +343,8 @@ fn replay_trace(name: &str, steps: &[TraceStep]) -> Result<(), Box<Divergence>> 
       observed.last_props_input = props_tag.clone();
       let spawn_result = if let Some(guardian) = custom_guardian.as_ref() {
         let (tx, rx) = mpsc::channel();
-        guardian.tell(
-          SpawnChildCmd { name: "parent", props_tag: props_tag.clone(), reply: Arc::new(Mutex::new(tx)) },
-          system.dead_letters(),
-        );
+        guardian
+          .tell(SpawnChildCmd { name: "parent", props_tag, reply: Arc::new(Mutex::new(tx)) }, system.dead_letters());
         rx.recv_timeout(TestTimeFactor::from_env().dilated(TIMEOUT)).expect("custom guardian answered spawn")
       } else {
         system.try_actor_of(props_for_tag(&props_tag), Some("parent"))

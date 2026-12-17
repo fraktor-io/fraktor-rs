@@ -303,7 +303,7 @@ fn start_fsm(spec: &mut FraktorSpec) -> ActorRef {
   let settings = spec.test_kit_settings();
   let test_actor = spec.test_actor();
   let fsm = spec.system_mut().actor_of(machine_props(settings, test_actor.clone()));
-  fsm.tell(SubscribeTransitionCallBack(test_actor.clone()), test_actor.clone());
+  fsm.tell(SubscribeTransitionCallBack(test_actor.clone()), test_actor);
   let current: CurrentState<State> = spec.expect_msg_type();
   assert_eq!(current.state, State::Initial, "the machine starts in Initial");
   assert_eq!(current.fsm, fsm, "the current state names the machine");
@@ -490,11 +490,11 @@ fn receives_and_cancels_a_repeated_timer() {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let fsm = start_fsm(&mut spec);
   let test_actor = spec.test_actor();
-  fsm.tell("TestRepeatedTimer", test_actor.clone());
+  fsm.tell("TestRepeatedTimer", test_actor);
   let ticks: Vec<Tick> =
     spec.receive_while(ReceiveWhile::new().max(millis(2000)), |message| message.downcast_ref::<Tick>().copied());
   assert_eq!(ticks.len(), 5, "the tester was not told once for each of the five ticks");
-  let expected = Transition { fsm: fsm.clone(), from: State::TestRepeatedTimer, to: State::Initial };
+  let expected = Transition { fsm, from: State::TestRepeatedTimer, to: State::Initial };
   spec.within(millis(500), |spec| {
     let received: Transition<State> = spec.expect_msg_type();
     assert_eq!(received, expected);
