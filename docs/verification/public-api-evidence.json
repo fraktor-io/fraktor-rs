@@ -3131,5 +3131,17 @@
       "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#laneBoundsHold"
     ],
     "scope": "InboundControlJunction のサイドチャネル分岐・需要保全・停止時オブザーバ解放、OutboundControlJunction の有界制御メッセージ注入・バックプレッシャ、ActorSelectionQueueDistributor のレーン分配境界を Quint と実経路 MBT で検証する。"
+  },
+  "typed-extensions": {
+    "mbt": [
+      "typed-extensions"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_extensions.qnt#createAtMostOnce",
+      "crates/fraktor-actor-typed/specs/typed_extensions.qnt#createdHasSource",
+      "crates/fraktor-actor-typed/specs/typed_extensions.qnt#failedNeverRetries",
+      "crates/fraktor-actor-typed/specs/typed_extensions.qnt#creatingHasZeroCreations"
+    ],
+    "scope": "Typed extension registration idempotency, ExtensionSetup overrides, cached failure without retry, same-context re-entry rejection, and startup library/listed extension resolution are verified by Quint and 1:1 real-runtime MBT."
   }
 }

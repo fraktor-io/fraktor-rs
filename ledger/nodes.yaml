@@ -8790,7 +8790,7 @@ nodes:
     module: actor-typed-tests
     class: ExtensionDocSpec
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8798,17 +8798,19 @@ nodes:
     testkit: []
     premise_flags: []
   depends_on_impl:
-    modules: []
+    modules:
+    - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/extension_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/extensions/ExtensionDocTest.java
   name: actor-typed-tests:ExtensionDocTest
   kind: test
@@ -8843,7 +8845,7 @@ nodes:
     module: actor-typed-tests
     class: ExtensionsSpec
     test_cases_approx: 13
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8851,17 +8853,19 @@ nodes:
     testkit: ['actor-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']
   depends_on_impl:
-    modules: []
+    modules:
+    - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 13
+    ported: 13
+    passing: 13
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/extensions_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/ExtensionsTest.java
   name: actor-typed-tests:ExtensionsTest
   kind: test

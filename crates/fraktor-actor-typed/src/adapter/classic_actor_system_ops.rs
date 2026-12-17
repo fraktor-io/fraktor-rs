@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem as ClassicAc
 
 use crate::{
   actor_ref::ActorRef, actor_system::ActorSystem, adapter::PropsAdapter, behavior::Behavior,
-  internal::adapter::ClassicRef, props::Props,
+  extension::TypedExtensionRegistry, internal::adapter::ClassicRef, props::Props,
 };
 
 /// Adapts a classic actor system and spawns typed actors in it.
@@ -74,7 +74,11 @@ pub trait ClassicActorSystemOps {
 
 impl ClassicActorSystemOps for ClassicActorSystem {
   fn to_typed(&self) -> Arc<ActorSystem<Infallible>> {
-    self.cached_adapter(ActorSystem::from_classic)
+    let adapter = self.cached_adapter(ActorSystem::from_classic);
+    if let Ok(registry) = TypedExtensionRegistry::try_for_weak(&self.downgrade()) {
+      registry.bind_typed_system(&adapter);
+    }
+    adapter
   }
 
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T> {

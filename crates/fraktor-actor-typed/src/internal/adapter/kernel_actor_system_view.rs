@@ -17,6 +17,9 @@
 //! Kernel-backed [`ActorSystemView`] exposed by
 //! [`ActorContextAdapter`](crate::internal::adapter::ActorContextAdapter).
 
+use alloc::sync::Arc;
+use core::convert::Infallible;
+
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::{ActorPath, RootActorPath},
   actor_system::WeakActorSystem,
@@ -25,8 +28,9 @@ use fraktor_actor_kernel_domain::actor::Address;
 
 use crate::{
   actor_ref::ActorRef,
-  actor_system::ActorSystemView,
+  actor_system::{ActorSystem, ActorSystemView},
   eventstream::{EventStream, EventStreamCommand},
+  extension::TypedExtensionRegistry,
   receptionist::{Receptionist, ReceptionistCommand},
 };
 
@@ -72,5 +76,9 @@ impl ActorSystemView for KernelActorSystemView {
 
   fn event_stream(&self) -> ActorRef<EventStreamCommand> {
     EventStream::for_system(&self.system).actor_ref().clone()
+  }
+
+  fn as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
+    TypedExtensionRegistry::try_for_weak(&self.system).ok()?.typed_system()
   }
 }
