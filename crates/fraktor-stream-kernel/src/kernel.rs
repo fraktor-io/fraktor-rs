@@ -28,6 +28,7 @@ pub mod flow_control;
 pub mod framing;
 pub mod fusing;
 pub mod graph_ops;
+pub mod hub;
 pub mod interpreter;
 pub mod io;
 pub mod materializer;
