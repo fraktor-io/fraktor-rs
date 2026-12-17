@@ -153,7 +153,7 @@ impl InHandler for UserSide {
 
 impl OutHandler for UserSide {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    drive(&self.core, cx, |_, _| Ok(()))
+    drive(&self.core, cx, TlsStageCore::pump_inbound)
   }
 
   fn on_downstream_finish(

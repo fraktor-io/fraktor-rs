@@ -14,19 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/fraktor-stream-kernel/specs/io_tls.qnt` traces step by step against
-//! `TlsStage` running in `GraphInterpreter`, comparing every spec field after every step, and
-//! rejects the spec's defect runs at their defect step (#709).
+//! Replays `io_tls.qnt` traces against `TlsStage` in `GraphInterpreter`, comparing every spec
+//! field after every step, and rejects the spec's defect runs at their defect step (#709).
 //!
-//! Each field is read from the running stage, never from the action name: the phase, session,
-//! accepted plaintext, input/output flags, truncation decision and re-entry count from the stage
-//! state; `wrapped`, `outboundDone`, `inboundDone` and `bufferReleases` from the engine the stage
-//! drives; `truncationReported` and `failed` from the probes behind the outputs; `stageClosed`
-//! from the interpreter. The spec bounds unwrap re-entry at 2 and the stage at
-//! `MAX_INLINE_REENTRIES`, so one spec `unwrapNeedsWrap` is `REENTRY_SCALE` engine unwraps. The
-//! closing mode is fixed when the stage is created, so a spec `select*` step creates the stage
-//! again before anything else has run. A transition the stage takes without an outside signal is
-//! one queued turn of the stage.
+//! Fields come from the running stage, the engine it drives, the output probes and the
+//! interpreter, never from the action name. One spec `unwrapNeedsWrap` is `REENTRY_SCALE` engine
+//! unwraps (spec bound 2, stage bound `MAX_INLINE_REENTRIES`); a `select*` step creates the stage
+//! again; a transition without an outside signal is one queued turn of the stage.
 
 use std::{
   boxed::Box,
@@ -66,22 +60,6 @@ const PLAIN_SINK: usize = 4;
 const SPEC_MAX_REENTRIES: usize = 2;
 const REENTRY_SCALE: usize = MAX_INLINE_REENTRIES / SPEC_MAX_REENTRIES;
 const EVENTS: usize = 10_000;
-const POSITIVE_RUNS: [&str; 14] = [
-  "eagerCloseDrainsAcceptedPlaintextTest",
-  "ignoreCancelKeepsSendingTest",
-  "userFinishClosesOutboundTest",
-  "ignoreCompleteKeepsOutboundTest",
-  "ignoreCompletePeerCloseAfterUserFinishTest",
-  "transportCancelReportsTruncationTest",
-  "transportCancelBeforeHandshakeTest",
-  "ignoreCancelThenUserFinishClosesOutboundTest",
-  "peerCloseBeforeUserFinishCompletesTest",
-  "ignoreCompletePeerCloseFirstTest",
-  "cancelWhileTruncationPendingTest",
-  "unwrapReentryBoundTest",
-  "unwrapReentryResetTest",
-  "engineSelectionTest",
-];
 
 #[derive(Deserialize)]
 struct Row {
@@ -115,6 +93,7 @@ struct TlsState {
 enum Unwrap {
   Finished,
   NeedWrap,
+  PlaintextNeedWrap,
   Plaintext,
   CloseNotify,
 }
@@ -123,6 +102,7 @@ enum Unwrap {
 struct EngineRecord {
   next_unwrap: Option<Unwrap>,
   wrap_limit: Option<usize>,
+  wrap_finishes: bool,
   handshake: Option<TlsHandshakeStatus>,
   plaintext_wraps: usize,
   close_outbound_calls: usize,
@@ -155,7 +135,9 @@ impl TlsEnginePort for ScriptedEngine {
     destination.push(b'c');
     let status = if record.close_outbound_calls > 0 { TlsEngineStatus::Closed } else { TlsEngineStatus::Ok };
     let consumed = source.len().min(record.wrap_limit.unwrap_or(usize::MAX));
-    Ok(engine_result(status, TlsHandshakeStatus::NotHandshaking, consumed, 1))
+    let handshake =
+      if record.wrap_finishes { TlsHandshakeStatus::Finished } else { TlsHandshakeStatus::NotHandshaking };
+    Ok(engine_result(status, handshake, consumed, 1))
   }
 
   fn unwrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError> {
@@ -165,6 +147,10 @@ impl TlsEnginePort for ScriptedEngine {
     let (status, handshake) = match script {
       | Unwrap::Finished => (TlsEngineStatus::Ok, TlsHandshakeStatus::Finished),
       | Unwrap::NeedWrap => (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap),
+      | Unwrap::PlaintextNeedWrap => {
+        destination.push(b'p');
+        (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap)
+      },
       | Unwrap::Plaintext => {
         destination.push(b'p');
         (TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking)
@@ -213,6 +199,7 @@ impl Drop for ScriptedEngine {
 struct ProbeRecord {
   plaintext: Vec<TlsInbound>,
   failed: bool,
+  hold: bool,
 }
 
 struct ProbeSource;
@@ -231,8 +218,13 @@ struct ProbeSink<T> {
 impl<T: Send + 'static> InHandler for ProbeSink<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element = cx.grab::<T>(IN)?;
-    (self.keep)(&mut self.record.lock().unwrap(), element);
-    cx.pull(IN).map_err(StreamError::from_protocol)
+    let mut record = self.record.lock().unwrap();
+    (self.keep)(&mut record, element);
+    if record.hold {
+      Ok(())
+    } else {
+      cx.pull(IN).map_err(StreamError::from_protocol)
+    }
   }
 
   fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, _: StreamError) -> Result<(), StreamError> {
@@ -294,8 +286,10 @@ impl Harness {
     Self { graph, core, engine, cipher, plain }
   }
 
-  fn closing(&self) -> TlsClosing {
-    self.core.run(|core| Ok(core.closing)).unwrap()
+  fn select(&self, cancel: bool, complete: bool) -> Self {
+    let now = self.core.run(|core| Ok(core.closing)).unwrap();
+    let modes = [TlsClosing::EagerClose, TlsClosing::IgnoreCancel, TlsClosing::IgnoreComplete, TlsClosing::IgnoreBoth];
+    Self::new(modes[usize::from(cancel || now.ignore_cancel()) | usize::from(complete || now.ignore_complete()) << 1])
   }
 
   fn on_probe(&mut self, stage: usize, signal: impl FnOnce(&mut StageContext<'_>)) {
@@ -324,8 +318,8 @@ impl Harness {
   fn apply(mut self, action: &str) -> Self {
     match action {
       | "init" => return Self::new(TlsClosing::EagerClose),
-      | "selectIgnoreCancel" => return Self::new(closing(true, self.closing().ignore_complete())),
-      | "selectIgnoreComplete" => return Self::new(closing(self.closing().ignore_cancel(), true)),
+      | "selectIgnoreCancel" => return self.select(true, false),
+      | "selectIgnoreComplete" => return self.select(false, true),
       | "handshakeFinished" => self.receive(Unwrap::Finished),
       | "flushToUser" => self.receive(Unwrap::Plaintext),
       | "peerCloseNotify" => self.receive(Unwrap::CloseNotify),
@@ -385,15 +379,6 @@ impl Harness {
   }
 }
 
-const fn closing(ignore_cancel: bool, ignore_complete: bool) -> TlsClosing {
-  match (ignore_cancel, ignore_complete) {
-    | (false, false) => TlsClosing::EagerClose,
-    | (true, false) => TlsClosing::IgnoreCancel,
-    | (false, true) => TlsClosing::IgnoreComplete,
-    | (true, true) => TlsClosing::IgnoreBoth,
-  }
-}
-
 const fn phase_code(phase: TlsPhase) -> u8 {
   match phase {
     | TlsPhase::Bidirectional => 0,
@@ -428,7 +413,9 @@ fn diverge(bug_runs: &str, run: &str) -> Divergence {
 #[test]
 fn io_tls_runs_replay() {
   let traces = include_str!("../../../../tests/io_tls_traces.json");
-  for run in POSITIVE_RUNS {
+  let runs: BTreeMap<String, Vec<Row>> = serde_json::from_str(traces).unwrap();
+  assert_eq!(runs.len(), 14);
+  for run in runs.keys() {
     replay(traces, run).unwrap_or_else(|(step, actual, expected)| {
       panic!("io_tls run {run} diverged at step {step}: actual={actual:?}, expected={expected:?}");
     });
@@ -487,4 +474,22 @@ fn io_tls_keeps_the_plaintext_a_partial_wrap_did_not_consume() {
   assert_eq!((harness.observe().wrapped, harness.observe().accepted), (1, 1));
   let drained = harness.apply("wrapAccepted").observe();
   assert_eq!((drained.wrapped, drained.accepted), (2, 0));
+}
+
+#[test]
+fn io_tls_keeps_need_wrap_plaintext_handshake_finished_by_wrap_and_plaintext_backpressure() {
+  let mut harness = Harness::new(TlsClosing::EagerClose);
+  harness.engine.lock().unwrap().wrap_finishes = true;
+  harness.plain.lock().unwrap().hold = true;
+  harness.receive(Unwrap::PlaintextNeedWrap);
+  let cipher_pulled =
+    |harness: &mut Harness| harness.graph.with_stage_context(CIPHER_SOURCE, |cx| cx.is_available_out(OUT));
+  assert_eq!(
+    harness.plain.lock().unwrap().plaintext,
+    vec![TlsInbound::SessionBytes(ByteString::from_array(b"p", 0, 1))]
+  );
+  assert!(harness.observe().session_established);
+  assert_eq!(cipher_pulled(&mut harness), Some(false));
+  harness.on_probe(PLAIN_SINK, |cx| cx.pull(IN).unwrap());
+  assert_eq!(cipher_pulled(&mut harness), Some(true));
 }

@@ -4794,7 +4794,7 @@ pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::poll_events(
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::outbound() -> Self	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_write_buffer_size(mut self, size: usize) -> Self	stream-io-tcp
-pub fn fraktor_stream_kernel::kernel::io::tls::TlsStage::new(closing: TlsClosing, engine_factory: impl Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync + 'static) -> Self	stream-io-tls
+pub fn fraktor_stream_kernel::kernel::io::tls::TlsStage::new(closing: TlsClosing, codec_factory: impl Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync + 'static) -> Self	stream-io-tls
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::label(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::new(index: usize, label: impl Into<String>, stopped: bool) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerState::stream_snapshots(materializer: &StreamMaterializer) -> Vec<StreamSnapshot>	gap-stream-runtime

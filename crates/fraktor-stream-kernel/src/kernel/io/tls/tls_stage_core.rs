@@ -160,19 +160,18 @@ impl TlsStageCore {
     self.user_in_finished = true;
   }
 
-  /// Unwraps the received transport bytes (`doInbound` / `doUnwrap`, `TlsGraphStage.scala:376-560`).
   pub(super) fn on_transport_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let bytes = cx.grab::<ByteString>(CIPHER_IN)?;
-    if self.stopped {
-      return Ok(());
-    }
     self.unread.extend_from_slice(&bytes.to_vec());
-    while !self.stopped && !self.unread.is_empty() {
-      if !self.unwrap_once(cx) {
-        break;
-      }
-    }
-    if !self.stopped && !cx.is_closed_in(CIPHER_IN) && !cx.has_been_pulled(CIPHER_IN) {
+    self.pump_inbound(cx)
+  }
+
+  /// Unwraps held transport bytes only while the plaintext output takes them (`inboundReady`,
+  /// `doUnwrap`, `TlsGraphStage.scala:301-302`, `376-560`).
+  pub(super) fn pump_inbound(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let ready = |cx: &StageContext<'_>| cx.is_available_out(PLAIN_OUT) || cx.is_closed_out(PLAIN_OUT);
+    while !self.stopped && !self.unread.is_empty() && ready(cx) && self.unwrap_once(cx) {}
+    if !self.stopped && ready(cx) && !cx.is_closed_in(CIPHER_IN) && !cx.has_been_pulled(CIPHER_IN) {
       cx.pull(CIPHER_IN).map_err(StreamError::from_protocol)?;
     }
     Ok(())
@@ -381,6 +380,7 @@ impl TlsStageCore {
         false
       },
       | (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap) => {
+        self.deliver(cx, plaintext);
         self.reentries += 1;
         if self.reentries > MAX_INLINE_REENTRIES {
           self.fail(cx, StreamError::from_message("Stuck in unwrap loop, bailing out"));
@@ -409,6 +409,10 @@ impl TlsStageCore {
   /// `TlsGraphStage.scala:679-685`).
   fn flush_to_user(&mut self, cx: &mut StageContext<'_>, plaintext: Vec<u8>) {
     self.reentries = 0;
+    self.deliver(cx, plaintext);
+  }
+
+  fn deliver(&mut self, cx: &mut StageContext<'_>, plaintext: Vec<u8>) {
     if !plaintext.is_empty() && !self.user_out_cancelled {
       self.emit_user(cx, TlsInbound::SessionBytes(ByteString::from_array(&plaintext, 0, plaintext.len())));
     }
@@ -424,6 +428,10 @@ impl TlsStageCore {
         return None;
       },
     };
+    if result.handshake_status == TlsHandshakeStatus::Finished {
+      self.reentries = 0;
+      self.session_established = true;
+    }
     if !cipher.is_empty() && !cx.is_closed_out(CIPHER_OUT) {
       let element = ByteString::from_array(&cipher, 0, cipher.len());
       if let Err(error) = cx.emit(CIPHER_OUT, element) {
