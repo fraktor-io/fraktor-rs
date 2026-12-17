@@ -3,7 +3,9 @@ use std::{
   env,
   io::{self, Read},
   process::{Command, ExitCode},
+  str::from_utf8,
 };
+mod check_workflows;
 mod envelope;
 use xtask_domain::selection::{select, Change};
 
@@ -17,7 +19,7 @@ fn read_diff(event: &str, base: &str, head: &str, source: Option<&str>) -> Optio
   }
   if event == "pull_request" {
     let p = Command::new("git").args(["--no-replace-objects", "rev-list", "--parents", "-1", head]).output().ok()?;
-    let fields: Vec<_> = std::str::from_utf8(&p.stdout).ok()?.split_whitespace().collect();
+    let fields: Vec<_> = from_utf8(&p.stdout).ok()?.split_whitespace().collect();
     if !p.status.success()
       || fields.len() != 3
       || fields[1] != base
@@ -35,7 +37,7 @@ fn read_diff(event: &str, base: &str, head: &str, source: Option<&str>) -> Optio
       .args(["--no-replace-objects", "rev-list", "--first-parent", "--skip=1", head])
       .output()
       .ok()?;
-    if !history.status.success() || !std::str::from_utf8(&history.stdout).ok()?.lines().any(|s| s == base) {
+    if !history.status.success() || !from_utf8(&history.stdout).ok()?.lines().any(|s| s == base) {
       return None;
     }
   }
@@ -92,6 +94,9 @@ fn parse(raw: &str) -> Option<Vec<Change<'_>>> {
 
 fn run() -> Option<()> {
   let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "check-workflows") {
+    return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
   if let [mode, rev] = args.as_slice() {
     if mode == "inventory" {
       return envelope::snapshot(rev);
@@ -107,7 +112,7 @@ fn run() -> Option<()> {
     | ("shadow", []) => {
       let mut raw = vec![];
       io::stdin().read_to_end(&mut raw).ok()?;
-      let p = select(&parse(std::str::from_utf8(&raw).ok()?)?)?;
+      let p = select(&parse(from_utf8(&raw).ok()?)?)?;
       format!("{} {}", p.route, p.summary())
     },
     | ("trees" | "compare", [base, head]) => envelope::evaluate(mode, event, base, head)?,

@@ -126,6 +126,7 @@ if selected public-api; then
 fi
 
 if selected python; then
+  queue_task "python" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows
   echo "==> [1/5] python tests"
   python_tests="$(python3 scripts/select_fast_gates.py --python-tests "$@")"
   needs_yaml=1

@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: Apache-2.0
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::{
+  collections::BTreeSet,
+  env,
+  error::Error,
+  fs::{self, OpenOptions, Permissions},
+  io::Write,
+  iter::once,
+  path::{Path, PathBuf},
+  process::Command,
+};
+use tempfile::tempdir;
+use workflows_domain::{
+  accepts_workflow, action_allowed, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
+  FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
+};
+
+type Check = Result<(), Box<dyn Error>>;
+
+pub(super) fn run(args: &[String]) -> Check {
+  match args {
+    | [] => validate(None),
+    | [mode] if mode == "--needs" => validate(Some(serde_json::from_str(&env::var("CHECK_NEEDS")?)?)),
+    | [mode, tool, rest @ ..] if mode == "--record" => record(tool, rest),
+    | [mode, lane] if mode == "--receipt" => receipt(lane),
+    | [mode] if mode == "--publish" => {
+      let full = env::var("VERIFY_OUTCOME")? == "success" && env::var("FULL_CHECK")? == "true";
+      writeln!(OpenOptions::new().append(true).open(env::var("GITHUB_OUTPUT")?)?, "full-check={full}")?;
+      if !full {
+        return Err("check evidence incomplete".into());
+      }
+      Ok(())
+    },
+    | _ => Err("expected check-workflows [--needs | --receipt tests|lints | --publish]".into()),
+  }
+}
+
+fn lane_record(lane: &str) -> Result<Value, Box<dyn Error>> {
+  let (steps, notifications) = match lane {
+    | "tests" => (TESTS, &["inventory", "start", "tests"][..]),
+    | "lints" => (LINTS, &["lints"][..]),
+    | _ => return Err("unknown lane".into()),
+  };
+  let run = env::var("GITHUB_RUN_ID")?.parse::<u64>()?;
+  let attempt = env::var("GITHUB_RUN_ATTEMPT")?.parse::<u32>()?;
+  let sha = env::var("GITHUB_SHA")?;
+  if run == 0 || attempt == 0 || sha.len() != 40 || !sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    return Err("invalid run identity".into());
+  }
+  Ok(json!({"event":env::var("GITHUB_EVENT_NAME")?,"run":run,
+    "attempt":attempt,"sha":sha,
+    "lane":lane,"steps":steps,"status":"pass","notifications":notifications}))
+}
+
+fn receipt(lane: &str) -> Check {
+  let record = lane_record(lane)?;
+  let steps = if lane == "tests" { TESTS } else { LINTS };
+  let outcomes: Value = serde_json::from_str(&env::var("CHECK_STEPS")?)?;
+  for id in steps {
+    if outcomes[*id]["outcome"] != "success" {
+      return Err(format!("missing success for {id}").into());
+    }
+  }
+  writeln!(OpenOptions::new().append(true).open(env::var("GITHUB_OUTPUT")?)?, "receipt={record}")?;
+  Ok(())
+}
+
+fn digest(value: &Value) -> String {
+  format!("{:x}", Sha256::digest(value.to_string()))
+}
+
+fn steps_match(job: &Value, expected: &[(&str, &str)]) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  steps.len() == expected.len()
+    && steps.iter().zip(expected).all(|(step, (name, hash))| {
+      let mut normalized = step.clone();
+      if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
+        normalized["uses"] = json!(action);
+      }
+      if digest(&normalized) != *hash {
+        eprintln!("expected reviewed step: {name}");
+        return false;
+      }
+      true
+    })
+}
+
+fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {
+  job["needs"] == "pr-ci-jobs"
+    && job["if"] == SELECT
+    && job["runs-on"] == ROUTE
+    && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
+    && job["timeout-minutes"] == 54
+    && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
+    && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
+    && job["continue-on-error"].is_null()
+    && job["strategy"].is_null()
+    && steps_match(job, steps)
+}
+
+fn layout(ci: &Value, kind: Layout) -> bool {
+  let jobs = &ci["jobs"];
+  let dispatch = &ci["on"]["workflow_dispatch"]["inputs"]["jobs"];
+  let outputs = &ci["on"]["workflow_call"]["outputs"];
+  let check = &jobs["check"];
+  let mut expected: BTreeSet<_> = LOCAL.iter().chain(CI_ONLY).chain(SELECTED).copied().collect();
+  let shape = match kind {
+    | Layout::Single => {
+      worker(check, SINGLE)
+        && check["outputs"]["last-step-result"] == "${{ steps.syn_checker.outcome }}"
+        && check["outputs"]["full-check"] == "${{ steps.syn_checker.outcome == 'success' && 'true' || 'false' }}"
+    },
+    | Layout::B2 => {
+      expected.extend(["check-tests", "check-lints"]);
+      [("check-tests", CHECK_TESTS), ("check-lints", CHECK_LINTS)].iter().all(|(name, steps)| {
+        let job = &jobs[*name];
+        worker(job, steps) && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
+      }) && check["needs"] == json!(["check-tests", "check-lints", "pr-ci-jobs"])
+        && check["if"] == SELECT
+        && check["runs-on"] == ROUTE
+        && check["permissions"] == json!({"contents":"read"})
+        && check["continue-on-error"].is_null()
+        && check["strategy"].is_null()
+        && steps_match(check, CHECK)
+        && check["outputs"]["last-step-result"] == "${{ steps.verify.outcome }}"
+        && check["outputs"]["full-check"] == "${{ steps.publish.outputs.full-check }}"
+    },
+  };
+  shape
+    && jobs.as_object().is_some_and(|m| m.keys().map(String::as_str).collect::<BTreeSet<_>>() == expected)
+    && steps_match(&jobs["fast-gates"], FAST_GATES)
+    && steps_match(&jobs["docs-check"], DOCS_CHECK)
+    && ci["env"]["FRAKTOR_TEST_TIME_FACTOR"] == "3"
+    && dispatch["default"] == "all"
+    && dispatch["options"].as_array().is_some_and(|choices| choices.contains(&json!("check")))
+    && outputs["check-result"]["value"] == "${{ jobs.check.outputs.last-step-result }}"
+    && outputs["full-check"]["value"] == "${{ jobs.check.outputs.full-check }}"
+    && outputs["fast-gates-result"]["value"] == "${{ jobs.fast-gates.outputs.last-step-result }}"
+    && outputs["quint-ran"]["value"] == "${{ jobs.quint.outputs.ran }}"
+    && outputs["quint-specs"]["value"] == "${{ jobs.quint-parts.outputs.specs }}"
+    && outputs["docs-only"]["value"] == "${{ jobs.pr-ci-jobs.outputs.docs-only }}"
+    && outputs["docs-check-result"]["value"] == "${{ jobs.docs-check.outputs.last-step-result }}"
+}
+
+fn actions(ci: &Value, policy: &Policy) -> Check {
+  for job in ci["jobs"].as_object().ok_or("missing jobs")?.values() {
+    for step in once(job).chain(job["steps"].as_array().into_iter().flatten()) {
+      if let Some(uses) = step.get("uses") {
+        let action = uses.as_str().ok_or("invalid uses")?;
+        let guard = &step["with"]["save-if"];
+        let save = if guard == false { Some("false") } else { guard.as_str() };
+        if !action_allowed(policy, action, save) {
+          return Err(format!("invalid pin or cache policy for {action}").into());
+        }
+      }
+    }
+  }
+  Ok(())
+}
+
+fn validate(needs: Option<Value>) -> Check {
+  let ci: Value = serde_yaml_ng::from_slice(&fs::read(".github/workflows/ci.yml")?)?;
+  let caller: Value = serde_yaml_ng::from_slice(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
+  let jobs = ci["jobs"].as_object().ok_or("missing jobs")?;
+  let kind =
+    Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
+      .ok_or("invalid worker set")?;
+  let mut policy = Policy {
+    layout: layout(&ci, kind),
+    gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
+    routing: events("ci.yml", &ci),
+    cache_write: false,
+    push: false,
+    main: false,
+    external: false,
+    revision_length: 0,
+    lower_hex: false,
+    cancelled: false,
+    tests: true,
+    lints: true,
+  };
+  if let Some(data) = &needs {
+    let tests = &data["check-tests"]["result"];
+    let lints = &data["check-lints"]["result"];
+    policy.cancelled = tests == "cancelled" || lints == "cancelled";
+    policy.tests = tests == "success";
+    policy.lints = lints == "success";
+  }
+  if !accepts_workflow(&policy) {
+    return Err(
+      format!(
+        "invalid check contract: layout={} gate={} routing={} tests={} lints={}",
+        policy.layout, policy.gate, policy.routing, policy.tests, policy.lints
+      )
+      .into(),
+    );
+  }
+  actions(&ci, &policy)?;
+  if caller["on"]
+    != json!({"pull_request":{"branches":["main"],"types":["opened","synchronize","reopened","ready_for_review"]},"merge_group":{"types":["checks_requested"]}})
+  {
+    return Err("invalid main PR gate triggers".into());
+  }
+  for entry in fs::read_dir(".github/workflows")? {
+    let path = entry?.path();
+    if !matches!(path.extension().and_then(|e| e.to_str()), Some("yaml" | "yml")) {
+      continue;
+    }
+    let name = path.file_name().and_then(|s| s.to_str()).ok_or("workflow name")?;
+    if name == "ci.yml" {
+      continue;
+    }
+    let doc: Value = serde_yaml_ng::from_slice(&fs::read(&path)?)?;
+    actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
+    if !events(name, &doc) {
+      return Err(format!("runner or event contract changed in {name}").into());
+    }
+  }
+  for (name, _) in EVENTS {
+    if !Path::new(".github/workflows").join(name).is_file() {
+      return Err(format!("missing {name}").into());
+    }
+  }
+  parity(&ci)?;
+  if let Some(data) = needs {
+    for lane in ["tests", "lints"] {
+      let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
+      let record: Value = serde_json::from_str(raw)?;
+      if record != lane_record(lane)? {
+        return Err("incorrect producer or failed receipt".into());
+      }
+      let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
+      OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
+    }
+  }
+  Ok(())
+}
+
+// Keep job selection, matrix rows and runner expressions together across the required workflows.
+fn events(name: &str, doc: &Value) -> bool {
+  let Some(jobs) = doc["jobs"].as_object() else { return false };
+  let expected = EVENTS.iter().find(|(file, _)| *file == name);
+  let on = &doc["on"];
+  if expected.is_some() {
+    let pr = &on["pull_request"];
+    if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
+      || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
+      || (name != "ci.yml" && on["merge_group"]["types"] != json!(["checks_requested"]))
+      || (matches!(name, "ci.yml" | "lean-verify.yml") && on["push"]["branches"] != json!(["main"]))
+      || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml") && on.get("push").is_some())
+    {
+      return false;
+    }
+  }
+  let mut rows = Map::new();
+  for (id, job) in jobs {
+    if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-lints") {
+      continue;
+    }
+    if expected.is_none() && !job["runs-on"].to_string().contains("self-hosted") {
+      continue;
+    }
+    let mut row = Map::new();
+    for key in ["if", "needs", "runs-on", "strategy"] {
+      if let Some(v) = job.get(key) {
+        row.insert(key.into(), v.clone());
+      }
+    }
+    rows.insert(id.clone(), Value::Object(row));
+  }
+  match expected {
+    | Some((_, hash)) => digest(&Value::Object(rows)) == *hash,
+    | None => rows.is_empty(),
+  }
+}
+
+fn normalize(words: &[String]) -> Vec<String> {
+  let mut out = vec![];
+  let mut it = words.iter();
+  while let Some(word) = it.next() {
+    match word.as_str() {
+      | "-j" => {
+        it.next();
+      },
+      | "--locked" | "--quiet" => (),
+      | value if value.strip_prefix("-j").is_some_and(|s| s.parse::<usize>().is_ok()) => (),
+      | _ => out.push(word.clone()),
+    }
+  }
+  out
+}
+
+// The isolated copy of check_pr.sh sees only recorders for build tools and script interpreters.
+fn record(tool: &str, args: &[String]) -> Check {
+  let first = args.first().map(String::as_str).unwrap_or("");
+  let mut log = OpenOptions::new().append(true).open(env::var("WORKFLOW_CALLS")?)?;
+  let mut cargo = args;
+  match tool {
+    | "git" if first == "grep" => return Err("no suppression comments".into()),
+    | "git" => println!("{}", "0".repeat(40)),
+    | "rustup" => println!("thumbv7em-none-eabihf"),
+    | "jq" => println!("/bin/sh"),
+    | "python3" => {
+      if first.ends_with("select_check_pr_jobs.py") {
+        println!("{}", SELECTED.join(" "));
+      }
+      if first.ends_with("check_workflows_check_pr.py") {
+        return Err("not listed".into());
+      }
+      writeln!(log, "{first}")?;
+      if !first.ends_with("mbt_test_selection.py") {
+        return Ok(());
+      }
+      let Some(i) = args.iter().position(|s| s == "--") else { return Ok(()) };
+      cargo = args.get(i + 2..).ok_or("invalid MBT wrapper")?;
+    },
+    | "cargo" => {
+      if first == "tree" && !args.iter().any(|s| s == "--no-default-features" || s == "-i") {
+        println!("fraktor-actor-adaptor-std");
+      }
+    },
+    | _ => (),
+  }
+  if matches!(tool, "cargo" | "python3") {
+    writeln!(log, "{}\tcargo {}", env::var("RUSTFLAGS").unwrap_or_default(), normalize(cargo).join(" "))?;
+  }
+  Ok(())
+}
+
+fn local_calls() -> Result<String, Box<dyn Error>> {
+  let tmp = tempdir()?;
+  let root = tmp.path();
+  let scripts = root.join("scripts");
+  let bin = root.join("bin");
+  fs::create_dir(&scripts)?;
+  fs::create_dir(&bin)?;
+  fs::create_dir_all(root.join("crates/fraktor-actor"))?;
+  fs::copy("scripts/check_pr.sh", scripts.join("check_pr.sh"))?;
+  for file in
+    ["check_fast_gates.sh", "syn_check_at_base.sh", "select_formal_targets.py", "check_cargo_deny_licenses.py"]
+  {
+    fs::write(scripts.join(file), "")?;
+  }
+  for tool in ["git", "cargo", "python3", "jq", "rustup", "rustc", "arm-linux-gnueabi-gcc", "qemu-arm"] {
+    let file = bin.join(tool);
+    fs::write(&file, format!("#!/bin/sh\nexec \"$XTASK\" check-workflows --record {tool} \"$@\"\n"))?;
+    #[cfg(unix)]
+    fs::set_permissions(file, Permissions::from_mode(0o755))?;
+  }
+  let log = root.join("calls");
+  fs::write(&log, "")?;
+  let output = Command::new("bash")
+    .args(["scripts/check_pr.sh", "--all"])
+    .current_dir(root)
+    .env_clear()
+    .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+    .env("HOME", root)
+    .env("CI", "true")
+    .env("XTASK", env::current_exe()?)
+    .env("WORKFLOW_CALLS", &log)
+    .output()?;
+  if !output.status.success() {
+    return Err(format!("check_pr dry run failed: {}", String::from_utf8_lossy(&output.stderr)).into());
+  }
+  Ok(fs::read_to_string(log)?)
+}
+
+fn compare_line(line: &str, flags: &str, log: &str, scripts: bool) -> Check {
+  let line = line.trim();
+  if line.starts_with('#') {
+    return Ok(());
+  }
+  if scripts {
+    if let Some((_, rest)) = line.split_once("python3 ") {
+      let name = rest.split_whitespace().next().ok_or("missing script")?;
+      if name.ends_with(".py") && name != "scripts/report_qnt_gaps.py" && !log.lines().any(|s| s == name) {
+        return Err(format!("missing local script {name}").into());
+      }
+    }
+  }
+  if !line.contains("cargo ") {
+    return Ok(());
+  }
+  let text = line.replace("$(", " ").replace(" 2>&1", " ");
+  let words = shlex::split(&text).ok_or_else(|| format!("invalid cargo line {line}"))?;
+  for (i, word) in words.iter().enumerate() {
+    if word != "cargo" {
+      continue;
+    }
+    let end = words[i..]
+      .iter()
+      .position(|w| matches!(w.as_str(), "|" | "||" | "&&" | ";" | ")" | ">" | "<"))
+      .map_or(words.len(), |n| n + i);
+    let mut command = normalize(&words[i..end]).join(" ");
+    if command == "cargo fmt --check" {
+      command = "cargo fmt --all -- --check".into()
+    }
+    if command
+      == "cargo test --manifest-path scripts/issue-263/irq-model/Cargo.toml --target armv5te-unknown-linux-gnueabi"
+    {
+      continue;
+    }
+    let effective = words[..i]
+      .iter()
+      .rev()
+      .take_while(|w| w.contains('='))
+      .find_map(|w| w.strip_prefix("RUSTFLAGS="))
+      .unwrap_or(flags);
+    let expected = format!("{effective}\t{command}");
+    if !log.lines().any(|call| matches_call(&expected, call)) {
+      return Err(format!("missing local command {expected}").into());
+    }
+  }
+  Ok(())
+}
+
+fn matches_call(expected: &str, call: &str) -> bool {
+  let Some((flags, cmd)) = expected.split_once('\t') else { return false };
+  let Some((actual, args)) = call.split_once('\t') else { return false };
+  flags == actual
+    && args.split_whitespace().count() == cmd.split_whitespace().count()
+    && cmd.split_whitespace().zip(args.split_whitespace()).all(|(a, b)| a == b || a.contains('$'))
+}
+
+fn parity(ci: &Value) -> Check {
+  let selected = Command::new("python3").args(["scripts/select_check_pr_jobs.py", "--scope", "all"]).output()?;
+  let names = String::from_utf8(selected.stdout)?;
+  if !selected.status.success()
+    || names.split_whitespace().collect::<BTreeSet<_>>() != SELECTED.iter().copied().collect()
+  {
+    return Err("local job selector differs from workflow inventory".into());
+  }
+  let log = local_calls()?;
+  for name in LOCAL.iter().chain(SELECTED).chain(["check-tests", "check-lints"].iter()) {
+    let job = &ci["jobs"][*name];
+    for step in job["steps"].as_array().into_iter().flatten() {
+      let Some(run) = step["run"].as_str() else { continue };
+      // Only the exact B2 steps already matched against the reviewed contract are CI-only.
+      if matches!(*name, "check-tests" | "check-lints" | "check")
+        && ci["jobs"].get("check-tests").is_some()
+        && run.starts_with("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- ")
+      {
+        continue;
+      }
+      let flags = [step, job, ci].iter().find_map(|scope| scope["env"]["RUSTFLAGS"].as_str()).unwrap_or("");
+      for line in run.replace("\\\n", " ").lines() {
+        compare_line(line, flags, &log, SELECTED.contains(name) || *name == "no-std-reentry")?;
+      }
+    }
+  }
+  Ok(())
+}

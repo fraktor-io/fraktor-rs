@@ -11,6 +11,10 @@ publish = false
 license = "Apache-2.0"
 
 [dependencies]
+shlex = "2"
+tempfile = "3"
+workflows-domain = { path = "../workflows-domain" }
+serde_yaml_ng = "0.10"
 pr-readiness-domain = { path = "../pr-readiness-domain" }
 proc-macro2 = "1"
 serde = { version = "1", features = ["derive"] }

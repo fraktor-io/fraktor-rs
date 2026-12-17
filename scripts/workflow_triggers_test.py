@@ -525,7 +525,6 @@ def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
 # The job of each required workflow that checks the merge group's checkout and
 # base before its checks run on the group's tree (#576).
 PARENTS_CHECKED_JOBS = (
-    ("ci.yml", "check"),
     ("quint-verify.yml", "changes"),
     ("lean-verify.yml", "changes"),
     ("docs-ci.yml", "detect-doc-changes"),
@@ -570,11 +569,6 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
         ci = self.workflows["ci.yml"]
         self.assertIn("workflow_dispatch", ci["on"])
         self.assertEqual(ci_ref_overrides(ci), [])
-        for job_id in ("check", "docs-check"):
-            with self.subTest(job=job_id):
-                script = parents_step_script("ci.yml", job_id)
-                fetches = [line for line in script.splitlines() if line.startswith("git fetch ")]
-                self.assertEqual(fetches, ['git fetch --no-tags --depth=100 origin "$checkout_sha"'])
 
     def test_dispatchable_ci_rejects_merge_group_checkout_ref(self):
         ci = self.workflows["ci.yml"]
@@ -595,13 +589,6 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
     def test_skipping_the_gate_on_merge_group_is_caught(self):
         self.workflows["quint-verify.yml"]["jobs"]["gate"]["if"] = "${{ github.event_name == 'pull_request' }}"
         self.assertEqual(merge_group_gaps(self.workflows), ["Quint Verify Gate: job gate is skipped on merge_group"])
-
-    def test_dropping_the_merge_group_parents_check_is_caught(self):
-        steps = self.workflows["ci.yml"]["jobs"]["check"]["steps"]
-        self.workflows["ci.yml"]["jobs"]["check"]["steps"] = [
-            step for step in steps if step.get("name") != "Verify merge group parents"
-        ]
-        self.assertEqual(merge_group_gaps(self.workflows), ["ci.yml: merge group parents are not verified"])
 
     def test_dropping_the_parents_check_from_quint_or_lean_is_caught(self):
         for name in ("quint-verify.yml", "lean-verify.yml"):
@@ -1446,18 +1433,6 @@ def ci_job_runs(jobs: dict, name: str, event_name: str, base_ref: str = "", jobs
     return runs(name)
 
 
-def check_steps_run(job: dict, event_name: str, base_ref: str = "") -> list[str]:
-    ctx = {"github": {"event_name": event_name, "base_ref": base_ref}, "inputs": {}, "env": {"MBT_BASE_SHA": "abc"}}
-    ran = []
-    for step in job["steps"]:
-        condition = str(step.get("if", "true"))
-        for call, value in STATUS_FUNCTIONS + (("!false", "true"),):
-            condition = condition.replace(call, value)
-        if "name" in step and evaluate(condition, ctx):
-            ran.append(step["name"])
-    return ran
-
-
 class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
     """PRs run the full matrix (heavy Linux on fraktor-pr); a merge group runs the jobs its change selects (#576)."""
 
@@ -1502,49 +1477,6 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             for name in (*CORE_CI_JOBS, *PR_AND_PUSH_ONLY_CI_JOBS):
                 with self.subTest(event=event_name, base_ref=base_ref, job=name):
                     self.assertTrue(ci_job_runs(jobs, name, event_name, base_ref))
-
-    def test_both_pr_and_merge_group_run_all_full_steps_in_check(self):
-        required = {
-            "check": {
-                "Ignored tests name no issue this PR closes (#1557)",
-                "cargo test",
-                "cargo clippy",
-                "cargo fmt",
-                "cargo check (no_std, thumbv7em)",
-                "syn checker",
-                "MBT replays are selected",
-            },
-            "fast-gates": {
-                "Fetch the commits the gates compare with",
-                "Fast gates (python, ledger, license, hygiene)",
-                "check:aislop",
-            },
-        }
-        for event_name, base_ref in (("pull_request", "main"), ("merge_group", "")):
-            for job, steps in required.items():
-                with self.subTest(event=event_name, job=job):
-                    ran = set(check_steps_run(self.ci["jobs"][job], event_name, base_ref))
-                    self.assertNotIn("Light static checks (PR to main)", ran)
-                    self.assertTrue(steps <= ran, steps - ran)
-            # Each half runs its steps once: check no longer runs the fast gates (#2704).
-            check_ran = set(check_steps_run(self.ci["jobs"]["check"], event_name, base_ref))
-            self.assertFalse(check_ran & {"Fast gates (python, ledger, license, hygiene)", "check:aislop"}, event_name)
-
-    def test_the_fast_gates_job_runs_where_check_runs(self):
-        # The halves of the check before #2704 run together: the same needs,
-        # if and runner, so neither runs without the other. A Draft PR alone
-        # skips check and runs the fast gates on GitHub's runner (#640).
-        check, fast_gates = self.ci["jobs"]["check"], self.ci["jobs"]["fast-gates"]
-        self.assertEqual(fast_gates["needs"], check["needs"])
-        guard = " && !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
-        self.assertEqual(fast_gates["if"], check["if"].replace(guard, ""))
-        fork = ci_context("pull_request", head_repo="attacker/fraktor-rs")
-        for ctx in (ci_context("pull_request"), fork, ci_context("merge_group"), ci_context("push")):
-            with self.subTest(event=ctx["github"]["event_name"]):
-                self.assertEqual(evaluate(fast_gates["runs-on"], ctx), evaluate(check["runs-on"], ctx))
-        draft = ci_context("pull_request")
-        draft["github"]["event"]["pull_request"]["draft"] = True
-        self.assertEqual(evaluate(fast_gates["runs-on"], draft), "ubuntu-latest")
 
     def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
         # Negative control (#2477, #249): without `!cancelled()` the job is skipped
@@ -1616,14 +1548,6 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "&& github.event.pull_request.head.repo.full_name == github.repository", ""
         )
         self.assertEqual(evaluate(unguarded, fork_pr), COMMON_PR_LABELS)
-
-    def test_check_workflows_check_pr_matches_updated_ci(self):
-        # Negative control 5 (#2043): check_workflows_check_pr STEPS must drop the removed light step.
-        import check_workflows_check_pr
-
-        self.assertNotIn("Light static checks (PR to main)", check_workflows_check_pr.STEPS)
-        self.assertEqual(check_workflows_check_pr.step_messages(self.ci), [])
-        self.assertEqual(check_workflows_check_pr.job_messages(self.ci), [])
 
 
 class QuintNetReport(unittest.TestCase):
@@ -2167,27 +2091,6 @@ class QuintNetReport(unittest.TestCase):
         )
 
 
-def check_limit_agrees(job: dict) -> bool:
-    """The warning's limit is the job's own limit."""
-    return str(job["env"]["CHECK_TIMEOUT_MINUTES"]) == str(job["timeout-minutes"])
-
-
-class CheckTimeLimit(unittest.TestCase):
-    def test_the_warning_uses_the_jobs_limit(self):
-        self.assertTrue(check_limit_agrees(load("ci.yml")["jobs"]["check"]))
-
-    def test_a_limit_changed_on_one_side_is_caught(self):
-        job = dict(load("ci.yml")["jobs"]["check"])
-        job["timeout-minutes"] = int(job["timeout-minutes"]) + 1
-        self.assertFalse(check_limit_agrees(job))
-
-    def test_the_last_step_warns_past_half_of_the_limit(self):
-        steps = load("ci.yml")["jobs"]["check"]["steps"]
-        self.assertEqual(steps[0]["name"], "Record the job's start")
-        self.assertEqual(steps[-1]["name"], "Run time against the limit")
-        self.assertIn("elapsed * 2 > limit", steps[-1]["run"])
-
-
 ARM64_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
 ARM64_PR_LABELS = ["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]
 COMMON_LABELS = ["self-hosted", "linux", "fraktor"]
@@ -2437,9 +2340,6 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
     def setUp(self):
         self.workflows = all_workflows()
 
-    def test_every_self_hosted_job_asks_for_the_labels_of_its_side(self):
-        self.assertEqual(runner_label_gaps(self.workflows), [])
-
     def test_shared_merge_group_runner_is_caught(self):
         job = self.workflows["ci.yml"]["jobs"]["check"]
         job["runs-on"] = job["runs-on"].replace('"fraktor-mq"', '"fraktor"')
@@ -2491,21 +2391,6 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
         self.assertIn(
             "ci.yml check on merge_group: architecture-independent job asks for ARM64",
             runner_label_gaps(self.workflows),
-        )
-
-    def test_before_598_the_independent_jobs_asked_for_arm64(self):
-        before = (
-            "${{ github.event_name == 'merge_group'"
-            ' && fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor"]\')'
-            " || 'ubuntu-latest' }}"
-        )
-        self.workflows["ci.yml"]["jobs"]["quint-parts"]["runs-on"] = before
-        self.assertEqual(
-            runner_label_gaps(self.workflows),
-            [
-                "ci.yml quint-parts on merge_group: architecture-independent job asks for ARM64",
-                "ci.yml quint-parts on merge_group: missing fraktor-mq",
-            ],
         )
 
     def test_a_fork_pr_on_a_self_hosted_runner_is_caught(self):
@@ -3417,31 +3302,6 @@ EVERY_INPUT_CHANGED = {
     "quint-full-specs": {},
 }
 LEAN_LABELS = ["self-hosted", "linux", "fraktor-lean"]
-HEAVY_PR_RUNNERS = {
-    "ci.yml": {
-        "check": [COMMON_PR_LABELS],
-        "fast-gates": [COMMON_PR_LABELS],
-        "quint-parts": [COMMON_PR_LABELS],
-        "quint": [COMMON_PR_LABELS],
-        "no-std-reentry": [COMMON_PR_LABELS],
-        "kernel-no-std": [COMMON_PR_LABELS],
-        "execution-host-link-check": [COMMON_PR_LABELS, "macos-15-intel"],
-        "embedded-link-check": [COMMON_PR_LABELS],
-        "fsm-timer-scan-coverage": [COMMON_PR_LABELS],
-        "condition-one-coverage": [COMMON_PR_LABELS],
-        "pr-ci-jobs": ["ubuntu-latest"],
-        "id-allocator": ["ubuntu-latest"],
-        "windows": ["windows-latest"],
-    },
-    "quint-verify.yml": {
-        "changes": ["ubuntu-latest"],
-        "quint-verify-pr": [COMMON_PR_LABELS],
-        "quint-verify-full-changed": [COMMON_PR_LABELS],
-        "quint-time-margin": [COMMON_PR_LABELS],
-        "gate": ["ubuntu-latest"],
-    },
-    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},
-}
 DRAFT_RUNNERS = {
     "ci.yml": {
         "fast-gates": ["ubuntu-latest"],
@@ -3451,38 +3311,6 @@ DRAFT_RUNNERS = {
     },
     "quint-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
     "lean-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
-}
-MERGE_GROUP_RUNNERS = {
-    "ci.yml": {
-        **{
-            job: [MQ_LABELS]
-            for job in HEAVY_PR_RUNNERS["ci.yml"]
-            if job not in ("pr-ci-jobs", "id-allocator", "windows")
-        },
-        "execution-host-link-check": [MQ_LABELS, "macos-15-intel"],
-        "pr-ci-jobs": ["ubuntu-latest"],
-        "id-allocator": ["ubuntu-latest"],
-        "windows": ["windows-latest"],
-    },
-    "quint-verify.yml": {
-        "changes": ["ubuntu-latest"],
-        "quint-verify-pr": [MQ_LABELS],
-        "quint-verify-full-changed": [MQ_LABELS],
-        "quint-time-margin": [MQ_LABELS],
-        "gate": ["ubuntu-latest"],
-    },
-    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},
-}
-PUSH_MAIN_RUNNERS = {
-    "ci.yml": {
-        **{job: ["ubuntu-latest"] for job in ("check", "fast-gates", "quint-parts", "quint", "no-std-reentry")},
-        **{job: ["ubuntu-latest"] for job in ("kernel-no-std", "embedded-link-check", "fsm-timer-scan-coverage")},
-        "execution-host-link-check": ["ubuntu-latest", "macos-15-intel"],
-        "condition-one-coverage": ["ubuntu-latest"],
-        "id-allocator": ["ubuntu-latest"],
-        "windows": ["windows-latest"],
-    },
-    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS]},
 }
 
 
@@ -3773,28 +3601,11 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                         {job: runners for job, runners in DRAFT_RUNNERS[name].items() if job != "gate"},
                     )
 
-    def test_marking_ready_and_pushing_after_run_the_heavy_jobs(self):
-        for action in ("ready_for_review", "synchronize", "opened", "reopened"):
-            for name in HEAVY_WORKFLOWS:
-                with self.subTest(action=action, workflow=name):
-                    started = started_jobs(self.workflows[name], run_context("pull_request", action, draft=False))
-                    self.assertEqual(started, HEAVY_PR_RUNNERS[name])
-
     def test_marking_a_pr_ready_starts_a_run_of_every_pr_workflow(self):
         for name in PR_WORKFLOWS:
             with self.subTest(workflow=name):
                 types = (self.workflows[name]["on"]["pull_request"] or {}).get("types", DEFAULT_PR_TYPES)
                 self.assertEqual(sorted(types), sorted([*DEFAULT_PR_TYPES, "ready_for_review"]))
-
-    def test_merge_group_and_push_to_main_run_the_same_jobs_on_the_same_runners(self):
-        for name, expected in MERGE_GROUP_RUNNERS.items():
-            with self.subTest(event="merge_group", workflow=name):
-                self.assertEqual(started_jobs(self.workflows[name], run_context("merge_group")), expected)
-        for name, expected in PUSH_MAIN_RUNNERS.items():
-            with self.subTest(event="push", workflow=name):
-                self.assertEqual(started_jobs(self.workflows[name], run_context("push")), expected)
-        self.assertNotIn("push", self.workflows["quint-verify.yml"]["on"])
-        self.assertNotIn("push", self.workflows["main-pr-ci.yml"]["on"])
 
     def test_the_ready_run_waits_for_the_draft_run_instead_of_cancelling_it(self):
         # Both runs share the PR's group, so the ready run's suite is the
