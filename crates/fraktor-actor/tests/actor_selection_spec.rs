@@ -267,10 +267,10 @@ fn an_actor_system_takes_actor_incarnation_into_account_when_comparing_actor_ref
 fn an_actor_system_selects_actors_by_their_string_path_representation() {
   let mut f = Fixture::new();
   for reference in f.all() {
-    assert_eq!(f.identify_str(&reference.path().to_string()), Some(reference.clone()));
+    assert_eq!(f.identify_str(&reference.path().to_string()), Some(reference));
   }
   for reference in f.all() {
-    assert_eq!(f.identify_str(&reference.path().to_string_without_address()), Some(reference.clone()));
+    assert_eq!(f.identify_str(&reference.path().to_string_without_address()), Some(reference));
   }
   f.spec.terminate();
 }
@@ -280,7 +280,7 @@ fn an_actor_system_selects_actors_by_their_string_path_representation() {
 fn an_actor_system_selects_actors_by_their_root_anchored_relative_path() {
   let mut f = Fixture::new();
   for reference in f.all() {
-    assert_eq!(f.identify_str(&reference.path().to_string_without_address()), Some(reference.clone()));
+    assert_eq!(f.identify_str(&reference.path().to_string_without_address()), Some(reference));
   }
   f.spec.terminate();
 }
@@ -342,7 +342,7 @@ fn an_actor_context_selects_actors_by_their_path() {
   let mut f = Fixture::new();
   for looker in f.all() {
     for target in f.all() {
-      assert_eq!(f.ask_node(&looker, SelectPath(target.path())), Some(target.clone()));
+      assert_eq!(f.ask_node(&looker, SelectPath(target.path())), Some(target));
     }
   }
   f.spec.terminate();
@@ -357,7 +357,7 @@ fn an_actor_context_selects_actors_by_their_string_path_representation() {
       let path = target.path().to_string_without_address();
       assert_eq!(f.ask_node(&looker, SelectString(path.clone())), Some(target.clone()));
       // With a trailing `/`.
-      assert_eq!(f.ask_node(&looker, SelectString(format!("{path}/"))), Some(target.clone()));
+      assert_eq!(f.ask_node(&looker, SelectString(format!("{path}/"))), Some(target));
     }
   }
   f.spec.terminate();
@@ -372,7 +372,7 @@ fn an_actor_context_selects_actors_by_their_root_anchored_relative_path() {
       let anchored = target.path().to_string_without_address();
       assert_eq!(f.ask_node(&looker, SelectString(anchored)), Some(target.clone()));
       let slashed = format!("/{}/", elements(&target).join("/"));
-      assert_eq!(f.ask_node(&looker, SelectString(slashed)), Some(target.clone()));
+      assert_eq!(f.ask_node(&looker, SelectString(slashed)), Some(target));
     }
   }
   f.spec.terminate();
@@ -422,7 +422,7 @@ fn an_actor_context_finds_system_generated_actors() {
     if target != root {
       let c1 = f.c1.clone();
       let path = format!("../../{}/", elements(&target).join("/"));
-      assert_eq!(f.ask_node(&c1, SelectString(path)), Some(target.clone()));
+      assert_eq!(f.ask_node(&c1, SelectString(path)), Some(target));
     }
   }
   f.spec.terminate();
@@ -700,7 +700,7 @@ fn an_actor_selection_identifies_actors_with_wildcard_selection_correctly() {
 
   select("/user/a/*", 1, &probe, &f);
   let first_two: Vec<Option<ActorRef>> = (0..2).map(|_| expect_identity(&mut probe, 1)).collect();
-  let expected = [Some(b1.clone()), Some(b2.clone())];
+  let expected = [Some(b1), Some(b2)];
   assert!(
     first_two.len() == expected.len() && expected.iter().all(|identity| first_two.contains(identity)),
     "expected {expected:?} in any order, got {first_two:?}"
@@ -711,7 +711,7 @@ fn an_actor_selection_identifies_actors_with_wildcard_selection_correctly() {
   assert_eq!(expect_identity(&mut probe, 2), None);
 
   select("/user/a/*/c", 3, &probe, &f);
-  assert_eq!(expect_identity(&mut probe, 3), Some(c.clone()));
+  assert_eq!(expect_identity(&mut probe, 3), Some(c));
   probe.expect_no_message(no_message);
 
   select("/user/a/b2/*/d", 4, &probe, &f);
