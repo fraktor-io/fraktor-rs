@@ -20,12 +20,15 @@ use crate::{
   paths,
   position::Position,
   pub_api::{has_cfg_test, impl_target_ident},
+  remediation::Remediation,
   rule::Rule,
   sink::Sink,
   source_file::SourceFile,
 };
 
 use caller_index::{Candidate, FnKind, canonical_path};
+
+const SCAN_ERROR_HELP: &str = "Resolve the file I/O or directory scan error reported above so caller indexing can complete and verify whether this `pub fn` has production callers.";
 
 /// Flags `pub fn` helpers in internal / non-facade production modules with zero
 /// non-test callers across the workspace (#214).
@@ -34,6 +37,10 @@ pub(crate) struct InternalPubFn;
 impl Rule for InternalPubFn {
   fn id(&self) -> &'static str {
     "internal-pub-fn"
+  }
+
+  fn help(&self) -> &'static str {
+    "Remove the unused/test-only `pub fn` and test through the public production boundary or a `*_test.rs` module, or narrow its visibility to `pub(crate)` or private if only used internally; do not add suppression comments."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -75,7 +82,11 @@ impl Rule for InternalPubFn {
     let crate_index = match scan_root.map(|root| cx.workspace.crate_caller_index(root)) {
       | Some(Ok(index)) => Some(index),
       | Some(Err(err)) => {
-        sink.report(candidates[0].0, format!("cannot verify `internal-pub-fn` callers: {err}"));
+        sink.report_with_help(
+          candidates[0].0,
+          format!("cannot verify `internal-pub-fn` callers: {err}"),
+          Remediation::from_non_empty(SCAN_ERROR_HELP),
+        );
         return;
       },
       | None => None,
@@ -93,7 +104,11 @@ impl Rule for InternalPubFn {
           | None => match cx.workspace.workspace_caller_index(ws_root) {
             | Ok(index) => workspace_index.insert(index),
             | Err(err) => {
-              sink.report(pos, format!("cannot verify `internal-pub-fn` callers: {err}"));
+              sink.report_with_help(
+                pos,
+                format!("cannot verify `internal-pub-fn` callers: {err}"),
+                Remediation::from_non_empty(SCAN_ERROR_HELP),
+              );
               return;
             },
           },

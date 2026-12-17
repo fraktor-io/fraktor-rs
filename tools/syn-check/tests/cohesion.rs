@@ -7,7 +7,7 @@ use std::{
   sync::atomic::{AtomicUsize, Ordering},
 };
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use syn_check::rule_ids;
 
 const DIR: &str = "crates/sample/src";

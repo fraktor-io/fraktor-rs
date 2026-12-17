@@ -10,8 +10,8 @@ use syn::{
 };
 
 use crate::{
-  ast, check_context::CheckContext, layout::Layout, paths, position::Position, rule::Rule, sink::Sink,
-  source_file::SourceFile, workspace::Workspace,
+  ast, check_context::CheckContext, layout::Layout, paths, position::Position, remediation::Remediation, rule::Rule,
+  sink::Sink, source_file::SourceFile, workspace::Workspace,
 };
 
 /// Forbids `#[cfg(feature = "std")]` and `use std::...` in platform-independent
@@ -22,6 +22,10 @@ pub(crate) struct CfgStdForbid;
 impl Rule for CfgStdForbid {
   fn id(&self) -> &'static str {
     "cfg-std-forbid"
+  }
+
+  fn help(&self) -> &'static str {
+    "Keep `kernel` `no_std`-compatible: move `std`-dependent code into `adaptor`, replace `std::` imports with `core::`/`alloc::`, and import `Arc`/`Weak` from `crate::kernel::sync` without suppression comments."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -41,7 +45,7 @@ impl Rule for CfgStdForbid {
       Visitor { findings: Vec::new(), allow_std: ast.attrs.iter().any(attr_is_cfg_test), check_alloc_arc };
     visitor.visit_file(ast);
     for (at, kind) in visitor.findings {
-      sink.report(at, kind.message(cx.layout));
+      sink.report_with_help(at, kind.message(cx.layout), kind.help(cx.layout));
     }
   }
 }
@@ -101,6 +105,25 @@ impl Violation {
         "`use alloc::sync::{Arc, Weak}` の直接使用が検出されました。thumbv6m（`portable_atomic_util`）互換を保つため `crate::kernel::sync::{Arc, Weak}` を使ってください（trait object 化は `Arc::from(Box::new(v) as Box<dyn ...>)`）".to_string()
       },
     }
+  }
+
+  fn help(&self, layout: Layout) -> Remediation {
+    let destination = match layout {
+      | Layout::Legacy => "the std-enabled crate",
+      | Layout::Ng => "`adaptor`",
+    };
+    let text = match self {
+      | Self::CfgStd => format!(
+        "Move `std`-dependent logic into {destination} (behind a `port` trait if `kernel` calls it) and remove `#[cfg(feature = \"std\")]`."
+      ),
+      | Self::UseStd => format!(
+        "Replace `use std::...` with `core::` or `alloc::` equivalents, or move the `std`-dependent code into {destination}."
+      ),
+      | Self::UseAllocSyncArc => {
+        "Replace `use alloc::sync::{Arc, Weak}` with `use crate::kernel::sync::{Arc, Weak};` (for trait objects, use `Arc::from(Box::new(v) as Box<dyn ...>)`).".to_string()
+      },
+    };
+    Remediation::from_non_empty(text)
   }
 }
 
