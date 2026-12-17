@@ -22,7 +22,7 @@ use core::fmt;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 
-/// The failure of an actor that received [`Terminated`](super::Terminated) and
+/// The failure of an actor that received [`Terminated`](crate::kernel::actor::Terminated) and
 /// left it unhandled.
 ///
 /// Mirrors `org.apache.pekko.actor.DeathPactException`, which `Actor.unhandled`

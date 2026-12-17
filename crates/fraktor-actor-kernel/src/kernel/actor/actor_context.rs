@@ -27,14 +27,13 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
-use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
+use crate::kernel::actor::supervision::{ActorError, DeathPactException, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorCreationError;
 use crate::kernel::actor::ActorSelection;
 use crate::kernel::actor::BehaviorStack;
-use crate::kernel::actor::DeathPactException;
 use crate::kernel::actor::DebugSettings;
 use crate::kernel::actor::DeliveryToken;
 use crate::kernel::actor::FunctionRef;
