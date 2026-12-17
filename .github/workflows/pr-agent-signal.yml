@@ -8,8 +8,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: pr-agent-signal-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: pr-agent-signal-${{ github.event.pull_request.number }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   signal:
