@@ -27,6 +27,7 @@ pub mod envelope_header;
 pub mod framing;
 pub mod handshake;
 pub mod quarantine;
+pub mod remote_watcher;
 mod restart_window;
 pub mod system_message;
 
