@@ -25843,7 +25843,7 @@ nodes:
     module: remote
     class: InboundControlJunctionSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25854,14 +25854,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/inbound_control_junction_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala
   name: remote:InboundHandshakeSpec
   kind: test
@@ -26248,7 +26249,7 @@ nodes:
     module: remote
     class: OutboundControlJunctionSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -26259,14 +26260,22 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/outbound_control_junction_spec.rs
+    tests_not_counted:
+    - test: remote_control_junction_replay
+      kind: auxiliary
+      reason: 'Quint MBT positive trace replay against InboundControlJunction, OutboundControlJunction, and ActorSelectionQueueDistributor (#442).'
+    - test: remote_control_junction_rejects_mutants
+      kind: auxiliary
+      reason: 'Quint MBT negative control mutant divergence assertions for remote_control_junction (#442).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala
   name: remote:OutboundHandshakeSpec
   kind: test
@@ -28042,7 +28051,7 @@ nodes:
     module: remote
     class: ActorSelectionQueueDistributionSpec
     test_cases_approx: 15
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -28053,14 +28062,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 15
+    passing: 15
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/actor_selection_queue_distribution_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ArteryTransportShutdownSpec.scala
   name: remote:ArteryTransportShutdownSpec
   kind: test
