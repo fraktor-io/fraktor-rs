@@ -1,5 +1,5 @@
 {
-  "rust_paths": ["tools/xtask/coverage-domain/src/*", "tools/xtask/xtask/src/bin/coverage/*", "specs/quint/coverage_pipeline.qnt"],
+  "rust_paths": ["tools/xtask/coverage-domain/src/*", "tools/xtask/xtask/src/bin/coverage/*", "tools/xtask/specs/coverage_pipeline.qnt"],
   "lean_paths": ["tools/lean/Coverage.lean", "tools/lean/Coverage/*"],
   "axioms_file": "Coverage/Axioms.lean",
   "extract": {

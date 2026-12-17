@@ -1,5 +1,5 @@
 {
-  "spec": "tools/xtask/xtask/pr_readiness.qnt",
+  "spec": "tools/xtask/specs/pr_readiness.qnt",
   "main": "pr_readiness",
   "invariant": "safe",
   "max_steps": 31,

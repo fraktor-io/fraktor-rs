@@ -9,7 +9,7 @@ module pr_readiness_budget {
   action failedRead = all {phase==0,phase'=1,sent'=capacity,corrected'=capacity}
   action partial = all {phase==1,phase'=2,sent'=capacity,corrected'=0}
   action recover = all {phase==2,phase'=3,sent'=138-sent,corrected'=0}
-  action deferredUpdate = all {phase==3, phase'=4, sent'=capacity, corrected'=capacity}
+  action deferredUpdate = all {phase==3 or phase==4, phase'=4, sent'=capacity, corrected'=capacity}
   action step = any {failedRead,partial,recover,deferredUpdate}
   val safe = and { (phase==1 or phase==4) implies sent==corrected,22+11+sent*2<=200 }
   run quotaTest = init.then(failedRead).then(all{assert(safe),partial})
