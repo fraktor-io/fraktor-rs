@@ -171,7 +171,7 @@ fn routing_matches_the_model_for_random_sequences() {
     });
     let stream = spec.system().event_stream();
     stream.subscribe(Some(collector.clone()), EventClass::of::<DeadLetter>());
-    stream.subscribe(Some(collector.clone()), EventClass::of::<SuppressedDeadLetter>());
+    stream.subscribe(Some(collector), EventClass::of::<SuppressedDeadLetter>());
     // The Terminated of the stopped actor reaches the test actor only; the
     // collector is subscribed after the stop, so it sees no leftovers.
 
@@ -239,7 +239,7 @@ fn listener_core_matches_the_model_for_random_sequences() {
     let dead_letters = spec.system().dead_letters();
     let sender = spec.test_actor();
     let recipient = dead_letters.clone();
-    let mut core = DeadLetterListener::new(settings, dead_letters.clone());
+    let mut core = DeadLetterListener::new(settings, dead_letters);
 
     // Model state.
     let mut count: u32 = 0;
@@ -352,7 +352,7 @@ fn suppressed_event_for_a_stopped_subscriber_does_not_circulate() {
   stream.subscribe(Some(subscriber.clone()), EventClass::of::<SuppressedDeadLetter>());
   // A suppressed payload to the stopped actor publishes a
   // SuppressedDeadLetter, whose delivery to the stopped subscriber fails.
-  stopped.tell(SuppressedMsg, sender.clone());
+  stopped.tell(SuppressedMsg, sender);
   spec.system_mut().run_until_idle();
 
   let actual = collected.lock().expect("the collector lock is not poisoned").clone();
@@ -382,7 +382,7 @@ fn selection_message_is_not_overtaken_by_a_later_direct_send() {
 
   let target = spec.system_mut().actor_of(echo_actor_props());
   spec.system().actor_selection(&target.path()).tell(NormalMsg(1), sender.clone());
-  target.tell(PoisonPill, sender.clone());
+  target.tell(PoisonPill, sender);
   spec.system_mut().run_until_idle();
 
   // The echo actor received the selection message and replied before it
@@ -436,7 +436,7 @@ fn listener_with_no_suspend_duration_stops_itself_after_an_unresolved_selection(
   let probe_path = probe.path().to_string();
   let parent = probe_path.rsplit_once('/').map(|(head, _)| head).expect("the probe path has a parent");
   let nobody = ActorPath::from_string(&format!("{parent}/nobody")).expect("the sibling path parses");
-  spec.system().actor_selection(&nobody).tell("lost", sender.clone());
+  spec.system().actor_selection(&nobody).tell("lost", sender);
   spec.system_mut().run_until_idle();
 
   let terminated: Terminated = spec.expect_msg_type();
@@ -456,7 +456,7 @@ fn listener_with_no_suspend_duration_stops_itself_after_a_direct_tell_to_dead_le
   let listener = spec.system_mut().start_dead_letter_listener(DeadLetterSettings::new(limit, None));
   spec.test_kit_mut().watch(&listener);
 
-  spec.system().dead_letters().tell("lost", sender.clone());
+  spec.system().dead_letters().tell("lost", sender);
   spec.system_mut().run_until_idle();
 
   let terminated: Terminated = spec.expect_msg_type();
@@ -500,7 +500,7 @@ fn listener_with_no_suspend_duration_stops_itself_when_a_stopped_actors_stash_re
 
   let stasher = spec.system_mut().actor_of(Props::new(|| StashAndStop));
   stasher.tell("hold", sender.clone());
-  stasher.tell("stop", sender.clone());
+  stasher.tell("stop", sender);
   spec.system_mut().run_until_idle();
 
   let terminated: Terminated = spec.expect_msg_type();
