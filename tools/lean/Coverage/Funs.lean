@@ -71,4 +71,29 @@ def shared_site
        else ok false
   else ok false
 
+/-- [coverage_domain::wrapped]:
+    Source: 'coverage-domain/src/lib.rs', lines 31:0-33:1
+    Visibility: public -/
+def wrapped (decimal_exponent : Std.U32) : Result Bool := do
+  ok (decimal_exponent >= 18#u32)
+
+/-- [coverage_domain::lines_agree]:
+    Source: 'coverage-domain/src/lib.rs', lines 38:0-49:1
+    Visibility: public -/
+def lines_agree
+  (file : Option Bool) (function : Option Bool) (wrapped1 : Bool) :
+  Result Bool
+  := do
+  match file with
+  | none => match function with
+            | none => ok true
+            | some _ => ok false
+  | some file_hit =>
+    match function with
+    | none => ok false
+    | some function_hit =>
+      if wrapped1
+      then ok true
+      else ok (file_hit = function_hit)
+
 end coverage_domain

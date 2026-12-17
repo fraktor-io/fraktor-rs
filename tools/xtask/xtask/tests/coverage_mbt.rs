@@ -5,6 +5,7 @@ mod replay {
   use md5::{Digest, Md5};
   use serde_json::{json, Value};
   use std::{
+    collections::BTreeMap,
     env, fs,
     os::unix::fs::symlink,
     path::Path,
@@ -30,7 +31,14 @@ mod replay {
         let name =
           if line == 14 { format!("caller{}::REGISTRATION::{{closure#0}}", i % 5) } else { format!("fn{line}<{i}>") };
         raw += &format!("FN:{line},{name}\n");
-        funcs += &format!("{name}:\n{line}|{hit}|{source}\n");
+        // Line 3 is unhit in the file view. One instance hits it, and in
+        // "wrapped" another carries the -1 that cancelled that hit.
+        let count = match (fault, line, i) {
+          | ("wrapped" | "disagree", 3, 0) => "1".to_owned(),
+          | ("wrapped", 3, 1) => "18.4E".to_owned(),
+          | _ => hit.to_string(),
+        };
+        funcs += &format!("{name}:\n{line}|{count}|{source}\n");
         if size > 1 {
           view += &format!("  | {name}:\n");
         }
@@ -45,8 +53,9 @@ mod replay {
         raw += &format!("DA:{i},{}\n", covered(i));
       }
     }
-    let totals = "LF:14\nLH:12\nend_of_record\n";
-    (raw + totals, sf + totals, view, funcs)
+    let totals = if matches!(fault, "wrapped" | "disagree") { "LF:14\nLH:13\n" } else { "LF:14\nLH:12\n" };
+    let totals = format!("{totals}end_of_record\n");
+    (raw + &totals, sf + &totals, view, funcs)
   }
 
   fn tool(name: &str, args: &[String]) {
@@ -101,6 +110,16 @@ mod replay {
     }
   }
 
+  // "disagree" is the "wrapped" fixture without the wrapped count. Replayed
+  // against the "wrapped" trace, it must first diverge at the gate.
+  fn rejects_unwrapped_disagreement(observed: &BTreeMap<String, Value>) {
+    let cases: Value = serde_json::from_str(include_str!("data/coverage.json")).unwrap();
+    let expected = cases["wrapped"].as_array().unwrap();
+    let mutant = observed["disagree"].as_array().unwrap();
+    let first = expected.iter().zip(mutant).position(|(want, got)| want != got);
+    assert_eq!(first.map(|step| &expected[step][0]), Some(&json!("gate")));
+  }
+
   pub fn run() {
     let args: Vec<_> = env::args().collect();
     let name = Path::new(&args[0]).file_name().unwrap().to_str().unwrap();
@@ -115,7 +134,8 @@ mod replay {
       symlink(env::current_exe().unwrap(), root.join(tool)).unwrap();
     }
     let cases: Value = serde_json::from_str(include_str!("data/coverage.json")).unwrap();
-    assert_eq!(cases.as_object().unwrap().len(), 8);
+    let mut observed_traces = BTreeMap::new();
+    assert_eq!(cases.as_object().unwrap().len(), 10);
     for (fault, expected) in cases.as_object().unwrap() {
       let dir = root.join(fault);
       fs::create_dir_all(dir.join("crates/demo/src")).unwrap();
@@ -154,8 +174,18 @@ mod replay {
         Command::new(cli).arg("collect").current_dir(&dir).env("SCENARIO", fault).env("PATH", &root).output().unwrap();
       let trace = fs::read_to_string(dir.join("diagnostics/trace.json")).unwrap();
       let observed: Value = serde_json::from_str(&trace).unwrap();
+      observed_traces.insert(fault.clone(), observed.clone());
       assert_eq!(&observed, expected, "{fault} {}", String::from_utf8_lossy(&run.stderr));
       assert_eq!(run.status.success(), expected[5][3] == true);
+      if matches!(&fault[..], "wrapped" | "disagree") {
+        let agrees = coverage_domain::lines_agree(Some(false), Some(true), fault == "wrapped");
+        assert_eq!(run.status.success(), agrees, "{fault}: line 3 decision");
+        let log = dir.join("diagnostics/aaaa/reconciliation.log");
+        assert_eq!(log.exists(), !agrees, "{fault}: reconciliation log");
+        if !agrees {
+          assert!(fs::read_to_string(log).unwrap().contains("3|0|work() (function and file lines disagree)"));
+        }
+      }
       assert_eq!(dir.join("llvm.info").exists(), run.status.success());
       assert!(dir.join("diagnostics/bbbb/status").exists());
       if fault == "mismatch" {
@@ -174,6 +204,7 @@ mod replay {
         assert!(lines.contains("LF:14\nLH:13"));
       }
     }
+    rejects_unwrapped_disagreement(&observed_traces);
     let mut paths = Vec::new();
     for _ in 0..2 {
       let out = Command::new(cli)
@@ -218,7 +249,7 @@ mod replay {
       assert!(wf.find("cargo run").unwrap() < wf.find(artifact).unwrap());
     }
     fs::remove_dir_all(root).unwrap();
-    println!("{}", json!({"traces":8,"states":48}));
+    println!("{}", json!({"traces":10,"states":60}));
   }
 }
 fn main() {
