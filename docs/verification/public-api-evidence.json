@@ -3228,6 +3228,15 @@
     ],
     "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
   },
+  "serialized-suspendable-execution-context": {
+    "mbt": [
+      "serialized-suspendable-execution-context"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/serialized_suspendable_execution_context.qnt#invariant"
+    ],
+    "scope": "投入順の直列実行、1 回の掃き出しで throughput 件までの実行、一時停止中の手放しと再開時の再投入を、Quint の不変条件と実 Rust の再生で照合する。負の対照 serialized-suspendable-execution-context-mutants を退ける。"
+  },
   "remote-control-junction": {
     "mbt": [
       "remote-control-junction"

@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/serialized_suspendable_execution_context.qnt",
+  "source": "crates/fraktor-actor/tests/serialized_suspendable_execution_context_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/execution_context/serialized_suspendable_execution_context.rs"
+  ],
+  "package": "fraktor-actor",
+  "target": "serialized_suspendable_execution_context_mbt_test",
+  "test": "serialized_suspendable_execution_context_rejects_each_mutant",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-actor/tests/serialized_suspendable_execution_context_ignores_throughput_traces.json",
+    "crates/fraktor-actor/tests/serialized_suspendable_execution_context_runs_while_suspended_traces.json",
+    "crates/fraktor-actor/tests/serialized_suspendable_execution_context_no_resubmit_after_sweep_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

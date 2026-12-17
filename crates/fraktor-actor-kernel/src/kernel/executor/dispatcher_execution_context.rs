@@ -20,7 +20,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::any::{self, Any};
+use core::any::Any;
 use core::time::Duration;
 
 use portable_atomic::{AtomicBool, Ordering};
@@ -34,7 +34,7 @@ use crate::kernel::dispatch::{
   DispatchFailureReporting, LazyDispatcherExecutor, ManualExecutor, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
-use crate::kernel::execution_host::catch_unwind;
+use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution};
@@ -383,14 +383,4 @@ fn publish_error(
   if let Some(sink) = sink {
     sink.publish(&error);
   }
-}
-
-fn describe_panic_payload(payload: &(dyn Any + Send)) -> (&'static str, Option<String>) {
-  if let Some(text) = payload.downcast_ref::<&'static str>() {
-    return (any::type_name::<&str>(), Some(String::from(*text)));
-  }
-  if let Some(text) = payload.downcast_ref::<String>() {
-    return (any::type_name::<String>(), Some(text.clone()));
-  }
-  (any::type_name::<Box<dyn Any + Send>>(), None)
 }
