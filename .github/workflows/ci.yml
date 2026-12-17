@@ -138,7 +138,7 @@ jobs:
     steps:
       - name: Record the job's start
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         shell: bash
@@ -207,8 +207,8 @@ jobs:
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 scripts/report_qnt_gaps_test.py
-      - uses: astral-sh/setup-uv@v6
-      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
@@ -444,7 +444,7 @@ jobs:
     outputs:
       last-step-result: ${{ steps.aislop.outcome }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # The gates that compare with a base (check_direct_spin_mutex.py,
       # check_changed_origins.py, spec_port_gaps_guard.py) read the test
       # merge's first parent on a pull_request and MBT_BASE_SHA otherwise.
@@ -464,19 +464,19 @@ jobs:
             && ! git cat-file -e "${MBT_BASE_SHA}^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$MBT_BASE_SHA"
           fi
-      - uses: astral-sh/setup-uv@v6
-      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # check runs cargo fmt; a Draft PR, which skips check, runs it here (#640).
       - name: cargo fmt
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: cargo fmt --check
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
-      - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@aislop-check-v13
+      - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@f7401a3e56130fb5881711a1bd820474a0af7dc2 # aislop-check-v13
       - name: npm ci
         run: npm ci
       - name: Pekko source
@@ -581,7 +581,7 @@ jobs:
       matrix: ${{ steps.choose.outputs.matrix }}
       specs: ${{ steps.choose.outputs.specs }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -621,11 +621,11 @@ jobs:
     outputs:
       ran: ${{ steps.ran.outputs.ran }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # Only the MBT part builds Rust; the others would save an empty cache.
       # Cache per shard so shards never contend, and omit the root workspace
       # on Shard 2 (which builds only tools/kernel-source-tests) (#127, #168).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ matrix.part == 'mbt' && matrix.shard != 2 }}
         with:
           key: quint-mbt-${{ matrix.shard }}
@@ -633,13 +633,13 @@ jobs:
           workspaces: |
             .
             tools/kernel-source-tests
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}
         with:
           key: quint-mbt-${{ matrix.shard }}
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -724,7 +724,7 @@ jobs:
       condition-one-coverage: ${{ steps.select.outputs.condition-one-coverage }}
       docs-only: ${{ steps.select.outputs.docs-only }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -773,7 +773,7 @@ jobs:
     outputs:
       last-step-result: ${{ steps.fast_gates.outcome }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         shell: bash
@@ -825,7 +825,7 @@ jobs:
             args=(pr --repo "$GITHUB_REPOSITORY" --number "$PR_NUMBER")
           fi
           python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Fast gates (docs-only)
         id: fast_gates
         run: bash scripts/check_fast_gates.sh --docs-only
@@ -852,8 +852,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/no-std-reentry-verify
@@ -897,8 +897,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
@@ -944,8 +944,8 @@ jobs:
       CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_LINKER: arm-linux-gnueabi-gcc
       CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_RUNNER: qemu-arm -L /usr/arm-linux-gnueabi
     steps:
-      - uses: actions/checkout@v6
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: scripts/issue-263/irq-model
@@ -1007,10 +1007,10 @@ jobs:
       contents: read
     steps:
       # The scenarios run build scripts; none of them needs the token.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: |
@@ -1053,10 +1053,10 @@ jobs:
       contents: read
     steps:
       # The link runs build scripts; none of them needs the token.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/embedded-link-check
@@ -1083,10 +1083,10 @@ jobs:
       RUSTFLAGS: -C instrument-coverage
       CARGO_TARGET_DIR: target/fsm-timer-scan-coverage
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: fsm-timer-scan-coverage
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -1122,10 +1122,10 @@ jobs:
       RUSTFLAGS: -C instrument-coverage
       CARGO_TARGET_DIR: target/condition-one-coverage
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: condition-one-coverage
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -1153,8 +1153,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: cargo test (host DNS configuration)
@@ -1181,7 +1181,7 @@ jobs:
       CARGO_INCREMENTAL: '1'
       CARGO_TERM_COLOR: never
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Install pinned Rust and cargo-mutants
@@ -1214,7 +1214,7 @@ jobs:
           echo "$status" > "$output/exit-code.txt"
           git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
           exit "$status"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ always() }}
         with:
           name: cargo-mutants-counter-matrix
@@ -1232,7 +1232,7 @@ jobs:
       issues: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           filter: blob:none

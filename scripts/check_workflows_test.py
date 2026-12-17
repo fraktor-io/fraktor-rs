@@ -87,7 +87,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: cargo test (host DNS configuration)
         run: |
           cargo test -p fraktor-actor-adaptor-std --lib system_host_dns_configuration
@@ -333,7 +333,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 """
         self.assertEqual(rules(missing), ["rust-cache-save-policy"])
 
@@ -347,7 +347,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: {bad_value}
 """
@@ -364,7 +364,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: {good_value}
 """
@@ -378,7 +378,8 @@ jobs:
             "Actions/Checkout@v4",
         ):
             with self.subTest(uses=uses):
-                self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), ["pull-request-target-checkout"])
+                expected = ["action-pin"] if uses.endswith("@v4") else []
+                self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), expected + ["pull-request-target-checkout"])
 
     def test_pull_request_target_without_a_checkout_passes(self):
         labeler = "actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13"
@@ -386,7 +387,7 @@ jobs:
 
     def test_a_checkout_on_pull_request_passes(self):
         on_pr = PULL_REQUEST_TARGET.replace("pull_request_target", "pull_request")
-        self.assertEqual(rules(on_pr.format(uses="actions/checkout@v4")), [])
+        self.assertEqual(rules(on_pr.format(uses="actions/checkout@11d5960a326750d5838078e36cf38b85af677262")), [])
 
 
 # A pull_request_target run holds a write token and the base's secrets, so a checkout hands both to PR code (#501).
@@ -744,6 +745,52 @@ class CheckPrJobsTest(unittest.TestCase):
         self.assertIn(warning_line, text)
         result = self.run_id_allocator_with_listed_armv5te(self.check_pr(text.replace(warning_line, pre_fix, 1)))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+
+class ActionPinTests(unittest.TestCase):
+    def test_external_steps_require_exact_lowercase_commit(self):
+        for ref in ("v6", "main", "abc1234", "A" * 40, "a" * 39, "a" * 41, "g" * 40, "a" * 40 + "/extra"):
+            with self.subTest(ref=ref):
+                uses = f"owner/repo/subdir@{ref}"
+                text = f"permissions: {{}}\njobs:\n  build:\n    steps:\n      - uses: '{uses}'"
+                violations = check_workflows.lint("example.yml", text)
+                self.assertEqual([v.rule for v in violations], ["action-pin"])
+                self.assertIn(uses, violations[0].message)
+
+    def test_reusable_workflows_and_local_paths(self):
+        text = """
+permissions: {}
+jobs:
+  external:
+    uses: owner/repo/.github/workflows/build.yml@main
+  local:
+    uses: ./.github/workflows/build.yml
+  build:
+    steps:
+      - uses: ./.github/actions/build
+      - uses: docker://alpine:3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          uses: input/value@v1
+"""
+        self.assertEqual(rules(text), ["action-pin"])
+        self.assertEqual(rules(text.replace("@main", "@" + "a" * 40)), [])
+
+    def test_default_scan_includes_composite_steps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            action = root / "actions" / "build" / "action.yml"
+            action.parent.mkdir(parents=True)
+            action.write_text("runs:\n  using: composite\n  steps:\n    - uses: actions/cache@v5\n")
+            errors = io.StringIO()
+            with (
+                mock.patch.object(check_workflows, "WORKFLOWS", root / "workflows"),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(errors),
+            ):
+                self.assertEqual(check_workflows.main([]), 1)
+            self.assertIn(f"{action}: [action-pin]", errors.getvalue())
+            self.assertEqual(check_workflows.lint(str(action), action.read_text().replace("v5", "a" * 40)), [])
 
 
 class LeanVerifyRunnerSelectionTest(unittest.TestCase):
