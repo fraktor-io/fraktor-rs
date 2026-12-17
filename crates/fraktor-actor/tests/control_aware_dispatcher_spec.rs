@@ -45,7 +45,7 @@ struct SelfSendingControlActor {
 
 impl Actor for SelfSendingControlActor {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    let me = context.self_ref().clone();
+    let me = context.self_ref();
     me.tell("test", me.clone());
     me.tell("test2", me.clone());
     me.tell(ImportantMessage, me.clone());

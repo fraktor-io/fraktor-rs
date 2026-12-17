@@ -146,7 +146,7 @@ fn unstash_all_puts_the_stash_ahead_of_messages_in_the_local_queue() {
   let mut probe = TestProbe::new(spec.system_mut());
   let stasher = spec.system_mut().actor_of(Stasher::props(probe.ref_handle()));
   let burst = spec.system_mut().actor_of(Props::new({
-    let target = stasher.clone();
+    let target = stasher;
     move || Burst { target: target.clone(), texts: &["a", "b", "go", "c", "d"] }
   }));
 
