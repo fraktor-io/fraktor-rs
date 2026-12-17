@@ -55,9 +55,7 @@ theorem observed_overwrite_requires_repair (state : Delivery) (acked correcting 
     (pr_readiness_domain.delivery.posted state acked correcting >>=
       pr_readiness_domain.delivery.must_repair) = ok true := by
   cases state <;> cases acked <;> cases correcting <;>
-    first
-    | rfl
-    | simp [pr_readiness_domain.delivery.must_repair] at unsettled
+    simp_all [pr_readiness_domain.delivery.posted, pr_readiness_domain.delivery.must_repair, bind_ok]
 
 theorem blocked_sends_nothing (acked correcting : Bool) :
     pr_readiness_domain.delivery.posted .Blocked acked correcting = ok Delivery.Blocked ∧
