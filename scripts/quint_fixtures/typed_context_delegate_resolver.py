@@ -15,6 +15,7 @@ FIXTURE = Fixture(
         "delegateConsumedUnhandledSwitchTest",
         "delegateFailureResumeTest",
         "resolverOriginAndMinimalTest",
+        "resolverDeserDebugLoggingTest",
     ),
     fields=("activeBehavior", "lastEvent", "unhandledCount", "lastSerialized", "lastResolved"),
     mutants=(
@@ -59,6 +60,18 @@ FIXTURE = Fixture(
             "allows_foreign_cell",
             (('    val foreignOutcome = "Rejected"', '    val foreignOutcome = "Sys2"'),),
             runs=("resolverOriginAndMinimalTest",),
+        ),
+        # Bug: deserialization debug logging is skipped even when Debug is enabled (#429).
+        Mutant(
+            "skips_deser_debug_log",
+            (
+                (
+                    '    val deserLogOnInvalid = if (debugEnabled) "DeserDebugInvalid" else "DeserDebugSuppressed"',
+                    '    val deserLogOnInvalid = "DeserDebugSuppressed"',
+                ),
+            ),
+            runs=("resolverDeserDebugLoggingTest",),
+            violates=("deserDebugLoggingMatchesFilter", "resolveInvalidPath"),
         ),
     ),
 )

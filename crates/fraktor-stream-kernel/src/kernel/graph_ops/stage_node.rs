@@ -39,10 +39,11 @@ pub(crate) struct StageNode {
   inlets: Vec<PortSlot>,
   outlets: Vec<PortSlot>,
   attributes: Attributes,
+  island_id: usize,
 }
 
 impl StageNode {
-  pub(crate) fn from_stage_ref<G: GraphStage>(stage: StageRef<G>, attributes: Attributes) -> Self {
+  pub(crate) fn from_stage_ref<G: GraphStage>(stage: StageRef<G>, attributes: Attributes, island_id: usize) -> Self {
     let inlets = vec![PortSlot::new(); stage.inlet_count()];
     let outlets = vec![PortSlot::new(); stage.outlet_count()];
     let factory_fn: BoxedNodeFactory = Box::new(move |ins, outs, cx| {
@@ -50,7 +51,17 @@ impl StageNode {
       Ok((logic, Box::new(mat) as AnyMat))
     });
     let factory: NodeFactory = Arc::from(factory_fn);
-    Self { factory, inlets, outlets, attributes }
+    Self { factory, inlets, outlets, attributes, island_id }
+  }
+
+  pub(crate) const fn island_id(&self) -> usize {
+    self.island_id
+  }
+  pub(crate) fn set_island_id(&mut self, island_id: usize) {
+    self.island_id = island_id;
+  }
+  pub(crate) const fn attributes(&self) -> &Attributes {
+    &self.attributes
   }
 
   pub(crate) fn inlet_slot(&self, port: usize) -> PortSlot {

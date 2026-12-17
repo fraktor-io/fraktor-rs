@@ -38,6 +38,8 @@ pub struct PartialGraph<S, M> {
   pub(crate) ops: Vec<MatOp>,
   pub(crate) slot_count: usize,
   pub(crate) root_slot: usize,
+  pub(crate) island_count: usize,
+  pub(crate) island_attributes: Vec<Attributes>,
   pub(crate) shape: S,
   pub(crate) attributes: Attributes,
   _mat: PhantomData<fn(M) -> M>,
@@ -51,6 +53,8 @@ impl<S: Shape, M> Clone for PartialGraph<S, M> {
       ops: self.ops.clone(),
       slot_count: self.slot_count,
       root_slot: self.root_slot,
+      island_count: self.island_count,
+      island_attributes: self.island_attributes.clone(),
       shape: self.shape.reindex(0),
       attributes: self.attributes.clone(),
       _mat: PhantomData,
@@ -59,15 +63,28 @@ impl<S: Shape, M> Clone for PartialGraph<S, M> {
 }
 
 impl<S: Shape, M: Send + 'static> PartialGraph<S, M> {
-  pub(crate) const fn new(
+  pub(crate) fn new(
     nodes: Vec<StageNode>,
     edges: Vec<GraphEdge>,
     ops: Vec<MatOp>,
     slot_count: usize,
     root_slot: usize,
+    island_attributes: Vec<Attributes>,
     shape: S,
   ) -> Self {
-    Self { nodes, edges, ops, slot_count, root_slot, shape, attributes: Attributes::none(), _mat: PhantomData }
+    let island_count = island_attributes.len();
+    Self {
+      nodes,
+      edges,
+      ops,
+      slot_count,
+      root_slot,
+      island_count,
+      island_attributes,
+      shape,
+      attributes: Attributes::none(),
+      _mat: PhantomData,
+    }
   }
 
   /// Runs `block` once to construct an immutable, reusable [`PartialGraph`].
@@ -142,6 +159,8 @@ impl<S: Shape, M: Send + 'static> PartialGraph<S, M> {
       ops: self.ops,
       slot_count: self.slot_count,
       root_slot: self.root_slot,
+      island_count: self.island_count,
+      island_attributes: self.island_attributes,
       shape: f(self.shape),
       attributes: self.attributes,
       _mat: PhantomData,
@@ -171,6 +190,8 @@ impl<S: Shape, M: Send + 'static> PartialGraph<S, M> {
       ops: self.ops,
       slot_count: self.slot_count,
       root_slot: to,
+      island_count: self.island_count,
+      island_attributes: self.island_attributes,
       shape: self.shape,
       attributes: self.attributes,
       _mat: PhantomData,

@@ -115,7 +115,7 @@ fn the_waker_of_an_awaiting_task_is_cloned_dropped_and_woken_outside_the_lock() 
   handle.release_awaiter();
   assert!(handle.poll_result(&waker(&probe)).is_pending(), "a poll after the release keeps a waker again");
   let sender = replier.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-  sender.expect("the responder kept the ask's sender").tell("reply", responder.clone());
+  sender.expect("the responder kept the ask's sender").tell("reply", responder);
   assert!(handle.poll_result(&waker(&probe)).is_ready(), "a poll of the settled ask keeps no waker");
 
   assert!(probe.calls.load(Ordering::SeqCst) >= 12, "every path ran: {}", probe.calls.load(Ordering::SeqCst));

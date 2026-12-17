@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain"]
+members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain"]
 resolver = "2"
 
 [package]
@@ -17,5 +17,15 @@ edition = "2021"
 publish = false
 license = "Apache-2.0"
 
+[dev-dependencies.pr-signal-yaml]
+path = "pr-signal-yaml"
+
+[[test]]
+name = "signal_policy_mbt"
+path = "xtask/tests/signal_policy_mbt.rs"
+
 [dependencies]
 serde_json = "1"
+
+[dev-dependencies]
+workflows-domain = { path = "workflows-domain" }

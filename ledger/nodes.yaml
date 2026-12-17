@@ -3301,7 +3301,25 @@ nodes:
       reason: "#256 の負の対照。無い dispatcher と先の無い別名の lookup は断られ、別の dispatcher は既定の dispatcher と等しくならないことを示す（lookup の5件が引いた dispatcher を比べていることの裏付け）。"
     - test: deployment_without_pool_dispatcher_does_not_configure_pool_dispatcher
       kind: auxiliary
-      reason: "#1754 の負の対照。pool_dispatcher_given が false の deployment 節では pool-dispatcher が構成されず、true の固定パス・ワイルドカードパスだけ構成されることを示す。"
+      reason: "#1754・#88 の負の対照。pool_dispatcher_given が false の deployment 節では pool-dispatcher が構成されず、true でも実パス一致の固定パスだけ構成されワイルドカード節（/wild/* -> /wild/a）には一致しないことを示す（Dispatchers.scala:157, 218-220）。"
+    - test: pool_dispatcher_applies_own_parallelism_and_throughput_ahead_of_defaults
+      kind: auxiliary
+      reason: "#88 の実経路検証。deployment pool-dispatcher が既定 dispatcher にフォールバックする前に自身の parallelism と throughput を適用することを示す。"
+    - test: config_only_dispatchers_apply_own_executor_settings_and_fallback_unset_fields
+      kind: auxiliary
+      reason: "#88 の実経路検証。Dispatchers と DispatchSettings で構成した config-only dispatcher が自身の executor 設定と throughput を適用し、未設定項目だけ既定へフォールバックすることを示す。"
+    - test: pool_dispatcher_preserves_explicit_routee_dispatcher
+      kind: auxiliary
+      reason: "#88 の互換検証。通常の pool router で routee に明示 dispatcher が指定されている場合は pool-dispatcher で上書きせず保持することを示す（RouterConfig.scala:217-223）。"
+    - test: balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_empty_config
+      kind: auxiliary
+      reason: "#88 の互換検証。BalancingPool が実パスの pool-dispatcher 設定または空設定から専用 BalancingPool-<deployPath> dispatcher を動的登録することを示す（Balancing.scala:126-143）。"
+    - test: pinned_dispatcher_ignores_executor_settings_parallelism_and_throughput
+      kind: auxiliary
+      reason: "#88 の互換検証。PinnedDispatcher に ExecutorSettings を設定しても 1 スレッド専有と u32::MAX throughput を維持することを示す（PinnedDispatcher.scala:34-42）。"
+    - test: builtin_blocking_io_partial_override_preserves_thread_pool_and_throughput
+      kind: auxiliary
+      reason: "#88 の互換検証。default-blocking-io-dispatcher の部分上書きで既定の ThreadPool 種別と throughput=1 が補完・維持されることを示す（reference.conf:653-676）。"
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/DnsClientSpec.scala
   name: actor-tests:DnsClientSpec
@@ -7607,7 +7625,7 @@ nodes:
     module: actor-typed-tests
     class: ActorLoggingSpec
     test_cases_approx: 19
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -7618,14 +7636,61 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 20
+    ported: 14
+    passing: 14
+    excluded:
+      - name: contain the class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:133 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace caller class name reflection has no Rust equivalent; alternative test: alternative_default_logger_name_identifies_behavior_actor_type.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: contain the object class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:153 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace reflection for Scala companion object class name has no Rust equivalent; alternative test: alternative_explicit_module_logger_name_identifies_definition_module.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: contain the abstract behavior class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:164 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace reflection for Scala AbstractBehavior class name has no Rust equivalent; alternative test: alternative_explicit_struct_logger_name_identifies_behavior_struct.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: by default be amended to use Slf4jLogger
+        reason: 'ActorLoggingSpec.scala:300 (Pekko v2.0.0 9fbd2283, #429, #899). JVM pekko-slf4j HOCON classpath auto-amendment to Slf4jLogger/Slf4jLoggingFilter has no Rust equivalent; alternative test: alternative_typed_system_uses_default_logging_settings_and_filter.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: by default be amended to use Slf4jLogger when starting classic ActorSystem
+        reason: 'ActorLoggingSpec.scala:309 (Pekko v2.0.0 9fbd2283, #429, #899). JVM pekko-slf4j HOCON classpath auto-amendment for classic ActorSystem has no Rust equivalent; alternative test: alternative_classic_system_uses_default_logging_settings_and_filter.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: not be amended when use-slf4j=off
+        reason: 'ActorLoggingSpec.scala:324 (Pekko v2.0.0 9fbd2283, #429, #899). JVM ClassicActorSystem.Settings.amendSlf4jConfig with HOCON and DynamicAccess has no Rust equivalent; alternative test: alternative_custom_logging_settings_override_default_log_level.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_logging_spec.rs
+    tests_not_counted:
+      - test: alternative_default_logger_name_identifies_behavior_actor_type
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:133 caller class name reflection (#429).'
+      - test: alternative_explicit_module_logger_name_identifies_definition_module
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:153 object class name reflection (#429).'
+      - test: alternative_explicit_struct_logger_name_identifies_behavior_struct
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:164 abstract behavior class name reflection (#429).'
+      - test: alternative_typed_system_uses_default_logging_settings_and_filter
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:300 SLF4J default config amendment (#429).'
+      - test: alternative_classic_system_uses_default_logging_settings_and_filter
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:309 classic ActorSystem SLF4J default config amendment (#429).'
+      - test: alternative_custom_logging_settings_override_default_log_level
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingSpec.scala:324 use-slf4j=off config amendment (#429).'
+      - test: logging_in_an_actor_uses_final_classic_props_tags_override
+        kind: auxiliary
+        reason: 'Regression test verifying KernelActorLogger reads final classic Props::with_tags overrides (#429).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/ActorLoggingTest.java
   name: actor-typed-tests:ActorLoggingTest
   kind: test
@@ -7984,10 +8049,10 @@ nodes:
     module: actor-typed-tests
     class: AdaptationFailureSpec
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 9 of 11 cases (all 8 Behaviors::* cases plus ExtensibleBehavior handling MessageAdaptionFailure; #427, #902). Excluded 2 AbstractBehavior default-crashing cases (AdaptationFailureSpec.scala:33-36, 73, 89-101 and 38-46, 74, 89-101; Pekko v2.0.0 9fbd2283) because fraktor-actor-typed omits AbstractBehavior in favor of ExtensibleBehavior; covered by extensible_behavior_propagating_adaption_failure_crashes_actor and extensible_behavior_propagating_adaption_failure_while_handling_other_signals_crashes_actor.'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -7995,14 +8060,30 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 11
+    ported: 9
+    passing: 9
+    excluded:
+    - name: default to crash the actor or AbstractBehavior
+      reason: 'Pekko v2.0.0 (9fbd2283) AdaptationFailureSpec.scala:33-36, 73, 89-101 tests scaladsl.AbstractBehavior default receiveSignal rethrow of MessageAdaptionFailure. fraktor-actor-typed omits AbstractBehavior in favor of ExtensibleBehavior (#427, #902). Substitute test: extensible_behavior_propagating_adaption_failure_crashes_actor in crates/fraktor-testkit-typed/tests/adaptation_failure_spec.rs.'
+      approved_by: "owner (2026-12-17)"
+      approved_at: 2026-12-17
+    - name: default to crash the actor or AbstractBehavior handling other signals
+      reason: 'Pekko v2.0.0 (9fbd2283) AdaptationFailureSpec.scala:38-46, 74, 89-101 tests scaladsl.AbstractBehavior overriding onSignal for PreRestart only and falling back to AbstractBehavior default MessageAdaptionFailure rethrow. fraktor-actor-typed omits AbstractBehavior in favor of ExtensibleBehavior (#427, #902). Substitute test: extensible_behavior_propagating_adaption_failure_while_handling_other_signals_crashes_actor in crates/fraktor-testkit-typed/tests/adaptation_failure_spec.rs.'
+      approved_by: "owner (2026-12-17)"
+      approved_at: 2026-12-17
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/adaptation_failure_spec.rs
+    tests_not_counted:
+    - test: extensible_behavior_propagating_adaption_failure_crashes_actor
+      kind: auxiliary
+      reason: 'Rust alternative for AbstractBehavior default-crashing case (AdaptationFailureSpec.scala:33-36, 73, 89-101) under #427 (#902); fraktor-actor-typed omits AbstractBehavior in favor of ExtensibleBehavior.'
+    - test: extensible_behavior_propagating_adaption_failure_while_handling_other_signals_crashes_actor
+      kind: auxiliary
+      reason: 'Rust alternative for AbstractBehavior handling other signals case (AdaptationFailureSpec.scala:38-46, 74, 89-101) under #427 (#902); fraktor-actor-typed omits AbstractBehavior in favor of ExtensibleBehavior.'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/adapter/AdapterSpec.scala
   name: actor-typed-tests:AdapterSpec
   kind: test
@@ -8065,10 +8146,10 @@ nodes:
     module: actor-typed-tests
     class: AggregatorSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported all 3 cases (collect replies, timeout if not all replies received, and HotelCustomer usage example) using receive timeout, messageAdapter, and Behaviors::monitor (Part of #427).'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8076,14 +8157,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/aggregator_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/AggregatorTest.java
   name: actor-typed-tests:AggregatorTest
   kind: test
@@ -8589,7 +8671,7 @@ nodes:
     module: actor-typed-tests
     class: EventStreamDocSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8601,14 +8683,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/event_stream_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamDocTest.java
   name: actor-typed-tests:EventStreamDocTest
   kind: test
@@ -8644,7 +8727,7 @@ nodes:
     module: actor-typed-tests
     class: EventStreamSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -8655,14 +8738,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/event_stream_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamSuperClassDocTest.java
   name: actor-typed-tests:EventStreamSuperClassDocTest
   kind: test
@@ -9098,10 +9182,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatternsSpec
     test_cases_approx: 10
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'Ported 1 of 10 cases ("contain a sample for pipeToSelf") using pipe_to_self (#138); 9 remaining cases are unported.'
+    reason: 'Ported all 10 documentation interaction pattern cases including fire-and-forget, request-response, adapted response, timers, actor ask, actor askWithStatus, per-session child, standalone AskPattern ask/askWithStatus, and pipeToSelf (Part of #427).'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9110,13 +9194,14 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 1
-    passing: 1
+    ported: 10
+    passing: 10
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/interaction_patterns_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/InteractionPatternsTest.java
   name: actor-typed-tests:InteractionPatternsTest
   kind: test
@@ -9261,7 +9346,7 @@ nodes:
     module: actor-typed-tests
     class: LocalActorRefProviderLogMessagesSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -9272,14 +9357,22 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/local_actor_ref_provider_log_messages_spec.rs
+    tests_not_counted:
+      - test: local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolver_first
+        kind: auxiliary
+        reason: 'Regression test verifying deserialization debug logging stays active when MiscMessageSerializer initializes ActorRefResolver via for_system before ActorRefResolver::get (#429).'
+      - test: local_actor_ref_provider_logs_unknown_path_for_foreign_serialized_string
+        kind: auxiliary
+        reason: 'Regression test verifying typed ActorRefResolver::resolve_actor_ref(String) emits unknown (invalid) path debug log for foreign serialized addresses (#429).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/pubsub/LocalPubSubSpec.scala
   name: actor-typed-tests:LocalPubSubSpec
   kind: test
@@ -25844,7 +25937,7 @@ nodes:
     module: remote
     class: InboundControlJunctionSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25855,14 +25948,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/inbound_control_junction_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala
   name: remote:InboundHandshakeSpec
   kind: test
@@ -26249,7 +26343,7 @@ nodes:
     module: remote
     class: OutboundControlJunctionSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -26260,14 +26354,22 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/outbound_control_junction_spec.rs
+    tests_not_counted:
+    - test: remote_control_junction_replay
+      kind: auxiliary
+      reason: 'Quint MBT positive trace replay against InboundControlJunction, OutboundControlJunction, and ActorSelectionQueueDistributor (#442).'
+    - test: remote_control_junction_rejects_mutants
+      kind: auxiliary
+      reason: 'Quint MBT negative control mutant divergence assertions for remote_control_junction (#442).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala
   name: remote:OutboundHandshakeSpec
   kind: test
@@ -28044,7 +28146,7 @@ nodes:
     module: remote
     class: ActorSelectionQueueDistributionSpec
     test_cases_approx: 15
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -28055,14 +28157,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 15
+    passing: 15
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/actor_selection_queue_distribution_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ArteryTransportShutdownSpec.scala
   name: remote:ArteryTransportShutdownSpec
   kind: test
@@ -33587,7 +33690,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 4 件を fusing_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "Stage 3B (#1888) ported 4 representative cases; #114 added GraphDsl async boundary island splitting and ported 4 upstream cases to fusing_spec.rs (remaining cases tracked)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'receive-n']
     premise_flags: []
@@ -33596,12 +33699,16 @@ nodes:
     coverage: approx
   cases:
     total: 24
-    ported: 4
-    passing: 4
+    ported: 8
+    passing: 8
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/fraktor-stream-testkit/tests/fusing_spec.rs
+    tests_not_counted:
+    - test: graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_islands
+      kind: auxiliary
+      reason: "Auxiliary GraphDsl diamond and nested async-fragment island-splitting test added in #114; not an upstream FusingSpec.scala case."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
   name: stream-tests:GraphBackedFlowSpec

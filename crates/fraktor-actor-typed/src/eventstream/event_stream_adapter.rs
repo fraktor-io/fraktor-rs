@@ -22,8 +22,8 @@ use core::convert::Infallible;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Actor, ActorContext as ClassicActorContext,
-    DeadLetter as ClassicDeadLetter, Dropped as ClassicDropped, Props as ClassicProps, Terminated,
-    UnhandledMessage as ClassicUnhandledMessage,
+    DeadLetter as ClassicDeadLetter, Dropped as ClassicDropped, Props as ClassicProps,
+    SuppressedDeadLetter as ClassicSuppressedDeadLetter, Terminated, UnhandledMessage as ClassicUnhandledMessage,
   },
   event::EventStream as ClassicEventStream,
   message::Message,
@@ -32,8 +32,8 @@ use fraktor_actor_kernel::kernel::{
 use crate::{
   actor_ref::ActorRef,
   eventstream::{
-    ClearSubscriptions, CommandKind, DeadLetter, Dropped, EventConversions, EventStreamBridge, EventStreamCommand,
-    Subscription, UnhandledMessage,
+    AllDeadLetters, ClearSubscriptions, CommandKind, DeadLetter, Dropped, EventConversions, EventStreamBridge,
+    EventStreamCommand, Subscription, SuppressedDeadLetter, UnhandledMessage,
   },
   internal::adapter::CarriedMessage,
 };
@@ -84,8 +84,23 @@ impl EventStreamAdapter {
     let conversions = &mut self.conversions;
     Self::declare_view(stream, conversions, |event: &ClassicDeadLetter| DeadLetter::from_classic(event.clone()));
     Self::declare_view(stream, conversions, |event: &ClassicDropped| Dropped::from_classic(event.clone()));
+    Self::declare_view(stream, conversions, |event: &ClassicSuppressedDeadLetter| {
+      SuppressedDeadLetter::from_classic(event.clone())
+    });
     Self::declare_view(stream, conversions, |event: &ClassicUnhandledMessage| {
       UnhandledMessage::from_classic(event.clone())
+    });
+    Self::declare_carried::<DeadLetter, AllDeadLetters>(stream, conversions, |event| {
+      AllDeadLetters::DeadLetter(event.clone())
+    });
+    Self::declare_carried::<Dropped, AllDeadLetters>(stream, conversions, |event| {
+      AllDeadLetters::Dropped(event.clone())
+    });
+    Self::declare_carried::<SuppressedDeadLetter, AllDeadLetters>(stream, conversions, |event| {
+      AllDeadLetters::SuppressedDeadLetter(event.clone())
+    });
+    Self::declare_carried::<UnhandledMessage, AllDeadLetters>(stream, conversions, |event| {
+      AllDeadLetters::UnhandledMessage(event.clone())
     });
   }
 

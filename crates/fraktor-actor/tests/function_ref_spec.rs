@@ -165,7 +165,7 @@ fn function_ref_created_by_a_toplevel_actor_can_watch() {
   kit.system_mut().function_ref_watch(&forwarder, &f.as_actor_ref());
   assert!(kit.system().function_ref_is_watching(&forwarder, &f.as_actor_ref()));
   let test_actor = kit.test_actor();
-  s.tell(DropForwarder(f.clone()), test_actor.clone());
+  s.tell(DropForwarder(f.clone()), test_actor);
   let forwarded = kit.expect_msg_type::<Forwarded>();
   let notice = forwarded.0.downcast_ref::<Terminated>().expect("the forwarded message is a Terminated");
   assert_eq!(notice.target(), &f.as_actor_ref());
@@ -224,7 +224,7 @@ fn function_ref_created_by_a_non_toplevel_actor_can_watch() {
   kit.system_mut().function_ref_watch(&forwarder, &f.as_actor_ref());
   assert!(kit.system().function_ref_is_watching(&forwarder, &f.as_actor_ref()));
   let test_actor = kit.test_actor();
-  s.tell(DropForwarder(f.clone()), test_actor.clone());
+  s.tell(DropForwarder(f.clone()), test_actor);
   let forwarded = kit.expect_msg_type::<Forwarded>();
   let notice = forwarded.0.downcast_ref::<Terminated>().expect("the forwarded message is a Terminated");
   assert_eq!(notice.target(), &f.as_actor_ref());
@@ -287,7 +287,7 @@ fn function_ref_created_in_post_stop_ends_with_its_parent() {
   actor.tell(PoisonPill, test_actor.clone());
   let fref = kit.expect_msg_type::<FunctionRef>();
   assert!(created.lock().expect("created slot").is_some(), "the hook recorded the ref it created");
-  fref.tell("hello", test_actor.clone());
+  fref.tell("hello", test_actor);
   let dead = kit.expect_msg_type::<DeadLetter>();
   assert_eq!(dead.message().downcast_ref::<&'static str>().copied(), Some("hello"));
   // The original's `DeadLetterActorRef` wraps a message told to a
@@ -333,7 +333,7 @@ fn removed_function_ref_subscribed_to_dead_letters_does_not_loop() {
   kit.watch(&f.as_actor_ref());
   s.tell(DropForwarder(f.clone()), test_actor.clone());
   expect_terminated(&mut kit, &f);
-  f.tell("hello", test_actor.clone());
+  f.tell("hello", test_actor);
   let dead = kit.expect_msg_type::<DeadLetter>();
   assert_eq!(dead.message().downcast_ref::<&'static str>().copied(), Some("hello"));
   assert!(dead.recipient() == &kit.system().dead_letters());

@@ -17,6 +17,7 @@
 //! System event stream commands and the events carrying typed actor
 //! messages.
 
+mod all_dead_letters;
 mod dead_letter;
 mod dropped;
 mod event_conversions;
@@ -24,8 +25,10 @@ mod event_stream_adapter;
 mod event_stream_bridge;
 mod event_stream_command;
 mod event_stream_value;
+mod suppressed_dead_letter;
 mod unhandled_message;
 
+pub use all_dead_letters::AllDeadLetters;
 pub use dead_letter::DeadLetter;
 pub use dropped::Dropped;
 pub(crate) use event_conversions::EventConversions;
@@ -34,4 +37,5 @@ pub(crate) use event_stream_bridge::{ClearSubscriptions, EventStreamBridge};
 pub use event_stream_command::EventStreamCommand;
 pub(crate) use event_stream_command::{CommandKind, Subscription};
 pub use event_stream_value::EventStream;
+pub use suppressed_dead_letter::SuppressedDeadLetter;
 pub use unhandled_message::UnhandledMessage;

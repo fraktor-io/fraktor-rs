@@ -1,0 +1,3 @@
+{
+"mdcTagsAndSourceThreadTest":[{"action":"init","streamLevel":3,"hasCustomLogger":false,"customLogger":"","published":[],"alive":true},{"action":"configureTags(\"tag1,tag2\")","streamLevel":3,"hasCustomLogger":false,"customLogger":"","published":[],"alive":true},{"action":"logEvent(Info, \"\", false)","streamLevel":3,"hasCustomLogger":false,"customLogger":"","published":[[3,"default","",false,"tag1,tag2",false]],"alive":true},{"action":"stopAndLog","streamLevel":3,"hasCustomLogger":false,"customLogger":"","published":[[3,"default","",false,"tag1,tag2",false],[3,"default","",false,"tag1,tag2",false]],"alive":false}]
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
-  fs,
+  env, fs,
+  os::unix::fs::symlink,
   path::PathBuf,
   process::Command,
   sync::{
@@ -45,7 +46,7 @@ impl Run {
     static ID: AtomicUsize = AtomicUsize::new(0);
     static GH: OnceLock<PathBuf> = OnceLock::new();
     let gh = GH.get_or_init(|| {
-      let path = std::env::current_exe().unwrap().with_extension("mock-gh");
+      let path = env::current_exe().unwrap().with_extension("mock-gh");
       assert!(Command::new("rustc")
         .args(["--edition=2021", "tests/support/gh.rs", "-o"])
         .arg(&path)
@@ -54,10 +55,9 @@ impl Run {
         .success());
       path
     });
-    let p =
-      std::env::temp_dir().join(format!("readiness-{}-{}", std::process::id(), ID.fetch_add(1, Ordering::Relaxed)));
+    let p = env::temp_dir().join(format!("readiness-{}-{}", std::process::id(), ID.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir(&p).unwrap();
-    std::os::unix::fs::symlink(gh, p.join("gh")).unwrap();
+    symlink(gh, p.join("gh")).unwrap();
     let x = Self(p);
     x.set("list-default", list(n));
     x.set("graph-default", graph(n));
@@ -251,7 +251,7 @@ fn repeated_cross_page_swap() {
     let r = Run::new(1);
     paged(&r, open);
     assert!(r.sweep());
-    assert!(r.log("post").contains(if open { "state=failure" } else { "state=error" }));
+    assert!(r.log("post").contains(if open { "state=failure" } else { "state=pending" }));
     assert!(!r.log("post").contains("state=success"))
   }
 }
@@ -275,7 +275,7 @@ fn post_write_loss() {
     assert_eq!(posts.len(), 5);
     for n in 1..=2 {
       assert!(posts[n - 1].contains("state=success"));
-      assert!(posts[n + 2].contains("state=error") && posts[n + 2].contains(&sha(n)))
+      assert!(posts[n + 2].contains("state=pending") && posts[n + 2].contains(&sha(n)))
     }
     assert!(posts[2].contains("state=failure"));
     assert!(r.sweep());
@@ -301,7 +301,8 @@ fn selection() {
   }
 }
 mod replay {
-  use std::collections::BTreeSet;
+  use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
+  use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc};
 
   use quint_connect::*;
 
@@ -316,17 +317,24 @@ mod replay {
   #[derive(Default)]
   struct Cli {
     state: StateView,
-    truncate: bool,
+    mutant: Option<(usize, &'static str)>,
+    observed_phase: Rc<Cell<usize>>,
   }
-  fn published(r: &Run) -> String {
+  fn mutate_write(run: &Run, index: usize, replacement: Option<&str>) {
+    if let Some(state) = replacement {
+      fs::write(run.0.join(format!("mutate{index}")), state).unwrap();
+    }
+  }
+
+  fn published(r: &Run, replacement: Option<&str>) -> String {
+    mutate_write(r, 0, replacement);
     assert!(r.sweep());
-    r.log("accepted")
-      .split_whitespace()
-      .find_map(|s| s.strip_prefix("state="))
-      .expect("expected a status write")
-      .to_owned()
+    let log = r.log("accepted");
+    assert_eq!(log.lines().count(), 1);
+    assert!(log.contains(&format!("/statuses/{} -f context=PR readiness", super::sha(1))));
+    log.split_whitespace().find_map(|s| s.strip_prefix("state=")).expect("expected a status write").to_owned()
   }
-  fn single_page(merge: &str, blocked: bool) -> String {
+  fn single_page(merge: &str, blocked: bool, replacement: Option<&str>) -> String {
     let r = Run::new(1);
     let mut g = graph(1);
     pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
@@ -335,10 +343,76 @@ mod replay {
       super::block(&mut g, 1);
     }
     r.set("graph-default", g);
-    published(&r)
+    published(&r, replacement)
   }
+  fn interrupted(message: &str, replacement: Option<&str>) -> String {
+    let run = Run::new(1);
+    fs::write(run.0.join("graph-default"), format!("stderr:gh: {message}")).unwrap();
+    published(&run, replacement)
+  }
+
+  fn partial_response(replacement: Option<&str>) -> String {
+    let run = Run::new(1);
+    let mut body = graph(1);
+    pr(&mut body, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+    body["errors"] = serde_json::json!([{"message":"upstream unavailable"}]);
+    run.set("graph-default", body);
+    published(&run, replacement)
+  }
+
+  fn last_round(replacement: Option<&str>) -> String {
+    let run = Run::new(1);
+    let mut clear = graph(1);
+    pr(&mut clear, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+    let mut bad = clear.clone();
+    super::block(&mut bad, 1);
+    for (index, response) in [bad.clone(), bad.clone(), clear.clone(), bad, clear].into_iter().enumerate() {
+      run.set(&format!("graph{index}"), response);
+    }
+    mutate_write(&run, 3, replacement);
+    assert!(run.sweep());
+    let accepted = run.log("accepted");
+    let writes: Vec<_> = accepted
+      .lines()
+      .map(|line| line.split_whitespace().find_map(|field| field.strip_prefix("state=")).unwrap())
+      .collect();
+    assert_eq!(writes.len(), 4);
+    assert_eq!(&writes[..3], ["failure", "success", "failure"]);
+    writes[3].to_owned()
+  }
+
+  fn revisit(previous: &str, phase: usize) -> String {
+    let run = Run::new(1);
+    if phase == 25 {
+      run.set("prior1", serde_json::json!([{"context":"PR readiness","state":previous,"description":"prior"}]));
+      fs::write(run.0.join("graph-default"), "stderr:gh: HTTP 429").unwrap();
+    } else {
+      let mut body = graph(1);
+      let node = pr(&mut body, 1);
+      let context = &mut node["commits"]["nodes"][0]["commit"]["status"]["contexts"][0];
+      context["state"] = previous.to_uppercase().into();
+      context["description"] = "prior".into();
+      if phase == 24 {
+        node["mergeable"] = "UNKNOWN".into();
+      } else if phase == 26 {
+        super::block(&mut body, 1);
+      }
+      run.set("graph-default", body);
+    }
+    assert!(run.sweep());
+    let accepted = run.log("accepted");
+    if accepted.is_empty() {
+      assert_eq!(previous, "failure");
+      assert!(matches!(phase, 24 | 25));
+      return previous.to_owned();
+    }
+    assert_eq!(accepted.lines().count(), 1);
+    accepted.split_whitespace().find_map(|field| field.strip_prefix("state=")).unwrap().to_owned()
+  }
+
   impl State<Cli> for StateView {
     fn from_driver(driver: &Cli) -> Result<Self> {
+      driver.observed_phase.set(driver.state.phase);
       Ok(driver.state.clone())
     }
   }
@@ -348,6 +422,7 @@ mod replay {
     fn step(&mut self, step: &Step) -> Result {
       let s = &mut self.state;
       s.phase += 1;
+      let replacement = self.mutant.filter(|(phase, _)| *phase == s.phase).map(|(_, state)| state);
       switch!(step{
       init=>*s=StateView{opened:BTreeSet::from([101]),status:"unpublished".into(),..Default::default()},
       front=>s.seen=s.opened.range(..=100).copied().collect(),
@@ -357,40 +432,96 @@ mod replay {
       reopenLast=>{s.opened.insert(101);},
       closeFirst=>{s.opened.remove(&1);},
       publish=>{
-        s.status = if self.truncate {
-          single_page("MERGEABLE", false)
+        s.status = if self.mutant == Some((11, "success")) {
+          single_page("MERGEABLE", false, None)
         } else {
           let r = Run::new(1);
           paged(&r, s.seen.contains(&101));
-          published(&r)
+          published(&r, None)
         };
       },
       recalculate=>{
         s.opened.clear();
         s.seen.clear();
-        s.status = single_page("UNKNOWN", false);
+        s.status = single_page("UNKNOWN", false, replacement);
       },
       review=>{
         s.opened.insert(1);
         s.seen.insert(1);
-        s.status = single_page("UNKNOWN", true);
+        s.status = single_page("UNKNOWN", true, None);
       },
       recoverSinglePage=>{
         s.opened.clear();
         s.seen.clear();
-        s.status = single_page("MERGEABLE", false);
+        s.status = single_page("MERGEABLE", false, None);
+      },
+      partial=>s.status = partial_response(replacement),
+      throttled=>s.status = interrupted("Too Many Requests (HTTP 429)", replacement),
+      serverFailure=>s.status = interrupted("Service Unavailable (HTTP 503)", replacement),
+      secondary=>s.status = interrupted("secondary rate limit (HTTP 403)", replacement),
+      disconnected=>s.status = interrupted("connection reset by peer", replacement),
+      timeout=>s.status = interrupted("i/o timeout", replacement),
+      fourthChange=>s.status = last_round(replacement),
+      forbidden=>s.status = interrupted("Resource not accessible by integration (HTTP 403)", replacement),
+      recovered=>s.status = single_page("MERGEABLE", false, None),
+      retryUnknown=>{ s.phase=24; s.status=revisit(&s.status,24); },
+      retryLimited=>{ s.phase=25; s.status=revisit(&s.status,25); },
+      newBlocker=>{
+        s.phase=26;
+        s.opened.insert(1);
+        s.seen.insert(1);
+        s.status=revisit(&s.status,26);
+      },
+      resolve=>{
+        s.phase=27;
+        s.opened.clear();
+        s.seen.clear();
+        s.status=revisit(&s.status,27);
       }
       })
     }
   }
-  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 14)]
+  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 31)]
   fn alternating() -> impl Driver {
     Cli::default()
   }
-  #[quint_run(spec = "pr_readiness.qnt", max_samples = 1, max_steps = 14)]
-  #[should_panic(expected = "State invariant failed")]
-  fn detects_truncated_evidence() -> impl Driver {
-    Cli { truncate: true, ..Default::default() }
+  #[test]
+  fn detects_truncated_evidence() {
+    reject_mutant(11, "success", "truncated");
+  }
+  #[test]
+  fn rejects_faulty_publications() {
+    for (phase, replacement, name) in [
+      (12, "error", "unknown"),
+      (15, "success", "partial"),
+      (16, "error", "429"),
+      (17, "error", "503"),
+      (18, "error", "secondary"),
+      (21, "error", "fourth"),
+      (22, "pending", "permission"),
+    ] {
+      reject_mutant(phase, replacement, name);
+    }
+  }
+
+  fn reject_mutant(phase: usize, replacement: &'static str, name: &str) {
+    let driver = Cli { mutant: Some((phase, replacement)), ..Default::default() };
+    let observed = Rc::clone(&driver.observed_phase);
+    let config = ReplayConfig {
+      test_name: name.into(),
+      gen_config: RunConfig {
+        spec: "pr_readiness.qnt".into(),
+        main: None,
+        init: None,
+        step: None,
+        max_samples: Some(1),
+        max_steps: Some(phase),
+        seed: "0x923".into(),
+      },
+    };
+    let err = run_test(driver, config).expect_err("mutant survived");
+    assert!(err.to_string().contains("State invariant failed"), "{name}: {err}");
+    assert_eq!(observed.get(), phase, "unexpected divergence for {name}");
   }
 }
 #[test]
@@ -444,19 +575,19 @@ fn recalculating_replaces_acknowledged_success() {
 
 #[test]
 fn recalculating_shared_head() {
-  use pr_readiness_domain::pr_readiness::*;
+  use pr_readiness_domain::*;
   let states = ["error", "failure", "pending", "success"];
   for (i, a) in states.iter().enumerate() {
     for (k, b) in states.iter().enumerate() {
       let row = |number, state| Row { number, base: sha(9), status: Status(state, "detail".into()), previous: None };
-      assert_eq!(aggregate(&[row(1, a), row(2, b)]).0, states[i.min(k)]);
+      assert_eq!(aggregate(&[row(1, a), row(2, b)], |_| unreachable!()).0, states[i.min(k)]);
     }
   }
 }
 
 #[test]
 fn recalculating_correction() {
-  use pr_readiness_domain::pr_readiness::*;
+  use pr_readiness_domain::*;
   let mut threads = Threads::default();
   threads.page(0, vec![], false, None).unwrap();
   let pending = threads.verdict("UNKNOWN");
@@ -467,11 +598,11 @@ fn recalculating_correction() {
   assert_eq!(compensate(&journal.acknowledged), Written::from([("h".into(), unknown())]));
   journal.record("h", pending.clone(), false, false);
   let row = |status| Row { number: 1, base: sha(9), status, previous: None };
-  assert_eq!(journal.correction("h", Some(&[row(success)])), Some(unknown()));
-  let correction = journal.correction("h", Some(&[row(pending)])).unwrap();
+  assert_eq!(journal.correction("h", Some(&[row(success)]), |_| unreachable!()), Some(unknown()));
+  let correction = journal.correction("h", Some(&[row(pending)]), |_| unreachable!()).unwrap();
   assert_eq!(correction.0, "pending");
   journal.record("h", correction, true, true);
-  assert!(journal.failed && journal.outstanding() == 0);
+  assert!(journal.failed() && journal.outstanding() == 0);
   assert!(!journal.needs_correction("h"));
 }
 
@@ -495,7 +626,7 @@ fn malformed_or_stale() {
     r.set("graph-default", g);
     assert!(r.sweep());
     let log = r.log("post");
-    assert!(log.contains("state=error"));
+    assert!(log.contains(if matches!(scenario, 0..=2 | 5) { "state=pending" } else { "state=error" }));
     assert!(!log.contains("state=success"));
   }
 }
@@ -598,7 +729,7 @@ fn accepted_then_lost() {
       block(&mut reopened, 1)
     }
     r.set("graph-default", reopened);
-    assert!(!r.sweep());
+    assert_eq!(r.sweep(), fault == "stable", "only a reread that shows the lost write settles it");
     let accepted = r.log("accepted");
     let summary = r.log("summary");
     assert!(accepted.lines().next().unwrap().contains("state=success"));
@@ -606,7 +737,7 @@ fn accepted_then_lost() {
     assert!(summary.contains("response lost"), "{summary}");
     match fault {
       | "block" => assert!(accepted.ends_with('\n') && accepted.lines().last().unwrap().contains("state=failure")),
-      | "listing" => assert!(accepted.lines().last().unwrap().contains("state=error")),
+      | "listing" => assert!(accepted.lines().last().unwrap().contains("state=pending")),
       | "correction" => assert!(summary.contains("correction unconfirmed") && accepted.lines().count() == 1),
       | _ => assert!(summary.contains("confirmed by reread") && accepted.lines().count() == 1),
     }
@@ -627,8 +758,8 @@ fn final_observation_is_not_publication() {
   }
   assert!(r.sweep());
   let summary = r.log("summary");
-  assert!(r.log("post").lines().last().unwrap().contains("state=error"));
-  assert!(summary.contains("observed success") && summary.contains("published error"), "{summary}");
+  assert!(r.log("post").lines().last().unwrap().contains("state=pending"));
+  assert!(summary.contains("observed success") && summary.contains("published pending"), "{summary}");
 }
 #[test]
 fn long_shared_description_changes() {
@@ -730,7 +861,7 @@ fn stale_head_then_recovery() {
   assert!(r.sweep());
   let log = r.log("post");
   assert!(log.lines().all(|p| p.contains(&sha(7))));
-  assert!(log.contains("state=error") && log.contains("state=success"));
+  assert!(log.contains("state=pending") && log.contains("state=success"));
 }
 #[test]
 fn swap_or_bad_tail_never_green() {
@@ -774,6 +905,9 @@ fn swap_or_bad_tail_never_green() {
     assert!(r.sweep());
     let log = r.log("post");
     assert!(!log.contains("state=success") && !log.is_empty(), "{fault}");
+    if matches!(fault, "total" | "head" | "base" | "merge" | "error" | "commit") {
+      assert!(log.contains("state=pending"), "{fault}");
+    }
   }
 }
 #[test]
@@ -807,7 +941,7 @@ fn display_only_contract() {
 }
 #[test]
 fn limits_and_origin() {
-  use pr_readiness_domain::pr_readiness::quota_allows;
+  use pr_readiness_domain::quota_allows;
   for (calls, seconds, ordinary, correction) in [
     (159, 399, true, true),
     (160, 399, false, true),
@@ -842,7 +976,7 @@ fn explicit_multipage_recovery() {
   paged(&r, false);
   assert!(r.sweep());
   assert_eq!(r.log("graph").lines().count(), 6);
-  assert!(r.log("accepted").contains("state=error"));
+  assert!(r.log("accepted").contains("state=pending"));
   let mut g = graph(1);
   pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
   for i in 6..12 {
@@ -878,7 +1012,7 @@ fn malformed_ack_is_uncertain() {
 }
 #[test]
 fn lean_vectors() {
-  use pr_readiness_domain::pr_readiness::*;
+  use pr_readiness_domain::*;
   let mut actual = Vec::new();
   for state in ["MERGEABLE", "CONFLICTING", "UNKNOWN", "INVALID"] {
     for paged in [false, true] {
@@ -925,7 +1059,7 @@ fn lean_vectors() {
       };
       let mut j = Journal::default();
       j.record("h", Status(state, "#1 detail".into()), false, false);
-      let correction = j.correction("h", Some(&[row]));
+      let correction = j.correction("h", Some(&[row]), |_| unreachable!());
       actual.push(correction.unwrap_or_else(|| j.acknowledged["h"].clone()).0.to_string());
     }
   }
@@ -1008,7 +1142,7 @@ fn quota_138_distinct_heads() {
   assert!(!r.sweep());
   let log = r.log("accepted");
   let successes = log.lines().filter(|s| s.contains("state=success")).count();
-  let errors = log.lines().filter(|s| s.contains("state=error")).count();
+  let errors = log.lines().filter(|s| s.contains("state=pending")).count();
   eprintln!(
     "success={successes}, correction={errors}, left={}, scans={}, graph={}",
     successes - errors,
@@ -1021,7 +1155,7 @@ fn quota_138_distinct_heads() {
   assert!(r.log("summary").contains("not sent"));
   assert!(!r.log("summary").contains("response lost"));
   for n in 1..=successes {
-    assert!(log.lines().any(|s| s.contains(&sha(n)) && s.contains("state=error")))
+    assert!(log.lines().any(|s| s.contains(&sha(n)) && s.contains("state=pending")))
   }
   let prior = log.lines().count();
   assert!(!r.sweep());
@@ -1046,7 +1180,7 @@ fn writer_retry_uses_build_identity() {
 }
 #[test]
 fn reservation_edges() {
-  use pr_readiness_domain::pr_readiness::admits;
+  use pr_readiness_domain::admits;
   // 22 reads, 82 posted, then the 83rd requires a reread and 83 corrections.
   assert!(admits(104, 0, 83, 11, false));
   assert!(!admits(105, 0, 84, 11, false));
@@ -1076,7 +1210,7 @@ fn expanded_reread_cannot_consume_corrections() {
   let accepted = r.log("accepted");
   let greens = accepted.lines().filter(|s| s.contains("state=success")).count();
   assert!(greens > 0);
-  assert_eq!(accepted.lines().filter(|s| s.contains("state=error")).count(), greens);
+  assert_eq!(accepted.lines().filter(|s| s.contains("state=pending")).count(), greens);
   assert!(r.log("summary").contains("response lost"));
   assert!(r.log("summary").contains("not sent"));
   assert!(!r.log("summary").contains("correction unavailable"));
@@ -1129,7 +1263,7 @@ fn both_events_select_complete_suite() {
     assert!(triggers.contains(&format!("  {event}:\n  ")));
   }
   assert!(!tests.contains("paths") && !tests.contains("if:"));
-  assert!(tests.lines().any(|line| line.ends_with(" -p xtask-domain")));
+  assert!(tests.lines().any(|line| line.ends_with(" -p pr-readiness-domain -p xtask-domain")));
   assert!(tests.lines().any(|line| line.ends_with(" -p xtask --test pr_readiness")));
 }
 
@@ -1171,7 +1305,7 @@ mod budget_trace {
       self.counts = Counts {
         phase,
         sent: rows.lines().filter(|line| line.contains("state=success")).count(),
-        corrected: rows.lines().filter(|line| line.contains("state=error")).count(),
+        corrected: rows.lines().filter(|line| line.contains("state=pending")).count(),
       };
     }
   }
@@ -1243,10 +1377,10 @@ fn deferred_shared(size: usize, lost_list: bool, reject: bool) -> (usize, usize)
   assert_eq!(lines.iter().filter(|s| s.contains("state=success")).count(), 83);
   assert!(summary.contains("published success → success not sent"));
   assert!(lines[83].contains(&sha(2)) && lines[83].contains("state=failure"));
-  let state = if size == 120 && !lost_list { "state=failure" } else { "state=error" };
+  let state = if size == 120 && !lost_list { "state=failure" } else { "state=pending" };
   assert!(lines.iter().skip(84).any(|s| s.contains(&sha(1)) && s.contains(state)), "A escaped correction");
   assert_eq!(lines.iter().filter(|s| s.contains(&sha(1))).count(), 2);
-  if state == "state=error" {
+  if state == "state=pending" {
     assert_eq!(lines.iter().filter(|s| s.contains(state)).count(), 82);
   }
   assert_eq!(summary.contains("correction unconfirmed"), reject);
@@ -1342,5 +1476,68 @@ fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
   assert!(posts[1].contains("state=success") && posts[1].contains("#1 No conflict, 0 unresolved review threads"));
 }
 
-#[path = "support/publication.rs"]
-mod publication;
+mod support {
+  mod delivery;
+  mod publication;
+}
+
+#[test]
+fn secondary_limit_never_posts_error() {
+  let r = Run::new(1);
+  fs::write(r.0.join("graph-default"), "stderr:gh: secondary rate limit (HTTP 403)").unwrap();
+  assert!(r.sweep());
+  assert!(r.log("accepted").contains("state=pending"), "{}", r.log("accepted"));
+}
+
+#[test]
+fn transient_read_preserves_prior_failure_across_status_pages() {
+  let r = Run::new(1);
+  r.set("prior1", json!(vec![json!({"context":"other"}); 100]));
+  r.set("prior2", json!([{"context":"PR readiness","state":"failure","description":"unresolved"}]));
+  fs::write(r.0.join("graph-default"), "stderr:gh: HTTP 503").unwrap();
+  assert!(r.sweep());
+  assert!(r.log("post").is_empty());
+  let mut clean = graph(1);
+  pr(&mut clean, 1)["commits"]["nodes"][0]["commit"]["status"]["contexts"][0]["state"] = json!("FAILURE");
+  r.set("graph-default", clean);
+  assert!(r.sweep());
+  assert!(r.log("accepted").contains("state=success"));
+}
+
+#[test]
+fn unavailable_prior_status_never_overwrites_an_unseen_blocker() {
+  let r = Run::new(1);
+  r.fail("prior1");
+  fs::write(r.0.join("graph-default"), "stderr:gh: HTTP 429").unwrap();
+  assert!(!r.sweep());
+  assert!(r.log("post").is_empty());
+  assert!(r.log("summary").contains("prior status unavailable"));
+}
+
+#[test]
+fn recalculating_preserves_existing_failure() {
+  let r = Run::new(1);
+  let mut pending = graph(1);
+  pr(&mut pending, 1)["mergeable"] = json!("UNKNOWN");
+  pr(&mut pending, 1)["commits"]["nodes"][0]["commit"]["status"]["contexts"][0]["state"] = json!("FAILURE");
+  r.set("graph-default", pending);
+  assert!(r.sweep());
+  assert!(r.log("post").is_empty());
+}
+
+#[test]
+fn interrupted_tail_keeps_first_page_blocker() {
+  for blocked in [false, true] {
+    let r = Run::new(1);
+    paged(&r, false);
+    for index in (0..6).step_by(2) {
+      let key = format!("graph{index}");
+      let mut first: Value = serde_json::from_str(&r.log(&key)).unwrap();
+      pr(&mut first, 1)["reviewThreads"]["nodes"][0]["isResolved"] = json!(!blocked);
+      r.set(&key, first);
+      fs::write(r.0.join(format!("graph{}", index + 1)), "stderr:gh: HTTP 502").unwrap();
+    }
+    assert!(r.sweep());
+    assert!(r.log("accepted").contains(if blocked { "state=failure" } else { "state=pending" }));
+  }
+}

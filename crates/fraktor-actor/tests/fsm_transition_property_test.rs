@@ -104,7 +104,7 @@ fn fsm_listeners_match_the_reference_model() {
     let box_b = inbox_b.clone();
     let listener_a = spec.system_mut().actor_of(Props::new(move || Forwarder { target: box_a.clone() }));
     let listener_b = spec.system_mut().actor_of(Props::new(move || Forwarder { target: box_b.clone() }));
-    let listeners = [probe_ref.clone(), listener_a.clone(), listener_b.clone()];
+    let listeners = [probe_ref, listener_a, listener_b];
 
     let mut rng = SplitMix64(seed);
     let mut steps = Vec::new();

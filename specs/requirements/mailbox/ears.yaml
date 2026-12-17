@@ -235,3 +235,12 @@ requirements:
     sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-591
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:729-735
+  - id: EARS-MBX-029
+    parent: SRS-MBX-009
+    pattern: event_driven
+    text: Priority・StablePriority メールボックス（無界・有界）がメッセージを取り出すとき、システムはコンパレータの優先順位（低ランク先出し）で取り出し、StablePriority では同優先度のメッセージを到着順（FIFO）に保ち、有界で容量超過した送信は容量を超えずに DeadLetter へ送らなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:755-846
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:1-100
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala:1-107

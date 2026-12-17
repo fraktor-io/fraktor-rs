@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/check_runner.qnt",
+  "main": "check_runner",
+  "invariant": "safe",
+  "max_steps": 12,
+  "timeout_sec": 30,
+  "full_max_steps": 44,
+  "full_timeout_sec": 60
+}

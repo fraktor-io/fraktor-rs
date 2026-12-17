@@ -589,7 +589,7 @@ fn each_start_path_publishes_now_supervising_once_from_the_supervisor() {
 
   let top_level = system.actor_of_named(Props::new(|| LeafActor), "top").unwrap();
   system.run_until_idle();
-  assert_eq!(supervising_lines(&sink_events, &top_level), vec![user_guardian.clone()]);
+  assert_eq!(supervising_lines(&sink_events, &top_level), vec![user_guardian]);
 
   let child_slot = Arc::new(Mutex::new(None));
   let parent = system

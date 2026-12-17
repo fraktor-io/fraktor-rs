@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::{decide, unknown, Input, Row, Status};
 use alloc::{
   collections::{BTreeMap, BTreeSet},
   format,
@@ -26,27 +27,41 @@ pub struct Threads {
   open: usize,
 }
 impl Threads {
-  pub fn page(&mut self, total: u64, nodes: Vec<(String, bool)>, more: bool, cursor: Option<&str>) -> Option<()> {
-    if self.total.replace(total).is_some_and(|n| n != total) || nodes.len() > 100 {
-      return None;
+  pub fn page(
+    &mut self,
+    total: u64,
+    nodes: Vec<(String, bool)>,
+    more: bool,
+    cursor: Option<&str>,
+  ) -> Result<(), Input> {
+    if self.total.is_some_and(|n| n != total) {
+      return Err(Input::Transient);
+    }
+    self.total = Some(total);
+    if nodes.len() > 100 {
+      return Err(Input::Fatal);
     }
     let empty = nodes.is_empty();
     for (id, resolved) in nodes {
       if id.is_empty() || !self.ids.insert(id) {
-        return None;
+        return Err(Input::Fatal);
       }
       self.open += usize::from(!resolved);
     }
     let count = self.ids.len() as u64;
     if more {
-      let token = cursor?;
+      let token = cursor.ok_or(Input::Fatal)?;
       if empty || count >= total || token.is_empty() || !self.cursors.insert(token.into()) {
-        return None;
+        return Err(Input::Fatal);
       }
     } else if count != total {
-      return None;
+      return Err(Input::Fatal);
     }
-    Some(())
+    Ok(())
+  }
+
+  pub fn blocked(&self) -> bool {
+    self.open > 0
   }
 
   pub fn verdict(&self, merge: &str) -> Status {
@@ -54,36 +69,29 @@ impl Threads {
     let suffix = if n == 1 { "" } else { "s" };
     let reviews = format!("{n} unresolved review thread{suffix}");
     let consistent = self.cursors.is_empty() && self.total == Some(self.ids.len() as u64);
-    match merge {
-      | "CONFLICTING" => Status("failure", format!("Merge conflict, {reviews}")),
-      | "MERGEABLE" if n > 0 => Status("failure", format!("No conflict, {reviews}")),
-      | "UNKNOWN" if n > 0 => Status("failure", format!("Mergeability pending, {reviews}")),
-      // Repeated all-clear traversals can hide alternating blockers on different pages.
-      | "MERGEABLE" if consistent => Status("success", format!("No conflict, {reviews}")),
-      | "UNKNOWN" if consistent => Status("pending", format!("Mergeability pending (recalculating), {reviews}")),
-      | "MERGEABLE" | "UNKNOWN" => {
-        Status("error", "Cross-page consistency unknown, unresolved count unavailable".into())
+    let (input, label) = match merge {
+      | "CONFLICTING" => (Input::Clear, "Merge conflict"),
+      | "UNKNOWN" => {
+        (Input::Recalculating, if n == 0 { "Mergeability pending (recalculating)" } else { "Mergeability pending" })
       },
-      | _ => Status("error", format!("Mergeability unknown, {reviews}")),
-    }
+      | "MERGEABLE" => (Input::Clear, "No conflict"),
+      | _ => (Input::Fatal, "Mergeability unknown"),
+    };
+    let verdict = decide(input, n > 0 || merge == "CONFLICTING", !consistent);
+    let description = if !consistent && n == 0 && merge != "CONFLICTING" {
+      "Cross-page consistency unknown, unresolved count unavailable".into()
+    } else {
+      format!("{label}, {reviews}")
+    };
+    Status(verdict.state(), description)
   }
-}
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Status(pub &'static str, pub String);
-pub fn unknown() -> Status {
-  Status("error", "Readiness unknown, unresolved count unavailable".into())
-}
-pub struct Row {
-  pub number: u64,
-  pub base: String,
-  pub status: Status,
-  pub previous: Option<(String, String)>,
 }
 pub type Groups = BTreeMap<String, Vec<Row>>;
 pub type Written = BTreeMap<String, Status>;
-pub fn aggregate(rows: &[Row]) -> Status {
+pub type Digest = fn(&str) -> String;
+pub fn aggregate(rows: &[Row], digest: Digest) -> Status {
   let Some(first) = rows.first() else { return unknown() };
-  if rows.iter().any(|r| r.base != first.base) {
+  if rows.iter().any(|r| r.base != first.base) && rows.iter().all(|r| r.status.0 == "success") {
     return unknown();
   }
   let mut sorted = rows.iter().map(|r| (r.status.0, r.number, &r.status.1)).collect::<Vec<_>>();
@@ -100,13 +108,18 @@ pub fn aggregate(rows: &[Row]) -> Status {
   });
   let details = sorted.iter().map(|(_, n, d)| format!("#{n} {d}")).collect::<Vec<_>>().join(" | ");
   let (state, n, d) = sorted[0];
-  Status(state, if details.len() <= 140 { details } else { long_description(&sorted, n, d) })
+  Status(state, if details.len() <= 140 { details } else { long_description(&sorted, n, d, digest) })
 }
-pub fn changes(groups: &Groups, written: &Written) -> Written {
+pub fn changes(groups: &Groups, written: &Written, digest: Digest) -> Written {
   groups
     .iter()
     .filter_map(|(head, rows)| {
-      let result = aggregate(rows);
+      let result = aggregate(rows, digest);
+      if result.0 == "pending"
+        && (written.get(head).is_some_and(|last| last.0 == "failure") || rows.iter().any(Row::was_blocked))
+      {
+        return None;
+      }
       let changed = match written.get(head) {
         | Some(last) => last != &result,
         | None => rows.iter().any(|r| r.previous.as_ref().is_none_or(|(s, d)| s != result.0 || d != &result.1)),
@@ -119,42 +132,18 @@ pub fn compensate(written: &Written) -> Written {
   written.iter().filter(|(_, s)| s.0 == "success").map(|(h, _)| (h.clone(), unknown())).collect()
 }
 
+pub const GRAPH_BATCH: usize = 20;
 pub const LIST_ATTEMPTS: usize = 3;
 pub const WRITE_LIMIT: usize = 4;
 pub fn next_status(attempt: usize, result: Status) -> Status {
-  if attempt + 1 >= WRITE_LIMIT {
-    unknown()
+  if result.0 == "success" && attempt + 1 >= WRITE_LIMIT {
+    Status(decide(Input::Clear, false, true).state(), "Readiness pending, evidence changed during publication".into())
   } else {
     result
   }
 }
-pub struct Evidence<'a> {
-  pub number: u64,
-  pub state: &'a str,
-  pub target: &'a str,
-  pub head: &'a str,
-  pub commit: &'a str,
-  pub merge: &'a str,
-  pub base: &'a str,
-  pub main: &'a str,
-}
-impl Evidence<'_> {
-  pub fn matches(&self, n: u64, head: &str, merge: &str, base: &str) -> bool {
-    self.number == n
-      && self.state == "OPEN"
-      && self.target == "main"
-      && self.head == head
-      && self.commit == head
-      && self.merge == merge
-      && self.base == base
-      && self.main == base
-      && valid_oid(base)
-  }
-}
-
 // Keep legacy digest ranks. The encoded state distinguishes pending from success.
-fn long_description(rows: &[(&str, u64, &String)], n: u64, d: &str) -> String {
-  use sha2::{Digest, Sha256};
+fn long_description(rows: &[(&str, u64, &String)], n: u64, d: &str, hash: Digest) -> String {
   let entries = rows
     .iter()
     .map(|(state, number, message)| {
@@ -167,64 +156,10 @@ fn long_description(rows: &[(&str, u64, &String)], n: u64, d: &str) -> String {
     })
     .collect::<Vec<_>>()
     .join(", ");
-  let digest = format!("{:x}", Sha256::digest(format!("[{entries}]").as_bytes()));
+  let digest = hash(&format!("[{entries}]"));
   format!("#{n} {d} ({} PRs, {})", rows.len(), &digest[..12])
 }
 
-#[derive(Default)]
-pub struct Journal {
-  pub acknowledged: Written,
-  pub uncertain: Written,
-  pub history: BTreeMap<String, Vec<String>>,
-  pub failed: bool,
-  pub blocked: BTreeSet<String>,
-  deferred: BTreeSet<String>,
-}
-impl Journal {
-  pub fn record(&mut self, h: &str, s: Status, ok: bool, correcting: bool) {
-    let events = self.history.entry(h.into()).or_default();
-    if ok {
-      events.push(format!("published {}", s.0));
-      self.acknowledged.insert(h.into(), s);
-      self.uncertain.remove(h);
-    } else {
-      self.failed = true;
-      if correcting {
-        events.push(format!("correction unconfirmed ({}), stale success possible", s.0));
-        self.blocked.insert(h.into());
-      } else {
-        events.push(format!("{} response lost or rejected", s.0));
-        self.uncertain.insert(h.into(), s);
-      }
-    }
-  }
-
-  pub fn correction(&mut self, h: &str, rows: Option<&[Row]>) -> Option<Status> {
-    let sent = self.uncertain.get(h)?;
-    let observed = rows.map(aggregate).unwrap_or_else(unknown);
-    if let Some(rows) = rows {
-      if !rows.is_empty()
-        && observed == *sent
-        && rows.iter().all(|r| r.previous.as_ref().is_some_and(|(s, d)| s == sent.0 && d == &sent.1))
-      {
-        self.history.entry(h.into()).or_default().push(format!("{} confirmed by reread", sent.0));
-        self.acknowledged.insert(h.into(), sent.clone());
-        self.uncertain.remove(h);
-        return None;
-      }
-    }
-    // No successful rewrite from incomplete or ambiguous evidence in this run.
-    if observed.0 == "success" {
-      Some(unknown())
-    } else {
-      Some(observed)
-    }
-  }
-
-  pub fn needs_correction(&self, h: &str) -> bool {
-    self.acknowledged.get(h).is_some_and(|v| v.0 == "success")
-  }
-}
 pub fn incomplete_review(merge: &str) -> Status {
   Status(
     "error",
@@ -255,32 +190,4 @@ pub fn admits(calls: usize, elapsed_ms: u64, reserve: usize, reread: usize, corr
   quota_allows(calls, elapsed_ms / 1000, correction)
     && fits(total, 200, 480000)
     && (correction || fits(ordinary, 160, 400000))
-}
-impl Journal {
-  pub fn outstanding(&self) -> usize {
-    self
-      .acknowledged
-      .iter()
-      .filter(|(h, s)| s.0 == "success" && !self.blocked.contains(*h) && !self.uncertain.contains_key(*h))
-      .count()
-      + self.uncertain.keys().filter(|h| !self.blocked.contains(*h)).count()
-  }
-
-  pub fn can_send(&self, head: &str, correcting: bool) -> bool {
-    !self.blocked.contains(head) && (correcting || !self.deferred.contains(head))
-  }
-
-  pub fn unsent(&mut self, head: &str, status: &Status, correcting: bool) {
-    self.failed = true;
-    self.history.entry(head.into()).or_default().push(format!(
-      "{} not sent (budget or launch failure){}",
-      status.0,
-      if correcting { ", correction unavailable, stale success possible" } else { "" }
-    ));
-    if correcting {
-      self.blocked.insert(head.into());
-    } else {
-      self.deferred.insert(head.into());
-    }
-  }
 }

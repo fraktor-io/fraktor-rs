@@ -1,0 +1,3 @@
+{
+"headEmptyFailsTest":[{"action":"all","phase":0,"promiseState":0,"emittedCount":0,"iterRemaining":2,"sinkBufLen":0,"upstreamCancelled":false,"pulledUpstream":false},{"action":"headUpstreamCompleteEmpty","phase":1,"promiseState":0,"emittedCount":0,"iterRemaining":2,"sinkBufLen":0,"upstreamCancelled":false,"pulledUpstream":true}]
+}

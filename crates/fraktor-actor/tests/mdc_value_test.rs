@@ -130,7 +130,9 @@ fn copies_of_an_opaque_value_are_equal_and_other_opaque_values_are_not() {
   let original = MdcValue::opaque(Opaque);
   let copy = original.clone();
   assert!(original == copy && copy == original);
-  assert!(copy.clone() == original);
+  let copy2 = copy.clone();
+  assert_eq!(copy2, original);
+  assert_eq!(copy, original);
   let other = MdcValue::opaque(Opaque);
   assert!(original != other && other != original);
   assert!(format!("{original:?}").contains("Opaque"), "{original:?}");

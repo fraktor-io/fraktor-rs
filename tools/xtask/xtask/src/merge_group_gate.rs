@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+use check_domain::merge_group_gate::{
+  ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate, quint_verify_full_schedule_runs,
+  quint_verify_gate, quint_verify_pr_runs, DownstreamWorkflow, FraktorGateInput, GateVerdict, JobOutcome,
+  LeanVerifyGateInput, QuintVerifyGateInput, TriggerEvent,
+};
+use std::{fs, path::Path};
+
+fn parse_event(raw: &str) -> Result<TriggerEvent, String> {
+  match raw {
+    | "pull_request" => Ok(TriggerEvent::PullRequest),
+    | "merge_group" => Ok(TriggerEvent::MergeGroup),
+    | "push_main" => Ok(TriggerEvent::PushMain),
+    | "workflow_dispatch" => Ok(TriggerEvent::WorkflowDispatch),
+    | "schedule" => Ok(TriggerEvent::Schedule),
+    | _ => Err(format!("unknown trigger event: {raw}")),
+  }
+}
+
+fn parse_bool(raw: &str) -> Result<bool, String> {
+  match raw {
+    | "true" => Ok(true),
+    | "false" => Ok(false),
+    | _ => Err(format!("unknown bool: {raw}")),
+  }
+}
+
+fn parse_outcome(raw: &str) -> Result<JobOutcome, String> {
+  match raw {
+    | "success" => Ok(JobOutcome::Success),
+    | "failure" => Ok(JobOutcome::Failure),
+    | "cancelled" => Ok(JobOutcome::Cancelled),
+    | "skipped" => Ok(JobOutcome::Skipped),
+    | _ => Err(format!("unknown job outcome: {raw}")),
+  }
+}
+
+fn parse_downstream(raw: &str) -> Result<DownstreamWorkflow, String> {
+  match raw {
+    | "quint_result_record" => Ok(DownstreamWorkflow::QuintResultRecord),
+    | "quint_net" => Ok(DownstreamWorkflow::QuintNet),
+    | "pr_readiness" => Ok(DownstreamWorkflow::PrReadiness),
+    | _ => Err(format!("unknown downstream workflow: {raw}")),
+  }
+}
+
+fn verdict_str(verdict: GateVerdict) -> &'static str {
+  if matches!(verdict, GateVerdict::Pass) {
+    "pass"
+  } else {
+    "fail"
+  }
+}
+
+fn check_wf(root: &Path, name: &str, needles: &[&str]) -> Result<(), String> {
+  let path = root.join(".github/workflows").join(name);
+  let text = fs::read_to_string(&path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+  for needle in needles {
+    if !text.contains(needle) {
+      return Err(format!("workflow contract mismatch ({name}): missing `{needle}`"));
+    }
+  }
+  Ok(())
+}
+
+fn audit_workflows(root: &Path) -> Result<(), String> {
+  check_wf(root, "ci.yml", &[
+    "if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}",
+    "if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}",
+  ])?;
+  check_wf(
+    root,
+    "main-pr-ci.yml",
+    &["name: Fraktor CI Gate", "if [[ \"$EVENT\" == merge_group ]]; then", "if [[ \"$QUINT_RAN\" != true ]]; then"],
+  )?;
+  check_wf(
+    root,
+    "quint-verify.yml",
+    &[
+      "name: Quint Verify Gate",
+      "github.event_name == 'pull_request'\n      && needs.changes.outputs.should_run == 'true'",
+      "if: github.event_name == 'pull_request' && needs.changes.outputs.full_count != ''",
+      "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+      "github.event_name != 'merge_group'",
+    ],
+  )?;
+  check_wf(root, "lean-verify.yml", &["name: Lean Verify Gate", "merge_group:"])?;
+  check_wf(root, "quint-result-record.yml", &["github.event.workflow_run.event == 'pull_request'"])?;
+  check_wf(root, "quint-net.yml", &["github.event.workflow_run.event == 'push'"])?;
+  check_wf(root, "pr-readiness.yml", &["workflows: [PR Review Signal]"])
+}
+
+pub fn execute(args: &[String]) -> Result<(), String> {
+  let slices: Vec<&str> = args.iter().map(String::as_str).collect();
+  let out = match slices.as_slice() {
+    | ["merge-group-gate", "audit-workflows", root] => {
+      audit_workflows(Path::new(root))?;
+      "ok".to_string()
+    },
+    | ["merge-group-gate", "ci-quint", e, d, dr, disp] => {
+      ci_quint_runs(parse_event(e)?, parse_bool(d)?, parse_bool(dr)?, parse_bool(disp)?).to_string()
+    },
+    | ["merge-group-gate", "quint-verify", e, due, dr] => {
+      quint_verify_pr_runs(parse_event(e)?, parse_bool(due)?, parse_bool(dr)?).to_string()
+    },
+    | ["merge-group-gate", "quint-schedule", e] => quint_verify_full_schedule_runs(parse_event(e)?).to_string(),
+    | ["merge-group-gate", "downstream", wf, e] => {
+      downstream_workflow_run_triggered(parse_downstream(wf)?, parse_event(e)?).to_string()
+    },
+    | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, qr, qs] => {
+      verdict_str(fraktor_ci_gate(FraktorGateInput {
+        event: parse_event(e)?,
+        docs_only: parse_bool(d)?,
+        draft: parse_bool(dr)?,
+        ci_result: parse_outcome(ci)?,
+        check_result: parse_outcome(chk)?,
+        fast_gates_result: parse_outcome(fg)?,
+        docs_check_result: parse_outcome(dc)?,
+        full_check: parse_bool(fc)?,
+        quint_ran: parse_bool(qr)?,
+        quint_specs_valid: parse_bool(qs)?,
+      }))
+      .to_string()
+    },
+    | ["merge-group-gate", "quint-gate", e, dr, ch, sr, fn_, pr, full] => {
+      verdict_str(quint_verify_gate(QuintVerifyGateInput {
+        event: parse_event(e)?,
+        draft: parse_bool(dr)?,
+        changes_result: parse_outcome(ch)?,
+        should_run: parse_bool(sr)?,
+        full_needed: parse_bool(fn_)?,
+        verify_pr_result: parse_outcome(pr)?,
+        verify_full_result: parse_outcome(full)?,
+      }))
+      .to_string()
+    },
+    | ["merge-group-gate", "lean-gate", e, dr, ch, sr, v] => verdict_str(lean_verify_gate(LeanVerifyGateInput {
+      event: parse_event(e)?,
+      draft: parse_bool(dr)?,
+      changes_result: parse_outcome(ch)?,
+      should_run: parse_bool(sr)?,
+      verify_result: parse_outcome(v)?,
+    }))
+    .to_string(),
+    | _ => return Err("usage: xtask merge-group-gate <subcommand> ...".into()),
+  };
+  println!("{out}");
+  Ok(())
+}

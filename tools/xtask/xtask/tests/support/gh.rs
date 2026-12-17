@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{env, fs, io::Write};
+use std::{env, fs, io::Write, path::Path, process, thread};
 fn main() {
   let args: Vec<_> = env::args().skip(1).collect();
   assert_eq!(args[0], "api");
+  if args[1].contains("/commits/") {
+    let sha = args[1].split('/').nth(4).unwrap();
+    let page = args[1].split_once("&page=").unwrap().1;
+    let statuses = fs::read_to_string(format!("prior{page}")).unwrap_or_else(|_| "[]".into());
+    if statuses == "fail" {
+      process::exit(1);
+    }
+    println!("{{\"sha\":\"{sha}\",\"statuses\":{statuses}}}");
+    return;
+  }
   let kind = if args.iter().any(|s| s.contains("/statuses/")) {
     "post"
   } else if args[1] == "graphql" {
@@ -15,7 +25,7 @@ fn main() {
   let count = fs::read_to_string(kind).unwrap_or_default().lines().count();
   if kind == "list" && page > 1 {
     let key = format!("list{}", count - 1);
-    let base = if std::path::Path::new(&key).exists() { key } else { "list-default".into() };
+    let base = if Path::new(&key).exists() { key } else { "list-default".into() };
     println!("{}", fs::read_to_string(format!("{base}-page{page}")).unwrap());
     return;
   }
@@ -28,35 +38,47 @@ fn main() {
   let response = fs::read_to_string(format!("{kind}{count}"))
     .or_else(|_| fs::read_to_string(format!("{kind}-default")))
     .expect("unexpected request");
-  // Model a server committing a queued write after the client was killed and the correction
-  // arrived.
-  if kind == "list" && std::path::Path::new("queued").exists() && std::path::Path::new("corrected").exists() {
+  // Model a server committing a queued write after the client was killed and a later write
+  // arrived. The commit happens at the next listing.
+  if kind == "list" && Path::new("queued").exists() && Path::new("corrected").exists() {
     let pending = fs::read_to_string("queued").unwrap();
-    writeln!(fs::OpenOptions::new().append(true).open("accepted").unwrap(), "{pending}").unwrap();
+    writeln!(fs::OpenOptions::new().append(true).create(true).open("accepted").unwrap(), "{pending}").unwrap();
     fs::remove_file("queued").unwrap();
+    fs::remove_file("corrected").unwrap();
   }
   if kind == "post" && response == "late" {
     fs::write("queued", args.join(" ")).unwrap();
     loop {
-      std::thread::park();
+      thread::park();
     }
   }
-  if kind == "post" && count == 1 && std::path::Path::new("queued").exists() {
+  if kind == "post" && Path::new("queued").exists() {
     fs::write("corrected", "").unwrap();
   }
   if kind == "post" && response != "fail" {
-    writeln!(fs::OpenOptions::new().append(true).create(true).open("accepted").unwrap(), "{}", args.join(" ")).unwrap();
+    // Mutate the accepted wire state independently of the client acknowledgement.
+    let mut accepted = args.clone();
+    if let Ok(replacement) = fs::read_to_string(format!("mutate{count}")) {
+      let field = accepted.iter_mut().find(|s| s.starts_with("state=")).unwrap();
+      *field = format!("state={replacement}");
+    }
+    writeln!(fs::OpenOptions::new().append(true).create(true).open("accepted").unwrap(), "{}", accepted.join(" "))
+      .unwrap();
+  }
+  if let Some(message) = response.strip_prefix("stderr:") {
+    eprintln!("{message}");
+    process::exit(1);
   }
   if response == "delay" {
     loop {
-      std::thread::park();
+      thread::park();
     }
   }
   if response == "lost" {
-    std::process::exit(1)
+    process::exit(1)
   }
   if response == "fail" {
-    std::process::exit(1)
+    process::exit(1)
   }
   if kind == "post" && response == "{}" {
     let field = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)).unwrap();
@@ -70,7 +92,7 @@ fn main() {
   }
   if kind == "list" {
     let key = format!("list{count}");
-    let base = if std::path::Path::new(&key).exists() { key } else { "list-default".into() };
+    let base = if Path::new(&key).exists() { key } else { "list-default".into() };
     println!("{}", fs::read_to_string(format!("{base}-page1")).unwrap());
     return;
   }

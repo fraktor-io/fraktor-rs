@@ -35,8 +35,8 @@ type SchedulerFactory = dyn Fn() -> Arc<dyn Scheduler> + Send + Sync;
 /// each system started with this setup calls the factory once for its own
 /// scheduler, as `ActorSystemImpl.createScheduler` instantiates the configured
 /// class per system (`ActorSystem.scala:1177-1185`). `ActorSystem::scheduler`,
-/// actor contexts and timers then use that scheduler. Receive timeouts and the
-/// system's internal deadlines keep the system clock (#575).
+/// actor contexts, timers, receive timeouts, and internal executor and
+/// dispatcher deadlines then run on that scheduler.
 #[derive(Clone)]
 pub struct SchedulerSetup {
   factory: Arc<SchedulerFactory>,

@@ -29,7 +29,10 @@ use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 use super::{LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT};
-use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
+use crate::kernel::actor::scheduler::{
+  AlreadyCancelled, Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+  WeakScheduler,
+};
 use crate::kernel::actor::SchedulerSettings;
 use crate::kernel::dispatch::{DispatcherPool, PoolAttachment, Ticket};
 use crate::kernel::sync::{Arc, Weak};
@@ -211,7 +214,7 @@ impl Rig {
       String::from("sys-dispatcher"),
       Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
       DEFAULT_SHUTDOWN_TIMEOUT,
-      Arc::downgrade(&scheduler),
+      WeakScheduler::wheel(Arc::downgrade(&scheduler)),
     );
     Self { factory, clock, scheduler: Some(scheduler), dispatcher }
   }
@@ -484,7 +487,7 @@ fn terminate_during_pinned_creation_recreates_executor_and_runs_task() {
     String::from("sys-pinned"),
     Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
     DEFAULT_SHUTDOWN_TIMEOUT,
-    Arc::downgrade(&scheduler),
+    WeakScheduler::wheel(Arc::downgrade(&scheduler)),
   );
   let dispatcher_weak = Arc::downgrade(&dispatcher);
   let scheduler_clone = Arc::clone(&scheduler);
@@ -520,7 +523,7 @@ fn terminate_while_pinned_creation_has_waiter_recreates_executor_for_both_tasks(
       String::from("sys-pinned"),
       Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
       DEFAULT_SHUTDOWN_TIMEOUT,
-      Arc::downgrade(&scheduler),
+      WeakScheduler::wheel(Arc::downgrade(&scheduler)),
     );
     let (creating, started) = mpsc::channel();
     let (release, ready) = mpsc::channel();
@@ -568,4 +571,72 @@ fn terminate_while_pinned_creation_has_waiter_recreates_executor_for_both_tasks(
     assert_eq!(factory.shutdowns(), 2);
     assert!(dispatcher.current_executor().is_none());
   });
+}
+
+struct CapturingScheduler(Mutex<Vec<(Duration, Arc<dyn SchedulerTask>)>>);
+
+impl CapturingScheduler {
+  fn fire_all(&self) {
+    let tasks = mem::take(&mut *self.0.lock());
+    for (_, task) in tasks {
+      task.run();
+    }
+  }
+}
+
+impl Scheduler for CapturingScheduler {
+  fn schedule_once(
+    &self,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.0.lock().push((delay, task));
+    Ok(Arc::new(AlreadyCancelled::new()) as Arc<dyn Cancellable>)
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    _: Duration,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    Ok(Arc::new(AlreadyCancelled::new()) as Arc<dyn Cancellable>)
+  }
+  fn schedule_at_fixed_rate(
+    &self,
+    _: Duration,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    Ok(Arc::new(AlreadyCancelled::new()) as Arc<dyn Cancellable>)
+  }
+
+  fn max_frequency(&self) -> f64 {
+    1.0
+  }
+}
+
+#[test]
+fn lazy_dispatcher_schedules_shutdown_through_custom_scheduler() {
+  let factory = Arc::new(HeldFactory::default());
+  let custom = Arc::new(CapturingScheduler(Mutex::new(Vec::new())));
+  let custom_dyn: Arc<dyn Scheduler> = Arc::clone(&custom) as Arc<dyn Scheduler>;
+  let dispatcher = LazyDispatcherExecutor::new(
+    String::from("sys-custom-scheduler"),
+    Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
+    DEFAULT_SHUTDOWN_TIMEOUT,
+    WeakScheduler::custom(Arc::downgrade(&custom_dyn)),
+  );
+  dispatcher.attach();
+  assert!(dispatcher.executor().is_some());
+  dispatcher.detach();
+  assert_eq!(custom.0.lock().len(), 1);
+  assert_eq!(custom.0.lock()[0].0, DEFAULT_SHUTDOWN_TIMEOUT);
+  assert_eq!(factory.shutdowns(), 0);
+  custom.fire_all();
+  assert_eq!(factory.shutdowns(), 1);
+  assert!(dispatcher.current_executor().is_none());
 }

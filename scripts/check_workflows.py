@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Lint the trigger, concurrency and shell shapes of .github/workflows that broke CI before.
+"""Lint GitHub Actions workflows and local action manifests.
 
+- action-pin: external actions and reusable workflows require full commit SHAs.
 - token-permissions: every workflow declares an empty or read-only default.
   Only individual jobs can request writes (#840).
 - edited: a workflow that subscribes `pull_request` `edited` runs on every
@@ -25,10 +26,6 @@
   job was skipped in every merge group and push to main (#2477). A job whose
   direct needs all lack these functions is skipped with them in plain sight,
   and is left alone.
-- check-pr: every step of ci.yml's check job is one scripts/check_pr.sh runs
-  too or one listed as CI-only with the reason, and every cargo command of the
-  job is among the calls of `check_pr.sh --all`, so a combination merge_group
-  builds is built before the push (#1956, check_workflows_check_pr.py).
 - rust-cache-save-policy: every `Swatinem/rust-cache` step restricts saving to
   `push` on `refs/heads/main` (or `save-if: false`) so pull_request and
   merge_group runs restore warm base caches without uploading redundant per-PR
@@ -53,7 +50,6 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_workflows_check_pr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -274,34 +270,58 @@ def rust_cache_save_policy_violations(path: str, workflow: dict) -> list[Violati
     return found
 
 
-def check_pr_violations(path: str, workflow: dict) -> list[Violation]:
-    return check_workflows_check_pr.check_pr_violations(
-        path, workflow, lambda rule, message: Violation(path, rule, message)
-    )
+def action_pin_violations(path: str, workflow: dict) -> list[Violation]:
+    violations = []
+
+    def check(location: str, scope: dict) -> None:
+        uses = str(scope.get("uses") or "").strip()
+        if not uses or uses.startswith(("./", "docker://")):
+            return
+        if not re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", uses):
+            message = f"{location} uses `{uses}` without a full 40-character lowercase commit SHA"
+            violations.append(Violation(path, "action-pin", message))
+
+    for name, job in (workflow.get("jobs") or {}).items():
+        check(f"job `{name}`", job)
+        for index, step in enumerate(job.get("steps") or [], 1):
+            check(f"job `{name}` step {index}", step or {})
+    for index, step in enumerate((workflow.get("runs") or {}).get("steps") or [], 1):
+        check(f"composite step {index}", step or {})
+    return violations
 
 
 RULES = (
+    action_pin_violations,
     token_permissions_violations,
     edited_violations,
     bot_event_violations,
     windows_shell_violations,
     skipped_needs_violations,
     rust_cache_save_policy_violations,
-    check_pr_violations,
     pull_request_target_checkout_violations,
 )
 
 
 def lint(path: str, text: str) -> list[Violation]:
     workflow = yaml.safe_load(text) or {}
+    if "runs" in workflow and "jobs" not in workflow:
+        return action_pin_violations(path, workflow)
     return [violation for rule in RULES for violation in rule(path, workflow)]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("paths", nargs="*", type=Path, help="workflow files (default: .github/workflows/*.yml)")
+    parser.add_argument("paths", nargs="*", type=Path, help="workflow or action YAML files")
     args = parser.parse_args(argv)
-    paths = args.paths or sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
+    actions = WORKFLOWS.parent / "actions"
+    paths = args.paths or sorted(
+        [
+            *WORKFLOWS.glob("*.yml"),
+            *WORKFLOWS.glob("*.yaml"),
+            *actions.rglob("action.yml"),
+            *actions.rglob("action.yaml"),
+        ]
+    )
     violations = [v for path in paths for v in lint(path.as_posix(), path.read_text(encoding="utf-8"))]
     for violation in violations:
         print(violation, file=sys.stderr)

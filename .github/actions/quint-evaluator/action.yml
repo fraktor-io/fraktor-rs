@@ -51,7 +51,7 @@ runs:
           echo "archive_sha256=$archive_sha256"
           echo "executable_sha256=$executable_sha256"
         } >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v5
+    - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
       id: evaluator_cache
       with:
         path: ${{ steps.evaluator.outputs.dir }}

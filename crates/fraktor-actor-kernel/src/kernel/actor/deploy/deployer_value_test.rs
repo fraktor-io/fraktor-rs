@@ -354,10 +354,7 @@ fn a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it() {
     ..ResizerSection::empty()
   }));
   assert_eq!(partial.enabled, DeploySetting::Given(true));
-  assert_eq!(
-    (partial.lower_bound.clone(), partial.upper_bound.clone()),
-    (DeploySetting::Given(2), DeploySetting::Given(10))
-  );
+  assert_eq!((partial.lower_bound, partial.upper_bound), (DeploySetting::Given(2), DeploySetting::Given(10)));
   assert_eq!(partial_kept.enabled, DeploySetting::Given(false), "the deployment keeps the section as filled in");
   assert_eq!(partial_kept.lower_bound, DeploySetting::Given(2));
 
