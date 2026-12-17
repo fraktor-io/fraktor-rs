@@ -47,6 +47,7 @@ mod shared_core_guard;
 mod sink_completion;
 mod sink_stage;
 mod source_stage;
+pub mod switch_map;
 mod typed_flow_stage;
 mod wire_tap_stage;
 

@@ -2405,6 +2405,15 @@
     ],
     "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, eager cancel, supervision, and parent pull re-entry guards."
   },
+  "stream-switch-map": {
+    "mbt": [
+      "stream-switch-map"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/switch_map.qnt#invariant"
+    ],
+    "scope": "Flow.switchMap's Switch stage, including switching to the latest inner source, cancelling the previous one, dropping its late events, sub-inlet demand, and completing only after the last inner source."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"
