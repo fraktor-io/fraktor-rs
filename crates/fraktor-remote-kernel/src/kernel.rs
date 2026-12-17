@@ -30,3 +30,4 @@ pub mod handshake;
 pub mod quarantine;
 pub mod queue_distribution;
 pub mod reliable_delivery;
+pub mod system_message;

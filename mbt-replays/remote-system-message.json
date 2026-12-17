@@ -1,18 +1,18 @@
 {
   "spec": "crates/fraktor-remote-kernel/specs/remote_system_message.qnt",
   "source": "crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs",
-  "layer": "domain",
-  "target_crate": "fraktor-remote-kernel-domain",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
   "role": "positive",
   "mode": "fixture",
-  "package": "fraktor-remote-kernel",
-  "target": "remote_system_message_mbt_test",
-  "test": "receipts_follow_quint",
-  "job": "check",
-  "step": "cargo test",
   "fixture": "crates/fraktor-remote-kernel/tests/remote_system_message_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
     "remote-system-message-mutants"
-  ]
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_system_message_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_system_message_runs_replay"
 }
