@@ -23,11 +23,11 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy;
-use fraktor_actor_port::{DispatcherExecutorFactory, ExecutorSettings};
+use fraktor_actor_kernel_domain::dispatch::{DefaultDispatcherPolicy, DispatcherRef};
+use fraktor_actor_port::{DispatcherExecutorFactory, ExecutorKind, ExecutorSettings};
 
 use crate::kernel::{
-  actor::{check_max_delay, setup::Setup, ConfigurationException},
+  actor::{check_max_delay, deploy::classify_dispatcher_ref, setup::Setup, ConfigurationException},
   dispatch::{
     DispatcherConfig, DispatcherExecutorRegistration, DispatcherKind, MessageDispatcherInterceptor, Throughput,
     DEFAULT_SHUTDOWN_TIMEOUT,
@@ -214,6 +214,68 @@ impl Dispatchers {
   /// Returns the [`ExecutorSettings`] configured on `id`, when present.
   pub(crate) fn executor_settings_of(&self, id: &str) -> Option<ExecutorSettings> {
     self.executor_settings.iter().find(|(existing, _)| existing == id).map(|(_, settings)| *settings)
+  }
+
+  /// Returns built-in `reference.conf:641-676` executor defaults for
+  /// `internal-dispatcher` and `default-blocking-io-dispatcher`.
+  fn builtin_executor_settings(terminal: &str) -> Option<ExecutorSettings> {
+    match classify_dispatcher_ref(Some(terminal)) {
+      | DispatcherRef::Internal => Some(
+        ExecutorSettings::empty()
+          .with_executor(ExecutorKind::ForkJoin)
+          .with_parallelism_min(4)
+          .with_parallelism_factor(1.0)
+          .with_parallelism_max(64),
+      ),
+      | DispatcherRef::BlockingIo => {
+        Some(ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(16))
+      },
+      | _ => None,
+    }
+  }
+
+  /// Resolves fallback throughput and optional executor settings for
+  /// `terminal` ahead of built-in and default-dispatcher settings.
+  pub(crate) fn resolve_fallback_settings(
+    &self,
+    terminal: &str,
+    resolved_default: &str,
+    builtin_throughput: Option<Throughput>,
+    default_registered: Option<u32>,
+    manual_throughput: u32,
+    extra: impl Fn(&str) -> Option<ExecutorSettings>,
+  ) -> (Throughput, Option<ExecutorSettings>) {
+    let own_of = |id: &str| {
+      [self.executor_settings_of(id), extra(id)].into_iter().flatten().reduce(ExecutorSettings::with_fallback)
+    };
+    let own = own_of(terminal);
+    let cfg_def = self.default_id.as_str();
+    let def_own = [
+      (terminal != resolved_default).then(|| own_of(resolved_default)).flatten(),
+      (terminal != cfg_def && cfg_def != resolved_default).then(|| own_of(cfg_def)).flatten(),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(ExecutorSettings::with_fallback);
+    let throughput = Throughput::new(DefaultDispatcherPolicy::resolve_fallback_throughput(
+      own.and_then(|s| s.throughput),
+      builtin_throughput.map(Throughput::messages),
+      def_own.and_then(|s| s.throughput),
+      default_registered,
+      manual_throughput,
+    ));
+    let has_override =
+      own.is_some_and(|s| s.has_executor_overrides()) || def_own.is_some_and(|s| s.has_executor_overrides());
+    let settings = has_override
+      .then(|| {
+        [own, Self::builtin_executor_settings(terminal), def_own]
+          .into_iter()
+          .flatten()
+          .reduce(ExecutorSettings::with_fallback)
+          .filter(ExecutorSettings::has_executor_overrides)
+      })
+      .flatten();
+    (throughput, settings)
   }
 
   /// Dynamically registers a balancing dispatcher if `id` is not already
