@@ -6,7 +6,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use cohesion_domain::{FLAT_LIMIT, PREFIX_LIMIT, contributions, rejects};
+use cohesion_domain::{contributions, rejects, FLAT_LIMIT, PREFIX_LIMIT};
 
 use crate::{paths, position::Position, run_error::RunError, violation::Violation};
 
@@ -20,17 +20,18 @@ fn read_locks(path: &Path) -> Result<Counts, RunError> {
 
 // CI runs the base binary in the candidate checkout. The embedded caps bound
 // that checkout's locks while allowing a refactor to tighten or remove them.
-fn baseline() -> Result<Counts, RunError> {
-  let original = parse(include_str!("../cohesion.lock"))?;
-  let path = Path::new("tools/syn-check/cohesion.lock");
-  if !Path::new("tools/syn-check").is_dir() {
-    return Ok(original);
+fn baseline(checkout: &Path) -> Result<Counts, RunError> {
+  let checker = checkout.join("tools/syn-check");
+  if !checker.is_dir() {
+    return Ok(Counts::new());
   }
-  let candidate = read_locks(path)?;
+  let original = parse(include_str!("../cohesion.lock"))?;
+  let path = checker.join("cohesion.lock");
+  let candidate = read_locks(&path)?;
   for (key, cap) in &candidate {
     if original.get(key).is_none_or(|prior| cap > prior) {
       return Err(RunError::Io(
-        path.into(),
+        path,
         io::Error::new(io::ErrorKind::InvalidData, format!("new or raised lock for {} {}", key.0.display(), key.1)),
       ));
     }
@@ -64,15 +65,23 @@ fn parse(text: &str) -> Result<Counts, RunError> {
 }
 
 fn limit(group: &str) -> u32 {
-  if group == "-" { FLAT_LIMIT } else { PREFIX_LIMIT }
+  if group == "-" {
+    FLAT_LIMIT
+  } else {
+    PREFIX_LIMIT
+  }
 }
 
-fn relative(path: &Path) -> PathBuf {
+fn checkout_root(path: &Path) -> Option<&Path> {
   let anchor = path
     .ancestors()
     .find(|p| p.ends_with("crates"))
     .or_else(|| path.ancestors().filter(|p| p.ends_with("examples")).last());
-  anchor.and_then(Path::parent).and_then(|p| path.strip_prefix(p).ok()).unwrap_or(path).into()
+  anchor.and_then(Path::parent)
+}
+
+fn relative(path: &Path) -> PathBuf {
+  checkout_root(path).and_then(|p| path.strip_prefix(p).ok()).unwrap_or(path).into()
 }
 
 fn canonical(path: &Path) -> Result<PathBuf, RunError> {
@@ -102,26 +111,37 @@ fn covers(root: &Path, key: &Path) -> bool {
     return key.iter().next().is_some_and(|tree| root.join(tree).is_dir());
   }
   // The per-crate CI loop never visits a deleted crate. Check missing siblings here.
-  if let Some(parent) = root.parent().filter(|p| p.ends_with("crates"))
-    && let Some(name) = key.strip_prefix("crates").ok().and_then(|p| p.iter().next())
-  {
-    return !parent.join(name).is_dir();
-  }
-  false
+  let Some(parent) = root.parent().filter(|p| p.ends_with("crates")) else { return false };
+  let Some(name) = key.strip_prefix("crates").ok().and_then(|p| p.iter().next()) else { return false };
+  !parent.join(name).is_dir()
 }
 
 pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>) -> Result<Vec<Violation>, RunError> {
-  let locks = custom.map_or_else(baseline, read_locks)?;
-  let dirs = roots.iter().filter(|p| p.is_dir()).collect::<Vec<_>>();
-  let covered =
-    files.iter().filter(|p| dirs.iter().any(|r| p.starts_with(r))).map(|p| canonical(p)).collect::<Result<_, _>>()?;
-  let mut counts = measure(covered);
-  let scopes = dirs.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
-  for key in locks.keys() {
-    if scopes.iter().any(|root| covers(root, &key.0)) {
-      counts.entry(key.clone()).or_default();
-    }
+  // Keep identical repository-relative keys in different checkouts independent.
+  let mut workspaces = BTreeMap::<PathBuf, Vec<&PathBuf>>::new();
+  for root in roots.iter().filter(|p| p.is_dir()) {
+    let absolute = canonical(root)?;
+    let checkout = checkout_root(&absolute).unwrap_or(&absolute).to_path_buf();
+    workspaces.entry(checkout).or_default().push(root);
   }
+  let mut findings = Vec::new();
+  for (checkout, dirs) in workspaces {
+    let locks = custom.map_or_else(|| baseline(&checkout), read_locks)?;
+    let covered =
+      files.iter().filter(|p| dirs.iter().any(|r| p.starts_with(r))).map(|p| canonical(p)).collect::<Result<_, _>>()?;
+    let mut counts = measure(covered);
+    let scopes = dirs.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
+    for key in locks.keys() {
+      if scopes.iter().any(|root| covers(root, &key.0)) {
+        counts.entry(key.clone()).or_default();
+      }
+    }
+    findings.extend(judge(counts, &locks));
+  }
+  Ok(findings)
+}
+
+fn judge(counts: Counts, locks: &Counts) -> Vec<Violation> {
   let mut findings = Vec::new();
   for (key, count) in counts {
     let locked = locks.get(&key).copied();
@@ -143,5 +163,5 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>)
       });
     }
   }
-  Ok(findings)
+  findings
 }

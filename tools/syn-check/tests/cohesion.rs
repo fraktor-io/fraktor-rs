@@ -7,7 +7,7 @@ use std::{
   sync::atomic::{AtomicUsize, Ordering},
 };
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use syn_check::rule_ids;
 
 const DIR: &str = "crates/sample/src";
@@ -241,5 +241,42 @@ fn checkout_scopes() {
   fs::create_dir_all(root.join("examples/examples")).unwrap();
   fs::write(root.join(LOCK), "examples/examples - 21").unwrap();
   assert_eq!(run(&["examples"]), Some(1));
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn external_workspace_uses_only_its_own_locks() {
+  let root = sandbox();
+  let outside = root.join("outside");
+  let target = outside.join("crates/stub-clean");
+  fs::create_dir_all(&target).unwrap();
+  fs::write(outside.join("Cargo.toml"), "[workspace]\n").unwrap();
+  fs::write(target.join("leaf.rs"), "").unwrap();
+  let run = |cwd: &PathBuf, path: &PathBuf| {
+    Command::new(env!("CARGO_BIN_EXE_syn-check"))
+      .current_dir(cwd)
+      .args(["--rules", "package-cohesion"])
+      .arg(path)
+      .output()
+      .unwrap()
+  };
+  let clean = run(&outside, &target);
+  assert!(clean.status.success(), "{}", String::from_utf8_lossy(&clean.stdout));
+  fs::create_dir_all(root.join("crates/sample")).unwrap();
+  let row = include_str!("../cohesion.lock").lines().find(|line| line.starts_with("crates/")).unwrap();
+  fs::write(root.join(LOCK), row).unwrap();
+  assert!(run(&root, &target).status.success());
+  assert!(run(&root, &outside).status.success());
+  for i in 0..20 {
+    fs::write(target.join(format!("file{i}.rs")), "").unwrap();
+  }
+  let overflow = run(&root, &target);
+  assert_eq!(overflow.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&overflow.stdout).contains("flat: 21 leaves"));
+  for scope in [root.join("crates/sample"), root.join("crates"), root.clone()] {
+    let stale = run(&outside, &scope);
+    assert_eq!(stale.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&stale.stdout).contains("remove stale lock"));
+  }
   fs::remove_dir_all(root).unwrap();
 }
