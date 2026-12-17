@@ -96,7 +96,7 @@ fn user_guardian_watch_does_not_deliver_a_duplicate_or_stale_ticket() {
   );
   assert!(executor.inner.with(|s| s.user_guardian_pending_watches.contains_key(&old.watch_key())));
   executor.receive_user_guardian_watch_delivery(fresh_delivery, old.clone());
-  executor.receive_user_guardian_watch_delivery(fresh_delivery, old.clone());
+  executor.receive_user_guardian_watch_delivery(fresh_delivery, old);
   assert!(executor.inner.with(|s| s.user_guardian_pending_watches.is_empty()));
   assert!(executor.is_watching(&user, &replacement));
   assert!(!executor.guardian_is_down(&user), "a substituted PoisonPill is an ordinary custom value");
