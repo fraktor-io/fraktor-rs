@@ -572,27 +572,21 @@ fn balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_e
   let dispatchers =
     Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(7));
   let pool_disp = ExecutorSettings::empty().with_parallelism_min(3).with_parallelism_max(3).with_throughput(11);
+  let bal_sec = |n, pd| DeploymentSection {
+    router: RouterSelection::BalancingPool.into(),
+    nr_of_instances: NumberOfInstances::Value(n).into(),
+    pool_dispatcher: pd,
+    ..DeploymentSection::empty()
+  };
   let deployer = Deployer::from_sections([
-    (
-      "/balanced".to_string(),
-      DeploymentSection {
-        router: RouterSelection::BalancingPool.into(),
-        nr_of_instances: NumberOfInstances::Value(3).into(),
-        pool_dispatcher: pool_disp.into(),
-        ..DeploymentSection::empty()
-      },
-    ),
-    (
-      "/bal-empty".to_string(),
-      DeploymentSection {
-        router: RouterSelection::BalancingPool.into(),
-        nr_of_instances: NumberOfInstances::Value(2).into(),
-        ..DeploymentSection::empty()
-      },
-    ),
+    ("/balanced".to_string(), bal_sec(3, pool_disp.into())),
+    ("/bal-empty".to_string(), bal_sec(2, Default::default())),
+    ("/bal-preset".to_string(), bal_sec(2, pool_disp.into())),
   ])
   .expect("balancing deployments");
-  let mut system = custom_pooled_system(dispatchers, None, Some(deployer));
+  let mut ds = DispatchSettings::new();
+  ds.set_dispatcher_executor_settings("BalancingPool-/bal-preset", ExecutorSettings::empty().with_throughput(23));
+  let mut system = custom_pooled_system(dispatchers, Some(ds), Some(deployer));
   let echo = || Props::new(|| ThreadNameEcho { names: Arc::new(Mutex::new(mpsc::channel().0)) });
   let _balanced = system.try_actor_of(echo().with_from_config(FromConfig::default()), Some("balanced")).expect("bal");
   assert_eq!(system.lookup_dispatcher("BalancingPool-/balanced").unwrap().throughput(), Throughput::new(11));
@@ -600,6 +594,10 @@ fn balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_e
   let _empty =
     system.try_actor_of(echo().with_router(RouterConfig::new(PoolKind::Balancing, 2)), Some("bal-empty")).expect("bal");
   assert_eq!(system.lookup_dispatcher("BalancingPool-/bal-empty").unwrap().throughput(), Throughput::new(7));
+  let _preset = system
+    .try_actor_of(echo().with_router(RouterConfig::new(PoolKind::Balancing, 2)), Some("bal-preset"))
+    .expect("bal-preset");
+  assert_eq!(system.lookup_dispatcher("BalancingPool-/bal-preset").unwrap().throughput(), Throughput::new(23));
 }
 
 // #88: `PinnedDispatcher` keeps `u32::MAX` throughput and 1 thread (`PinnedDispatcher.scala:34-42`).

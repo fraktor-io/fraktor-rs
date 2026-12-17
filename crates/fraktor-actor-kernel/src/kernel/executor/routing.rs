@@ -606,7 +606,7 @@ impl SharedTables {
     let dispatcher_id = format!("BalancingPool-{deploy_path}");
     let deploy_config_path = format!("pekko.actor.deployment.{deploy_path}.pool-dispatcher");
     self.inner.with(|s| {
-      if !s.dispatchers.has_dispatcher(&dispatcher_id) {
+      if matches!(Self::lookup_dispatcher_in(s, Some(&dispatcher_id)), DispatcherLookup::Undefined) {
         let settings = s.deployer.pool_dispatcher_settings(&deploy_config_path);
         s.dispatchers.register_balancing_dispatcher(dispatcher_id.clone(), settings);
       }
