@@ -4,6 +4,8 @@
   "axioms_file": "Coverage/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/coverage-domain",
+    "start_from": null,
+    "rustc_cap_lints": false,
     "cargo_args": ["--lib"],
     "llbc_name": "Coverage.llbc",
     "aeneas_flags": ["-split-files"],

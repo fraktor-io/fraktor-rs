@@ -31,7 +31,7 @@ theorem missed_retained :
     coverage_domain.union true false = ok true ∧ coverage_domain.union false false = ok false := by
   constructor <;> rfl
 
-theorem macro_site (body single instance : Bool) :
-    shared_site body single instance = ok true ↔ body = true ∧ single = true ∧ instance = true := by
-  cases body <;> cases single <;> cases instance <;> simp [shared_site]
+theorem macro_site (body single closure : Bool) :
+    shared_site body single closure = ok true ↔ body = true ∧ single = true ∧ closure = true := by
+  cases body <;> cases single <;> cases closure <;> simp [shared_site]
 end Coverage
