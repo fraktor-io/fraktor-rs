@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Classic bank coordinator and per-account child actor factories.
+//! Classic bank coordinator and per-ledger child actor factories.
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, supervision::ActorError, Actor, ActorContext, Props},
@@ -9,7 +9,7 @@ use fraktor_actor_kernel::kernel::{
 
 use super::{AccountCommand, AccountReply, BankCommand, BankReply};
 
-/// Factory for the classic bank coordinator and its per-account child actors.
+/// Factory for the classic bank coordinator and its per-ledger child actors.
 pub struct Bank;
 
 impl Bank {
@@ -19,10 +19,10 @@ impl Bank {
     Props::new(BankActor::default)
   }
 
-  /// Returns [`Props`] for a standalone account actor holding `initial_balance`.
+  /// Returns [`Props`] for a standalone ledger actor holding `initial_balance`.
   #[must_use]
-  pub fn account_props(account_id: String, initial_balance: u64) -> Props {
-    Props::new(move || AccountActor { account_id: account_id.clone(), balance: initial_balance })
+  pub fn ledger_props(ledger_id: String, initial_balance: u64) -> Props {
+    Props::new(move || LedgerActor { ledger_id: ledger_id.clone(), balance: initial_balance })
   }
 }
 
@@ -31,19 +31,17 @@ struct BankActor;
 
 impl Actor for BankActor {
   fn receive(&mut self, ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let Some(BankCommand::OpenAccount { account_id, initial_balance }) = message.downcast_ref::<BankCommand>() else {
+    let Some(BankCommand::OpenAccount { ledger_id, initial_balance }) = message.downcast_ref::<BankCommand>() else {
       return Ok(());
     };
-    let reply = if !ActorPath::is_valid_path_element(account_id) {
-      BankReply::InvalidAccountId { account_id: account_id.clone() }
-    } else if ctx.child(account_id).is_some() {
-      BankReply::DuplicateAccountId { account_id: account_id.clone() }
+    let reply = if !ActorPath::is_valid_path_element(ledger_id) {
+      BankReply::InvalidAccountId { ledger_id: ledger_id.clone() }
+    } else if ctx.child(ledger_id).is_some() {
+      BankReply::DuplicateAccountId { ledger_id: ledger_id.clone() }
     } else {
-      match ctx.actor_of(Bank::account_props(account_id.clone(), *initial_balance), account_id) {
-        | Ok(account) => {
-          BankReply::AccountOpened { account_id: account_id.clone(), account, balance: *initial_balance }
-        },
-        | Err(_) => BankReply::InvalidAccountId { account_id: account_id.clone() },
+      match ctx.actor_of(Bank::ledger_props(ledger_id.clone(), *initial_balance), ledger_id) {
+        | Ok(ledger) => BankReply::AccountOpened { ledger_id: ledger_id.clone(), ledger, balance: *initial_balance },
+        | Err(_) => BankReply::InvalidAccountId { ledger_id: ledger_id.clone() },
       }
     };
     ctx.sender().tell(reply, ctx.self_ref());
@@ -51,12 +49,12 @@ impl Actor for BankActor {
   }
 }
 
-struct AccountActor {
-  account_id: String,
+struct LedgerActor {
+  ledger_id: String,
   balance: u64,
 }
 
-impl Actor for AccountActor {
+impl Actor for LedgerActor {
   fn receive(&mut self, ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let Some(command) = message.downcast_ref::<AccountCommand>() else {
       return Ok(());
@@ -78,7 +76,7 @@ impl Actor for AccountActor {
       },
       | AccountCommand::GetBalance => (AccountReply::Balance { balance: self.balance }, false),
       | AccountCommand::Close => {
-        (AccountReply::Closed { account_id: self.account_id.clone(), final_balance: self.balance }, true)
+        (AccountReply::Closed { ledger_id: self.ledger_id.clone(), final_balance: self.balance }, true)
       },
     };
     ctx.sender().tell(reply, ctx.self_ref());

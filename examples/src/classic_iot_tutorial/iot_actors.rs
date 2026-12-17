@@ -337,10 +337,6 @@ impl DeviceGroupQueryActor {
 
 impl Actor for DeviceGroupQueryActor {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    if self.pending.is_empty() {
-      self.finish_if_complete(ctx);
-      return Ok(());
-    }
     ctx.timers().start_single_timer(COLLECTION_TIMEOUT_KEY, Message::new(CollectionTimeout), self.timeout);
     for device in self.pending.keys().cloned().collect::<Vec<_>>() {
       ctx.watch(&device);

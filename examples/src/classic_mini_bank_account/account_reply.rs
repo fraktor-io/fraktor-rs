@@ -16,5 +16,5 @@ pub enum AccountReply {
   /// Reports the current account balance.
   Balance { balance: u64 },
   /// Confirms account closure with its final balance before stopping.
-  Closed { account_id: String, final_balance: u64 },
+  Closed { ledger_id: String, final_balance: u64 },
 }

@@ -28,13 +28,13 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let bank = system.actor_of_named(Bank::props(), "bank").map_err(|e| io::Error::other(format!("{e:?}")))?;
   system.run_until_idle();
 
-  let open_ask = bank.ask(BankCommand::OpenAccount { account_id: "acct-001".into(), initial_balance: 100 });
+  let open_ask = bank.ask(BankCommand::OpenAccount { ledger_id: "acct-001".into(), initial_balance: 100 });
   system.run_until_idle();
   let open_msg = open_ask.try_await_result(TIMEOUT).map_err(|e| io::Error::other(format!("{e}")))?;
-  let account = match open_msg.downcast_ref::<BankReply>() {
-    | Some(BankReply::AccountOpened { account_id, account, balance }) => {
-      writeln!(out, "opened {account_id} balance={balance}")?;
-      account.clone()
+  let ledger = match open_msg.downcast_ref::<BankReply>() {
+    | Some(BankReply::AccountOpened { ledger_id, ledger, balance }) => {
+      writeln!(out, "opened {ledger_id} balance={balance}")?;
+      ledger.clone()
     },
     | other => return Err(io::Error::other(format!("unexpected bank reply: {other:?}"))),
   };
@@ -46,7 +46,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     AccountCommand::GetBalance,
     AccountCommand::Close,
   ] {
-    let ask = account.ask(command);
+    let ask = ledger.ask(command);
     system.run_until_idle();
     let msg = ask.try_await_result(TIMEOUT).map_err(|e| io::Error::other(format!("{e}")))?;
     match msg.downcast_ref::<AccountReply>() {
@@ -59,8 +59,8 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
         writeln!(out, "rejected withdraw {requested} available={available}")?;
       },
       | Some(AccountReply::Balance { balance }) => writeln!(out, "balance={balance}")?,
-      | Some(AccountReply::Closed { account_id, final_balance }) => {
-        writeln!(out, "closed {account_id} final_balance={final_balance}")?;
+      | Some(AccountReply::Closed { ledger_id, final_balance }) => {
+        writeln!(out, "closed {ledger_id} final_balance={final_balance}")?;
       },
       | None => return Err(io::Error::other("unexpected reply from account")),
     }
