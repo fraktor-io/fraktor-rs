@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_typed::{
   adapter::PropsAdapter,
   behavior::{Behavior, Behaviors},
-  logging::{LogLevel, LoggerOps},
+  logging::{ActorLogger, LogLevel, LoggerOps},
   props::{ActorTags, Props},
 };
 use fraktor_testkit_typed::{
@@ -248,7 +248,9 @@ fn logging_in_an_actor_must_use_classic_event_stream_logger_automatically() {
   let mut kit = debug_kit();
 
   LoggingTestKit::info("via Slf4jLogger").expect(kit.system(), || {
-    kit.system().log().info("via Slf4jLogger");
+    let logger = kit.system().log();
+    let log: &dyn ActorLogger = &*logger;
+    log.info("via Slf4jLogger");
   });
 
   kit.shutdown_test_kit();
