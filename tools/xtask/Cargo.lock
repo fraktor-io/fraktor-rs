@@ -682,6 +682,7 @@ version = "0.1.0"
 dependencies = [
  "serde-saphyr",
  "serde_core",
+ "serde_json",
  "signal-policy-domain",
 ]
 
@@ -1352,7 +1353,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "sha2",
  "shlex",
  "syn 2.0.119",

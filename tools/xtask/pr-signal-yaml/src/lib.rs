@@ -1,18 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::error::Error;
 
-use serde_core::de::{Deserialize, Deserializer, EnumAccess, IgnoredAny, MapAccess, SeqAccess, VariantAccess, Visitor};
+use serde_core::de::{
+  Deserialize, DeserializeOwned, Deserializer, EnumAccess, IgnoredAny, MapAccess, SeqAccess, VariantAccess, Visitor,
+};
 use signal_policy_domain::signal_allowed;
 
 #[cfg(test)]
 #[path = "lib_test.rs"]
 mod tests;
 
+/// Read one workflow YAML document with YAML 1.2 scalars.
+///
+/// Only YAML 1.2 booleans are booleans, `<<` stays a literal key, integers with
+/// leading zeros stay strings, and `.inf`/`.nan` reach the visitor as floats.
+pub fn parse<T: DeserializeOwned>(yaml: &[u8]) -> Result<T, Box<dyn Error>> {
+  let options = serde_saphyr::options! {
+    strict_booleans: true,
+    merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
+    leading_zero_numbers_as_strings: true,
+    non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+  };
+  Ok(serde_saphyr::from_slice_with_options(yaml, options)?)
+}
+
 /// Validate workflow-level concurrency for named signals and review events.
 pub fn validate(stem: &str, yaml: &[u8]) -> Result<(), Box<dyn Error>> {
-  // YAML 1.2 booleans and literal `<<` keys, as a YAML 1.2 workflow parser reads them.
-  let options = serde_saphyr::options! { strict_booleans: true, merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary };
-  let doc: Node = serde_saphyr::from_slice_with_options(yaml, options)?;
+  let doc: Node = parse(yaml)?;
   let named = stem.starts_with("pr-") && stem.ends_with("-signal");
   let review = |event: &str| matches!(event, "pull_request_review" | "pull_request_review_comment");
   let triggered = match doc.get("on") {

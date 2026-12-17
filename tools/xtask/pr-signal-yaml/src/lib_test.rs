@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::validate;
+use serde_json::{Value, json};
+
+use super::{parse, validate};
 
 const GROUP: &str = "pr-a-signal-${{ github.event.pull_request.number }}-${{ github.run_id }}";
 
@@ -70,4 +72,10 @@ fn rejects_unparsable_documents() {
   ] {
     assert!(validate("ci", yaml).is_err(), "{:?}", String::from_utf8_lossy(yaml));
   }
+}
+
+#[test]
+fn parses_yaml_1_2_scalars_into_json_values() {
+  let doc: Value = parse(b"a: no\nb: 014\nc: .inf\nd: {<<: {e: 1}}\nf: True\n").unwrap();
+  assert_eq!(doc, json!({"a": "no", "b": "014", "c": null, "d": {"<<": {"e": 1}}, "f": true}));
 }
