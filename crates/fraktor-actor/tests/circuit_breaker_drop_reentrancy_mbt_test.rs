@@ -290,7 +290,7 @@ impl Harness {
   }
 }
 
-fn replay(steps: &[TraceStep]) -> Result<(), Divergence> {
+fn replay(steps: &[TraceStep]) -> Result<(), Box<Divergence>> {
   let mut harness = Harness::new();
   for (index, step) in steps.iter().enumerate() {
     harness.apply(&step.action);
@@ -298,7 +298,7 @@ fn replay(steps: &[TraceStep]) -> Result<(), Divergence> {
     let real = harness.observe();
     let fields = diff_fields(model, real);
     if !fields.is_empty() {
-      return Err(Divergence { step: index, action: step.action.clone(), fields, model, real });
+      return Err(Box::new(Divergence { step: index, action: step.action.clone(), fields, model, real }));
     }
   }
   Ok(())
