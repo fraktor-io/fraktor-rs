@@ -1,0 +1,18 @@
+[tutorial-1] actor hierarchy and start/stop lifecycle
+  First: pekko://iot-hierarchy/user/first-actor
+  Second: pekko://iot-hierarchy/user/first-actor/second-actor
+  first started
+  second started
+  second stopped
+  first stopped
+[tutorial-2] iot supervisor
+  IoT Application started
+  IoT Application stopped
+[tutorial-3&4] device manager, device group, and device
+  registered same device-1 ref: true
+  devices before passivate (req=1): {"device-1", "device-2"}
+  recorded acks: [10, 11]
+  group query (req=20): device-1=Temperature(24.5), device-2=Temperature(31.0)
+  devices after passivate (req=2): {"device-1"}
+[tutorial-5] device group query timeout aggregation
+  timeout aggregation (req=42): device-1=Temperature(24.5), device-2=TemperatureNotAvailable, device-3=DeviceNotAvailable, device-4=DeviceTimedOut

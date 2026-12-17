@@ -132,6 +132,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 68 | `typed_scheduler` | 型付き `ActorSystem::scheduler()` と `ActorContext::schedule_once`（単発メッセージ・クロージャ・固定遅延/固定レート周期・キャンセル） | 中級 | typed | `docs/src/test/scala/docs/actor/SchedulerDocSpec.scala`（`#schedule-one-off-message`・`#schedule-one-off-thunk`・`#schedule-recurring`） |
 | 69 | `typed_graceful_stop` | `graceful_stop_with` と `CoordinatorCommand::Shutdown` で型付きコーディネーターを止める。コーディネーターはワーカーを `watch` して `ActorContext::stop` で止め、停止中の振る舞いで新しい仕事を断り、`Signal::Terminated` で `Behaviors::stopped` を返す | 中級 | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#gracefulStop-actor`, `#gracefulStop`） |
 | 70 | `typed_receive_timeout` | 型付き `ActorContext::set_receive_timeout` と `ActorContext::cancel_receive_timeout`（初期タイムアウト・更新・メッセージによるリセット・キャンセル） | 基本 | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#receive-timeout`） |
+| 71 | `classic_mini_bank_account` | ミニアプリ：銀行口座（永続化なし・開設・入金・出金・残高不足と上限超過の拒否・照会・閉鎖） | 中級 | classic | Pekko 原典なし（fraktor の拡張） |
+| 72 | `classic_mini_chatroom` | ミニアプリ：チャットルーム（`ChatRoom`・`Session`・`Gabbler`、名前検証とブロードキャスト） | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala`（`#chatroom-protocol`, `#chatroom-behavior`, `#chatroom-gabbler`, `#chatroom-main`） |
+| 73 | `classic_iot_tutorial` | IoT チュートリアル（階層・`IotSupervisor`・`Device`・`DeviceGroup`・`DeviceManager`・`DeviceGroupQuery`） | 応用 | classic | `docs/src/test/scala/docs/tutorial_1/`〜`tutorial_5/` |
 
 ### テスト例（`examples/tests/`）
 
