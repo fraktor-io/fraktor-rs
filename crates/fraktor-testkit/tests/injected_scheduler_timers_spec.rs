@@ -138,7 +138,6 @@ fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
   system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
   system.register_not_influence_receive_timeout::<TransparentTick>();
   let delay = Duration::from_millis(50);
-
   // 1. Receive timeout: ignores system clock, fires on time_passes, respects reschedule/cancel/stop.
   let timeouts = Arc::new(Mutex::new(Vec::new()));
   let rec = Arc::clone(&timeouts);
@@ -162,7 +161,6 @@ fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
   send(&mut system, &actor, Cmd::Stop);
   step(&mut system, &manual, 100);
   assert_eq!(timeouts.lock().unwrap().len(), 2);
-
   // 2. FSM state timeout and repeating named timer.
   let (st, nf) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
   let (st2, nf2) = (Arc::clone(&st), Arc::clone(&nf));
@@ -205,7 +203,6 @@ fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
   send(&mut system, &fsm, Cmd::CancelNamed);
   step(&mut system, &manual, 120);
   assert_eq!(nf.load(Ordering::SeqCst), 2);
-
   // 3. Scatter-gather timeout.
   let routee = system.actor_of(Props::new(|| SilentActor));
   let pool = system.actor_of(

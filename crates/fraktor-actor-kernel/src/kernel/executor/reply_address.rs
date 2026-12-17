@@ -330,8 +330,9 @@ impl SharedTables {
       Arc::from(Box::new(ScatterGatherSchedulerTask { shared, key }) as Box<dyn SchedulerTask>);
     match scheduler.schedule_once(within, task, Arc::clone(&self.default_task_executor)) {
       | Ok(cancellable) => {
-        let stale = self.inner.with(|state| {
-          state.custom_scatter_gather_timeouts.get_mut(&key).map_or(Some(cancellable), |e| e.1.replace(cancellable))
+        let stale = self.inner.with(|state| match state.custom_scatter_gather_timeouts.get_mut(&key) {
+          | Some(entry) => entry.1.replace(cancellable),
+          | None => Some(cancellable),
         });
         if let Some(stale) = stale {
           stale.cancel();
