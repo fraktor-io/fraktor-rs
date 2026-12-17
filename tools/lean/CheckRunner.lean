@@ -41,10 +41,10 @@ theorem bound (a b : evidence.Run) (s : Status)
   case neg => simp [evidence.bind, bne_iff_ne, hid] at h
   subst other
   by_cases hh : hi = hi'
-  case neg => simp [evidence.bind, bne_iff_ne, hh] at h
+  case neg => simp [evidence.bind, bne_iff_ne, UScalar.neq_to_neq_val.mp hh] at h
   subst hi'
   by_cases hl : lo = lo'
-  case neg => simp [evidence.bind, bne_iff_ne, hl] at h
+  case neg => simp [evidence.bind, bne_iff_ne, UScalar.neq_to_neq_val.mp hl] at h
   subst lo'
   by_cases hn : n = m
   case neg => simp [evidence.bind, bne_iff_ne, hn] at h
