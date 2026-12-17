@@ -54,6 +54,7 @@ fn workflow_and_local_drift_are_rejected() {
   let script = "scripts/check_pr.sh";
   let ci = ".github/workflows/ci.yml";
   let draft = ".github/workflows/draft-ready.yml";
+  let agent = ".github/workflows/pr-agent.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
@@ -74,6 +75,39 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
     (".github/workflows/pr-agent.yml", "fraktor-pr-agent", "fraktor-pr", "runner or event contract changed"),
     (".github/workflows/pr-agent.yml", "needs: authorize", "needs: []", "runner or event contract changed"),
+    (agent, "--connect-timeout 3 --max-time 5 ", "", "missing preflight or isolation"),
+    (agent, "exec >/dev/null 2>&1\n", "", "missing preflight or isolation"),
+    (agent, "for attempt in 1 2; do", "for attempt in 1 2 3; do", "missing preflight or isolation"),
+    (agent, "-o pipefail {0}", "-eo pipefail {0}", "without errexit"),
+    (
+      agent,
+      "diagnose warning \"$reason\"\n            exit 0",
+      "diagnose warning \"$reason\"\n            exit 1",
+      "missing preflight or isolation",
+    ),
+    (
+      agent,
+      "failed command=$command\"\n",
+      "failed command=$command\"\n                exit 1\n",
+      "advisory failure can fail main",
+    ),
+    (
+      agent,
+      "*) exit 0 ;;\n          esac\n          python3",
+      "*) exit 1 ;;\n          esac\n          python3",
+      "advisory failure can fail main",
+    ),
+    (agent, "reason=endpoint_timeout ;;", "reason=timeout ;;", "diagnostic endpoint_timeout is not emitted"),
+    (agent, "/models\" 3>&-)", "/models\")", "missing preflight or isolation"),
+    (agent, "sleep 10 3>&-", "sleep 10", "client keeps fd 3"),
+    (agent, "curl_exit=0 reason=\n", "curl_exit=0 reason=\n          probe=\"$(python3 -V)\"\n", "client keeps fd 3"),
+    (agent, "\"$command\" 3>&-; then", "\"$command\"; then", "client keeps fd 3"),
+    (
+      agent,
+      "exec >/dev/null 2>&1\n",
+      "exec >/dev/null 2>&1\n          echo \"$endpoint\" >&3\n",
+      "unreviewed runner output",
+    ),
     (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),
     (draft, "          permission-pull-requests: write\n", "", "draft-ready.yml: app token lacks pull-requests: write"),
     (draft, "permission-contents: write", "permission-contents: read", "app token lacks contents: write"),
