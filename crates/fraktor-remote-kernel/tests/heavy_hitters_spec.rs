@@ -246,30 +246,20 @@ fn remote_heavy_hitters_replay() {
   }
 }
 
+fn check_mutant(raw: &str, run: &str, step: usize, act: &str, actual: (i64, bool), mutant: (i64, bool)) {
+  let mut h = Harness::new();
+  let d = mismatch(&load::<Value>(raw)[run], |a| h.apply(a)).expect("mutant diverges");
+  assert_eq!(
+    (d.step, d.action.as_str(), d.actual, d.expected),
+    (step, act, state_json(actual.0, actual.1, 0, 0), state_json(mutant.0, mutant.1, 0, 0)),
+    "{run}"
+  );
+}
+
 #[test]
 fn remote_heavy_hitters_rejects_mutants() {
-  for (name, raw, run, step, act, actual, mutant) in [
-    (
-      "admit_zero_weight",
-      include_str!("remote_heavy_hitters_admit_zero_weight_traces.json"),
-      "discardZeroWeightTest",
-      1,
-      "update(1, 0)",
-      state_json(0, false, 0, 0),
-      state_json(0, true, 0, 0),
-    ),
-    (
-      "stale_lowest_weight",
-      include_str!("remote_heavy_hitters_stale_lowest_weight_traces.json"),
-      "weightDecreaseBubblesUpTest",
-      3,
-      "update(2, 5)",
-      state_json(5, false, 0, 0),
-      state_json(10, false, 0, 0),
-    ),
-  ] {
-    let mut harness = Harness::new();
-    let diff = mismatch(&load::<Value>(raw)[run], |a| harness.apply(a)).expect("mutant diverges");
-    assert_eq!((diff.step, diff.action.as_str(), diff.actual, diff.expected), (step, act, actual, mutant), "{name}");
-  }
+  let z = include_str!("remote_heavy_hitters_admit_zero_weight_traces.json");
+  let s = include_str!("remote_heavy_hitters_stale_lowest_weight_traces.json");
+  check_mutant(z, "discardZeroWeightTest", 1, "update(1, 0)", (0, false), (0, true));
+  check_mutant(s, "weightDecreaseBubblesUpTest", 3, "update(2, 5)", (5, false), (10, false));
 }
