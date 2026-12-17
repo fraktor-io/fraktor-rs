@@ -20,6 +20,7 @@ extern crate fraktor_actor;
 
 use std::{
   collections::BTreeMap,
+  mem::take,
   sync::{Arc, Mutex},
 };
 
@@ -117,7 +118,7 @@ fn replay(fixture: &str, run: &str) -> Result<(), (usize, Output, Output)> {
     let expected = Output { values: (1..=step).skip(row.dropped_count).collect(), completed: row.phase == 1 };
     let mut actual = output.lock().unwrap();
     if *actual != expected {
-      return Err((step, std::mem::take(&mut *actual), expected));
+      return Err((step, take(&mut *actual), expected));
     }
   }
   Ok(())
