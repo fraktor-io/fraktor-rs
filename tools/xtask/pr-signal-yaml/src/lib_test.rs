@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::{parse, validate};
 
