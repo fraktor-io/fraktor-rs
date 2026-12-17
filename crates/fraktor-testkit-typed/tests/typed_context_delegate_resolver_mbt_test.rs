@@ -25,11 +25,19 @@ use std::{
   error::Error,
   fmt,
   panic::{self, AssertUnwindSafe},
-  sync::Arc,
+  sync::{Arc, Mutex},
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    logging::{Debug, LogEvent, LogLevel as KernelLogLevel},
+    supervision::ActorError,
+  },
+  event::EventClass,
+  message::Message,
+};
 use fraktor_actor_typed::{
   actor_ref::{ActorRef, ActorRefResolver},
   actor_system::ActorSystem,
@@ -204,6 +212,23 @@ fn runs(json: &str) -> Vec<(String, Vec<Row>)> {
   runs.into_iter().map(|(run, rows)| (run, serde_json::from_value(rows).expect("rows decode"))).collect()
 }
 
+const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
+
+fn take_deser_event(deser_logs: &Arc<Mutex<Vec<String>>>) -> String {
+  let Some(text) = deser_logs.lock().unwrap().pop() else {
+    return String::from("DeserDebugSuppressed");
+  };
+  if text.contains("of unknown (invalid) path") {
+    String::from("DeserDebugInvalid")
+  } else if text.contains("of foreign path") {
+    String::from("DeserDebugForeign")
+  } else if text.contains("doesn't match an active actor") {
+    String::from("DeserDebugMissing")
+  } else {
+    String::from("DeserDebugSuppressed")
+  }
+}
+
 fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
   assert_eq!(rows.first().map(|r| r.action.as_str()), Some("init"));
 
@@ -232,6 +257,20 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
   assert!(ctx.as_erased_context().is_none());
   let mut unhandled_total: i64 = 0;
   let mut state = observed(&active_behavior(&actor, &events), "None", 0, "None", "None");
+
+  let deser_logs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+  let captured_deser = Arc::clone(&deser_logs);
+  let deser_listener = system2.classic().downgrade().function_ref(
+    "mbt-deser-debug-listener",
+    move |_: Option<&ClassicActorRef>, message: Message| {
+      if let Some(event) = message.downcast_ref::<Debug>() {
+        if event.logger_name() == Some(DESER_LOGGER) {
+          captured_deser.lock().unwrap().push(event.message().unwrap_or_default().to_owned());
+        }
+      }
+    },
+  );
+  system2.classic().event_stream().subscribe(Some(deser_listener.clone()), EventClass::of::<Debug>());
 
   let mut result = Ok(());
   for row in &rows {
@@ -332,6 +371,40 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
         state.last_resolved =
           if resolved == system2.dead_letters::<String>() { String::from("DeadLetters") } else { String::from("Ref1") };
       },
+      | "enableDeserDebug" => {
+        system2.classic().event_stream().set_log_level(KernelLogLevel::Debug);
+        state.last_event = String::from("DeserDebugOn");
+      },
+      | "disableDeserDebug" => {
+        system2.classic().event_stream().set_log_level(KernelLogLevel::Info);
+        state.last_event = String::from("DeserDebugOff");
+      },
+      | "resolveInvalidPath" => {
+        deser_logs.lock().unwrap().clear();
+        let resolved = ActorRefResolver::get(&system2).resolve_actor_ref::<String>("dummy/path");
+        state.last_resolved =
+          if resolved == system2.dead_letters::<String>() { String::from("DeadLetters") } else { String::from("Ref1") };
+        state.last_event = take_deser_event(&deser_logs);
+      },
+      | "resolveForeignPath" => {
+        deser_logs.lock().unwrap().clear();
+        let foreign_path = system1.path().root().with_child("user").with_child("foo");
+        let resolved = system2.classic().resolve_actor_ref(&foreign_path);
+        state.last_resolved = if resolved.path() == system2.classic().dead_letters().path() {
+          String::from("DeadLetters")
+        } else {
+          String::from("Empty")
+        };
+        state.last_event = take_deser_event(&deser_logs);
+      },
+      | "resolveMissingPath" => {
+        deser_logs.lock().unwrap().clear();
+        let missing_path = system2.path().root().with_child("user").with_child("missing");
+        let resolved = system2.classic().resolve_actor_ref(&missing_path);
+        state.last_resolved =
+          if resolved.path() == missing_path { String::from("Empty") } else { String::from("DeadLetters") };
+        state.last_event = take_deser_event(&deser_logs);
+      },
       | other => panic!("unknown action in fixture: {other}"),
     }
 
@@ -347,6 +420,7 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
     }
   }
 
+  system2.classic().event_stream().unsubscribe_all(Some(deser_listener));
   drop(system1.terminate());
   drop(system2.terminate());
   result
@@ -444,6 +518,19 @@ fn typed_context_delegate_resolver_rejects_allows_foreign_cell() {
       "serializeForeignCellRef",
       observed("Ping", "None", 0, "Sys2", "Ref1"),
       observed("Ping", "None", 0, "Rejected", "Ref1"),
+    ),
+  );
+}
+
+#[test]
+fn typed_context_delegate_resolver_rejects_skips_deser_debug_log() {
+  let (name, rows) = only_run(include_str!("typed_context_delegate_resolver_skips_deser_debug_log_traces.json"));
+  assert_eq!(
+    replay(&name, rows),
+    diverged(
+      "resolveInvalidPath",
+      observed("Ping", "DeserDebugSuppressed", 0, "None", "DeadLetters"),
+      observed("Ping", "DeserDebugInvalid", 0, "None", "DeadLetters"),
     ),
   );
 }

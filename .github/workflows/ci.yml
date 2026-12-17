@@ -551,17 +551,19 @@ jobs:
   # 1500 on ubuntu-latest on 2026-12-13 (#2691).
   #
   # A PR to main that changes no Quint input runs only the MBT part (#1457):
-  # scripts/ci_quint_parts.py picks the parts, and Fraktor CI Gate fails a
-  # merge group run in which it did not choose the spec and fixture parts.
+  # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
+  # quint are skipped (#959) because PRs pass Quint before enqueueing and push
+  # to main runs every part.
   # `quint` needs quint-parts and runs when it succeeded, so the chosen parts
   # run and their result is part of the workflow's result. Its `if` holds
-  # `!cancelled()`: pr-ci-jobs runs only on pull_request, and without it the
-  # skipped pr-ci-jobs skipped every part in merge groups and pushes to main
-  # (#2477). Its last step reports quint-ran, which Fraktor CI Gate requires.
+  # `!cancelled()`: pr-ci-jobs runs only on pull_request and merge_group, and
+  # without it the skipped pr-ci-jobs skipped every part on push to main
+  # (#2477). Its last step reports quint-ran, which Fraktor CI Gate requires on
+  # pull_request.
   # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
   quint-parts:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on `fraktor-mq`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
@@ -597,7 +599,7 @@ jobs:
   quint:
     name: quint (${{ matrix.label }})
     needs: quint-parts
-    if: ${{ !cancelled() && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
     # Merge groups run on `fraktor-mq`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).

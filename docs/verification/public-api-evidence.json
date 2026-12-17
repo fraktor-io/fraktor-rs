@@ -317,12 +317,14 @@
   },
   "coordinated-shutdown-hooks": {
     "mbt": [
-      "coordinated-shutdown-system"
+      "coordinated-shutdown-system",
+      "coordinated-shutdown-duplicate-drop"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#invariant"
+      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#invariant",
+      "crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt#invariant"
     ],
-    "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks."
+    "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks, including duplicate extension-candidate Shared::drop cleanup (#867)."
   },
   "coordinated-shutdown-process-exit": {
     "lean": [
@@ -3134,5 +3136,18 @@
       "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
     ],
     "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
+  },
+  "remote-control-junction": {
+    "mbt": [
+      "remote-control-junction"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#inboundDemandPreservedOnControl",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#stoppedClearsObserversAndBuffer",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundBufferRespectsControlCap",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundEmittedWithinDemand",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#laneBoundsHold"
+    ],
+    "scope": "InboundControlJunction のサイドチャネル分岐・需要保全・停止時オブザーバ解放、OutboundControlJunction の有界制御メッセージ注入・バックプレッシャ、ActorSelectionQueueDistributor のレーン分配境界を Quint と実経路 MBT で検証する。"
   }
 }

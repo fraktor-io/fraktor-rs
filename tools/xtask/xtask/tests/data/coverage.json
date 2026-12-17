@@ -1,0 +1,10 @@
+{
+  "abort": [["discover", true, false, false], ["dense", true, false, false], ["export", true, false, false], ["reconcile", true, false, false], ["gate", true, false, false], ["done", true, false, false]],
+  "child": [["discover", true, false, false], ["dense", false, false, false], ["export", false, false, false], ["reconcile", false, true, false], ["gate", false, true, false], ["done", false, true, false]],
+  "clean": [["discover", true, false, false], ["dense", true, false, false], ["export", true, false, false], ["reconcile", true, true, false], ["gate", true, true, false], ["done", true, true, true]],
+  "group": [["discover", true, false, false], ["dense", true, false, false], ["export", true, false, false], ["reconcile", true, true, false], ["gate", true, false, false], ["done", true, false, false]],
+  "macro": [["discover", true, false, false], ["dense", true, false, false], ["export", true, false, false], ["reconcile", true, true, false], ["gate", true, true, false], ["done", true, true, true]],
+  "mismatch": [["discover", true, false, false], ["dense", true, false, false], ["export", true, false, false], ["reconcile", true, false, false], ["gate", true, false, false], ["done", true, false, false]],
+  "missing": [["discover", true, false, false], ["dense", true, false, false], ["export", true, false, false], ["reconcile", true, true, false], ["gate", true, false, false], ["done", true, false, false]],
+  "swap": [["discover", true, false, false], ["dense", false, false, false], ["export", false, false, false], ["reconcile", false, true, false], ["gate", false, true, false], ["done", false, true, false]]
+}

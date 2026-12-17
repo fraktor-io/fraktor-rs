@@ -387,7 +387,7 @@ fn a_message_to_another_actor_of_the_same_shard_stays_local() {
   let relay = system.actor_of(Props::new(|| Relay));
   let sink = system.actor_of(Props::new(move || Sink { received: Arc::clone(&observer) }));
 
-  relay.tell(TargetEnvelope { target: sink.clone(), text: "hello" }, relay.clone());
+  relay.tell(TargetEnvelope { target: sink, text: "hello" }, relay.clone());
   system.run_until_idle();
 
   assert_eq!(*received.lock().unwrap(), alloc::vec!["hello"]);
@@ -416,7 +416,7 @@ fn forward_keeps_the_original_sender() {
   let recorder = system.actor_of(Props::new(move || Recorder { seen: Arc::clone(&recorded) }));
   let relay = system.actor_of(Props::new(|| Relay));
 
-  relay.tell(ForwardTo { target: recorder.clone() }, sender.clone());
+  relay.tell(ForwardTo { target: recorder }, sender.clone());
   system.run_until_idle();
 
   assert_eq!(*seen.lock().unwrap(), alloc::vec![sender]);
@@ -486,7 +486,7 @@ fn run_until_idle_delivers_from_the_boundary_while_the_queue_keeps_filling() {
   // The sink starts in its own run (Pekko's `Create`); the boundary feeds it
   // once it has started.
   system.run_until_idle();
-  *boundary.target.lock().unwrap() = Some(sink.clone());
+  *boundary.target.lock().unwrap() = Some(sink);
 
   system.run_until_idle();
 
@@ -532,10 +532,7 @@ fn a_local_message_from_one_sender_keeps_its_order_against_an_earlier_boundary_m
   let local_observer = Arc::clone(&local_received);
   let mut system = system("PekkoCustomSpec");
   let local = system.actor_of(Props::new(move || LocalSink { received: Arc::clone(&local_observer) }));
-  let sender = system.actor_of(Props::new({
-    let local = local.clone();
-    move || MixedSender { by_tell: local.clone(), by_context: local.clone() }
-  }));
+  let sender = system.actor_of(Props::new(move || MixedSender { by_tell: local.clone(), by_context: local.clone() }));
 
   sender.tell("go", sender.clone());
   system.run_until_idle();
@@ -1676,7 +1673,7 @@ impl Actor for StartsLiveChild {
     let me = context.self_ref();
     self.seen.lock().unwrap().push(("pre_start", context.is_terminated(&me)));
     let seen = Arc::clone(&self.seen);
-    let parent = me.clone();
+    let parent = me;
     let _ = context.actor_of_with_strategy(
       Props::new(move || ReportsItsOwnLiveness { seen: Arc::clone(&seen), parent: Some(parent.clone()) }),
       supervision::SupervisorStrategy::default_strategy(),

@@ -4,11 +4,15 @@
 //! it. It never compiles the code it checks, so it has no type information,
 //! does not expand macros, and does not resolve names.
 
-use std::{path::PathBuf, time::Instant};
+use std::{
+  path::{Path, PathBuf},
+  time::Instant,
+};
 
 pub mod ast;
 mod cargo_targets;
 pub mod check_context;
+mod cohesion;
 pub mod layout;
 pub mod metrics;
 pub mod options;
@@ -42,14 +46,19 @@ use workspace::Workspace;
 
 /// The id of every rule, and whether it runs by default.
 pub fn rule_ids() -> Vec<(&'static str, bool)> {
-  rules::all().iter().map(|rule| (rule.id(), rule.default_enabled())).collect()
+  rules::all().iter().map(|rule| (rule.id(), rule.default_enabled())).chain([(cohesion::ID, true)]).collect()
 }
 
 /// Checks every `.rs` file under `roots`.
 pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
+  run_with_baseline(roots, options, None)
+}
+
+/// Check a separate source tree with its own cohesion locks, or use the workspace ratchet.
+pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<&Path>) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
-  let known: Vec<&'static str> = all.iter().map(|rule| rule.id()).collect();
+  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID]).collect();
   if let Some(unknown) = options.rules.iter().flatten().find(|id| !known.contains(&id.as_str())) {
     return Err(RunError::UnknownRule(unknown.clone()));
   }
@@ -73,6 +82,11 @@ pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
     parse_failures: Vec::new(),
     elapsed: started.elapsed(),
   };
+
+  if options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == cohesion::ID)) {
+    report.rules.push(cohesion::ID);
+    report.violations = cohesion::check(roots, &files, baseline)?;
+  }
 
   for path in files {
     let Some(file) = workspace.source(&path) else {

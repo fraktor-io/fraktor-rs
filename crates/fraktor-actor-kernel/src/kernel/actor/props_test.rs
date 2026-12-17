@@ -87,6 +87,7 @@ fn an_empty_recipe_can_be_cloned_like_any_other() {
   let clone = props.clone();
 
   assert_eq!(clone.dispatcher(), None);
+  assert_eq!(props.dispatcher(), None);
 }
 
 #[test]
@@ -179,7 +180,7 @@ fn an_unset_scope_keeps_the_scope_given_before() {
   let local =
     Props::new(|| NoOp).with_deploy(&Deploy { scope: DeploySetting::Given(Scope::Local), ..Deploy::default() });
 
-  assert_eq!(local.clone().with_deploy(&Deploy::default()).deploy().scope, DeploySetting::Given(Scope::Local));
+  assert_eq!(local.with_deploy(&Deploy::default()).deploy().scope, DeploySetting::Given(Scope::Local));
   assert_eq!(Props::new(|| NoOp).with_deploy(&Deploy::default()).deploy().scope, DeploySetting::NotGiven);
 }
 
@@ -546,7 +547,7 @@ fn deploy_tags_round_trip_through_props_and_affect_equality() {
   assert_eq!(props.deploy().tags, tags);
   assert_ne!(props.deploy(), Deploy::default());
   assert_eq!(props.deploy(), Deploy::default().with_tags(tags.clone()));
-  assert_eq!(props.clone().with_dispatcher("other").deploy().tags, tags);
+  assert_eq!(props.with_dispatcher("other").deploy().tags, tags);
 }
 
 #[test]

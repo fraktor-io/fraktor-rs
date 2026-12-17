@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt",
+  "source": "crates/fraktor-actor/tests/coordinated_shutdown_duplicate_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "coordinated_shutdown_duplicate_drop_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "coordinated_shutdown_duplicate_drop_rejects_missing_drop_cleanup_mutant",
+  "fixture": "crates/fraktor-actor/tests/coordinated_shutdown_duplicate_drop_no_drop_cleanup_traces.json"
+}
