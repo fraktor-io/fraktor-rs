@@ -6,7 +6,8 @@
   "mode": "quint-connect",
   "manifest": "tools/xtask/Cargo.toml",
   "target": "pr_readiness",
-  "job": "readiness-tests",
+  "job": "check",
+  "selection_tracking_issue": 923,
   "step": "Run PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
   "role": "negative",
   "test": "replay::rejects_faulty_publications"
