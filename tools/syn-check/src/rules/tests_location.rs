@@ -31,6 +31,7 @@ const INNER_CFG_TEST: &str = "テストファイル内で `#![cfg(test)]` は使
 
 const INLINE_TEST_MODULE_HELP: &str = "Move the inline `mod tests { ... }` body into a sibling `<module>_test.rs` file and leave only `#[cfg(test)] #[path = \"<module>_test.rs\"] mod tests;` in the parent file.";
 const CFG_TEST_ITEM_HELP: &str = "Move test-only items into `<module>_test.rs` (using `use super::*;` and `impl Type { ... }` in the test file when needed), keep production code free of `cfg(test)` branches, and declare `#[cfg(test)] #[path = \"<module>_test.rs\"] mod tests;` in the parent.";
+const CFG_NON_TEST_BRANCH_HELP: &str = "Remove `not(test)` / `any(test, ...)` conditional compilation from production code so tests exercise the exact same production code path; move any test-only code into `<module>_test.rs` without suppression comments.";
 const DIRECT_TEST_ATTRIBUTE_HELP: &str = "Move `#[test]` functions and their helpers into `<module>_test.rs` and declare `#[cfg(test)] #[path = \"<module>_test.rs\"] mod tests;` in the parent file.";
 const CRATE_ROOTS_UNKNOWN_HELP: &str = "Fix the crate's `Cargo.toml` so `cargo metadata` can resolve the crate root before placing `#[cfg(test)] extern crate std;`.";
 const INNER_CFG_TEST_HELP: &str = "Remove `#![cfg(test)]` from the test file and gate it from the parent file with `#[cfg(test)] #[path = \"<module>_test.rs\"] mod tests;`.";
@@ -52,7 +53,10 @@ impl Rule for TestsLocation {
     }
     report_all(sink, source, find_inline_test_modules(source), INLINE_TEST_MODULE, INLINE_TEST_MODULE_HELP);
     let std_links = std_links_for_tests(file, cx.workspace, sink);
-    report_all(sink, source, find_cfg_test_items(source, &std_links), CFG_TEST_ITEM, CFG_TEST_ITEM_HELP);
+    for (range, requires_test) in find_cfg_test_items(source, &std_links) {
+      let help = if requires_test { CFG_TEST_ITEM_HELP } else { CFG_NON_TEST_BRANCH_HELP };
+      sink.report_with_help(position_of(source, range.start), CFG_TEST_ITEM, Remediation::from_non_empty(help));
+    }
     report_all(sink, source, find_direct_test_attributes(source), DIRECT_TEST_ATTRIBUTE, DIRECT_TEST_ATTRIBUTE_HELP);
   }
 }
@@ -101,7 +105,7 @@ fn find_inline_test_modules(src: &str) -> Vec<Range<usize>> {
 /// predicate that holds only in tests, on the declaration of a module whose
 /// file is a test file, and at `std_links` (see `std_links_for_tests`). An
 /// inner `#![cfg(..)]` in a production file is never such a declaration.
-fn find_cfg_test_items(src: &str, std_links: &[Position]) -> Vec<Range<usize>> {
+fn find_cfg_test_items(src: &str, std_links: &[Position]) -> Vec<(Range<usize>, bool)> {
   let mut matches = Vec::new();
   let mut cursor = 0;
 
@@ -130,10 +134,11 @@ fn find_cfg_test_items(src: &str, std_links: &[Position]) -> Vec<Range<usize>> {
     if std_links.contains(&position_of(src, absolute)) {
       continue;
     }
-    if !inner && cfg.requires_test() && declares_test_file(&src[attribute_end..]) {
+    let requires_test = cfg.requires_test();
+    if !inner && requires_test && declares_test_file(&src[attribute_end..]) {
       continue;
     }
-    matches.push(absolute..attribute_end);
+    matches.push((absolute..attribute_end, requires_test));
   }
 
   matches

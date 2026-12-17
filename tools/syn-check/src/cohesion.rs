@@ -129,6 +129,8 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>)
     let checkout = checkout_root(&absolute).to_path_buf();
     workspaces.entry(checkout).or_default().push(root);
   }
+  let lock_label =
+    custom.map(|p| p.display().to_string()).unwrap_or_else(|| "tools/syn-check/cohesion.lock".to_string());
   let mut findings = Vec::new();
   for (checkout, dirs) in workspaces {
     let locks = custom.map_or_else(|| baseline(&checkout), read_locks)?;
@@ -141,12 +143,12 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>)
         counts.entry((checkout.join(&key.0), key.1.clone())).or_default();
       }
     }
-    findings.extend(judge(&checkout, counts, &locks));
+    findings.extend(judge(&checkout, counts, &locks, &lock_label));
   }
   Ok(findings)
 }
 
-fn judge(checkout: &Path, counts: Counts, locks: &Counts) -> Vec<Violation> {
+fn judge(checkout: &Path, counts: Counts, locks: &Counts, lock_label: &str) -> Vec<Violation> {
   let mut findings = Vec::new();
   for ((dir, group), count) in counts {
     let path = dir.strip_prefix(checkout).unwrap_or(&dir).to_path_buf();
@@ -157,27 +159,27 @@ fn judge(checkout: &Path, counts: Counts, locks: &Counts) -> Vec<Violation> {
       let (action, help) = match locked {
         | None => (
           format!("limit {max}, extract a submodule"),
-          Remediation::from_non_empty(
-            "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and keep `tools/syn-check/cohesion.lock` caps strictly non-increasing.",
-          ),
+          Remediation::from_non_empty(format!(
+            "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and keep `{lock_label}` caps strictly non-increasing."
+          )),
         ),
         | Some(cap) if count <= max => (
           format!("remove stale lock {cap}"),
-          Remediation::from_non_empty(
-            "Delete this obsolete row from `tools/syn-check/cohesion.lock` because the directory is now within the default cohesion limit.",
-          ),
+          Remediation::from_non_empty(format!(
+            "Delete this obsolete row from `{lock_label}` because the directory is now within the default cohesion limit."
+          )),
         ),
         | Some(cap) if count < cap => (
           format!("lower lock {cap}"),
           Remediation::from_non_empty(format!(
-            "Lower this row's cap to {count} in `tools/syn-check/cohesion.lock` so the directory ratchet stays tight."
+            "Lower this row's cap to {count} in `{lock_label}` so the directory ratchet stays tight."
           )),
         ),
         | Some(cap) => (
           format!("exceeds lock {cap}"),
-          Remediation::from_non_empty(
-            "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and keep `tools/syn-check/cohesion.lock` caps strictly non-increasing.",
-          ),
+          Remediation::from_non_empty(format!(
+            "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and keep `{lock_label}` caps strictly non-increasing."
+          )),
         ),
       };
       findings.push(Violation {

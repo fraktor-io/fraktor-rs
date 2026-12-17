@@ -165,26 +165,27 @@ impl Walker<'_, '_> {
       return;
     }
     for import in import::lower(item) {
-      if let Some(message) = self.import_violation(&import) {
-        self.sink.report_with_help(
-          import.at,
-          message,
-          Remediation::from_non_empty(
-            "Remove this re-export and update callers to import the item from its defining crate/module path (only a leaf module's direct parent may write `pub use child::Item;` without `as` aliases or compatibility shims).",
-          ),
-        );
+      if let Some((message, help)) = self.import_violation(&import) {
+        self.sink.report_with_help(import.at, message, help);
       }
     }
   }
 
-  fn import_violation(&self, import: &Import) -> Option<String> {
-    let reexport =
-      |label: &str, detail: &str, help: &str| Some(format!("{REEXPORT}（{label}）。詳細: {detail}。{help}"));
+  fn import_violation(&self, import: &Import) -> Option<(String, Remediation)> {
+    let default_reexport_help = || {
+      Remediation::from_non_empty(
+        "Remove this re-export and update callers to import the item from its defining crate/module path (only a leaf module's direct parent may write `pub use child::Item;` without `as` aliases or compatibility shims).",
+      )
+    };
+    let reexport = |label: &str, detail: &str, help: &str, remediation: Remediation| {
+      Some((format!("{REEXPORT}（{label}）。詳細: {detail}。{help}"), remediation))
+    };
     if matches!(import.kind, ImportKind::Single { .. }) && import.segments.len() < 2 {
       return reexport(
         PRINCIPLE,
         "子モジュールを介さない再エクスポートは許可されていません",
         "末端モジュールにシンボルを配置し、親から `pub use child::Type;` として公開してください",
+        default_reexport_help(),
       );
     }
     let first = import.segments.first()?;
@@ -193,6 +194,7 @@ impl Walker<'_, '_> {
         PRINCIPLE,
         "特殊パス（self / super / crate）を経由した再エクスポートは禁止されています",
         "末端モジュールの直属親からのみ再エクスポートしてください",
+        default_reexport_help(),
       );
     }
     if let ImportKind::Single { binding } = &import.kind
@@ -202,6 +204,9 @@ impl Walker<'_, '_> {
         EXCEPTION,
         "`as` を用いた再エクスポートは許可されていません",
         "末端モジュール内で元の名前を公開するか、呼び出し側で名前を付け替えてください",
+        Remediation::from_non_empty(
+          "Remove the `as` alias from this re-export (export the original name with `pub use child::Item;` or rename the item in its defining module, and let callers alias locally only if needed), without suppression comments.",
+        ),
       );
     }
     let Some(child) = module_items::declared_modules(self.scope().items)
@@ -212,6 +217,7 @@ impl Walker<'_, '_> {
         PRINCIPLE,
         &format!("モジュール `{first}` はこのモジュールの直属の子として定義されていません"),
         "`mod child;` を定義した親モジュール内でのみ `pub use child::Type;` を記述してください",
+        default_reexport_help(),
       );
     };
     if self.leafness(child) == Leafness::Branch {
@@ -219,6 +225,7 @@ impl Walker<'_, '_> {
         EXCEPTION,
         &format!("モジュール `{first}` にさらに子モジュールが存在するため末端モジュールではありません"),
         "再エクスポートは葉モジュールの直属親でのみ行い、階層が深い場合は子モジュール側で公開してください",
+        default_reexport_help(),
       );
     }
     None
