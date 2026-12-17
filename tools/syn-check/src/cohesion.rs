@@ -23,7 +23,7 @@ fn read_locks(path: &Path) -> Result<Counts, RunError> {
 fn baseline() -> Result<Counts, RunError> {
   let original = parse(include_str!("../cohesion.lock"))?;
   let path = Path::new("tools/syn-check/cohesion.lock");
-  if !path.parent().unwrap().is_dir() {
+  if !Path::new("tools/syn-check").is_dir() {
     return Ok(original);
   }
   let candidate = read_locks(path)?;
@@ -50,7 +50,7 @@ fn parse(text: &str) -> Result<Counts, RunError> {
     let fields = line.split_whitespace().collect::<Vec<_>>();
     let [dir, group, number] = fields.as_slice() else { return Err(invalid()) };
     let cap = number.parse::<u32>().map_err(|_| invalid())?;
-    if !dir.starts_with("crates/")
+    if !(dir.starts_with("crates/") || dir.starts_with("examples/"))
       || dir.contains('\\')
       || dir.split('/').any(|part| matches!(part, "" | "." | ".."))
       || (*group != "-" && !group.chars().all(|c| c.is_alphanumeric() || c == '_'))
@@ -68,35 +68,57 @@ fn limit(group: &str) -> u32 {
 }
 
 fn relative(path: &Path) -> PathBuf {
-  for ancestor in path.ancestors() {
-    if ancestor.ends_with("crates") {
-      return Path::new("crates").join(path.strip_prefix(ancestor).unwrap());
-    }
-  }
-  path.to_owned()
+  let anchor = path
+    .ancestors()
+    .find(|p| p.ends_with("crates"))
+    .or_else(|| path.ancestors().filter(|p| p.ends_with("examples")).last());
+  anchor.and_then(Path::parent).and_then(|p| path.strip_prefix(p).ok()).unwrap_or(path).into()
 }
 
-fn measure<'a>(files: impl Iterator<Item = &'a PathBuf>) -> Counts {
+fn canonical(path: &Path) -> Result<PathBuf, RunError> {
+  fs::canonicalize(path).map_err(|err| RunError::Io(path.into(), err))
+}
+
+fn measure(files: BTreeSet<PathBuf>) -> Counts {
   let mut counts = Counts::new();
   for file in files {
-    let dir = relative(file.parent().unwrap());
-    let stem = file.file_stem().unwrap().to_string_lossy();
-    for group in contributions(&stem, paths::is_test_or_build_output(file), file.with_extension("").is_dir()) {
+    let (Some(parent), Some(name)) = (file.parent(), file.file_stem()) else { continue };
+    let dir = relative(parent);
+    for group in
+      contributions(&name.to_string_lossy(), paths::is_test_or_build_output(&file), file.with_extension("").is_dir())
+    {
       *counts.entry((dir.clone(), group.into())).or_default() += 1;
     }
   }
   counts
 }
 
+fn covers(root: &Path, key: &Path) -> bool {
+  let scope = relative(root);
+  if key.starts_with(&scope) {
+    return true;
+  }
+  if scope.is_absolute() {
+    return key.iter().next().is_some_and(|tree| root.join(tree).is_dir());
+  }
+  // The per-crate CI loop never visits a deleted crate. Check missing siblings here.
+  if let Some(parent) = root.parent().filter(|p| p.ends_with("crates"))
+    && let Some(name) = key.strip_prefix("crates").ok().and_then(|p| p.iter().next())
+  {
+    return !parent.join(name).is_dir();
+  }
+  false
+}
+
 pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>) -> Result<Vec<Violation>, RunError> {
   let locks = custom.map_or_else(baseline, read_locks)?;
-  // A single-file invocation has no complete directory to judge.
-  let dirs = roots.iter().filter(|root| root.is_dir()).collect::<Vec<_>>();
-  let covered = files.iter().filter(|file| dirs.iter().any(|root| file.starts_with(root)));
+  let dirs = roots.iter().filter(|p| p.is_dir()).collect::<Vec<_>>();
+  let covered =
+    files.iter().filter(|p| dirs.iter().any(|r| p.starts_with(r))).map(|p| canonical(p)).collect::<Result<_, _>>()?;
   let mut counts = measure(covered);
-  let scopes = dirs.iter().map(|root| relative(root)).collect::<BTreeSet<_>>();
+  let scopes = dirs.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
   for key in locks.keys() {
-    if scopes.iter().any(|root| key.0.starts_with(root) || (root == Path::new(".") && Path::new("crates").is_dir())) {
+    if scopes.iter().any(|root| covers(root, &key.0)) {
       counts.entry(key.clone()).or_default();
     }
   }

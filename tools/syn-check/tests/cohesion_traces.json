@@ -1,127 +1,322 @@
 [
   [
     {
+      "event": "init",
       "layout": {
         "broken": false,
         "cap": 22,
         "grouped": 5,
-        "leaves": 22
+        "leaves": 22,
+        "prefixCap": 0
       },
-      "verdict": "clean"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "corrupt",
       "layout": {
         "broken": true,
         "cap": 22,
         "grouped": 5,
-        "leaves": 22
+        "leaves": 22,
+        "prefixCap": 0
       },
-      "verdict": "error"
+      "verdict": {
+        "flat": "error",
+        "prefix": "error"
+      }
     }
   ],
   [
     {
+      "event": "init",
       "layout": {
         "broken": false,
         "cap": 22,
         "grouped": 5,
-        "leaves": 22
+        "leaves": 22,
+        "prefixCap": 0
       },
-      "verdict": "clean"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "grow",
       "layout": {
         "broken": false,
         "cap": 22,
         "grouped": 5,
-        "leaves": 23
+        "leaves": 23,
+        "prefixCap": 0
       },
-      "verdict": "growth"
+      "verdict": {
+        "flat": "growth",
+        "prefix": "clean"
+      }
     }
   ],
   [
     {
+      "event": "locked",
       "layout": {
         "broken": false,
         "cap": 22,
-        "grouped": 5,
-        "leaves": 22
+        "grouped": 7,
+        "leaves": 22,
+        "prefixCap": 7
       },
-      "verdict": "clean"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "expand",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 8,
+        "leaves": 22,
+        "prefixCap": 7
+      },
+      "verdict": {
+        "flat": "clean",
+        "prefix": "growth"
+      }
+    },
+    {
+      "event": "cluster",
       "layout": {
         "broken": false,
         "cap": 22,
         "grouped": 6,
-        "leaves": 22
+        "leaves": 22,
+        "prefixCap": 7
       },
-      "verdict": "prefix"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "tighten"
+      }
     },
     {
+      "event": "lower",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 6,
+        "leaves": 22,
+        "prefixCap": 6
+      },
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
+    },
+    {
+      "event": "split",
       "layout": {
         "broken": false,
         "cap": 22,
         "grouped": 4,
-        "leaves": 22
+        "leaves": 22,
+        "prefixCap": 6
       },
-      "verdict": "clean"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "stale"
+      }
+    },
+    {
+      "event": "drop",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 4,
+        "leaves": 22,
+        "prefixCap": 0
+      },
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     }
   ],
   [
     {
+      "event": "init",
       "layout": {
         "broken": false,
         "cap": 22,
         "grouped": 5,
-        "leaves": 22
+        "leaves": 22,
+        "prefixCap": 0
       },
-      "verdict": "clean"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "cluster",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 6,
+        "leaves": 22,
+        "prefixCap": 0
+      },
+      "verdict": {
+        "flat": "clean",
+        "prefix": "overflow"
+      }
+    },
+    {
+      "event": "split",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 4,
+        "leaves": 22,
+        "prefixCap": 0
+      },
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
+    }
+  ],
+  [
+    {
+      "event": "init",
       "layout": {
         "broken": false,
         "cap": 22,
         "grouped": 5,
-        "leaves": 21
+        "leaves": 22,
+        "prefixCap": 0
       },
-      "verdict": "tighten"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "extract",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 21,
+        "prefixCap": 0
+      },
+      "verdict": {
+        "flat": "tighten",
+        "prefix": "clean"
+      }
+    },
+    {
+      "event": "tighten",
       "layout": {
         "broken": false,
         "cap": 21,
         "grouped": 5,
-        "leaves": 21
+        "leaves": 21,
+        "prefixCap": 0
       },
-      "verdict": "clean"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "extract",
       "layout": {
         "broken": false,
         "cap": 21,
         "grouped": 5,
-        "leaves": 20
+        "leaves": 20,
+        "prefixCap": 0
       },
-      "verdict": "stale"
+      "verdict": {
+        "flat": "stale",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "remove",
       "layout": {
         "broken": false,
         "cap": 0,
         "grouped": 5,
-        "leaves": 20
+        "leaves": 20,
+        "prefixCap": 0
       },
-      "verdict": "clean"
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
     },
     {
+      "event": "grow",
       "layout": {
         "broken": false,
         "cap": 0,
         "grouped": 5,
-        "leaves": 21
+        "leaves": 21,
+        "prefixCap": 0
       },
-      "verdict": "flat"
+      "verdict": {
+        "flat": "overflow",
+        "prefix": "clean"
+      }
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 22,
+        "prefixCap": 0
+      },
+      "verdict": {
+        "flat": "clean",
+        "prefix": "clean"
+      }
+    },
+    {
+      "event": "cluster",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 6,
+        "leaves": 22,
+        "prefixCap": 0
+      },
+      "verdict": {
+        "flat": "clean",
+        "prefix": "overflow"
+      }
+    },
+    {
+      "event": "extract",
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 6,
+        "leaves": 21,
+        "prefixCap": 0
+      },
+      "verdict": {
+        "flat": "tighten",
+        "prefix": "overflow"
+      }
     }
   ]
 ]

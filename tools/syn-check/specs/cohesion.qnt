@@ -1,47 +1,55 @@
-// A directory with one responsibility group. A zero cap means no lock.
+// A zero cap denotes an unlocked metric.
 module cohesion {
-  type Layout = { leaves: int, grouped: int, cap: int, broken: bool }
+  type Layout = { leaves: int, grouped: int, cap: int, prefixCap: int, broken: bool }
   var layout: Layout
-  var verdict: str
+  var verdict: { flat: str, prefix: str }
+  var event: str
 
-  pure def classify(d: Layout): str =
-    if (d.broken) "error"
-    else if (d.cap == 0 and d.leaves > 20) "flat"
-    else if (d.cap > 0 and d.leaves <= 20) "stale"
-    else if (d.cap > 0 and d.leaves > d.cap) "growth"
-    else if (d.cap > 0 and d.leaves < d.cap) "tighten"
-    else if (d.grouped >= 6) "prefix"
+  pure def judge(n: int, limit: int, cap: int): str =
+    if (cap == 0) (if (n > limit) "overflow" else "clean")
+    else if (n <= limit) "stale"
+    else if (n > cap) "growth"
+    else if (n < cap) "tighten"
     else "clean"
 
-  action observe(d: Layout): bool = all { layout' = d, verdict' = classify(d) }
-  action init = observe({ leaves: 22, grouped: 5, cap: 22, broken: false })
-  action grow = observe(layout.with("leaves", layout.leaves + 1))
-  action extract = observe(layout.with("leaves", layout.leaves - 1))
-  action tighten = all {
-    layout.leaves > 20, layout.leaves < layout.cap,
-    observe(layout.with("cap", layout.leaves))
+  action observe(name: str, d: Layout): bool = all {
+    layout' = d, event' = name,
+    verdict' = if (d.broken) { flat: "error", prefix: "error" }
+      else { flat: judge(d.leaves, 20, d.cap), prefix: judge(d.grouped, 5, d.prefixCap) }
   }
-  action removeLock = all { layout.leaves <= 20, observe(layout.with("cap", 0)) }
-  action cluster = observe(layout.with("grouped", 6))
-  action splitGroup = observe(layout.with("grouped", 4))
-  action corrupt = observe(layout.with("broken", true))
+  action unlocked = observe("init", { leaves: 22, grouped: 5, cap: 22, prefixCap: 0, broken: false })
+  action grow = observe("grow", layout.with("leaves", layout.leaves + 1))
+  action extract = observe("extract", layout.with("leaves", layout.leaves - 1))
+  action tighten = all { layout.leaves > 20, layout.leaves < layout.cap,
+    observe("tighten", layout.with("cap", layout.leaves)) }
+  action removeLock = all { layout.leaves <= 20, observe("remove", layout.with("cap", 0)) }
+  action cluster = observe("cluster", layout.with("grouped", 6))
+  action splitGroup = observe("split", layout.with("grouped", 4))
+  action corrupt = observe("corrupt", layout.with("broken", true))
+  action locked = observe("locked", { leaves: 22, grouped: 7, cap: 22, prefixCap: 7, broken: false })
+  action expand = observe("expand", layout.with("grouped", 8))
+  action lower = all { layout.grouped > 5, layout.grouped < layout.prefixCap,
+    observe("lower", layout.with("prefixCap", layout.grouped)) }
+  action dropPrefix = all { layout.grouped <= 5, observe("drop", layout.with("prefixCap", 0)) }
+  action init = any { unlocked, locked }
   action step = any {
-    all { layout.leaves < 23, grow },
-    all { layout.leaves > 19, extract },
-    tighten, removeLock, cluster, splitGroup, corrupt,
-    observe(layout.with("broken", false))
+    all { layout.leaves < 23, grow }, all { layout.leaves > 19, extract },
+    tighten, removeLock, cluster, splitGroup, corrupt, expand, lower, dropPrefix,
+    observe("repair", layout.with("broken", false))
   }
+  pure def valid(n: int, limit: int, cap: int): bool =
+    if (n <= limit) cap == 0 else cap == n
   val invariant = all {
-    (verdict == "clean") == (not(layout.broken) and layout.grouped < 6 and
-      ((layout.leaves <= 20 and layout.cap == 0) or (layout.leaves > 20 and layout.cap == layout.leaves))),
-    (verdict == "error") == layout.broken,
-    layout.cap <= 22,
-    layout.grouped <= layout.leaves
+    (verdict.flat == "clean") == (not(layout.broken) and valid(layout.leaves,20,layout.cap)),
+    (verdict.prefix == "clean") == (not(layout.broken) and valid(layout.grouped,5,layout.prefixCap)),
+    (verdict.flat == "error" and verdict.prefix == "error") == layout.broken,
+    layout.cap <= 22, layout.prefixCap <= 7, layout.grouped <= layout.leaves
   }
-
-  run reductionTest = init.then(extract).then(tighten).then(extract)
-    .then(all { verdict == "stale", removeLock }).then(grow).expect(verdict == "flat")
-  run growthTest = init.then(grow).expect(verdict == "growth")
-  run prefixTest = init.then(cluster).then(all { verdict == "prefix", splitGroup }).expect(verdict == "clean")
-  run brokenTest = init.then(corrupt).expect(verdict == "error")
+  run reductionTest = unlocked.then(extract).then(tighten).then(extract)
+    .then(all { verdict.flat == "stale", removeLock }).then(grow).expect(verdict.flat == "overflow")
+  run growthTest = unlocked.then(grow).expect(verdict.flat == "growth")
+  run prefixTest = unlocked.then(cluster).then(all { verdict.prefix == "overflow", splitGroup }).expect(verdict.prefix == "clean")
+  run brokenTest = unlocked.then(corrupt).expect(verdict.flat == "error")
+  run simultaneousTest = unlocked.then(cluster).then(extract).expect(verdict.flat == "tighten" and verdict.prefix == "overflow")
+  run lockedTest = locked.then(expand).then(cluster).then(lower).then(splitGroup).then(dropPrefix).expect(verdict.prefix == "clean")
 }
