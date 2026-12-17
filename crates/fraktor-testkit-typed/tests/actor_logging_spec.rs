@@ -135,6 +135,7 @@ fn logging_in_an_actor_must_log_with_custom_logger_class() {
   let seen = Arc::clone(&count);
   let other_publisher = LogPublisher::new(&kit.system().classic().event_stream(), "ActorLoggingSpec", LogClass::new(0));
 
+  let no_args: &[&str] = &[];
   LoggingTestKit::custom(move |event| {
     seen.fetch_add(1, Ordering::Relaxed);
     event.message() == Some("got message Hello") && event.logger_name() == logger_name
@@ -143,7 +144,7 @@ fn logging_in_an_actor_must_log_with_custom_logger_class() {
   .with_occurrences(2)
   .expect(kit.system(), || {
     actor.tell(String::from("Hello"));
-    other_publisher.debug("Hello from other logger");
+    other_publisher.log(KernelLogLevel::Debug, "Hello from other logger", no_args);
     actor.tell(String::from("Hello"));
   });
   assert_eq!(count.load(Ordering::Relaxed), 2);
@@ -156,7 +157,7 @@ fn logging_in_an_actor_must_pass_markers_to_the_log() {
   let mut kit = debug_kit();
 
   LoggingTestKit::custom(|event| event.marker() == Some("marker")).with_occurrences(5).expect(kit.system(), || {
-    kit.spawn(Behaviors::setup::<()>(|ctx| {
+    kit.spawn(Behaviors::setup::<(), _>(|ctx| {
       ctx.log().log(LogLevel::Debug, "whatever", None, Some("marker"));
       ctx.log().log(LogLevel::Info, "whatever", None, Some("marker"));
       ctx.log().log(LogLevel::Warn, "whatever", None, Some("marker"));
@@ -176,7 +177,7 @@ fn logging_in_an_actor_must_pass_cause_with_warn() {
   LoggingTestKit::custom(|event| event.cause_name() == Some(type_name::<TestException>())).with_occurrences(2).expect(
     kit.system(),
     || {
-      kit.spawn(Behaviors::setup::<()>(|ctx| {
+      kit.spawn(Behaviors::setup::<(), _>(|ctx| {
         ctx.log().warn_with_cause("whatever", test_cause());
         ctx.log().log(LogLevel::Warn, "whatever", Some(test_cause()), Some("marker"));
         Behaviors::stopped()
@@ -192,7 +193,7 @@ fn logging_in_an_actor_must_provide_a_whole_bunch_of_logging_overloads() {
   let mut kit = debug_kit();
 
   LoggingTestKit::custom(|_| true).with_occurrences(36).expect(kit.system(), || {
-    kit.spawn(Behaviors::setup::<String>(|ctx| {
+    kit.spawn(Behaviors::setup::<String, _>(|ctx| {
       let log = ctx.log();
       log.debug("message");
       log.debug_n("{}", &[&"arg1"]);
@@ -246,8 +247,9 @@ fn logging_in_an_actor_must_use_classic_event_stream_logger_automatically() {
   let mut kit = debug_kit();
   let classic_log = LogPublisher::new(&kit.system().classic().event_stream(), "ActorLoggingSpec", LogClass::new(0));
 
+  let no_args: &[&str] = &[];
   LoggingTestKit::info("via Slf4jLogger").expect(kit.system(), || {
-    classic_log.info("via Slf4jLogger");
+    classic_log.log(KernelLogLevel::Info, "via Slf4jLogger", no_args);
   });
 
   kit.shutdown_test_kit();
@@ -504,7 +506,7 @@ fn alternative_default_logger_name_identifies_behavior_actor_type() {
   LoggingTestKit::custom(|event| event.message() == Some("Started") && event.logger_name().contains("ActorAdapter"))
     .expect(kit.system(), || {
       kit.spawn_named(
-        Behaviors::setup::<String>(|ctx| {
+        Behaviors::setup::<String, _>(|ctx| {
           ctx.log().info("Started");
           Behaviors::stopped()
         }),

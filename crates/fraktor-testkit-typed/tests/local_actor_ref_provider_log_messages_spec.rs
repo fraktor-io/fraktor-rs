@@ -58,7 +58,7 @@ fn local_actor_ref_provider_must_log_on_dedicated_serialization_logger_when_path
     .with_logger_name(DESER_LOGGER)
     .expect(kit.system(), || {
       let resolved = kit.system().classic().resolve_actor_ref(&invalid_path);
-      assert_eq!(resolved.path(), &invalid_path);
+      assert_eq!(resolved.path(), invalid_path);
     });
 
   kit.shutdown_test_kit();
@@ -84,7 +84,7 @@ fn local_actor_ref_provider_must_log_on_dedicated_serialization_logger_when_of_f
 #[test]
 fn local_actor_ref_provider_logs_unknown_path_when_serializer_initializes_resolver_first() {
   let mut kit = debug_kit();
-  let serialization = SerializationExtension::get(kit.system().classic());
+  let serialization = kit.system().classic().extension(&SerializationExtension).expect("serialization extension");
   let message = Message::new(kit.system().dead_letters::<Box<dyn Any + Send>>());
   let serializer = serialization.find_serializer_for(&message).expect("serializer for ActorRef");
   let bytes = serializer.to_binary(&message).expect("serialize ActorRef via MiscMessageSerializer");
