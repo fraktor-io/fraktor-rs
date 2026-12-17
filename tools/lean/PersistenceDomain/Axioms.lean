@@ -13,3 +13,15 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.revision_accepts_only_successor
 #print axioms PersistenceDomain.Proofs.revision_rejects_stale
 #print axioms PersistenceDomain.Proofs.revision_next_is_accepted
+#print axioms PersistenceDomain.Proofs.persistence_mode_write_spec
+#print axioms PersistenceDomain.Proofs.window_new_invariant
+#print axioms PersistenceDomain.Proofs.deliver_spec
+#print axioms PersistenceDomain.Proofs.deliver_preserves_invariant
+#print axioms PersistenceDomain.Proofs.confirm_spec
+#print axioms PersistenceDomain.Proofs.confirm_is_idempotent
+#print axioms PersistenceDomain.Proofs.confirm_preserves_invariant
+#print axioms PersistenceDomain.Proofs.redelivery_policy_spec
+#print axioms PersistenceDomain.Proofs.persist_starts_only_from_ready
+#print axioms PersistenceDomain.Proofs.stopped_is_terminal
+#print axioms PersistenceDomain.Proofs.stop_request_is_kept
+#print axioms PersistenceDomain.Proofs.command_gate_spec
