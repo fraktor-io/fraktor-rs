@@ -2861,7 +2861,10 @@ pub fn fraktor_actor_kernel::kernel::serialization::NullSerializer::null_message
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableType::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::by_name(&self, name: &str) -> Option<&SerializableType>	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::by_type_id(&self, type_id: TypeId) -> Option<&SerializableType>	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::declare_subclass(&mut self, child: &str, parent: &str)	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any>(&mut self, name: &str) -> SerializableType	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_abstract(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::bindings(&self) -> &[(SerializableType, Arc<dyn Serializer>)]	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::deserialize(&self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::deserialize_buffer(&self, buffer: &mut ByteBuffer, id: SerializerId, manifest: &str) -> Result<Message, SerializationError>	serialization-message-roundtrip

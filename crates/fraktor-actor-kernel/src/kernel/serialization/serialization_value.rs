@@ -55,12 +55,12 @@ impl Serialization {
     self.registry.get(id).cloned()
   }
 
-  /// Finds a serializer bound to the given concrete type.
+  /// Finds a serializer bound to the given type or one of its supertypes.
   pub fn serializer_for(&self, ty: &SerializableType) -> Result<Arc<dyn Serializer>, SerializationError> {
     self
       .bindings
       .iter()
-      .find(|(bound, _)| bound.type_id == ty.type_id)
+      .find(|(bound, _)| self.types.is_assignable_from(bound, ty))
       .map(|(_, serializer)| Arc::clone(serializer))
       .ok_or_else(|| Self::unbound(ty.name()))
   }
@@ -70,8 +70,7 @@ impl Serialization {
     if NullSerializer::is_null_message(message) {
       return Ok(self.serializer_by_identity(SerializerId::NULL).expect("the null serializer is always registered"));
     }
-    let ty =
-      self.types.by_type_id(message.payload_type_id()).ok_or_else(|| Self::unbound(message.payload_type_name()))?;
+    let ty = self.types.for_message(message).ok_or_else(|| Self::unbound(message.payload_type_name()))?;
     self.serializer_for(ty)
   }
 

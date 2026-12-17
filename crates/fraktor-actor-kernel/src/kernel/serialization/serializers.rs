@@ -41,7 +41,7 @@ impl Serializers {
     if !serializer.include_manifest() {
       return Ok(String::new());
     }
-    types.by_type_id(message.payload_type_id()).map(|ty| String::from(ty.name())).ok_or_else(|| {
+    types.for_message(message).map(|ty| String::from(ty.name())).ok_or_else(|| {
       SerializationError::new(
         SerializationErrorKind::NotSerializable,
         format!("No registered serialization name for [{}]", message.payload_type_name()),

@@ -14,44 +14,145 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The names available to serializer factories and bindings.
+//! The names and subtype relationships available to serializer factories and bindings.
 
-use alloc::collections::BTreeMap;
+use alloc::{
+  collections::{BTreeMap, BTreeSet},
+  vec::Vec,
+};
 use core::any::{Any, TypeId};
 
-use crate::kernel::sync::Arc;
+use crate::kernel::{bytes::byte_string::ByteString, message::Message, sync::Arc};
 
 use super::SerializableType;
 
-/// The two-way lookup of registered concrete message types.
+/// The lookup of registered message types and their declared subtype hierarchy.
 ///
 /// A Rust type can have multiple names. Its first name is canonical when a
-/// manifest needs to be written.
+/// manifest needs to be written. Abstract types and per-representation names
+/// without a unique [`TypeId`] participate in binding resolution through their
+/// registered name and declared supertypes.
 #[derive(Clone, Default)]
 pub struct SerializableTypes {
   named: BTreeMap<Arc<str>, SerializableType>,
   primary_names: BTreeMap<TypeId, Arc<str>>,
+  parents: BTreeMap<Arc<str>, Vec<Arc<str>>>,
 }
 
 impl SerializableTypes {
+  pub(super) const BYTE_STRING_ABSTRACT: &'static str = "org.apache.pekko.util.ByteString";
+  pub(super) const BYTE_STRING_1C: &'static str = "org.apache.pekko.util.ByteString$ByteString1C";
+  pub(super) const BYTE_STRING_1: &'static str = "org.apache.pekko.util.ByteString$ByteString1";
+  pub(super) const BYTE_STRING_2: &'static str = "org.apache.pekko.util.ByteString$ByteString2";
+  pub(super) const BYTE_STRINGS: &'static str = "org.apache.pekko.util.ByteString$ByteStrings";
+
   /// Registers a concrete type under the given serialization name.
   ///
   /// Returns the type descriptor used by programmatic bindings.
   ///
   /// # Panics
   ///
-  /// Panics if the name has already been registered for another Rust type.
+  /// Panics if the name has already been registered for another Rust type or as
+  /// an abstract type.
   pub fn register<T: Any>(&mut self, name: &str) -> SerializableType {
     let type_id = TypeId::of::<T>();
     if let Some(existing) = self.named.get(name) {
-      assert_eq!(existing.type_id, type_id, "serialization name [{name}] belongs to another type");
+      assert_eq!(existing.type_id, Some(type_id), "serialization name [{name}] belongs to another type");
       return existing.clone();
     }
     let name = Arc::<str>::from(name);
-    let ty = SerializableType { type_id, name: Arc::clone(&name) };
+    let ty = SerializableType { type_id: Some(type_id), name: Arc::clone(&name) };
     self.primary_names.entry(type_id).or_insert_with(|| Arc::clone(&name));
     self.named.insert(name, ty.clone());
     ty
+  }
+
+  /// Registers a named type without a concrete [`TypeId`], such as an abstract
+  /// base class, trait, or representation-specific runtime class.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the name has already been registered for a concrete Rust type.
+  pub fn register_abstract(&mut self, name: &str) -> SerializableType {
+    if let Some(existing) = self.named.get(name) {
+      assert!(existing.type_id.is_none(), "serialization name [{name}] belongs to a concrete type");
+      return existing.clone();
+    }
+    let name = Arc::<str>::from(name);
+    let ty = SerializableType { type_id: None, name: Arc::clone(&name) };
+    self.named.insert(name, ty.clone());
+    ty
+  }
+
+  /// Declares that `child` is a subtype of `parent` for binding resolution.
+  ///
+  /// Subtype relationships are transitive. Re-declaring an existing direct edge
+  /// is a no-op.
+  ///
+  /// # Panics
+  ///
+  /// Panics if either type name is not registered or if the declaration would
+  /// introduce a cycle.
+  pub fn declare_subclass(&mut self, child: &str, parent: &str) {
+    let child_ty = self
+      .named
+      .get(child)
+      .cloned()
+      .unwrap_or_else(|| panic!("subclass [{child}] must be registered before declaring inheritance"));
+    let parent_ty = self
+      .named
+      .get(parent)
+      .cloned()
+      .unwrap_or_else(|| panic!("superclass [{parent}] must be registered before declaring inheritance"));
+    assert!(
+      !self.is_assignable_from(&child_ty, &parent_ty),
+      "inheritance cycle detected: [{child}] cannot inherit from [{parent}]"
+    );
+    let entry = self.parents.entry(Arc::clone(&child_ty.name)).or_default();
+    if !entry.iter().any(|existing| existing == &parent_ty.name) {
+      entry.push(parent_ty.name);
+    }
+  }
+
+  /// Returns whether a value of type `child` is assignable to `parent`.
+  ///
+  /// Matches Pekko's `parent.isAssignableFrom(child)`: returns `true` when both
+  /// descriptors name the same type, alias the same concrete [`TypeId`], or
+  /// `child` inherits from `parent` directly or transitively.
+  pub fn is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool {
+    if parent.name == child.name {
+      return true;
+    }
+    if parent.type_id.is_some() && parent.type_id == child.type_id {
+      return true;
+    }
+    let mut visited = BTreeSet::new();
+    let mut stack = Vec::new();
+    stack.push(Arc::clone(&child.name));
+    if let Some(child_type_id) = child.type_id {
+      for ty in self.named.values() {
+        if ty.type_id == Some(child_type_id) && ty.name != child.name {
+          stack.push(Arc::clone(&ty.name));
+        }
+      }
+    }
+    while let Some(current) = stack.pop() {
+      if !visited.insert(Arc::clone(&current)) {
+        continue;
+      }
+      if let Some(direct_parents) = self.parents.get(&current) {
+        for direct in direct_parents {
+          if direct == &parent.name {
+            return true;
+          }
+          if parent.type_id.is_some() && self.named.get(direct).and_then(|ty| ty.type_id) == parent.type_id {
+            return true;
+          }
+          stack.push(Arc::clone(direct));
+        }
+      }
+    }
+    false
   }
 
   /// Returns the canonical descriptor for a concrete Rust type.
@@ -62,5 +163,29 @@ impl SerializableTypes {
   /// Returns the descriptor for a registered name, including aliases.
   pub fn by_name(&self, name: &str) -> Option<&SerializableType> {
     self.named.get(name)
+  }
+
+  /// Resolves the runtime type descriptor for a message payload.
+  ///
+  /// For [`ByteString`], derives the upstream Pekko representation class name
+  /// (`ByteString1C`, `ByteString1`, `ByteString2`, or `ByteStrings`) so
+  /// per-representation bindings and abstract-class fallback match Pekko.
+  pub(super) fn for_message(&self, message: &Message) -> Option<&SerializableType> {
+    if let Some(ty) =
+      message.downcast_ref::<ByteString>().and_then(|bytes| self.by_name(Self::byte_string_class_name(bytes)))
+    {
+      return Some(ty);
+    }
+    self.by_type_id(message.payload_type_id())
+  }
+
+  fn byte_string_class_name(value: &ByteString) -> &'static str {
+    match value.chunk_count() {
+      | 0 => Self::BYTE_STRING_1C,
+      | 1 if value.is_compact() => Self::BYTE_STRING_1C,
+      | 1 => Self::BYTE_STRING_1,
+      | 2 => Self::BYTE_STRING_2,
+      | _ => Self::BYTE_STRINGS,
+    }
   }
 }
