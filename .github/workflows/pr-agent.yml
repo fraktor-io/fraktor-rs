@@ -94,6 +94,32 @@ jobs:
           PR_CODE_SUGGESTIONS__PUBLISH_FAILURE_COMMENT: 'false'
           PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT: 'true'
           PR_DESCRIPTION__PUBLISH_LABELS: 'false'
+          PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
+            Follow these rules for every finding.
+            1. Concrete static evidence: cite the exact file and line in this diff, and state the type
+            constraint, value range, or call path that makes the issue reachable. Omit any finding you
+            cannot support this way.
+            2. Static-only scope: this review does not run code, builds, or tests. Never state or invent
+            execution results, test outcomes, or measurements. Mark any risk that needs a run to confirm
+            with "hypothesis: requires empirical verification" inside the issue description text, not in
+            its header.
+            3. No unreachable or anti-pattern noise: do not report edge cases that type constraints or
+            caller invariants rule out, such as i64::MIN overflow on a value widened from i32. Do not
+            request defensive code that breaks the #![no_std] kernel boundary, mixes responsibilities
+            across layers, or adds backward-compatibility shims.
+          PR_CODE_SUGGESTIONS__EXTRA_INSTRUCTIONS: >-
+            Follow these rules for every suggestion.
+            1. Concrete static evidence: cite the exact file and line in this diff, and state the type
+            constraint, value range, or call path that makes the problem reachable. Omit any suggestion
+            you cannot support this way.
+            2. Static-only scope: these suggestions come from reading the diff, not from running code,
+            builds, or tests. Never state or invent execution results, test outcomes, or measurements.
+            Mark any risk that needs a run to confirm with "hypothesis: requires empirical verification"
+            inside the suggestion description text, not in its summary or label.
+            3. No unreachable or anti-pattern noise: do not suggest handling edge cases that type
+            constraints or caller invariants rule out, such as i64::MIN overflow on a value widened from
+            i32. Do not suggest defensive code that breaks the #![no_std] kernel boundary, mixes
+            responsibilities across layers, or adds backward-compatibility shims.
         run: |
           test -n "${OPENAI__API_BASE:-}"
           endpoint_status=$?
