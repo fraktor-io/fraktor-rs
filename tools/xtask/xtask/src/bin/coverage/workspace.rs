@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::{checked, collect, log, Path, PathBuf, Result};
+use serde_json::Value;
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  env,
+  ffi::{OsStr, OsString},
+  fs, iter,
+  process::Command,
+  str,
+  time::{SystemTime, UNIX_EPOCH},
+};
+
+pub(super) fn compile(rustc: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
+  let status = Command::new(rustc)
+    .args(args)
+    .args(["-C", "instrument-coverage", "--cfg", "coverage", "-C", "link-arg=-Wl,--build-id=sha1"])
+    .status()?;
+  if !status.success() {
+    return Err("instrumented compilation failed".into());
+  }
+  Ok(())
+}
+
+pub(super) fn launch(mut args: impl Iterator<Item = OsString>) -> Result<()> {
+  let binary = PathBuf::from(args.next().ok_or("missing runner binary")?).canonicalize()?;
+  let root = PathBuf::from(env::var_os("COVERAGE_RAW").ok_or("missing profile root")?);
+  let dir = root.join(format!("{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()));
+  fs::create_dir(&dir)?;
+  fs::write(dir.join("owner"), binary.to_str().ok_or("non UTF-8 executable")?)?;
+  eprintln!("coverage-binary={}", binary.display());
+  let status = Command::new(binary).args(args).env("LLVM_PROFILE_FILE", dir.join("%b-%p-%m.profraw")).status()?;
+  if !status.success() {
+    return Err(format!("test process {status}").into());
+  }
+  fs::write(dir.join("completed"), "")?;
+  Ok(())
+}
+
+fn plan(events: &str, metadata: &Value) -> Result<BTreeSet<PathBuf>> {
+  let mut selected = BTreeSet::new();
+  let mut features = BTreeMap::<String, BTreeSet<String>>::new();
+  let mut expected = BTreeSet::new();
+  let mut success = false;
+  for line in events.lines() {
+    let event: Value = serde_json::from_str(line)?;
+    if event["reason"] == "build-finished" {
+      success = event["success"] == true;
+    }
+    if event["reason"] != "compiler-artifact" {
+      continue;
+    }
+    let id = event["package_id"].to_string();
+    features
+      .entry(id.clone())
+      .or_default()
+      .extend(event["features"].as_array().ok_or("missing feature set")?.iter().map(Value::to_string));
+    if event["profile"]["test"] == true {
+      if let Some(exe) = event["executable"].as_str() {
+        selected.insert((id, event["target"]["kind"].to_string(), event["target"]["name"].to_string()));
+        expected.insert(Path::new(exe).canonicalize()?);
+      }
+    }
+  }
+  if !success || expected.is_empty() {
+    return Err("incomplete Cargo build".into());
+  }
+  for package in metadata["packages"].as_array().ok_or("missing packages")? {
+    let id = package["id"].to_string();
+    for target in package["targets"].as_array().ok_or("missing targets")? {
+      if target["test"] != true || target["kind"][0] == "custom-build" {
+        continue;
+      }
+      if target["required-features"]
+        .as_array()
+        .is_some_and(|req| req.iter().any(|v| !features.get(&id).is_some_and(|set| set.contains(&v.to_string()))))
+      {
+        continue;
+      }
+      if !selected.contains(&(id.clone(), target["kind"].to_string(), target["name"].to_string())) {
+        return Err(format!("missing Cargo target {}", target["name"]).into());
+      }
+    }
+  }
+  Ok(expected)
+}
+
+fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
+  let cli = env::current_exe()?;
+  let mut cargo = Command::new("cargo");
+  cargo
+    .args(["test", "--locked", "--workspace", "--tests"])
+    .env("CARGO_TARGET_DIR", target)
+    .env("RUSTC_WORKSPACE_WRAPPER", &cli)
+    .env("COVERAGE_RAW", raw)
+    .env("LLVM_PROFILE_FILE", raw.join("%b-%p-%m.profraw"))
+    .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", format!("{} launch", cli.display()));
+  let build = cargo.args(["--no-run", "--message-format=json-render-diagnostics"]).output()?;
+  fs::write("diagnostics/binaries.jsonl", &build.stdout)?;
+  fs::write("diagnostics/build.log", &build.stderr)?;
+  if !build.status.success() {
+    return Err("test build failed".into());
+  }
+  let mut expected = plan(str::from_utf8(&build.stdout)?, metadata)?;
+  let mut tests = Command::new("cargo");
+  tests.envs(cargo.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))));
+  let output = tests.args(["test", "--locked", "--workspace", "--tests"]).output()?;
+  fs::write("diagnostics/tests.log", &output.stdout)?;
+  fs::write("diagnostics/tests.stderr", &output.stderr)?;
+  let results: Vec<_> = String::from_utf8_lossy(&output.stdout)
+    .lines()
+    .filter_map(|s| s.strip_prefix("test result: ok. "))
+    .filter_map(|s| s.split_once(" passed; 0 failed;"))
+    .filter_map(|(n, _)| n.parse::<usize>().ok())
+    .collect();
+  if !output.status.success() || results.len() != expected.len() || results.iter().sum::<usize>() == 0 {
+    return Err("incomplete workspace test results".into());
+  }
+  for entry in fs::read_dir(raw)? {
+    let dir = entry?.path();
+    if dir.is_dir() {
+      let binary = fs::read_to_string(dir.join("owner"))?;
+      expected.remove(Path::new(&binary));
+    }
+  }
+  if !expected.is_empty() {
+    return Err(format!("unexecuted tests: {expected:?}").into());
+  }
+  Ok(())
+}
+
+pub(super) fn run() -> Result<()> {
+  fs::create_dir("diagnostics")?;
+  checked(Command::new("rustup").args(["component", "add", "llvm-tools-preview"]))?;
+  let sysroot = checked(Command::new("rustc").args(["--print", "sysroot"]))?;
+  let tools = Path::new(sysroot.trim()).join("lib/rustlib/x86_64-unknown-linux-gnu/bin");
+  let paths = env::var_os("PATH").ok_or("missing PATH")?;
+  env::set_var("PATH", env::join_paths(iter::once(tools).chain(env::split_paths(&paths)))?);
+  for (tool, arg) in [("rustc", "-vV"), ("llvm-profdata", "--version"), ("llvm-cov", "--version")] {
+    log(&checked(Command::new(tool).arg(arg))?)?;
+  }
+  let metadata: Value = serde_json::from_str(&checked(Command::new("cargo").args([
+    "metadata",
+    "--locked",
+    "--no-deps",
+    "--format-version=1",
+  ]))?)?;
+  let root = env::current_dir()?.join("coverage-work");
+  fs::create_dir(&root)?;
+  let raw = root.join("raw");
+  fs::create_dir(&raw)?;
+  run_tests(&raw, &root.join("target"), &metadata)?;
+  fs::write("diagnostics/metadata.json", serde_json::to_vec(&metadata)?)?;
+  collect()
+}
+
+pub(super) fn verify_scope(lines: &super::report::Coverage) -> Result<()> {
+  let metadata: Value = serde_json::from_slice(&fs::read("diagnostics/metadata.json")?)?;
+  let mut roots = BTreeSet::new();
+  for package in metadata["packages"].as_array().ok_or("missing packages")? {
+    let name = package["name"].as_str().ok_or("missing name")?;
+    if matches!(name, "fraktor-examples" | "fraktor-remote-port") {
+      continue;
+    }
+    let src =
+      Path::new(package["manifest_path"].as_str().ok_or("manifest")?).parent().ok_or("missing parent")?.join("src");
+    if !lines.iter().any(|(file, rows)| Path::new(file).starts_with(&src) && !rows.is_empty()) {
+      return Err(format!("no instrumented lines for {name}").into());
+    }
+    roots.insert(src);
+  }
+  if !lines.keys().all(|file| roots.iter().any(|root| Path::new(file).starts_with(root))) {
+    return Err("coverage outside the workspace inventory".into());
+  }
+  Ok(())
+}

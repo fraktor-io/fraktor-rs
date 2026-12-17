@@ -216,7 +216,7 @@ jobs:
     name: Quint Verify (PR, shard ${{ matrix.shard }}/7)
     needs: changes
     if: >-
-      (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+      github.event_name == 'pull_request'
       && needs.changes.outputs.should_run == 'true' && needs.changes.outputs.pr_shards != '[]'
       && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # Run shards on self-hosted runners of either architecture (#598): merge
@@ -294,7 +294,7 @@ jobs:
   quint-verify-full-changed:
     name: Quint Verify (Full, changed specs)
     needs: changes
-    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.full_count != '' && needs.changes.outputs.full_count != '0' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
+    if: github.event_name == 'pull_request' && needs.changes.outputs.full_count != '' && needs.changes.outputs.full_count != '0' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # A merge group and a PR from a branch of this repository, whose author
     # can already push here, run on the self-hosted runners; a PR from a fork
     # runs on GitHub's.
@@ -346,10 +346,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A pull_request and a merge group pass on the same terms (#576). A
-      # Draft PR passes with the self-hosted jobs skipped and says so (#640).
+      # A pull_request requires the selected Quint Verify jobs to pass. A
+      # merge_group skips the duplicate Quint Verify re-runs (#959) after
+      # verifying merge group parents in changes. A Draft PR passes with the
+      # self-hosted jobs skipped and says so (#640).
       - name: Require Quint Verify success
         env:
+          EVENT: ${{ github.event_name }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           SHOULD_RUN: ${{ needs.changes.outputs.should_run }}
           PR_SHARDS: ${{ needs.changes.outputs.pr_shards }}
@@ -374,6 +377,17 @@ jobs:
           if [[ "$SHOULD_RUN" != true && "$SHOULD_RUN" != false ]]; then
             printf 'Quint change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
             exit 1
+          fi
+          if [[ "$EVENT" == merge_group ]]; then
+            if [[ "$VERIFY_RESULT" != skipped || "$FULL_RESULT" != skipped ]]; then
+              printf 'A merge_group run must skip Quint Verify jobs: pr=%s full=%s\n' \
+                "${VERIFY_RESULT:-<missing>}" "${FULL_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+            reason='Quint Verify jobs (PR shards and Full changed specs) are skipped in merge_group (#959): PR checks already passed Quint Verify Gate before enqueueing, and push to main / weekly Full runs provide post-merge coverage.'
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            exit 0
           fi
           if [[ "$DRAFT" == true && ( "$SHOULD_RUN" == true || ( -n "$FULL_COUNT" && "$FULL_COUNT" != 0 ) ) ]]; then
             if [[ "$VERIFY_RESULT" != skipped || "$FULL_RESULT" != skipped ]]; then
@@ -413,7 +427,7 @@ jobs:
     name: Quint Verify time margin
     needs: [quint-verify-pr, quint-verify-full-changed, quint-verify-full]
     if: >-
-      ${{ !cancelled() && (
+      ${{ !cancelled() && github.event_name != 'merge_group' && (
         contains(fromJSON('["success", "failure"]'), needs.quint-verify-pr.result)
         || contains(fromJSON('["success", "failure"]'), needs.quint-verify-full-changed.result)
         || contains(fromJSON('["success", "failure"]'), needs.quint-verify-full.result)) }}

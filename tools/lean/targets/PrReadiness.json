@@ -1,0 +1,23 @@
+{
+  "rust_paths": [
+    "tools/xtask/pr-readiness-domain/src/*",
+    "tools/xtask/xtask/src/bin/pr-readiness.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/PrReadiness.lean",
+    "tools/lean/PrReadiness/*"
+  ],
+  "axioms_file": "PrReadiness/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/pr-readiness-domain",
+    "start_from": "crate::decision::decide,crate::decision::classify",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "PrReadiness.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/PrReadiness/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/PrReadiness/Funs.lean"}
+    ]
+  }
+}

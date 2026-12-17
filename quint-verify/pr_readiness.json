@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/xtask/pr_readiness.qnt",
+  "main": "pr_readiness",
+  "invariant": "safe",
+  "max_steps": 31,
+  "timeout_sec": 60,
+  "full_max_steps": 36,
+  "full_timeout_sec": 90
+}

@@ -1,23 +1,49 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{env, fs, io::Write, process::Command};
-
-use pr_readiness_domain::pr_readiness::*;
+use pr_readiness_domain::*;
 use serde_json::Value;
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use sha2::{Digest as _, Sha256};
 use std::{
   cell::Cell,
-  io::Read,
-  process::Stdio,
+  env,
+  error::Error,
+  fmt::{Display, Formatter, Result as FmtResult},
+  fs,
+  io::{Read, Write},
+  process::{Command, Stdio},
+  result::Result as StdResult,
+  thread,
   time::{Duration, Instant},
 };
+
+type Result<T> = StdResult<T, Box<dyn Error>>;
+fn digest(text: &str) -> String {
+  format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+#[derive(Debug)]
+struct Fatal;
+impl Display for Fatal {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("GitHub permission or response contract violation")
+  }
+}
+impl Error for Fatal {}
+
+fn failure(err: &(dyn Error + 'static)) -> Input {
+  if err.is::<Fatal>() {
+    Input::Fatal
+  } else {
+    Input::Transient
+  }
+}
 #[derive(Debug)]
 struct NotSent;
-impl std::fmt::Display for NotSent {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for NotSent {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     f.write_str("not sent (budget or launch failure)")
   }
 }
-impl std::error::Error for NotSent {}
+impl Error for NotSent {}
 struct Session {
   name: String,
   started: Instant,
@@ -47,12 +73,17 @@ impl Session {
       .arg("api")
       .args(args)
       .stdout(Stdio::piped())
-      .stderr(Stdio::null())
+      .stderr(Stdio::piped())
       .spawn()
       .map_err(|_| NotSent)?;
     self.calls.set(self.calls.get() + 1);
     let mut stream = child.stdout.take().ok_or("missing gh stdout")?;
-    let reader = std::thread::spawn(move || {
+    let mut diagnostic = child.stderr.take().ok_or("missing gh stderr")?;
+    let errors = thread::spawn(move || {
+      let mut bytes = Vec::new();
+      diagnostic.read_to_end(&mut bytes).map(|_| bytes)
+    });
+    let reader = thread::spawn(move || {
       let mut bytes = Vec::new();
       stream.read_to_end(&mut bytes).map(|_| bytes)
     });
@@ -66,19 +97,29 @@ impl Session {
         child.wait().ok();
         return Err("GitHub request timed out".into());
       }
-      std::thread::sleep(Duration::from_millis(5));
+      thread::sleep(Duration::from_millis(5));
     };
     let bytes = reader.join().map_err(|_| "GitHub output unavailable")??;
+    let stderr = errors.join().map_err(|_| "GitHub diagnostic unavailable")??;
+    let parsed = serde_json::from_slice::<Value>(&bytes);
     if !status.success() {
-      return Err("GitHub request failed".into());
+      let partial = parsed.as_ref().is_ok_and(|body| body["data"].is_object() && !body["errors"].is_null());
+      if matches!(request_failure(&String::from_utf8_lossy(&stderr), partial), Input::Fatal) {
+        return Err(Fatal.into());
+      }
+      return Err("GitHub request interrupted or rate limited".into());
     }
-    let value: Value = serde_json::from_slice(&bytes)?;
+    let value = match parsed {
+      | Ok(body) => body,
+      | Err(err) if err.is_eof() => return Err("GitHub response truncated".into()),
+      | Err(_) => return Err(Fatal.into()),
+    };
     Ok(value)
   }
 }
 fn heads(repo: &Session) -> Result<Heads> {
   let mut previous = None;
-  for round in 0..3 {
+  for round in 0..LIST_ATTEMPTS {
     let mut current = Heads::new();
     let mut page = 1;
     loop {
@@ -132,6 +173,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
   let mut next = None;
   let mut previous = None;
   let mut validated = false;
+  let mut interrupted = None;
   let complete = (|| -> Option<()> {
     loop {
       let page = next.as_ref().unwrap_or(data);
@@ -151,6 +193,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
         main: page["main"]["target"]["oid"].as_str()?,
       };
       if !evidence.matches(n, head, merge, base) {
+        interrupted = Some(Input::Transient);
         return None;
       }
       let status = commit.get("status")?;
@@ -169,39 +212,82 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
         .iter()
         .map(|v| Some((v["id"].as_str()?.to_owned(), v["isResolved"].as_bool()?)))
         .collect::<Option<Vec<_>>>()?;
-      states.page(threads["totalCount"].as_u64()?, nodes, more, cursor)?;
+      if let Err(reason) = states.page(threads["totalCount"].as_u64()?, nodes, more, cursor) {
+        interrupted = Some(reason);
+        return None;
+      }
       if !more {
         break;
       }
-      next = Some(graph(repo, &[n], cursor).ok()?);
+      next = Some(graph(repo, &[n], cursor).map_err(|err| interrupted = Some(failure(err.as_ref()))).ok()?);
     }
     Some(())
   })();
-  if !validated {
+  if !validated && interrupted.is_none() {
     return None;
   }
   Some(Row {
     number: n,
-    base: base.into(),
-    status: if complete.is_some() { states.verdict(merge) } else { incomplete_review(merge) },
+    base: if validated { base.into() } else { String::new() },
+    status: if let Some(input) = interrupted {
+      unavailable(input, states.blocked() || (validated && merge == "CONFLICTING"))
+    } else if complete.is_some() {
+      states.verdict(merge)
+    } else {
+      incomplete_review(merge)
+    },
     previous,
   })
 }
+// A failed GraphQL batch has no trustworthy prior status. Read the same SHA
+// separately before replacing a possible blocker with pending.
+fn prior_status(repo: &Session, head: &str) -> Result<Option<(String, String)>> {
+  let mut page = 1;
+  loop {
+    let path = format!("repos/{}/commits/{head}/status?per_page=100&page={page}", repo.name);
+    let body = repo.gh(&[&path], false, 0)?;
+    if body["sha"] != head {
+      return Err("Cannot verify prior status SHA".into());
+    }
+    let items = body["statuses"].as_array().ok_or("Missing prior statuses")?;
+    if let Some(item) = items.iter().find(|s| s["context"] == "PR readiness") {
+      let state = item["state"].as_str().ok_or("Missing prior state")?;
+      return Ok(Some((state.to_ascii_lowercase(), item["description"].as_str().unwrap_or_default().into())));
+    }
+    if items.len() < 100 {
+      return Ok(None);
+    }
+    page += 1;
+  }
+}
+
 fn collect(repo: &Session) -> Result<Groups> {
   let before = repo.calls.get();
   repo.limited.set(false);
   let all = heads(repo)?;
   let mut groups = Groups::new();
-  for batch in all.keys().copied().collect::<Vec<_>>().chunks(20) {
-    let data = graph(repo, batch, None).unwrap_or_default();
+  for batch in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH) {
+    let data = graph(repo, batch, None);
     for &n in batch {
       let head = &all[&n];
-      let view = row(repo, &data, n, head).unwrap_or_else(|| Row {
+      let mut view = match &data {
+        | Ok(body) => row(repo, body, n, head),
+        | Err(err) => Some(Row {
+          number: n,
+          base: String::new(),
+          status: unavailable(failure(err.as_ref()), false),
+          previous: None,
+        }),
+      }
+      .unwrap_or_else(|| Row {
         number: n,
         base: String::new(),
-        status: unknown(),
+        status: unavailable(Input::Fatal, false),
         previous: None,
       });
+      if view.status.0 == "pending" && view.base.is_empty() {
+        view.previous = prior_status(repo, head)?;
+      }
       groups.entry(head.clone()).or_default().push(view);
     }
   }
@@ -257,20 +343,20 @@ fn retry_uncertain(repo: &Session, j: &mut Journal, groups: Option<&Groups>) {
     if j.blocked.contains(&h) {
       continue;
     }
-    if let Some(s) = j.correction(&h, groups.and_then(|g| g.get(&h)).map(Vec::as_slice)) {
+    if let Some(s) = j.correction(&h, groups.and_then(|g| g.get(&h)).map(Vec::as_slice), digest) {
       send(repo, j, &h, s, true);
       j.blocked.insert(h);
     }
   }
 }
 fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
-  if changes(groups, &j.acknowledged).is_empty() {
+  if changes(groups, &j.acknowledged, digest).is_empty() {
     return Ok(());
   }
   *groups = collect(repo)?;
   for attempt in 0..WRITE_LIMIT {
     let mut sent = false;
-    for (head, result) in changes(groups, &j.acknowledged) {
+    for (head, result) in changes(groups, &j.acknowledged, digest) {
       let status = next_status(attempt, result);
       let correcting = j.needs_correction(&head) && status.0 != "success";
       if !j.can_send(&head, correcting) {
@@ -308,12 +394,12 @@ fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
   writeln!(output, "## PR readiness (display only, never a required gate)")?;
   let mut groups = collect(repo).inspect_err(|_| {
-    let _ = writeln!(output, "Listing unavailable. No writes attempted.");
+    let _ = writeln!(output, "Listing or prior status unavailable. No writes attempted.");
   })?;
   let mut j = Journal::default();
   let result = sync(repo, &mut groups, &mut j);
   if groups.values().flatten().any(|row| row.status.0 == "pending") {
-    writeln!(output, "GitHub is recalculating mergeability for pending pull requests.")?;
+    writeln!(output, "Pending pull requests need fresh evidence or GitHub is recalculating mergeability.")?;
   }
   if result.is_err() {
     writeln!(output, "Confirmation unavailable. Observations below may be stale.")?

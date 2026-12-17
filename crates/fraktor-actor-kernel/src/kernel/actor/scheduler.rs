@@ -33,6 +33,7 @@ mod scheduler_trait;
 mod system_scheduler;
 mod task_executor;
 mod task_holder;
+mod weak_scheduler;
 mod wheel_state;
 
 pub use already_cancelled::AlreadyCancelled;
@@ -52,3 +53,4 @@ pub use scheduler_trait::Scheduler;
 pub(crate) use system_scheduler::SystemScheduler;
 pub use task_executor::TaskExecutor;
 pub(crate) use task_holder::TaskHolder;
+pub(crate) use weak_scheduler::WeakScheduler;

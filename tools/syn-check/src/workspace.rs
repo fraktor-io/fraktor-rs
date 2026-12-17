@@ -18,6 +18,7 @@ use crate::{
 };
 
 type ExportedLocationSet = HashSet<(PathBuf, usize)>;
+type TargetCache = Vec<(Vec<PathBuf>, Rc<Result<CargoTargets, String>>)>;
 
 /// Loads and caches source files, so that a rule can look at a file other
 /// than the one being checked (for example a child module).
@@ -25,7 +26,7 @@ type ExportedLocationSet = HashSet<(PathBuf, usize)>;
 pub struct Workspace {
   cache: RefCell<HashMap<PathBuf, Option<Rc<SourceFile>>>>,
   /// The target lists read so far, with the package directories each covers.
-  targets: RefCell<Vec<(Vec<PathBuf>, Rc<Result<CargoTargets, String>>)>>,
+  targets: RefCell<TargetCache>,
   /// Cached canonical `(file, ident_line)` locations exported by a crate's `src/lib.rs`.
   exported_locations: RefCell<HashMap<PathBuf, Option<Rc<ExportedLocationSet>>>>,
   /// Cached production caller index per crate root.
@@ -114,8 +115,7 @@ impl Workspace {
     }
     let mut files = Vec::new();
     let crates_dir = workspace_root.join("crates");
-    let entries =
-      fs::read_dir(&crates_dir).map_err(|err| format!("failed to scan {}: {err}", crates_dir.display()))?;
+    let entries = fs::read_dir(&crates_dir).map_err(|err| format!("failed to scan {}: {err}", crates_dir.display()))?;
     let mut dirs = Vec::new();
     for entry in entries {
       let path = entry.map_err(|err| format!("failed to scan {}: {err}", crates_dir.display()))?.path();
@@ -180,9 +180,6 @@ fn collect_prod_rust_files(src_dir: &Path) -> io::Result<Vec<PathBuf>> {
   let mut raw = Vec::new();
   collect(src_dir, &mut raw)?;
   Ok(
-    raw
-      .into_iter()
-      .filter(|path| !paths::is_test_or_build_output(path) && !paths::is_bench_or_example(path))
-      .collect(),
+    raw.into_iter().filter(|path| !paths::is_test_or_build_output(path) && !paths::is_bench_or_example(path)).collect(),
   )
 }
