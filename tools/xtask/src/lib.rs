@@ -9,18 +9,27 @@ use serde_json::Value;
 pub fn xtask_cli() -> Command {
   static BIN: OnceLock<PathBuf> = OnceLock::new();
   Command::new(BIN.get_or_init(|| {
-    let result = Command::new(env!("CARGO"))
+    let result = match Command::new(env!("CARGO"))
       .current_dir(env!("CARGO_MANIFEST_DIR"))
       .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
       .output()
-      .unwrap();
+    {
+      | Ok(output) => output,
+      | Err(err) => panic!("failed to invoke cargo build for xtask: {err}"),
+    };
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    String::from_utf8(result.stdout)
-      .unwrap()
+    let stdout = match String::from_utf8(result.stdout) {
+      | Ok(text) => text,
+      | Err(err) => panic!("cargo build output was not valid UTF-8: {err}"),
+    };
+    match stdout
       .lines()
       .filter_map(|l| serde_json::from_str::<Value>(l).ok())
       .find_map(|v| v["executable"].as_str().map(PathBuf::from))
-      .unwrap()
+    {
+      | Some(path) => path,
+      | None => panic!("cargo build JSON output did not report an xtask executable path"),
+    }
   }))
 }
 
