@@ -368,13 +368,9 @@ impl SharedTables {
     }) as Box<dyn SchedulerTask>);
     match scheduler.schedule_once(timeout, task, Arc::clone(&self.default_task_executor)) {
       | Ok(cancellable) => {
-        let stale = self.inner.with(|s| {
-          if let Some(entry) = s.receive_timeout_tasks.get_mut(&key) {
-            if entry.0 == token {
-              return entry.1.replace(cancellable);
-            }
-          }
-          Some(cancellable)
+        let stale = self.inner.with(|s| match s.receive_timeout_tasks.get_mut(&key) {
+          | Some(entry) if entry.0 == token => entry.1.replace(cancellable),
+          | _ => Some(cancellable),
         });
         if let Some(stale) = stale {
           stale.cancel();
@@ -383,14 +379,13 @@ impl SharedTables {
       },
       | Err(error) => {
         let removed = self.inner.with(|s| {
-          if s.receive_timeout_tasks.get(&key).is_some_and(|entry| entry.0 == token) {
-            if let Some(state) = s.receive_timeouts.get_mut(&key) {
-              state.clear_scheduled();
-            }
-            s.receive_timeout_tasks.remove(&key)
-          } else {
-            None
+          if !s.receive_timeout_tasks.get(&key).is_some_and(|e| e.0 == token) {
+            return None;
           }
+          if let Some(state) = s.receive_timeouts.get_mut(&key) {
+            state.clear_scheduled();
+          }
+          s.receive_timeout_tasks.remove(&key)
         });
         drop(removed);
         match error {

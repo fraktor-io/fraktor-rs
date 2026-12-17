@@ -502,12 +502,8 @@ impl SharedTables {
     request: FsmTimerRequest,
     scheduler: &Arc<dyn Scheduler>,
   ) -> Result<(), string::String> {
-    let FsmTimerRequest { mode, message, delay, started_at, instance_id, generation } = request;
+    let FsmTimerRequest { mode, message, delay, started_at: _, instance_id, generation } = request;
     let effective_mode = if delay == Duration::ZERO { FsmTimerMode::Single } else { mode };
-    let initial_delay = match (started_at, self.now_opt()) {
-      | (Some(started), Some(now)) => delay.saturating_sub(now.saturating_sub(started)),
-      | _ => delay,
-    };
     let armed = self.inner.with(|s| {
       let entry = s.actors.get(&key)?;
       let target = entry.self_ref.clone();
@@ -542,19 +538,15 @@ impl SharedTables {
       Arc::from(Box::new(FsmSchedulerTask { shared, key, slot: slot.clone(), seq }) as Box<dyn SchedulerTask>);
     let executor = Arc::clone(&self.default_task_executor);
     let scheduled = match effective_mode {
-      | FsmTimerMode::Single => scheduler.schedule_once(initial_delay, task, executor),
-      | FsmTimerMode::FixedDelay => scheduler.schedule_with_fixed_delay(initial_delay, delay, task, executor),
-      | FsmTimerMode::FixedRate => scheduler.schedule_at_fixed_rate(initial_delay, delay, task, executor),
+      | FsmTimerMode::Single => scheduler.schedule_once(delay, task, executor),
+      | FsmTimerMode::FixedDelay => scheduler.schedule_with_fixed_delay(delay, delay, task, executor),
+      | FsmTimerMode::FixedRate => scheduler.schedule_at_fixed_rate(delay, delay, task, executor),
     };
     match scheduled {
       | Ok(cancellable) => {
-        let stale = self.inner.with(|s| {
-          if let Some(timer) = s.fsm_timers.get_mut(&(key, slot.clone())) {
-            if timer.seq == seq {
-              return timer.cancellable.replace(cancellable);
-            }
-          }
-          Some(cancellable)
+        let stale = self.inner.with(|s| match s.fsm_timers.get_mut(&(key, slot.clone())) {
+          | Some(timer) if timer.seq == seq => timer.cancellable.replace(cancellable),
+          | _ => Some(cancellable),
         });
         if let Some(stale) = stale {
           stale.cancel();
@@ -563,11 +555,10 @@ impl SharedTables {
       },
       | Err(error) => {
         let removed = self.inner.with(|s| {
-          if s.fsm_timers.get(&(key, slot.clone())).is_some_and(|timer| timer.seq == seq) {
-            s.remove_fsm_timer(key, &slot)
-          } else {
-            None
-          }
+          s.fsm_timers
+            .get(&(key, slot.clone()))
+            .is_some_and(|t| t.seq == seq)
+            .then(|| s.remove_fsm_timer(key, &slot))?
         });
         cancel_fsm_scheduled(removed);
         Err(error.to_string())
@@ -577,33 +568,17 @@ impl SharedTables {
 
   fn fire_scheduled_fsm_timer(&self, key: ActorKey, slot: &FsmTimerSlot, seq: u64) -> RepeatControl {
     let outcome = self.inner.with(|s| {
-      let matches = s.fsm_timers.get(&(key, slot.clone())).is_some_and(|timer| timer.seq == seq);
-      if !matches {
+      if !s.fsm_timers.get(&(key, slot.clone())).is_some_and(|t| t.seq == seq) {
         return None;
       }
-      let alive = s.actors.contains_key(&key);
-      let repeating =
-        s.fsm_timers.get(&(key, slot.clone())).is_some_and(|timer| !matches!(timer.mode, FsmTimerMode::Single));
-      if alive && repeating {
-        let timer = s.fsm_timers.get(&(key, slot.clone()))?;
-        Some((
-          timer.target.clone(),
-          timer.message.clone(),
-          timer.instance_id,
-          timer.generation,
-          None,
-          RepeatControl::Continue,
-        ))
+      let repeating = s.actors.contains_key(&key)
+        && s.fsm_timers.get(&(key, slot.clone())).is_some_and(|t| !matches!(t.mode, FsmTimerMode::Single));
+      if repeating {
+        let t = s.fsm_timers.get(&(key, slot.clone()))?;
+        Some((t.target.clone(), t.message.clone(), t.instance_id, t.generation, None, RepeatControl::Continue))
       } else {
-        let removed = s.remove_fsm_timer(key, slot)?;
-        Some((
-          removed.target.clone(),
-          removed.message.clone(),
-          removed.instance_id,
-          removed.generation,
-          Some(removed),
-          RepeatControl::Stop,
-        ))
+        let r = s.remove_fsm_timer(key, slot)?;
+        Some((r.target.clone(), r.message.clone(), r.instance_id, r.generation, Some(r), RepeatControl::Stop))
       }
     });
     let Some((target, message, instance_id, generation, removed, control)) = outcome else {

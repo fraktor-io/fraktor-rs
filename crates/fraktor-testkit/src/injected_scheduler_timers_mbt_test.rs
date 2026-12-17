@@ -14,15 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/injected_scheduler_timers.qnt` traces
-//! against a real [`ActorSystem`] with [`ManualScheduler`] installed through
-//! [`SchedulerSetup`] (issue #575).
-//!
-//! Each step drives a real actor with receive timeouts, influencing and
-//! non-influencing messages, independent system-clock advances, and
-//! [`ManualScheduler::time_passes`]. The negative control replays a copy of
-//! the spec in which advancing the system clock fires scheduled receive
-//! timeouts without calling `time_passes` (the pre-#575 divergence).
+//! Replays `specs/injected_scheduler_timers.qnt` against a real `ActorSystem`
+//! with `ManualScheduler` installed via `SchedulerSetup` (#575).
 
 use core::{result, time::Duration};
 use std::io;
@@ -34,7 +27,9 @@ use std::sync::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::scheduler::Scheduler;
+use fraktor_actor_kernel::kernel::actor::scheduler::{
+  Cancellable, RepeatControl, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{
@@ -46,7 +41,7 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use crate::manual_scheduler::ManualScheduler;
-use crate::tests::{assert_rejected_as_named, pick, run_mbt, Mutant};
+use crate::tests::{assert_invariant_rejects, assert_rejects_mutants, pick, run_mbt, MbtMutant};
 
 const SPEC: &str = "specs/injected_scheduler_timers.qnt";
 const SEED: &str = "0x575";
@@ -55,10 +50,80 @@ const STEPS: usize = 20;
 
 #[derive(Default)]
 struct ControlledClock(Mutex<Duration>);
-
 impl Clock for ControlledClock {
   fn monotonic(&self) -> Duration {
     *self.0.lock().unwrap()
+  }
+}
+
+struct CountingCancellable(Arc<dyn Cancellable>, Arc<AtomicI64>, Arc<AtomicBool>);
+impl Cancellable for CountingCancellable {
+  fn cancel(&self) -> bool {
+    let cancelled = self.0.cancel();
+    if cancelled && self.2.swap(false, Ordering::SeqCst) {
+      self.1.fetch_sub(1, Ordering::SeqCst);
+    }
+    cancelled
+  }
+  fn is_cancelled(&self) -> bool {
+    self.0.is_cancelled()
+  }
+}
+
+struct CountingTask(Arc<dyn SchedulerTask>, Arc<AtomicI64>, Arc<AtomicBool>);
+impl SchedulerTask for CountingTask {
+  fn run(&self) {
+    if self.2.swap(false, Ordering::SeqCst) {
+      self.1.fetch_sub(1, Ordering::SeqCst);
+    }
+    self.0.run();
+  }
+  fn run_repeating(&self) -> RepeatControl {
+    self.0.run_repeating()
+  }
+}
+
+struct CountingScheduler(Arc<ManualScheduler>, Arc<AtomicI64>);
+impl Scheduler for CountingScheduler {
+  fn schedule_once(
+    &self,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> result::Result<Arc<dyn Cancellable>, ScheduleError> {
+    let active = Arc::new(AtomicBool::new(true));
+    self.1.fetch_add(1, Ordering::SeqCst);
+    let wrapped = Arc::new(CountingTask(task, Arc::clone(&self.1), Arc::clone(&active)));
+    match self.0.schedule_once(delay, wrapped, executor) {
+      | Ok(inner) => Ok(Arc::new(CountingCancellable(inner, Arc::clone(&self.1), active))),
+      | Err(e) => {
+        if active.swap(false, Ordering::SeqCst) {
+          self.1.fetch_sub(1, Ordering::SeqCst);
+        }
+        Err(e)
+      },
+    }
+  }
+  fn schedule_with_fixed_delay(
+    &self,
+    _: Duration,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> result::Result<Arc<dyn Cancellable>, ScheduleError> {
+    unimplemented!()
+  }
+  fn schedule_at_fixed_rate(
+    &self,
+    _: Duration,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> result::Result<Arc<dyn Cancellable>, ScheduleError> {
+    unimplemented!()
+  }
+  fn max_frequency(&self) -> f64 {
+    self.0.max_frequency()
   }
 }
 
@@ -66,87 +131,82 @@ impl Clock for ControlledClock {
 struct TransparentTick;
 impl NotInfluenceReceiveTimeout for TransparentTick {}
 #[derive(Clone, Copy)]
-struct SetTimeoutCmd(ReceiveTimeoutSetting);
-#[derive(Clone, Copy)]
-struct RegularTick;
-#[derive(Clone, Copy)]
-struct StopSelf;
-
-struct ObservedActorState {
-  timeouts: AtomicI64,
-  alive: AtomicBool,
-  setting: AtomicI64,
+enum Cmd {
+  Set(ReceiveTimeoutSetting),
+  Tick,
+  Stop,
 }
 
-struct MbtTimeoutActor(Arc<ObservedActorState>);
-
+struct Observed(AtomicI64, AtomicBool, AtomicI64);
+struct MbtTimeoutActor(Arc<Observed>);
 impl Actor for MbtTimeoutActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if message.is::<ReceiveTimeout>() {
-      self.0.timeouts.fetch_add(1, Ordering::SeqCst);
-    } else if let Some(&SetTimeoutCmd(setting)) = message.downcast_ref::<SetTimeoutCmd>() {
+      self.0 .0.fetch_add(1, Ordering::SeqCst);
+    } else if let Some(&Cmd::Set(setting)) = message.downcast_ref::<Cmd>() {
       context.set_receive_timeout(setting);
-      let recorded = match context.receive_timeout() {
-        | ReceiveTimeoutSetting::Finite(duration) => duration.as_millis() as i64,
+      let ms = match context.receive_timeout() {
+        | ReceiveTimeoutSetting::Finite(d) => d.as_millis() as i64,
         | ReceiveTimeoutSetting::Undefined | ReceiveTimeoutSetting::Infinite => 0,
       };
-      self.0.setting.store(recorded, Ordering::SeqCst);
-    } else if message.is::<StopSelf>() {
+      self.0 .2.store(ms, Ordering::SeqCst);
+    } else if matches!(message.downcast_ref::<Cmd>(), Some(Cmd::Stop)) {
       let me = context.self_ref();
       context.stop(&me);
     }
     Ok(())
   }
-
   fn post_stop(&mut self) -> result::Result<(), ActorError> {
-    self.0.alive.store(false, Ordering::SeqCst);
+    self.0 .1.store(false, Ordering::SeqCst);
     Ok(())
   }
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct InjectedSchedulerTimersState {
   setting: i64,
   alive: bool,
   timeouts: i64,
+  live_tasks: i64,
 }
 
 struct InjectedSchedulerTimersDriver {
   system: ActorSystem,
   manual: Arc<ManualScheduler>,
+  live_tasks: Arc<AtomicI64>,
   clock: Arc<ControlledClock>,
   actor: ActorRef,
-  observed: Arc<ObservedActorState>,
+  observed: Arc<Observed>,
 }
 
 impl InjectedSchedulerTimersDriver {
   fn build() -> Self {
-    let manual = Arc::new(ManualScheduler::new());
-    let installed = Arc::clone(&manual);
+    let (manual, live_tasks) = (Arc::new(ManualScheduler::new()), Arc::new(AtomicI64::new(0)));
+    let counting = Arc::new(CountingScheduler(Arc::clone(&manual), Arc::clone(&live_tasks)));
     let setup =
-      ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&installed) as Arc<dyn Scheduler>));
+      ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&counting) as Arc<dyn Scheduler>));
     let mut system = ActorSystem::with_setup("InjectedSchedulerTimersMbt", Arc::new(ChannelBoundary::new()), setup);
     let clock = Arc::new(ControlledClock::default());
     system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     system.register_not_influence_receive_timeout::<TransparentTick>();
-    let observed = Arc::new(ObservedActorState {
-      timeouts: AtomicI64::new(0),
-      alive: AtomicBool::new(true),
-      setting: AtomicI64::new(0),
-    });
-    let actor_state = Arc::clone(&observed);
-    let actor = system.actor_of(Props::new(move || MbtTimeoutActor(Arc::clone(&actor_state))));
+    let observed = Arc::new(Observed(AtomicI64::new(0), AtomicBool::new(true), AtomicI64::new(0)));
+    let state = Arc::clone(&observed);
+    let actor = system.actor_of(Props::new(move || MbtTimeoutActor(Arc::clone(&state))));
     system.run_until_idle();
-    Self { system, manual, clock, actor, observed }
+    Self { system, manual, live_tasks, clock, actor, observed }
+  }
+
+  fn tell<M: Send + Sync + 'static>(&mut self, msg: M) {
+    self.actor.tell(msg, self.actor.no_sender());
+    self.system.run_until_idle();
   }
 }
-
 impl Default for InjectedSchedulerTimersDriver {
   fn default() -> Self {
     Self::build()
   }
 }
-
 impl Drop for InjectedSchedulerTimersDriver {
   fn drop(&mut self) {
     self.system.terminate_and_run();
@@ -154,11 +214,12 @@ impl Drop for InjectedSchedulerTimersDriver {
 }
 
 impl State<InjectedSchedulerTimersDriver> for InjectedSchedulerTimersState {
-  fn from_driver(driver: &InjectedSchedulerTimersDriver) -> Result<Self> {
+  fn from_driver(d: &InjectedSchedulerTimersDriver) -> Result<Self> {
     Ok(Self {
-      setting: driver.observed.setting.load(Ordering::SeqCst),
-      alive: driver.observed.alive.load(Ordering::SeqCst),
-      timeouts: driver.observed.timeouts.load(Ordering::SeqCst),
+      setting: d.observed.2.load(Ordering::SeqCst),
+      alive: d.observed.1.load(Ordering::SeqCst),
+      timeouts: d.observed.0.load(Ordering::SeqCst),
+      live_tasks: d.live_tasks.load(Ordering::SeqCst),
     })
   }
 }
@@ -170,39 +231,23 @@ impl Driver for InjectedSchedulerTimersDriver {
     match step.action_taken.as_str() {
       | "init" => *self = Self::build(),
       | "setTimeout" => {
-        let delay = pick::<i64>(step, "d")?;
-        let setting = if delay > 0 {
-          ReceiveTimeoutSetting::Finite(Duration::from_millis(delay as u64))
+        let d = pick::<i64>(step, "d")?;
+        let s = if d > 0 {
+          ReceiveTimeoutSetting::Finite(Duration::from_millis(d as u64))
         } else {
           ReceiveTimeoutSetting::Undefined
         };
-        self.actor.tell(SetTimeoutCmd(setting), self.actor.no_sender());
-        self.system.run_until_idle();
+        self.tell(Cmd::Set(s));
       },
-      | "sendInfluencing" => {
-        self.actor.tell(RegularTick, self.actor.no_sender());
-        self.system.run_until_idle();
-      },
-      | "sendNonInfluencing" => {
-        self.actor.tell(TransparentTick, self.actor.no_sender());
-        self.system.run_until_idle();
-      },
+      | "sendInfluencing" => self.tell(Cmd::Tick),
+      | "sendNonInfluencing" => self.tell(TransparentTick),
       | "advanceSystemClock" => {
-        let delta = pick::<i64>(step, "delta")?;
-        let mut now = self.clock.0.lock().unwrap();
-        *now = now.saturating_add(Duration::from_millis(delta as u64));
-        drop(now);
+        *self.clock.0.lock().unwrap() += Duration::from_millis(pick::<i64>(step, "delta")? as u64);
         self.system.run_until_idle();
       },
-      | "timePasses" => {
-        let delta = pick::<i64>(step, "delta")?;
-        self.manual.time_passes(Duration::from_millis(delta as u64));
-        self.system.run_until_idle();
-      },
-      | "stopActor" => {
-        self.actor.tell(StopSelf, self.actor.no_sender());
-        self.system.run_until_idle();
-      },
+      | "timePasses" => self.manual.time_passes(Duration::from_millis(pick::<i64>(step, "delta")? as u64)),
+      | "deliverCallback" => self.system.run_until_idle(),
+      | "stopActor" => self.tell(Cmd::Stop),
       | other => return Err(io::Error::other(format!("unexpected injected scheduler action `{other}`")).into()),
     }
     Ok(())
@@ -226,16 +271,15 @@ fn injected_scheduler_timers_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_where_system_clock_fires_manual_receive_timeout() {
-  let mutant = Mutant::new(
-    "system_clock_fires_receive_timeout",
-    SPEC,
-    "pure def firesOnSystemClock(at: int, sn: int): bool = false",
-    "pure def firesOnSystemClock(at: int, sn: int): bool = at >= 0 and sn >= at",
-  );
-  assert_rejected_as_named(
-    "injected_scheduler_timers_system_clock_fires",
-    InjectedSchedulerTimersDriver::default(),
-    |model, rust| model.timeouts != rust.timeouts,
-    |observed| run_mbt("injected_scheduler_timers_system_clock_fires", mutant.spec(), SEED, SAMPLES, STEPS, observed),
-  );
+  let mutant = MbtMutant {
+    name: "system_clock_fires_receive_timeout",
+    from: "pure def firesOnSystemClock(at: int, sn: int): bool = false",
+    to: "pure def firesOnSystemClock(at: int, sn: int): bool = at >= 0 and sn >= at",
+    at: "advanceSystemClock",
+    differs: |m: &InjectedSchedulerTimersState, r: &InjectedSchedulerTimersState| {
+      m.setting == r.setting && m.alive == r.alive && m.timeouts == r.timeouts + 1
+    },
+  };
+  assert_invariant_rejects(SPEC, SEED, STEPS, &mutant);
+  assert_rejects_mutants::<InjectedSchedulerTimersDriver>(SPEC, SEED, SAMPLES, STEPS, &[mutant]);
 }

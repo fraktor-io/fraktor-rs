@@ -577,7 +577,8 @@ struct CapturingScheduler(Mutex<Vec<(Duration, Arc<dyn SchedulerTask>)>>);
 
 impl CapturingScheduler {
   fn fire_all(&self) {
-    for (_, task) in mem::take(&mut *self.0.lock()) {
+    let tasks = mem::take(&mut *self.0.lock());
+    for (_, task) in tasks {
       task.run();
     }
   }
@@ -601,9 +602,8 @@ impl Scheduler for CapturingScheduler {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    Ok(Arc::new(AlreadyCancelled::new()) as Arc<dyn Cancellable>)
+    unimplemented!()
   }
-
   fn schedule_at_fixed_rate(
     &self,
     _: Duration,
@@ -611,7 +611,7 @@ impl Scheduler for CapturingScheduler {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    Ok(Arc::new(AlreadyCancelled::new()) as Arc<dyn Cancellable>)
+    unimplemented!()
   }
 
   fn max_frequency(&self) -> f64 {

@@ -34,9 +34,7 @@ use super::executor_value::{ExecutorState, SharedTables};
 use super::ScatterGatherTimeoutKey;
 #[cfg(feature = "blocking-api")]
 use super::SystemBoundDeadline;
-#[cfg(feature = "blocking-api")]
-use crate::kernel::actor::scheduler::ScheduleError;
-use crate::kernel::actor::scheduler::{Scheduler, SchedulerTask};
+use crate::kernel::actor::scheduler::{ScheduleError, Scheduler, SchedulerTask};
 use crate::kernel::sync::{Arc, Weak};
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::supervision::FailureCatcher;
@@ -75,14 +73,17 @@ impl SharedTables {
     &self,
     within: Duration,
     expire: ScatterGatherTimeout,
-  ) -> Option<ScatterGatherTimeoutKey> {
+  ) -> Result<ScatterGatherTimeoutKey, Option<ScheduleError>> {
     if let Some(scheduler) = &self.custom_scheduler {
       return self.arm_scatter_gather_timeout_with_custom_scheduler(within, expire, scheduler);
     }
     let mut expire = expire;
     while !self.routes_closed.load(Ordering::Acquire) {
       let (clock, generation) = self.clock_sample();
-      let deadline = self.clock_now(clock.as_deref())?.saturating_add(within);
+      let Some(now) = self.clock_now(clock.as_deref()) else {
+        return Err(None);
+      };
+      let deadline = now.saturating_add(within);
       let armed = self.inner.with(move |state| {
         if state.clock_generation != generation || self.routes_closed.load(Ordering::Acquire) {
           return Err(expire);
@@ -105,9 +106,9 @@ impl SharedTables {
       if let Some(arrivals) = &self.arrivals {
         arrivals.notify();
       }
-      return Some(key);
+      return Ok(key);
     }
-    None
+    Err(None)
   }
 
   /// Registers `deadline` to end with this system.
@@ -182,10 +183,18 @@ impl SharedTables {
         state.custom_scatter_gather_timeouts.remove(&key).map(Some)
       });
       return match removed {
-        | Some(Some((expire, handle))) => {
-          if let Some(handle) = handle {
-            handle.cancel();
+        | Some(Some((expire, Some(handle)))) => {
+          if handle.cancel() {
+            drop(expire);
+            true
+          } else {
+            if let Some(expire) = expire {
+              expire();
+            }
+            false
           }
+        },
+        | Some(Some((expire, None))) => {
           drop(expire);
           true
         },
@@ -243,7 +252,7 @@ impl SharedTables {
     let pending = self.inner.with(|state| !state.scatter_gather_timeouts.is_empty());
     let now = if pending { self.now_opt() } else { None };
     let catcher = self.failure_catcher();
-    let (due, discarded, discarded_custom) = self.inner.with(|state| {
+    let (mut due, discarded, pending_custom) = self.inner.with(|state| {
       state.scatter_gather_timeout_deadlines.clear();
       let mut due = Vec::new();
       let mut discarded = Vec::new();
@@ -255,19 +264,23 @@ impl SharedTables {
           discarded.push(expire);
         }
       }
-      let mut discarded_custom = Vec::new();
-      for (key, entry) in mem::take(&mut state.custom_scatter_gather_timeouts) {
-        state.discarded_scatter_gather_timeouts.insert(key);
-        discarded_custom.push(entry);
-      }
-      (due, discarded, discarded_custom)
+      let pending_custom = mem::take(&mut state.custom_scatter_gather_timeouts);
+      (due, discarded, pending_custom)
     });
     drop(discarded);
-    for (expire, handle) in discarded_custom {
-      if let Some(handle) = handle {
-        handle.cancel();
+    let mut discarded_keys = Vec::new();
+    for (key, (expire, handle)) in pending_custom {
+      if handle.is_some_and(|handle| !handle.cancel()) {
+        if let Some(expire) = expire {
+          due.push(expire);
+        }
+      } else {
+        discarded_keys.push(key);
+        drop(expire);
       }
-      drop(expire);
+    }
+    if !discarded_keys.is_empty() {
+      self.inner.with(|state| state.discarded_scatter_gather_timeouts.extend(discarded_keys));
     }
     #[cfg(feature = "blocking-api")]
     let due = self.judge_system_bound_deadlines(due, catcher.as_ref());
@@ -290,11 +303,7 @@ impl SharedTables {
     within: Duration,
     expire: ScatterGatherTimeout,
     scheduler: &Arc<dyn Scheduler>,
-  ) -> Option<ScatterGatherTimeoutKey> {
-    if self.routes_closed.load(Ordering::Acquire) {
-      drop(expire);
-      return None;
-    }
+  ) -> Result<ScatterGatherTimeoutKey, Option<ScheduleError>> {
     let armed = self.inner.with(move |state| {
       if self.routes_closed.load(Ordering::Acquire) {
         return Err(expire);
@@ -308,7 +317,7 @@ impl SharedTables {
       | Ok(armed) => armed,
       | Err(expire) => {
         drop(expire);
-        return None;
+        return Err(None);
       },
     };
     if let Some((old_expire, old_handle)) = prev {
@@ -322,25 +331,21 @@ impl SharedTables {
     match scheduler.schedule_once(within, task, Arc::clone(&self.default_task_executor)) {
       | Ok(cancellable) => {
         let stale = self.inner.with(|state| {
-          if let Some(entry) = state.custom_scatter_gather_timeouts.get_mut(&key) {
-            return entry.1.replace(cancellable);
-          }
-          Some(cancellable)
+          state.custom_scatter_gather_timeouts.get_mut(&key).map_or(Some(cancellable), |e| e.1.replace(cancellable))
         });
         if let Some(stale) = stale {
           stale.cancel();
         }
-        Some(key)
+        Ok(key)
       },
-      | Err(_) => {
-        let removed = self.inner.with(|state| state.custom_scatter_gather_timeouts.remove(&key));
-        if let Some((expire, handle)) = removed {
+      | Err(error) => {
+        if let Some((expire, handle)) = self.inner.with(|s| s.custom_scatter_gather_timeouts.remove(&key)) {
           if let Some(handle) = handle {
             handle.cancel();
           }
           drop(expire);
         }
-        None
+        Err(Some(error))
       },
     }
   }

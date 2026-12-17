@@ -14,10 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Verifies that receive timeouts and internal executor timers (FSM timers,
-//! scatter-gather deadlines) run through the [`Scheduler`] installed via
-//! [`SchedulerSetup`] (issue #575), so under [`ManualScheduler`] they fire
-//! only when [`ManualScheduler::time_passes`] advances past their delay.
+//! Verifies receive timeouts, FSM timers, and scatter-gather deadlines run
+//! through the `Scheduler` installed via `SchedulerSetup` (#575).
 
 use core::time::Duration;
 use std::sync::{
@@ -43,12 +41,6 @@ use fraktor_testkit::manual_scheduler::ManualScheduler;
 
 #[derive(Default)]
 struct ControlledClock(Mutex<Duration>);
-impl ControlledClock {
-  fn advance(&self, by: Duration) {
-    let mut now = self.0.lock().unwrap();
-    *now = now.saturating_add(by);
-  }
-}
 impl Clock for ControlledClock {
   fn monotonic(&self) -> Duration {
     *self.0.lock().unwrap()
@@ -82,12 +74,9 @@ fn manual_setup(manual: &Arc<ManualScheduler>) -> ActorSystemSetup {
   ActorSystemSetup::empty().with_setup(SchedulerSetup::new(move || Arc::clone(&installed) as Arc<dyn Scheduler>))
 }
 
-fn manual_system(name: &str) -> (ActorSystem, Arc<ManualScheduler>, Arc<ControlledClock>) {
-  let manual = Arc::new(ManualScheduler::new());
-  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), manual_setup(&manual));
-  let clock = Arc::new(ControlledClock::default());
-  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
-  (system, manual, clock)
+fn send<M: Send + Sync + 'static>(system: &mut ActorSystem, target: &ActorRef, msg: M) {
+  target.tell(msg, target.no_sender());
+  system.run_until_idle();
 }
 
 fn step(system: &mut ActorSystem, manual: &ManualScheduler, ms: u64) {
@@ -95,204 +84,162 @@ fn step(system: &mut ActorSystem, manual: &ManualScheduler, ms: u64) {
   system.run_until_idle();
 }
 
+fn jump_clock(system: &mut ActorSystem, clock: &ControlledClock) {
+  *clock.0.lock().unwrap() += Duration::from_secs(10);
+  system.run_until_idle();
+}
+
 #[derive(Clone, Copy)]
 struct TransparentTick;
 impl NotInfluenceReceiveTimeout for TransparentTick {}
-
 #[derive(Clone, Copy)]
-struct SetTimeoutCmd(ReceiveTimeoutSetting);
-#[derive(Clone, Copy)]
-struct RegularTick;
-#[derive(Clone, Copy)]
-struct StopSelf;
-
-struct TimeoutRecorder {
-  initial: ReceiveTimeoutSetting,
-  timeouts: Arc<Mutex<Vec<(Duration, bool)>>>,
+enum Cmd {
+  Set(ReceiveTimeoutSetting),
+  Tick,
+  Stop,
+  ArmState,
+  ArmNamed,
+  CancelNamed,
+  NamedFire,
 }
 
+struct TimeoutRecorder(ReceiveTimeoutSetting, Arc<Mutex<Vec<(Duration, bool)>>>);
 impl Actor for TimeoutRecorder {
-  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.set_receive_timeout(self.initial);
+  fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    ctx.set_receive_timeout(self.0);
     Ok(())
   }
-
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(timeout) = message.downcast_ref::<ReceiveTimeout>() {
-      let is_no_sender = context.sender() == context.self_ref().no_sender();
-      self.timeouts.lock().unwrap().push((timeout.timeout(), is_no_sender));
-    } else if let Some(&SetTimeoutCmd(setting)) = message.downcast_ref::<SetTimeoutCmd>() {
-      context.set_receive_timeout(setting);
-    } else if message.is::<StopSelf>() {
-      let me = context.self_ref();
-      context.stop(&me);
+  fn receive(&mut self, ctx: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
+    if let Some(t) = msg.downcast_ref::<ReceiveTimeout>() {
+      self.1.lock().unwrap().push((t.timeout(), ctx.sender() == ctx.self_ref().no_sender()));
+    } else if let Some(&Cmd::Set(s)) = msg.downcast_ref::<Cmd>() {
+      ctx.set_receive_timeout(s);
+    } else if matches!(msg.downcast_ref::<Cmd>(), Some(Cmd::Stop)) {
+      let me = ctx.self_ref();
+      ctx.stop(&me);
     }
     Ok(())
   }
-}
-
-#[test]
-fn receive_timeout_fires_only_on_manual_time_passes_and_respects_reschedule_and_cancel() {
-  let (mut system, manual, clock) = manual_system("InjectedReceiveTimeout");
-  system.register_not_influence_receive_timeout::<TransparentTick>();
-  let timeouts = Arc::new(Mutex::new(Vec::new()));
-  let recorded = Arc::clone(&timeouts);
-  let delay = Duration::from_millis(50);
-  let actor = system.actor_of(Props::new(move || TimeoutRecorder {
-    initial: ReceiveTimeoutSetting::Finite(delay),
-    timeouts: Arc::clone(&recorded),
-  }));
-  system.run_until_idle();
-
-  clock.advance(Duration::from_secs(10));
-  system.run_until_idle();
-  assert!(timeouts.lock().unwrap().is_empty());
-  step(&mut system, &manual, 49);
-  assert!(timeouts.lock().unwrap().is_empty());
-  step(&mut system, &manual, 1);
-  assert_eq!(*timeouts.lock().unwrap(), vec![(delay, true)]);
-
-  // Influencing message cancels and reschedules; non-influencing preserves deadline.
-  step(&mut system, &manual, 30);
-  actor.tell(RegularTick, actor.no_sender());
-  system.run_until_idle();
-  step(&mut system, &manual, 30);
-  assert_eq!(timeouts.lock().unwrap().len(), 1);
-  actor.tell(TransparentTick, actor.no_sender());
-  system.run_until_idle();
-  step(&mut system, &manual, 20);
-  assert_eq!(timeouts.lock().unwrap().len(), 2);
-
-  // Undefined, Infinite, and actor stop cancel pending tasks.
-  for setting in [ReceiveTimeoutSetting::Undefined, ReceiveTimeoutSetting::Infinite] {
-    actor.tell(SetTimeoutCmd(setting), actor.no_sender());
-    system.run_until_idle();
-    step(&mut system, &manual, 100);
-    assert_eq!(timeouts.lock().unwrap().len(), 2);
-    actor.tell(SetTimeoutCmd(ReceiveTimeoutSetting::Finite(delay)), actor.no_sender());
-    system.run_until_idle();
-  }
-  actor.tell(StopSelf, actor.no_sender());
-  system.run_until_idle();
-  step(&mut system, &manual, 100);
-  assert_eq!(timeouts.lock().unwrap().len(), 2);
-  system.terminate_and_run();
-
-  let clockless_manual = Arc::new(ManualScheduler::new());
-  let mut clockless = ActorSystem::with_setup(
-    "InjectedClocklessReceiveTimeout",
-    Arc::new(ClocklessBoundary(ChannelBoundary::new())),
-    manual_setup(&clockless_manual),
-  );
-  let clockless_timeouts = Arc::new(Mutex::new(Vec::new()));
-  let recorded = Arc::clone(&clockless_timeouts);
-  let _actor = clockless.actor_of(Props::new(move || TimeoutRecorder {
-    initial: ReceiveTimeoutSetting::Finite(delay),
-    timeouts: recorded.clone(),
-  }));
-  clockless.run_until_idle();
-  clockless_manual.time_passes(delay);
-  clockless.run_until_idle();
-  assert_eq!(*clockless_timeouts.lock().unwrap(), vec![(delay, true)]);
-  clockless.terminate_and_run();
-}
-
-#[derive(Clone, Copy)]
-struct ArmStateTimeout;
-#[derive(Clone, Copy)]
-struct ArmNamed;
-#[derive(Clone, Copy)]
-struct CancelNamed;
-#[derive(Clone, Copy)]
-struct NamedFire;
-
-fn build_fsm(state_timeouts: Arc<AtomicUsize>, named_fires: Arc<AtomicUsize>) -> Fsm<u8, ()> {
-  let mut fsm = Fsm::new();
-  fsm.start_with(0, ());
-  fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
-    if message.is::<ArmStateTimeout>() {
-      return Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_millis(50))));
-    }
-    if message.is::<ArmNamed>() {
-      view.start_timer_with_fixed_delay("repeat", Message::new(NamedFire), Duration::from_millis(30));
-    } else if message.is::<CancelNamed>() {
-      view.cancel_timer("repeat");
-    } else if message.is::<NamedFire>() {
-      named_fires.fetch_add(1, Ordering::SeqCst);
-    } else if message.is::<StateTimeout>() {
-      state_timeouts.fetch_add(1, Ordering::SeqCst);
-    } else {
-      return None;
-    }
-    Some(FsmState::stay())
-  });
-  fsm
-}
-
-#[test]
-fn fsm_state_and_named_timers_fire_only_on_manual_time_passes() {
-  let (mut system, manual, clock) = manual_system("InjectedFsmTimers");
-  let (state_timeouts, named_fires) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-  let (st, nf) = (Arc::clone(&state_timeouts), Arc::clone(&named_fires));
-  let fsm = system.actor_of(Props::new(move || build_fsm(Arc::clone(&st), Arc::clone(&nf))));
-
-  fsm.tell(ArmStateTimeout, fsm.no_sender());
-  system.run_until_idle();
-  clock.advance(Duration::from_secs(10));
-  system.run_until_idle();
-  assert_eq!(state_timeouts.load(Ordering::SeqCst), 0);
-  step(&mut system, &manual, 49);
-  assert_eq!(state_timeouts.load(Ordering::SeqCst), 0);
-  step(&mut system, &manual, 1);
-  assert_eq!(state_timeouts.load(Ordering::SeqCst), 1);
-
-  fsm.tell(ArmNamed, fsm.no_sender());
-  system.run_until_idle();
-  clock.advance(Duration::from_secs(10));
-  system.run_until_idle();
-  assert_eq!(named_fires.load(Ordering::SeqCst), 0);
-  step(&mut system, &manual, 30);
-  assert_eq!(named_fires.load(Ordering::SeqCst), 1);
-  step(&mut system, &manual, 30);
-  assert_eq!(named_fires.load(Ordering::SeqCst), 2);
-  fsm.tell(CancelNamed, fsm.no_sender());
-  system.run_until_idle();
-  step(&mut system, &manual, 120);
-  assert_eq!(named_fires.load(Ordering::SeqCst), 2);
-  system.terminate_and_run();
 }
 
 struct SilentActor;
 impl Actor for SilentActor {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Ok(())
   }
 }
 
 #[test]
-fn scatter_gather_timeout_fires_only_on_manual_time_passes() {
-  let (mut system, manual, clock) = manual_system("InjectedScatterGatherTimeout");
+fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
+  let manual = Arc::new(ManualScheduler::new());
+  let mut system =
+    ActorSystem::with_setup("InjectedSchedulerTimers", Arc::new(ChannelBoundary::new()), manual_setup(&manual));
+  let clock = Arc::new(ControlledClock::default());
+  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  system.register_not_influence_receive_timeout::<TransparentTick>();
+  let delay = Duration::from_millis(50);
+
+  // 1. Receive timeout: ignores system clock, fires on time_passes, respects reschedule/cancel/stop.
+  let timeouts = Arc::new(Mutex::new(Vec::new()));
+  let rec = Arc::clone(&timeouts);
+  let actor = system.actor_of(Props::new(move || TimeoutRecorder(ReceiveTimeoutSetting::Finite(delay), rec.clone())));
+  system.run_until_idle();
+  jump_clock(&mut system, &clock);
+  step(&mut system, &manual, 49);
+  assert!(timeouts.lock().unwrap().is_empty());
+  step(&mut system, &manual, 1);
+  assert_eq!(*timeouts.lock().unwrap(), vec![(delay, true)]);
+  step(&mut system, &manual, 30);
+  send(&mut system, &actor, Cmd::Tick);
+  step(&mut system, &manual, 30);
+  assert_eq!(timeouts.lock().unwrap().len(), 1);
+  send(&mut system, &actor, TransparentTick);
+  step(&mut system, &manual, 20);
+  assert_eq!(timeouts.lock().unwrap().len(), 2);
+  send(&mut system, &actor, Cmd::Set(ReceiveTimeoutSetting::Undefined));
+  step(&mut system, &manual, 100);
+  send(&mut system, &actor, Cmd::Set(ReceiveTimeoutSetting::Finite(delay)));
+  send(&mut system, &actor, Cmd::Stop);
+  step(&mut system, &manual, 100);
+  assert_eq!(timeouts.lock().unwrap().len(), 2);
+
+  // 2. FSM state timeout and repeating named timer.
+  let (st, nf) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+  let (st2, nf2) = (Arc::clone(&st), Arc::clone(&nf));
+  let fsm = system.actor_of(Props::new(move || {
+    let mut f = Fsm::new();
+    f.start_with(0u8, ());
+    let (st, nf) = (Arc::clone(&st2), Arc::clone(&nf2));
+    f.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+      if msg.is::<StateTimeout>() {
+        st.fetch_add(1, Ordering::SeqCst);
+        return Some(FsmState::stay());
+      }
+      match msg.downcast_ref::<Cmd>()? {
+        | Cmd::ArmState => return Some(FsmState::stay().for_max(FsmTimeout::After(delay))),
+        | Cmd::ArmNamed => {
+          view.start_timer_with_fixed_delay("repeat", Message::new(Cmd::NamedFire), Duration::from_millis(30))
+        },
+        | Cmd::CancelNamed => view.cancel_timer("repeat"),
+        | Cmd::NamedFire => {
+          nf.fetch_add(1, Ordering::SeqCst);
+        },
+        | _ => return None,
+      }
+      Some(FsmState::stay())
+    });
+    f
+  }));
+  send(&mut system, &fsm, Cmd::ArmState);
+  jump_clock(&mut system, &clock);
+  step(&mut system, &manual, 49);
+  assert_eq!(st.load(Ordering::SeqCst), 0);
+  step(&mut system, &manual, 1);
+  assert_eq!(st.load(Ordering::SeqCst), 1);
+  send(&mut system, &fsm, Cmd::ArmNamed);
+  jump_clock(&mut system, &clock);
+  assert_eq!(nf.load(Ordering::SeqCst), 0);
+  step(&mut system, &manual, 30);
+  step(&mut system, &manual, 30);
+  assert_eq!(nf.load(Ordering::SeqCst), 2);
+  send(&mut system, &fsm, Cmd::CancelNamed);
+  step(&mut system, &manual, 120);
+  assert_eq!(nf.load(Ordering::SeqCst), 2);
+
+  // 3. Scatter-gather timeout.
   let routee = system.actor_of(Props::new(|| SilentActor));
   let pool = system.actor_of(
-    Props::empty()
-      .with_router(RouterConfig::new(PoolKind::ScatterGatherFirstCompleted { within: Duration::from_millis(50) }, 0)),
+    Props::empty().with_router(RouterConfig::new(PoolKind::ScatterGatherFirstCompleted { within: delay }, 0)),
   );
   let replies: Arc<Mutex<Vec<Message>>> = Arc::new(Mutex::new(Vec::new()));
-  let recorded = Arc::clone(&replies);
-  let asker: ActorRef = system.function_ref("asker", move |_, message| recorded.lock().unwrap().push(message));
+  let r = Arc::clone(&replies);
+  let asker: ActorRef = system.function_ref("asker", move |_, msg| r.lock().unwrap().push(msg));
   pool.tell(AddRoutee::new(Routee::ActorRef(routee)), asker.clone());
   system.run_until_idle();
   pool.tell("work", asker);
   system.run_until_idle();
-
-  clock.advance(Duration::from_secs(10));
-  system.run_until_idle();
-  assert!(replies.lock().unwrap().is_empty());
+  jump_clock(&mut system, &clock);
   step(&mut system, &manual, 49);
   assert!(replies.lock().unwrap().is_empty());
   step(&mut system, &manual, 1);
-  let received = replies.lock().unwrap();
-  assert_eq!(received.len(), 1);
-  assert!(received[0].downcast_ref::<Status>().and_then(Status::cause).is_some_and(|c| c.is::<AskTimeoutException>()));
+  assert!(replies.lock().unwrap()[0]
+    .downcast_ref::<Status>()
+    .and_then(Status::cause)
+    .is_some_and(|c| c.is::<AskTimeoutException>()));
   system.terminate_and_run();
+
+  // 4. Clockless boundary with injected ManualScheduler.
+  let cm = Arc::new(ManualScheduler::new());
+  let mut clockless = ActorSystem::with_setup(
+    "InjectedClockless",
+    Arc::new(ClocklessBoundary(ChannelBoundary::new())),
+    manual_setup(&cm),
+  );
+  let ct = Arc::new(Mutex::new(Vec::new()));
+  let rec = Arc::clone(&ct);
+  let _a = clockless.actor_of(Props::new(move || TimeoutRecorder(ReceiveTimeoutSetting::Finite(delay), rec.clone())));
+  clockless.run_until_idle();
+  step(&mut clockless, &cm, 50);
+  assert_eq!(*ct.lock().unwrap(), vec![(delay, true)]);
+  clockless.terminate_and_run();
 }

@@ -101,10 +101,14 @@ impl TailChoppingRoutees {
       let cause = AskTimeoutException::new(format!("Ask timed out on [{sender_label}] after [{within_millis} ms]"));
       expire_request.complete(Message::new(Status::failure(cause)));
     });
-    let Some(within_key) = system.arm_scatter_gather_timeout(self.within, expire) else {
-      let cause = IllegalStateException::new(String::from("Tail-chopping requires a running system with a clock"));
-      request.complete(Message::new(Status::failure(cause)));
-      return;
+    let within_key = match system.arm_scatter_gather_timeout(self.within, expire) {
+      | Ok(key) => key,
+      | Err(error) => {
+        let message = error
+          .map_or_else(|| String::from("Tail-chopping requires a running system with a clock"), |err| format!("{err}"));
+        request.complete(Message::new(Status::failure(IllegalStateException::new(message))));
+        return;
+      },
     };
     request.set_within_key(within_key);
     Self::send_next_and_schedule(&system, &request, &shuffled, &message, self.interval);
@@ -136,7 +140,7 @@ impl TailChoppingRoutees {
         Self::send_next_and_schedule(&system, &request, &next_shuffled, &next_message, interval);
       }
     });
-    if let Some(interval_key) = system.arm_scatter_gather_timeout(interval, tick) {
+    if let Ok(interval_key) = system.arm_scatter_gather_timeout(interval, tick) {
       request.set_interval_key(generation, interval_key);
     }
   }
