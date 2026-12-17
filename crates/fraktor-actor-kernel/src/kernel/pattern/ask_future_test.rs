@@ -239,7 +239,7 @@ fn the_path_of_an_ask_reply_address_resolves_to_it_until_the_ask_ends() {
   let resolved = system.resolve_actor_ref(&replier.path());
   assert_eq!(resolved, replier, "the reply address resolves by its path under /temp");
 
-  resolved.tell("answer", responder.clone());
+  resolved.tell("answer", responder);
   assert!(future.is_completed(), "a reply through the resolved address completes the ask");
   assert_ne!(system.resolve_actor_ref(&replier.path()), replier, "an ended ask leaves /temp");
 }

@@ -112,8 +112,7 @@ fn splitting_and_joining_again_gives_back_one_whole_array() {
 fn joining_adjacent_parts_of_one_array_gives_one_part() {
   let array = shared(&[0, 1, 2, 3, 4, 5]);
   let base = base_of(&array);
-  let joined =
-    ByteString::from_shared_range(array.clone(), 1, 2).concat(&ByteString::from_shared_range(array.clone(), 3, 2));
+  let joined = ByteString::from_shared_range(array.clone(), 1, 2).concat(&ByteString::from_shared_range(array, 3, 2));
   assert_eq!(slices(&joined), vec![(base + 1, 4)]);
   assert!(!joined.is_compact());
   assert!(joined.as_input_stream().mark_supported());
@@ -131,7 +130,7 @@ fn joining_parts_that_are_not_adjacent_keeps_both() {
   assert!(!joined.as_input_stream().mark_supported());
 
   let backwards =
-    ByteString::from_shared_range(array.clone(), 3, 2).concat(&ByteString::from_shared_range(array.clone(), 1, 2));
+    ByteString::from_shared_range(array.clone(), 3, 2).concat(&ByteString::from_shared_range(array, 1, 2));
   assert_eq!(slices(&backwards), vec![(base + 3, 2), (base + 1, 2)]);
   assert!(!backwards.is_compact());
 }
@@ -162,7 +161,7 @@ fn the_ends_of_a_value_of_several_fragments_are_not_joined() {
   assert_eq!(appended.as_byte_slices().count(), 3);
 
   let right = ByteString::from_shared_range(array.clone(), 2, 2).concat(&ByteString::from_shared(other.clone()));
-  let prepended = ByteString::from_shared_range(array.clone(), 0, 2).concat(&right);
+  let prepended = ByteString::from_shared_range(array, 0, 2).concat(&right);
   assert_eq!(slices(&prepended), vec![(base, 2), (base + 2, 2), (base_of(&other), 2)]);
   assert_eq!(prepended.as_byte_slices().count(), 3);
 }
@@ -217,7 +216,7 @@ fn from_shared_range_stops_at_the_end_of_the_array() {
 fn a_part_of_an_array_becomes_compact_only_by_compact() {
   let array = shared(&[0, 1, 2, 3, 4, 5]);
   let base = base_of(&array);
-  for part in [ByteString::from_shared(array.clone()).slice(1, 4), ByteString::from_shared_range(array.clone(), 1, 3)] {
+  for part in [ByteString::from_shared(array.clone()).slice(1, 4), ByteString::from_shared_range(array, 1, 3)] {
     assert!(!part.is_compact());
     assert_eq!(slices(&part), vec![(base + 1, 3)]);
     let compacted = part.compact();

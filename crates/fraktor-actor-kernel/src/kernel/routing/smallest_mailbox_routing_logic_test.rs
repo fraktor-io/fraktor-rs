@@ -52,7 +52,7 @@ fn suspended_routee_is_deprioritized_below_non_suspended_routees_with_queued_mes
 
   assert_eq!(
     logic.select(&probe, &routees),
-    Routee::ActorRef(queued.clone()),
+    Routee::ActorRef(queued),
     "suspended routee must lose to a non-suspended routee even when the latter has queued messages"
   );
 
@@ -107,7 +107,7 @@ fn routee_stopped_while_suspended_scores_zero_and_wins_first() {
 
   queued.tell(1_u32, system.dead_letters());
 
-  let routees = [Routee::ActorRef(queued.clone()), Routee::ActorRef(stopped.clone())];
+  let routees = [Routee::ActorRef(queued), Routee::ActorRef(stopped.clone())];
   let logic = SmallestMailboxRoutingLogic::new();
   assert_eq!(logic.select(&Message::new(0_u32), &routees), Routee::ActorRef(stopped));
 

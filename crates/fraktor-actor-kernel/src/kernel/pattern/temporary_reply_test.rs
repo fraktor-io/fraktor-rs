@@ -126,7 +126,7 @@ fn an_unwatched_watcher_is_not_told() {
   TemporaryReply::route_system_message(
     Some(&reply),
     SystemMessage::Unwatch { watchee: fixture.address.clone(), watcher: fixture.watchers[0].clone() },
-    fixture.address.clone(),
+    fixture.address,
   );
 
   assert!(reply.finish(ReplyOutcome::TimedOut(AskTimeoutException::new(String::from("expired")))));

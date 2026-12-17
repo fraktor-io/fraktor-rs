@@ -279,7 +279,7 @@ fn replay(setup: &Setup) -> Outcome {
   let observed = Arc::new(Mutex::new(Vec::new()));
   let collector = executor.function_ref("closeDrainCollector", {
     let observed = observed.clone();
-    let (held, target) = (held.clone(), owner.clone());
+    let (held, target) = (held, owner.clone());
     let (route, dead_letters) = (executor.dead_letters_shared.clone(), executor.dead_letters());
     let closed_after = setup.closed_after;
     move |_: Option<&ActorRef>, message: Message| {
@@ -361,8 +361,8 @@ fn mailbox_close_drain_replay_rejects_the_current_order_run() {
   let replayed = replay(&setup);
   assert_ne!(replayed, model, "the executor keeps the order before #323");
   assert_eq!((replayed.hook_failed, replayed.stop_hooks), (model.hook_failed, model.stop_hooks));
-  let mut sorted_executor = replayed.observed.clone();
-  let mut sorted_model = model.observed.clone();
+  let mut sorted_executor = replayed.observed;
+  let mut sorted_model = model.observed;
   sorted_executor.sort();
   sorted_model.sort();
   assert_eq!(sorted_executor, sorted_model, "only the order differs");
