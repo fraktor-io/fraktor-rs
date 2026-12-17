@@ -408,6 +408,17 @@ pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self)
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
+pub const fn fraktor_remote_adaptor_std::StdTcpListener::bind_port(&self) -> u16	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::StdTcpListener::canonical_port(&self) -> u16	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::StdTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TcpBindConfig::requires_non_tls_warning(&self) -> bool	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TcpBindConfig::transport(&self) -> TransportKind	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_bind_port(mut self, port: u16) -> Self	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_frame_limits(mut self, max_frame_size: usize, max_large_frame_size: usize) -> Self	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_transport(mut self, transport: TransportKind) -> Self	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
@@ -1481,6 +1492,8 @@ pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
+pub enum fraktor_remote_adaptor_std::TcpTransportError	remote-adaptor-std-tcp
+pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
@@ -3819,6 +3832,23 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::events(&self) -> Vec<String>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdRemoteClock::new() -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdRemoteTimer::new() -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdRemoteTimer::poll_due(&mut self, now: Instant) -> Vec<TimerKey>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpConnection::connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<Self, TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpConnection::read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpConnection::set_read_timeout(&self, timeout: Option<Duration>) -> Result<(), TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpConnection::shutdown_write(&self) -> Result<(), TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpListener::accept(&self) -> Result<StdTcpConnection, TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpListener::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpListener::bind_host(&self) -> &str	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpListener::canonical_host(&self) -> &str	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::StdTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::TcpBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::TcpBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
@@ -4059,6 +4089,11 @@ pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_accepted_by(self, acc
 pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
 pub fn fraktor_remote_port::FrameSinkPort::on_frame(&mut self, stream_id: u8, frame: &[u8])	remote-framing-sink
 pub fn fraktor_remote_port::RemoteClockPort::now_nanos(&self) -> u64	remote-handshake-runtime
+pub fn fraktor_remote_port::RemoteFlightRecorderPort::compression_table_updated(&self, origin_uid: u64, version: u8)	remote-adaptor-std-tcp
+pub fn fraktor_remote_port::RemoteFlightRecorderPort::handshake(&self, remote_address: &str, remote_uid: Option<u64>)	remote-adaptor-std-tcp
+pub fn fraktor_remote_port::RemoteFlightRecorderPort::quarantine(&self, remote_address: &str, remote_uid: u64)	remote-adaptor-std-tcp
+pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_error(&self, remote_address: &str, reason: &str)	remote-adaptor-std-tcp
+pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_lifecycle(&self, event: &str, detail: &str)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization-pending
 pub fn fraktor_remote_port::RemoteSerializerPort::identifier(&self, message: &M) -> u32	remote-connection-transfer
 pub fn fraktor_remote_port::RemoteSerializerPort::manifest<'a>(&'a self, message: &'a M) -> &'a str	remote-connection-transfer
@@ -6290,6 +6325,19 @@ pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
+pub fraktor_remote_adaptor_std::TcpTransportError::Closed	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TcpTransportError::FailedToBind(String)	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TcpTransportError::FrameTooLarge	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TcpTransportError::InvalidFrameLength	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TcpTransportError::InvalidMagic	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TcpTransportError::Io(String)	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TcpTransportError::Truncated	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TcpTransportError::UnknownStream(u8)	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TransportKind::ArteryAeronUdp	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TransportKind::ArteryTcp	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TransportKind::ArteryTlsTcp	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TransportKind::ClassicNettySsl	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::TransportKind::ClassicNettyTcp	remote-adaptor-std-tcp
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
@@ -7665,6 +7713,13 @@ pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-rout
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::StdRemoteClock	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::StdRemoteTimer	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::StdTcpConnection	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::StdTcpListener	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::TcpBindConfig	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::TracingFlightRecorder	remote-adaptor-std-tcp
 pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
@@ -8226,6 +8281,7 @@ pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handsha
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
 pub trait fraktor_remote_port::FrameSinkPort	remote-framing-sink
 pub trait fraktor_remote_port::RemoteClockPort	remote-handshake-runtime
+pub trait fraktor_remote_port::RemoteFlightRecorderPort	remote-adaptor-std-tcp
 pub trait fraktor_remote_port::RemoteSerializerPort<M>	remote-connection-transfer
 pub trait fraktor_remote_port::RemoteTimerPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteTransportPort	remote-connection-transfer
