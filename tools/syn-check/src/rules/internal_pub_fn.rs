@@ -36,6 +36,10 @@ impl Rule for InternalPubFn {
     "internal-pub-fn"
   }
 
+  fn help(&self) -> &'static str {
+    "Remove the unused/test-only `pub fn` and test through the public production boundary or a `*_test.rs` module, or narrow its visibility to `pub(crate)` or private if only used internally; do not add suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
     if paths::is_test_or_build_output(file.path()) || paths::is_bench_or_example(file.path()) {
       return;

@@ -17,6 +17,10 @@ impl Rule for PortAdaptorBoundary {
     "port-adaptor-boundary"
   }
 
+  fn help(&self) -> &'static str {
+    "Define a minimal port trait at the port/kernel boundary, implement it for the concrete kernel type, and replace the concrete field in this adaptor struct with the port trait abstraction without suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
     if !is_adaptor_source(file.path(), cx.layout) {
       return;
