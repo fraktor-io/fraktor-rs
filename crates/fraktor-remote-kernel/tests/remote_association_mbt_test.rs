@@ -21,7 +21,9 @@ use std::collections::BTreeMap;
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  association::AssociationRegistry, control::UniqueAddress, handshake::HandshakeTransportSettings,
+  association::{AssociationRegistry, DuplicateHandshakeStage, RoutedHandshakeItem},
+  control::{HandshakeReq, UniqueAddress},
+  handshake::HandshakeTransportSettings,
 };
 use fraktor_remote_kernel_domain::{
   association_state::{InboundDeliveryDecision, IncarnationTransition, UidRegistrationDecision},
@@ -198,4 +200,43 @@ fn remote_association_rejects_mutants() {
       );
     }
   }
+}
+
+#[test]
+fn missing_association_does_not_claim_uid_ownership() {
+  let local = UniqueAddress::new(Address::with_host_port("pekko", "sysB", "hostB", 1002), 2);
+  let mut registry: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(local, HandshakeTransportSettings::DEFAULT.lane(StreamId::Control));
+  let assoc_id = registry.ensure_association(Address::with_host_port("pekko", "sysA", "hostA", 1001), 0);
+  let (missing, _) = registry.complete_handshake_by_id(999, 42, 1);
+  assert!(missing.transition().is_none());
+  assert!(registry.association_by_uid(42).is_none());
+  let (real, _) = registry.complete_handshake_by_id(assoc_id, 42, 2);
+  assert!(real.registration().permits_completion() && real.transition().is_some());
+  assert_eq!(registry.association_by_uid(42).map(|a| a.id()), Some(assoc_id));
+}
+
+#[test]
+fn preserves_arrival_lane_on_passthrough() {
+  let addr_a = UniqueAddress::new(Address::with_host_port("pekko", "sysA", "hostA", 1001), 1);
+  let addr_b = UniqueAddress::new(Address::with_host_port("pekko", "sysB", "hostB", 1002), 2);
+  let mut registry =
+    AssociationRegistry::new(addr_b.clone(), HandshakeTransportSettings::DEFAULT.lane(StreamId::Control));
+  let assoc_id = registry.ensure_association(addr_a.address().clone(), 0);
+  let stage = DuplicateHandshakeStage::new(3);
+  let req = HandshakeReq::new(addr_a.clone(), addr_b.address().clone());
+  assert_eq!(
+    stage.route(&registry, assoc_id, 2, RoutedHandshakeItem::User("u")),
+    vec![(RoutedHandshakeItem::User("u"), 2)]
+  );
+  let (done, _) = registry.complete_handshake_by_id(assoc_id, addr_a.uid(), 1);
+  assert!(done.registration().permits_completion());
+  assert_eq!(
+    stage.route(&registry, assoc_id, 2, RoutedHandshakeItem::HandshakeReq(req.clone())),
+    vec![(RoutedHandshakeItem::HandshakeReq(req), 2)]
+  );
+  assert_eq!(
+    stage.route(&registry, assoc_id, 1, RoutedHandshakeItem::User("v")),
+    vec![(RoutedHandshakeItem::User("v"), 1)]
+  );
 }
