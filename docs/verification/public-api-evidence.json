@@ -3099,6 +3099,22 @@
     ],
     "scope": "RestartCounter のスライディングウィンドウ判定（期限内加算・期限切れ1リセット・上限比較・u32飽和）をドメイン値オブジェクト、Quint、MBT、Lean 4 で検証する。"
   },
+  "remote-system-message-runtime": {
+    "mbt": [
+      "remote-system-message"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#retainsUnacknowledged",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#withinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#receiptIsInOrder",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#checksUidAtReceipt",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#retryWaitsForCallback",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#stoppedStageClean",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery"
+    ],
+    "scope": "Sans-IO SystemMessageDelivery and SystemMessageAcker state machines covering sequence allocation, cumulative ACK/NACK release, ordered resend, overflow quarantine, give-up expiry, idle transport preservation, incarnation clear notices, and callback isolation."
+  },
   "remote-testkit": {
     "pbt": [
       "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"

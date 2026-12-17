@@ -507,6 +507,41 @@ pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_known(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_quarantined(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::new(known: bool, quarantined: bool, harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::new(reply: SystemMessageReply, peer_at_receipt: u64) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::peer_at_receipt(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::reply(&self) -> SystemMessageReply	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::last_receipt(&self) -> Option<SystemMessageReceipt>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::new() -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::ack_age(&self) -> u32	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::callback(&self) -> DeliveryCallback	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::clear_notices(&self) -> &BTreeSet<u64>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::decision(&self) -> DeliveryDecision	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::in_callback(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::incarnation(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::is_idle(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::peer(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::peer_quarantined(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::phase(&self) -> DeliveryPhase	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::quarantine_on_stop(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::unacknowledged(&self) -> &VecDeque<SystemMessageEnvelope<T>>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::waiting_replies(&self) -> &VecDeque<AdmittedReply>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::window(&self) -> DeliveryWindow	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::new(seq_no: SeqNo, payload: T) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::payload(&self) -> &T	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::seq_no(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::before(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::decision(&self) -> ReceiptDecision	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::delivered(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::new(origin_uid: u64, seq_no: SeqNo, before: SeqNo, decision: ReceiptDecision) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::origin_uid(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::reply_kind(&self) -> ReplyKind	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::reply_seq(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::seq_no(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::kind(&self) -> ReplyKind	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::new(kind: ReplyKind, uid: u64, seq_no: SeqNo) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::seq_no(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::uid(&self) -> u64	remote-system-message-runtime
 pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> u32	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> u32	remote-restart-counter
@@ -1357,6 +1392,9 @@ pub enum fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin	data-v
 pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
+pub enum fraktor_remote_kernel::kernel::system_message::DeliveryCallback	remote-system-message-runtime
+pub enum fraktor_remote_kernel::kernel::system_message::DeliveryDecision	remote-system-message-runtime
+pub enum fraktor_remote_kernel::kernel::system_message::OfferOutcome<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
@@ -3773,6 +3811,26 @@ pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_co
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_probe(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::stop_idle_lanes(&mut self) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::tick_unused(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::last_received(&self, origin_uid: u64) -> SeqNo	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::reset(&mut self)	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::begin_reply(&mut self) -> Option<AdmittedReply>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::clear_delivery(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::complete_reply(&mut self) -> Option<DeliveryDecision>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::dead_letters(&self) -> &[T]	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::defer_reply(&mut self, reply: SystemMessageReply) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::idle_transport(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::new_incarnation(&mut self, next_peer: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::offer(&mut self, payload: T) -> OfferOutcome<T> where T: Clone	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::request_clear(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::resend(&mut self) -> Option<SystemMessageEnvelope<T>>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::resend_tick(&mut self) -> bool where T: Clone	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::resume_transport(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::retry_head(&self) -> Option<SeqNo>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::stop(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::upstream_finished(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::wait_without_ack(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::into_payload(self) -> T	remote-system-message-runtime
 pub fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
 pub fn fraktor_remote_kernel_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::confirm(self, version: TableVersion) -> Self	remote-compression-inbound-versions
@@ -5979,6 +6037,16 @@ pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ControlSen
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::Dropped	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::OrdinarySent(u64)	data-value
 pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	data-value
+pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::Applying { admitted: AdmittedReply, retry_head: Option<SeqNo> }	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::None	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::AppliedReply { before: SeqNo, highest: SeqNo, seq: SeqNo }	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::Expired	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::None	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Buffered(SeqNo)	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Expired	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::OverflowQuarantined	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Rejected	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Sent(SystemMessageEnvelope<T>)	remote-system-message-runtime
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
@@ -6614,6 +6682,7 @@ pub mod fraktor_remote_kernel::kernel::failure_detector	data-value
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
+pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
@@ -7143,6 +7212,12 @@ pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision	
 pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	data-value
+pub struct fraktor_remote_kernel::kernel::system_message::AdmittedReply	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageAcker	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery<T>	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope<T>	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageReply	remote-system-message-runtime
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value

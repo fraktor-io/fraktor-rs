@@ -26,3 +26,4 @@ pub mod failure_detector;
 pub mod framing;
 pub mod handshake;
 pub mod quarantine;
+pub mod system_message;
