@@ -220,10 +220,10 @@ jobs:
       && needs.changes.outputs.should_run == 'true' && needs.changes.outputs.pr_shards != '[]'
       && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # Run shards on self-hosted runners of either architecture (#598): merge
-    # groups use the fraktor pool, same-repo PRs its fraktor-pr runners, and
+    # groups use fraktor-mq, same-repo PRs use fraktor-pr, and
     # fork PRs fall back to ubuntu-latest. A merge group checks the specs its
     # own change touches (#576).
-    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor-mq"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -298,7 +298,7 @@ jobs:
     # A merge group and a PR from a branch of this repository, whose author
     # can already push here, run on the self-hosted runners; a PR from a fork
     # runs on GitHub's.
-    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor-mq"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON(needs.changes.outputs.full_minutes) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -422,7 +422,12 @@ jobs:
       actions: read
     # Runs on the self-hosted runners, as the full job does; a PR from a
     # fork, which cannot reach them, runs on GitHub's.
-    runs-on: ${{ github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "fraktor"]')
+        || github.event.pull_request.head.repo.full_name == github.repository
+           && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

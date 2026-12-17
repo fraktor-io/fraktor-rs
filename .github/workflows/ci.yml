@@ -65,7 +65,7 @@ on:
         type: string
         default: ""
       runner:
-        description: Runner of quint-parts and quint; fraktor measures them as a merge group runs them (#2541)
+        description: Runner for quint-parts and quint (fraktor uses the shared self-hosted pool)
         type: choice
         options: [ubuntu-latest, fraktor]
         default: ubuntu-latest
@@ -107,12 +107,12 @@ jobs:
     # runners to the merge queue; marking the PR ready runs them (#640).
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Merge groups run on the ephemeral self-hosted runners (`fraktor`),
+    # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
     # workflow_dispatch stay on GitHub's `ubuntu-latest`.
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -426,7 +426,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
         || (github.event_name == 'pull_request'
             && !github.event.pull_request.draft
             && github.event.pull_request.head.repo.full_name == github.repository
@@ -562,12 +562,13 @@ jobs:
   quint-parts:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
+    # Merge groups run on `fraktor-mq`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
     runs-on: >-
-      ${{ (github.event_name == 'merge_group'
-           || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor'
         && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
@@ -597,13 +598,14 @@ jobs:
     name: quint (${{ matrix.label }})
     needs: quint-parts
     if: ${{ !cancelled() && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
-    # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
+    # Merge groups run on `fraktor-mq`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
     # Every part (including mbt) runs on any self-hosted architecture (#598, #845).
     runs-on: >-
-      ${{ (github.event_name == 'merge_group'
-           || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor'
         && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
@@ -840,7 +842,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -885,7 +887,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -985,7 +987,7 @@ jobs:
     runs-on: >-
       ${{ matrix.os == 'ubuntu-latest'
         && (github.event_name == 'merge_group'
-            && fromJSON('["self-hosted", "linux", "fraktor"]')
+            && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
             || (github.event_name == 'pull_request'
                 && github.event.pull_request.head.repo.full_name == github.repository
                 && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1039,7 +1041,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1069,7 +1071,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1107,7 +1109,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
