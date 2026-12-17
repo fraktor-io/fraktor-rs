@@ -2,21 +2,46 @@
 -- Abstract decisions. No claim of correspondence to extracted Rust.
 namespace PrReadiness
 inductive Verdict where
-  | error | failure | success
+  | error | failure | pending | success
   deriving DecidableEq
 open Verdict
 
-def decideStatus (complete mergeable conflict paginated blocked : Bool) : Verdict :=
-  if !complete then error
-  else if conflict then failure
-  else if !mergeable then error
-  else if blocked then failure
+inductive Merge where
+  | mergeable | conflicting | unknown | invalid
+  deriving DecidableEq
+
+def decideStatus (complete : Bool) (m : Merge) (paginated blocked : Bool) : Verdict :=
+  if !complete || m == .invalid then error
+  else if m == .conflicting || blocked then failure
   else if paginated then error
+  else if m == .unknown then pending
   else success
 
-theorem greenRequiresEvidence (c m f p b : Bool) :
-    decideStatus c m f p b = success → c = true ∧ m = true ∧ f = false ∧ p = false ∧ b = false := by
-  cases c <;> cases m <;> cases f <;> cases p <;> cases b <;> decide
+theorem greenRequiresEvidence (c p b : Bool) (m : Merge) :
+    decideStatus c m p b = success → c = true ∧ m = .mergeable ∧ p = false ∧ b = false := by
+  cases c <;> cases m <;> cases p <;> cases b <;> decide
+
+theorem pendingExactly (c p b : Bool) (m : Merge) :
+    decideStatus c m p b = pending ↔ c = true ∧ m = .unknown ∧ p = false ∧ b = false := by
+  cases c <;> cases m <;> cases p <;> cases b <;> decide
+
+theorem blockedUnknown (p : Bool) : decideStatus true .unknown p true = failure := by
+  cases p <;> decide
+
+def rank : Verdict → Nat
+  | .error => 0
+  | .failure => 1
+  | .pending => 2
+  | .success => 3
+
+def combine (a b : Verdict) : Verdict := if rank a ≤ rank b then a else b
+
+theorem combinedGreen (a b : Verdict) : combine a b = success ↔ a = success ∧ b = success := by
+  cases a <;> cases b <;> decide
+
+#print axioms pendingExactly
+#print axioms blockedUnknown
+#print axioms combinedGreen
 
 def acceptListing (initial short equalMap : Bool) : Bool :=
   (initial && short) || (!initial && equalMap)
@@ -61,6 +86,7 @@ end PrReadiness
 
 namespace PrReadiness
 def encode : Verdict → String
+  | .pending => "pending"
   | .success => "success"
   | .failure => "failure"
   | .error => "error"
@@ -68,10 +94,10 @@ def encode : Verdict → String
 -- Finite correspondence vectors exercised by the Rust target.
 #eval show IO Unit from do
   let bits := [false,true]
-  for (m,f) in [(true,false),(false,true),(false,false)] do
+  for m in [Merge.mergeable,Merge.conflicting,Merge.unknown,Merge.invalid] do
     for pages in bits do
       for blocked in bits do
-        IO.println ("case " ++ encode (decideStatus true m f pages blocked))
+        IO.println ("case " ++ encode (decideStatus true m pages blocked))
   for initial in bits do
     for short in bits do
       for equal in bits do
@@ -80,7 +106,7 @@ def encode : Verdict → String
     for t in [0,399,400,479,480] do
       for c in bits do
         IO.println s!"case {allowed n t c}"
-  for observed in [Verdict.success,Verdict.failure,Verdict.error] do
+  for observed in [Verdict.success,Verdict.failure,Verdict.error,Verdict.pending] do
     for echo in bits do
       IO.println ("case " ++ encode (afterLost observed echo))
 end PrReadiness

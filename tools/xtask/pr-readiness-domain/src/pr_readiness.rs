@@ -20,10 +20,10 @@ pub fn valid_oid(s: &str) -> bool {
 }
 #[derive(Default)]
 pub struct Threads {
-  ids:     BTreeSet<String>,
+  ids: BTreeSet<String>,
   cursors: BTreeSet<String>,
-  total:   Option<u64>,
-  open:    usize,
+  total: Option<u64>,
+  open: usize,
 }
 impl Threads {
   pub fn page(&mut self, total: u64, nodes: Vec<(String, bool)>, more: bool, cursor: Option<&str>) -> Option<()> {
@@ -53,14 +53,17 @@ impl Threads {
     let n = self.open;
     let suffix = if n == 1 { "" } else { "s" };
     let reviews = format!("{n} unresolved review thread{suffix}");
+    let consistent = self.cursors.is_empty() && self.total == Some(self.ids.len() as u64);
     match merge {
       | "CONFLICTING" => Status("failure", format!("Merge conflict, {reviews}")),
       | "MERGEABLE" if n > 0 => Status("failure", format!("No conflict, {reviews}")),
+      | "UNKNOWN" if n > 0 => Status("failure", format!("Mergeability pending, {reviews}")),
       // Repeated all-clear traversals can hide alternating blockers on different pages.
-      | "MERGEABLE" if self.cursors.is_empty() && self.total == Some(self.ids.len() as u64) => {
-        Status("success", format!("No conflict, {reviews}"))
+      | "MERGEABLE" if consistent => Status("success", format!("No conflict, {reviews}")),
+      | "UNKNOWN" if consistent => Status("pending", format!("Mergeability pending (recalculating), {reviews}")),
+      | "MERGEABLE" | "UNKNOWN" => {
+        Status("error", "Cross-page consistency unknown, unresolved count unavailable".into())
       },
-      | "MERGEABLE" => Status("error", "Cross-page consistency unknown, unresolved count unavailable".into()),
       | _ => Status("error", format!("Mergeability unknown, {reviews}")),
     }
   }
@@ -71,9 +74,9 @@ pub fn unknown() -> Status {
   Status("error", "Readiness unknown, unresolved count unavailable".into())
 }
 pub struct Row {
-  pub number:   u64,
-  pub base:     String,
-  pub status:   Status,
+  pub number: u64,
+  pub base: String,
+  pub status: Status,
   pub previous: Option<(String, String)>,
 }
 pub type Groups = BTreeMap<String, Vec<Row>>;
@@ -89,7 +92,8 @@ pub fn aggregate(rows: &[Row]) -> Status {
       match *s {
         | "error" => 0,
         | "failure" => 1,
-        | _ => 2,
+        | "pending" => 2,
+        | _ => 3,
       },
       *n,
     )
@@ -126,13 +130,13 @@ pub fn next_status(attempt: usize, result: Status) -> Status {
 }
 pub struct Evidence<'a> {
   pub number: u64,
-  pub state:  &'a str,
+  pub state: &'a str,
   pub target: &'a str,
-  pub head:   &'a str,
+  pub head: &'a str,
   pub commit: &'a str,
-  pub merge:  &'a str,
-  pub base:   &'a str,
-  pub main:   &'a str,
+  pub merge: &'a str,
+  pub base: &'a str,
+  pub main: &'a str,
 }
 impl Evidence<'_> {
   pub fn matches(&self, n: u64, head: &str, merge: &str, base: &str) -> bool {
@@ -148,7 +152,7 @@ impl Evidence<'_> {
   }
 }
 
-// Match the legacy JSON encoding. Every reason is generated from fixed ASCII and counts.
+// Keep legacy digest ranks. The encoded state distinguishes pending from success.
 fn long_description(rows: &[(&str, u64, &String)], n: u64, d: &str) -> String {
   use sha2::{Digest, Sha256};
   let entries = rows
@@ -170,11 +174,11 @@ fn long_description(rows: &[(&str, u64, &String)], n: u64, d: &str) -> String {
 #[derive(Default)]
 pub struct Journal {
   pub acknowledged: Written,
-  pub uncertain:    Written,
-  pub history:      BTreeMap<String, Vec<String>>,
-  pub failed:       bool,
-  pub blocked:      BTreeSet<String>,
-  deferred:         BTreeSet<String>,
+  pub uncertain: Written,
+  pub history: BTreeMap<String, Vec<String>>,
+  pub failed: bool,
+  pub blocked: BTreeSet<String>,
+  deferred: BTreeSet<String>,
 }
 impl Journal {
   pub fn record(&mut self, h: &str, s: Status, ok: bool, correcting: bool) {
