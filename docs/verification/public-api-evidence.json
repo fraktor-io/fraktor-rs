@@ -2387,6 +2387,15 @@
     ],
     "scope": "MergeHub admission, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
   },
+  "stream-zip-unzip-alignment": {
+    "mbt": [
+      "stream-zip-unzip-alignment"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/zip_unzip_alignment.qnt#invariant"
+    ],
+    "scope": "Zip pairing and completion, ZipAll padding and completion once both inputs completed, ZipLatest latest-value emission and deferred (non-eager) completion, and Unzip upstream demand and cancellation across its two outputs."
+  },
   "stream-substream-flatten-concat": {
     "mbt": [
       "stream-substream-flatten-concat"
