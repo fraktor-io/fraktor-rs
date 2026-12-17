@@ -72,16 +72,25 @@ fn limit(group: &str) -> u32 {
   }
 }
 
-fn checkout_root(path: &Path) -> Option<&Path> {
-  let anchor = path
-    .ancestors()
-    .find(|p| p.ends_with("crates"))
-    .or_else(|| path.ancestors().filter(|p| p.ends_with("examples")).last());
-  anchor.and_then(Path::parent)
-}
-
-fn relative(path: &Path) -> PathBuf {
-  checkout_root(path).and_then(|p| path.strip_prefix(p).ok()).unwrap_or(path).into()
+fn checkout_root(path: &Path) -> &Path {
+  for dir in path.ancestors() {
+    if dir.join("tools/syn-check").is_dir() {
+      return dir;
+    }
+    if dir.ends_with("crates") {
+      return dir.parent().unwrap_or(dir);
+    }
+    if dir.ends_with("examples") {
+      let parent = dir.parent().unwrap_or(dir);
+      if !parent.ends_with("examples") || parent.join("tools/syn-check").is_dir() {
+        return parent;
+      }
+    }
+    if dir.join("crates").is_dir() {
+      return dir;
+    }
+  }
+  path
 }
 
 fn canonical(path: &Path) -> Result<PathBuf, RunError> {
@@ -92,7 +101,7 @@ fn measure(files: BTreeSet<PathBuf>) -> Counts {
   let mut counts = Counts::new();
   for file in files {
     let (Some(parent), Some(name)) = (file.parent(), file.file_stem()) else { continue };
-    let dir = relative(parent);
+    let dir = parent.to_path_buf();
     for group in
       contributions(&name.to_string_lossy(), paths::is_test_or_build_output(&file), file.with_extension("").is_dir())
     {
@@ -102,13 +111,12 @@ fn measure(files: BTreeSet<PathBuf>) -> Counts {
   counts
 }
 
-fn covers(root: &Path, key: &Path) -> bool {
-  let scope = relative(root);
-  if key.starts_with(&scope) {
-    return true;
-  }
-  if scope.is_absolute() {
+fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
+  if root == checkout {
     return key.iter().next().is_some_and(|tree| root.join(tree).is_dir());
+  }
+  if checkout.join(key).starts_with(root) {
+    return true;
   }
   // The per-crate CI loop never visits a deleted crate. Check missing siblings here.
   let Some(parent) = root.parent().filter(|p| p.ends_with("crates")) else { return false };
@@ -121,7 +129,7 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>)
   let mut workspaces = BTreeMap::<PathBuf, Vec<&PathBuf>>::new();
   for root in roots.iter().filter(|p| p.is_dir()) {
     let absolute = canonical(root)?;
-    let checkout = checkout_root(&absolute).unwrap_or(&absolute).to_path_buf();
+    let checkout = checkout_root(&absolute).to_path_buf();
     workspaces.entry(checkout).or_default().push(root);
   }
   let mut findings = Vec::new();
@@ -132,20 +140,20 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>)
     let mut counts = measure(covered);
     let scopes = dirs.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
     for key in locks.keys() {
-      if scopes.iter().any(|root| covers(root, &key.0)) {
-        counts.entry(key.clone()).or_default();
+      if scopes.iter().any(|root| covers(&checkout, root, &key.0)) {
+        counts.entry((checkout.join(&key.0), key.1.clone())).or_default();
       }
     }
-    findings.extend(judge(counts, &locks));
+    findings.extend(judge(&checkout, counts, &locks));
   }
   Ok(findings)
 }
 
-fn judge(counts: Counts, locks: &Counts) -> Vec<Violation> {
+fn judge(checkout: &Path, counts: Counts, locks: &Counts) -> Vec<Violation> {
   let mut findings = Vec::new();
-  for (key, count) in counts {
-    let locked = locks.get(&key).copied();
-    let (path, group) = key;
+  for ((dir, group), count) in counts {
+    let path = dir.strip_prefix(checkout).unwrap_or(&dir).to_path_buf();
+    let locked = locks.get(&(path.clone(), group.clone())).copied();
     let max = limit(&group);
     if rejects(count, max, locked) {
       let kind = if group == "-" { "flat".into() } else { format!("prefix {group}_") };

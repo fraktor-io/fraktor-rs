@@ -2,7 +2,7 @@
 //! Replay every Quint state through the production CLI, using a standalone lock file.
 use std::{
   env, fs,
-  path::PathBuf,
+  path::{Path, PathBuf},
   process::Command,
   sync::atomic::{AtomicUsize, Ordering},
 };
@@ -278,5 +278,54 @@ fn external_workspace_uses_only_its_own_locks() {
     assert_eq!(stale.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&stale.stdout).contains("remove stale lock"));
   }
+  fs::remove_dir_all(root).unwrap();
+}
+
+fn scan_tree(path: &Path) -> Value {
+  let output =
+    Command::new(env!("CARGO_BIN_EXE_syn-check")).args(["--rules", "package-cohesion"]).arg(path).output().unwrap();
+  assert_ne!(output.status.code(), Some(2), "{}", String::from_utf8_lossy(&output.stderr));
+  serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn checkout_parent_named_examples_keeps_nested_lock() {
+  let root = sandbox();
+  let project = root.join("outer/examples/project");
+  fs::create_dir_all(project.join("tools/syn-check")).unwrap();
+  fs::write(project.join(LOCK), "examples/examples - 21\n").unwrap();
+  let dir = project.join("examples/examples");
+  fs::create_dir_all(&dir).unwrap();
+  for i in 0..21 {
+    fs::write(dir.join(format!("leaf{i}.rs")), "").unwrap();
+  }
+  for scope in [project.join("examples"), dir.clone()] {
+    let report = scan_tree(&scope);
+    assert_eq!(report["clean"], true, "{report}");
+  }
+  fs::write(dir.join("extra.rs"), "").unwrap();
+  assert_eq!(scan_tree(&dir)["violations"][0]["message"], "flat: 22 leaves, exceeds lock 21");
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn checkout_tree_counts_distinct_directories_separately() {
+  let root = sandbox();
+  fs::write(root.join(LOCK), "").unwrap();
+  let nested = root.join("outside").join(DIR);
+  for dir in [root.join(DIR), nested.clone()] {
+    fs::create_dir_all(&dir).unwrap();
+    for i in 0..11 {
+      fs::write(dir.join(format!("leaf{i}.rs")), "").unwrap();
+    }
+  }
+  let report = scan_tree(&root);
+  assert_eq!(report["clean"], true, "{report}");
+  for i in 11..21 {
+    fs::write(nested.join(format!("leaf{i}.rs")), "").unwrap();
+  }
+  let report = scan_tree(&root);
+  assert_eq!(report["summary"]["violations"], 1);
+  assert_eq!(report["violations"][0]["path"].as_str().unwrap().replace('\\', "/"), "outside/crates/sample/src");
   fs::remove_dir_all(root).unwrap();
 }
