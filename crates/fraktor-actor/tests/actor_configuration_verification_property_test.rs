@@ -142,7 +142,7 @@ fn router_head_reports_messages_as_unhandled() {
   let filter = EventFilter::warning()
     .with_message(&format!("unhandled message from Actor[{}]: {message}", dead_letters.path()))
     .with_occurrences(5);
-  let from = dead_letters.clone();
+  let from = dead_letters;
   EventFilter::intercept(&filter, spec.system_mut(), move || {
     head.tell(message, from);
   });

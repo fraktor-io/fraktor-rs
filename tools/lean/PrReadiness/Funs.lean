@@ -63,4 +63,82 @@ def decision.classify
       else ok decision.Input.Fatal
   else ok decision.Input.Transient
 
+/-- [pr_readiness_domain::delivery::posted]:
+    Source: 'pr-readiness-domain/src/delivery.rs', lines 22:0-30:1
+    Visibility: public -/
+def delivery.posted
+  (state : delivery.Delivery) (acked : Bool) (correcting : Bool) :
+  Result delivery.Delivery
+  := do
+  match state with
+  | delivery.Delivery.Idle =>
+    if acked
+    then ok delivery.Delivery.Settled
+    else
+      if correcting
+      then ok delivery.Delivery.Blocked
+      else ok delivery.Delivery.InFlight
+  | delivery.Delivery.Settled =>
+    if acked
+    then ok delivery.Delivery.Settled
+    else
+      if correcting
+      then ok delivery.Delivery.Blocked
+      else ok delivery.Delivery.InFlight
+  | delivery.Delivery.InFlight =>
+    if acked
+    then ok delivery.Delivery.Overtakable
+    else
+      if acked
+      then ok delivery.Delivery.Settled
+      else
+        if correcting
+        then ok delivery.Delivery.Blocked
+        else ok delivery.Delivery.InFlight
+  | delivery.Delivery.Overtakable =>
+    if acked
+    then ok delivery.Delivery.Overtakable
+    else
+      if acked
+      then ok delivery.Delivery.Settled
+      else
+        if correcting
+        then ok delivery.Delivery.Blocked
+        else ok delivery.Delivery.InFlight
+  | delivery.Delivery.Blocked => ok delivery.Delivery.Blocked
+
+/-- [pr_readiness_domain::delivery::observed]:
+    Source: 'pr-readiness-domain/src/delivery.rs', lines 33:0-38:1
+    Visibility: public -/
+def delivery.observed
+  (state : delivery.Delivery) : Result delivery.Delivery := do
+  match state with
+  | delivery.Delivery.Idle => ok delivery.Delivery.Idle
+  | delivery.Delivery.Settled => ok delivery.Delivery.Settled
+  | delivery.Delivery.InFlight => ok delivery.Delivery.Settled
+  | delivery.Delivery.Overtakable => ok delivery.Delivery.Overtakable
+  | delivery.Delivery.Blocked => ok delivery.Delivery.Blocked
+
+/-- [pr_readiness_domain::delivery::may_send]:
+    Source: 'pr-readiness-domain/src/delivery.rs', lines 42:0-44:1
+    Visibility: public -/
+def delivery.may_send (state : delivery.Delivery) : Result Bool := do
+  match state with
+  | delivery.Delivery.Idle => ok true
+  | delivery.Delivery.Settled => ok true
+  | delivery.Delivery.InFlight => ok true
+  | delivery.Delivery.Overtakable => ok false
+  | delivery.Delivery.Blocked => ok false
+
+/-- [pr_readiness_domain::delivery::must_repair]:
+    Source: 'pr-readiness-domain/src/delivery.rs', lines 48:0-50:1
+    Visibility: public -/
+def delivery.must_repair (state : delivery.Delivery) : Result Bool := do
+  match state with
+  | delivery.Delivery.Idle => ok false
+  | delivery.Delivery.Settled => ok false
+  | delivery.Delivery.InFlight => ok true
+  | delivery.Delivery.Overtakable => ok true
+  | delivery.Delivery.Blocked => ok true
+
 end pr_readiness_domain

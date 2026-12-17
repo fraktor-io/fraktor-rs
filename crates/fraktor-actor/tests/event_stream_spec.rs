@@ -797,6 +797,6 @@ fn an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsub
   assert!(entries.iter().any(|entry| entry.starts_with(&unwatching)));
   a1.expect_no_message(TestTimeFactor::from_env().dilated(one_second()));
 
-  assert!(!stream.unsubscribe(Some(a2_ref.clone()), EventClass::of::<T>()));
+  assert!(!stream.unsubscribe(Some(a2_ref), EventClass::of::<T>()));
   spec.terminate();
 }

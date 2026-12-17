@@ -524,7 +524,7 @@ fn smallest_mailbox_routing_rejects_double_enqueue_load_drift() {
 #[test]
 fn smallest_mailbox_routing_rejects_processing_state_mismatch() {
   let traces = traces(include_str!("smallest_mailbox_routing_traces.json"));
-  let mut steps = traces.idle_over_processing_test.clone();
+  let mut steps = traces.idle_over_processing_test;
   let process_at = steps.iter().position(|step| step.action == "process(0)").expect("process(0) step");
   steps[process_at].loads[0].processing = false;
   assert_eq!(

@@ -351,6 +351,12 @@
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
   },
+  "death-pact-supervision": {
+    "quint": [
+      "crates/fraktor-actor/specs/death_pact_supervision.qnt#invariant"
+    ],
+    "scope": "Unhandled Terminated delivery raises DeathPactException and drives supervision directives (Stop, Restart, Resume, Escalate) against the Quint death-pact supervision model."
+  },
   "deploy-fallback": {
     "lean": [
       "tools/lean/DeploySetting/Proofs.lean#with_fallback_refines",
@@ -401,6 +407,21 @@
       "crates/fraktor-actor/specs/dispatcher_creation.qnt#invariant"
     ],
     "scope": "executor の生成中に来た呼び手を、待つ・拒否する（factory の中からの再入）・競争する（待てない host）のどれにするかの判定。Quint の joinCreation への詳細化を Lean で証明し、待てる host と待てない host の両方で本物の LazyDispatcherExecutor を再生する。"
+  },
+  "dispatcher-fallback-executor": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#resolve_fallback_throughput_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#own_throughput_precedes_default",
+      "tools/lean/DispatcherResolution/Proofs.lean#builtin_throughput_precedes_default",
+      "tools/lean/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_own_throughput"
+    ],
+    "mbt": [
+      "dispatcher-fallback-executor"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt#invariant"
+    ],
+    "scope": "Fallback executor allocation and own-settings precedence for config-only dispatchers and deployment pool-dispatcher sections (#1753, #1754, #88). Verified via Quint model checking, Lean 4 proofs of fallback throughput precedence, and 1:1 MBT replay on a real ActorSystem."
   },
   "dispatcher-interceptor": {
     "lean": [
@@ -846,6 +867,45 @@
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#is_time_for_resize_refines"
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
+  },
+  "persistence-durable-state-revision": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_accepts_only_successor",
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_rejects_stale",
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_next_is_accepted"
+    ],
+    "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
+  },
+  "persistence-recovery": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#recovery_snapshot_within_replay_bound",
+      "tools/lean/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
+    ],
+    "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
+  },
+  "persistence-retention": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
+      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_when_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
+      "tools/lean/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
+      "tools/lean/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+    ],
+    "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
+  },
+  "persistence-sequence-nr": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
+    ],
+    "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
+  },
+  "persistence-snapshot-selection": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#criteria_matches_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#criteria_limit_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
+    ],
+    "scope": "Match snapshots against inclusive sequence and timestamp bounds and lower the sequence bound to a replay limit in the persistence domain value object and Lean 4."
   },
   "pipe-poll-state": {
     "lean": [
@@ -1718,6 +1778,19 @@
     ],
     "scope": "Every built-in attribute type has its own AttributeKind, and Attributes::get / get_first resolve built-in kinds through AttributeLookup::resolve_most_specific / resolve_least_specific; user-defined attributes stay Custom and keep the downcast scan."
   },
+  "stream-basic-sources-sinks": {
+    "mbt": [
+      "stream-basic-sources-sinks"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#maybeTerminalResolvesPromise",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#headCancelsAfterFirst",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#headEmptyFailsHeadOptionSucceeds",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#takeLastNeverExceedsCap",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#neverSinkNeverPulls"
+    ],
+    "scope": "MaybeSource promise resolution on value, downstream cancel, and abrupt stop, and HeadSink, HeadOptionSink, TakeLastSink, and NeverSink demand, retention bounds, and termination in GraphInterpreter."
+  },
   "stream-bidi-coupled-runtime": {
     "mbt": [
       "stream-bidi-coupled-flow"
@@ -2066,6 +2139,15 @@
     "exclude": "pending-issue:#1900",
     "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
   },
+  "stream-io-tcp": {
+    "mbt": [
+      "stream-io-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tcp.qnt#invariant"
+    ],
+    "scope": "Sans-IO TCP connection stage: outbound connect binding, single in-flight write coalescing, half-close and full-close transitions, deferred close during writes, and abort on failure."
+  },
   "stream-iterator-completion": {
     "lean": [
       "tools/lean/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
@@ -2274,6 +2356,15 @@
     "exclude": "test-harness",
     "reason": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: runs a test block, then waits until the materializer retains no running stream. stream_test_kit_all_stages_stopped_test.rs covers the pass path, a stream that stops after the block, and a negative control with a stream left running (#677)."
   },
+  "stream-bounded-queue": {
+    "mbt": [
+      "stream-bounded-queue"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/bounded_queue.qnt#invariant"
+    ],
+    "scope": "BoundedSourceQueue and backpressured/fail-mode QueueSource offer rejection, draining, deferred offers, re-entrant offer queueing, cancellation, and watchCompletion."
+  },
   "stream-substream-flatten-concat": {
     "mbt": [
       "stream-substream-flatten-concat"
@@ -2282,6 +2373,15 @@
       "crates/fraktor-stream-kernel/specs/substream_flatten_concat.qnt#invariant"
     ],
     "scope": "Bounded merge and ordered concat of asynchronous inner sources, including empty completion, demand and cancellation with pending notifications."
+  },
+  "stream-substream-groupby-split": {
+    "mbt": [
+      "stream-substream-groupby-split"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/substream_groupby_split.qnt#invariant"
+    ],
+    "scope": "Key-partitioned GroupBy and predicate-delimited Split (splitWhen / splitAfter) substream fan-out stages, including maxSubstreams accounting, closed-substream recreation, per-substream firstPush and backpressure ownership, eager cancel, supervision, and parent pull re-entry guards."
   },
   "stream-test-sink-probe": {
     "mbt": [
@@ -3093,6 +3193,30 @@
     ],
     "scope": "ManualTime の time_passes が待っている開始を届けてから時計を進め、expect_no_message_for が進めた後に届く通知を見つけることを、単発・繰り返しのタイマと actor の中からの進行で照合する。"
   },
+  "remote-association-state": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_initial_registration",
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_same_uid_idempotent",
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_replacement_and_delayed_old_uid",
+      "tools/lean/RemoteDomain/Proofs.lean#association_uid_state_classification",
+      "tools/lean/RemoteDomain/Proofs.lean#uid_registration_decision_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_requires_owner_active_uid_and_not_quarantined",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_collision_halts_colliding_peer_preserves_owner",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_quarantined_always_dropped"
+    ],
+    "mbt": [
+      "remote-association"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#incarnationPositive",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessSubsetOfQuarantined",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#collisionSendsQuarantined",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#uidOwnershipSticky",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#localUidAdmittedOnDistinctAddr",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedUidNeverDelivered"
+    ],
+    "scope": "AssociationIncarnation, UidRegistrationDecision, and InboundDeliveryDecision pure predicates verified with Lean 4 proofs, Quint invariants, and 1:1 MBT with negative controls."
+  },
   "remote-restart-counter": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#restart_window_new_spec",
@@ -3118,5 +3242,27 @@
       "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
     ],
     "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
+  },
+  "serialized-suspendable-execution-context": {
+    "mbt": [
+      "serialized-suspendable-execution-context"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/serialized_suspendable_execution_context.qnt#invariant"
+    ],
+    "scope": "投入順の直列実行、1 回の掃き出しで throughput 件までの実行、一時停止中の手放しと再開時の再投入を、Quint の不変条件と実 Rust の再生で照合する。負の対照 serialized-suspendable-execution-context-mutants を退ける。"
+  },
+  "remote-control-junction": {
+    "mbt": [
+      "remote-control-junction"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#inboundDemandPreservedOnControl",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#stoppedClearsObserversAndBuffer",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundBufferRespectsControlCap",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundEmittedWithinDemand",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#laneBoundsHold"
+    ],
+    "scope": "InboundControlJunction のサイドチャネル分岐・需要保全・停止時オブザーバ解放、OutboundControlJunction の有界制御メッセージ注入・バックプレッシャ、ActorSelectionQueueDistributor のレーン分配境界を Quint と実経路 MBT で検証する。"
   }
 }

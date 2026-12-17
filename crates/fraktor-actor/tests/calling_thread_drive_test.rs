@@ -71,10 +71,7 @@ fn driving_the_system_while_another_thread_runs_a_calling_thread_actor_does_not_
   let target = spec.system_mut().actor_of(props);
   spec.system_mut().run_until_idle();
 
-  let sender = thread::spawn({
-    let target = target.clone();
-    move || target.tell("hold", target.clone())
-  });
+  let sender = thread::spawn(move || target.tell("hold", target.clone()));
   entered.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("the sending thread runs the actor");
 
   let (started, driving) = channel();

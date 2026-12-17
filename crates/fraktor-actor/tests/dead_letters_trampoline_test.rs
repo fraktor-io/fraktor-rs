@@ -150,9 +150,7 @@ fn a_thousand_resends_to_a_stopped_actor_finish_flat_on_the_senders_thread() {
 
   let outer_thread = thread::current().id();
   let seen = {
-    let target = target.clone();
     let log = Arc::clone(&log);
-    let sender = sender.clone();
     thread::Builder::new()
       .name(String::from("trampoline-resends"))
       .stack_size(STACK_BYTES)
@@ -208,9 +206,7 @@ fn a_thousand_resends_finish_flat_with_the_sender_thread_trampoline() {
 
   let outer_thread = thread::current().id();
   let seen = {
-    let target = target.clone();
     let log = Arc::clone(&log);
-    let sender = sender.clone();
     thread::Builder::new()
       .name(String::from("trampoline-resends"))
       .stack_size(STACK_BYTES)

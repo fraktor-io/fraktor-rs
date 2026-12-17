@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 
 use crate::dispatcher_executor::DispatcherExecutor;
+use crate::executor::ExecutorSettings;
 
 /// Makes the executor a dispatcher runs its mailboxes on.
 ///
@@ -31,6 +32,16 @@ use crate::dispatcher_executor::DispatcherExecutor;
 pub trait DispatcherExecutorFactory: Send + Sync {
   /// Returns a new executor whose threads are named after `name`.
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor>;
+
+  /// Returns a new executor named after `name`, applying any executor kind
+  /// and parallelism overrides in `settings` ahead of this factory's defaults
+  /// (`Dispatchers.scala:218-232`).
+  ///
+  /// The default implementation delegates to [`create`](Self::create), so
+  /// factories that ignore sizing overrides continue to work unchanged.
+  fn create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
 
   /// Returns a new executor of one thread named after `name`, for one actor
   /// of a pinned dispatcher.

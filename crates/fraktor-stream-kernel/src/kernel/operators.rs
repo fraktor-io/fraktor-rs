@@ -18,6 +18,7 @@
 //! `DoOnFirst.scala`, `Sink.scala`).
 
 mod accumulate_stage;
+pub mod basic_sources_sinks;
 mod batch_stage;
 mod buffer_stage;
 mod completion_callback;

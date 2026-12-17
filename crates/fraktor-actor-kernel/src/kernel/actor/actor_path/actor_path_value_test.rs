@@ -104,7 +104,7 @@ fn the_root_is_its_own_parent_and_has_one_empty_element() {
 #[test]
 fn paths_order_from_the_last_name_as_before() {
   let names: Vec<ActorPath> = ["b", "a", "c"].iter().map(|name| built(&["user", name])).collect();
-  let mut sorted = names.clone();
+  let mut sorted = names;
   sorted.sort_by(ActorPath::compare_to);
   let rendered: Vec<String> = sorted.iter().map(ActorPath::to_string_without_address).collect();
   assert_eq!(rendered, ["/user/a", "/user/b", "/user/c"]);

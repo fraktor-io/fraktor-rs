@@ -52,8 +52,8 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let reply_wait = Duration::from_secs(3);
 
   let normal_timeout = settings.dilated(Duration::from_secs(3));
-  let h1 = hotel1.clone();
-  let h2 = hotel2.clone();
+  let h1 = hotel1;
+  let h2 = hotel2;
   let _complete = kit.spawn(aggregator(
     move |reply_to| {
       h1.tell(RequestQuote { reply_to: reply_to.clone() });
@@ -69,7 +69,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
 
   let partial_timeout = settings.dilated(Duration::from_millis(200));
   let known_quote = Quote { hotel: "Hotel1".to_owned(), price: 120 };
-  let silent_partial = silent.clone();
+  let silent_partial = silent;
   let _partial = kit.spawn(aggregator(
     move |reply_to| {
       // Told during setup, so the quote is queued before the receive timeout is armed.

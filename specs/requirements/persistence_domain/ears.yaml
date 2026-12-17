@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: persistence_domain
+domain_code: PDM
+requirements:
+- id: EARS-PDM-001
+  parent: SRS-PDM-001
+  pattern: ubiquitous
+  text: The snapshot selection criteria shall match a snapshot only when its sequence number and timestamp lie within every inclusive bound.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/SnapshotProtocol.scala:186-191
+- id: EARS-PDM-002
+  parent: SRS-PDM-001
+  pattern: event_driven
+  text: When recovery loads a snapshot, the recovery configuration shall lower the snapshot sequence upper bound to the replay upper bound.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:55
+- id: EARS-PDM-003
+  parent: SRS-PDM-001
+  pattern: event_driven
+  text: When recovery is skipped, the recovery configuration shall select no saved snapshot and replay no event.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:103-112
+- id: EARS-PDM-004
+  parent: SRS-PDM-002
+  pattern: unwanted
+  text: If the event count or the kept snapshot count is zero, then the retention criteria shall reject the configuration.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-34
+- id: EARS-PDM-005
+  parent: SRS-PDM-002
+  pattern: event_driven
+  text: When a snapshot is saved, the retention criteria shall select no event beyond that snapshot for deletion.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-935
+- id: EARS-PDM-006
+  parent: SRS-PDM-002
+  pattern: state_driven
+  text: While event deletion on snapshot is off, the retention criteria shall delete no event.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:936-943
+- id: EARS-PDM-007
+  parent: SRS-PDM-003
+  pattern: unwanted
+  text: If a write names a revision other than the stored revision plus one, then the durable state revision shall reject the write.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala:50-63
+- id: EARS-PDM-008
+  parent: SRS-PDM-004
+  pattern: ubiquitous
+  text: The sequence number shall advance by exactly one and shall have no successor at its maximum value.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360

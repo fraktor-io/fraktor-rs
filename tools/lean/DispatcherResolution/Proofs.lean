@@ -38,6 +38,11 @@ translated from `crates/fraktor-actor/specs/dispatcher_inheritance.qnt`:
 | `unregisteredOnce`                   | `observer_done_never_unregisters_again`        |
 | `unregisteredOnce` (failed spawn)    | `observer_failed_spawn_never_unregisters`      |
 | `ObserverLifecycle` encoding         | `observer_lifecycle_u8_roundtrip`              |
+| `dispatcher_fallback_executor.qnt`   |                                                |
+| `spawnBalancing` / `spawnPoolDispatcher` (#88) | `resolve_fallback_throughput_refines` |
+| `spawnBalancing` / `spawnPoolDispatcher` (#88) | `own_throughput_precedes_default`     |
+| `spawnPlainConfig` (#88)             | `builtin_throughput_precedes_default`          |
+| `ignores_own_executor_settings` (#88)| `refutes_mutant_ignores_own_throughput`        |
 -/
 
 namespace DispatcherResolution.Proofs
@@ -406,5 +411,45 @@ theorem observer_failed_spawn_never_unregisters :
     dispatch.observer_lifecycle.ObserverLifecycle.request_unregister .ClosedBeforeRegister =
       ok (.ClosedBeforeRegister, false) := by
   exact ⟨rfl, rfl⟩
+
+/- Informal: case split on the four `Option Std.U32` inputs shows that
+`DefaultDispatcherPolicy::resolve_fallback_throughput` is total and matches
+`Spec.resolveFallbackThroughput` (`dispatcher_fallback_executor.qnt`, #88). -/
+theorem resolve_fallback_throughput_refines
+    (own builtin defaultOwn defaultRegistered : Option Std.U32)
+    (manualDefault : Std.U32) :
+    ∃ out,
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_fallback_throughput
+        own builtin defaultOwn defaultRegistered manualDefault = ok out ∧
+      out.val = resolveFallbackThroughput
+        (own.map (·.val)) (builtin.map (·.val))
+        (defaultOwn.map (·.val)) (defaultRegistered.map (·.val)) manualDefault.val := by
+  cases own <;> cases builtin <;> cases defaultOwn <;> cases defaultRegistered <;>
+    exact ⟨_, rfl, rfl⟩
+
+/- Informal: translated from `dispatcher_fallback_executor.qnt::spawnBalancing` /
+`spawnPoolDispatcher`: when a dispatcher configures its own throughput, it always
+wins ahead of built-in and default throughput (#88). -/
+theorem own_throughput_precedes_default (v : Std.U32)
+    (builtin defaultOwn defaultRegistered : Option Std.U32) (manualDefault : Std.U32) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_fallback_throughput
+      (some v) builtin defaultOwn defaultRegistered manualDefault = ok v := by
+  rfl
+
+/- Informal: when no own throughput is configured, a built-in dispatcher's own
+default throughput wins ahead of the system default dispatcher (#88). -/
+theorem builtin_throughput_precedes_default (v : Std.U32)
+    (defaultOwn defaultRegistered : Option Std.U32) (manualDefault : Std.U32) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_fallback_throughput
+      none (some v) defaultOwn defaultRegistered manualDefault = ok v := by
+  rfl
+
+/- Informal: negative control for `ignores_own_executor_settings` (#88):
+ignoring `own = some 11` when `defaultRegistered = some 5` disagrees with
+`resolveFallbackThroughput`. -/
+theorem refutes_mutant_ignores_own_throughput :
+    mutantIgnoresOwnThroughput (some 11) none none (some 5) 5 ≠
+      resolveFallbackThroughput (some 11) none none (some 5) 5 := by
+  decide
 
 end DispatcherResolution.Proofs

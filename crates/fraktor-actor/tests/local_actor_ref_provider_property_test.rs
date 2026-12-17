@@ -89,11 +89,8 @@ fn every_entry_point_accepts_exactly_the_valid_names() {
     }
     // Make each name unique per iteration so a valid name is not
     // refused for being taken by an earlier iteration.
-    let name = if ActorPath::validate_path_element(&raw).is_ok() && !raw.is_empty() {
-      format!("{raw}-{index}")
-    } else {
-      raw.clone()
-    };
+    let name =
+      if ActorPath::validate_path_element(&raw).is_ok() && !raw.is_empty() { format!("{raw}-{index}") } else { raw };
     let valid = !name.is_empty() && ActorPath::validate_path_element(&name).is_ok();
     checked += 1;
 

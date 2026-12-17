@@ -267,6 +267,10 @@ name = "event_stream_subchannel_mbt_test"
 path = "tests/event_stream_subchannel_mbt_test.rs"
 
 [[test]]
+name = "execution_context_spec"
+path = "tests/execution_context_spec.rs"
+
+[[test]]
 name = "executor_timer_deadline_mbt_test"
 path = "tests/executor_timer_deadline_mbt_test.rs"
 
@@ -335,6 +339,10 @@ name = "serialization_extension_creation_mbt_test"
 path = "tests/serialization_extension_creation_mbt_test.rs"
 
 [[test]]
+name = "serialized_suspendable_execution_context_mbt_test"
+path = "tests/serialized_suspendable_execution_context_mbt_test.rs"
+
+[[test]]
 name = "smallest_mailbox_routing_mbt_test"
 path = "tests/smallest_mailbox_routing_mbt_test.rs"
 
@@ -393,3 +401,7 @@ path = "tests/user_guardian_child_terminated_spec.rs"
 [[test]]
 name = "primitive_serializer_bounds_and_null_mbt_test"
 path = "tests/primitive_serializer_bounds_and_null_mbt_test.rs"
+
+[[test]]
+name = "priority_mailbox_mbt_test"
+path = "tests/priority_mailbox_mbt_test.rs"

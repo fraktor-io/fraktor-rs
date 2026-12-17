@@ -18,6 +18,8 @@ const OPENERS: [&str; 6] = ["///", "//!", "//", "/**", "/*!", "/*"];
 
 pub(crate) const MESSAGE: &str = "syn-check の抑制コメントは使えない（#1044）。抑制は効かない。規則の目的に合う構造（モジュールの置き方、名前、参照の仕方）に直すこと";
 
+pub(crate) const HELP: &str = "Delete the `syn-check:` suppression comment and fix the underlying structural violation reported by the rule directly.";
+
 /// Where `file` asks the checker to turn a rule off: every comment, line or
 /// block, doc or plain, own line or trailing, whose text starts with
 /// `syn-check:` in any letter case. A line of a block comment that spans

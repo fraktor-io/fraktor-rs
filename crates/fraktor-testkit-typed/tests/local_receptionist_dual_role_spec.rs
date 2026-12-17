@@ -270,6 +270,6 @@ fn a_service_that_subscribes_through_a_message_adapter_holds_one_role_per_refere
   listings.expect_message(Listing::new(&key, [service.clone()]));
   let finder = kit.create_test_probe::<Listing>();
   receptionist.tell(Receptionist::find(&key, finder.actor_ref().clone()));
-  finder.expect_message(Listing::new(&key, [service.clone()]));
+  finder.expect_message(Listing::new(&key, [service]));
   kit.shutdown_test_kit();
 }

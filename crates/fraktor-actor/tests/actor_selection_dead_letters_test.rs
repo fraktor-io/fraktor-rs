@@ -46,7 +46,7 @@ impl Actor for SelectFromContext {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(input) = message.downcast_ref::<&'static str>() {
       let selection = context.actor_selection_from_string(input);
-      context.sender().tell(selection, context.self_ref().clone());
+      context.sender().tell(selection, context.self_ref());
     }
     Ok(())
   }
@@ -112,7 +112,7 @@ fn actor_system_selection_from_unparseable_or_foreign_string_is_anchored_at_dead
 fn actor_context_selection_from_unparseable_or_foreign_string_is_anchored_at_dead_letters() {
   let mut spec = FraktorSpec::new(SYSTEM_NAME);
   let dead_letters = spec.system().dead_letters();
-  let empty_dead_selection = ActorSelection::from_path(dead_letters.clone(), "");
+  let empty_dead_selection = ActorSelection::from_path(dead_letters, "");
   let actor =
     spec.system_mut().actor_of_named(Props::new(|| SelectFromContext), "ctx-selector").expect("ctx-selector starts");
 

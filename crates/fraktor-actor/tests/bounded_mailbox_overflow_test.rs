@@ -182,8 +182,8 @@ fn bounded_mailbox_via_mailbox_and_dispatcher_alias_routes_overflow() {
   assert_eq!(
     snapshot(&dead_letters),
     [
-      Seen { kind: "DeadLetter", payload: Some("a3"), sender: sender.clone(), recipient: via_mailbox.clone() },
-      Seen { kind: "DeadLetter", payload: Some("b3"), sender: sender.clone(), recipient: via_alias.clone() },
+      Seen { kind: "DeadLetter", payload: Some("a3"), sender: sender.clone(), recipient: via_mailbox },
+      Seen { kind: "DeadLetter", payload: Some("b3"), sender, recipient: via_alias },
     ]
   );
 
@@ -222,7 +222,7 @@ fn bounded_mailbox_recovers_capacity_after_draining() {
     snapshot(&dead_letters),
     [
       Seen { kind: "DeadLetter", payload: Some("m3"), sender: sender.clone(), recipient: target.clone() },
-      Seen { kind: "DeadLetter", payload: Some("m6"), sender: sender.clone(), recipient: target.clone() },
+      Seen { kind: "DeadLetter", payload: Some("m6"), sender, recipient: target },
     ]
   );
 }
@@ -282,14 +282,9 @@ fn full_bounded_mailbox_preserves_sender_and_handles_dead_letter_suppression() {
         kind: "DeadLetter",
         payload: Some("from-dead-letters"),
         sender: dead_letters_ref.clone(),
-        recipient: target.clone(),
+        recipient: target,
       },
-      Seen {
-        kind: "SuppressedDeadLetter",
-        payload: Some("quiet"),
-        sender: sender.clone(),
-        recipient: dead_letters_ref.clone(),
-      },
+      Seen { kind: "SuppressedDeadLetter", payload: Some("quiet"), sender, recipient: dead_letters_ref },
     ]
   );
 
@@ -337,7 +332,7 @@ fn full_bounded_mailbox_still_accepts_stop_system_message_and_cleans_up() {
     [
       Seen { kind: "DeadLetter", payload: Some("m3"), sender: sender.clone(), recipient: target.clone() },
       Seen { kind: "DeadLetter", payload: Some("m1"), sender: sender.clone(), recipient: target.clone() },
-      Seen { kind: "DeadLetter", payload: Some("m2"), sender: sender.clone(), recipient: target.clone() },
+      Seen { kind: "DeadLetter", payload: Some("m2"), sender, recipient: target.clone() },
     ]
   );
 }

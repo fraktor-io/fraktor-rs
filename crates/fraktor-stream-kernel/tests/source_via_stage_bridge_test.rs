@@ -197,7 +197,7 @@ fn delivers_elements_while_a_synchronous_upstream_keeps_emitting() {
   let emitted = Arc::new(AtomicUsize::new(0));
   let emitted_at_first_next = Arc::new(AtomicUsize::new(usize::MAX));
   let publisher = Arc::new(CountingPublisher { limit: 1_000, emitted: emitted.clone(), over_deliver: false });
-  let probe = emitted.clone();
+  let probe = emitted;
   let first = emitted_at_first_next.clone();
   struct FirstNext {
     emitted: Arc<AtomicUsize>,

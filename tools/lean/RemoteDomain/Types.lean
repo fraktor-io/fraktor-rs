@@ -20,6 +20,77 @@ set_option maxRecDepth 2048
 
 namespace fraktor_remote_kernel_domain
 
+/-- [fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation]
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 33:0-36:1
+    Visibility: public -/
+structure association_state.association_incarnation.AssociationIncarnation
+  where
+  incarnation : Std.U32
+  peer_uid : Option Std.U64
+
+/-- [fraktor_remote_kernel_domain::association_state::uid_quarantine_status::UidQuarantineStatus]
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/uid_quarantine_status.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive association_state.uid_quarantine_status.UidQuarantineStatus where
+| NotQuarantined : association_state.uid_quarantine_status.UidQuarantineStatus
+| HarmlessQuarantined :
+  association_state.uid_quarantine_status.UidQuarantineStatus
+| Quarantined : association_state.uid_quarantine_status.UidQuarantineStatus
+
+/-- [fraktor_remote_kernel_domain::association_state::remote_uid_state::RemoteUidState]
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/remote_uid_state.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive association_state.remote_uid_state.RemoteUidState where
+| UidUnknown : association_state.remote_uid_state.RemoteUidState
+| UidKnown : association_state.remote_uid_state.RemoteUidState
+| UidQuarantined : association_state.remote_uid_state.RemoteUidState
+
+/-- [fraktor_remote_kernel_domain::association_state::incarnation_transition::IncarnationTransition]
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/incarnation_transition.rs', lines 21:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive association_state.incarnation_transition.IncarnationTransition where
+| InitialRegistration :
+  association_state.incarnation_transition.IncarnationTransition
+| Unchanged : association_state.incarnation_transition.IncarnationTransition
+| NewIncarnation :
+  Std.U64 →
+  association_state.incarnation_transition.IncarnationTransition
+
+/-- [fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::InboundDeliveryDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 25:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive association_state.inbound_delivery_decision.InboundDeliveryDecision
+  where
+| Deliver : association_state.inbound_delivery_decision.InboundDeliveryDecision
+| DropUnknownOrigin :
+  association_state.inbound_delivery_decision.InboundDeliveryDecision
+| DropUidOwnerMismatch :
+  association_state.inbound_delivery_decision.InboundDeliveryDecision
+| DropQuarantined :
+  association_state.inbound_delivery_decision.InboundDeliveryDecision
+| DropHarmlessQuarantined :
+  association_state.inbound_delivery_decision.InboundDeliveryDecision
+
+/-- [fraktor_remote_kernel_domain::association_state::uid_registration_decision::UidRegistrationDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/uid_registration_decision.rs', lines 22:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive association_state.uid_registration_decision.UidRegistrationDecision
+  where
+| Registered :
+  association_state.uid_registration_decision.UidRegistrationDecision
+| AlreadyOwned :
+  association_state.uid_registration_decision.UidRegistrationDecision
+| Collision :
+  Std.U32 →
+  association_state.uid_registration_decision.UidRegistrationDecision
+| RejectedSelfAddress :
+  association_state.uid_registration_decision.UidRegistrationDecision
+
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::TableVersion]
     Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 21:0-23:1
     Visibility: public -/

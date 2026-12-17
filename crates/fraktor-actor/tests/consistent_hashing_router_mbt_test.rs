@@ -310,11 +310,11 @@ fn replay_trace(steps: &[Step]) -> Result<(), Box<Departure>> {
     };
 
     if step.action.starts_with("sendMapped(") {
-      router.tell(MappedReq { key: key.clone() }, probe.clone());
+      router.tell(MappedReq { key }, probe.clone());
     } else if step.action.starts_with("sendEnvelope(") {
       router.tell(ConsistentHashableEnvelope::new("inner", key.as_str()), probe.clone());
     } else if step.action.starts_with("sendHashable(") {
-      router.tell(Message::from_hashable(HashableReq { key: key.clone() }), probe.clone());
+      router.tell(Message::from_hashable(HashableReq { key }), probe.clone());
     } else {
       return Err(Box::new(Departure::CannotReplay(format!("unknown action {}", step.action))));
     }

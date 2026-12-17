@@ -145,7 +145,7 @@ fn typed_context_log_supports_all_levels_markers_causes_and_mdc() {
 
   let actor_path = actor.path().to_string();
   let mut expected_mdc = BTreeMap::new();
-  expected_mdc.insert("pekkoSource".to_owned(), actor_path.clone());
+  expected_mdc.insert("pekkoSource".to_owned(), actor_path);
   expected_mdc.insert("sourceActorSystem".to_owned(), "TypedContextLogAllFeatures".to_owned());
   expected_mdc.insert("pekkoAddress".to_owned(), "pekko://TypedContextLogAllFeatures".to_owned());
 

@@ -309,7 +309,6 @@ impl GraphStage for LoopbackTcpServerStage {
     logic.set_pre_start(move |cx| {
       cx.set_keep_going(true);
       let on_bound = on_bound.clone();
-      let on_done = on_done.clone();
       thread::spawn(move || {
         let outcome = (|| -> Result<Vec<u8>, String> {
           let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("bind failed: {e}"))?;

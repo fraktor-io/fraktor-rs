@@ -48,7 +48,7 @@ struct Replier;
 impl Actor for Replier {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i32>() {
-      context.sender().tell(Reply(n), context.self_ref().clone());
+      context.sender().tell(Reply(n), context.self_ref());
     }
     Ok(())
   }

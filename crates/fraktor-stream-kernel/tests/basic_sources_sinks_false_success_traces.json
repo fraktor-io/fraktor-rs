@@ -1,3 +1,3 @@
 {
-"failedSourceEmitsErrorImmediatelyTest":[{"action":"all","phase":0,"emittedCount":0,"iterRemaining":0},{"action":"failedSourcePreStart","phase":1,"emittedCount":0,"iterRemaining":0}]
+"failedSourceEmitsErrorImmediatelyTest":[{"action":"all","phase":0,"promiseState":0,"emittedCount":0,"iterRemaining":0,"sinkBufLen":0,"upstreamCancelled":false,"pulledUpstream":false},{"action":"failedSourcePreStart","phase":1,"promiseState":0,"emittedCount":0,"iterRemaining":0,"sinkBufLen":0,"upstreamCancelled":false,"pulledUpstream":false}]
 }
