@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_multi_island_materialization.qnt",
+  "main": "stream_multi_island_materialization",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 30,
+  "full_max_steps": 10,
+  "full_timeout_sec": 60
+}
