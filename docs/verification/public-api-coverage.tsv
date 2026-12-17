@@ -342,6 +342,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::logging_enabled(
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::restart() -> RestartSupervisorStrategy	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::resume() -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed::logging::LogLevel::from_classic(level: ClassicLogLevel) -> Option<Self>	gap-actor-event
 pub const fn fraktor_actor_typed::logging::LogLevel::from_classic_code(code: u8) -> Option<Self>	typed-log-from-classic-code
@@ -2063,6 +2064,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::thread_fa
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_actor_of(&mut self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameException>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_run_one(&mut self) -> Option<bool>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_guardian_init(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props, after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ConfigurationException>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::uid(&self) -> i64	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::uptime(&self) -> u64	gap-actor-executor
@@ -3355,13 +3357,16 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::close(&mut self) -> Resul
 pub fn fraktor_actor_typed::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
 pub fn fraktor_actor_typed::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystem::guardian(&self) -> &ActorRef<T>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::has_extension<E: ExtensionId>(&self, id: &E) -> bool	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystem::ignore_ref<U: 'static>(&self) -> ActorRef<U>	typed-actor-ref-ignore
 pub fn fraktor_actor_typed::actor_system::ActorSystem::log(&self) -> Arc<dyn ActorLogger + Send + Sync>	typed-log-is-enabled-for-classic-level-code
 pub fn fraktor_actor_typed::actor_system::ActorSystem::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::new(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::receptionist(&self) -> ActorRef<ReceptionistCommand>	typed-receptionist
+pub fn fraktor_actor_typed::actor_system::ActorSystem::register_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystem::run_until_idle(&mut self)	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::settings(&self) -> Settings	gap-typed-runtime
@@ -3370,12 +3375,14 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::tell(&self, message: T)	g
 pub fn fraktor_actor_typed::actor_system::ActorSystem::terminate(&self) -> TerminationFuture	typed-adapter-terminate
 pub fn fraktor_actor_typed::actor_system::ActorSystem::thread_factory(&self) -> Option<Arc<dyn ThreadFactory>>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::try_with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystem::uptime(&self) -> u64	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::when_terminated(&self) -> TerminationFuture	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_props(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, guardian_props: impl Into<Props>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup_and_props(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian_props: impl Into<Props>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::address(&self) -> &Address	typed-system-view
+pub fn fraktor_actor_typed::actor_system::ActorSystemView::as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::assert_initialized(&self)	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::ignore_ref(&self) -> ActorRef<Infallible>	typed-actor-ref-ignore
@@ -3601,6 +3608,18 @@ pub fn fraktor_actor_typed::eventstream::UnhandledMessage::from_classic(classic:
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::recipient(&self) -> &ClassicActorRef	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::sender(&self) -> &ClassicActorRef	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::UnhandledMessage::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	typed-unhandled-payload
+pub fn fraktor_actor_typed::extension::ExtensionId::apply<T: Send + 'static>(&self, system: &ActorSystem<T>) -> Result<Arc<Self::Ext>, ExtensionError> where Self: Sized	typed-extensions
+pub fn fraktor_actor_typed::extension::ExtensionId::create_extension(&self, system: &ActorSystem<Infallible>) -> Result<Self::Ext, ExtensionError>	typed-extensions
+pub fn fraktor_actor_typed::extension::ExtensionId::get<T: Send + 'static>(&self, system: &ActorSystem<T>) -> Result<Arc<Self::Ext>, ExtensionError> where Self: Sized	typed-extensions
+pub fn fraktor_actor_typed::extension::ExtensionId::key(&self) -> ExtensionKey where Self: Sized	typed-extensions
+pub fn fraktor_actor_typed::extension::ExtensionKey::of_type<E: Any + 'static>() -> Self	typed-extensions
+pub fn fraktor_actor_typed::extension::ExtensionKey::with_discriminator<E: Any + 'static>(discriminator: u64) -> Self	typed-extensions
+pub fn fraktor_actor_typed::extension::ExtensionSetup::new<F>(ext_id: &E, factory: F) -> Self where F: Fn(&ActorSystem<Infallible>) -> Result<E::Ext, ExtensionError> + Send + Sync + 'static	typed-extensions
+pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::new() -> Self	typed-extensions
+pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_extension<E: ExtensionId>(self, id: E) -> Self	typed-extensions
+pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_extension_result<E: ExtensionId>(mut self, id: Result<E, ExtensionError>) -> Self	typed-extensions
+pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_library_extension<E: ExtensionId>(self, id: E) -> Self	typed-extensions
+pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_library_extension_result<E: ExtensionId>(mut self, id: Result<E, ExtensionError>) -> Self	typed-extensions
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<(ClassicActorRef, ClassicActorRef)>	gap-typed-runtime
@@ -7222,6 +7241,7 @@ pub mod fraktor_actor_typed::adapter::scheduler	namespace
 pub mod fraktor_actor_typed::behavior	namespace
 pub mod fraktor_actor_typed::context	namespace
 pub mod fraktor_actor_typed::eventstream	namespace
+pub mod fraktor_actor_typed::extension	typed-extensions
 pub mod fraktor_actor_typed::internal	namespace
 pub mod fraktor_actor_typed::internal::actor_ref	namespace
 pub mod fraktor_actor_typed::internal::context	namespace
@@ -7718,6 +7738,9 @@ pub struct fraktor_actor_typed::eventstream::EventStream	stored-value
 pub struct fraktor_actor_typed::eventstream::EventStreamCommand	stored-value
 pub struct fraktor_actor_typed::eventstream::SuppressedDeadLetter	data-value
 pub struct fraktor_actor_typed::eventstream::UnhandledMessage	gap-actor-event
+pub struct fraktor_actor_typed::extension::ExtensionKey	typed-extensions
+pub struct fraktor_actor_typed::extension::ExtensionSetup<E: ExtensionId>	typed-extensions
+pub struct fraktor_actor_typed::extension::TypedExtensionsSetup	typed-extensions
 pub struct fraktor_actor_typed::internal::receptionist::LocalReceptionist	data-value
 pub struct fraktor_actor_typed::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
 pub struct fraktor_actor_typed::internal::routing::RandomLogic<T>	typed-random-routing
@@ -8316,6 +8339,8 @@ pub trait fraktor_actor_typed::behavior::ExtensibleBehavior<T: 'static>: Send + 
 pub trait fraktor_actor_typed::behavior::IntoMessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
 pub trait fraktor_actor_typed::context::ActorContext<T: 'static>	gap-typed-runtime
 pub trait fraktor_actor_typed::context::ScheduleOncePayload: Send	gap-typed-runtime
+pub trait fraktor_actor_typed::extension::Extension: Any + Send + Sync	typed-extensions
+pub trait fraktor_actor_typed::extension::ExtensionId: Any + Send + Sync	typed-extensions
 pub trait fraktor_actor_typed::internal::actor_ref::ActorRefImpl<T>: Send + Sync	gap-typed-runtime
 pub trait fraktor_actor_typed::internal::context::ErasedActorContext	gap-typed-runtime
 pub trait fraktor_actor_typed::internal::routing::RoutingLogic<T>: Send	typed-pool-router
@@ -8382,6 +8407,7 @@ pub type fraktor_actor_typed::context::ErasedAskRequestSender = Box<dyn FnOnce(A
 pub type fraktor_actor_typed::context::ErasedAskResponseMapper<T> = Arc<dyn Fn(Result<Box<dyn Any + Send>, TimeoutException>) -> T + Send + Sync>	gap-typed-runtime
 pub type fraktor_actor_typed::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<dyn Any + Send>) -> T + Send + Sync>	gap-typed-runtime
 pub type fraktor_actor_typed::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self
+pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions
 pub type fraktor_actor_typed::internal::context::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	gap-typed-runtime
 pub type fraktor_remote_port::RemoteSerializerPort::Error	remote-connection-transfer
 pub type fraktor_stream_kernel::async_map::StageFuture<Out> = Pin<Box<dyn Future<Output = Result<Out, StreamError>> + Send>>	stream-map-async

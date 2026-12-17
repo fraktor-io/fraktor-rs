@@ -69,3 +69,11 @@ path = "tests/outbound_idle_shutdown_spec.rs"
 [[test]]
 name = "artery_transport_shutdown_spec"
 path = "tests/artery_transport_shutdown_spec.rs"
+
+[[test]]
+name = "system_message_acker_spec"
+path = "tests/system_message_acker_spec.rs"
+
+[[test]]
+name = "system_message_delivery_spec"
+path = "tests/system_message_delivery_spec.rs"

@@ -123,6 +123,7 @@
 ## 9. GPL 系のコードと依存を入れない
 
 - **根拠にしてよい資料**は、Apache Pekko v2.0.0（Apache-2.0）のソース・Spec・文書と、その公開の振る舞い、Rust の標準ライブラリと依存 crate の公開 API の文書に限る。Pekko v2.0.0 の `LICENSE` と `NOTICE` には GPL 系の第三者コードは無い（2026-12-13 に `git -C <pekko-repo> show v2.0.0:LICENSE` と `NOTICE` で GPL・Classpath の語が無いことを確かめた）。
+- **config 系 crate の例外（#974）**：`fraktor-config-*` の crate に限り、Lightbend `config` v1.4.9（Apache-2.0）の `HOCON.md`・`README.md`・`config/src/test` の試験も根拠にしてよい。Pekko v2.0.0 がこの版に依存しているためである。`config/src/main` 配下は読まない。原典の試験の本体や試験ベクタは写さず、各ケースが名指す振る舞いから試験を書き起こす。この例外はオーナーが 2026-12-18 に承認した。[config の設計](../design/config-hocon-architecture.ja.md#11-方針とライセンス)
 - 実装する担当は JDK や GPL 系の実装のソースを読まない。根拠は前の項の資料に限る。
 - **写さない・移さないコード**は、GPL・LGPL・AGPL のライセンスのコードである。OpenJDK のソース（GPLv2 に Classpath Exception を付けたもの）を含む。Classpath Exception は JDK にリンクするプログラムのための例外で、JDK のソースを写してよいという許可ではない。禁止する形は次のとおり。
   1. 文やコメントをそのまま写す。

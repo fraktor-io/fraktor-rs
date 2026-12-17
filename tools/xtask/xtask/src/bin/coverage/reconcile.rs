@@ -4,8 +4,10 @@
 #[path = "reconcile_test.rs"]
 mod tests;
 
+use proc_macro2::{TokenStream, TokenTree};
 use rustc_demangle::demangle;
 use std::{
+  cell::RefCell,
   collections::BTreeMap,
   fs, io,
   path::{Path, PathBuf},
@@ -278,18 +280,26 @@ fn path_matches(path: &str, written: &str) -> bool {
   path.strip_suffix(written).is_some_and(|prefix| prefix.is_empty() || prefix.ends_with("::"))
 }
 
-fn in_macro(file: &str, line: usize) -> bool {
-  let Ok(text) = fs::read_to_string(file) else { return false };
-  let Ok(tokens) = text.parse::<proc_macro2::TokenStream>() else { return false };
-  macro_at(tokens, line)
+thread_local! {
+  // proc-macro2 appends every parsed text to a per-thread map addressed by u32
+  // offsets. Re-parsing a file for each object overflows it on a workspace run.
+  static SOURCE_TOKENS: RefCell<BTreeMap<String, Option<TokenStream>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-fn macro_at(tokens: proc_macro2::TokenStream, line: usize) -> bool {
+fn in_macro(file: &str, line: usize) -> bool {
+  source_tokens(file, |file| fs::read_to_string(file).ok()?.parse().ok()).is_some_and(|tokens| macro_at(tokens, line))
+}
+
+fn source_tokens(file: &str, parse: impl FnOnce(&str) -> Option<TokenStream>) -> Option<TokenStream> {
+  SOURCE_TOKENS.with_borrow_mut(|sources| sources.entry(file.to_owned()).or_insert_with(|| parse(file)).clone())
+}
+
+fn macro_at(tokens: TokenStream, line: usize) -> bool {
   let mut definition = false;
   for token in tokens {
     match token {
-      | proc_macro2::TokenTree::Ident(id) if id == "macro_rules" => definition = true,
-      | proc_macro2::TokenTree::Group(group) => {
+      | TokenTree::Ident(id) if id == "macro_rules" => definition = true,
+      | TokenTree::Group(group) => {
         if (group.span_open().start().line..=group.span_close().end().line).contains(&line) {
           return definition || macro_at(group.stream(), line);
         }

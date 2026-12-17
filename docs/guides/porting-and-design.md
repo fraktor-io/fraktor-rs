@@ -123,6 +123,7 @@ The four rules at the top of [docs/pekko-differences/README.md](../pekko-differe
 ## 9. Clean-Room Policy: No GPL-Family Code or Dependencies
 
 - **Permitted reference sources** are strictly limited to Apache Pekko v2.0.0 (Apache-2.0) sources, specs, docs, and observable public behavior, plus the Rust standard library and public API documentation of dependencies. Pekko v2.0.0 `LICENSE` and `NOTICE` contain no GPL-family third-party code (verified on 2026-12-13 via `git -C <pekko-repo> show v2.0.0:LICENSE` and `NOTICE`).
+- **Config family exception (#974)**: For the `fraktor-config-*` crates only, Lightbend `config` v1.4.9 (Apache-2.0) `HOCON.md`, `README.md`, and the test suite under `config/src/test` are also permitted references, because Pekko v2.0.0 depends on that version. Reading anything under `config/src/main` is prohibited, and no upstream test body or test vector is copied; tests are written fresh from the behavior each upstream case names. The owner approved this exception on 2026-12-18. See [Config architecture](../design/config-hocon-architecture.md#11-policy-and-licensing).
 - Implementers must not read JDK or GPL-family implementation sources; ground all work strictly in the sources above.
 - **Prohibited code**: Never copy or port code licensed under GPL, LGPL, or AGPL, including OpenJDK sources (GPLv2 with Classpath Exception). The Classpath Exception permits linking against the JDK; it does not permit copying JDK source code. Prohibited practices include:
   1. Copying statements or comments verbatim.

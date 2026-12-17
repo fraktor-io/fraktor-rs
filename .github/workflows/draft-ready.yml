@@ -46,6 +46,7 @@ jobs:
         with:
           app-id: ${{ vars.MERGE_LINE_APP_ID }}
           private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-contents: write
           permission-pull-requests: write
       - name: Reconcile drafts
         env:
