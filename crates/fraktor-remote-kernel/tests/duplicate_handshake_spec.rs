@@ -46,7 +46,7 @@ fn setup() -> (AssociationRegistry<&'static str>, u32, DuplicateHandshakeStage, 
 fn duplicate_initial_handshake_req() {
   let (registry, assoc_id, stage, req) = setup();
 
-  let first = stage.route(&registry, assoc_id, RoutedHandshakeItem::HandshakeReq(req.clone()));
+  let first = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::HandshakeReq(req.clone()));
   assert_eq!(
     first,
     vec![
@@ -56,10 +56,10 @@ fn duplicate_initial_handshake_req() {
     ]
   );
 
-  let msg1 = stage.route(&registry, assoc_id, RoutedHandshakeItem::User("msg1"));
+  let msg1 = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::User("msg1"));
   assert_eq!(msg1, vec![(RoutedHandshakeItem::User("msg1"), 0)]);
 
-  let second = stage.route(&registry, assoc_id, RoutedHandshakeItem::HandshakeReq(req.clone()));
+  let second = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::HandshakeReq(req.clone()));
   assert_eq!(
     second,
     vec![
@@ -74,7 +74,7 @@ fn duplicate_initial_handshake_req() {
 fn not_duplicate_after_handshake_completed() {
   let (mut registry, assoc_id, stage, req) = setup();
 
-  let initial = stage.route(&registry, assoc_id, RoutedHandshakeItem::HandshakeReq(req.clone()));
+  let initial = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::HandshakeReq(req.clone()));
   assert_eq!(
     initial,
     vec![
@@ -84,18 +84,50 @@ fn not_duplicate_after_handshake_completed() {
     ]
   );
 
-  let msg1 = stage.route(&registry, assoc_id, RoutedHandshakeItem::User("msg1"));
+  let msg1 = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::User("msg1"));
   assert_eq!(msg1, vec![(RoutedHandshakeItem::User("msg1"), 0)]);
 
   let (completion, _) = registry.complete_handshake_by_id(assoc_id, address_a().uid(), 1);
   assert!(completion.registration().permits_completion());
 
-  let msg2 = stage.route(&registry, assoc_id, RoutedHandshakeItem::User("msg2"));
+  let msg2 = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::User("msg2"));
   assert_eq!(msg2, vec![(RoutedHandshakeItem::User("msg2"), 0)]);
 
-  let after = stage.route(&registry, assoc_id, RoutedHandshakeItem::HandshakeReq(req.clone()));
+  let after = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::HandshakeReq(req.clone()));
   assert_eq!(after, vec![(RoutedHandshakeItem::HandshakeReq(req), 0)]);
 
-  let msg3 = stage.route(&registry, assoc_id, RoutedHandshakeItem::User("msg3"));
+  let msg3 = stage.route(&registry, assoc_id, 0, RoutedHandshakeItem::User("msg3"));
   assert_eq!(msg3, vec![(RoutedHandshakeItem::User("msg3"), 0)]);
+}
+
+#[test]
+fn missing_association_does_not_claim_uid_ownership() {
+  let (mut registry, assoc_id, _, _) = setup();
+  let (missing, _) = registry.complete_handshake_by_id(999, 42, 1);
+  assert!(missing.transition().is_none());
+  assert!(registry.association_by_uid(42).is_none());
+
+  let (real, _) = registry.complete_handshake_by_id(assoc_id, 42, 2);
+  assert!(real.registration().permits_completion());
+  assert!(real.transition().is_some());
+  assert_eq!(registry.association_by_uid(42).map(|a| a.id()), Some(assoc_id));
+}
+
+#[test]
+fn preserves_arrival_lane_on_passthrough() {
+  let (mut registry, assoc_id, stage, req) = setup();
+  assert_eq!(
+    stage.route(&registry, assoc_id, 2, RoutedHandshakeItem::User("u")),
+    vec![(RoutedHandshakeItem::User("u"), 2)]
+  );
+  let (done, _) = registry.complete_handshake_by_id(assoc_id, address_a().uid(), 1);
+  assert!(done.registration().permits_completion());
+  assert_eq!(
+    stage.route(&registry, assoc_id, 2, RoutedHandshakeItem::HandshakeReq(req.clone())),
+    vec![(RoutedHandshakeItem::HandshakeReq(req), 2)]
+  );
+  assert_eq!(
+    stage.route(&registry, assoc_id, 1, RoutedHandshakeItem::User("v")),
+    vec![(RoutedHandshakeItem::User("v"), 1)]
+  );
 }

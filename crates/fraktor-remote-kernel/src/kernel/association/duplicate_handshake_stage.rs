@@ -43,23 +43,24 @@ impl DuplicateHandshakeStage {
     self.number_of_lanes
   }
 
-  /// Routes `item` for `association_id` using `registry` to check whether the handshake
-  /// has completed (`RemoteUidState::UidUnknown`).
+  /// Routes `item` arriving on `lane` for `association_id` using `registry` to check whether
+  /// the handshake has completed (`RemoteUidState::UidUnknown`), preserving `lane` on pass-through.
   #[must_use]
   pub fn route<M>(
     &self,
     registry: &AssociationRegistry<M>,
     association_id: u32,
+    lane: usize,
     item: RoutedHandshakeItem<M>,
   ) -> Vec<(RoutedHandshakeItem<M>, usize)> {
     match item {
-      | RoutedHandshakeItem::User(message) => vec![(RoutedHandshakeItem::User(message), 0)],
+      | RoutedHandshakeItem::User(message) => vec![(RoutedHandshakeItem::User(message), lane)],
       | RoutedHandshakeItem::HandshakeReq(request) => {
         let unknown = registry.association(association_id).is_none_or(|a| a.uid_state() == RemoteUidState::UidUnknown);
         if unknown {
-          (0..self.number_of_lanes).map(|lane| (RoutedHandshakeItem::HandshakeReq(request.clone()), lane)).collect()
+          (0..self.number_of_lanes).map(|target| (RoutedHandshakeItem::HandshakeReq(request.clone()), target)).collect()
         } else {
-          vec![(RoutedHandshakeItem::HandshakeReq(request), 0)]
+          vec![(RoutedHandshakeItem::HandshakeReq(request), lane)]
         }
       },
     }

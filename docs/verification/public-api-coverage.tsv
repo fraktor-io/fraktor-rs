@@ -3911,7 +3911,7 @@ pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::send(&mut self, remote: Address, message: M, now_nanos: u64) -> OutboundDispatch<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::new(number_of_lanes: usize) -> Self	remote-association-state
-pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::route<M>(&self, registry: &AssociationRegistry<M>, association_id: u32, item: RoutedHandshakeItem<M>) -> Vec<(RoutedHandshakeItem<M>, usize)>	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::route<M>(&self, registry: &AssociationRegistry<M>, association_id: u32, lane: usize, item: RoutedHandshakeItem<M>) -> Vec<(RoutedHandshakeItem<M>, usize)>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::OutboundDispatch::delivered(&self) -> &[M]	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::quarantine_status(&self, uid: u64) -> UidQuarantineStatus	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::uid_state(&self) -> RemoteUidState	remote-association-state

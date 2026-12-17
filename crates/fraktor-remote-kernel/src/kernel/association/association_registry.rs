@@ -101,11 +101,11 @@ impl<M> AssociationRegistry<M> {
   ) -> (HandshakeCompletion, Vec<M>) {
     let existing_owner = self.uid_owners.get(&uid).copied();
     let registration = UidRegistrationDecision::evaluate(association_id == 0, association_id, existing_owner);
-    if matches!(registration, UidRegistrationDecision::Registered) {
-      self.uid_owners.insert(uid, association_id);
-    }
     if registration.permits_completion() {
       if let Some(assoc) = self.associations.get_mut(&association_id) {
+        if matches!(registration, UidRegistrationDecision::Registered) {
+          self.uid_owners.insert(uid, association_id);
+        }
         let (transition, flushed) = assoc.apply_handshake_uid(uid, now_nanos);
         return (HandshakeCompletion::new(registration, Some(transition)), flushed);
       }
