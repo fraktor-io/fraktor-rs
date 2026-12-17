@@ -602,7 +602,7 @@ fn recalculating_correction() {
   let correction = journal.correction("h", Some(&[row(pending)]), |_| unreachable!()).unwrap();
   assert_eq!(correction.0, "pending");
   journal.record("h", correction, true, true);
-  assert!(journal.failed && journal.outstanding() == 0);
+  assert!(journal.failed() && journal.outstanding() == 0);
   assert!(!journal.needs_correction("h"));
 }
 
@@ -729,7 +729,7 @@ fn accepted_then_lost() {
       block(&mut reopened, 1)
     }
     r.set("graph-default", reopened);
-    assert!(!r.sweep());
+    assert_eq!(r.sweep(), fault == "stable", "only a reread that shows the lost write settles it");
     let accepted = r.log("accepted");
     let summary = r.log("summary");
     assert!(accepted.lines().next().unwrap().contains("state=success"));
@@ -1477,6 +1477,7 @@ fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
 }
 
 mod support {
+  mod delivery;
   mod publication;
 }
 
