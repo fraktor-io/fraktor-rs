@@ -16,6 +16,7 @@ coverage-domain = { path = "../coverage-domain" }
 md-5 = "0.10.6"
 rustc-demangle = "0.1.28"
 pr-readiness-domain = { path = "../pr-readiness-domain" }
+pr-signal-yaml = { path = "../pr-signal-yaml" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -26,6 +27,10 @@ xtask-release-domain = { path = "../xtask-release-domain" }
 semver = "1"
 sha2 = "0.10"
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
+
+[[bin]]
+name = "signal-policy"
+path = "src/bin/signal_policy.rs"
 
 [dev-dependencies]
 anyhow = "1"
