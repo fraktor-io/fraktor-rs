@@ -76,6 +76,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "check-domain"
+version = "0.0.0"
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1195,6 +1199,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "check-domain",
  "pr-readiness-domain",
  "proc-macro2",
  "quint-connect",
