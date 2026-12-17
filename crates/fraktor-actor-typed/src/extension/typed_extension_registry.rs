@@ -27,7 +27,6 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_system::{ActorSystem as ClassicActorSystem, WeakActorSystem},
   extension::{Extension as ClassicExtension, ExtensionError, ExtensionId as ClassicExtensionId},
 };
-use fraktor_actor_kernel_domain::extension::ExtensionCaller;
 use fraktor_actor_port::{execution_host, CompletionSignal};
 use spin::Mutex;
 
@@ -44,13 +43,8 @@ impl PendingTypedExtension {
     let Some(signal) = execution_host().new_completion_signal() else { return false };
     let signal: Arc<dyn CompletionSignal> = Arc::from(signal);
     let wait = {
-      let mut state = self.0.lock();
-      if state.0 {
-        false
-      } else {
-        state.1.push(Arc::clone(&signal));
-        true
-      }
+      let mut s = self.0.lock();
+      (!s.0).then(|| s.1.push(Arc::clone(&signal))).is_some()
     };
     if wait {
       signal.wait();
@@ -69,7 +63,7 @@ impl PendingTypedExtension {
 
 #[derive(Clone)]
 enum TypedExtensionEntry {
-  Creating { owner: ExtensionCaller, pending: Arc<PendingTypedExtension> },
+  Creating { owner: Option<usize>, pending: Arc<PendingTypedExtension> },
   Created(Arc<dyn Any + Send + Sync>),
   Failed(ExtensionError),
 }
@@ -125,10 +119,10 @@ impl TypedExtensionRegistry {
     id: &E,
     sys: &ActorSystem<Infallible>,
   ) -> Result<Arc<E::Ext>, ExtensionError> {
-    let (key, caller) = (id.key(), ExtensionCaller::Weak(execution_host().context_id()));
+    let (key, caller) = (id.key(), execution_host().context_id());
     let reserved = match self.entries.lock().entry(key) {
       | Entry::Occupied(e) => match e.get() {
-        | TypedExtensionEntry::Creating { owner, pending } if caller.may_wait_for_typed_owner(*owner) => {
+        | TypedExtensionEntry::Creating { owner, pending } if matches!((caller, *owner), (Some(c), Some(o)) if c != o) => {
           Err(Arc::clone(pending))
         },
         | existing => return Self::resolve::<E>(existing.clone()),
@@ -173,10 +167,10 @@ impl TypedExtensionRegistry {
   }
 
   fn lookup_or_wait(&self, key: ExtensionKey) -> Result<Option<TypedExtensionEntry>, ExtensionError> {
-    let caller = ExtensionCaller::Weak(execution_host().context_id());
+    let caller = execution_host().context_id();
     match self.entries.lock().get(&key).cloned() {
       | Some(TypedExtensionEntry::Creating { owner, pending })
-        if caller.may_wait_for_typed_owner(owner) && pending.wait() =>
+        if matches!((caller, owner), (Some(c), Some(o)) if c != o) && pending.wait() =>
       {
         Ok(self.entries.lock().get(&key).cloned())
       },
