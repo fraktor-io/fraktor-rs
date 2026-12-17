@@ -369,7 +369,7 @@ fn remove_routee_stops_pool_child_but_not_external_actor_ref() {
   let router = system.actor_of(recording_pool(&counts, &stopped, 2));
   let dead_letters = system.dead_letters();
 
-  let ext_routee = Routee::ActorRef(external.clone());
+  let ext_routee = Routee::ActorRef(external);
   router.tell(AddRoutee::new(ext_routee.clone()), dead_letters.clone());
   router.tell(AddRoutee::new(ext_routee.clone()), dead_letters.clone());
   // AddRoutee appends without deduplication: 2 children + 2 duplicates of external = 4.

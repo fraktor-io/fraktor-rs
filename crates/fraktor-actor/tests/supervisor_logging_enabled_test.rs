@@ -274,7 +274,7 @@ fn logging_disabled_all_for_one_restarts_then_stops_siblings_without_publishing_
   let (mut system, recorder) = setup_system("LoggingDisabledAllForOne", None);
   let log = new_log();
   let strategy = SupervisorStrategy::all_for_one(1, RestartWindow::Unbounded).with_logging_enabled(false);
-  let parent = system.actor_of_named(supervisor_props("parent", strategy.clone(), &log), "parent").expect("parent");
+  let parent = system.actor_of_named(supervisor_props("parent", strategy, &log), "parent").expect("parent");
   let a = spawn_child_inheriting(&system, &parent, worker_props("a", &log), "a");
   let b = spawn_child_inheriting(&system, &parent, worker_props("b", &log), "b");
   system.run_until_idle();

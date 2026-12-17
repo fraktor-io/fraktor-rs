@@ -247,7 +247,7 @@ fn evict_terminated_routees() {
   assert_eq!(take(&c2_received), [Received::Terminated(c2.clone(), true)]);
 
   router.tell("", test_actor.clone());
-  router.tell("", test_actor.clone());
+  router.tell("", test_actor);
   system.run_until_idle();
   assert_eq!(take(&received), [Received::Ref(c1.clone()), Received::Ref(c1.clone())]);
 

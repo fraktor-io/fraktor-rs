@@ -147,7 +147,7 @@ fn spawn_and_stop_from_receive_take_effect_before_the_receive_returns() {
       format!("spawn {} then {}", first.is_ok(), matches!(second, Err(ActorCreationError::InvalidName(_)))),
     );
     system.watch(&parent, &sibling);
-    sibling.tell("before stop", parent.clone());
+    sibling.tell("before stop", parent);
     system.stop(&sibling);
     system.run_until_idle();
     record(&outer_log, format!("sibling stopped {}", system.is_actor_terminated(&sibling)));
@@ -490,7 +490,7 @@ fn a_termination_callback_may_stop_another_function_reference() {
     let second = system.function_ref("second", |_: Option<&ActorRef>, _: Message| {});
     let weak = system.downgrade();
     let callback_log = log.clone();
-    let (first_seen, second_target) = (first.clone(), second.clone());
+    let (first_seen, second_target) = (first.clone(), second);
     system.downgrade().on_termination(move |stopped: &ActorRef| {
       if stopped == &first_seen {
         record(&callback_log, "first ended");
@@ -583,7 +583,7 @@ fn end_the_system_from_a_termination_callback() -> EndFromCallback {
     let weak = system.downgrade();
     let user_guardian = weak.resolve_actor_ref(&worker.path().parent());
     let callback_log = log.clone();
-    let (first_seen, second_seen) = (first.clone(), second.clone());
+    let (first_seen, second_seen) = (first.clone(), second);
     let (callback_future, callback_wakes) = (future.clone(), wakes.clone());
     system.downgrade().on_termination(move |stopped: &ActorRef| {
       if stopped == &first_seen {
@@ -728,7 +728,7 @@ fn terminate_the_system_from_a_termination_callback(order: TerminateInCallback) 
     assert!(matches!(std::pin::Pin::new(&mut polled).poll(&mut Context::from_waker(&waker)), Poll::Pending));
     let callback_log = log.clone();
     let (callback_shared, callback_weak) = (Arc::clone(&shared), weak.clone());
-    let (first_seen, second_seen) = (first.clone(), second.clone());
+    let (first_seen, second_seen) = (first.clone(), second);
     let (callback_future, callback_wakes) = (future.clone(), wakes.clone());
     weak.on_termination(move |stopped: &ActorRef| {
       let terminate = || {

@@ -297,7 +297,7 @@ fn grow_as_needed_under_pressure() {
       let done = Arc::clone(&done);
       move || Worker { done: Arc::clone(&done) }
     })
-    .with_router(round_robin(resizer.clone())),
+    .with_router(round_robin(resizer)),
   );
 
   // first message should create the minimum number of routees
