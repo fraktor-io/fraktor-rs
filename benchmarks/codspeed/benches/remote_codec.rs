@@ -28,7 +28,7 @@ fn connection_bytes() -> Vec<u8> {
 
 #[derive(Default)]
 struct CountingSink {
-  frames:        usize,
+  frames: usize,
   payload_bytes: usize,
 }
 
@@ -60,15 +60,15 @@ fn tcp_framing(c: &mut Criterion) {
 
 fn envelope_round_trip(c: &mut Criterion) {
   let header = EnvelopeHeader {
-    version:                 FixedHeader::HIGHEST_VERSION,
+    version: FixedHeader::HIGHEST_VERSION,
     actor_ref_table_version: 0,
-    manifest_table_version:  0,
-    origin_uid:              0x0123_4567_89AB_CDEF,
-    serializer:              4,
-    sender:                  Some(HeaderRef::Compressed(7)),
-    recipient:               Some(HeaderRef::Literal("fraktor://Bench@127.0.0.1:25520/user/recipient".to_owned())),
-    manifest:                HeaderRef::Literal("bench.Message".to_owned()),
-    metadata:                None,
+    manifest_table_version: 0,
+    origin_uid: 0x0123_4567_89AB_CDEF,
+    serializer: 4,
+    sender: Some(HeaderRef::Compressed(7)),
+    recipient: Some(HeaderRef::Literal("fraktor://Bench@127.0.0.1:25520/user/recipient".to_owned())),
+    manifest: HeaderRef::Literal("bench.Message".to_owned()),
+    metadata: None,
   };
   let mut decoder = EnvelopeDecoder::new();
   let mut buffer = Vec::with_capacity(256);
