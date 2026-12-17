@@ -247,7 +247,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
         self.assertNotIn("checkout", self.source)
         self.assertNotRegex(self.source, r"(?:https?://|\b(?:\d{1,3}\.){3}\d{1,3}\b|\.local\b|\.lan\b)")
 
-    def test_summary_only(self):
+    def test_publishing_config(self):
         (step,) = self.agent["steps"]
         self.assertIn('version("pr-agent") != "0.50.0"', step["run"])
         env = step["env"]
@@ -258,11 +258,11 @@ class PrAgentWorkflowTest(unittest.TestCase):
         self.assertEqual(env["CONFIG__MODEL"], "${{ vars.PR_AGENT_MODEL }}")
         for key in (
             "CONFIG__USE_REPO_SETTINGS_FILE",
-            "PR_REVIEWER__INLINE_KEY_ISSUES",
             "PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS",
         ):
             self.assertEqual(env[key], "false")
-        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "-1")
+        self.assertEqual(env["PR_REVIEWER__INLINE_KEY_ISSUES"], "true")
+        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "8")
         self.assertEqual(env["PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT"], "true")
         self.assertEqual(env["CONFIG__FALLBACK_MODELS"], "[]")
 
