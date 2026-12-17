@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutorSettings};
+use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
