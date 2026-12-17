@@ -29,6 +29,8 @@ codspeed run --mode simulation -- cargo codspeed run
 
 `cargo-codspeed` のバージョンは `Cargo.lock` の `codspeed-criterion-compat` と揃える。結果のアップロードは [`codspeed` CLI](https://codspeed.io/docs/cli) が行い、CLI なしの `cargo codspeed run` はベンチマークを実行するだけである。
 
+マルチスレッドのランタイム間ウォールクロック比較は [`benchmarks/actor-compare`](../actor-compare/README.ja.md) に分離している。定期実行の `ubuntu-latest` ワークフロー（[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml)）が `--test` と `cargo deny` で劣化を防ぎ、ウォールクロック比較は専用ハードウェア上で定期的に測る。
+
 ## 計測ケース
 
 | ケース | 1 回の反復 |

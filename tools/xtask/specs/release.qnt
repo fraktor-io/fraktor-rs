@@ -23,7 +23,7 @@ module release {
   action stale = all { phase == 2, read(3, 1, 2, 0, 0) }
   action reserved = all { phase == 3, read(4, 2, 2, 1, 0) }
   action completed = all { phase == 4, read(5, 2, 2, 1, 1) }
-  action replay = all { phase == 5, read(6, 2, 2, 1, 1) }
+  action replay = all { phase == 5 or phase == 6, read(6, 2, 2, 1, 1) }
   action step = any { cancel, equalRefs, stale, reserved, completed, replay }
   val safe = and {
     (selected == "tag") == (phase <= 2),

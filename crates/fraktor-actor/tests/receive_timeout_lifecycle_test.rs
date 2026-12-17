@@ -640,7 +640,6 @@ fn timeout_turned_off_in_pre_restart_still_delivers_a_deadline_that_came_during_
   let deliveries = new_deliveries();
   let parent = spec.system_mut().actor_of(Props::new({
     let deliveries = Arc::clone(&deliveries);
-    let clock = clock.clone();
     let child_started = Arc::new(AtomicBool::new(false));
     let child_slot = new_slot();
     move || RestartingParent {
@@ -715,7 +714,6 @@ fn timeout_set_after_a_self_stop_is_cancelled_when_the_stop_is_handled() {
   let deliveries = new_deliveries();
   let actor = spec.system_mut().actor_of(Props::new({
     let deliveries = Arc::clone(&deliveries);
-    let clock = clock.clone();
     move || SelfStopWithTimeout {
       setting: finite(millis(100)),
       set_first: false,

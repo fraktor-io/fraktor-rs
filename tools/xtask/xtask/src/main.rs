@@ -96,6 +96,10 @@ fn parse(raw: &str) -> Option<Vec<Change<'_>>> {
 
 fn run() -> Option<()> {
   let args: Vec<_> = env::args().skip(1).collect();
+  if matches!(args.as_slice(), [command, mode] if command == "check-workflows" && matches!(mode.as_str(), "--download" | "--doctests"))
+  {
+    return check::execute(&args).map_err(|e| eprintln!("{e}")).ok();
+  }
   if args.first().is_some_and(|s| s == "check-workflows") {
     return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }

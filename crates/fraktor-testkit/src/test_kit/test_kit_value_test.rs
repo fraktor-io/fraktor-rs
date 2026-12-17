@@ -160,10 +160,9 @@ fn expect_msg_returns_as_soon_as_the_expected_message_arrives() {
     let remaining = Arc::clone(&remaining);
     move || BurstOnly { remaining: Arc::clone(&remaining) }
   }));
-  let actor = kit.system_mut().actor_of(Props::new({
-    let test_actor = test_actor.clone();
-    let burst_target = burst_target.clone();
-    move || GreetThenBurst { test_actor: test_actor.clone(), burst_target: burst_target.clone() }
+  let actor = kit.system_mut().actor_of(Props::new(move || GreetThenBurst {
+    test_actor: test_actor.clone(),
+    burst_target: burst_target.clone(),
   }));
 
   actor.tell("go", actor.clone());

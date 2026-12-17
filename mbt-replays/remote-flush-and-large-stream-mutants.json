@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/flush_on_shutdown_spec.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_flush_and_large_stream_duplicate_flush_bypass_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_flush_and_large_stream_premature_shutdown_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_flush_and_large_stream_large_budget_bleed_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "flush_on_shutdown_spec",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_flush_and_large_stream_rejects_mutants"
+}

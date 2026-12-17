@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/release.qnt",
+  "source": "tools/xtask/xtask/tests/release.rs",
+  "layer": "domain",
+  "target_crate": "xtask-release-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/xtask/Cargo.toml",
+  "target": "release",
+  "job": "check",
+  "selection_tracking_issue": 561,
+  "step": "Run PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test release",
+  "role": "negative",
+  "test": "replaying_a_completed_release_is_detected"
+}

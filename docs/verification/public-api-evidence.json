@@ -351,6 +351,12 @@
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
   },
+  "death-pact-supervision": {
+    "quint": [
+      "crates/fraktor-actor/specs/death_pact_supervision.qnt#invariant"
+    ],
+    "scope": "Unhandled Terminated delivery raises DeathPactException and drives supervision directives (Stop, Restart, Resume, Escalate) against the Quint death-pact supervision model."
+  },
   "deploy-fallback": {
     "lean": [
       "tools/lean/DeploySetting/Proofs.lean#with_fallback_refines",
@@ -1061,6 +1067,19 @@
       "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#removedInstanceCannotSend"
     ],
     "scope": "Quarantine state machine, UID quarantine registry, and InboundQuarantineCheck across lanes and association removal."
+  },
+  "remote-reliable-delivery": {
+    "mbt": [
+      "remote-reliable-delivery"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#staleAckIgnored",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#reconnectPreservesBuffer",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#bailoutEnforcesMaxGateDuration",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#bufferWithinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#stoppedClearsBuffer"
+    ],
+    "scope": "Sans-IO ReliableDeliverySupervisor gating, reconnect buffer preservation, stale ACK filtering, bailout timeout, and quarantine transitions."
   },
   "remote-compression-version-cycle": {
     "lean": [
@@ -2153,6 +2172,15 @@
     "exclude": "pending-issue:#1900",
     "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
   },
+  "stream-io-tcp": {
+    "mbt": [
+      "stream-io-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tcp.qnt#invariant"
+    ],
+    "scope": "Sans-IO TCP connection stage: outbound connect binding, single in-flight write coalescing, half-close and full-close transitions, deferred close during writes, and abort on failure."
+  },
   "stream-iterator-completion": {
     "lean": [
       "tools/lean/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
@@ -2370,6 +2398,15 @@
     ],
     "scope": "BoundedSourceQueue and backpressured/fail-mode QueueSource offer rejection, draining, deferred offers, re-entrant offer queueing, cancellation, and watchCompletion."
   },
+  "stream-hub": {
+    "mbt": [
+      "stream-hub"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/hub.qnt#invariant"
+    ],
+    "scope": "MergeHub admission, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
+  },
   "stream-substream-flatten-concat": {
     "mbt": [
       "stream-substream-flatten-concat"
@@ -2396,6 +2433,19 @@
       "crates/fraktor-stream-testkit/specs/test_sink_probe.qnt#invariant"
     ],
     "scope": "TestSink.Probe の期待が届いた信号を消費して通るか、要素や終端の不一致、時間切れ、toStrict の失敗で AssertionError を出すかを再生する。"
+  },
+  "stream-ref-pairing": {
+    "mbt": [
+      "stream-ref-pairing"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_ref_pairing.qnt#invariant"
+    ],
+    "scope": "Single-use materialization claim, StreamRefResolver serialization with the default address and parsing back to the partner path, and the SourceRef and SinkRef termination exchange: cancellation with its Ack and deadline, completion awaiting partner termination, crossed cancel and completion, and the final-signal deadline."
+  },
+  "stream-ref-pairing-pending": {
+    "exclude": "pending-issue:#707",
+    "reason": "No stream_ref_pairing.qnt run delivers Terminated(partner) to a running SourceRef stage or leaves elements buffered, so the UpstreamTerminated and UpstreamCompleted transitions are not replayed here. Unit tests cover them against SourceRefImpl.scala, and #707 replays them through the SourceRef stage."
   },
   "stream-request": {
     "lean": [
@@ -3122,6 +3172,17 @@
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
   },
+  "remote-adaptor-std-tcp": {
+    "mbt": [
+      "std-remote-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#acceptedConnectionMagic",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#recognizedStream",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
+    ],
+    "scope": "Real-socket std::net Artery TCP transport, bind/canonical address resolution, non-TLS warning, clock, timer, and flight recorder port."
+  },
   "remote-artery-immutable-long-map": {
     "pbt": [
       "crates/fraktor-remote-kernel/tests/immutable_long_map_spec.rs#have_correct_behavior_for_random_operations"
@@ -3242,11 +3303,54 @@
     ],
     "scope": "RestartCounter のスライディングウィンドウ判定（期限内加算・期限切れ1リセット・上限比較・u32飽和）をドメイン値オブジェクト、Quint、MBT、Lean 4 で検証する。"
   },
+  "remote-flush-and-large-stream": {
+    "mbt": [
+      "remote-flush-and-large-stream"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#flushSentAtMostOnce",
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#completedDrainsAll",
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#ordinaryRespectsBudget",
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#largeRespectsBudget"
+    ],
+    "scope": "Verify Artery Flush/FlushAck deduplication, shutdown draining, DuplicateFlush lane fanout, and streamId=3 large-message frame budget isolation via Quint and 1:1 MBT (#443)."
+  },
+  "remote-rolling-event-log": {
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/rolling_event_log_simulation_spec.rs#ensure_write_consistency_in_simulation"
+    ],
+    "scope": "Verify RollingEventLog concurrent ring-buffer commit consistency via deterministic multi-writer interleaving simulation (#443)."
+  },
+  "remote-system-message-runtime": {
+    "mbt": [
+      "remote-system-message"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#retainsUnacknowledged",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#withinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#receiptIsInOrder",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#checksUidAtReceipt",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#retryWaitsForCallback",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#stoppedStageClean",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery"
+    ],
+    "scope": "Sans-IO SystemMessageDelivery and SystemMessageAcker state machines covering sequence allocation, cumulative ACK/NACK release, ordered resend, overflow quarantine, give-up expiry, idle transport preservation, incarnation clear notices, and callback isolation."
+  },
   "remote-testkit": {
     "pbt": [
       "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
     ],
     "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
+  },
+  "serialized-suspendable-execution-context": {
+    "mbt": [
+      "serialized-suspendable-execution-context"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/serialized_suspendable_execution_context.qnt#invariant"
+    ],
+    "scope": "投入順の直列実行、1 回の掃き出しで throughput 件までの実行、一時停止中の手放しと再開時の再投入を、Quint の不変条件と実 Rust の再生で照合する。負の対照 serialized-suspendable-execution-context-mutants を退ける。"
   },
   "remote-control-junction": {
     "mbt": [

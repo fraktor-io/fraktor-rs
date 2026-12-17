@@ -29,6 +29,7 @@ mod tests;
 
 pub mod dispatch;
 pub mod event;
+pub mod execution_context;
 pub mod executor;
 pub mod io;
 pub mod message;

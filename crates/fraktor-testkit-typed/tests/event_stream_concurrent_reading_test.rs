@@ -98,7 +98,6 @@ fn two_subscribers_read_the_same_unhandled_message_at_once() {
   // published with its value, as `StashBuffer.unstash` does.
   let actor = kit.spawn(Behaviors::with_stash(1, |stash| {
     stash.stash(7);
-    let stash = stash.clone();
     Behaviors::receive(move |context, _: u32| stash.unstash_all(context, unstashing()))
   }));
   actor.tell(0);

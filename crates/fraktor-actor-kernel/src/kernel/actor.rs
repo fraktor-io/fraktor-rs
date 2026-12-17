@@ -40,9 +40,6 @@ mod dead_letter_log_limit;
 mod dead_letter_settings;
 mod dead_letter_suppression;
 mod dead_letters_shared;
-mod death_pact_exception;
-#[cfg(all(test, feature = "test-support"))]
-mod death_pact_supervision_mbt_test;
 mod debug_settings;
 pub mod deploy;
 mod diagnostic_actor_adapter;
@@ -156,7 +153,6 @@ pub use dead_letter_log_limit::DeadLetterLogLimit;
 pub use dead_letter_settings::DeadLetterSettings;
 pub use dead_letter_suppression::DeadLetterSuppression;
 pub(crate) use dead_letters_shared::DeadLettersShared;
-pub use death_pact_exception::DeathPactException;
 pub use debug_settings::DebugSettings;
 pub(crate) use diagnostic_actor_adapter::DiagnosticActorAdapter;
 pub use diagnostic_actor_logging::DiagnosticActorLogging;

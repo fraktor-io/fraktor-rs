@@ -632,7 +632,7 @@ fn unstopped_zero_ops_timer_fails_on_avg_and_preserves_pre_write_snapshot() {
   metrics.insert("zero.timer".to_owned(), Metric::KnownOpsInTimespanTimer(timer.clone()));
 
   let reporter = ConsoleReporter::new(false);
-  let mut writer = StoppingMidWriteWriter { bytes: Vec::new(), timer: timer.clone(), stopped_once: false };
+  let mut writer = StoppingMidWriteWriter { bytes: Vec::new(), timer, stopped_once: false };
   let err = reporter.report(&metrics, &mut writer).expect_err("unstopped zero-ops timer must fail on avg");
   assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
 

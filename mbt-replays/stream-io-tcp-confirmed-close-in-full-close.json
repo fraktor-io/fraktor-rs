@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_tcp.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/io_tcp_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/io_tcp_confirmed_close_in_full_close_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "io_tcp_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "io_tcp_rejects_confirmed_close_in_full_close"
+}

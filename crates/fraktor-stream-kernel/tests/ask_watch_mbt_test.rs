@@ -228,7 +228,7 @@ struct TargetActor {
 impl Actor for TargetActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i64>() {
-      self.inbox.lock().expect("inbox").push_back((n, context.sender().clone()));
+      self.inbox.lock().expect("inbox").push_back((n, context.sender()));
     }
     Ok(())
   }

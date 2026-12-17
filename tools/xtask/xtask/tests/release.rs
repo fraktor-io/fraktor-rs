@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
+  cell::RefCell,
+  fmt::Debug,
   fs,
   io::Write,
   path::PathBuf,
   process::{Command, Stdio},
+  rc::Rc,
 };
 
-use quint_connect::*;
+use quint_connect::{
+  runner::{run_test, Config as ReplayConfig, RunConfig},
+  *,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use xtask_release_domain::{decide, recoverable, unsent, Decision, Evidence};
 struct History {
   root: PathBuf,
   base: String,
@@ -201,6 +208,7 @@ struct Cli {
   repo:              Option<History>,
   mutated:           bool,
   forget_completion: bool,
+  observed:          Rc<RefCell<Option<(String, Position, Position)>>>,
 }
 impl State<Cli> for Position {
   fn from_driver(d: &Cli) -> Result<Self> {
@@ -237,24 +245,90 @@ impl Driver for Cli {
       },
       | None => result.as_str(),
     };
+    let expected_decision = match phase {
+      | 0..=2 => decide(true, Evidence::Missing),
+      | 3 => decide(false, Evidence::Missing),
+      | 4 => decide(true, Evidence::Reserved),
+      | _ => decide(true, Evidence::Complete),
+    };
+    let expected_verb = match expected_decision {
+      | Decision::Tag => "tag",
+      | Decision::Publish => "publish",
+      | Decision::Advance => "none",
+      | Decision::Reject => "reject",
+    };
+    let expected_state = Position { phase, selected: expected_verb.into() };
+    if !self.mutated && !self.forget_completion {
+      assert_eq!(selected, expected_verb);
+    }
     self.state = Position { phase, selected: selected.into() };
+    *self.observed.borrow_mut() = Some((step.action_taken.clone(), expected_state, self.state.clone()));
     Ok(())
   }
 }
+fn reject_quint_mutant<D, S>(
+  driver: D,
+  observed: Rc<RefCell<Option<(String, S, S)>>>,
+  spec: &str,
+  max_steps: usize,
+  name: &str,
+  expected: (&str, &S, &S),
+) where
+  D: Driver<State = S>,
+  S: Clone + Debug + Eq, {
+  let (expected_action, expected_state, actual_state) = expected;
+  let config = ReplayConfig {
+    test_name:  name.into(),
+    gen_config: RunConfig {
+      spec:        spec.into(),
+      main:        None,
+      init:        None,
+      step:        None,
+      max_samples: Some(1),
+      max_steps:   Some(max_steps),
+      seed:        "0x561".into(),
+    },
+  };
+  let err = run_test(driver, config).expect_err("mutant survived");
+  let msg = err.to_string();
+  assert!(msg.contains("State invariant failed"), "{name}: {msg}");
+  assert_eq!(
+    observed.borrow().as_ref(),
+    Some(&(expected_action.to_string(), expected_state.clone(), actual_state.clone())),
+    "{name}: unexpected first divergence"
+  );
+}
+
 #[quint_run(spec = "../specs/release.qnt", max_samples = 1, max_steps = 6)]
 fn cancellation_replay() -> impl Driver {
   Cli::default()
 }
-#[quint_run(spec = "../specs/release.qnt", max_samples = 1, max_steps = 6)]
-#[should_panic(expected = "State invariant failed")]
-fn advancing_the_audit_base_loses_work() -> impl Driver {
-  Cli { mutated: true, ..Cli::default() }
+#[test]
+fn advancing_the_audit_base_loses_work() {
+  let driver = Cli { mutated: true, ..Cli::default() };
+  let observed = Rc::clone(&driver.observed);
+  reject_quint_mutant(
+    driver,
+    observed,
+    "../specs/release.qnt",
+    6,
+    "advancing_the_audit_base_loses_work",
+    ("equalRefs", &Position { phase: 2, selected: "tag".into() }, &Position { phase: 2, selected: "none".into() }),
+  );
 }
 
-#[quint_run(spec = "../specs/release.qnt", max_samples = 1, max_steps = 6)]
-#[should_panic(expected = "State invariant failed")]
-fn replaying_a_completed_release_is_detected() -> impl Driver {
-  Cli { forget_completion: true, ..Cli::default() }
+#[test]
+fn replaying_a_completed_release_is_detected() {
+  let driver = Cli { forget_completion: true, ..Cli::default() };
+  let observed = Rc::clone(&driver.observed);
+  reject_quint_mutant(
+    driver,
+    observed,
+    "../specs/release.qnt",
+    6,
+    "replaying_a_completed_release_is_detected",
+    ("replay", &Position { phase: 6, selected: "none".into() }, &Position { phase: 6, selected: "publish".into() }),
+  );
 }
 #[test]
 fn reject_duplicate_draft_or_wrong_actor() {
@@ -643,6 +717,7 @@ struct Recovery {
   repo:                Option<History>,
   mutant:              bool,
   ignore_substitution: bool,
+  observed:            Rc<RefCell<Option<(String, RecoveryState, RecoveryState)>>>,
 }
 impl State<Recovery> for RecoveryState {
   fn from_driver(d: &Recovery) -> Result<Self> {
@@ -692,7 +767,26 @@ impl Driver for Recovery {
       stage_artifact(h, "core")
     }
     let result = h.invoke(&request, &["recovery"]);
+    if !self.mutant && !self.ignore_substitution {
+      match phase {
+        | 0 => assert_eq!(unsent(1, 3, true, false), Some(1)),
+        | 1 => assert_eq!(unsent(1, 3, true, true), Some(2)),
+        | 5 => assert!(!recoverable(true, true, false, true)),
+        | 6 => assert!(recoverable(true, true, true, true)),
+        | _ => {},
+      }
+    }
+    let expected_result = match phase {
+      | 0 => "unsent 1",
+      | 1 => "reconcile 1 unsent 2",
+      | 2 => "reconcile-only",
+      | 4 => "confirmed-no-resend",
+      | 6 => "reviewed-draft",
+      | _ => "reject",
+    };
+    let expected_state = RecoveryState { phase, result: expected_result.into() };
     self.state = RecoveryState { phase, result };
+    *self.observed.borrow_mut() = Some((step.action_taken.clone(), expected_state, self.state.clone()));
     Ok(())
   }
 }
@@ -700,10 +794,21 @@ impl Driver for Recovery {
 fn recovery_trace() -> impl Driver {
   Recovery::default()
 }
-#[quint_run(spec = "../specs/recovery.qnt", max_samples = 1, max_steps = 8)]
-#[should_panic(expected = "State invariant failed")]
-fn recovery_origin_substitution_detected() -> impl Driver {
-  Recovery { mutant: true, ..Recovery::default() }
+#[test]
+fn recovery_origin_substitution_detected() {
+  let driver = Recovery { mutant: true, ..Recovery::default() };
+  let observed = Rc::clone(&driver.observed);
+  reject_quint_mutant(
+    driver,
+    observed,
+    "../specs/recovery.qnt",
+    8,
+    "recovery_origin_substitution_detected",
+    ("wrong", &RecoveryState { phase: 3, result: "reject".into() }, &RecoveryState {
+      phase:  3,
+      result: "confirmed-no-resend".into(),
+    }),
+  );
 }
 
 #[test]
@@ -792,10 +897,21 @@ fn same_sha_wrong_count_is_rejected() {
   assert_eq!(h.invoke(&query(&h), &["recovery"]), "reject");
 }
 
-#[quint_run(spec = "../specs/recovery.qnt", max_samples = 1, max_steps = 8)]
-#[should_panic(expected = "State invariant failed")]
-fn replay_ignoring_substitution_diverges() -> impl Driver {
-  Recovery { ignore_substitution: true, ..Recovery::default() }
+#[test]
+fn replay_ignoring_substitution_diverges() {
+  let driver = Recovery { ignore_substitution: true, ..Recovery::default() };
+  let observed = Rc::clone(&driver.observed);
+  reject_quint_mutant(
+    driver,
+    observed,
+    "../specs/recovery.qnt",
+    8,
+    "replay_ignoring_substitution_diverges",
+    ("substituted", &RecoveryState { phase: 8, result: "reject".into() }, &RecoveryState {
+      phase:  8,
+      result: "confirmed-no-resend".into(),
+    }),
+  );
 }
 #[test]
 fn query_requires_each_bound_field_and_archive() {

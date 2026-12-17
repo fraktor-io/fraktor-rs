@@ -267,7 +267,7 @@ fn initial_group_router_resumes_cleanly_after_unstash_failure() {
 
   let router_probe = kit.create_test_probe::<ActorRef<String>>();
   let router_reply = router_probe.actor_ref().clone();
-  let key_for_setup = key.clone();
+  let key_for_setup = key;
   let group = LoggingTestKit::error("mapping rejects fail during unstash").expect(kit.system(), || {
     let _launcher = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
       let group_behavior: Behavior<String> = Routers::group(key_for_setup.clone())

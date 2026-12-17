@@ -206,8 +206,8 @@ fn actions(ci: &Value, policy: &Policy) -> Check {
 }
 
 fn validate(needs: Option<Value>) -> Check {
-  let ci: Value = serde_yaml_ng::from_slice(&fs::read(".github/workflows/ci.yml")?)?;
-  let caller: Value = serde_yaml_ng::from_slice(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
+  let ci: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/ci.yml")?)?;
+  let caller: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
   let jobs = ci["jobs"].as_object().ok_or("missing jobs")?;
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
@@ -257,7 +257,7 @@ fn validate(needs: Option<Value>) -> Check {
     if name == "ci.yml" {
       continue;
     }
-    let doc: Value = serde_yaml_ng::from_slice(&fs::read(&path)?)?;
+    let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
