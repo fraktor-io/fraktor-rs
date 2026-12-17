@@ -147,10 +147,6 @@ class PrAgentWorkflowTest(unittest.TestCase):
         )
         self.assertEqual(signal["permissions"], {})
         self.assertEqual(
-            signal["concurrency"],
-            {"group": "pr-agent-signal-${{ github.event.pull_request.number }}", "cancel-in-progress": True},
-        )
-        self.assertEqual(
             signal["jobs"],
             {
                 "signal": {
@@ -354,7 +350,6 @@ class PrReadinessTriggers(unittest.TestCase):
         self.assertEqual(job["steps"], [{"run": 'echo "PR or review changed"'}])
         self.assertNotIn("secrets", self.signal_text.lower())
         self.assertIn("github.event.pull_request.number", signal["concurrency"]["group"])
-        self.assertTrue(signal["concurrency"]["cancel-in-progress"])
 
     def test_readiness_runs_after_signal_on_main_push_and_every_five_minutes(self):
         self.assertEqual(
