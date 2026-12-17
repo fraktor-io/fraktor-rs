@@ -1,0 +1,15 @@
+import PersistenceDomain
+#print axioms PersistenceDomain.Proofs.sequence_nr_next_spec
+#print axioms PersistenceDomain.Proofs.criteria_matches_spec
+#print axioms PersistenceDomain.Proofs.criteria_limit_spec
+#print axioms PersistenceDomain.Proofs.none_criteria_matches_no_saved_snapshot
+#print axioms PersistenceDomain.Proofs.recovery_snapshot_within_replay_bound
+#print axioms PersistenceDomain.Proofs.recovery_none_and_default_bounds
+#print axioms PersistenceDomain.Proofs.snapshot_every_rejects_zero
+#print axioms PersistenceDomain.Proofs.snapshot_when_spec
+#print axioms PersistenceDomain.Proofs.delete_upper_never_beyond_snapshot
+#print axioms PersistenceDomain.Proofs.events_to_delete_never_beyond_snapshot
+#print axioms PersistenceDomain.Proofs.events_deleted_only_on_request
+#print axioms PersistenceDomain.Proofs.revision_accepts_only_successor
+#print axioms PersistenceDomain.Proofs.revision_rejects_stale
+#print axioms PersistenceDomain.Proofs.revision_next_is_accepted

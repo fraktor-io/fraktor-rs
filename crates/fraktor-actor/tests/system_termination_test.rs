@@ -470,7 +470,6 @@ fn assert_parent_stop_completes(mut system: ActorSystem, panic_in_callback: bool
   system.downgrade().on_termination({
     let parent_path = parent.path();
     let callback_entered = callback_entered.clone();
-    let payload = payload.clone();
     move |stopped| {
       if stopped.path().parent() == parent_path {
         callback_entered.store(true, Ordering::SeqCst);
@@ -637,7 +636,7 @@ fn stop_parent_of_two_function_refs(stop_second_from_callback: bool) -> (Vec<Str
   let weak = system.downgrade();
   system.downgrade().on_termination({
     let log = log.clone();
-    let (first, second) = (first.clone(), second.clone());
+    let (first, second) = (first, second.clone());
     move |stopped| {
       if stopped == &first {
         log.push("first ended");
@@ -804,7 +803,7 @@ fn issue637_a_panicking_termination_callback_leaves_every_other_notice_and_the_s
   let payload = Arc::new(());
   let weak = system.downgrade();
   system.downgrade().on_termination({
-    let (first, extra, payload) = (first.clone(), extra.clone(), payload.clone());
+    let (first, extra, payload) = (first.clone(), extra.clone(), payload);
     move |stopped| {
       if stopped == &first {
         weak.stop(&extra);
@@ -815,8 +814,7 @@ fn issue637_a_panicking_termination_callback_leaves_every_other_notice_and_the_s
   let log = Log::default();
   system.downgrade().on_termination({
     let log = log.clone();
-    let names =
-      [(first.clone(), "first"), (second.clone(), "second"), (extra.clone(), "extra"), (parent.clone(), "parent")];
+    let names = [(first, "first"), (second.clone(), "second"), (extra, "extra"), (parent.clone(), "parent")];
     move |stopped| {
       if let Some((_, name)) = names.iter().find(|(reference, _)| reference == stopped) {
         log.push(*name);
@@ -2107,7 +2105,7 @@ fn register_from_dead_letters_and_late_register_during_terminating_are_unhandled
   assert_eq!(late_hook.hook_count.load(Ordering::SeqCst), 0);
   assert_eq!(
     unhandled.lock().expect("unhandled log").as_slice(),
-    &[(system.dead_letters(), sg.clone()), (late_hook.actor.clone(), sg)]
+    &[(system.dead_letters(), sg.clone()), (late_hook.actor, sg)]
   );
 
   hook.actor.tell("flush_done", system.dead_letters());
@@ -2786,7 +2784,6 @@ fn register_on_termination_does_not_strand_callbacks_on_reentrant_termination() 
   let driver = system
     .actor_of_named(
       Props::new({
-        let partner = partner.clone();
         let log = log.clone();
         move || ReentersWithPermit { partner: partner.clone(), log: log.clone() }
       }),

@@ -96,7 +96,7 @@ struct FailWithChainedError;
 impl Actor for FailWithChainedError {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i32>() {
-      let self_ref = context.self_ref().clone();
+      let self_ref = context.self_ref();
       let error = ChainedBoomError { message: format!("Outer boom for {n}!"), source: InnerCause(format!("root {n}")) };
       context.sender().tell(Status::failure(error), self_ref);
     }
@@ -109,7 +109,7 @@ struct Replier;
 impl Actor for Replier {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i32>() {
-      context.sender().tell(Reply(n), context.self_ref().clone());
+      context.sender().tell(Reply(n), context.self_ref());
     }
     Ok(())
   }
@@ -120,8 +120,8 @@ struct RandomDelaysReplier;
 impl Actor for RandomDelaysReplier {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i32>() {
-      let reply_to = context.sender().clone();
-      let self_ref = context.self_ref().clone();
+      let reply_to = context.sender();
+      let self_ref = context.self_ref();
       let delay_ms = ((n * 7) % 9 + 1) as u64;
       thread::spawn(move || {
         thread::sleep(TestTime::dilated(Duration::from_millis(delay_ms)));
@@ -137,7 +137,7 @@ struct StatusReplier;
 impl Actor for StatusReplier {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i32>() {
-      context.sender().tell(Status::success(Reply(n)), context.self_ref().clone());
+      context.sender().tell(Status::success(Reply(n)), context.self_ref());
     }
     Ok(())
   }
@@ -148,7 +148,7 @@ struct FailOn(i32);
 impl Actor for FailOn {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i32>() {
-      let self_ref = context.self_ref().clone();
+      let self_ref = context.self_ref();
       if n == self.0 {
         context.sender().tell(Status::failure(BoomError(format!("Booming for {n}!"))), self_ref);
       } else {
@@ -164,7 +164,7 @@ struct FailOnAllExcept(i32);
 impl Actor for FailOnAllExcept {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(&n) = message.downcast_ref::<i32>() {
-      let self_ref = context.self_ref().clone();
+      let self_ref = context.self_ref();
       if n == self.0 {
         context.sender().tell(Status::success(Reply(n)), self_ref);
       } else {

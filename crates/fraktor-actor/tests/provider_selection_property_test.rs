@@ -119,7 +119,7 @@ fn provider_selection_matches_the_model_for_arbitrary_strings() {
     // S4: value equality, and a Custom holding a key is not the built-in.
     assert_eq!(selection, ProviderSelection::from_setting(&input));
     if input == "local" {
-      assert_ne!(ProviderSelection::Custom(input.clone()), ProviderSelection::Local);
+      assert_ne!(ProviderSelection::Custom(input), ProviderSelection::Local);
     }
   }
 }

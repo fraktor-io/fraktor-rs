@@ -26,7 +26,7 @@
 //! chosen for the actor changes.
 
 use core::error::Error;
-use fraktor_actor_port::{ExecutorKind, ExecutorSettings};
+use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;

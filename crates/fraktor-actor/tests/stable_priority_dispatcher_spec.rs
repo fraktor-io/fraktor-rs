@@ -97,7 +97,7 @@ struct Accumulator {
 
 impl Actor for Accumulator {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    let me = context.self_ref().clone();
+    let me = context.self_ref();
     for message in &self.shuffled {
       me.tell(*message, me.clone());
     }

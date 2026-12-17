@@ -116,7 +116,6 @@ fn a_timer_must_replace_timer() {
 
     reply_to.tell(Event::Started);
     let reply_to = reply_to.clone();
-    let timer = timer.clone();
     let manual_time_in_actor = manual_time_in_actor.clone();
     Behaviors::receive_message(move |command| match command {
       | Command::Tick(n) => {

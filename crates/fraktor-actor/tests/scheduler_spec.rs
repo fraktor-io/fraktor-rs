@@ -1054,7 +1054,7 @@ fn check_schedule_more_than_once(mode: RepeatMode) {
   assert_eq!(tocks1.load(Ordering::Acquire), 3);
   c1.cancel();
 
-  let actor2_ref = actor2.clone();
+  let actor2_ref = actor2;
   let dead = system.dead_letters();
   let c2 = mode
     .schedule_task(

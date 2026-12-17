@@ -21,7 +21,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use fraktor_actor_port::ExecutorSettings;
+use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,

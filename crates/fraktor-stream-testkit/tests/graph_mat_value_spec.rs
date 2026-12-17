@@ -53,7 +53,7 @@ fn transform_side_effect_runs_even_when_result_is_discarded() {
 fn reusable_traversal_materializes_independent_values() {
   let mat = StreamMaterializer::defaults();
   let seq = Arc::new(AtomicU32::new(0));
-  let s = seq.clone();
+  let s = seq;
 
   let mut b = TraversalBuilder::linear();
   b.push_atomic(1, 0, 0, move |_| Ok(MatValue::new(s.fetch_add(1, Ordering::SeqCst) + 1)));

@@ -115,7 +115,7 @@ fn a_stop_whose_target_terminated_keeps_the_watch_and_cancels_its_deadline() {
   let before = cancelled();
 
   drop(watcher.send_system_message(SystemMessage::DeathWatchNotification {
-    actor: target.clone(),
+    actor: target,
     existence_confirmed: true,
     address_terminated: false,
   }));

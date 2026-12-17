@@ -59,7 +59,7 @@ fn a_reply_after_the_ask_completed_goes_to_dead_letters() {
     Behaviors::same()
   }));
 
-  let asked = target.clone();
+  let asked = target;
   let asker = Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
     context.ask(
       &asked,

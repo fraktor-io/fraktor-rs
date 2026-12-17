@@ -204,7 +204,7 @@ fn a_reply_stops_the_deadline_and_releases_the_slot() {
   let (recipient, received) = recorder(&mut system, &future.slot);
   future.pipe_to(recipient);
   let replier = ask_sender.take();
-  replier.tell("reply", responder.clone());
+  replier.tell("reply", responder);
   assert_eq!(armed_decisions(), 0, "the reply stopped the deadline");
 
   drop(future);

@@ -31,7 +31,7 @@ fn unconfirmed_correction_cannot_loop() {
     } else {
       j.unsent("a", &unknown(), true);
     }
-    assert!(j.failed && !j.can_send("a", true) && !j.can_send("a", false));
+    assert!(j.failed() && !j.can_send("a", true) && !j.can_send("a", false));
     assert!(j.history["a"].last().unwrap().contains("stale success possible"));
     assert_eq!(j.outstanding(), 0);
     assert!(Journal::default().can_send("a", false));

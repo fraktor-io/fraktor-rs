@@ -1,0 +1,7 @@
+category: 環境の違い（Rust の `Arc<dyn TaskExecutor>` は具象型へ戻せない）
+topic: '`SerializedSuspendableExecutionContext` を重ねたときの内側の実行文脈の取り出し'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/util/SerializedSuspendableExecutionContext.scala:29-33`（`apply` が渡された文脈が `SerializedSuspendableExecutionContext` なら、その `context` を下の文脈に使う）'
+current_behavior: '**違う点**：`SerializedSuspendableExecutionContext::new` は渡された `Arc<dyn TaskExecutor>` をそのまま下の文脈に使い、同じ型かどうかを見て内側を取り出さない。同じ下の文脈に直列化するには、呼び出し側が外側の `context()` を渡す（rustdoc に記す。`crates/fraktor-actor/tests/execution_context_spec.rs` の `a_context_over_another_one_runs_on_its_underlying_context` で、外側を一時停止したまま内側の 50 件が下の文脈に 2 回の投入で走ることを確かめる）。外側そのものを渡した場合は、外側の掃き出しの中で内側の掃き出しが走り、直列化と一時停止は両方の層で保たれる。**同じ点**：原典の本番の呼び出し元（`io/SelectionHandler.scala:324`）は dispatcher を渡すので、取り出しの分岐を通らない'
+issue: '#69'
+resolution_plan: 環境の違い（変えない）
+status: —

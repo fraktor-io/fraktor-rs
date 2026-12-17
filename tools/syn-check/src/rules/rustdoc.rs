@@ -1,4 +1,7 @@
-use crate::{check_context::CheckContext, position::Position, rule::Rule, sink::Sink, source_file::SourceFile};
+use crate::{
+  check_context::CheckContext, position::Position, remediation::Remediation, rule::Rule, sink::Sink,
+  source_file::SourceFile,
+};
 
 /// Requires English `///` and `//!` comments and forbids `ignore` code fences.
 /// Ported from the old `rustdoc-lint` (`rustdoc_lint`).
@@ -11,6 +14,10 @@ pub(crate) struct Rustdoc;
 impl Rule for Rustdoc {
   fn id(&self) -> &'static str {
     "rustdoc"
+  }
+
+  fn help(&self) -> &'static str {
+    "Write `///` and `//!` rustdoc comments in English and replace `ignore` code fences with compilable `rust` doctests (or `no_run` only when execution is impossible); fix the docs directly without suppression comments."
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -86,10 +93,13 @@ fn analyze_doc_block(block: &[DocSegment<'_>], sink: &mut Sink) {
   for segment in block {
     if let Some(info) = segment.text().trim_start().strip_prefix("```") {
       if !inside_fence && fence_has_ignore(info) {
-        sink.report(
-                    segment.position_at(0),
-                    "rustdoc のコードフェンスでは `ignore` を使用できません。サンプルコードは ```rust としてコンパイル可能な形で記述してください",
-                );
+        sink.report_with_help(
+          segment.position_at(0),
+          "rustdoc のコードフェンスでは `ignore` を使用できません。サンプルコードは ```rust としてコンパイル可能な形で記述してください",
+          Remediation::from_non_empty(
+            "Remove `ignore` from the rustdoc code fence and make the example compile as a `rust` doctest (or use `no_run` only if executing it requires external runtime state).",
+          ),
+        );
       }
       inside_fence = !inside_fence;
       continue;
@@ -100,10 +110,13 @@ fn analyze_doc_block(block: &[DocSegment<'_>], sink: &mut Sink) {
       && !reported_non_english
       && let Some(offset) = first_japanese_offset(segment.text())
     {
-      sink.report(
-                segment.position_at(offset),
-                "rustdoc は英語で記述してください。日本語などの全角文字はドキュメントコメントでは使わず、別資料に移動してください",
-            );
+      sink.report_with_help(
+        segment.position_at(offset),
+        "rustdoc は英語で記述してください。日本語などの全角文字はドキュメントコメントでは使わず、別資料に移動してください",
+        Remediation::from_non_empty(
+          "Translate this `///` or `//!` rustdoc comment into English and move any Japanese documentation into a dedicated `*.ja.md` guide.",
+        ),
+      );
       reported_non_english = true;
     }
   }

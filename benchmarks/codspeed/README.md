@@ -29,6 +29,8 @@ codspeed run --mode simulation -- cargo codspeed run
 
 Keep the `cargo-codspeed` version equal to the `codspeed-criterion-compat` version in `Cargo.lock`. The [`codspeed` CLI](https://codspeed.io/docs/cli) uploads the results; without it, `cargo codspeed run` only runs the benchmarks.
 
+Multithreaded cross-runtime wall-clock comparisons live separately in [`benchmarks/actor-compare`](../actor-compare/README.md). A scheduled `ubuntu-latest` workflow ([`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml)) checks that suite with `--test` and `cargo deny` without running external runtimes in CodSpeed simulation mode, and wall-clock numbers are measured periodically on dedicated hardware.
+
 ## Measured Cases
 
 | Case | One Iteration |

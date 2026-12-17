@@ -18,7 +18,7 @@
 
 use core::num::NonZeroUsize;
 
-use crate::executor_kind::ExecutorKind;
+use super::ExecutorKind;
 
 const DEFAULT_FORK_JOIN_MIN: usize = 8;
 const DEFAULT_FORK_JOIN_FACTOR: f64 = 1.0;

@@ -47,6 +47,10 @@ impl Rule for TellSelfSender {
     "tell-self-sender"
   }
 
+  fn help(&self) -> &'static str {
+    "Pass `recipient.no_sender()` when upstream Pekko uses `noSender`, or pass the actual sender `ActorRef` instead of the recipient itself; do not add suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
     if paths::is_test_or_build_output(file.path()) || paths::is_bench_or_example(file.path()) {
       return;
