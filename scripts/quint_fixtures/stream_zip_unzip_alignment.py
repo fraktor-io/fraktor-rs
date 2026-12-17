@@ -23,10 +23,13 @@ FIXTURE = stream_fixture(
         "emitCount",
         "zipEmittedIncomplete",
         "unzipPulledEarly",
+        "zipAllCompletedWithoutDemand",
     ),
     runs=(
         "zipSyncPairAndCompleteTest",
         "zipAllNormalPairThenPadAndCompleteTest",
+        "zipAllDrainedWaitsForDemandTest",
+        "zipAllPendingPullEmitsAndCompletesTest",
         "zipLatestNonEagerAndEagerCloseTest",
         "unzipContinuesAfterOneCancelAndCancelsOnBothTest",
         "unzipBothOutputsPullSyncTest",
@@ -38,6 +41,7 @@ FIXTURE = stream_fixture(
             runs=(
                 "bugZipEmitsSingleInputTest",
                 "bugZipAllCompletesOnFirstCloseTest",
+                "bugZipAllCompletesWithoutDemandTest",
                 "bugZipLatestEmitsBeforeBothReadyTest",
                 "bugUnzipPullsWithOneMissingTest",
             ),
