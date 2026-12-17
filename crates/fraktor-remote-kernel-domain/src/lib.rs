@@ -26,4 +26,7 @@ pub mod envelope_header;
 pub mod framing;
 pub mod handshake;
 pub mod quarantine;
+mod restart_window;
 pub mod system_message;
+
+pub use restart_window::RestartWindow;
