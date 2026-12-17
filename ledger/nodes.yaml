@@ -7607,10 +7607,10 @@ nodes:
     module: actor-typed-tests
     class: ActorLoggingSpec
     test_cases_approx: 19
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'Ported 14 of 20 v2.0.0 cases (#429). Remaining 6 cases are JVM-only (3 stack-trace caller-class-name reflection cases at L133/L153/L164 and 3 SLF4J/HOCON amendSlf4jConfig cases at L300/L309/L324) with 6 Rust alternative tests awaiting conditional exclusion approval.'
+    reason: null
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -7621,7 +7621,31 @@ nodes:
     total: 20
     ported: 14
     passing: 14
-    excluded: []
+    excluded:
+      - name: contain the class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:133 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace caller class name reflection has no Rust equivalent; alternative test: alternative_default_logger_name_identifies_behavior_actor_type.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: contain the object class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:153 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace reflection for Scala companion object class name has no Rust equivalent; alternative test: alternative_explicit_module_logger_name_identifies_definition_module.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: contain the abstract behavior class name where the first log was called
+        reason: 'ActorLoggingSpec.scala:164 (Pekko v2.0.0 9fbd2283, #429, #899). JVM runtime stack-trace reflection for Scala AbstractBehavior class name has no Rust equivalent; alternative test: alternative_explicit_struct_logger_name_identifies_behavior_struct.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: by default be amended to use Slf4jLogger
+        reason: 'ActorLoggingSpec.scala:300 (Pekko v2.0.0 9fbd2283, #429, #899). JVM pekko-slf4j HOCON classpath auto-amendment to Slf4jLogger/Slf4jLoggingFilter has no Rust equivalent; alternative test: alternative_typed_system_uses_default_logging_settings_and_filter.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: by default be amended to use Slf4jLogger when starting classic ActorSystem
+        reason: 'ActorLoggingSpec.scala:309 (Pekko v2.0.0 9fbd2283, #429, #899). JVM pekko-slf4j HOCON classpath auto-amendment for classic ActorSystem has no Rust equivalent; alternative test: alternative_classic_system_uses_default_logging_settings_and_filter.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
+      - name: not be amended when use-slf4j=off
+        reason: 'ActorLoggingSpec.scala:324 (Pekko v2.0.0 9fbd2283, #429, #899). JVM ClassicActorSystem.Settings.amendSlf4jConfig with HOCON and DynamicAccess has no Rust equivalent; alternative test: alternative_custom_logging_settings_override_default_log_level.'
+        approved_by: 'owner (2026-12-17)'
+        approved_at: 2026-12-17
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/actor_logging_spec.rs
@@ -7645,6 +7669,7 @@ nodes:
         kind: auxiliary
         reason: 'Rust alternative for ActorLoggingSpec.scala:324 use-slf4j=off config amendment (#429).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/ActorLoggingTest.java
   name: actor-typed-tests:ActorLoggingTest
   kind: test
