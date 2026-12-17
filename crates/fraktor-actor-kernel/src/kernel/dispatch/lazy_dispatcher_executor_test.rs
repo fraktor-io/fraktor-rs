@@ -602,7 +602,7 @@ impl Scheduler for CapturingScheduler {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    unimplemented!()
+    Ok(Arc::new(AlreadyCancelled::new()) as Arc<dyn Cancellable>)
   }
   fn schedule_at_fixed_rate(
     &self,
@@ -611,7 +611,7 @@ impl Scheduler for CapturingScheduler {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    unimplemented!()
+    Ok(Arc::new(AlreadyCancelled::new()) as Arc<dyn Cancellable>)
   }
 
   fn max_frequency(&self) -> f64 {

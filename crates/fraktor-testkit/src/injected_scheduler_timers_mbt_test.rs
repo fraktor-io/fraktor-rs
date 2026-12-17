@@ -106,21 +106,21 @@ impl Scheduler for CountingScheduler {
   }
   fn schedule_with_fixed_delay(
     &self,
-    _: Duration,
-    _: Duration,
-    _: Arc<dyn SchedulerTask>,
-    _: Arc<dyn TaskExecutor>,
+    initial: Duration,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
   ) -> result::Result<Arc<dyn Cancellable>, ScheduleError> {
-    unimplemented!()
+    self.0.schedule_with_fixed_delay(initial, delay, task, executor)
   }
   fn schedule_at_fixed_rate(
     &self,
-    _: Duration,
-    _: Duration,
-    _: Arc<dyn SchedulerTask>,
-    _: Arc<dyn TaskExecutor>,
+    initial: Duration,
+    interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
   ) -> result::Result<Arc<dyn Cancellable>, ScheduleError> {
-    unimplemented!()
+    self.0.schedule_at_fixed_rate(initial, interval, task, executor)
   }
   fn max_frequency(&self) -> f64 {
     self.0.max_frequency()
