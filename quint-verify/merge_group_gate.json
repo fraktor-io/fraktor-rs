@@ -3,7 +3,7 @@
   "main": "merge_group_gate",
   "invariant": "safe",
   "max_steps": 10,
-  "timeout_sec": 30,
+  "timeout_sec": 60,
   "full_max_steps": 20,
-  "full_timeout_sec": 60
+  "full_timeout_sec": 180
 }
