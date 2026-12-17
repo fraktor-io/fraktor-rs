@@ -857,6 +857,25 @@ fn a_panicking_drop_of_an_unkept_future_still_closes_the_parked_run() {
 type PoolTask = Box<dyn FnOnce() + Send>;
 type GatePair = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
+struct GateOwnerGuard {
+  owners: Arc<Mutex<Vec<ThreadId>>>,
+  id: ThreadId,
+}
+
+impl GateOwnerGuard {
+  fn enter(owners: Arc<Mutex<Vec<ThreadId>>>) -> Self {
+    let id = thread::current().id();
+    owners.lock().unwrap().push(id);
+    Self { owners, id }
+  }
+}
+
+impl Drop for GateOwnerGuard {
+  fn drop(&mut self) {
+    self.owners.lock().unwrap_or_else(|err| err.into_inner()).retain(|owner| *owner != self.id);
+  }
+}
+
 /// A fixed pool of worker threads, to verify that all its workers calling
 /// `pipe_to_self` at once on a wait-capable host queue without blocking one
 /// another (fix E, #150).
@@ -915,10 +934,11 @@ fn all_workers_of_a_small_fixed_pool_calling_pipe_to_self_simultaneously_queue_w
     let future = promise.clone();
     let actor = kit.spawn(Behaviors::receive(move |context: &mut dyn ActorContext<u32>, msg: u32| {
       if msg == 0 {
-        owners.lock().unwrap().push(thread::current().id());
+        let guard = GateOwnerGuard::enter(Arc::clone(&owners));
         barrier.wait();
         let future = future.clone();
         context.pipe_to_self(async move { Ok::<u32, ()>(future.await) }, move |result| result.unwrap_or_default() + id);
+        drop(guard);
         let _sent = returned.send(id);
       } else {
         reply.tell(msg);
