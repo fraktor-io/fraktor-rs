@@ -175,6 +175,10 @@ name = "calling_thread_dispatch_mbt_test"
 path = "tests/calling_thread_dispatch_mbt_test.rs"
 
 [[test]]
+name = "circuit_breaker_drop_reentrancy_mbt_test"
+path = "tests/circuit_breaker_drop_reentrancy_mbt_test.rs"
+
+[[test]]
 name = "circuit_breaker_mbt_test"
 path = "tests/circuit_breaker_mbt_test.rs"
 

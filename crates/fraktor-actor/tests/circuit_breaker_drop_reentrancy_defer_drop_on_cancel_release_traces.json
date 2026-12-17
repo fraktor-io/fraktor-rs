@@ -1,0 +1,3 @@
+{
+"syncCancelReleasesJudgmentBeforeReturnTest":[{"action":"init","state":{"failureCount":{"#bigint":"0"},"judgmentDrops":{"#bigint":"0"},"retainedTasks":{"#bigint":"0"},"strongOwners":{"#bigint":"1"},"syncCallsCompleted":{"#bigint":"0"},"weakLive":true}},{"action":"syncCallCancelReleasesTask","state":{"failureCount":{"#bigint":"1"},"judgmentDrops":{"#bigint":"0"},"retainedTasks":{"#bigint":"0"},"strongOwners":{"#bigint":"1"},"syncCallsCompleted":{"#bigint":"1"},"weakLive":true}}]
+}
