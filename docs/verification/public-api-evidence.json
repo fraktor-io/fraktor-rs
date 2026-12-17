@@ -3111,6 +3111,24 @@
     ],
     "scope": "RestartCounter のスライディングウィンドウ判定（期限内加算・期限切れ1リセット・上限比較・u32飽和）をドメイン値オブジェクト、Quint、MBT、Lean 4 で検証する。"
   },
+  "remote-flush-and-large-stream": {
+    "mbt": [
+      "remote-flush-and-large-stream"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#flushSentAtMostOnce",
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#completedDrainsAll",
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#ordinaryRespectsBudget",
+      "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt#largeRespectsBudget"
+    ],
+    "scope": "Verify Artery Flush/FlushAck deduplication, shutdown draining, DuplicateFlush lane fanout, and streamId=3 large-message frame budget isolation via Quint and 1:1 MBT (#443)."
+  },
+  "remote-rolling-event-log": {
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/rolling_event_log_simulation_spec.rs#ensure_write_consistency_in_simulation"
+    ],
+    "scope": "Verify RollingEventLog concurrent ring-buffer commit consistency via deterministic multi-writer interleaving simulation (#443)."
+  },
   "remote-testkit": {
     "pbt": [
       "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
