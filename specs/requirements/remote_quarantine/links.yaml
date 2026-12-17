@@ -400,7 +400,7 @@ gaps:
   - EARS-RQU-006
   - EARS-RQU-009
 - id: GAP-RQU-002
-  issue: '#443'
+  issue: '#1053'
   reason: >-
     The eight OutboundIdleShutdownSpec cases are ported in kernel::shutdown and verified by
     the separate model remote_idle_shutdown.qnt (mbt-replays/remote-idle-shutdown.json).
