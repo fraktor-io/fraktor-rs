@@ -83,7 +83,7 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
 
 | # | Area | Missing Capability / Hazard | Code Reference (`b4b54800`) | Category |
 |---|---|---|---|---|
-| G1 | Registration | Named Wasm extension registration (`wasm_library_extensions!`, `fraktor.extensions.v1`, approved loader path) is not yet on `main`. | `crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs` (unmerged in `#751`) | Blocked on `#751` |
+| G1 | Registration | Named Wasm extension registration (`wasm_library_extensions!`, `fraktor.extensions.v1`, approved loader path) was missing at `b4b54800`. Resolved on `main` by `#751` (PR #815, `339beefb`). | `crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs`, `crates/fraktor-actor-kernel/src/kernel/actor/extension/wasm_manifest.rs` | Resolved by `#751` |
 | G2 | Host Boundary | No `wasm32-unknown-unknown` `ExecutionHost` implementation; `fraktor-actor` `NoopExecutionHost::random_u64()` panics and `context_id()` returns `None`. | `crates/fraktor-actor/src/lib.rs:43-84`, `crates/fraktor-actor-port/src/host.rs:49-133` | Host / Prototype |
 | G3 | Host Boundary | No non-blocking single-threaded `ShardBoundary` implementation wired to browser monotonic time and host wakeup notification. | `crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228` | Host / Prototype |
 | G4 | Elapsed Time | `ActorSystem::next_async_wait(&self) -> Option<Duration>` is `pub(super)`; external host drivers cannot query whether a timer/scheduler tick is pending or when to schedule the next browser timer without polling. | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`, `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:791-805` | Kernel Public API (review needed) |
@@ -95,18 +95,19 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
 
 ## 4. `#751` Dependency Boundary (Zero Conflict Verification)
 
-Branch `j5ik2o/issue-751-wasm-registration` (ahead of `b4b54800` by 2 commits: `095247d8`, `c3479567`) touches only:
+`#751` is closed. Its fix merged to `main` as `339beefb` (PR #815) and touches only:
 - `crates/fraktor-actor-kernel/src/kernel/actor/extension.rs`
-- `crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs`
-- `crates/fraktor-actor-kernel/tests/support/wasm_registration/*`
-- `crates/fraktor-testkit/tests/integration/library_extension_from_another_crate_test.rs`
+- `crates/fraktor-actor-kernel/src/kernel/actor/extension/{library_extension.rs,wasm_manifest.rs}`
+- `crates/fraktor-actor-kernel/tests/{extension_registry_mbt_test.rs,extension_registry*_traces.json}` and `crates/fraktor-actor-kernel/tests/support/wasm_registration/*`
+- `crates/fraktor-actor/specs/extension_registry.qnt`, `mbt-replays/extension-registry*.json`, `scripts/quint_fixtures/extension_registry.py`
+- `crates/fraktor-testkit/tests/library_extension_from_another_crate_test.rs`
 - `tools/wasm-registration/{README.md,loader.cjs,replay.sh}`
 - `docs/design/original-apache.tsv`, `docs/verification/public-api-coverage.tsv`, `docs/verification/public-api-evidence.json`
 
 `#765` depends on `#751` in exactly three ways:
 1. **Extension registration macro**: the final `#765` Wasm prototype crate will invoke `fraktor_actor_kernel::wasm_library_extensions!(0;);` (or named entries if any external extension is linked) and expose `initialize()` if manual `__wasm_call_ctors` initialization is used.
 2. **Approved artifact contract**: the `#765` Wasm artifact must preserve the `fraktor.extensions.v1` custom section and must not import anything from the reserved `fraktor_loader_v1` module namespace.
-3. **Zero overlap with `#751` files**: `#765` does not modify `extension.rs`, `library_extension.rs`, or `tools/wasm-registration/*`. `#751` remains completely independent.
+3. **Zero overlap with `#751` files**: `#765` consumes the merged registration path as-is and does not modify `extension.rs`, `library_extension.rs`, `wasm_manifest.rs`, or `tools/wasm-registration/*`.
 
 ## 5. Non-Destructive Prototype Architecture
 
@@ -170,7 +171,7 @@ On each host turn (scheduled via `MessageChannel` / `setTimeout`), the host call
 ### 5.4 Browser Glue and Verification Separation
 
 - **Browser glue**: minimal standalone ES/HTML glue isolated outside `crates/` and outside CI decision logic ("Keep browser glue separate").
-- **Same artifact, separate reports**: the exact same `.wasm` binary (verified via `#751`'s inventory/approval path) runs in both Node and headless Browser, emitting two distinct structured report records (`runtime: "node"` vs `runtime: "browser"`) covering AC1–AC4 metrics (actor identities, payload round-trip, delivery counts, bounded turn count, no early timer delivery, exact single delayed delivery, termination observation, generation `G+1` isolation, and stale callback rejection count).
+- **Same artifact, separate reports**: the exact same `.wasm` binary (verified via `#751`'s inventory/approval path) runs in both Node and headless Browser, emitting two distinct structured report records (`runtime: "node"` vs `runtime: "browser"`) (AC5) covering AC1–AC4 metrics (actor identities, payload round-trip, delivery counts, bounded turn count, no early timer delivery, exact single delayed delivery, termination observation, generation `G+1` isolation, and stale callback rejection count).
 - **CI logic**: any automated report validation or orchestration logic is written in Rust (`xtask` + pure `xtask-domain` decision logic), with zero new Python or JS CI scripts.
 
 ## 6. Open Decisions Requiring Review Before Code Changes
