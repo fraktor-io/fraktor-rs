@@ -19,11 +19,19 @@
 
 use alloc::boxed::Box;
 
-use fraktor_stream_port::{PortIoError, TcpConnectionPort};
+use fraktor_stream_port::{PortIoError, TcpCloseCommand, TcpConnectionPort};
 
 pub(super) enum TcpStageSignal {
-  Connected(Box<dyn TcpConnectionPort>),
+  Connected(Option<Box<dyn TcpConnectionPort>>),
   ConnectFailed(PortIoError),
   PollEvents,
   ConnectionLost(PortIoError),
+}
+
+impl Drop for TcpStageSignal {
+  fn drop(&mut self) {
+    if let Self::Connected(Some(port)) = self {
+      port.close(TcpCloseCommand::Abort);
+    }
+  }
 }

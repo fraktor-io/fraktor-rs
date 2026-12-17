@@ -44,7 +44,7 @@ impl TcpConnectionHandle {
 
   /// Delivers the established [`TcpConnectionPort`] (`Tcp.Connected`).
   pub fn connect(&self, port: Box<dyn TcpConnectionPort>) {
-    self.callback.invoke(TcpStageSignal::Connected(port));
+    self.callback.invoke(TcpStageSignal::Connected(Some(port)));
   }
 
   /// Reports that the outbound connect attempt failed (`Tcp.CommandFailed`).

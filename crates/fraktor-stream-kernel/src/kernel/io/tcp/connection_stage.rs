@@ -102,22 +102,29 @@ struct TcpConnectionCore {
 }
 
 impl TcpConnectionCore {
-  fn handle_signal(&mut self, cx: &mut StageContext<'_>, signal: TcpStageSignal) -> Result<(), StreamError> {
+  fn handle_signal(&mut self, cx: &mut StageContext<'_>, mut signal: TcpStageSignal) -> Result<(), StreamError> {
     if self.terminal {
       return Ok(());
     }
-    match signal {
-      | TcpStageSignal::Connected(port) => self.on_connected(cx, port),
+    match &mut signal {
+      | TcpStageSignal::Connected(slot) => {
+        if self.connection.is_none() {
+          if let Some(port) = slot.take() {
+            return self.on_connected(cx, port);
+          }
+        }
+        Ok(())
+      },
       | TcpStageSignal::ConnectFailed(error) => {
         if self.connection.is_none() {
-          self.fail_stage(cx, StreamError::from_error(error));
+          self.fail_stage(cx, StreamError::from_error(error.clone()));
         }
         Ok(())
       },
       | TcpStageSignal::PollEvents => self.poll_connection_events(cx),
       | TcpStageSignal::ConnectionLost(error) => {
         if self.connection.is_some() {
-          self.on_connection_lost(cx, StreamError::from_error(error));
+          self.on_connection_lost(cx, StreamError::from_error(error.clone()));
         }
         Ok(())
       },
@@ -400,7 +407,12 @@ impl FlowStage for TcpConnectionStage {
     logic.set_post_stop_fallible(move || {
       complete_outcome_once(&outcome, Err(StreamError::from_message("Connection failed.")));
       stop_core.run(|state| {
-        state.terminal = true;
+        if !state.terminal {
+          if let Some(mut conn) = state.connection.take() {
+            conn.close(TcpCloseCommand::Abort);
+          }
+          state.terminal = true;
+        }
         state.clear_write_state();
         state.connection = None;
         Ok(())

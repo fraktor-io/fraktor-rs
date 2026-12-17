@@ -390,3 +390,26 @@ fn io_tcp_rejects_connect_fail_keeps_promise_pending() {
   assert_eq!(actual.promise, 2);
   assert_eq!(expected.promise, 0);
 }
+
+#[test]
+fn io_tcp_post_stop_aborts_active_connection_on_abrupt_shutdown() {
+  let mut harness = Harness::new(true);
+  harness.apply_action("connected");
+  harness.graph.try_abort(StreamError::from_message("abrupt shutdown"));
+  assert_eq!(harness.port_record.lock().unwrap().closes, vec![TcpCloseCommand::Abort]);
+}
+
+#[test]
+fn io_tcp_duplicate_and_late_connect_abort_rejected_ports() {
+  let mut harness = Harness::new(true);
+  harness.apply_action("connected");
+  let dup_record = Arc::new(Mutex::new(PortRecord::default()));
+  harness.handle.connect(Box::new(RecordingTcpPort { record: dup_record.clone() }));
+  harness.drain();
+  assert_eq!(dup_record.lock().unwrap().closes, vec![TcpCloseCommand::Abort]);
+
+  harness.graph.try_abort(StreamError::from_message("shutdown"));
+  let late_record = Arc::new(Mutex::new(PortRecord::default()));
+  harness.handle.connect(Box::new(RecordingTcpPort { record: late_record.clone() }));
+  assert_eq!(late_record.lock().unwrap().closes, vec![TcpCloseCommand::Abort]);
+}
