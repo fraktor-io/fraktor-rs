@@ -418,8 +418,13 @@ fn compare_line(line: &str, flags: &str, log: &str, scripts: bool) -> Check {
     return Ok(());
   }
   if scripts {
-    if let Some((_, rest)) = line.split_once("python3 ") {
-      let name = rest.split_whitespace().next().ok_or("missing script")?;
+    for (offset, interpreter) in line.match_indices("python3") {
+      let rest = &line[offset + interpreter.len()..];
+      if !rest.starts_with(char::is_whitespace) {
+        continue;
+      }
+      let token = rest.split_whitespace().next().ok_or("missing script")?;
+      let name = token.split([';', '|', '&', ')']).next().ok_or("missing script")?;
       if name.ends_with(".py") && name != "scripts/report_qnt_gaps.py" && !log.lines().any(|s| s == name) {
         return Err(format!("missing local script {name}").into());
       }

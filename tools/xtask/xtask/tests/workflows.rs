@@ -59,6 +59,12 @@ fn workflow_and_local_drift_are_rejected() {
   let baseline = run();
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
   for (file, from, to, reason) in [
+    (
+      ci,
+      "python3 scripts/condition_one_coverage.py",
+      "python3 scripts/condition_one_coverage.py && python3 scripts/check_workflows.py",
+      "missing local script scripts/check_workflows.py",
+    ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
     (ci, "elapsed * 2 > limit", "elapsed > limit", "layout=false"),
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
