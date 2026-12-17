@@ -41,17 +41,17 @@ const TRACES: &str = include_str!("window_limit_ops_traces.json");
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Row {
-  action:        String,
-  op_mode:       u8,
-  limit_left:    usize,
-  phase:         u8,
+  action: String,
+  op_mode: u8,
+  limit_left: usize,
+  phase: u8,
   emitted_count: usize,
   dropped_count: usize,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Output {
-  values:    Vec<usize>,
+  values: Vec<usize>,
   completed: bool,
 }
 
@@ -97,10 +97,10 @@ fn replay(fixture: &str, run: &str) -> Result<(), (usize, Output, Output)> {
   source.set_out_handler(0, Box::new(Source));
   let mut sink = StageLogic::new(vec![1], vec![]);
   sink.set_in_handler(0, Box::new(Sink(output.clone())));
-  let mut graph = GraphInterpreter::new(vec![source, operator.build_stage_logic(0, 1), sink], vec![
-    Connection::new(Some((0, 0)), Some((1, 0))),
-    Connection::new(Some((1, 0)), Some((2, 0))),
-  ]);
+  let mut graph = GraphInterpreter::new(
+    vec![source, operator.build_stage_logic(0, 1), sink],
+    vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
+  );
   graph.init();
   for (step, row) in rows.iter().enumerate() {
     if step == 0 {
