@@ -211,6 +211,9 @@ impl StreamMaterializer {
       match self.host_interpreter(interpreter, timers, &merged) {
         | Ok(actor_ref) => spawned.push((actor_ref, rollback_timers)),
         | Err(err) => {
+          if let Some(timers) = rollback_timers {
+            timers.clear_all();
+          }
           rollback_spawned_islands(spawned, iter, &err);
           return Err(err);
         },
@@ -273,6 +276,7 @@ impl StreamMaterializer {
       stream_name.clone(),
       interpreter.with_supervisor(supervisor.clone()),
     );
+    let rollback_timers = timers.clone();
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
     }
@@ -286,7 +290,15 @@ impl StreamMaterializer {
         release();
       }
     }));
-    let (actor_ref, abort_id) = supervisor.spawn_interpreter(actor)?;
+    let (actor_ref, abort_id) = match supervisor.spawn_interpreter(actor) {
+      | Ok(spawned) => spawned,
+      | Err(err) => {
+        if let Some(timers) = rollback_timers.as_ref() {
+          timers.clear_all();
+        }
+        return Err(err);
+      },
+    };
     let supervisor = supervisor.clone();
     release_on_stop(&stop_releases, Box::new(move || supervisor.release_abort(abort_id)));
     let stop_ref = actor_ref.clone();
@@ -306,6 +318,9 @@ impl StreamMaterializer {
         Ok(actor_ref)
       },
       | Err(err) => {
+        if let Some(timers) = rollback_timers.as_ref() {
+          timers.clear_all();
+        }
         actor_ref.tell(ActorGraphInterpreterCommand::Shutdown, actor_ref.no_sender());
         Err(err)
       },

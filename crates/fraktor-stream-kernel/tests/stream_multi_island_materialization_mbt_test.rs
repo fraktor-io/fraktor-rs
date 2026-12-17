@@ -788,3 +788,135 @@ fn single_island_materialize_graph_behavior_and_materialized_value_unchanged() {
   assert!(count_a.load(SeqCst) > 0, "single island uses resolved graph dispatcher");
   wait_until(&mut sys, || mat.retained_count() == 0, "single-island retention released");
 }
+
+type PausedTasks = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+
+#[derive(Clone, Default)]
+struct PausedExecutor(PausedTasks);
+
+impl DispatcherExecutor for PausedExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    self.0.lock().unwrap().push(task);
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for PausedExecutor {
+  fn create(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+#[derive(Clone)]
+struct ShutdownOnStartSink {
+  registry_slot: Arc<Mutex<Option<StageTimerRegistry>>>,
+  mat: Arc<StreamMaterializer>,
+}
+
+impl InHandler for ShutdownOnStartSink {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let _: i32 = cx.grab(IN0)?;
+    Ok(())
+  }
+}
+
+impl GraphStage for ShutdownOnStartSink {
+  type Shape = Inlet<i32>;
+  type Mat = ();
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    ins: Vec<usize>,
+    _: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, ()), StreamError> {
+    let mut logic = StageLogic::new(ins, Vec::new());
+    logic.set_in_handler(0, Box::new(self.clone()));
+    if let Some(reg) = cx.env().timers().cloned() {
+      *self.registry_slot.lock().unwrap() = Some(reg.clone());
+      reg.attach(0, Box::new(FlagTimerHandler(Arc::new(AtomicBool::new(false)))));
+      reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+    }
+    let mat = self.mat.clone();
+    logic.set_pre_start(move |scx| {
+      scx.set_keep_going(true);
+      mat.shutdown();
+      Ok(())
+    });
+    Ok((logic, ()))
+  }
+}
+
+#[test]
+fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor_start() {
+  const PAUSED_DISP: &str = "island-paused-disp";
+  let boundary = Arc::new(ChannelBoundary::new());
+  let paused = PausedExecutor::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, boundary.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, boundary.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(DISP_A, Arc::new(CountingExecutor::default()), Throughput::new(5))
+    .with_executor(PAUSED_DISP, Arc::new(paused.clone()), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut sys = ActorSystem::with_setup("MultiIslandPostSpawnFailure", boundary, setup);
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let mat = Arc::new(StreamMaterializer::defaults().with_supervisor(&sup).with_clock(SharedClock::new(clock)));
+
+  let reg_0 = Arc::new(Mutex::new(None));
+  let reg_1 = Arc::new(Mutex::new(None));
+  let i0_stopped = Arc::new(AtomicBool::new(false));
+  let src = TimedSourceStage {
+    registry_slot: reg_0.clone(),
+    timer_fired: Arc::new(AtomicBool::new(false)),
+    stopped: i0_stopped.clone(),
+    cancelled: Arc::new(AtomicBool::new(false)),
+    pulled: Arc::new(AtomicBool::new(false)),
+    schedule_on_create: true,
+  };
+  let sink = ShutdownOnStartSink { registry_slot: reg_1.clone(), mat: mat.clone() };
+
+  let mut b = GraphDsl::new();
+  let (src_out, _) = GraphFragment::from_stage(src)
+    .async_boundary()
+    .add_attributes(Attributes::dispatcher(DISP_A))
+    .add_to(&mut b)
+    .unwrap();
+  let (sink_in, _) = GraphFragment::from_stage(sink)
+    .async_boundary()
+    .add_attributes(Attributes::dispatcher(PAUSED_DISP))
+    .add_to(&mut b)
+    .unwrap();
+  b.connect(src_out, sink_in).unwrap();
+  let closed = b.build_closed().unwrap();
+
+  assert!(mat.materialize_graph(&closed).is_err(), "shutdown during island 1 start must fail materialization");
+  assert_eq!(reg_0.lock().unwrap().as_ref().unwrap().queued(), 0, "island 0 timers cleared synchronously");
+  assert_eq!(
+    reg_1.lock().unwrap().as_ref().unwrap().queued(),
+    0,
+    "failing island 1 timers cleared synchronously before paused actor drains Shutdown"
+  );
+  for task in paused.0.lock().unwrap().drain(..) {
+    task();
+  }
+  wait_until(&mut sys, || i0_stopped.load(SeqCst) && mat.retained_count() == 0, "island 0 stopped on rollback");
+}
