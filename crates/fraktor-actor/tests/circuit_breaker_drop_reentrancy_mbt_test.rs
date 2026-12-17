@@ -28,7 +28,7 @@
 //! - Mutant traces that violate either invariant diverge from the real
 //!   `CircuitBreaker` at the exact step and field where the mutant breaks.
 
-use std::collections::BTreeMap;
+use std::mem;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -47,27 +47,15 @@ use serde::Deserialize;
 const CALL_TIMEOUT: Duration = Duration::from_secs(100);
 const RESET_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Deserialize)]
-struct ItfInt {
-  #[serde(rename = "#bigint")]
-  value: String,
-}
-
-impl ItfInt {
-  fn as_usize(&self) -> usize {
-    self.value.parse().expect("non-negative ITF integer")
-  }
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct ModelState {
-  strong_owners: ItfInt,
+  strong_owners: usize,
   weak_live: bool,
-  failure_count: ItfInt,
-  retained_tasks: ItfInt,
-  judgment_drops: ItfInt,
-  sync_calls_completed: ItfInt,
+  failure_count: u32,
+  retained_tasks: usize,
+  judgment_drops: usize,
+  sync_calls_completed: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,27 +64,13 @@ struct TraceStep {
   state: ModelState,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Observed {
-  strong_owners: usize,
-  weak_live: bool,
-  failure_count: usize,
-  retained_tasks: usize,
-  judgment_drops: usize,
-  sync_calls_completed: usize,
-}
-
-impl From<&ModelState> for Observed {
-  fn from(state: &ModelState) -> Self {
-    Self {
-      strong_owners: state.strong_owners.as_usize(),
-      weak_live: state.weak_live,
-      failure_count: state.failure_count.as_usize(),
-      retained_tasks: state.retained_tasks.as_usize(),
-      judgment_drops: state.judgment_drops.as_usize(),
-      sync_calls_completed: state.sync_calls_completed.as_usize(),
-    }
-  }
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Traces {
+  weak_upgrade_expires_after_last_drop_test: Vec<TraceStep>,
+  sync_cancel_releases_judgment_before_return_test: Vec<TraceStep>,
+  sync_cancel_retains_until_scheduler_drops_test: Vec<TraceStep>,
+  retained_task_dropped_after_last_owner_skips_reentrant_fail_test: Vec<TraceStep>,
 }
 
 #[derive(Debug)]
@@ -104,11 +78,11 @@ struct Divergence {
   step: usize,
   action: String,
   fields: Vec<&'static str>,
-  model: Observed,
-  real: Observed,
+  model: ModelState,
+  real: ModelState,
 }
 
-fn diff_fields(model: Observed, real: Observed) -> Vec<&'static str> {
+fn diff_fields(model: ModelState, real: ModelState) -> Vec<&'static str> {
   let mut fields = Vec::new();
   if model.strong_owners != real.strong_owners {
     fields.push("strong_owners");
@@ -172,7 +146,7 @@ impl CancelModeScheduler {
   }
 
   fn release_retained(&self) {
-    let tasks = std::mem::take(&mut *self.retained.lock().expect("retained lock"));
+    let tasks = mem::take(&mut *self.retained.lock().expect("retained lock"));
     drop(tasks);
   }
 }
@@ -244,7 +218,7 @@ struct Harness {
   weak: WeakCircuitBreaker,
   drops: Arc<AtomicUsize>,
   sync_calls_completed: usize,
-  last_failure_count: usize,
+  last_failure_count: u32,
 }
 
 impl Harness {
@@ -265,13 +239,13 @@ impl Harness {
     }
   }
 
-  fn observe(&mut self) -> Observed {
+  fn observe(&mut self) -> ModelState {
     let live = self.weak.upgrade();
     let weak_live = live.is_some();
     if let Some(breaker) = live {
-      self.last_failure_count = breaker.current_failure_count() as usize;
+      self.last_failure_count = breaker.current_failure_count();
     }
-    Observed {
+    ModelState {
       strong_owners: self.handles.len(),
       weak_live,
       failure_count: self.last_failure_count,
@@ -320,7 +294,7 @@ fn replay(steps: &[TraceStep]) -> Result<(), Divergence> {
   let mut harness = Harness::new();
   for (index, step) in steps.iter().enumerate() {
     harness.apply(&step.action);
-    let model = Observed::from(&step.state);
+    let model = step.state;
     let real = harness.observe();
     let fields = diff_fields(model, real);
     if !fields.is_empty() {
@@ -330,15 +304,23 @@ fn replay(steps: &[TraceStep]) -> Result<(), Divergence> {
   Ok(())
 }
 
-fn load_traces(json: &str) -> BTreeMap<String, Vec<TraceStep>> {
-  serde_json::from_str(json).expect("valid Quint trace fixture JSON")
+fn load(text: &str) -> Traces {
+  itf::from_str(text).expect("decode circuit breaker drop reentrancy traces")
 }
 
 #[test]
 fn circuit_breaker_drop_reentrancy_matches_quint_spec() {
-  let traces = load_traces(include_str!("circuit_breaker_drop_reentrancy_traces.json"));
-  assert_eq!(traces.len(), 4);
-  for (run, steps) in &traces {
+  let traces = load(include_str!("circuit_breaker_drop_reentrancy_traces.json"));
+  let runs = [
+    ("weakUpgradeExpiresAfterLastDropTest", &traces.weak_upgrade_expires_after_last_drop_test),
+    ("syncCancelReleasesJudgmentBeforeReturnTest", &traces.sync_cancel_releases_judgment_before_return_test),
+    ("syncCancelRetainsUntilSchedulerDropsTest", &traces.sync_cancel_retains_until_scheduler_drops_test),
+    (
+      "retainedTaskDroppedAfterLastOwnerSkipsReentrantFailTest",
+      &traces.retained_task_dropped_after_last_owner_skips_reentrant_fail_test,
+    ),
+  ];
+  for (run, steps) in runs {
     assert!(!steps.is_empty(), "{run} must contain at least one step");
     if let Err(divergence) = replay(steps) {
       panic!(
@@ -349,30 +331,31 @@ fn circuit_breaker_drop_reentrancy_matches_quint_spec() {
   }
 }
 
+type Mutant<'a> = (&'a str, usize, &'a str, &'a [&'a str], Vec<TraceStep>);
+
 #[test]
 fn circuit_breaker_drop_reentrancy_rejects_broken_mutants() {
-  let mutants: [(&str, &str, usize, &str, &[&str], &str); 2] = [
+  let mutants: [Mutant<'_>; 2] = [
     (
       "upgrade_after_last_drop",
-      "weakUpgradeExpiresAfterLastDropTest",
       3,
       "dropStrongOwner",
       &["weak_live"],
-      include_str!("circuit_breaker_drop_reentrancy_upgrade_after_last_drop_traces.json"),
+      load(include_str!("circuit_breaker_drop_reentrancy_upgrade_after_last_drop_traces.json"))
+        .weak_upgrade_expires_after_last_drop_test,
     ),
     (
       "defer_drop_on_cancel_release",
-      "syncCancelReleasesJudgmentBeforeReturnTest",
       1,
       "syncCallCancelReleasesTask",
       &["judgment_drops"],
-      include_str!("circuit_breaker_drop_reentrancy_defer_drop_on_cancel_release_traces.json"),
+      load(include_str!("circuit_breaker_drop_reentrancy_defer_drop_on_cancel_release_traces.json"))
+        .sync_cancel_releases_judgment_before_return_test,
     ),
   ];
-  for (name, run, expected_step, expected_action, expected_fields, json) in mutants {
-    let traces = load_traces(json);
-    let steps = traces.get(run).unwrap_or_else(|| panic!("{name} fixture missing run {run}"));
-    let divergence = replay(steps).expect_err("real CircuitBreaker must reject broken mutant");
+  for (name, expected_step, expected_action, expected_fields, steps) in mutants {
+    assert!(!steps.is_empty(), "{name} fixture must contain at least one step");
+    let divergence = replay(&steps).expect_err("real CircuitBreaker must reject broken mutant");
     assert_eq!(
       (divergence.step, divergence.action.as_str(), divergence.fields.as_slice()),
       (expected_step, expected_action, expected_fields),
