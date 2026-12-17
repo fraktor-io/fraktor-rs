@@ -17,6 +17,8 @@ use std::{
   time::{SystemTime, UNIX_EPOCH},
 };
 
+const RUNNER_ENV: &str = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER";
+
 pub(super) fn compile(rustc: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
   let status = Command::new(rustc)
     .args(args)
@@ -45,7 +47,11 @@ pub(super) fn launch(mut args: impl Iterator<Item = OsString>) -> Result<()> {
   fs::create_dir(&dir)?;
   fs::write(dir.join("owner"), binary.to_str().ok_or("non UTF-8 executable")?)?;
   eprintln!("coverage-binary={}", binary.display());
-  let output = Command::new(&binary).args(args).env("LLVM_PROFILE_FILE", dir.join("%b-%p-%m.profraw")).output()?;
+  let output = Command::new(&binary)
+    .args(args)
+    .env_remove(RUNNER_ENV)
+    .env("LLVM_PROFILE_FILE", dir.join("%b-%p-%m.profraw"))
+    .output()?;
   io::stdout().write_all(&output.stdout)?;
   io::stdout().flush()?;
   io::stderr().write_all(&output.stderr)?;
@@ -148,7 +154,7 @@ fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
     .env("RUSTC_WORKSPACE_WRAPPER", &cli)
     .env("COVERAGE_RAW", raw)
     .env("LLVM_PROFILE_FILE", raw.join("%b-%p-%m.profraw"))
-    .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", format!("{} launch", cli.display()));
+    .env(RUNNER_ENV, format!("{} launch", cli.display()));
   let build = cargo.args(["--no-run", "--message-format=json-render-diagnostics"]).output()?;
   fs::write("diagnostics/binaries.jsonl", &build.stdout)?;
   fs::write("diagnostics/build.log", &build.stderr)?;

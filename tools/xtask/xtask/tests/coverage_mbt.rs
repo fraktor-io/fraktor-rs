@@ -197,9 +197,10 @@ mod replay {
       .args([
         "/bin/sh",
         "-c",
-        "printf 'running 1 test\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.00s\\ntest result: ok. 123 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s\\n'",
+        "test -z \"${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER:-}\" && test -n \"${COVERAGE_RAW:-}\" && test -n \"${LLVM_PROFILE_FILE:-}\" && printf 'running 1 test\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.00s\\ntest result: ok. 123 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s\\n'",
       ])
       .env("COVERAGE_RAW", &reexec_raw)
+      .env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", format!("{cli} launch"))
       .output()
       .unwrap();
     assert!(reexec_out.status.success());
