@@ -22,23 +22,21 @@ use crate::kernel::{
   stage::{AsyncCallback, AsyncFeedback, FeedbackPromise},
 };
 
-pub(super) struct InboxOffer<T> {
-  payload: Option<(T, OfferPromise)>,
-}
+pub(super) struct InboxOffer<T>(Option<(T, OfferPromise)>);
 
 impl<T> InboxOffer<T> {
   pub(super) const fn new(element: T, promise: OfferPromise) -> Self {
-    Self { payload: Some((element, promise)) }
+    Self(Some((element, promise)))
   }
 
   pub(super) const fn take(&mut self) -> Option<(T, OfferPromise)> {
-    self.payload.take()
+    self.0.take()
   }
 }
 
 impl<T> Drop for InboxOffer<T> {
   fn drop(&mut self) {
-    if let Some((element, promise)) = self.payload.take() {
+    if let Some((element, promise)) = self.0.take() {
       drop(element);
       promise.complete(Err(StreamError::from_error(StreamDetachedError)));
     }

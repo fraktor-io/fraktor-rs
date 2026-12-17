@@ -90,8 +90,10 @@ impl<T: Send + 'static> QueueState<T> {
       if cx.is_available_out(OUT) {
         cx.push(OUT, elem).map_err(StreamError::from_protocol)?;
         promise.complete(Ok(QueueOfferResult::Enqueued));
+      } else if self.pending_offers.len() < self.max_concurrent_offers {
+        self.pending_offers.push_back((elem, promise));
       } else {
-        self.enqueue_pending_or_reject(elem, promise);
+        self.handle_overflow(elem, promise, cx, true);
       }
     } else if self.buffer.len() < self.max_buffer {
       if self.buffer.is_empty() && cx.is_available_out(OUT) {
@@ -101,30 +103,37 @@ impl<T: Send + 'static> QueueState<T> {
       }
       promise.complete(Ok(QueueOfferResult::Enqueued));
     } else {
-      self.handle_overflow(elem, promise, cx);
+      self.handle_overflow(elem, promise, cx, false);
     }
     Ok(())
   }
 
-  fn enqueue_pending_or_reject(&mut self, elem: T, promise: OfferPromise) {
-    if self.pending_offers.len() < self.max_concurrent_offers {
-      self.pending_offers.push_back((elem, promise));
-    } else {
-      drop(elem);
-      promise.complete(Err(StreamError::from_message(TOO_MANY_OFFERS)));
-    }
-  }
-
-  fn handle_overflow(&mut self, elem: T, promise: OfferPromise, cx: &mut StageContext<'_>) {
+  fn handle_overflow(&mut self, elem: T, promise: OfferPromise, cx: &mut StageContext<'_>, zero_buf: bool) {
     match self.overflow_strategy {
-      | OverflowStrategy::Backpressure => self.enqueue_pending_or_reject(elem, promise),
+      | OverflowStrategy::Backpressure if !zero_buf && self.pending_offers.len() < self.max_concurrent_offers => {
+        self.pending_offers.push_back((elem, promise));
+      },
+      | OverflowStrategy::Backpressure => {
+        drop(elem);
+        promise.complete(Err(StreamError::from_message(TOO_MANY_OFFERS)));
+      },
       | OverflowStrategy::Fail => {
         drop(elem);
-        let cap = u32::try_from(self.max_buffer).unwrap_or(u32::MAX);
-        let err = StreamError::from_error(BufferOverflowError::new(cap));
+        let err = StreamError::from_error(BufferOverflowError::new(u32::try_from(self.max_buffer).unwrap_or(u32::MAX)));
         promise.complete(Ok(QueueOfferResult::Failure(err.clone())));
         self.watch_completion.complete(Err(err.clone()));
         cx.fail_stage(err);
+      },
+      | OverflowStrategy::DropHead | OverflowStrategy::DropBuffer if zero_buf => {
+        if let Some((dropped, old_promise)) = self.pending_offers.pop_front() {
+          drop(dropped);
+          old_promise.complete(Ok(QueueOfferResult::Dropped));
+        }
+        self.pending_offers.push_back((elem, promise));
+      },
+      | OverflowStrategy::DropTail if zero_buf => {
+        drop(elem);
+        promise.complete(Ok(QueueOfferResult::Dropped));
       },
       | OverflowStrategy::DropHead | OverflowStrategy::DropTail | OverflowStrategy::DropBuffer => {
         match self.overflow_strategy {

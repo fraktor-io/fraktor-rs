@@ -92,8 +92,7 @@ impl<T: Send + 'static> BoundedSourceQueue<T> {
   /// Completes the queue after draining buffered elements (`BoundedSourceQueue.complete`).
   ///
   /// # Errors
-  ///
-  /// Returns [`StreamError`] if the queue was already completed, failed, or cancelled.
+  /// Returns [`StreamError`] if already completed, failed, or cancelled.
   pub fn complete(&self) -> Result<(), StreamError> {
     self.set_done(QueueOfferResult::QueueClosed)
   }
@@ -101,8 +100,7 @@ impl<T: Send + 'static> BoundedSourceQueue<T> {
   /// Fails the queue and drops buffered elements (`BoundedSourceQueue.fail`).
   ///
   /// # Errors
-  ///
-  /// Returns [`StreamError`] if the queue was already completed, failed, or cancelled.
+  /// Returns [`StreamError`] if already completed, failed, or cancelled.
   pub fn fail(&self, error: StreamError) -> Result<(), StreamError> {
     self.set_done(QueueOfferResult::Failure(error))
   }

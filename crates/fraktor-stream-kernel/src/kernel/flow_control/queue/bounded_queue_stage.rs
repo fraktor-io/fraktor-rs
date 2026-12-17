@@ -24,7 +24,7 @@ use super::{
   BoundedSourceQueue, QueueOfferResult,
 };
 use crate::kernel::{
-  error::StreamError,
+  error::{StreamDetachedError, StreamError},
   operators::SourceStage,
   shape::OutletId,
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
@@ -105,18 +105,16 @@ fn run_bounded_stage<T: Send + 'static>(
   Ok(())
 }
 
-struct BoundedOutHandler<T> {
-  core: Arc<LockCell<BoundedQueueCore<T>>>,
-}
+struct BoundedOutHandler<T>(Arc<LockCell<BoundedQueueCore<T>>>);
 
 impl<T: Send + 'static> OutHandler for BoundedOutHandler<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    run_bounded_stage(&self.core, cx)
+    run_bounded_stage(&self.0, cx)
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     drop(cause);
-    let discarded: Vec<T> = self.core.with(|inner| {
+    let discarded: Vec<T> = self.0.with(|inner| {
       if !matches!(inner.state, BoundedState::Done(_)) {
         inner.state = BoundedState::Done(QueueOfferResult::Failure(StreamError::from_message("Stream cancelled")));
       }
@@ -140,13 +138,17 @@ impl<T: Send + 'static> SourceStage for BoundedQueueStage<T> {
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("boundedSourceQueue");
     logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
-    let activation_core = core.clone();
-    let activation = logic.async_callback(move |stage_cx, ()| run_bounded_stage(&activation_core, stage_cx));
+    let (act_core, stop_core) = (core.clone(), core.clone());
+    let activation = logic.async_callback(move |stage_cx, ()| run_bounded_stage(&act_core, stage_cx));
     core.with(|inner| inner.activation = Some(activation));
-    logic.set_out_handler(0, Box::new(BoundedOutHandler { core: core.clone() }));
-    let stop_core = core.clone();
+    logic.set_out_handler(0, Box::new(BoundedOutHandler(core.clone())));
     logic.set_post_stop_fallible(move || {
-      let discarded: Vec<T> = stop_core.with(|inner| inner.buffer.drain(..).collect());
+      let discarded: Vec<T> = stop_core.with(|inner| {
+        if !matches!(inner.state, BoundedState::Done(_)) {
+          inner.state = BoundedState::Done(QueueOfferResult::Failure(StreamError::from_error(StreamDetachedError)));
+        }
+        inner.buffer.drain(..).collect()
+      });
       drop(discarded);
       Ok(())
     });

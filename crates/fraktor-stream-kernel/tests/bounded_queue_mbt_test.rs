@@ -158,13 +158,8 @@ impl ReplayHarness {
     let (mut resolved, mut rejected, mut dropped_res) = (0, 0, 0);
     for outcome in offers.iter().filter_map(OfferFuture::value) {
       resolved += 1;
-      match outcome {
-        | Ok(QueueOfferResult::Dropped) => dropped_res += 1,
-        | Err(err) if format!("{err}").contains("Too many") || format!("{err}").contains("wait for previous offer") => {
-          rejected += 1;
-        },
-        | _ => {},
-      }
+      dropped_res += usize::from(matches!(outcome, Ok(QueueOfferResult::Dropped)));
+      rejected += usize::from(matches!(outcome, Err(ref e) if format!("{e}").contains("wait for previous offer")));
     }
     out.q_offered = offers.len();
     drop(offers);
@@ -176,21 +171,19 @@ impl ReplayHarness {
     out
   }
 
-  fn step_bounded(&mut self, action: &str, next: Option<&str>) -> Result<(), String> {
+  fn step(&mut self, action: &str, next: Option<&str>) -> Result<(), String> {
     match action {
+      | "init" | "idle" | "queueReentrantOffer" => {},
       | "boundedOffer" | "boundedOfferRejected" | "bugOfferBeyondCapacity" | "bugOfferKeepsNeedsActivation" => {
         let res = self.b_queue.offer(self.next_elem.fetch_add(1, Ordering::Relaxed));
         if matches!(res, QueueOfferResult::Enqueued) {
-          if action == "boundedOfferRejected" {
-            return Err("expected rejected offer, got Enqueued".into());
-          }
+          assert_ne!(action, "boundedOfferRejected", "expected rejected offer, got Enqueued");
           self.s.b_enqueued += 1;
           if self.s.b_state == 1 {
             (self.s.b_state, self.s.b_activation) = (0, true);
           }
-        } else if action == "boundedOffer" {
-          return Err(format!("expected Enqueued, got {res:?}"));
         } else {
+          assert_ne!(action, "boundedOffer", "expected Enqueued, got {res:?}");
           self.s.b_dropped += 1;
         }
       },
@@ -200,9 +193,7 @@ impl ReplayHarness {
       },
       | "boundedPark" => {
         self.b_graph.execute(16);
-        if self.b_queue.size() == 0 && !self.b_graph.is_completed() {
-          self.s.b_state = 1;
-        }
+        self.s.b_state = usize::from(self.b_queue.size() == 0 && !self.b_graph.is_completed());
       },
       | "boundedActivate" | "bugCompleteDiscardsQueued" => {
         self.s.b_activation = false;
@@ -261,13 +252,6 @@ impl ReplayHarness {
           (self.s.b_state, self.s.b_done_sets) = (3, self.s.b_done_sets + 1);
         }
       },
-      | other => return Err(format!("unsupported bounded action: {other}")),
-    }
-    Ok(())
-  }
-
-  fn step_queue(&mut self, action: &str, next: Option<&str>) -> Result<(), String> {
-    match action {
       | "queueSelectFailMode" => {
         let (g, q, rx) = build_graph(&QueueSourceStage::<usize>::new(1, OverflowStrategy::Fail, 1));
         (self.q_watch, self.q_graph, self.q_queue, self.q_rx, self.s.q_mode) = (q.watch_completion(), g, q, rx, 1);
@@ -287,10 +271,11 @@ impl ReplayHarness {
             drop(Pin::new(last).poll(&mut Context::from_waker(&waker)));
           }
         }
-        let (del_b, res_b) = (self.q_rx.lock().expect("q_rx").len(), self.resolved_count());
+        let resolved = || self.offers.lock().expect("offers").iter().filter(|f| f.value().is_some()).count();
+        let (del_b, res_b) = (self.q_rx.lock().expect("q_rx").len(), resolved());
         self.q_graph.run_async_inputs(1, 16);
         self.s.q_depth = 1;
-        let (del_a, res_a) = (self.q_rx.lock().expect("q_rx").len(), self.resolved_count());
+        let (del_a, res_a) = (self.q_rx.lock().expect("q_rx").len(), resolved());
         if del_a > del_b {
           self.s.q_demand = false;
         } else if !self.s.q_terminating && !self.q_graph.is_completed() {
@@ -301,7 +286,6 @@ impl ReplayHarness {
           }
         }
       },
-      | "queueReentrantOffer" => {},
       | "queueEndProcess" => self.s.q_depth = 0,
       | "queueDownstreamPull" => {
         let before = self.q_rx.lock().expect("q_rx").len();
@@ -336,33 +320,17 @@ impl ReplayHarness {
       | "queueAbruptStop" | "bugAbruptStopLeavesWatchPending" => {
         self.q_graph.try_abort(StreamError::from_error(AbruptTerminationError::new("materializer shutdown")));
       },
-      | other => return Err(format!("unsupported queue action: {other}")),
+      | other => return Err(format!("unsupported action: {other}")),
     }
     Ok(())
-  }
-
-  fn resolved_count(&self) -> usize {
-    self.offers.lock().expect("offers").iter().filter(|f| f.value().is_some()).count()
   }
 }
 
 fn replay_run(run: &str, rows: &[TraceRow]) -> Result<(), String> {
-  const BOUNDED_BUGS: [&str; 5] = [
-    "bugOfferBeyondCapacity",
-    "bugOfferKeepsNeedsActivation",
-    "bugCompleteDiscardsQueued",
-    "bugStopKeepsQueue",
-    "bugSecondCompleteOverrides",
-  ];
   let mut h = ReplayHarness::new();
   for (idx, row) in rows.iter().enumerate() {
     let (a, next) = (row.action.as_str(), rows.get(idx + 1).map(|r| r.action.as_str()));
-    if matches!(a, "init" | "idle") {
-    } else if a.starts_with("bounded") || BOUNDED_BUGS.contains(&a) {
-      h.step_bounded(a, next)?;
-    } else {
-      h.step_queue(a, next)?;
-    }
+    h.step(a, next)?;
     let defer = matches!(
       (a, next),
       ("boundedActivate", Some("boundedEmit"))
@@ -394,22 +362,49 @@ fn replays_bounded_queue_positive_traces() {
 #[test]
 fn rejects_bounded_queue_defect_traces() {
   let defects: TraceMap = serde_json::from_str(include_str!("bounded_queue_defects_traces.json")).expect("defect JSON");
-  let expected: [(&str, &str); 11] = [
-    ("bugAbruptStopLeavesWatchPendingTest", "step 1 (bugAbruptStopLeavesWatchPending) diverged:"),
-    ("bugCompleteDiscardsQueuedTest", "step 3 (bugCompleteDiscardsQueued) diverged:"),
-    ("bugCompleteWithBufferedTest", "step 4 (bugCompleteWithBuffered) diverged:"),
-    ("bugOfferBeyondCapacityTest", "step 3 (bugOfferBeyondCapacity) diverged:"),
-    ("bugOfferKeepsNeedsActivationTest", "step 3 (bugOfferKeepsNeedsActivation) diverged:"),
-    ("bugReentrantOfferProcessedInlineTest", "step 3 (bugReentrantOfferProcessedInline) diverged:"),
-    ("bugSecondCompleteOverridesTest", "step 2 (bugSecondCompleteOverrides) diverged:"),
-    ("bugSecondConcurrentOfferAcceptedTest", "step 8 (bugSecondConcurrentOfferAccepted) diverged:"),
-    ("bugStopKeepsQueueTest", "step 3 (bugStopKeepsQueue) diverged:"),
-    ("bugStopLeavesInboxTest", "step 2 (bugStopLeavesInbox) diverged:"),
-    ("bugTerminatingOfferVanishesTest", "step 6 (bugTerminatingOfferVanishes) diverged:"),
+  let expected: [(&str, usize); 11] = [
+    ("bugAbruptStopLeavesWatchPendingTest", 1),
+    ("bugCompleteDiscardsQueuedTest", 3),
+    ("bugCompleteWithBufferedTest", 4),
+    ("bugOfferBeyondCapacityTest", 3),
+    ("bugOfferKeepsNeedsActivationTest", 3),
+    ("bugReentrantOfferProcessedInlineTest", 3),
+    ("bugSecondCompleteOverridesTest", 2),
+    ("bugSecondConcurrentOfferAcceptedTest", 8),
+    ("bugStopKeepsQueueTest", 3),
+    ("bugStopLeavesInboxTest", 2),
+    ("bugTerminatingOfferVanishesTest", 6),
   ];
   assert_eq!(defects.len(), expected.len());
-  for (run, needle) in expected {
+  for (run, step) in expected {
+    let needle = format!("step {step} ({}) diverged:", run.trim_end_matches("Test"));
     let divergence = replay_run(run, &defects[run]).expect_err("defect trace matched real runtime");
-    assert!(divergence.contains(needle), "expected `{needle}` for {run}, got: {divergence}");
+    assert!(divergence.contains(&needle), "expected `{needle}` for {run}, got: {divergence}");
   }
+}
+
+#[test]
+fn regression_abrupt_stop_and_zero_buffer_overflow() {
+  let (mut bg, bq, _) = build_graph(&BoundedQueueStage::<usize>::new(2));
+  assert!(matches!(bq.offer(1), QueueOfferResult::Enqueued));
+  bg.try_abort(StreamError::from_error(AbruptTerminationError::new("abrupt")));
+  assert!(bq.is_completed() && bq.size() == 0 && matches!(bq.offer(2), QueueOfferResult::Failure(_)));
+
+  for (strategy, drop_first) in
+    [(OverflowStrategy::DropHead, true), (OverflowStrategy::DropBuffer, true), (OverflowStrategy::DropTail, false)]
+  {
+    let (mut g, q, _) = build_graph(&QueueSourceStage::<usize>::new(0, strategy, 1));
+    let (f1, f2) = (q.offer(1), q.offer(2));
+    g.run_async_inputs(2, 16);
+    assert_eq!(matches!(f1.value(), Some(Ok(QueueOfferResult::Dropped))), drop_first);
+    assert_eq!(matches!(f2.value(), Some(Ok(QueueOfferResult::Dropped))), !drop_first);
+  }
+  let (mut fg, fq, _) = build_graph(&QueueSourceStage::<usize>::new(0, OverflowStrategy::Fail, 1));
+  let (f1, f2, w) = (fq.offer(1), fq.offer(2), fq.watch_completion());
+  fg.run_async_inputs(2, 16);
+  assert!(
+    f1.value().is_none()
+      && matches!(f2.value(), Some(Ok(QueueOfferResult::Failure(_))))
+      && matches!(w.value(), Some(Err(_)))
+  );
 }
