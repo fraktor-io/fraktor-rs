@@ -81,7 +81,7 @@ fn partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko() 
   let _ = spec.system().event_stream().subscribe(Some(debug_probe.ref_handle()), EventClass::of::<LoggingDebug>());
 
   assert!(bus.subscribe(subs.clone(), a1.clone()));
-  assert!(bus.subscribe(subs.clone(), a2.clone()));
+  assert!(bus.subscribe(subs.clone(), a2));
 
   // Unsubscribe only from `a1`; `subs` is still subscribed to `a2`.
   assert!(bus.unsubscribe(&subs, &a1));

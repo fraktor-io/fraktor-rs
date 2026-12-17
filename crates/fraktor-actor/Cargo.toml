@@ -393,3 +393,7 @@ path = "tests/user_guardian_child_terminated_spec.rs"
 [[test]]
 name = "primitive_serializer_bounds_and_null_mbt_test"
 path = "tests/primitive_serializer_bounds_and_null_mbt_test.rs"
+
+[[test]]
+name = "priority_mailbox_mbt_test"
+path = "tests/priority_mailbox_mbt_test.rs"

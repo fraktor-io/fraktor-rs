@@ -90,7 +90,7 @@ fn create_correct_to_string() {
   assert_eq!(RootActorPath::new(a.clone()).with_child("user").to_string(), "pekko://mysys/user");
   assert_eq!(RootActorPath::new(a.clone()).with_child("user").with_child("foo").to_string(), "pekko://mysys/user/foo");
   assert_eq!(
-    RootActorPath::new(a.clone()).with_child("user").with_child("foo").with_child("bar").to_string(),
+    RootActorPath::new(a).with_child("user").with_child("foo").with_child("bar").to_string(),
     "pekko://mysys/user/foo/bar"
   );
 }
@@ -113,7 +113,7 @@ fn create_correct_to_string_without_address() {
     "/user/foo"
   );
   assert_eq!(
-    RootActorPath::new(a.clone()).with_child("user").with_child("foo").with_child("bar").to_string_without_address(),
+    RootActorPath::new(a).with_child("user").with_child("foo").with_child("bar").to_string_without_address(),
     "/user/foo/bar"
   );
 }

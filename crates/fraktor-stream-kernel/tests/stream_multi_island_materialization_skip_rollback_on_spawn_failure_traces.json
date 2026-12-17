@@ -1,0 +1,3 @@
+{
+"partialSpawnFailureRollsBackTest":[{"action":"init","st":{"badSecondDispatcher":false,"delivered":0,"i0Stopped":false,"i0Timers":0,"i1Stopped":false,"i1TimerFired":false,"i1Timers":0,"matFailed":false,"materialized":false,"retainedIslands":0}},{"action":"configureBadSecondDispatcher","st":{"badSecondDispatcher":true,"delivered":0,"i0Stopped":false,"i0Timers":0,"i1Stopped":false,"i1TimerFired":false,"i1Timers":0,"matFailed":false,"materialized":false,"retainedIslands":0}},{"action":"materializeGraphFailRollback","st":{"badSecondDispatcher":true,"delivered":0,"i0Stopped":false,"i0Timers":1,"i1Stopped":true,"i1TimerFired":false,"i1Timers":0,"matFailed":true,"materialized":false,"retainedIslands":1}}]
+}

@@ -496,7 +496,12 @@ impl SharedTables {
       return self.try_spawn_at(props, path, parent, strategy, origin, kind, require_unique_name);
     };
     let head_dispatcher = router_config.router_dispatcher.as_deref().unwrap_or(DEFAULT_DISPATCHER_ID);
-    let routee_props = router_config.enrich_with_pool_dispatcher(props.without_router(), &path);
+    let routee_props = if matches!(router_config.pool, PoolKind::Balancing) {
+      let dispatcher_id = self.ensure_balancing_pool_dispatcher(&path);
+      props.without_router().with_dispatcher(&dispatcher_id)
+    } else {
+      router_config.enrich_with_pool_dispatcher(props.without_router(), &path)
+    };
     let routee_strategy = router_config.routee_supervisor_strategy();
     let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping());
     let (capacities, mailbox) = match self.build_spawn_mailbox(Some(head_dispatcher), props.mailbox(), None, origin) {
@@ -589,6 +594,24 @@ impl SharedTables {
       }
     }
     Ok(head_ref)
+  }
+
+  /// Dynamically registers `BalancingPool-<deployPath>` when not already
+  /// present, reading `pekko.actor.deployment.<deployPath>.pool-dispatcher`
+  /// (exact path) if configured or falling back to an empty config that
+  /// inherits `default-dispatcher` (`Balancing.scala:119-143`).
+  fn ensure_balancing_pool_dispatcher(&self, router_path: &ActorPath) -> String {
+    let raw_deploy_path: String = router_path.elements().iter().skip(1).map(|element| format!("/{element}")).collect();
+    let deploy_path = raw_deploy_path.replace(['$', '@', ':'], "_");
+    let dispatcher_id = format!("BalancingPool-{deploy_path}");
+    let deploy_config_path = format!("pekko.actor.deployment.{deploy_path}.pool-dispatcher");
+    self.inner.with(|s| {
+      if matches!(Self::lookup_dispatcher_in(s, Some(&dispatcher_id)), DispatcherLookup::Undefined) {
+        let settings = s.deployer.pool_dispatcher_settings(&deploy_config_path);
+        s.dispatchers.register_balancing_dispatcher(dispatcher_id.clone(), settings);
+      }
+    });
+    dispatcher_id
   }
 
   /// Names the first routees of a pool at `head_path`, lets the deployment

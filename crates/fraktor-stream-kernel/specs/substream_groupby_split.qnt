@@ -245,6 +245,7 @@ module substream_groupby_split {
     not(stageCompleted),
     not(stageFailed),
     not(upstreamClosed),
+    nextElemOwner == -1,
     opMode' = opMode,
     allowRecreation' = allowRecreation,
     eagerCancel' = eagerCancel,
@@ -324,7 +325,7 @@ module substream_groupby_split {
       parentInPulled' = if (shouldComplete) false else (parentInPulled or shouldPullParent),
       parentPullOverlapCount' = parentPullOverlapCount,
       upstreamClosed' = upstreamClosed,
-      downstreamClosed' = downstreamClosed,
+      downstreamClosed' = if (shouldComplete) true else downstreamClosed,
       stageCompleted' = shouldComplete,
       stageFailed' = stageFailed,
       groupByOpenedOverBudget' = groupByOpenedOverBudget,
@@ -347,6 +348,8 @@ module substream_groupby_split {
       else closedSubstreams
     val nextOwner = if (nextElemOwner == cancelSlot) -1 else nextElemOwner
     val finishStage = eagerCancel or ((downstreamClosed or upstreamClosed) and nextActive == 0)
+    val shouldPullParent =
+      (opMode == 0) and not(finishStage) and not(upstreamClosed) and (nextOwner == -1) and not(parentInPulled)
     all {
       opMode' = opMode,
       allowRecreation' = allowRecreation,
@@ -357,7 +360,7 @@ module substream_groupby_split {
       nextElemOwner' = if (finishStage) -1 else nextOwner,
       keepGoing' = if (finishStage) false else keepGoing,
       splitRolloverCount' = splitRolloverCount,
-      parentInPulled' = if (finishStage) false else parentInPulled,
+      parentInPulled' = if (finishStage) false else (parentInPulled or shouldPullParent),
       parentPullOverlapCount' = parentPullOverlapCount,
       upstreamClosed' = if (finishStage) true else upstreamClosed,
       downstreamClosed' = if (finishStage) true else downstreamClosed,
@@ -386,7 +389,7 @@ module substream_groupby_split {
       parentInPulled' = false,
       parentPullOverlapCount' = parentPullOverlapCount,
       upstreamClosed' = true,
-      downstreamClosed' = downstreamClosed,
+      downstreamClosed' = if (canCompleteNow) true else downstreamClosed,
       stageCompleted' = canCompleteNow,
       stageFailed' = stageFailed,
       groupByOpenedOverBudget' = groupByOpenedOverBudget,
@@ -598,6 +601,7 @@ module substream_groupby_split {
     init
       .then(openSubstream)
       .then(substreamPullDeliversPending)
+      .then(resumeSkipOnError)
       .then(openSubstream)
       .then(holdNextElementBackpressure)
       .then(substreamCancelOrTimeout)
@@ -608,7 +612,6 @@ module substream_groupby_split {
         slotFirstPushCount(sub0, sub1) == 0,
         nextElemOwner == 0,
       })
-      .then(resumeSkipOnError)
       .then(onUpstreamFinish)
       .then(substreamPullDeliversPending)
       .expect(and {

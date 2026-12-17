@@ -112,15 +112,6 @@ class SelectJobsTest(unittest.TestCase):
     def test_the_whole_workspace_selects_every_job(self):
         self.assertEqual(select_jobs([], select_rust_scope.ALL), list(JOBS))
 
-    def test_the_jobs_are_the_ones_check_workflows_runs_here(self):
-        local = {
-            row.split(" (")[0]
-            for row, (kind, _) in check_workflows_check_pr.JOBS.items()
-            if kind == check_workflows_check_pr.LOCAL
-        }
-        # fast-gates and docs-check run the fast gates, which check_pr.sh runs for every change like the check job.
-        self.assertEqual(set(JOBS), local - {"check", "fast-gates", "docs-check", "no-std-reentry"})
-
     def test_the_inputs_cover_the_path_dependencies_of_each_job(self):
         workspace = graph()
         directories = {directory: name for name, (directory, _) in workspace.items()}

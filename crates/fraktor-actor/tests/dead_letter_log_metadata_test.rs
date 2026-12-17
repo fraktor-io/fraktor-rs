@@ -198,7 +198,7 @@ fn dyn_log_event_reports_marker_consistently_for_ordinary_security_and_error_eve
   assert_eq!(ordinary_dyn.marker_name(), None);
   assert_eq!(ordinary_dyn.marker_property(MESSAGE_CLASS), None);
 
-  let adapter = LogMarkerAdapter::new(stream.clone(), "security", LogClass::new(23));
+  let adapter = LogMarkerAdapter::new(stream, "security", LogClass::new(23));
   adapter.info(LogMarker::security(), "sample info");
   let security_info: Info = spec.expect_msg_type();
   let security_info_dyn: &dyn LogEvent = &security_info;

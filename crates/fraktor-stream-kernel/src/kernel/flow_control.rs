@@ -19,6 +19,8 @@
 //! Kill switches (`KillSwitch.scala`): a [`UniqueKillSwitch`] ends the one flow it was
 //! materialized with, and a [`SharedKillSwitch`] ends every flow it handed out.
 
+pub mod queue;
+
 mod kill_switch;
 mod kill_switch_handler;
 mod kill_switch_outcome;
