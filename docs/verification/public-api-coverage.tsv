@@ -4509,7 +4509,11 @@ pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::i
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::offer(&self, element: T) -> QueueOfferResult	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::size(&self) -> usize	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture::value(&self) -> Option<Result<QueueOfferResult, StreamError>>	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::PullFuture::value(&self) -> Option<Result<Option<T>, StreamError>>	stream-sink-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::QueueSinkStage::new(max_concurrent_pulls: usize) -> Self	stream-sink-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::QueueSourceStage::new(max_buffer: usize, overflow_strategy: OverflowStrategy, max_concurrent_offers: usize) -> Self	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SinkQueueWithCancel::cancel(&self)	stream-sink-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SinkQueueWithCancel::pull(&self) -> PullFuture<T>	stream-sink-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::complete(&self)	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::fail(&self, error: StreamError)	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::offer(&self, element: T) -> OfferFuture	stream-bounded-queue
@@ -7917,7 +7921,10 @@ pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitchFlow<T>	
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::PullFuture<T>	stream-sink-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::QueueSinkStage<T>	stream-sink-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::QueueSourceStage<T>	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::SinkQueueWithCancel<T>	stream-sink-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::framing::DelimiterFramingStage	stream-delimiter-runtime
 pub struct fraktor_stream_kernel::kernel::framing::FramingError	data-value
