@@ -13,7 +13,7 @@ inductive Merge where
 def decideStatus (complete : Bool) (m : Merge) (paginated blocked : Bool) : Verdict :=
   if !complete || m == .invalid then error
   else if m == .conflicting || blocked then failure
-  else if paginated then error
+  else if paginated then pending
   else if m == .unknown then pending
   else success
 
@@ -22,7 +22,7 @@ theorem greenRequiresEvidence (c p b : Bool) (m : Merge) :
   cases c <;> cases m <;> cases p <;> cases b <;> decide
 
 theorem pendingExactly (c p b : Bool) (m : Merge) :
-    decideStatus c m p b = pending ↔ c = true ∧ m = .unknown ∧ p = false ∧ b = false := by
+    decideStatus c m p b = pending ↔ c = true ∧ (m = .unknown ∨ (m = .mergeable ∧ p = true)) ∧ b = false := by
   cases c <;> cases m <;> cases p <;> cases b <;> decide
 
 theorem blockedUnknown (p : Bool) : decideStatus true .unknown p true = failure := by
@@ -50,7 +50,7 @@ theorem pagedRequiresConfirmation (i e : Bool) :
     acceptListing i false e = true → i = false ∧ e = true := by
   cases i <;> cases e <;> decide
 
-def correction (last : Verdict) : Verdict := if last = success then error else last
+def correction (last : Verdict) : Verdict := if last = success then pending else last
 
 theorem noGreenCorrection (v : Verdict) : correction v ≠ success := by
   cases v <;> decide
