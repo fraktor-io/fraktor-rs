@@ -597,3 +597,33 @@ fn head_option_and_take_last_completion_values() {
   assert!(promise.is_none());
   assert!(!promise.try_success(Some(1)));
 }
+
+#[test]
+fn sink_value_taken_before_post_stop_is_not_overwritten_and_take_last_rejects_zero() {
+  let env = MaterializationEnv::empty();
+  let attrs = Attributes::none();
+
+  let err = TakeLastSink::<i32>::new(0)
+    .create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env))
+    .err()
+    .expect("TakeLastSink(0) must reject n <= 0 per Pekko Sinks.scala:143-144");
+  assert!(err.to_string().contains("n must be greater than 0"));
+
+  let (src, _) =
+    RecoverSource::single(99_i32).create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+  let (sink, handle) =
+    HeadSink::<i32>::new().create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+  let other_handle = handle.clone();
+  let mut graph = GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  graph.init();
+  while !handle.is_completed() {
+    assert!(graph.execute(1) > 0);
+  }
+  assert_eq!(handle.take_value().expect("head value ready").unwrap(), 99);
+  assert!(other_handle.is_completed());
+  graph.execute(32);
+  graph.try_abort(StreamError::from_error(AbruptTerminationError::new("late abort")));
+  assert!(other_handle.is_completed());
+  assert!(other_handle.value().is_none());
+  assert!(other_handle.take_value().is_none());
+}

@@ -61,12 +61,10 @@ struct TakeLastInHandler<T> {
 impl<T: Send + 'static> InHandler for TakeLastInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
-    if self.limit > 0 {
-      if self.buffer.len() == self.limit {
-        drop(self.buffer.pop_front());
-      }
-      self.buffer.push_back(elem);
+    if self.buffer.len() == self.limit {
+      drop(self.buffer.pop_front());
     }
+    self.buffer.push_back(elem);
     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
   }
 
@@ -93,6 +91,9 @@ impl<T: Send + 'static> SinkStage for TakeLastSink<T> {
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    if self.limit == 0 {
+      return Err(StreamError::from_message("requirement failed: n must be greater than 0"));
+    }
     let result = SinkValue::new();
     let stop_result = result.clone();
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());

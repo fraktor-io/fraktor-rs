@@ -16,14 +16,22 @@
 
 //! Per-materialization typed value handle materialized by value-producing sinks (`Future[T]`).
 
+use core::mem;
+
 use crate::kernel::{
   error::{AbruptStageTerminationError, StreamError},
   sync::{Arc, LockCell},
 };
 
+enum ValueSlot<T> {
+  Pending,
+  Ready(Result<T, StreamError>),
+  Taken,
+}
+
 /// Materialized outcome of a value-producing sink (`Future[T]`).
 pub struct SinkValue<T> {
-  outcome: Arc<LockCell<Option<Result<T, StreamError>>>>,
+  outcome: Arc<LockCell<ValueSlot<T>>>,
 }
 
 impl<T> Clone for SinkValue<T> {
@@ -34,14 +42,16 @@ impl<T> Clone for SinkValue<T> {
 
 impl<T> SinkValue<T> {
   pub(crate) fn new() -> Self {
-    Self { outcome: Arc::new(LockCell::new(None)) }
+    Self { outcome: Arc::new(LockCell::new(ValueSlot::Pending)) }
   }
 
   pub(crate) fn complete(&self, result: Result<T, StreamError>) {
     let mut pending = Some(result);
     self.outcome.with(|slot| {
-      if slot.is_none() {
-        *slot = pending.take();
+      if matches!(slot, ValueSlot::Pending) {
+        if let Some(value) = pending.take() {
+          *slot = ValueSlot::Ready(value);
+        }
       }
     });
     drop(pending);
@@ -54,7 +64,7 @@ impl<T> SinkValue<T> {
   /// Returns `true` once a terminal outcome has been recorded.
   #[must_use]
   pub fn is_completed(&self) -> bool {
-    self.outcome.with(|slot| slot.is_some())
+    self.outcome.with(|slot| !matches!(slot, ValueSlot::Pending))
   }
 
   /// Returns a clone of the terminal outcome once the sink has completed or failed.
@@ -63,12 +73,21 @@ impl<T> SinkValue<T> {
   where
     T: Clone,
   {
-    self.outcome.with(|slot| slot.clone())
+    self.outcome.with(|slot| match slot {
+      | ValueSlot::Ready(result) => Some(result.clone()),
+      | ValueSlot::Pending | ValueSlot::Taken => None,
+    })
   }
 
   /// Takes the terminal outcome once the sink has completed or failed.
   #[must_use]
   pub fn take_value(&self) -> Option<Result<T, StreamError>> {
-    self.outcome.with(Option::take)
+    self.outcome.with(|slot| match slot {
+      | ValueSlot::Ready(_) => match mem::replace(slot, ValueSlot::Taken) {
+        | ValueSlot::Ready(result) => Some(result),
+        | ValueSlot::Pending | ValueSlot::Taken => None,
+      },
+      | ValueSlot::Pending | ValueSlot::Taken => None,
+    })
   }
 }
