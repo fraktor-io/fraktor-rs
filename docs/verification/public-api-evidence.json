@@ -2211,6 +2211,12 @@
     ],
     "scope": "最初の shutdown か abort だけが結果を決め、登録中の流れをロックの外で完了か失敗に導き、結果が決まった後に materialize した流れは開始時に終わる。止まった流れは登録を外し、届いていない知らせは捨てる。"
   },
+  "stream-lazy-future-unfold": {
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt#invariant"
+    ],
+    "scope": "Lazy source creation on the first pull and NeverMaterializedError on an earlier cancel, and eager future sink materialization without an element."
+  },
   "stream-length-field-decision": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#length_field_too_large_precedes_negative",
