@@ -1,0 +1,27 @@
+{
+  "spec": "tools/xtask/xtask/pr_readiness.qnt",
+  "source": "tools/xtask/xtask/tests/pr_readiness.rs",
+  "layer": "runtime",
+  "target_crate": "xtask",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "pr_readiness",
+  "job": "readiness-tests",
+  "step": "Run PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
+  "role": "positive",
+  "test": "replay::alternating",
+  "negative_controls": [
+    "pr-readiness-truncated-evidence",
+    "pr-readiness-negative"
+  ],
+  "target_files": [
+    "tools/xtask/pr-readiness-domain/src/decision.rs",
+    "tools/xtask/pr-readiness-domain/src/pr_readiness.rs",
+    "tools/xtask/xtask/src/bin/pr-readiness.rs",
+    "tools/xtask/pr-readiness-domain/src/journal.rs",
+    "tools/xtask/pr-readiness-domain/src/status.rs",
+    "tools/xtask/pr-readiness-domain/src/verdict.rs",
+    "tools/xtask/pr-readiness-domain/src/evidence.rs",
+    "tools/xtask/pr-readiness-domain/src/row.rs"
+  ]
+}
