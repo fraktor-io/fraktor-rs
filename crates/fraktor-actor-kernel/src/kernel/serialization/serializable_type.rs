@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A concrete message type with a stable serialization name.
+//! A concrete or abstract message type with a stable serialization name.
 
 use core::any::TypeId;
 
@@ -23,7 +23,7 @@ use crate::kernel::sync::Arc;
 /// A registered type that can be named in bindings and manifests.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SerializableType {
-  pub(super) type_id: TypeId,
+  pub(super) type_id: Option<TypeId>,
   pub(super) name: Arc<str>,
 }
 
