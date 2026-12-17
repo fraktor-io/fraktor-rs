@@ -15,12 +15,7 @@ FIXTURE = Fixture(
         "disabledMaxZeroTest",
         "sketchMonotonicityTest",
     ),
-    fields=(
-        "lowestWeight",
-        "lastAdmitted",
-        "sketchSize",
-        "lastEstimate",
-    ),
+    fields=("lowestWeight", "lastAdmitted", "sketchSize", "lastEstimate"),
     mutants=(
         Mutant(
             name="admit_zero_weight",
