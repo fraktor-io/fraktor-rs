@@ -19,10 +19,18 @@
 
 use std::net::TcpListener;
 
-use fraktor_remote_adaptor_std::{RecordingFlightRecorder, StdTcpListener, TcpBindConfig};
+use fraktor_remote_adaptor_std::{RecordingFlightRecorder, StdTcpListener, TcpBindConfig, TcpTransportError};
 
-fn free_port() -> u16 {
-  TcpListener::bind(("127.0.0.1", 0)).expect("probe").local_addr().expect("addr").port()
+fn bind_with_explicit_port(rec: &RecordingFlightRecorder) -> (u16, StdTcpListener) {
+  for _ in 0..16 {
+    let port = TcpListener::bind(("127.0.0.1", 0)).expect("probe").local_addr().expect("addr").port();
+    match StdTcpListener::bind(&TcpBindConfig::new("127.0.0.1", 0).with_bind_port(port), rec) {
+      | Ok(listener) => return (port, listener),
+      | Err(TcpTransportError::FailedToBind(_)) => continue,
+      | Err(other) => panic!("unexpected bind error: {other}"),
+    }
+  }
+  panic!("failed to bind an explicit temporary port after 16 attempts");
 }
 
 #[test]
@@ -35,7 +43,7 @@ fn binds_to_a_random_port() {
 
 #[test]
 fn binds_to_a_random_port_while_advertising_specified_canonical_port() {
-  let (rec, cp) = (RecordingFlightRecorder::new(), free_port());
+  let (rec, cp) = (RecordingFlightRecorder::new(), 25_520);
   let cfg = TcpBindConfig::new("127.0.0.1", cp).with_bind_port(0);
   let l = StdTcpListener::bind(&cfg, &rec).expect("bind");
   assert_eq!(l.canonical_port(), cp);
@@ -61,8 +69,8 @@ fn binds_to_specified_bind_hostname_and_advertises_canonical_hostname() {
 
 #[test]
 fn binds_to_specified_port_and_accepts_from_bound_port() {
-  let (rec, p) = (RecordingFlightRecorder::new(), free_port());
-  let l = StdTcpListener::bind(&TcpBindConfig::new("127.0.0.1", 0).with_bind_port(p), &rec).expect("bind");
+  let rec = RecordingFlightRecorder::new();
+  let (p, l) = bind_with_explicit_port(&rec);
   assert_eq!((l.bind_port(), l.canonical_port()), (p, p));
   l.close(&rec);
 }

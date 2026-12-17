@@ -16,7 +16,7 @@
 
 //! Real-socket `std::net::TcpStream` wrapper with Artery TCP framing and EOF semantics.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::time::Duration;
 
@@ -102,22 +102,29 @@ impl StdTcpConnection {
   pub fn read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TcpTransportError> {
     let (mut delivered, mut buf) = (0usize, [0u8; 4096]);
     loop {
-      let n = self
-        .stream
-        .as_mut()
-        .ok_or(TcpTransportError::Closed)?
-        .read(&mut buf)
-        .map_err(|e| TcpTransportError::Io(e.to_string()))?;
+      let n = loop {
+        match self.stream.as_mut().ok_or(TcpTransportError::Closed)?.read(&mut buf) {
+          | Ok(n) => break n,
+          | Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+          | Err(e) => {
+            self.close();
+            return Err(TcpTransportError::Io(e.to_string()));
+          },
+        }
+      };
       if n == 0 {
-        self.body.clear();
-        return if self.buf4_len > 0 || self.phase == Phase::Body {
-          Err(TcpTransportError::Truncated)
-        } else {
-          Ok(delivered)
-        };
+        let truncated = self.buf4_len > 0 || self.phase == Phase::Body;
+        self.close();
+        return if truncated { Err(TcpTransportError::Truncated) } else { Ok(delivered) };
       }
       for &b in &buf[..n] {
-        delivered += usize::from(self.feed_byte(b, sink)?);
+        match self.feed_byte(b, sink) {
+          | Ok(emitted) => delivered += usize::from(emitted),
+          | Err(err) => {
+            self.close();
+            return Err(err);
+          },
+        }
       }
     }
   }
@@ -196,6 +203,9 @@ impl RemoteTransportPort for StdTcpConnection {
     }
   }
   fn close(&mut self) {
+    self.body.clear();
+    self.buf4_len = 0;
+    self.declared = 0;
     if let Some(s) = self.stream.take() {
       drop(s.shutdown(Shutdown::Both));
     }

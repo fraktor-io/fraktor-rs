@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use fraktor_remote_adaptor_std::{
   RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer, StdTcpConnection, StdTcpListener, TcpBindConfig,
-  TracingFlightRecorder,
+  TcpTransportError, TracingFlightRecorder,
 };
 use fraktor_remote_port::{
   FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
@@ -49,15 +49,16 @@ fn dilated(base: Duration) -> Duration {
 }
 
 fn wire_chunks(steps: &[Value]) -> Vec<Vec<u8>> {
-  let mut out = Vec::new();
+  let (mut out, mut magic_offset) = (Vec::new(), 0usize);
   for step in steps {
     let a = step["action"].as_str().expect("action");
     if let Some(r) = a.strip_prefix("readMagic(") {
       let mut it = r.trim_end_matches(')').split(',');
       let n: usize = it.next().expect("n").trim().parse().expect("n");
       let m = it.next().expect("m").trim().trim_matches('"').as_bytes();
-      let s = if step["connection"]["phase"]["tag"] == "Magic" { 0 } else { 4 - n };
-      out.push(if n == 4 { m.to_vec() } else { m[s..s + n].to_vec() });
+      let next = magic_offset + n;
+      out.push(m[magic_offset..next].to_vec());
+      magic_offset = next;
     } else if let Some(r) = a.strip_prefix("readStreamId(") {
       out.push(vec![r.trim_end_matches(')').parse().expect("sid")]);
     } else if a.starts_with("readLength(") {
@@ -168,4 +169,26 @@ fn std_remote_tcp_rejects_negative_control_runs() {
       "negative `{label}` did not diverge"
     );
   }
+}
+
+#[test]
+fn second_read_after_fatal_framing_error_fails_closed() {
+  let cfg = TcpBindConfig::new("127.0.0.1", 0);
+  let rec = RecordingFlightRecorder::new();
+  let listener = StdTcpListener::bind(&cfg, &rec).expect("bind");
+  let (addr, c_cfg) = (listener.local_addr(), cfg.clone());
+  let w = thread::spawn(move || {
+    let mut c = StdTcpConnection::connect(addr, &c_cfg).expect("connect");
+    c.write(b"WRONPEKK\x02\x00\x00\x00\x00");
+    c.shutdown_write().expect("shutdown_write");
+    c.close();
+  });
+  let mut srv = listener.accept().expect("accept");
+  srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
+  let mut sink = CountSink::default();
+  assert_eq!(srv.read_frames_into(&mut sink), Err(TcpTransportError::InvalidMagic));
+  assert_eq!(srv.read_frames_into(&mut sink), Err(TcpTransportError::Closed));
+  assert_eq!(sink.0, 0);
+  listener.close(&rec);
+  w.join().expect("join");
 }
