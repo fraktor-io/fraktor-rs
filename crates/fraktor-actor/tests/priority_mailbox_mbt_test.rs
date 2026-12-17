@@ -490,34 +490,19 @@ fn priority_mailbox_replays_the_runs() {
 #[test]
 fn priority_mailbox_rejects_fifo_instead_of_priority() {
   let traces = load(include_str!("priority_mailbox_fifo_instead_of_priority_traces.json"));
-  let cases: [(&str, usize, &str, &[&str], &[Step], Entry, Entry); 2] = [
-    (
-      "unboundedPriorityOrderTest",
-      5,
-      "dequeue",
-      &["dequeued"],
-      &traces.unbounded_priority_order_test,
-      Entry { id: 1, prio: 3 },
-      Entry { id: 4, prio: 0 },
-    ),
-    (
-      "boundedPriorityOrderTest",
-      5,
-      "dequeue",
-      &["dequeued"],
-      &traces.bounded_priority_order_test,
-      Entry { id: 1, prio: 3 },
-      Entry { id: 2, prio: 1 },
-    ),
+  let cases = [
+    ("unboundedPriorityOrderTest", traces.unbounded_priority_order_test.as_slice(), Entry { id: 4, prio: 0 }),
+    ("boundedPriorityOrderTest", traces.bounded_priority_order_test.as_slice(), Entry { id: 2, prio: 1 }),
   ];
-  for (name, step, action, fields, steps, model_head, real_head) in cases {
+  for (name, steps, real_head) in cases {
     assert!(!steps.is_empty(), "{name} must have steps");
     let divergence = replay(steps).expect_err("priority queue must reject FIFO mutant");
-    assert_eq!((divergence.step, divergence.action.as_str(), divergence.fields.as_slice()), (step, action, fields));
     assert_eq!(
-      (divergence.states.0.dequeued.as_slice(), divergence.states.1.dequeued.as_slice()),
-      ([model_head].as_slice(), [real_head].as_slice(),)
+      (divergence.step, divergence.action.as_str(), divergence.fields.as_slice()),
+      (5, "dequeue", &["dequeued"][..])
     );
+    assert_eq!(divergence.states.0.dequeued, [Entry { id: 1, prio: 3 }]);
+    assert_eq!(divergence.states.1.dequeued, [real_head]);
   }
 }
 
