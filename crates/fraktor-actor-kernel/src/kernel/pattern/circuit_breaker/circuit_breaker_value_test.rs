@@ -51,6 +51,19 @@ impl Cancellable for Flag {
   }
 }
 
+struct ReleaseOnCancel(Mutex<Option<Arc<dyn SchedulerTask>>>);
+
+impl Cancellable for ReleaseOnCancel {
+  fn cancel(&self) -> bool {
+    let task = self.0.lock().take();
+    task.is_some()
+  }
+
+  fn is_cancelled(&self) -> bool {
+    self.0.lock().is_none()
+  }
+}
+
 struct Recorded {
   delay: Duration,
   task: Arc<dyn SchedulerTask>,
@@ -63,6 +76,8 @@ struct Recorded {
 struct RecordingScheduler {
   tasks: Mutex<Vec<Recorded>>,
   refuses: AtomicBool,
+  release_on_cancel: AtomicBool,
+  released: Mutex<Option<Arc<ReleaseOnCancel>>>,
   /// Runs each task as it is scheduled too, as a zero delay on an inline
   /// executor does.
   runs_inline: AtomicBool,
@@ -101,6 +116,12 @@ impl Scheduler for RecordingScheduler {
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     if self.refuses.load(Ordering::SeqCst) {
       return Err(ScheduleError::DelayTooLong(String::from("refused")));
+    }
+    if self.release_on_cancel.load(Ordering::SeqCst) {
+      let handle = Arc::new(ReleaseOnCancel(Mutex::new(Some(task))));
+      let previous = self.released.lock().replace(Arc::clone(&handle));
+      drop(previous);
+      return Ok(handle);
     }
     let cancel = Arc::new(Flag(AtomicBool::new(false)));
     self.tasks.lock().push(Recorded { delay, task: Arc::clone(&task), cancel: Arc::clone(&cancel) });
@@ -252,6 +273,52 @@ impl Drop for CallsBackOnDrop {
       breaker.fail();
     }
     self.drops.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
+#[test]
+fn sync_return_includes_reentrant_drop_when_cancellation_releases_the_task() {
+  let Fixture { scheduler, breaker, .. } = fixture(timed(5));
+  scheduler.release_on_cancel.store(true, Ordering::SeqCst);
+  let drops = Arc::new(AtomicUsize::new(0));
+  let guard = CallsBackOnDrop { breaker: Arc::downgrade(&breaker.shared), drops: Arc::clone(&drops) };
+  let define = move |result: &Result<u8, CircuitBreakerError<()>>| {
+    let _held = &guard;
+    result.is_err()
+  };
+  assert_eq!(breaker.call_with_sync_circuit_breaker_defining_failure(|| Ok(1), define), Ok(1));
+  assert_eq!(drops.load(Ordering::SeqCst), 1);
+  assert_eq!(breaker.current_failure_count(), 1);
+  assert!(scheduler.released.lock().as_ref().unwrap().is_cancelled());
+}
+
+#[test]
+fn weak_upgrade_tracks_live_owners_across_drop_sequences() {
+  for sequence in 0_u32..256 {
+    let Fixture { breaker, .. } = fixture(untimed(10));
+    let weak = breaker.downgrade();
+    let mut handles = Vec::from([breaker]);
+    let mut owners = 1_usize;
+    let mut failures = 0;
+    for bit in 0..8 {
+      if sequence & (1 << bit) == 0 {
+        drop(handles.pop());
+        owners = owners.saturating_sub(1);
+      } else {
+        let upgraded = weak.upgrade();
+        assert_eq!(upgraded.is_some(), owners > 0, "sequence {sequence}, bit {bit}");
+        if let Some(handle) = upgraded {
+          handle.fail();
+          failures += 1;
+          owners += 1;
+          handles.push(handle);
+        }
+      }
+      let live = weak.upgrade();
+      assert_eq!(live.as_ref().map(CircuitBreaker::current_failure_count), (owners > 0).then_some(failures));
+    }
+    drop(handles);
+    assert!(weak.upgrade().is_none());
   }
 }
 

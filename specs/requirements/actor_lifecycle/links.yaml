@@ -656,13 +656,14 @@ scenarios:
     - coordinated_shutdown_duplicate_drop::addUserHook
     - coordinated_shutdown_duplicate_drop::completeTermination
     - coordinated_shutdown_duplicate_drop::dropPublishedWithoutTermination
-    mbt_excluded_reason: pending-issue:#549 replays coordinated_shutdown_system::exitProcessSkippedWhenHookRunningTest and coordinated_shutdown_system::exitProcessImmediateWhileHookRunningTest in an integration-test binary of their own; the shared replay binary cannot set the process-wide hook flag.
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system.json
     - mbt-replays/coordinated-shutdown-duplicate-drop.json
+    - mbt-replays/coordinated-shutdown-hook-exit.json
     rust_tests:
     - crates/fraktor-actor/tests/coordinated_shutdown_system_mbt_test.rs::coordinated_shutdown_system_replays_every_run_of_the_spec
     - crates/fraktor-actor/tests/coordinated_shutdown_duplicate_drop_mbt_test.rs::coordinated_shutdown_duplicate_drop_replays_positive_runs
+    - crates/fraktor-actor/tests/coordinated_shutdown_hook_exit_mbt_test.rs::coordinated_shutdown_hook_exit_replays_hook_running_scenarios
     - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_off_terminate_off
     - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_off
     - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_on
@@ -1150,7 +1151,8 @@ negative_control_runs:
     - EARS-LC-017
     breaks:
     - coordinated_shutdown_system::invariant
-    mbt_excluded_reason: pending-issue:#549 replays this negative control in an integration-test binary of its own, where the process-wide hook flag cannot leak into other replays.
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-hook-exit-negative.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:216-296
   coordinated_shutdown_system::bugRegistersSystemHookWhenJvmHooksOffTest:
