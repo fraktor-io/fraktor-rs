@@ -520,7 +520,7 @@ where
       },
       | Err(payload) => {
         let text = panic_text(payload.as_ref());
-        let _ = tx.send(text.clone());
+        let _ = tx.send(text);
         panic::resume_unwind(payload)
       },
     }
@@ -910,7 +910,7 @@ fn returns_an_empty_local_actor_ref_for_a_path_that_is_not_in_the_hierarchy() {
   assert!(spec.system().is_actor_terminated(&resolved), "an unresolved path reads as terminated");
   // ③ a message to it goes to dead letters, with it as the recipient, and no
   // answer comes back.
-  resolved.tell("hallo", test_actor.clone());
+  resolved.tell("hallo", test_actor);
   let dead = spec.expect_msg_type::<DeadLetter>();
   assert_eq!(dead.recipient().path(), resolved.path(), "the dead letter names the resolved handle");
   spec.within(millis(200), |spec| {
@@ -984,7 +984,7 @@ fn supports_advanced_nested_actor_ofs() {
   // so it is forwarded to the inner, which answers the sender with the text.
   // The original's sender is its `ask` handle and the port's is the test actor,
   // so the test actor reads the text.
-  outer.tell("msg", test_actor.clone());
+  outer.tell("msg", test_actor);
   let forwarded = spec.expect_msg(&"msg");
   assert_eq!(forwarded.downcast_ref::<&'static str>().copied(), Some("msg"), "the text is forwarded back");
   spec.terminate();
@@ -1006,10 +1006,8 @@ fn supports_reply_via_sender() {
   // The original's `Props[WorkerActor]`: the reply actor starts one worker per
   // request, and each worker stops itself once it has answered.
   let worker = Props::new(move || WorkerActor { delay });
-  let reply_actor: ActorRef = spec.system_mut().actor_of({
-    let worker = worker.clone();
-    Props::new(move || RoutingReplyActor { worker: worker.clone(), reply_to: None })
-  });
+  let reply_actor: ActorRef =
+    spec.system_mut().actor_of(Props::new(move || RoutingReplyActor { worker: worker.clone(), reply_to: None }));
   let sender_actor: ActorRef = spec.system_mut().actor_of({
     let latch = latch.clone();
     let reply_actor = reply_actor.clone();
@@ -1157,7 +1155,6 @@ fn restarts_when_killed() {
   let supervisor: ActorRef = spec.system_mut().actor_of({
     let pre_restarts = Arc::clone(&pre_restarts);
     let post_restarts = Arc::clone(&post_restarts);
-    let strategy = strategy.clone();
     Props::new(move || OneForOneSupervisor {
       strategy: strategy.clone(),
       child: None,
@@ -1173,7 +1170,7 @@ fn restarts_when_killed() {
   // each exactly once. A second `Kill` would let a doubled `post_restart` stand
   // in for a `pre_restart` that never ran, so only one is sent.
   let filter = EventFilter::typed("ActorKilledException");
-  let target = child.clone();
+  let target = child;
   let from = sender(&spec);
   EventFilter::intercept(&filter, spec.system_mut(), || {
     target.tell(Kill, from.clone());

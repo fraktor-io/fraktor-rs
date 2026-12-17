@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain"]
+members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain"]
 resolver = "2"
 
 [package]
@@ -26,3 +26,6 @@ path = "xtask/tests/signal_policy_mbt.rs"
 
 [dependencies]
 serde_json = "1"
+
+[dev-dependencies]
+workflows-domain = { path = "workflows-domain" }

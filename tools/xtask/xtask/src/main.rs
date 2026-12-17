@@ -6,6 +6,7 @@ use std::{
   str::from_utf8,
 };
 mod check;
+mod check_workflows;
 mod envelope;
 mod merge_group_gate;
 use xtask_domain::selection::{select, Change};
@@ -95,6 +96,9 @@ fn parse(raw: &str) -> Option<Vec<Change<'_>>> {
 
 fn run() -> Option<()> {
   let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "check-workflows") {
+    return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }

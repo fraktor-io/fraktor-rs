@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{aggregate, unknown, Digest, Row, Status, Written};
+use crate::{
+  aggregate, may_send, must_repair, observed as observed_write, posted, unknown, Delivery, Digest, Row, Status, Written,
+};
 use alloc::{
   collections::{BTreeMap, BTreeSet},
   format,
@@ -11,26 +13,27 @@ pub struct Journal {
   pub acknowledged: Written,
   pub uncertain: Written,
   pub history: BTreeMap<String, Vec<String>>,
-  pub failed: bool,
-  pub blocked: BTreeSet<String>,
+  delivery: BTreeMap<String, Delivery>,
   deferred: BTreeSet<String>,
 }
 impl Journal {
+  fn delivery(&self, h: &str) -> Delivery {
+    self.delivery.get(h).copied().unwrap_or(Delivery::Idle)
+  }
+
   pub fn record(&mut self, h: &str, s: Status, ok: bool, correcting: bool) {
+    let next = posted(self.delivery(h), ok, correcting);
+    self.delivery.insert(h.into(), next);
     let events = self.history.entry(h.into()).or_default();
     if ok {
       events.push(format!("published {}", s.0));
       self.acknowledged.insert(h.into(), s);
       self.uncertain.remove(h);
+    } else if next == Delivery::Blocked {
+      events.push(format!("correction unconfirmed ({}), stale success possible", s.0));
     } else {
-      self.failed = true;
-      if correcting {
-        events.push(format!("correction unconfirmed ({}), stale success possible", s.0));
-        self.blocked.insert(h.into());
-      } else {
-        events.push(format!("{} response lost or rejected", s.0));
-        self.uncertain.insert(h.into(), s);
-      }
+      events.push(format!("{} response lost or rejected", s.0));
+      self.uncertain.insert(h.into(), s);
     }
   }
 
@@ -45,6 +48,7 @@ impl Journal {
         self.history.entry(h.into()).or_default().push(format!("{} confirmed by reread", sent.0));
         self.acknowledged.insert(h.into(), sent.clone());
         self.uncertain.remove(h);
+        self.delivery.insert(h.into(), observed_write(self.delivery(h)));
         return None;
       }
     }
@@ -72,27 +76,31 @@ impl Journal {
   }
 
   pub fn outstanding(&self) -> usize {
-    self
-      .acknowledged
-      .iter()
-      .filter(|(h, s)| s.0 == "success" && !self.blocked.contains(*h) && !self.uncertain.contains_key(*h))
-      .count()
-      + self.uncertain.keys().filter(|h| !self.blocked.contains(*h)).count()
+    let open = |h: &String| may_send(self.delivery(h));
+    self.acknowledged.iter().filter(|(h, s)| s.0 == "success" && open(h) && !self.uncertain.contains_key(*h)).count()
+      + self.uncertain.keys().filter(|h| open(h)).count()
   }
 
   pub fn can_send(&self, head: &str, correcting: bool) -> bool {
-    !self.blocked.contains(head) && (correcting || !self.deferred.contains(head))
+    may_send(self.delivery(head)) && (correcting || !self.deferred.contains(head))
+  }
+
+  pub fn deliveries(&self) -> impl Iterator<Item = (&String, Delivery)> {
+    self.delivery.iter().map(|(h, d)| (h, *d))
+  }
+
+  pub fn failed(&self) -> bool {
+    !self.deferred.is_empty() || self.deliveries().any(|(_, d)| must_repair(d))
   }
 
   pub fn unsent(&mut self, head: &str, status: &Status, correcting: bool) {
-    self.failed = true;
     self.history.entry(head.into()).or_default().push(format!(
       "{} not sent (budget or launch failure){}",
       status.0,
       if correcting { ", correction unavailable, stale success possible" } else { "" }
     ));
     if correcting {
-      self.blocked.insert(head.into());
+      self.delivery.insert(head.into(), posted(self.delivery(head), false, true));
     } else {
       self.deferred.insert(head.into());
     }

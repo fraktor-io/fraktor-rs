@@ -20,6 +20,7 @@ use alloc::{string::String, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   custom_router_registry::CustomRouterRegistry, default_resizer::DefaultResizer, deploy_error::DeployError,
@@ -181,20 +182,35 @@ impl Deployer {
 
   /// Returns whether `dispatcher_id` names a deployment `pool-dispatcher`
   /// (`pekko.actor.deployment.<path>.pool-dispatcher`) whose section sets
-  /// `pool_dispatcher_given` (#1754).
+  /// `pool_dispatcher_given` or `pool_dispatcher` (#1754, #88).
   ///
   /// Mirrors `Dispatchers.hasDispatcher` finding a `pool-dispatcher` section
   /// under `pekko.actor.deployment` in the configuration tree.
   pub(crate) fn has_pool_dispatcher(&self, dispatcher_id: &str) -> bool {
-    let Some(path) =
-      dispatcher_id.strip_prefix("pekko.actor.deployment.").and_then(|rest| rest.strip_suffix(".pool-dispatcher"))
-    else {
-      return false;
-    };
+    self.pool_dispatcher_deploy(dispatcher_id).is_some_and(|deploy| deploy.section.has_pool_dispatcher())
+  }
+
+  /// Returns the [`ExecutorSettings`] configured on the deployment
+  /// `pool-dispatcher` section for `dispatcher_id`, when present (#88).
+  pub(crate) fn pool_dispatcher_settings(&self, dispatcher_id: &str) -> Option<ExecutorSettings> {
+    self.pool_dispatcher_deploy(dispatcher_id).and_then(|deploy| deploy.section.read_pool_dispatcher())
+  }
+
+  /// Returns the deployment at the exact path named by `dispatcher_id`
+  /// (`pekko.actor.deployment.<path>.pool-dispatcher`), without wildcard
+  /// matching.
+  ///
+  /// Mirrors Pekko's `Dispatchers.hasDispatcher` / `Dispatchers.config`
+  /// (`Dispatchers.scala:157, 218-220`) and `BalancingPool.newRoutee`
+  /// (`Balancing.scala:129-136`), which check `settings.config.hasPath(id)`
+  /// against the exact HOCON path rather than `Deployer`'s wildcard index.
+  fn pool_dispatcher_deploy(&self, dispatcher_id: &str) -> Option<&Deploy> {
+    let path =
+      dispatcher_id.strip_prefix("pekko.actor.deployment.").and_then(|rest| rest.strip_suffix(".pool-dispatcher"))?;
     if !path.starts_with('/') || path.len() <= 1 {
-      return false;
+      return None;
     }
-    self.lookup_path(path).is_some_and(|deploy| deploy.section.pool_dispatcher_given)
+    self.lookup_path(path).filter(|deploy| deploy.path == path)
   }
 
   /// Returns a copy of the deployment found for `path`, looked up with
@@ -309,20 +325,20 @@ fn interpret(
   match section.read_router() {
     | RouterSelection::FromCode => Ok(DeployedRouter::NoRouter),
     | RouterSelection::RoundRobinPool => {
-      pool(PoolKind::RoundRobin, read_resizer(section)?, section.pool_dispatcher_given)
+      pool(PoolKind::RoundRobin, read_resizer(section)?, section.has_pool_dispatcher())
     },
-    | RouterSelection::RandomPool => pool(PoolKind::Random, read_resizer(section)?, section.pool_dispatcher_given),
+    | RouterSelection::RandomPool => pool(PoolKind::Random, read_resizer(section)?, section.has_pool_dispatcher()),
     | RouterSelection::BalancingPool => pool(PoolKind::Balancing, None, false),
     | RouterSelection::SmallestMailboxPool => {
-      pool(PoolKind::SmallestMailbox, read_resizer(section)?, section.pool_dispatcher_given)
+      pool(PoolKind::SmallestMailbox, read_resizer(section)?, section.has_pool_dispatcher())
     },
     | RouterSelection::BroadcastPool => {
-      pool(PoolKind::Broadcast, read_resizer(section)?, section.pool_dispatcher_given)
+      pool(PoolKind::Broadcast, read_resizer(section)?, section.has_pool_dispatcher())
     },
     | RouterSelection::ScatterGatherPool => pool(
       PoolKind::ScatterGatherFirstCompleted { within: whole_millis(section.read_within()) },
       read_resizer(section)?,
-      section.pool_dispatcher_given,
+      section.has_pool_dispatcher(),
     ),
     | RouterSelection::TailChoppingPool => pool(
       PoolKind::TailChopping {
@@ -330,12 +346,12 @@ fn interpret(
         interval: whole_millis(section.read_tail_chopping_interval()),
       },
       read_resizer(section)?,
-      section.pool_dispatcher_given,
+      section.has_pool_dispatcher(),
     ),
     | RouterSelection::ConsistentHashingPool => pool(
       PoolKind::ConsistentHashing { virtual_nodes_factor: 0 },
       read_resizer(section)?,
-      section.pool_dispatcher_given,
+      section.has_pool_dispatcher(),
     ),
     | RouterSelection::RoundRobinGroup => Ok(group(GroupKind::RoundRobin, section)),
     | RouterSelection::RandomGroup => Ok(group(GroupKind::Random, section)),

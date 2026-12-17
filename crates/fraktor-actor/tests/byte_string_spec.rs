@@ -1012,7 +1012,7 @@ mod a_byte_string {
         let a = input.byte_string();
         let encoded = a.value.encode_base64();
         assert_eq!(encoded, copy_of(&reference_base64(a.bytes())));
-        assert_eq!(encoded.decode_base64(), Some(a.value.clone()));
+        assert_eq!(encoded.decode_base64(), Some(a.value));
       });
     }
 
@@ -1114,11 +1114,8 @@ mod a_byte_string {
       assert_eq!(sliced_buffer.len(), 4 - 1);
 
       let other = shared(&[6, 7]);
-      let fragmented = sliced.concat(&ByteString::from_shared(other.clone())).concat(&ByteString::from_shared_range(
-        array.clone(),
-        4,
-        2,
-      ));
+      let fragmented =
+        sliced.concat(&ByteString::from_shared(other.clone())).concat(&ByteString::from_shared_range(array, 4, 2));
       assert_eq!(non_empty_slices(&fragmented), vec![(base + 1, 3), (base_of(&other), 2), (base + 4, 2)]);
       assert_eq!(ByteString::empty().as_non_empty_byte_slices().count(), 0);
     }
@@ -1624,7 +1621,7 @@ mod group1_properties {
       assert!(decoded.is_compact());
 
       let unpadded: Vec<u8> = reference.iter().copied().filter(|&byte| byte != b'=').collect();
-      assert_eq!(copy_of(&unpadded).decode_base64().map(|value| content(&value)), Some(a.model.bytes.clone()));
+      assert_eq!(copy_of(&unpadded).decode_base64().map(|value| content(&value)), Some(a.model.bytes));
 
       const OUTSIDE: [u8; 12] = [b' ', b'\t', b'\r', b'\n', b'-', b'_', 0, b'*', b'.', 0x80, 0xC3, 0xFF];
       let mut corrupted = reference.clone();
@@ -1633,7 +1630,7 @@ mod group1_properties {
       assert_eq!(copy_of(&corrupted).decode_base64(), None, "{corrupted:?}");
 
       if reference.last() == Some(&b'=') {
-        let mut trailing = reference.clone();
+        let mut trailing = reference;
         trailing.push(b'A');
         assert_eq!(copy_of(&trailing).decode_base64(), None, "{trailing:?}");
       }
@@ -2922,7 +2919,7 @@ mod fixed_cases {
       let full = copy_of(bytes);
       let mut values = vec![("compact", full.compact()), ("whole", full.clone())];
       if !bytes.is_empty() {
-        values.push(("sliced", join([copy_of(&[0x7f, 0x7f]), full.clone(), copy_of(&[0x7f])]).drop(2).drop_right(1)));
+        values.push(("sliced", join([copy_of(&[0x7f, 0x7f]), full, copy_of(&[0x7f])]).drop(2).drop_right(1)));
         values.push(("per-byte rope", join(bytes.chunks(1).map(copy_of))));
       }
       if bytes.len() >= 2 {
@@ -3032,7 +3029,7 @@ mod fixed_cases {
       let full = copy_of(bytes);
       let mut values = vec![("compact", full.compact()), ("whole", full.clone())];
       if !bytes.is_empty() {
-        values.push(("sliced", join([copy_of(&[0x7f, 0x7f]), full.clone(), copy_of(&[0x7f])]).drop(2).drop_right(1)));
+        values.push(("sliced", join([copy_of(&[0x7f, 0x7f]), full, copy_of(&[0x7f])]).drop(2).drop_right(1)));
         values.push(("per-byte rope", join(bytes.chunks(1).map(copy_of))));
       }
       if bytes.len() >= 2 {
@@ -3972,7 +3969,7 @@ mod a_byte_string_iterator {
       check("ByteStringIterator function as expected when getting ByteString with a given length", |input| {
         let (bytes, _, _) = input.byte_string_slice();
         let mut iterator = bytes.value.iterator();
-        assert_eq!(iterator.get_byte_string(bytes.len()), Some(bytes.value.clone()));
+        assert_eq!(iterator.get_byte_string(bytes.len()), Some(bytes.value));
         assert!(!iterator.has_next());
       });
     }

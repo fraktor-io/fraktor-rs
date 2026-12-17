@@ -76,6 +76,6 @@ fn leaving_scope_terminates_the_actor_system() {
   // The boundary outlives the system, so the pending state is observable as soon as Drop returns.
   assert!(!boundary.has_pending(), "leaving the scope drains the system's boundary");
   actor.tell((), actor.clone());
-  without_mailbox.tell((), actor.clone());
+  without_mailbox.tell((), actor);
   assert!(!boundary.has_pending(), "the terminated system's boundary rejects new messages");
 }

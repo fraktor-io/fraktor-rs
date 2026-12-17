@@ -191,13 +191,7 @@ pub(crate) fn canonical_path(path: &Path) -> PathBuf {
   fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn has_site(
-  map: &HashMap<String, SiteSet>,
-  key: &str,
-  def_file: &Path,
-  start_line: usize,
-  end_line: usize,
-) -> bool {
+fn has_site(map: &HashMap<String, SiteSet>, key: &str, def_file: &Path, start_line: usize, end_line: usize) -> bool {
   map.get(key).is_some_and(|set| set.has_outside(def_file, start_line, end_line))
 }
 
@@ -209,9 +203,7 @@ fn has_qualified_site(
   start_line: usize,
   end_line: usize,
 ) -> bool {
-  map
-    .get(&(qualifier.to_string(), name.to_string()))
-    .is_some_and(|set| set.has_outside(def_file, start_line, end_line))
+  map.get(&(qualifier.to_string(), name.to_string())).is_some_and(|set| set.has_outside(def_file, start_line, end_line))
 }
 
 fn has_self_site(
@@ -473,9 +465,9 @@ fn collect_scope_bindings(items: &[Item], is_module: bool, index: &mut CallerInd
 }
 
 fn collect_block_bindings(stmts: &[Stmt], index: &mut CallerIndex) -> Option<ScopeBindings> {
-  let has_binding_item = stmts.iter().any(|stmt| {
-    matches!(stmt, Stmt::Item(Item::Use(_) | Item::Type(_))) && !has_cfg_test(stmt_attrs(stmt))
-  });
+  let has_binding_item = stmts
+    .iter()
+    .any(|stmt| matches!(stmt, Stmt::Item(Item::Use(_) | Item::Type(_))) && !has_cfg_test(stmt_attrs(stmt)));
   if !has_binding_item {
     return None;
   }

@@ -6,6 +6,9 @@ pub trait Rule {
   /// for example `type-per-file`.
   fn id(&self) -> &'static str;
 
+  /// Actionable remediation guidance describing the concrete code fix for this rule.
+  fn help(&self) -> &'static str;
+
   /// Whether the rule runs when the command line does not select rules.
   /// Experimental rules return `false`.
   fn default_enabled(&self) -> bool {
