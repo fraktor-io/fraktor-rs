@@ -351,6 +351,12 @@
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
   },
+  "death-pact-supervision": {
+    "quint": [
+      "crates/fraktor-actor/specs/death_pact_supervision.qnt#invariant"
+    ],
+    "scope": "Unhandled Terminated delivery raises DeathPactException and drives supervision directives (Stop, Restart, Resume, Escalate) against the Quint death-pact supervision model."
+  },
   "deploy-fallback": {
     "lean": [
       "tools/lean/DeploySetting/Proofs.lean#with_fallback_refines",
@@ -862,6 +868,45 @@
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
   },
+  "persistence-durable-state-revision": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_accepts_only_successor",
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_rejects_stale",
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_next_is_accepted"
+    ],
+    "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
+  },
+  "persistence-recovery": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#recovery_snapshot_within_replay_bound",
+      "tools/lean/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
+    ],
+    "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
+  },
+  "persistence-retention": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
+      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_when_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
+      "tools/lean/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
+      "tools/lean/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+    ],
+    "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
+  },
+  "persistence-sequence-nr": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
+    ],
+    "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
+  },
+  "persistence-snapshot-selection": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#criteria_matches_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#criteria_limit_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
+    ],
+    "scope": "Match snapshots against inclusive sequence and timestamp bounds and lower the sequence bound to a replay limit in the persistence domain value object and Lean 4."
+  },
   "pipe-poll-state": {
     "lean": [
       "tools/lean/PipePoll/Proofs.lean#on_wake_refines",
@@ -1002,6 +1047,19 @@
       "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#removedInstanceCannotSend"
     ],
     "scope": "Quarantine state machine, UID quarantine registry, and InboundQuarantineCheck across lanes and association removal."
+  },
+  "remote-reliable-delivery": {
+    "mbt": [
+      "remote-reliable-delivery"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#staleAckIgnored",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#reconnectPreservesBuffer",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#bailoutEnforcesMaxGateDuration",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#bufferWithinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#stoppedClearsBuffer"
+    ],
+    "scope": "Sans-IO ReliableDeliverySupervisor gating, reconnect buffer preservation, stale ACK filtering, bailout timeout, and quarantine transitions."
   },
   "remote-compression-version-cycle": {
     "lean": [
@@ -2093,6 +2151,15 @@
   "stream-io-std-boundary": {
     "exclude": "pending-issue:#1900",
     "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
+  },
+  "stream-io-tcp": {
+    "mbt": [
+      "stream-io-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tcp.qnt#invariant"
+    ],
+    "scope": "Sans-IO TCP connection stage: outbound connect binding, single in-flight write coalescing, half-close and full-close transitions, deferred close during writes, and abort on failure."
   },
   "stream-iterator-completion": {
     "lean": [
@@ -3204,6 +3271,15 @@
       "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
     ],
     "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
+  },
+  "serialized-suspendable-execution-context": {
+    "mbt": [
+      "serialized-suspendable-execution-context"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/serialized_suspendable_execution_context.qnt#invariant"
+    ],
+    "scope": "投入順の直列実行、1 回の掃き出しで throughput 件までの実行、一時停止中の手放しと再開時の再投入を、Quint の不変条件と実 Rust の再生で照合する。負の対照 serialized-suspendable-execution-context-mutants を退ける。"
   },
   "remote-control-junction": {
     "mbt": [

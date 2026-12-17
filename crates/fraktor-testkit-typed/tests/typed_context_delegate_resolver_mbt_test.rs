@@ -415,7 +415,7 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
       break;
     }
     if state != row.state {
-      result = Err(Box::new(Diverged { step: row.action.clone(), model: row.state.clone(), actor: state.clone() }));
+      result = Err(Box::new(Diverged { step: row.action.clone(), model: row.state.clone(), actor: state }));
       break;
     }
   }

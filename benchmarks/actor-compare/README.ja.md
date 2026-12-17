@@ -8,6 +8,22 @@ fraktor-rs の classic・typed を std と Tokio のワーカーで動かし、�
 
 初回実測では既定の 43 ケース（当時は Bastion・Riker・Axiom を含む）を各 5 回計測し、受信件数の不一致、送信失敗、タイムアウトは 0 件だった。fraktor の往復は 1.550〜1.960 µs、単一送信者の配送は毎秒 174.8〜203.5 万件だった。いずれも 4 構成の中央値の範囲。現在の既定は 8 実装 × 4 シナリオの 32 ケース。
 
+## ベンチマーク方針と CI
+
+このリポジトリはベンチマークを 2 層に分けて運用する。
+
+- PR ごとの決定的なシングルスレッド回帰追跡は [`benchmarks/codspeed`](../codspeed/README.ja.md) に置き、[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) が `fraktor-rs` のホットパスを CodSpeed の `simulation` モードで測る。
+- マルチスレッドでのランタイム間ウォールクロック比較は `benchmarks/actor-compare` に置く。
+
+[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) は、UTC の日次スケジュールと `workflow_dispatch` で `benchmarks/actor-compare` のコンパイル・実行時の劣化を防ぐ。このワークフローは GitHub ホストの `ubuntu-latest` だけで動き、PR やマージキューのゲートには含めない。次の 2 コマンドを実行する。
+
+```sh
+cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked -- --test
+cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/actor-compare/Cargo.toml check licenses bans sources
+```
+
+ウォールクロック比較の計測値は共有 CI ランナーでは採らず、専用ハードウェア上で定期的に測る。
+
 ## 実行
 
 ほかの重い処理が動いていないマシンで、リポジトリのルートから実行する。

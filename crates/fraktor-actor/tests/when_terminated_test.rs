@@ -302,7 +302,7 @@ fn blocking_wait_times_out_when_running_and_completes_across_threads() {
   );
 
   let (ready_tx, ready_rx) = mpsc::channel();
-  let waiter_future = future.clone();
+  let waiter_future = future;
   let handle = thread::spawn(move || {
     ready_tx.send(()).expect("signal waiter ready");
     waiter_future.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(2)))

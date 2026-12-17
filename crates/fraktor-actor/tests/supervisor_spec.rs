@@ -520,13 +520,8 @@ fn restart_properly_when_same_instance_is_returned() {
   let restarts: usize = 3; // max number of restarts
 
   // Original: `lazy val childInstance = new Actor { ... }`
-  let body = Arc::new(Mutex::new(ChildBody {
-    test_actor: test_actor.clone(),
-    pre_restarts: 0,
-    post_restarts: 0,
-    pre_starts: 0,
-    post_stops: 0,
-  }));
+  let body =
+    Arc::new(Mutex::new(ChildBody { test_actor, pre_restarts: 0, post_restarts: 0, pre_starts: 0, post_stops: 0 }));
   let child_props = Props::new(move || SharedInstance { body: Arc::clone(&body) });
   let master = spec
     .system_mut()
