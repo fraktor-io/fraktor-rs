@@ -2256,6 +2256,15 @@
     "exclude": "test-harness",
     "reason": "StreamTestKit.assertAllStagesStopped and the StreamSpec per-test check: runs a test block, then waits until the materializer retains no running stream. stream_test_kit_all_stages_stopped_test.rs covers the pass path, a stream that stops after the block, and a negative control with a stream left running (#677)."
   },
+  "stream-substream-flatten-concat": {
+    "mbt": [
+      "stream-substream-flatten-concat"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/substream_flatten_concat.qnt#invariant"
+    ],
+    "scope": "Bounded merge and ordered concat of asynchronous inner sources, including empty completion, demand and cancellation with pending notifications."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"

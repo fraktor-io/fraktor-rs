@@ -32,8 +32,9 @@ scenarios:
     - attachSubSinkSource
     - onUpstreamFinish
     - emitFromActiveSource
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-246
   SCN-SFC-002:
@@ -51,8 +52,9 @@ scenarios:
     - inflightFutureSuccessNullCompletesSlot
     - emitFromActiveSource
     - onUpstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-120
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-212
@@ -62,11 +64,13 @@ scenarios:
     quint_invariants:
     - stopDrainsAllInflightSources
     quint_actions:
+    - downstreamPull
     - addPendingFutureSource
     - attachSubSinkSource
     - stopOrFailCancelsAllInflight
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85
   SCN-SFC-004:
@@ -75,11 +79,13 @@ scenarios:
     quint_invariants:
     - stopDrainsAllInflightSources
     quint_actions:
+    - downstreamPull
     - addPendingFutureSource
     - attachSubSinkSource
     - dropQueuedInflightOnCancel
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
 negative_control_runs:
@@ -88,36 +94,31 @@ negative_control_runs:
     - EARS-SFC-001
     breaks:
     - activeSourcesWithinCapacity
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
   bugConcatEmitsOutOfOrderTest:
     ears_ids:
     - EARS-SFC-002
     breaks:
     - concatPreservesHeadOrder
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
   bugPushNullOnFutureNullTest:
     ears_ids:
     - EARS-SFC-003
     breaks:
     - noNullEmittedFromFutureSource
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
   bugStopLeaksInflightTest:
     ears_ids:
     - EARS-SFC-004
     breaks:
     - stopDrainsAllInflightSources
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
   bugReentrantDoublePushTest:
     ears_ids:
     - EARS-SFC-005
     breaks:
     - noReentrantDoublePush
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
   case: work in the happy case

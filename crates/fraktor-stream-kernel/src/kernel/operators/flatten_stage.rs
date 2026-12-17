@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Bounded flattening of asynchronous inner sources (StreamOfStreams.scala and
+//! FlattenConcat.scala).
+
+#[cfg(test)]
+#[path = "flatten_stage_test.rs"]
+mod tests;
+
+use alloc::{boxed::Box, collections::VecDeque, vec};
+use core::{
+  marker::PhantomData,
+  num::NonZeroUsize,
+  task::{Context, Poll, Waker},
+};
+
+use super::{FlowStage, SharedCore};
+use crate::kernel::{
+  error::StreamError,
+  shape::{InletId, OutletId},
+  stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
+  traversal::NotUsed,
+};
+
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+
+// An empty completion has no element. Dropping the poller releases the inner subscription.
+type Substream<T> = Box<dyn FnMut(&mut Context<'_>) -> Poll<Result<Option<T>, StreamError>> + Send>;
+
+/// Flattens a bounded number of asynchronous sources into a single outlet.
+pub struct FlattenStage<T> {
+  width: NonZeroUsize,
+  ordered: bool,
+  element: PhantomData<fn() -> T>,
+}
+
+impl<T> FlattenStage<T> {
+  /// Allows any ready source to satisfy the next request.
+  #[must_use]
+  pub const fn merge(breadth: NonZeroUsize) -> Self {
+    Self { width: breadth, ordered: false, element: PhantomData }
+  }
+
+  /// Starts sources concurrently but drains each in arrival order.
+  #[must_use]
+  pub const fn concat(parallelism: NonZeroUsize) -> Self {
+    Self { width: parallelism, ordered: true, element: PhantomData }
+  }
+}
+
+struct Slot<T> {
+  id: u64,
+  source: Substream<T>,
+  waker: Waker,
+  gate: WakeGate,
+  next: Poll<Result<Option<T>, StreamError>>,
+}
+
+impl<T> Slot<T> {
+  fn poll(&mut self) {
+    if self.next.is_pending() {
+      self.gate.reopen();
+      self.next = (self.source)(&mut Context::from_waker(&self.waker));
+    }
+  }
+}
+
+struct Queue<T> {
+  slots: VecDeque<Slot<T>>,
+  next_id: u64,
+  width: NonZeroUsize,
+  ordered: bool,
+}
+
+impl<T: Send + 'static> Queue<T> {
+  fn ready(&self, demand: bool) -> Option<usize> {
+    self.slots.iter().take(if self.ordered { 1 } else { self.slots.len() }).position(|slot| match &slot.next {
+      | Poll::Pending => false,
+      | Poll::Ready(Ok(Some(_))) => demand,
+      | Poll::Ready(_) => true,
+    })
+  }
+
+  fn drain(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    while let Some(index) = self.ready(cx.is_available_out(OUT)) {
+      let Some(mut slot) = self.slots.remove(index) else {
+        return Err(StreamError::from_message("missing ready substream"));
+      };
+      match slot.next {
+        | Poll::Ready(Ok(Some(value))) => {
+          cx.push(OUT, value).map_err(StreamError::from_protocol)?;
+          slot.next = Poll::Pending;
+          slot.poll();
+          if self.ordered {
+            self.slots.push_front(slot);
+          } else {
+            self.slots.push_back(slot);
+          }
+        },
+        | Poll::Ready(Ok(None)) => {},
+        | Poll::Ready(Err(error)) => {
+          cx.fail_stage(error);
+          return Ok(());
+        },
+        | Poll::Pending => return Err(StreamError::from_message("substream not ready")),
+      }
+    }
+    if cx.is_closed_in(IN) {
+      if self.slots.is_empty() {
+        cx.complete_stage();
+      }
+    } else if self.slots.len() < self.width.get() && !cx.has_been_pulled(IN) {
+      cx.pull(IN).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
+  }
+}
+
+struct Input<T> {
+  queue: SharedCore<Queue<T>>,
+  callback: AsyncCallback<u64>,
+}
+
+impl<T: Send + 'static> InHandler for Input<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let source = cx.grab::<Substream<T>>(IN)?;
+    self.queue.run(|q| {
+      if q.slots.len() == q.width.get() {
+        return Err(StreamError::from_message("flatten capacity exceeded"));
+      }
+      let id = q.next_id;
+      q.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("substream id exhausted"))?;
+      let (waker, gate) = self.callback.waker(id);
+      let mut slot = Slot { id, source, waker, gate, next: Poll::Pending };
+      slot.poll();
+      q.slots.push_back(slot);
+      q.drain(cx)
+    })
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.queue.run(|q| q.drain(cx))
+  }
+}
+
+struct Output<T>(SharedCore<Queue<T>>);
+
+impl<T: Send + 'static> OutHandler for Output<T> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.run(|q| q.drain(cx))
+  }
+}
+
+impl<T: Send + 'static> FlowStage for FlattenStage<T> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let label = if self.ordered { "flattenConcat" } else { "flattenMerge" };
+    let queue = SharedCore::new(
+      Queue::<T> { slots: VecDeque::new(), next_id: 0, width: self.width, ordered: self.ordered },
+      label,
+    );
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_label(label);
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    let wake = queue.clone();
+    let callback = logic.async_callback(move |cx, id: u64| {
+      wake.run(|q| {
+        let Some(slot) = q.slots.iter_mut().find(|slot| slot.id == id) else {
+          return Ok(());
+        };
+        slot.poll();
+        q.drain(cx)
+      })
+    });
+    logic.set_in_handler(0, Box::new(Input { queue: queue.clone(), callback }));
+    logic.set_out_handler(0, Box::new(Output(queue.clone())));
+    logic.set_post_stop_fallible(move || {
+      queue.run(|q| {
+        q.slots.clear();
+        Ok(())
+      })
+    });
+    Ok((logic, NotUsed))
+  }
+}
