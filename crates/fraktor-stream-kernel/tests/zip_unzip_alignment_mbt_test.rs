@@ -36,7 +36,6 @@ extern crate fraktor_actor;
 
 use std::{
   collections::BTreeMap,
-  fmt,
   marker::PhantomData,
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -59,7 +58,7 @@ use fraktor_stream_kernel_domain::port::{PortPhase, PortState};
 use serde::Deserialize;
 
 const LIMIT: usize = 1_000;
-const PAD: i64 = -1;
+const PADS: (i64, i64) = (-1, -2);
 const ROUND: i64 = 100;
 
 #[derive(Deserialize)]
@@ -80,7 +79,7 @@ struct TraceRow {
   out1_closed: bool,
   up_pulled: bool,
   stage_state: u8,
-  emit_count: usize,
+  emit_count: i64,
   zip_emitted_incomplete: bool,
   unzip_pulled_early: bool,
 }
@@ -270,7 +269,7 @@ impl Replay {
       let cancelled = [Flag::default(), Flag::default()];
       let interpreter = match op_kind {
         | 0 => wire_zip(Zip::<i64, i64>::new(), &pairs, &cancelled),
-        | 1 => wire_zip(ZipAll::new(PAD, PAD), &pairs, &cancelled),
+        | 1 => wire_zip(ZipAll::new(PADS.0, PADS.1), &pairs, &cancelled),
         | 2 => wire_zip(ZipLatest::<i64, i64>::new(eager_complete), &pairs, &cancelled),
         | other => panic!("unknown opKind {other}"),
       };
@@ -366,9 +365,9 @@ impl Replay {
         observed.out_pulled[0] = self.pulled(ZIP_OUT);
         observed.out_closed[0] = self.port(ZIP_OUT).in_closed && !raised(&pairs.finished);
         observed.stage_state = stage_state(raised(&pairs.finished), cancelled.iter().all(|flag| raised(flag)));
-        observed.emit_count = emitted.len();
+        observed.emit_count = emitted.len() as i64;
         observed.zip_emitted_incomplete = self.op_kind != 2
-          && emitted.iter().any(|&(left, right)| left != PAD && right != PAD && left % ROUND != right % ROUND);
+          && emitted.iter().any(|&(left, right)| left != PADS.0 && right != PADS.1 && left % ROUND != right % ROUND);
       },
       | Wiring::Unzip { outs, cancelled, pulled_early } => {
         observed.in_closed[0] = self.port(UNZIP_IN).out_closed && !raised(cancelled);
@@ -376,7 +375,7 @@ impl Replay {
         observed.out_closed = [0, 1].map(|i| self.port(UNZIP_OUTS[i]).in_closed && !raised(&outs[i].finished));
         observed.up_pulled = self.pulled(UNZIP_IN);
         observed.stage_state = stage_state(outs.iter().any(|out| raised(&out.finished)), raised(cancelled));
-        observed.emit_count = outs.iter().map(|out| out.elements.lock().unwrap().len()).sum();
+        observed.emit_count = outs.iter().map(|out| out.elements.lock().unwrap().len() as i64).sum();
         observed.unzip_pulled_early = *pulled_early;
       },
     }
@@ -403,24 +402,24 @@ struct Observed {
   out_closed: [bool; 2],
   up_pulled: bool,
   stage_state: u8,
-  emit_count: usize,
+  emit_count: i64,
   zip_emitted_incomplete: bool,
   unzip_pulled_early: bool,
 }
 
-/// The first step and spec field whose observed value differs from the trace.
+/// The first step and spec field whose observed value differs from the trace, with the trace's
+/// value and the observed one (booleans as 0 and 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Mismatch {
   step: usize,
   field: &'static str,
+  expected: i64,
+  actual: i64,
 }
 
-fn check<V: PartialEq + fmt::Debug>(step: usize, field: &'static str, actual: V, expected: V) -> Result<(), Mismatch> {
-  if actual == expected {
-    Ok(())
-  } else {
-    Err(Mismatch { step, field })
-  }
+fn check<V: Into<i64>>(step: usize, field: &'static str, actual: V, expected: V) -> Result<(), Mismatch> {
+  let (actual, expected) = (actual.into(), expected.into());
+  (actual == expected).then_some(()).ok_or(Mismatch { step, field, expected, actual })
 }
 
 fn compare(step: usize, o: &Observed, row: &TraceRow) -> Result<(), Mismatch> {
@@ -443,7 +442,8 @@ fn compare(step: usize, o: &Observed, row: &TraceRow) -> Result<(), Mismatch> {
   check(step, "unzipPulledEarly", o.unzip_pulled_early, row.unzip_pulled_early)
 }
 
-fn replay_run(rows: &[TraceRow]) -> Result<(), Mismatch> {
+/// Replays `rows` and returns the pairs the zip sink received.
+fn replay_run(rows: &[TraceRow]) -> Result<Vec<(i64, i64)>, Mismatch> {
   let mut replay = Replay::new(&rows[0].action);
   for (step, row) in rows.iter().enumerate() {
     if step > 0 {
@@ -451,7 +451,10 @@ fn replay_run(rows: &[TraceRow]) -> Result<(), Mismatch> {
     }
     compare(step, &replay.observe(), row)?;
   }
-  Ok(())
+  Ok(match &replay.wiring {
+    | Wiring::Zip { pairs, .. } => pairs.elements.lock().unwrap().clone(),
+    | Wiring::Unzip { .. } => Vec::new(),
+  })
 }
 
 fn traces(json: &str) -> BTreeMap<String, Vec<TraceRow>> {
@@ -460,22 +463,33 @@ fn traces(json: &str) -> BTreeMap<String, Vec<TraceRow>> {
   traces
 }
 
+/// Side `N`'s `k`-th accepted push carries `100 * (N + 1) + k`; a completed ZipAll side pads with `PADS`.
+const EXPECTED_PAIRS: [(&str, &[(i64, i64)]); 5] = [
+  ("unzipBothOutputsPullSyncTest", &[]),
+  ("unzipContinuesAfterOneCancelAndCancelsOnBothTest", &[]),
+  ("zipAllNormalPairThenPadAndCompleteTest", &[(101, 201), (PADS.0, 202)]),
+  ("zipLatestNonEagerAndEagerCloseTest", &[(101, 201), (101, 202)]),
+  ("zipSyncPairAndCompleteTest", &[(101, 201)]),
+];
+
 #[test]
 fn zip_unzip_alignment_runs_replay() {
   let runs = traces(include_str!("zip_unzip_alignment_traces.json"));
-  assert_eq!(runs.len(), 5);
-  for (run_name, rows) in &runs {
-    replay_run(rows).unwrap_or_else(|mismatch| panic!("{run_name}: {mismatch:?}"));
+  let names: Vec<&str> = runs.keys().map(String::as_str).collect();
+  assert_eq!(names, EXPECTED_PAIRS.map(|(name, _)| name));
+  for ((run_name, rows), (_, pairs)) in runs.iter().zip(EXPECTED_PAIRS) {
+    let emitted = replay_run(rows).unwrap_or_else(|mismatch| panic!("{run_name}: {mismatch:?}"));
+    assert_eq!(emitted, pairs, "{run_name}: emitted pairs");
   }
 }
 
 const EXPECTED_REJECTIONS: [(&str, Mismatch); 6] = [
-  ("bugZipEmitsSingleInputTest", Mismatch { step: 2, field: "in0Avail" }),
-  ("bugZipAllCompletesOnFirstCloseTest", Mismatch { step: 1, field: "stageState" }),
-  ("bugZipLatestEmitsBeforeBothReadyTest", Mismatch { step: 2, field: "in0Avail" }),
-  ("bugUnzipPullsWithOneMissingTest", Mismatch { step: 1, field: "upPulled" }),
-  ("zipSyncPairAndCompleteTest", Mismatch { step: 4, field: "stageState" }),
-  ("unzipContinuesAfterOneCancelAndCancelsOnBothTest", Mismatch { step: 2, field: "upPulled" }),
+  ("bugZipEmitsSingleInputTest", Mismatch { step: 2, field: "in0Avail", expected: 0, actual: 1 }),
+  ("bugZipAllCompletesOnFirstCloseTest", Mismatch { step: 1, field: "stageState", expected: 1, actual: 0 }),
+  ("bugZipLatestEmitsBeforeBothReadyTest", Mismatch { step: 2, field: "in0Avail", expected: 0, actual: 1 }),
+  ("bugUnzipPullsWithOneMissingTest", Mismatch { step: 1, field: "upPulled", expected: 1, actual: 0 }),
+  ("zipSyncPairAndCompleteTest", Mismatch { step: 4, field: "stageState", expected: 0, actual: 1 }),
+  ("unzipContinuesAfterOneCancelAndCancelsOnBothTest", Mismatch { step: 2, field: "upPulled", expected: 0, actual: 1 }),
 ];
 
 #[test]
@@ -495,7 +509,7 @@ fn zip_unzip_alignment_rejects_broken_modes() {
       assert_eq!(
         replay_run(rows).err(),
         Some(expected),
-        "{run_name}: the broken trace must fail on its own step and field"
+        "{run_name}: the broken trace must fail on its own step, field and values"
       );
       rejected += 1;
     }
