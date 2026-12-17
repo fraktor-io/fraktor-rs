@@ -3587,6 +3587,10 @@ nodes:
   rust:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/execution_context_spec.rs
+    tests_not_counted:
+    - test: a_context_over_another_one_runs_on_its_underlying_context
+      kind: auxiliary
+      reason: "#69 で追加した、外側の context() を包み直すと同じ下の文脈で走ることを確かめる補助試験（SerializedSuspendableExecutionContext.scala:29-33、docs/pekko-differences/69-nested-serialized-context.yaml）。原典のケースではない。"
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/pattern/extended/ExplicitAskSpec.scala

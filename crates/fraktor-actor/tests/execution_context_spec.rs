@@ -158,3 +158,20 @@ fn relinquish_thread_when_suspended() {
   assert!(sec.is_empty());
   assert_eq!(underlying.submissions.load(Ordering::SeqCst), 2);
 }
+
+#[test]
+fn a_context_over_another_one_runs_on_its_underlying_context() {
+  let underlying = context(4);
+  let outer = serialized(1, &underlying);
+  let throughput = NonZeroUsize::new(25).expect("a positive throughput");
+  let sec = SerializedSuspendableExecutionContext::new(throughput, outer.context());
+  outer.suspend();
+  let counter = Arc::new(AtomicUsize::new(0));
+  for _ in 0..50 {
+    perform(&sec, &counter, |x| x + 1);
+  }
+  await_cond(|| counter.load(Ordering::SeqCst) == 50);
+  assert!(outer.is_empty());
+  assert!(sec.is_empty());
+  assert_eq!(underlying.submissions.load(Ordering::SeqCst), 2);
+}

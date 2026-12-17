@@ -51,7 +51,8 @@ const SUSPENDED: u8 = 2;
 /// reports a `NonFatal` throwable.
 ///
 /// Pekko's factory unwraps a context of this type given as the underlying
-/// one. Wrap [`context`](Self::context) to get the same.
+/// one; [`new`](Self::new) cannot, so pass [`context`](Self::context) of the
+/// outer one instead (`docs/pekko-differences/69-nested-serialized-context.yaml`).
 ///
 /// A submitted sweep holds the shared state until it runs, as Pekko's
 /// `context.execute(this)` does; the state never holds the sweep, so no
@@ -81,6 +82,11 @@ impl Drop for SweepEnd<'_> {
 
 impl SerializedSuspendableExecutionContext {
   /// Wraps `context`, running at most `throughput` tasks per sweep.
+  ///
+  /// `context` is used as given. To serialize on the same underlying context
+  /// as another `SerializedSuspendableExecutionContext`, as Pekko's factory
+  /// does when given one, pass `other.context()` rather than `other` itself;
+  /// wrapping `other` would run each sweep as a task of its sweeps.
   #[must_use]
   pub fn new(throughput: NonZeroUsize, context: Arc<dyn TaskExecutor>) -> Self {
     let tasks =
