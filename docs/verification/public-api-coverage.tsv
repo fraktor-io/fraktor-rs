@@ -390,6 +390,24 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::to_sequence_nr(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::delete_upper_sequence_nr(self, snapshot_sequence_nr: u64) -> u64	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::events_to_delete(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_every(number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool) -> Option<Self>	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_when(self, sequence_nr: u64) -> bool	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
 pub const fn fraktor_remote_adaptor_std::StdTcpListener::bind_port(&self) -> u16	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::StdTcpListener::canonical_port(&self) -> u16	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::StdTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-std-tcp
@@ -548,6 +566,19 @@ pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) ->
 pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: u32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::peer_uid(&self) -> Option<u64>	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::uid_state(&self, quarantine_status: UidQuarantineStatus) -> RemoteUidState	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::evaluate(origin_uid: u64, connection_association: u32, registered_owner: Option<u32>, peer_uid: Option<u64>, quarantine_status: UidQuarantineStatus) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::is_delivered(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::IncarnationTransition::renews_last_used(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_harmless(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_quarantined(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::evaluate(same_as_local_address: bool, target_association: u32, existing_owner: Option<u32>) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::permits_completion(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::sends_quarantined(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
@@ -1205,9 +1236,14 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-v
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
+pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
 pub const fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
+pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1391,6 +1427,8 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
+pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_remote_adaptor_std::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
@@ -1415,6 +1453,11 @@ pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
 pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
+pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::RemoteUidState	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::UidQuarantineStatus	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::UidRegistrationDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
@@ -6084,6 +6127,11 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
+pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
+pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
 pub fraktor_remote_adaptor_std::TcpTransportError::Closed	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TcpTransportError::FailedToBind(String)	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TcpTransportError::FrameTooLarge	remote-adaptor-std-tcp
@@ -6191,6 +6239,24 @@ pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUidOwnerMismatch	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUnknownOrigin	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::InitialRegistration	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::NewIncarnation { previous_uid: u64 }	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::Unchanged	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidKnown	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidUnknown	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::HarmlessQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::NotQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::Quarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::AlreadyOwned	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Collision { existing_owner: u32 }	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Registered	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::RejectedSelfAddress	remote-association-state
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
@@ -6826,6 +6892,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
@@ -6838,6 +6905,7 @@ pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
+pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
@@ -7326,6 +7394,9 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_persistence_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdRemoteClock	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdRemoteTimer	remote-adaptor-std-tcp
@@ -7384,6 +7455,7 @@ pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	dat
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
+pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions

@@ -862,6 +862,45 @@
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
   },
+  "persistence-durable-state-revision": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_accepts_only_successor",
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_rejects_stale",
+      "tools/lean/PersistenceDomain/Proofs.lean#revision_next_is_accepted"
+    ],
+    "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
+  },
+  "persistence-recovery": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#recovery_snapshot_within_replay_bound",
+      "tools/lean/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
+    ],
+    "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
+  },
+  "persistence-retention": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
+      "tools/lean/PersistenceDomain/Proofs.lean#snapshot_when_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
+      "tools/lean/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
+      "tools/lean/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+    ],
+    "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
+  },
+  "persistence-sequence-nr": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
+    ],
+    "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
+  },
+  "persistence-snapshot-selection": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#criteria_matches_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#criteria_limit_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
+    ],
+    "scope": "Match snapshots against inclusive sequence and timestamp bounds and lower the sequence bound to a replay limit in the persistence domain value object and Lean 4."
+  },
   "pipe-poll-state": {
     "lean": [
       "tools/lean/PipePoll/Proofs.lean#on_wake_refines",
@@ -3149,6 +3188,30 @@
       "crates/fraktor-testkit-typed/specs/manual_time.qnt#singleFiresOnce"
     ],
     "scope": "ManualTime の time_passes が待っている開始を届けてから時計を進め、expect_no_message_for が進めた後に届く通知を見つけることを、単発・繰り返しのタイマと actor の中からの進行で照合する。"
+  },
+  "remote-association-state": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_initial_registration",
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_same_uid_idempotent",
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_replacement_and_delayed_old_uid",
+      "tools/lean/RemoteDomain/Proofs.lean#association_uid_state_classification",
+      "tools/lean/RemoteDomain/Proofs.lean#uid_registration_decision_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_requires_owner_active_uid_and_not_quarantined",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_collision_halts_colliding_peer_preserves_owner",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_quarantined_always_dropped"
+    ],
+    "mbt": [
+      "remote-association"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#incarnationPositive",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessSubsetOfQuarantined",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#collisionSendsQuarantined",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#uidOwnershipSticky",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#localUidAdmittedOnDistinctAddr",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedUidNeverDelivered"
+    ],
+    "scope": "AssociationIncarnation, UidRegistrationDecision, and InboundDeliveryDecision pure predicates verified with Lean 4 proofs, Quint invariants, and 1:1 MBT with negative controls."
   },
   "remote-restart-counter": {
     "lean": [

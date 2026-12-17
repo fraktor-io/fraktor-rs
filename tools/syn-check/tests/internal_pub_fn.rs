@@ -98,10 +98,7 @@ fn unit_uses_helpers() {
 }
 "#,
   );
-  tree.write(
-    "crates/demo-testkit-typed/Cargo.toml",
-    "[package]\nname = \"demo-testkit-typed\"\nversion = \"0.1.0\"\n",
-  );
+  tree.write("crates/demo-testkit-typed/Cargo.toml", "[package]\nname = \"demo-testkit-typed\"\nversion = \"0.1.0\"\n");
   tree.write(
     "crates/demo-testkit-typed/src/lib.rs",
     r#"
