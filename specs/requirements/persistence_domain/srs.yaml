@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: persistence_domain
+domain_code: PDM
+requirements:
+- id: SRS-PDM-000
+  parent: null
+  title: Pure persistence domain values
+  description: Persistence keeps sequence numbers, snapshot selection, recovery bounds, retention, and durable-state revisions as pure values whose decisions need no journal or store.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:43-114
+- id: SRS-PDM-001
+  parent: SRS-PDM-000
+  title: Snapshot selection and recovery bounds
+  description: Recovery selects a snapshot within inclusive sequence and timestamp bounds and never loads a snapshot beyond the replay upper bound.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/SnapshotProtocol.scala:174-204
+  - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:62-112
+- id: SRS-PDM-002
+  parent: SRS-PDM-000
+  title: Retention deletion safety
+  description: Snapshot-count retention saves snapshots at multiples of its event count and deletes only events at or below the saved snapshot.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:26-45
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:920-935
+- id: SRS-PDM-003
+  parent: SRS-PDM-000
+  title: Durable-state revision check
+  description: A durable-state write names the revision one above the stored revision; any other revision is rejected.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala:50-63
+- id: SRS-PDM-004
+  parent: SRS-PDM-000
+  title: Monotonic sequence numbers
+  description: Each persisted event receives the successor of the previous sequence number, starting after zero.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
