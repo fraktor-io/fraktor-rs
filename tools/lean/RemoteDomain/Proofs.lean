@@ -1503,9 +1503,7 @@ theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U6
   refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, rfl,
     u64_saturating_add_ge_right now_nanos w.timeout_nanos,
     u64_saturating_add_le_sum now_nanos w.timeout_nanos, ?_⟩
-  have h1 : (1#u32).val = 1 := by scalar_tac
-  rw [← h1]
-  congr 1
+  exact decide_eq_decide.mpr ⟨fun _ => by scalar_tac, fun _ => by scalar_tac⟩
 
 /- Informal: on every transition, `record_restart` leaves `count ≥ 1` and returns `allowed`
 matching `count' ≤ max_restarts` (`remote_restart_counter.qnt`: `restartedCountPositive`,
