@@ -957,6 +957,33 @@ class LinuxCoverageTests(unittest.TestCase):
                 paths.append(path.parent)
             self.assertNotEqual(*paths)
 
+    def test_profile_staging_preserves_the_workspace_path(self):
+        staging = self.by_id["tests"]["run"].split('cp "$RUNNER_TEMP/launches.tsv" diagnostics/\n', 1)[1]
+        prefix_script = staging.split("while IFS=", 1)[0]
+        for prefix in (
+            "/work/fraktor-rs/fraktor-rs/target/llvm-cov-target/fraktor-rs",
+            "/build-%cache/target/scallop",
+            "/target/%workspace",
+            "/target/",
+        ):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as tmp:
+                diagnostics = Path(tmp) / "diagnostics"
+                diagnostics.mkdir()
+                profile = prefix + ("-" if not prefix.endswith("/") else "") + "%p-%14m.profraw"
+                result = subprocess.run(
+                    ["bash", "-ec", prefix_script],
+                    cwd=tmp,
+                    env={"LLVM_PROFILE_FILE": profile},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if prefix.endswith("/"):
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual((diagnostics / "profile-prefix.txt").read_text(), prefix + "\n")
+
     def test_dump_is_separate_from_lcov_and_survives_failed_reconciliation(self):
         self.assertNotIn("--dump", self.by_id["reports"]["run"])
         self.assertIn("diagnostics", self.by_id)

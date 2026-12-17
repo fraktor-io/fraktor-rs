@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the job summary with Cargo and LLVM output fixtures."""
 
@@ -32,14 +31,16 @@ class CoverageTest(unittest.TestCase):
         target = {"kind": [kind], "name": name, "test": True}
         self.packages[package]["targets"].append(target)
         path = f"/target/{name}-{package}"
-        self.artifacts.append({
-            "reason": "compiler-artifact",
-            "package_id": package,
-            "target": target,
-            "features": [],
-            "profile": {"test": True},
-            "executable": path,
-        })
+        self.artifacts.append(
+            {
+                "reason": "compiler-artifact",
+                "package_id": package,
+                "target": target,
+                "features": [],
+                "profile": {"test": True},
+                "executable": path,
+            }
+        )
         return f"coverage-binary={path}\ntest result: ok. {passed} passed; 0 failed; 0 ignored\n"
 
     def report(self, lcov=A + B, log=None, success=False, failed=False):
@@ -49,7 +50,9 @@ class CoverageTest(unittest.TestCase):
         (self.root / "tests.log").write_text(self.log if log is None else log)
         (self.root / "coverage.info").write_text(lcov)
         args = ["--failed"] if failed else []
-        result = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.root, capture_output=True, text=True)
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), *args], cwd=self.root, capture_output=True, text=True, check=False
+        )
         self.assertEqual(result.returncode, 0 if success else 1, result.stdout + result.stderr)
         if not success:
             self.assertNotIn("| Total |", result.stdout)
@@ -60,7 +63,14 @@ class CoverageTest(unittest.TestCase):
         body = workflow.read_text().split("package-runner\" <<'EOF'", 1)[1].split("EOF", 1)[0]
         runner = ["bash", "-c", textwrap.dedent(body), "package-runner"]
         output = "example output\n"
-        result = subprocess.run([*runner, "cat"], input=output, capture_output=True, text=True, check=True)
+        result = subprocess.run(
+            [*runner, "cat"],
+            input=output,
+            env={"RUNNER_TEMP": str(self.root), "PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         self.assertEqual(result.stdout, output)
         self.assertEqual(result.stderr, "coverage-binary=cat\n")
 
@@ -103,10 +113,12 @@ class CoverageTest(unittest.TestCase):
 
     def test_zero_test_binary_completed_and_exclusions(self):
         self.log += self.binary("a", "empty", "test", 0)
-        self.packages["a"]["targets"].extend([
-            {"kind": ["test"], "name": "optional", "test": True, "required-features": ["tracing"]},
-            {"kind": ["bin"], "name": "disabled", "test": False},
-        ])
+        self.packages["a"]["targets"].extend(
+            [
+                {"kind": ["test"], "name": "optional", "test": True, "required-features": ["tracing"]},
+                {"kind": ["bin"], "name": "disabled", "test": False},
+            ]
+        )
         summary = self.report(success=True)
         self.assertIn("a/test/empty completed with 0 tests passed", summary)
         self.assertIn("a/test/optional excluded (requires tracing)", summary)
