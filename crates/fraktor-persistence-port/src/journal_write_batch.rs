@@ -55,13 +55,13 @@ impl JournalWriteBatch {
   /// Returns the lowest sequence number in this batch, or `None` if empty.
   #[must_use]
   pub fn lowest_sequence_nr(&self) -> Option<u64> {
-    self.records.first().map(|record| record.sequence_nr)
+    self.records.iter().map(|record| record.sequence_nr).min()
   }
 
   /// Returns the highest sequence number in this batch, or `None` if empty.
   #[must_use]
   pub fn highest_sequence_nr(&self) -> Option<u64> {
-    self.records.last().map(|record| record.sequence_nr)
+    self.records.iter().map(|record| record.sequence_nr).max()
   }
 
   /// Returns `true` if the batch contains no records.

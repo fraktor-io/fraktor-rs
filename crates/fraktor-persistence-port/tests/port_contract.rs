@@ -16,10 +16,7 @@
 
 //! Contract tests for `fraktor-persistence-port`.
 
-use std::{
-  collections::BTreeMap,
-  sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 use fraktor_persistence_port::{
   DurableStateError, DurableStateRecord, DurableStateStorePort, JournalError, JournalPort, JournalRecord,
@@ -157,29 +154,29 @@ impl ReadJournalPort for StubPlugins {
 }
 
 struct StubRegistry {
-  default_id: PersistencePluginId,
-  plugins: BTreeMap<PersistencePluginId, StubPlugins>,
+  id: PersistencePluginId,
+  plugin: StubPlugins,
 }
 
 impl PersistencePluginRegistry for StubRegistry {
   fn journal(&self, id: &PersistencePluginId) -> Option<&dyn JournalPort> {
-    self.plugins.get(id).map(|p| p as &dyn JournalPort)
+    (id == &self.id).then_some(&self.plugin)
   }
 
   fn snapshot_store(&self, id: &PersistencePluginId) -> Option<&dyn SnapshotStorePort> {
-    self.plugins.get(id).map(|p| p as &dyn SnapshotStorePort)
+    (id == &self.id).then_some(&self.plugin)
   }
 
   fn durable_state_store(&self, id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort> {
-    self.plugins.get(id).map(|p| p as &dyn DurableStateStorePort)
+    (id == &self.id).then_some(&self.plugin)
   }
 
   fn read_journal(&self, id: &PersistencePluginId) -> Option<&dyn ReadJournalPort> {
-    self.plugins.get(id).map(|p| p as &dyn ReadJournalPort)
+    (id == &self.id).then_some(&self.plugin)
   }
 
   fn default_journal_id(&self) -> Option<&PersistencePluginId> {
-    Some(&self.default_id)
+    Some(&self.id)
   }
 }
 
@@ -197,8 +194,7 @@ fn plugin_id_normalizes_and_validates() {
   let b = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
   assert_eq!(a, b);
   assert_eq!(a.as_str(), "fraktor.persistence.inmem");
-  assert_eq!(a.to_string(), "fraktor.persistence.inmem");
-  assert_eq!(a.as_ref(), "fraktor.persistence.inmem");
+  assert_eq!((a.as_ref(), a.to_string().as_str()), ("fraktor.persistence.inmem", "fraktor.persistence.inmem"));
   assert!(PersistencePluginId::new("").is_none() && PersistencePluginId::new("   ").is_none());
   assert!(PersistencePluginId::new("bad plugin").is_none() && PersistencePluginId::new("bad\x00id").is_none());
 }
@@ -212,14 +208,13 @@ fn completion_and_trait_objects_satisfy_contracts() {
   assert_send_sync_static::<dyn PersistencePluginRegistry>();
 
   let id = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
-  let registry: Box<dyn PersistencePluginRegistry> =
-    Box::new(StubRegistry { default_id: id.clone(), plugins: BTreeMap::from([(id.clone(), StubPlugins)]) });
+  let registry: Box<dyn PersistencePluginRegistry> = Box::new(StubRegistry { id: id.clone(), plugin: StubPlugins });
   assert_eq!(registry.default_journal_id(), Some(&id));
 
   let (w_slot, w_cb) = capture();
   assert_eq!(format!("{w_cb:?}"), "PortCompletion(..)");
   let batch = JournalWriteBatch::new(String::from("p-1"), Vec::new());
-  assert!(batch.is_empty() && batch.persistence_id() == "p-1");
+  assert!(batch.is_empty() && batch.persistence_id() == "p-1" && batch.lowest_sequence_nr().is_none());
   registry.journal(&id).expect("journal").write_messages(vec![batch], w_cb);
   let outcomes = w_slot.lock().expect("lock").take().expect("done").expect("ok");
   assert!(outcomes[0].as_ref().expect_err("rejected").is_rejected());
@@ -256,4 +251,18 @@ fn selection_and_errors_match_specifications() {
   assert!(DurableStateError::RevisionConflict { expected: 3, actual: 2 }.is_revision_conflict());
   assert!(ReadJournalError::UnsupportedQuery("tag".into()).to_string().contains("tag"));
   assert_eq!(ReadJournalOffset::default(), ReadJournalOffset::NoOffset);
+
+  let rec = |sequence_nr| JournalRecord {
+    persistence_id: String::from("p-1"),
+    sequence_nr,
+    payload: Vec::new(),
+    serializer_id: 1,
+    manifest: String::new(),
+    writer_uuid: String::new(),
+    timestamp_millis: 0,
+    tags: Vec::new(),
+    deleted: false,
+  };
+  let unsorted = JournalWriteBatch::new(String::from("p-1"), vec![rec(5), rec(2), rec(4)]);
+  assert_eq!((unsorted.lowest_sequence_nr(), unsorted.highest_sequence_nr()), (Some(2), Some(5)));
 }
