@@ -176,7 +176,7 @@ impl Clone for ResetOnCloneCounter {
 fn closed_graph_materializes_multiple_times_with_independent_values_and_state() {
   let mat_counter = Arc::new(AtomicUsize::new(0));
   let mut b = GraphDsl::new();
-  let (src, src_mat) = b.add_mat(CountingSource { items: vec![10, 20, 30], mat_counter: mat_counter.clone() });
+  let (src, src_mat) = b.add_mat(CountingSource { items: vec![10, 20, 30], mat_counter });
   let (sink, sink_mat) = b.add_mat(CollectSink);
   b.connect(src, sink).unwrap();
   let root = b.combine(src_mat, sink_mat, |id, out| (id, out)).unwrap();
@@ -203,7 +203,7 @@ fn partial_graph_embedded_twice_renumbers_ports_and_runs_discarded_branches() {
   let partial = PartialGraph::create(move |b| {
     let map = b.add(TypedFlow::new(MapStage::new(|x: i32| x + 1)));
     let empty = b.not_used();
-    let f = flag.clone();
+    let f = flag;
     let side = b.map(empty, move |NotUsed| {
       f.fetch_add(1, Ordering::SeqCst);
     })?;
@@ -411,7 +411,7 @@ fn dsl_flow_from_materializer_fn_supports_non_clone_mat() {
   struct Ticket(u64);
 
   let next = Arc::new(AtomicUsize::new(1));
-  let counter = next.clone();
+  let counter = next;
   let flow = Flow::<i32, i32, Ticket>::from_materializer_fn(move |_mat, _attrs| {
     let id = counter.fetch_add(1, Ordering::SeqCst) as u64;
     Ok((Box::new(|x: i32| x + 10), Ticket(id)))
@@ -616,7 +616,7 @@ fn recover_source_is_lazy_pulls_one_element_per_demand_and_honors_supervision() 
 
   // 2. Inherited Resume supervision skips panicking first next() and yields remaining items
   let nc2 = Arc::new(AtomicUsize::new(0));
-  let nc2_inner = nc2.clone();
+  let nc2_inner = nc2;
   let panic_src = RecoverSource::from_iterator(move || CountingPanicIter {
     idx: 0,
     next_calls: nc2_inner.clone(),

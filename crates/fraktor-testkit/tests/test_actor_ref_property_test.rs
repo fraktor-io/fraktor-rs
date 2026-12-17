@@ -242,13 +242,13 @@ fn p1_a_creation_lands_below_the_supervisor_under_the_name() {
     // draw is refused there.
     let _occupant = spec.system_mut().actor_of_named(Props::new(|| Idle), &reused).expect("the first name is free");
     let (parent, parent_path) = match parent_kind {
-      | ParentKind::Guardian | ParentKind::GuardianExplicit => (guardian.clone(), guardian.path().clone()),
+      | ParentKind::Guardian | ParentKind::GuardianExplicit => (guardian.clone(), guardian.path()),
       | ParentKind::StartedActor => {
         let parent = spec.system_mut().actor_of(Props::new(|| Idle));
         // A supervisor must have started: the actor starts in the run that
         // handles its `Create`, so the system is driven before the child.
         spec.system_mut().run_until_idle();
-        (parent.clone(), parent.path().clone())
+        (parent.clone(), parent.path())
       },
       | ParentKind::TestActor => {
         let parent = spec.test_actor();
@@ -258,7 +258,7 @@ fn p1_a_creation_lands_below_the_supervisor_under_the_name() {
         parent.tell("start", parent.clone());
         spec.system_mut().run_until_idle();
         spec.expect_msg("start");
-        (resolve(spec.system(), &parent.path().clone()), parent.path().clone())
+        (resolve(spec.system(), &parent.path()), parent.path())
       },
     };
 
@@ -266,10 +266,8 @@ fn p1_a_creation_lands_below_the_supervisor_under_the_name() {
     // Omitting the supervisor and naming the `/user` guardian are the same
     // creation: both place the actor directly below the guardian.
     let created = if matches!(parent_kind, ParentKind::Guardian) {
-      let seen = seen.clone();
       TestActorRef::with_name(spec.system_mut(), move || SeenActor::new(&seen), &name)
     } else {
-      let seen = seen.clone();
       TestActorRef::with_supervisor_and_name(spec.system_mut(), move || SeenActor::new(&seen), &parent, &name)
     };
 
@@ -337,7 +335,7 @@ fn p1_in_context_builds_below_the_supervisor_it_is_given() {
     let supervisor = if give_supervisor {
       let started = spec.system_mut().actor_of(Props::new(|| Idle));
       spec.system_mut().run_until_idle();
-      Some(resolve(spec.system(), &started.path().clone()))
+      Some(resolve(spec.system(), &started.path()))
     } else {
       None
     };
@@ -353,7 +351,7 @@ fn p1_in_context_builds_below_the_supervisor_it_is_given() {
     let reply = outer.actor_ref().ask("any").await_result(DefaultTimeout::timeout(spec.system()).duration());
     let nested = reply.downcast_ref::<ActorRef>().cloned().expect("the reply is an ActorRef");
 
-    let expected_parent = supervisor.clone().unwrap_or_else(|| guardian.clone());
+    let expected_parent = supervisor.unwrap_or_else(|| guardian.clone());
     assert_eq!(nested.path().parent(), expected_parent.path(), "{context}: the child has another parent");
     assert_eq!(resolve(spec.system(), &nested.path().parent()), expected_parent, "{context}");
     if let Some(name) = &name {
@@ -786,9 +784,7 @@ fn p6_a_direct_receive_keeps_the_queued_order() {
     let reference = TestActorRef::from_props(
       spec.system_mut(),
       Props::new({
-        let echo_to = echo_to.clone();
         let cell = cell.clone();
-        let handled = handled.clone();
         move || EchoActor { echo_to: echo_to.clone(), cell: cell.clone(), handled: handled.clone() }
       }),
     );
@@ -848,11 +844,7 @@ fn p6_a_direct_receive_that_stops_the_actor_ends_it() {
   let handled = Arc::new(Mutex::new(0i64));
   let reference = TestActorRef::from_props(
     spec.system_mut(),
-    Props::new({
-      let echo_to = echo_to.clone();
-      let cell = cell.clone();
-      move || EchoActor { echo_to: echo_to.clone(), cell: cell.clone(), handled: handled.clone() }
-    }),
+    Props::new(move || EchoActor { echo_to: echo_to.clone(), cell: cell.clone(), handled: handled.clone() }),
   );
   // The actor is started before the direct receive, so the stop below is the
   // one the direct receive itself queues and handles, not the start's.

@@ -852,7 +852,6 @@ fn unstashing_must_deal_with_unhandled_the_same_way_as_normal_unhandled() {
     stash.stash(String::from("handled"));
 
     let reply = reply.clone();
-    let stash = stash.clone();
     Behaviors::receive_partial(move |context, message: String| {
       if message == "unstash" {
         PartialReceive::Handled(stash.unstash_all(context, unstashing(reply.clone(), 1)))
@@ -888,7 +887,6 @@ fn unstashing_must_deal_with_stop() {
     stash.stash(String::from("two"));
 
     let reply = reply.clone();
-    let stash = stash.clone();
     Behaviors::receive_partial(move |context, message: String| {
       if message == "unstash" {
         let reply = reply.clone();

@@ -198,13 +198,10 @@ fn await_cond_returns_early_when_an_actor_message_delivered_during_the_wait_make
   // The message is sent from another thread after a short delay, so the
   // condition is false when `await_cond` first evaluates it. It only becomes
   // true because the wait drives the system and delivers the envelope.
-  let sender = {
-    let actor = actor.clone();
-    thread::spawn(move || {
-      thread::sleep(settings.dilated(Duration::from_millis(50)));
-      actor.tell("flip", actor.clone());
-    })
-  };
+  let sender = thread::spawn(move || {
+    thread::sleep(settings.dilated(Duration::from_millis(50)));
+    actor.tell("flip", actor.clone());
+  });
 
   let start = Instant::now();
   let done_for_condition = Arc::clone(&done);
