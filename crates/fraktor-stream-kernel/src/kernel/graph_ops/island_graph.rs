@@ -81,10 +81,10 @@ impl IslandGraph {
     total
   }
 
-  /// Returns `true` when every island interpreter has completed.
+  /// Returns `true` when every island interpreter has completed or been finalized.
   #[must_use]
   pub fn is_completed(&self) -> bool {
-    self.islands.iter().all(GraphInterpreter::is_completed)
+    self.islands.iter().all(|i| i.is_completed() || i.is_finished())
   }
 
   /// Finalizes every owned island interpreter, running `post_stop` at most once per stage.
