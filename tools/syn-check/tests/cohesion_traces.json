@@ -1,0 +1,127 @@
+[
+  [
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 22
+      },
+      "verdict": "clean"
+    },
+    {
+      "layout": {
+        "broken": true,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 22
+      },
+      "verdict": "error"
+    }
+  ],
+  [
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 22
+      },
+      "verdict": "clean"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 23
+      },
+      "verdict": "growth"
+    }
+  ],
+  [
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 22
+      },
+      "verdict": "clean"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 6,
+        "leaves": 22
+      },
+      "verdict": "prefix"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 4,
+        "leaves": 22
+      },
+      "verdict": "clean"
+    }
+  ],
+  [
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 22
+      },
+      "verdict": "clean"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 22,
+        "grouped": 5,
+        "leaves": 21
+      },
+      "verdict": "tighten"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 21,
+        "grouped": 5,
+        "leaves": 21
+      },
+      "verdict": "clean"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 21,
+        "grouped": 5,
+        "leaves": 20
+      },
+      "verdict": "stale"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 0,
+        "grouped": 5,
+        "leaves": 20
+      },
+      "verdict": "clean"
+    },
+    {
+      "layout": {
+        "broken": false,
+        "cap": 0,
+        "grouped": 5,
+        "leaves": 21
+      },
+      "verdict": "flat"
+    }
+  ]
+]
