@@ -269,7 +269,6 @@ def rust_cache_save_policy_violations(path: str, workflow: dict) -> list[Violati
     return found
 
 
-
 RULES = (
     token_permissions_violations,
     edited_violations,
