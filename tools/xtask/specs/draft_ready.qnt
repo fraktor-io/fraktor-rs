@@ -67,12 +67,32 @@ module draft_ready {
       (admission.raw == "1" and admission.ready != "pending")),
     admission.second == (Set("", "2").contains(admission.raw) and admission.ready == "clean")
   }
+  // Two regular drafts. Only the first response can fail.
+  pure val faults = ["zero", "partial", "path", "global", "clean"]
+  pure def details(fault: str): {fault:str, reads:int, promoted:int, aborted:bool} = {
+    val inspect = fault != "zero"
+    val isolated = fault == "partial" or fault == "path"
+    val fatal = inspect and not(isolated) and fault != "clean"
+    val first = inspect and fault == "clean"
+    val second = inspect and not(fatal) and not(first)
+    {fault:fault, reads:(if (first) 2 else if (inspect) 1 else 0) + (if (second) 2 else 0),
+      promoted:if (first) 1 else if (second) 2 else 0, aborted:fatal}
+  }
+  var detail: {fault:str, reads:int, promoted:int, aborted:bool}
+  val detailSafe = and {
+    (detail.fault == "zero") implies (detail.reads == 0 and detail.promoted == 0 and not(detail.aborted)),
+    Set("partial","path").contains(detail.fault) implies
+      (detail.reads == 3 and detail.promoted == 2 and not(detail.aborted)),
+    (detail.fault == "global") implies (detail.aborted and detail.promoted == 0 and detail.reads == 1),
+    (detail.fault == "clean") implies (detail.promoted == 1 and detail.reads == 2 and not(detail.aborted))
+  }
   var index: int
   var view: View
   var write: bool
   var stopped: bool
-  action init = all { admission' = scan(scans[0]), index' = 0, view' = cases[0], write' = false, stopped' = false }
+  action init = all { detail' = details(faults[0]), admission' = scan(scans[0]), index' = 0, view' = cases[0], write' = false, stopped' = false }
   action visit(i: int): bool = all {
+    detail' = details(faults[i % faults.length()]),
     admission' = scan(scans[i % scans.length()]), index' = i, view' = cases[i],
     write' = (not(stopped) and permit(cases[i])),
     stopped' = (stopped or cases[i].fatal or cases[i].ambiguous)
@@ -83,13 +103,14 @@ module draft_ready {
     visit(i)
   }
   val safe = and {
-    capacitySafe,
+    capacitySafe, detailSafe,
     write implies Set(5, 16, 18, 20, 23, 30, 31, 33).contains(index),
     write implies (view.merge == "MERGEABLE" and view.latest and (not(view.tied) or view.prior)),
     (stopped and not(view.ambiguous)) implies not(write),
     (not(stopped) and Set(5, 16, 18, 20, 23, 31, 33).contains(index)) implies write
   }
   action checkWrite(i: int, result: bool): bool = visit(i).then(all { assert(write == result), visit(0) })
+  run denialTest = init.then(visit(1)).then(all {assert(detailSafe), visit(3)}).then(all {assert(detail.aborted), visit(0)})
   run quotaTest = init.then(visit(2)).then(all {assert(not(admission.first) and admission.security),visit(6)})
     .then(all {assert(admission.first and not(admission.second)),visit(8)})
     .then(all {assert(admission.second),visit(0)})
