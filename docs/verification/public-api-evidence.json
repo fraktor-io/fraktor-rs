@@ -986,6 +986,19 @@
     ],
     "scope": "Quarantine state machine, UID quarantine registry, and InboundQuarantineCheck across lanes and association removal."
   },
+  "remote-reliable-delivery": {
+    "mbt": [
+      "remote-reliable-delivery"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#staleAckIgnored",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#reconnectPreservesBuffer",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#bailoutEnforcesMaxGateDuration",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#bufferWithinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt#stoppedClearsBuffer"
+    ],
+    "scope": "Sans-IO ReliableDeliverySupervisor gating, reconnect buffer preservation, stale ACK filtering, bailout timeout, and quarantine transitions."
+  },
   "remote-compression-version-cycle": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#next_version_cyclic"

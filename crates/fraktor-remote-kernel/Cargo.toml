@@ -30,3 +30,7 @@ fraktor-remote-port = { workspace = true }
 fraktor-remote-testkit = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+
+[[test]]
+name = "reliable_delivery_supervisor_spec"
+path = "tests/reliable_delivery_supervisor_spec.rs"
