@@ -325,10 +325,41 @@ fn actor_context_log_real_system_rejects_dropping_trace() {
 #[test]
 fn actor_context_log_real_system_rejects_mdc_mutants() {
   let drops_tags = include_str!("actor_context_log_real_system_drops_pekko_tags_traces.json");
-  let divergence = replay(drops_tags).expect_err("drops_pekko_tags mutant must diverge from real implementation");
-  assert_eq!(divergence.2, "logEvent(Info, \"\", false)");
+  let (run, step, action, expected, actual) =
+    replay(drops_tags).expect_err("drops_pekko_tags mutant must diverge from real implementation");
+  assert_eq!(run, "mdcTagsAndSourceThreadTest");
+  assert_eq!(step, 2);
+  assert_eq!(action, "logEvent(Info, \"\", false)");
+  assert_eq!(
+    expected,
+    Snapshot { published: vec![(3, "default".to_owned(), String::new(), false, String::new(), true)], alive: true },
+  );
+  assert_eq!(
+    actual,
+    Snapshot {
+      published: vec![(3, "default".to_owned(), String::new(), false, "tag1,tag2".to_owned(), true)],
+      alive: true,
+    },
+  );
 
   let drops_thread = include_str!("actor_context_log_real_system_drops_source_thread_traces.json");
-  let divergence = replay(drops_thread).expect_err("drops_source_thread mutant must diverge from real implementation");
-  assert_eq!(divergence.2, "logEvent(Info, \"\", false)");
+  let (run, step, action, expected, actual) =
+    replay(drops_thread).expect_err("drops_source_thread mutant must diverge from real implementation");
+  assert_eq!(run, "mdcTagsAndSourceThreadTest");
+  assert_eq!(step, 2);
+  assert_eq!(action, "logEvent(Info, \"\", false)");
+  assert_eq!(
+    expected,
+    Snapshot {
+      published: vec![(3, "default".to_owned(), String::new(), false, "tag1,tag2".to_owned(), false)],
+      alive: true,
+    },
+  );
+  assert_eq!(
+    actual,
+    Snapshot {
+      published: vec![(3, "default".to_owned(), String::new(), false, "tag1,tag2".to_owned(), true)],
+      alive: true,
+    },
+  );
 }

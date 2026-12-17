@@ -71,6 +71,7 @@ FIXTURE = Fixture(
                 ),
             ),
             runs=("resolverDeserDebugLoggingTest",),
+            violates=("deserDebugLoggingMatchesFilter", "resolveInvalidPath"),
         ),
     ),
 )
