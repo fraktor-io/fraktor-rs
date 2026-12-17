@@ -17,7 +17,7 @@
 //! `tracing-core`-backed [`RemoteFlightRecorderPort`] using a static callsite.
 
 use std::sync::{
-  atomic::{AtomicU8, Ordering},
+  atomic::{AtomicBool, AtomicU8, Ordering},
   OnceLock,
 };
 
@@ -54,14 +54,17 @@ impl Callsite for StaticCallsite {
 
 fn emit(event: &str, detail: &str) {
   static SITE: OnceLock<&'static StaticCallsite> = OnceLock::new();
+  static REGISTERED: AtomicBool = AtomicBool::new(false);
   let site = *SITE.get_or_init(|| {
     let s: &'static StaticCallsite = Box::leak(Box::new(StaticCallsite(AtomicU8::new(1), OnceLock::new())));
     let fs = FieldSet::new(&FIELDS, identify_callsite!(s));
     let meta = Metadata::new("remote", "fraktor_remote_adaptor_std", Level::INFO, None, None, None, fs, Kind::EVENT);
     s.1.set(meta).unwrap_or(());
-    callsite::register(s);
     s
   });
+  if REGISTERED.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+    callsite::register(site);
+  }
   let meta = site.metadata();
   if *meta.level() > LevelFilter::current() || site.0.load(Ordering::Acquire) == 0 {
     return;

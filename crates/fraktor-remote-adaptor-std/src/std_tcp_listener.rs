@@ -45,7 +45,7 @@ impl StdTcpListener {
     if config.requires_non_tls_warning() {
       recorder.transport_lifecycle("non_tls_warning", config.transport.as_str());
     }
-    let bind_host = config.bind_host.as_deref().unwrap_or(&config.canonical_host).to_owned();
+    let bind_host = config.bind_host.as_deref().filter(|h| !h.is_empty()).unwrap_or(&config.canonical_host).to_owned();
     let req_port = config.bind_port.unwrap_or(config.canonical_port);
     let map_err = |err: IoError| {
       let msg = format!("Failed to bind TCP on {bind_host}:{req_port}: {err}");

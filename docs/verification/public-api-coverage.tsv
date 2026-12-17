@@ -414,6 +414,7 @@ pub const fn fraktor_remote_adaptor_std::StdTcpListener::local_addr(&self) -> So
 pub const fn fraktor_remote_adaptor_std::TcpBindConfig::requires_non_tls_warning(&self) -> bool	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TcpBindConfig::transport(&self) -> TransportKind	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_bind_port(mut self, port: u16) -> Self	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_frame_limits(mut self, max_frame_size: usize, max_large_frame_size: usize) -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_transport(mut self, transport: TransportKind) -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp

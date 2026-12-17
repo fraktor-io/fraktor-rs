@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-socket 1:1 MBT replay of `remote_framing.qnt` over `StdTcpListener` and
-//! `StdTcpConnection` loopback TCP sockets (`127.0.0.1:0`), with negative controls.
+//! `StdTcpConnection` loopback TCP sockets (`127.0.0.1:0`), with structured negative controls.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -30,13 +30,23 @@ use fraktor_remote_port::{
   FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
 };
 use serde_json::Value;
+use tracing_core::dispatcher::{self, Dispatch};
+use tracing_core::span::{Attributes, Id, Record};
+use tracing_core::{Event, Interest, Metadata, Subscriber};
 
 #[derive(Default)]
-struct CountSink(usize);
-impl FrameSinkPort for CountSink {
-  fn on_frame(&mut self, _: u8, _: &[u8]) {
-    self.0 += 1;
+struct RecordSink(Vec<(u8, usize)>);
+impl FrameSinkPort for RecordSink {
+  fn on_frame(&mut self, stream_id: u8, frame: &[u8]) {
+    self.0.push((stream_id, frame.len()));
   }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Divergence {
+  run: String,
+  action: String,
+  detail: String,
 }
 
 fn dilated(base: Duration) -> Duration {
@@ -48,17 +58,23 @@ fn dilated(base: Duration) -> Duration {
   Duration::from_secs_f64(base.as_secs_f64() * f)
 }
 
-fn wire_chunks(steps: &[Value]) -> Vec<Vec<u8>> {
-  let (mut out, mut magic_offset) = (Vec::new(), 0usize);
+fn wire_chunks(steps: &[Value]) -> (Vec<Vec<u8>>, bool) {
+  let (mut out, mut off, mut cancelled) = (Vec::new(), 0usize, false);
   for step in steps {
     let a = step["action"].as_str().expect("action");
-    if let Some(r) = a.strip_prefix("readMagic(") {
+    if matches!(a, "init" | "initCustom" | "beginEmit" | "readDuringEmit" | "finishEmit" | "endInput" | "endInputLater")
+      || a.starts_with("beginEmitWith(")
+      || a.starts_with("finishEmitWith(")
+    {
+      continue;
+    } else if a == "cancelConnection" {
+      cancelled = true;
+    } else if let Some(r) = a.strip_prefix("readMagic(") {
       let mut it = r.trim_end_matches(')').split(',');
       let n: usize = it.next().expect("n").trim().parse().expect("n");
       let m = it.next().expect("m").trim().trim_matches('"').as_bytes();
-      let next = magic_offset + n;
-      out.push(m[magic_offset..next].to_vec());
-      magic_offset = next;
+      out.push(m[off..off + n].to_vec());
+      off += n;
     } else if let Some(r) = a.strip_prefix("readStreamId(") {
       out.push(vec![r.trim_end_matches(')').parse().expect("sid")]);
     } else if a.starts_with("readLength(") {
@@ -72,33 +88,33 @@ fn wire_chunks(steps: &[Value]) -> Vec<Vec<u8>> {
         | n => n.parse().expect("len"),
       };
       out.push(vec![0xAB; len]);
-      if a.contains("PrefixBehind") {
-        out.push(vec![1, 0]);
+      let tail: Option<&[u8]> = if a.contains("PrefixBehind") {
+        Some(&[1, 0])
       } else if a.contains("BodyBehind") {
-        out.push(vec![5, 0, 0, 0, 0xCD]);
+        Some(&[5, 0, 0, 0, 0xCD])
       } else if a.contains("CompleteBehind") {
-        out.push(vec![2, 0, 0, 0, 0xEE, 0xFF]);
+        Some(&[2, 0, 0, 0, 0xEE, 0xFF])
+      } else {
+        None
+      };
+      if let Some(t) = tail {
+        out.push(t.to_vec());
       }
+    } else {
+      panic!("unsupported trace action `{a}`");
     }
   }
-  out
+  (out, cancelled)
 }
 
-fn replay_seg(seg: &[Value]) -> bool {
-  let (Some(first), Some(last)) = (seg.first(), seg.last()) else { return true };
-  let magics = first["connection"]["accepted"]
-    .as_array()
-    .expect("accepted")
-    .iter()
-    .map(|v| {
-      let b = v.as_str().expect("magic").as_bytes();
-      [b[0], b[1], b[2], b[3]]
-    })
-    .collect();
-  let cfg = TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(magics);
+fn run_loopback(
+  cfg: &TcpBindConfig,
+  chunks: Vec<Vec<u8>>,
+  cancel: bool,
+) -> (Result<usize, TcpTransportError>, Vec<(u8, usize)>) {
   let rec = RecordingFlightRecorder::new();
-  let listener = StdTcpListener::bind(&cfg, &rec).expect("bind");
-  let (addr, chunks, c_cfg) = (listener.local_addr(), wire_chunks(seg), cfg.clone());
+  let listener = StdTcpListener::bind(cfg, &rec).expect("bind");
+  let (addr, c_cfg) = (listener.local_addr(), cfg.clone());
   let w = thread::spawn(move || {
     let mut c = StdTcpConnection::connect(addr, &c_cfg).expect("connect");
     chunks.iter().for_each(|b| c.write(b));
@@ -107,13 +123,50 @@ fn replay_seg(seg: &[Value]) -> bool {
   });
   let mut srv = listener.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
-  let mut sink = CountSink::default();
+  let mut sink = RecordSink::default();
+  if cancel {
+    srv.close();
+  }
   let res = srv.read_frames_into(&mut sink);
   srv.close();
   listener.close(&rec);
   w.join().expect("join");
-  (last["connection"]["phase"]["tag"] == "Failed") == res.is_err()
-    && sink.0 == usize::try_from(last["connection"]["count"].as_u64().expect("count")).expect("usize")
+  (res, sink.0)
+}
+
+fn replay_seg(run: &str, seg: &[Value]) -> Result<(), Divergence> {
+  let (Some(first), Some(last)) = (seg.first(), seg.last()) else { return Ok(()) };
+  let magics = first["connection"]["accepted"]
+    .as_array()
+    .expect("accepted")
+    .iter()
+    .map(|v| <[u8; 4]>::try_from(v.as_str().expect("m").as_bytes()).expect("4b"))
+    .collect();
+  let cfg = TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(magics);
+  let (chunks, cancelled) = wire_chunks(seg);
+  let (res, frames) = run_loopback(&cfg, chunks, cancelled);
+  let action = last["action"].as_str().expect("action").to_owned();
+  if cancelled {
+    return if res == Err(TcpTransportError::Closed) && frames.is_empty() {
+      Ok(())
+    } else {
+      Err(Divergence { run: run.into(), action, detail: format!("expected Closed, got {res:?}") })
+    };
+  }
+  let exp_failed = last["connection"]["phase"]["tag"] == "Failed";
+  let exp_count = usize::try_from(last["connection"]["count"].as_u64().expect("count")).expect("usize");
+  let exp_lane = u8::try_from(last["connection"]["lastFrame"]["lane"].as_u64().expect("lane")).expect("u8");
+  let exp_decl = usize::try_from(last["connection"]["lastFrame"]["declared"].as_u64().expect("decl")).expect("usize");
+  let last_ok = exp_count == 0 || frames.last().copied() == Some((exp_lane, exp_decl));
+  if exp_failed != res.is_err() || frames.len() != exp_count || !last_ok {
+    let detail = format!(
+      "exp failed={exp_failed} n={exp_count} last=({exp_lane},{exp_decl}); got {res:?} n={} last={:?}",
+      frames.len(),
+      frames.last()
+    );
+    return Err(Divergence { run: run.into(), action, detail });
+  }
+  Ok(())
 }
 
 fn segments(steps: &[Value]) -> Vec<&[Value]> {
@@ -134,61 +187,103 @@ fn segments(steps: &[Value]) -> Vec<&[Value]> {
 fn std_remote_tcp_replays_positive_runs() {
   let (clock, mut timer) = (StdRemoteClock::new(), StdRemoteTimer::new());
   let t0 = clock.now_nanos();
+  timer.schedule_once(TimerKey::HandshakeTimeout, dilated(Duration::from_secs(60)));
   timer.schedule_once(TimerKey::HandshakeTimeout, Duration::ZERO);
-  assert_eq!(timer.poll_due(Instant::now()), vec![TimerKey::HandshakeTimeout]);
-  TracingFlightRecorder::new().handshake("pekko://sys@127.0.0.1:25520", None);
+  timer.schedule_with_fixed_delay(TimerKey::HandshakeRetry, Duration::ZERO);
+  timer.schedule_once(TimerKey::LivenessProbe, Duration::ZERO);
+  timer.cancel(TimerKey::LivenessProbe);
+  let now = Instant::now();
+  assert_eq!(timer.poll_due(now), vec![TimerKey::HandshakeTimeout, TimerKey::HandshakeRetry]);
+  assert_eq!(timer.poll_due(now), vec![TimerKey::HandshakeRetry]);
   assert!(clock.now_nanos() >= t0);
   let runs: BTreeMap<String, Vec<Value>> =
     serde_json::from_str(include_str!("../../fraktor-remote-kernel/tests/remote_framing_traces.json")).expect("json");
   for (name, steps) in &runs {
     for seg in segments(steps) {
-      if !seg.iter().any(|s| s["action"] == "cancelConnection") {
-        assert!(replay_seg(seg), "positive `{name}` diverged");
-      }
+      replay_seg(name, seg).unwrap_or_else(|div| panic!("positive divergence: {div:?}"));
     }
   }
 }
 
 #[test]
 fn std_remote_tcp_rejects_negative_control_runs() {
-  for (label, json) in [
-    ("unknown_stream", include_str!("../../fraktor-remote-kernel/tests/remote_framing_unknown_stream_traces.json")),
+  let cases = [
     (
-      "unconfigured_magic",
+      "bugRouteUnknownStreamTest",
+      "beginEmitWith(true, false)",
+      include_str!("../../fraktor-remote-kernel/tests/remote_framing_unknown_stream_traces.json"),
+    ),
+    (
+      "rejectsWrongHeaderTest",
+      "readMagic(4, \"WRON\")",
       include_str!("../../fraktor-remote-kernel/tests/remote_framing_unconfigured_magic_traces.json"),
     ),
-    ("large_limit", include_str!("../../fraktor-remote-kernel/tests/remote_framing_large_limit_traces.json")),
     (
-      "discard_complete_at_eof",
+      "frameLimitsTest",
+      "readLength(List(1, 0, 4, 0))",
+      include_str!("../../fraktor-remote-kernel/tests/remote_framing_large_limit_traces.json"),
+    ),
+    (
+      "bugDiscardCompleteAtEofTest",
+      "finishEmitWith(true, false)",
       include_str!("../../fraktor-remote-kernel/tests/remote_framing_discard_complete_at_eof_traces.json"),
     ),
-  ] {
+  ];
+  for (exp_run, exp_action, json) in cases {
     let runs: BTreeMap<String, Vec<Value>> = serde_json::from_str(json).expect("json");
-    assert!(
-      runs.values().any(|steps| segments(steps).into_iter().any(|s| !replay_seg(s))),
-      "negative `{label}` did not diverge"
-    );
+    let div = segments(&runs[exp_run]).into_iter().find_map(|s| replay_seg(exp_run, s).err()).expect("divergence");
+    assert_eq!((div.run.as_str(), div.action.as_str()), (exp_run, exp_action));
   }
 }
 
 #[test]
-fn second_read_after_fatal_framing_error_fails_closed() {
+fn adaptor_edge_cases_and_reentrancy() {
   let cfg = TcpBindConfig::new("127.0.0.1", 0);
   let rec = RecordingFlightRecorder::new();
-  let listener = StdTcpListener::bind(&cfg, &rec).expect("bind");
-  let (addr, c_cfg) = (listener.local_addr(), cfg.clone());
+  let l = StdTcpListener::bind(&cfg.clone().with_bind_host(""), &rec).expect("empty bind_host");
+  assert_eq!((l.bind_host(), l.canonical_host(), l.canonical_port()), ("127.0.0.1", "127.0.0.1", l.bind_port()));
+  let (addr, c_cfg) = (l.local_addr(), cfg.clone());
   let w = thread::spawn(move || {
     let mut c = StdTcpConnection::connect(addr, &c_cfg).expect("connect");
     c.write(b"WRONPEKK\x02\x00\x00\x00\x00");
     c.shutdown_write().expect("shutdown_write");
     c.close();
   });
-  let mut srv = listener.accept().expect("accept");
+  let mut srv = l.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
-  let mut sink = CountSink::default();
+  let mut sink = RecordSink::default();
   assert_eq!(srv.read_frames_into(&mut sink), Err(TcpTransportError::InvalidMagic));
   assert_eq!(srv.read_frames_into(&mut sink), Err(TcpTransportError::Closed));
-  assert_eq!(sink.0, 0);
-  listener.close(&rec);
+  l.close(&rec);
   w.join().expect("join");
+  let big = cfg.with_frame_limits(524_288, 2 * 1024 * 1024);
+  let chunks = vec![b"PEKK\x02".to_vec(), 262_145i32.to_le_bytes().to_vec(), vec![0xAB; 262_145]];
+  assert_eq!(run_loopback(&big, chunks, false), (Ok(1), vec![(2, 262_145)]));
+  struct ReentrantSub;
+  impl Subscriber for ReentrantSub {
+    fn register_callsite(&self, _: &'static Metadata<'static>) -> Interest {
+      TracingFlightRecorder::new().transport_lifecycle("reentrant", "nested");
+      Interest::always()
+    }
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+      true
+    }
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+      Id::from_u64(1)
+    }
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn event(&self, _: &Event<'_>) {}
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
+  }
+  dispatcher::with_default(&Dispatch::new(ReentrantSub), || {
+    TracingFlightRecorder::new().handshake("pekko://sys@127.0.0.1:25520", None);
+  });
+}
+
+#[test]
+#[should_panic(expected = "accepted tcp-magic list must not be empty")]
+fn empty_accepted_magic_panics() {
+  drop(TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(Vec::new()));
 }

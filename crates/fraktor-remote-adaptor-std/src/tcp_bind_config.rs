@@ -27,10 +27,12 @@ pub struct TcpBindConfig {
   pub(crate) bind_host: Option<String>,
   pub(crate) bind_port: Option<u16>,
   pub(crate) accepted_magic: Vec<[u8; 4]>,
+  pub(crate) max_frame_size: usize,
+  pub(crate) max_large_frame_size: usize,
 }
 
 impl TcpBindConfig {
-  /// Creates a plain Artery TCP configuration with Pekko defaults.
+  /// Creates a plain Artery TCP configuration with Pekko defaults (256 KiB / 2 MiB limits).
   #[must_use]
   pub fn new(canonical_host: impl Into<String>, canonical_port: u16) -> Self {
     Self {
@@ -40,6 +42,8 @@ impl TcpBindConfig {
       bind_host: None,
       bind_port: None,
       accepted_magic: vec![*b"PEKK", *b"AKKA"],
+      max_frame_size: 256 * 1024,
+      max_large_frame_size: 2 * 1024 * 1024,
     }
   }
 
@@ -65,9 +69,21 @@ impl TcpBindConfig {
   }
 
   /// Overrides the accepted 4-byte `tcp-magic` prefixes (first entry is used outbound).
+  ///
+  /// # Panics
+  /// Panics if `magic` is empty (`ArterySettings.scala:123-125`).
   #[must_use]
   pub fn with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self {
+    assert!(!magic.is_empty(), "accepted tcp-magic list must not be empty");
     self.accepted_magic = magic;
+    self
+  }
+
+  /// Overrides the ordinary and large lane maximum frame sizes in bytes.
+  #[must_use]
+  pub const fn with_frame_limits(mut self, max_frame_size: usize, max_large_frame_size: usize) -> Self {
+    self.max_frame_size = max_frame_size;
+    self.max_large_frame_size = max_large_frame_size;
     self
   }
 

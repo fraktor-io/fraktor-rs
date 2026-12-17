@@ -148,7 +148,7 @@ impl StdTcpConnection {
       | Phase::Length => {
         let Some(raw) = self.push4(byte) else { return Ok(false) };
         let len = usize::try_from(i32::from_le_bytes(raw)).map_err(|_| TcpTransportError::InvalidFrameLength)?;
-        let max = if self.stream_id == Some(3) { 2 * 1024 * 1024 } else { 256 * 1024 };
+        let max = if self.stream_id == Some(3) { self.config.max_large_frame_size } else { self.config.max_frame_size };
         if len > max {
           return Err(TcpTransportError::FrameTooLarge);
         }
