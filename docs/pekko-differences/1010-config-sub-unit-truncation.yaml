@@ -1,0 +1,7 @@
+category: Intended difference (exact decimal arithmetic for unit values)
+topic: Duration and memory-size values finer than one nanosecond or one byte in `fraktor-config-kernel`
+pekko_source: ''
+current_behavior: Pekko v2.0.0 reads durations and sizes through Lightbend `config` v1.4.9, whose `HOCON.md` specifies the unit spellings but no rounding rule below one nanosecond or one byte. In fraktor, a value such as `1.5ns` or `0.5B` is converted with exact decimal arithmetic and truncated toward zero, so `1.5ns` reads as 1 ns and `0.5B` as 0 bytes. Values that need more precision than a double may differ from the upstream library in the last unit.
+issue: '#1010'
+resolution_plan: Keep. The project owner approved this difference on 2026-12-18 (design decision OD-11 in `docs/design/config-hocon-architecture.md`).
+status: —

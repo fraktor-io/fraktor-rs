@@ -63,6 +63,14 @@ name = "flush_on_shutdown_spec"
 path = "tests/flush_on_shutdown_spec.rs"
 
 [[test]]
+name = "system_message_acker_spec"
+path = "tests/system_message_acker_spec.rs"
+
+[[test]]
+name = "system_message_delivery_spec"
+path = "tests/system_message_delivery_spec.rs"
+
+[[test]]
 name = "duplicate_handshake_spec"
 path = "tests/duplicate_handshake_spec.rs"
 
