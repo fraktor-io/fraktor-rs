@@ -28,7 +28,7 @@ mod support {
 use core::time::Duration;
 
 use fraktor_remote_kernel::kernel::{
-  quarantine::{InboundPacket, InboundPacketKind, InboundQuarantineCheck},
+  quarantine::{InboundPacket, InboundPacketKind, InboundQuarantineCheck, InboundQuarantineEnvelope},
   shutdown::{
     ArteryTransportShutdown, IdleShutdownSettings, OutboundIdleAssociation, OutboundStreamState, TransportShutdownPhase,
   },
@@ -121,7 +121,13 @@ fn echo_after_quarantine(harmless: bool, propagate_harmless: bool) {
   let ping = InboundPacket::new(REMOTE_UID, StreamId::Ordinary, InboundPacketKind::Payload, propagate_harmless);
   let policy = association.quarantine_policy(REMOTE_UID);
   assert!(policy.is_quarantined() && policy.is_harmless() == harmless);
-  assert!(InboundQuarantineCheck::can_reply(policy, &ping), "Quarantined must be sent back to the remote system");
+  let decision = InboundQuarantineCheck::check(policy, InboundQuarantineEnvelope::current(ping));
+  assert!(!decision.delivered() && decision.replied(), "the ping is dropped and Quarantined is sent back");
+  // The reply is `Quarantined(local, remote#originUid)`; the remote system publishes
+  // `ThisActorSystemQuarantinedEvent` because `to` is its own UID (`ArteryTransport.scala:591-599`).
+  assert_eq!(decision.envelope().packet().origin_uid(), REMOTE_UID);
+  assert!(association.send_control(at(2_000)));
+  assert_eq!(association.stop_quarantined_due(), Some(at(5_000)), "control sends restart the stop timer");
 }
 
 #[test]
@@ -326,25 +332,42 @@ fn remote_idle_shutdown_replay() {
 #[test]
 fn remote_idle_shutdown_rejects_mutants() {
   let cases = [
-    (include_str!("remote_idle_shutdown_traffic_keeps_idle_traces.json"), "idleStopAndResumeTest", 4, "send"),
+    (
+      include_str!("remote_idle_shutdown_traffic_keeps_idle_traces.json"),
+      "idleStopAndResumeTest",
+      4,
+      "send",
+      "lastUsed",
+      3,
+      0,
+    ),
     (
       include_str!("remote_idle_shutdown_removal_leaks_idle_timer_traces.json"),
       "unknownPeerRemovalTest",
       3,
       "removeUnused",
+      "idleNext",
+      -1,
+      12,
     ),
     (
       include_str!("remote_idle_shutdown_stale_timeout_reshuts_transport_traces.json"),
       "transportStreamsTimeoutTest",
       6,
       "streamsTimeout",
+      "tsCount",
+      1,
+      2,
     ),
   ];
-  for (json_text, run, expected_step, expected_action) in cases {
+  for (json_text, run, expected_step, expected_action, field, actual, mutant) in cases {
     let traces = load::<Value>(json_text);
     let mut harness = Harness::new();
     let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("mutant must diverge");
     assert_eq!((diff.step, diff.action.as_str()), (expected_step, expected_action), "{run}");
-    assert_ne!(diff.actual, diff.expected, "{run}");
+    let fields = diff.expected.as_object().expect("state object").keys();
+    let differing: Vec<&String> = fields.filter(|key| diff.actual[*key] != diff.expected[*key]).collect();
+    assert_eq!(differing, [field], "{run}: only {field} may diverge");
+    assert_eq!((&diff.actual[field], &diff.expected[field]), (&bigint(actual), &bigint(mutant)), "{run}");
   }
 }

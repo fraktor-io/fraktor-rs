@@ -68,10 +68,13 @@ module remote_idle_shutdown {
     ordinary' = "active", control' = control, killSwitch' = killSwitch,
   }
   // Rematerializing the control stream re-arms an idle timer cancelled by a quarantine abort.
+  // Injected control messages bypass OutboundHandshake, so they keep the idle age; a send to a
+  // quarantined peer restarts stop-quarantined-after-idle (Association.sendControl).
   action sendControl: bool = all {
     not(removed), keepTransport, keepQuarantine,
-    idleNext' = if (idleNext < 0) now + INITIAL_DELAY else idleNext, stopNext' = stopNext,
-    now' = now, lastTraffic' = lastTraffic, lastUsed' = now,
+    idleNext' = if (idleNext < 0) now + INITIAL_DELAY else idleNext,
+    stopNext' = if (currentQuarantined) now + STOP_QUARANTINED else stopNext,
+    now' = now, lastTraffic' = lastTraffic, lastUsed' = lastUsed,
     ordinary' = ordinary, control' = "active", killSwitch' = true,
   }
   action quarantine: bool = all {
@@ -179,8 +182,8 @@ module remote_idle_shutdown {
       .then(handshake(2)).then(send)
 
   run quarantineRemovalTest =
-    init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(fireTimers).then(fireTimers)
-      .then(fireTimers).then(removeUnused).then(staleTick)
+    init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(elapse(2)).then(sendControl)
+      .then(fireTimers).then(fireTimers).then(fireTimers).then(fireTimers).then(removeUnused).then(staleTick)
 
   run abortRearmTest =
     init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(fireTimers).then(fireTimers)

@@ -161,8 +161,10 @@ impl OutboundIdleAssociation {
 
   /// Sends a control message at `now`, reopening the control stream and its connection.
   ///
-  /// Rematerializing the control stream arms the idle timer again when a quarantine abort
-  /// cancelled it (`runOutboundControlStream` calls `setupIdleTimer`).
+  /// Control messages are injected after `OutboundHandshake`, so they leave the idle age alone.
+  /// Rematerializing the control stream re-arms an idle timer cancelled by a quarantine abort
+  /// (`setupIdleTimer`), and a send to a quarantined peer restarts `stop-quarantined-after-idle`
+  /// (`Association.sendControl`).
   pub fn send_control(&mut self, now: Duration) -> bool {
     if self.is_removed() {
       return false;
@@ -170,7 +172,9 @@ impl OutboundIdleAssociation {
     if self.idle_timer.is_none() {
       self.idle_timer = Some(now.saturating_add(self.settings.idle_timer_initial_delay()));
     }
-    self.last_used = now;
+    if self.is_current_quarantined() {
+      self.stop_quarantined_timer = Some(now.saturating_add(self.settings.stop_quarantined_after_idle));
+    }
     self.control = OutboundStreamState::Active;
     self.control_idle_kill = true;
     true

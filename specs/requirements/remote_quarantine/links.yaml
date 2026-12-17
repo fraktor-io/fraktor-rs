@@ -402,6 +402,6 @@ gaps:
 - id: GAP-RQU-002
   issue: '#443'
   reason: >-
-    The quarantine scenarios cover parts of lane shutdown and notification behavior.
-    The eight OutboundIdleShutdownSpec transport tests for idle stop and resume,
-    association removal, echo notifications and inbound compression cleanup remain unported.
+    The eight OutboundIdleShutdownSpec cases are ported in kernel::shutdown and verified by
+    the separate model remote_idle_shutdown.qnt (mbt-replays/remote-idle-shutdown.json).
+    This domain links only remote_quarantine.qnt, so the cases stay mapped to this gap.

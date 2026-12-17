@@ -18,15 +18,19 @@
 use fraktor_remote_kernel::kernel::shutdown::{ArteryTransportShutdown, TransportShutdownPhase};
 
 const CONTROL_STREAM_ID: u8 = 1;
+const PEER_UID: u64 = 7001;
 
 fn assert_transport_shuts_down(scheduler_available: bool) {
   let mut t = ArteryTransportShutdown::new();
   assert!(t.register_inbound_stream(CONTROL_STREAM_ID));
+  assert!(t.register_association_stream(PEER_UID, CONTROL_STREAM_ID));
   assert!(t.shutdown());
   assert_eq!(t.phase(), TransportShutdownPhase::Flushing);
   t.on_flush_finished(scheduler_available);
   if scheduler_available {
     assert_eq!(t.phase(), TransportShutdownPhase::DrainingStreams);
+    t.on_stream_completed(CONTROL_STREAM_ID);
+    assert_eq!(t.phase(), TransportShutdownPhase::DrainingStreams, "a stalled association stream still blocks");
     assert!(t.streams_timeout_armed());
     assert_eq!(t.transport_shutdown_count(), 0);
     t.on_streams_timeout();
@@ -38,6 +42,7 @@ fn assert_transport_shuts_down(scheduler_available: bool) {
   assert_eq!(t.phase(), TransportShutdownPhase::Terminated);
   assert!(!t.shutdown());
   t.on_stream_completed(CONTROL_STREAM_ID);
+  t.on_association_stream_completed(PEER_UID, CONTROL_STREAM_ID);
   t.on_streams_timeout();
   assert_eq!(t.phase(), TransportShutdownPhase::Terminated);
   assert_eq!(t.transport_shutdown_count(), 1);

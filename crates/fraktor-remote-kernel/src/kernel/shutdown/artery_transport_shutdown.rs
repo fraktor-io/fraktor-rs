@@ -25,7 +25,9 @@ use super::TransportShutdownPhase;
 #[derive(Debug, Clone, Default)]
 pub struct ArteryTransportShutdown {
   phase: TransportShutdownPhase,
-  pending_streams: BTreeSet<u8>,
+  /// Pending stream completions: `(Some(peer_uid), queue_index)` per association stream and
+  /// `(None, stream_id)` per inbound stream (`ArteryTransport.streamsCompleted`).
+  pending_streams: BTreeSet<(Option<u64>, u8)>,
   streams_timeout_armed: bool,
   transport_shutdown_count: u32,
 }
@@ -60,7 +62,7 @@ impl ArteryTransportShutdown {
     self.streams_timeout_armed
   }
 
-  /// Number of inbound streams that have not completed yet.
+  /// Number of association and inbound streams that have not completed yet.
   #[must_use]
   pub fn pending_streams(&self) -> usize {
     self.pending_streams.len()
@@ -68,7 +70,13 @@ impl ArteryTransportShutdown {
 
   /// Registers a materialized inbound stream (`updateStreamMatValues`) while running.
   pub fn register_inbound_stream(&mut self, stream_id: u8) -> bool {
-    self.phase == TransportShutdownPhase::Running && self.pending_streams.insert(stream_id)
+    self.phase == TransportShutdownPhase::Running && self.pending_streams.insert((None, stream_id))
+  }
+
+  /// Registers a materialized outbound stream of the association to `peer_uid`, which shutdown
+  /// awaits before inbound streams (`Association.streamsCompleted`).
+  pub fn register_association_stream(&mut self, peer_uid: u64, queue_index: u8) -> bool {
+    self.phase == TransportShutdownPhase::Running && self.pending_streams.insert((Some(peer_uid), queue_index))
   }
 
   /// Starts shutdown and flushing; returns `false` when shutdown already started, in which case
@@ -97,9 +105,18 @@ impl ArteryTransportShutdown {
     }
   }
 
-  /// An inbound stream completed; the last one starts transport shutdown while draining.
+  /// An inbound stream completed; the last pending stream starts transport shutdown while draining.
   pub fn on_stream_completed(&mut self, stream_id: u8) {
-    self.pending_streams.remove(&stream_id);
+    self.complete_stream((None, stream_id));
+  }
+
+  /// An association outbound stream completed (`Association.streamsCompleted`).
+  pub fn on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8) {
+    self.complete_stream((Some(peer_uid), queue_index));
+  }
+
+  fn complete_stream(&mut self, key: (Option<u64>, u8)) {
+    self.pending_streams.remove(&key);
     if self.phase == TransportShutdownPhase::DrainingStreams && self.pending_streams.is_empty() {
       self.begin_transport_shutdown();
     }
