@@ -62,6 +62,13 @@ quint:
     - init
     - step
     - idle
+  - spec: crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+    - idle
   - spec: crates/fraktor-actor/specs/coordinated_shutdown_watcher.qnt
     invariant_root: invariant
     step_action: step
@@ -629,8 +636,18 @@ scenarios:
     - coordinated_shutdown_system::addUserHookRefusedDuringShutdownInProgressTest
     - coordinated_shutdown_system::discardedUserHookClearsRegistrationTest
     - coordinated_shutdown_system::reentrantHookCallbackSucceedsTest
+    - coordinated_shutdown_duplicate_drop::duplicateCandidateRaceCancelsLoserHookTest
+    - coordinated_shutdown_duplicate_drop::duplicateCandidateRacePreservesUserHookTest
+    - coordinated_shutdown_duplicate_drop::dropPublishedWithoutTerminationCancelsOnlySystemHookTest
+    - coordinated_shutdown_duplicate_drop::hooksDisabledSkipsSystemHookRegistrationTest
+    - coordinated_shutdown_duplicate_drop::runByHookOffSkipsSystemHookRegistrationTest
     quint_invariants:
     - coordinated_shutdown_system::invariant
+    - coordinated_shutdown_duplicate_drop::droppedLoserNeverRetainsSystemHook
+    - coordinated_shutdown_duplicate_drop::droppedWinnerNeverRetainsSystemHook
+    - coordinated_shutdown_duplicate_drop::terminatedSystemNeverRetainsWinnerHook
+    - coordinated_shutdown_duplicate_drop::disabledHooksNeverRegister
+    - coordinated_shutdown_duplicate_drop::hookBookkeepingBalances
     quint_actions:
     - coordinated_shutdown_system::addUserHook
     - coordinated_shutdown_system::cancelUserHook
@@ -640,11 +657,18 @@ scenarios:
     - coordinated_shutdown_system::endShutdownInProgress
     - coordinated_shutdown_system::discardUserHook
     - coordinated_shutdown_system::reenterAddUserHook
+    - coordinated_shutdown_duplicate_drop::racePublish
+    - coordinated_shutdown_duplicate_drop::publishSingle
+    - coordinated_shutdown_duplicate_drop::addUserHook
+    - coordinated_shutdown_duplicate_drop::completeTermination
+    - coordinated_shutdown_duplicate_drop::dropPublishedWithoutTermination
     mbt_replays:
     - mbt-replays/coordinated-shutdown-system.json
+    - mbt-replays/coordinated-shutdown-duplicate-drop.json
     - mbt-replays/coordinated-shutdown-hook-exit.json
     rust_tests:
     - crates/fraktor-actor/tests/coordinated_shutdown_system_mbt_test.rs::coordinated_shutdown_system_replays_every_run_of_the_spec
+    - crates/fraktor-actor/tests/coordinated_shutdown_duplicate_drop_mbt_test.rs::coordinated_shutdown_duplicate_drop_replays_positive_runs
     - crates/fraktor-actor/tests/coordinated_shutdown_hook_exit_mbt_test.rs::coordinated_shutdown_hook_exit_replays_hook_running_scenarios
     - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_off_terminate_off
     - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_off

@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+use crate::{aggregate, unknown, Digest, Row, Status, Written};
+use alloc::{
+  collections::{BTreeMap, BTreeSet},
+  format,
+  string::String,
+  vec::Vec,
+};
+#[derive(Default)]
+pub struct Journal {
+  pub acknowledged: Written,
+  pub uncertain: Written,
+  pub history: BTreeMap<String, Vec<String>>,
+  pub failed: bool,
+  pub blocked: BTreeSet<String>,
+  deferred: BTreeSet<String>,
+}
+impl Journal {
+  pub fn record(&mut self, h: &str, s: Status, ok: bool, correcting: bool) {
+    let events = self.history.entry(h.into()).or_default();
+    if ok {
+      events.push(format!("published {}", s.0));
+      self.acknowledged.insert(h.into(), s);
+      self.uncertain.remove(h);
+    } else {
+      self.failed = true;
+      if correcting {
+        events.push(format!("correction unconfirmed ({}), stale success possible", s.0));
+        self.blocked.insert(h.into());
+      } else {
+        events.push(format!("{} response lost or rejected", s.0));
+        self.uncertain.insert(h.into(), s);
+      }
+    }
+  }
+
+  pub fn correction(&mut self, h: &str, rows: Option<&[Row]>, digest: Digest) -> Option<Status> {
+    let sent = self.uncertain.get(h)?;
+    let observed = rows.map(|r| aggregate(r, digest)).unwrap_or_else(unknown);
+    if let Some(current) = rows {
+      if !current.is_empty()
+        && observed == *sent
+        && current.iter().all(|r| r.previous.as_ref().is_some_and(|(s, d)| s == sent.0 && d == &sent.1))
+      {
+        self.history.entry(h.into()).or_default().push(format!("{} confirmed by reread", sent.0));
+        self.acknowledged.insert(h.into(), sent.clone());
+        self.uncertain.remove(h);
+        return None;
+      }
+    }
+    // No successful rewrite from incomplete or ambiguous evidence in this run.
+    if matches!(observed.0, "success" | "pending") {
+      if sent.0 == "failure" {
+        return Some(sent.clone());
+      }
+      if let Some(last) = self.acknowledged.get(h).filter(|s| s.0 == "failure") {
+        return Some(last.clone());
+      }
+      if rows.is_some_and(|current| current.iter().any(Row::was_blocked)) {
+        return Some(Status("failure", "Prior blocker awaiting confirmation".into()));
+      }
+    }
+    if observed.0 == "success" {
+      Some(unknown())
+    } else {
+      Some(observed)
+    }
+  }
+
+  pub fn needs_correction(&self, h: &str) -> bool {
+    self.acknowledged.get(h).is_some_and(|v| v.0 == "success")
+  }
+
+  pub fn outstanding(&self) -> usize {
+    self
+      .acknowledged
+      .iter()
+      .filter(|(h, s)| s.0 == "success" && !self.blocked.contains(*h) && !self.uncertain.contains_key(*h))
+      .count()
+      + self.uncertain.keys().filter(|h| !self.blocked.contains(*h)).count()
+  }
+
+  pub fn can_send(&self, head: &str, correcting: bool) -> bool {
+    !self.blocked.contains(head) && (correcting || !self.deferred.contains(head))
+  }
+
+  pub fn unsent(&mut self, head: &str, status: &Status, correcting: bool) {
+    self.failed = true;
+    self.history.entry(head.into()).or_default().push(format!(
+      "{} not sent (budget or launch failure){}",
+      status.0,
+      if correcting { ", correction unavailable, stale success possible" } else { "" }
+    ));
+    if correcting {
+      self.blocked.insert(head.into());
+    } else {
+      self.deferred.insert(head.into());
+    }
+  }
+}

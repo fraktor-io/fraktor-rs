@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+import MergeGroupGate
+
+#print axioms MergeGroupGate.merge_group_skips_ci_quint
+#print axioms MergeGroupGate.merge_group_skips_quint_verify_pr
+#print axioms MergeGroupGate.merge_group_skips_quint_verify_schedule
+#print axioms MergeGroupGate.merge_group_all_three_gates_pass
+#print axioms MergeGroupGate.merge_group_fraktor_gate_requires_core
+#print axioms MergeGroupGate.merge_group_quint_verify_gate_requires_changes_and_skip
+#print axioms MergeGroupGate.pr_ready_fraktor_gate_requires_quint
+#print axioms MergeGroupGate.pr_ready_quint_verify_gate_requires_pr_success
+#print axioms MergeGroupGate.pr_ready_quint_verify_gate_requires_full_success
+#print axioms MergeGroupGate.pr_ready_quint_skipped_fails_closed
+#print axioms MergeGroupGate.pr_ready_runs_ci_quint
+#print axioms MergeGroupGate.pr_ready_runs_quint_verify_pr
+#print axioms MergeGroupGate.push_main_runs_ci_quint
+#print axioms MergeGroupGate.schedule_runs_quint_verify_full
+#print axioms MergeGroupGate.merge_group_triggers_no_downstream
+#print axioms MergeGroupGate.downstream_event_isolation

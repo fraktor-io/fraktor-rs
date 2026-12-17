@@ -317,12 +317,14 @@
   },
   "coordinated-shutdown-hooks": {
     "mbt": [
-      "coordinated-shutdown-system"
+      "coordinated-shutdown-system",
+      "coordinated-shutdown-duplicate-drop"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#invariant"
+      "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt#invariant",
+      "crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt#invariant"
     ],
-    "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks."
+    "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks, including duplicate extension-candidate Shared::drop cleanup (#867)."
   },
   "coordinated-shutdown-process-exit": {
     "lean": [
@@ -3125,5 +3127,18 @@
       "crates/fraktor-actor/specs/serialized_suspendable_execution_context.qnt#invariant"
     ],
     "scope": "投入順の直列実行、1 回の掃き出しで throughput 件までの実行、一時停止中の手放しと再開時の再投入を、Quint の不変条件と実 Rust の再生で照合する。負の対照 serialized-suspendable-execution-context-mutants を退ける。"
+  },
+  "remote-control-junction": {
+    "mbt": [
+      "remote-control-junction"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#inboundDemandPreservedOnControl",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#stoppedClearsObserversAndBuffer",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundBufferRespectsControlCap",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#outboundEmittedWithinDemand",
+      "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt#laneBoundsHold"
+    ],
+    "scope": "InboundControlJunction のサイドチャネル分岐・需要保全・停止時オブザーバ解放、OutboundControlJunction の有界制御メッセージ注入・バックプレッシャ、ActorSelectionQueueDistributor のレーン分配境界を Quint と実経路 MBT で検証する。"
   }
 }

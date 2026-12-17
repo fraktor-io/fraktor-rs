@@ -193,11 +193,7 @@ fn terminate_and_death_watch_notification_are_suppressed() {
 
   shared.route_system_undeliverable(SystemMessage::Terminate, target.clone(), &dead_letters);
   shared.route_system_undeliverable(
-    SystemMessage::DeathWatchNotification {
-      actor: child.clone(),
-      existence_confirmed: true,
-      address_terminated: false,
-    },
+    SystemMessage::DeathWatchNotification { actor: child, existence_confirmed: true, address_terminated: false },
     target.clone(),
     &dead_letters,
   );
@@ -421,11 +417,7 @@ fn replacing_the_event_sink_drops_the_old_one_outside_the_lock() {
   let (shared, _bus, (dead_events, _suppressed_events)) = shared_with_dead_letter_buckets(&mut executor);
   let dead_letters = executor.dead_letters();
   let dropped = Arc::new(AtomicBool::new(false));
-  shared.set_event_sink(Arc::new(ReenteringSink {
-    owner: shared.clone(),
-    dead_letters: dead_letters.clone(),
-    dropped: dropped.clone(),
-  }));
+  shared.set_event_sink(Arc::new(ReenteringSink { owner: shared.clone(), dead_letters, dropped: dropped.clone() }));
   let replacement = Arc::new(CountingSink::default());
 
   shared.set_event_sink(replacement.clone());
