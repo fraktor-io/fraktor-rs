@@ -139,7 +139,7 @@ fn bounded_stash_matches_the_vecdeque_model() {
       if fits {
         stash.push_back(text.clone());
       }
-      stasher.tell(Box::leak(text.clone().into_boxed_str()) as &'static str, test_actor.clone());
+      stasher.tell(Box::leak(text.into_boxed_str()) as &'static str, test_actor.clone());
       let reply = kit.expect_msg_type::<&'static str>();
       assert_eq!(reply, if fits { "ok" } else { "overflow" }, "seed {seed} round {round} message {i}");
     }
@@ -153,7 +153,7 @@ fn bounded_stash_matches_the_vecdeque_model() {
       expected.push(Observed::Text(kept.clone()));
     }
 
-    stasher.tell("world", test_actor.clone());
+    stasher.tell("world", test_actor);
     let mut observed: Vec<Observed> = Vec::new();
     for _ in 0..expected.len() {
       let received = kit.receive_n(1, Duration::from_secs(3));

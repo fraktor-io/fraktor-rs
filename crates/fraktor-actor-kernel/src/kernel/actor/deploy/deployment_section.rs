@@ -20,6 +20,7 @@ use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   number_of_instances::NumberOfInstances, optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection,
@@ -81,9 +82,12 @@ pub struct DeploymentSection {
   /// [`DeployError::ResizerInitialization`](super::DeployError::ResizerInitialization).
   pub optimal_size_exploring_resizer: DeploySetting<OptimalSizeExploringResizerSection>,
   /// Whether the section names a `pool-dispatcher`; the original's
-  /// `config.hasPath("pool-dispatcher")`. The key is in no default, so its
-  /// presence is the whole of it.
+  /// `config.hasPath("pool-dispatcher")`.
   pub pool_dispatcher_given: bool,
+  /// Executor kind, parallelism parameters, and `throughput` of the section's
+  /// `pool-dispatcher` (`pekko.actor.deployment.<path>.pool-dispatcher`), when
+  /// configured. Setting this also marks `pool-dispatcher` as present.
+  pub pool_dispatcher: DeploySetting<ExecutorSettings>,
   /// The `routees.paths` the group kinds read; empty by default.
   pub routees_paths: DeploySetting<Vec<String>>,
   /// The `tail-chopping-router.interval` of the section; the default
@@ -109,6 +113,7 @@ impl Default for DeploymentSection {
       resizer: DeploySetting::Given(ResizerSection::default()),
       optimal_size_exploring_resizer: DeploySetting::Given(OptimalSizeExploringResizerSection::default()),
       pool_dispatcher_given: false,
+      pool_dispatcher: DeploySetting::NotGiven,
       routees_paths: DeploySetting::Given(Vec::new()),
       tail_chopping_interval: DeploySetting::Given(TAIL_CHOPPING_INTERVAL),
       settings: BTreeMap::new(),
@@ -130,6 +135,7 @@ impl DeploymentSection {
       resizer: DeploySetting::NotGiven,
       optimal_size_exploring_resizer: DeploySetting::NotGiven,
       pool_dispatcher_given: false,
+      pool_dispatcher: DeploySetting::NotGiven,
       routees_paths: DeploySetting::NotGiven,
       tail_chopping_interval: DeploySetting::NotGiven,
       settings: BTreeMap::new(),
@@ -162,6 +168,9 @@ impl DeploymentSection {
         .with_fallback(presence(other.pool_dispatcher_given))
         .given()
         .is_some(),
+      pool_dispatcher: self
+        .pool_dispatcher
+        .with_fallback_nested(other.pool_dispatcher, ExecutorSettings::with_fallback),
       routees_paths: self.routees_paths.with_fallback(other.routees_paths),
       tail_chopping_interval: self.tail_chopping_interval.with_fallback(other.tail_chopping_interval),
       settings: layered_settings(self.settings, other.settings),
@@ -201,6 +210,18 @@ impl DeploymentSection {
   /// The `tail-chopping-router.interval` the section reads, reference.conf's default when unset.
   pub(crate) fn read_tail_chopping_interval(&self) -> Duration {
     *self.tail_chopping_interval.given_or(&TAIL_CHOPPING_INTERVAL)
+  }
+
+  /// Whether the section configures a `pool-dispatcher`, either by setting
+  /// [`pool_dispatcher_given`](Self::pool_dispatcher_given) or by providing
+  /// [`pool_dispatcher`](Self::pool_dispatcher) settings.
+  pub(crate) fn has_pool_dispatcher(&self) -> bool {
+    self.pool_dispatcher_given || self.pool_dispatcher.given().is_some()
+  }
+
+  /// The [`ExecutorSettings`] of the section's `pool-dispatcher`, when given.
+  pub(crate) fn read_pool_dispatcher(&self) -> Option<ExecutorSettings> {
+    self.pool_dispatcher.given().copied()
   }
 }
 

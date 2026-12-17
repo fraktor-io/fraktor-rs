@@ -18,6 +18,10 @@ impl Rule for InlineQualifiedPath {
     "inline-qualified-path"
   }
 
+  fn help(&self) -> &'static str {
+    "Hoist the inline qualified path to a top-level `use` declaration at the top of the file or module and reference the imported item by its short name (using an alias only on name collision), without suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
     let Some(ast) = file.ast() else {
       return;

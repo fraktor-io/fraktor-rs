@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/priority_mailbox.qnt",
+  "source": "crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "fixture": "crates/fraktor-actor/tests/priority_mailbox_drain_to_fifo_order_traces.json",
+  "test": "priority_mailbox_rejects_drain_to_fifo_order",
+  "mode": "fixture",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-actor",
+  "target": "priority_mailbox_mbt_test",
+  "job": "check",
+  "step": "cargo test"
+}

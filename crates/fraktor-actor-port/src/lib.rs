@@ -36,6 +36,7 @@ mod dispatch;
 mod dispatcher_executor;
 mod dispatcher_executor_factory;
 pub mod dns;
+pub mod executor;
 mod host;
 pub mod id;
 mod process_exit;

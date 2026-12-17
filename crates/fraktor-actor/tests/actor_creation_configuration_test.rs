@@ -560,7 +560,7 @@ fn configuration_exception_with_source_preserves_equality_debug_and_error_chain(
   let plain = ConfigurationException::new("outer".to_string());
 
   assert_ne!(wrapped, plain);
-  assert_eq!(wrapped.clone(), ConfigurationException::with_source("outer".to_string(), leaf));
+  assert_eq!(wrapped, ConfigurationException::with_source("outer".to_string(), leaf));
   assert_eq!(wrapped.to_string(), "outer");
   assert_eq!(wrapped.source().map(ToString::to_string).as_deref(), Some("leaf"));
   assert_eq!(format!("{plain:?}"), "ConfigurationException(\"outer\")");

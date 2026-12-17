@@ -198,6 +198,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::act
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::kind_after_registration(is_default_id: bool, existing: Option<DispatcherKindTag>, pinned: bool) -> DispatcherKindTag	gap-actor-domain
+pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_fallback_throughput(own: Option<u32>, builtin: Option<u32>, default_own: Option<u32>, default_registered: Option<u32>, manual_default: u32) -> u32	dispatcher-fallback-executor
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_kind(is_default_id: bool, is_builtin_non_default: bool, configured: Option<DispatcherKindTag>) -> Option<DispatcherKindTag>	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::inhabitants(&self) -> u64	dispatcher-lifecycle
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::is_live(&self) -> bool	dispatcher-lifecycle
@@ -287,6 +288,17 @@ pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::is
 pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome
 pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-ports
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
+pub const fn fraktor_actor_port::executor::ExecutorSettings::empty() -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::has_executor_overrides(&self) -> bool	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_factor(mut self, factor: f64) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_max(mut self, max: usize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_min(mut self, min: usize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_executor(mut self, executor: ExecutorKind) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_fixed_pool_size(mut self, size: usize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_factor(mut self, factor: f64) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_max(mut self, max: usize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_parallelism_min(mut self, min: usize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_throughput(mut self, throughput: u32) -> Self	data-value
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	gap-typed-runtime
@@ -378,6 +390,24 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::to_sequence_nr(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::delete_upper_sequence_nr(self, snapshot_sequence_nr: u64) -> u64	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::events_to_delete(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_every(number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool) -> Option<Self>	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_when(self, sequence_nr: u64) -> bool	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
@@ -533,6 +563,19 @@ pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) ->
 pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: u32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::peer_uid(&self) -> Option<u64>	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::uid_state(&self, quarantine_status: UidQuarantineStatus) -> RemoteUidState	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::evaluate(origin_uid: u64, connection_association: u32, registered_owner: Option<u32>, peer_uid: Option<u64>, quarantine_status: UidQuarantineStatus) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::is_delivered(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::IncarnationTransition::renews_last_used(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_harmless(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_quarantined(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::evaluate(same_as_local_address: bool, target_association: u32, existing_owner: Option<u32>) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::permits_completion(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::sends_quarantined(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
@@ -781,6 +824,12 @@ pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(se
 pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::empty() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::failed(error: StreamError) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::failing_materialization(error: StreamError) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink::new() -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink::new() -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeSource::new() -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink::new() -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::limit(&self) -> usize	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::new(limit: usize) -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::shape::InletId::index(self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::shape::InletId::new(index: usize) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::shape::OutletId::index(self) -> usize	gap-stream-runtime
@@ -809,6 +858,13 @@ pub const fn fraktor_stream_kernel::kernel::stage::StageLogic::shutdown_counter(
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::actor_ref(&self) -> &ActorRef	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::event_stream(&self) -> &EventStream	stream-stage-actor
 pub const fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::system(&self) -> &WeakActorSystem	stream-stage-actor
+pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::allow_closed_substream_recreation(&self) -> bool	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::max_substreams(&self) -> NonZeroUsize	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::with_allow_closed_substream_recreation(mut self, allow: bool) -> Self	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::SplitStage::decision(&self) -> SplitDecision	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::id(&self) -> u64	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::max_substreams(&self) -> usize	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::new(max_substreams: usize) -> Self	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::global_offset(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::last_wire_locality(&self) -> Option<WireLocality>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::wired_count(&self) -> usize	gap-stream-runtime
@@ -1177,6 +1233,10 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-v
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
+pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::COMMITTED: u8	remote-rolling-event-log
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::DIRTY: u8	remote-rolling-event-log
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::ENTRY_SIZE: usize	remote-rolling-event-log
@@ -1188,6 +1248,7 @@ pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDI
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDINARY_STREAM_ID: u8	remote-flush-and-large-stream
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
+pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1348,6 +1409,7 @@ pub enum fraktor_actor_kernel_domain::serialization::SerializerIdVerdict	seriali
 pub enum fraktor_actor_kernel_domain::supervision::HookOutcomeResolution	gap-actor-domain
 pub enum fraktor_actor_port::dns::NameserverAddressError	gap-ports
 pub enum fraktor_actor_port::dns::ResolvConfParseError	gap-ports
+pub enum fraktor_actor_port::executor::ExecutorKind	data-value
 pub enum fraktor_actor_port::id::IdGenerationError	gap-ports
 pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
@@ -1370,6 +1432,8 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
+pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
@@ -1395,6 +1459,11 @@ pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
 pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
+pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::RemoteUidState	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::UidQuarantineStatus	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::UidRegistrationDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
@@ -1415,6 +1484,7 @@ pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
 pub enum fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::compression::InflatePhase	stream-compression-stage
+pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult	stream-bounded-queue
 pub enum fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::io::NextParseStep<T>	data-value
@@ -1423,6 +1493,8 @@ pub enum fraktor_stream_kernel::kernel::io::Truncation	stream-compression-stage
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::substream::SplitDecision	stream-substream-groupby-split
+pub enum fraktor_stream_kernel::kernel::substream::SubstreamEvent<T>	stream-substream-groupby-split
 pub enum fraktor_stream_kernel::kernel::traversal::TraversalStep	gap-stream-runtime
 pub enum fraktor_stream_kernel_domain::actor_interop::AckGate	stream-actor-ref-backpressure-source
 pub enum fraktor_stream_kernel_domain::actor_interop::AckGateAdmission	stream-actor-ref-backpressure-source
@@ -2035,6 +2107,7 @@ pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings:
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::resolve_dispatcher(&self, name: &str) -> Result<Option<MailboxDefinition>, DispatchResolutionError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::resolve_mailbox(&self, name: &str) -> Result<Option<MailboxDefinition>, DispatchResolutionError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::resolve_push_timeout(&self, dispatcher: Option<&str>, mailbox: Option<&str>) -> Result<PushTimeout, DispatchResolutionError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::set_dispatcher_executor_settings(&mut self, name: &str, settings: ExecutorSettings) -> &mut Self	dispatcher-fallback-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::set_dispatcher_mailbox_kind(&mut self, name: &str, kind: MailboxKind) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::set_dispatcher_mailbox_requirement(&mut self, name: &str, requirement: MailboxRequirement) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::set_mailbox_kind(&mut self, name: &str, kind: MailboxKind) -> &mut Self	gap-actor-executor
@@ -2620,6 +2693,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::kind_of(&self, id: &
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::new(configs: Vec<DispatcherConfig>) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_defaults() -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_executor(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>, throughput: Throughput) -> Self	gap-actor-mailbox
+pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_executor_settings(mut self, id: &str, settings: ExecutorSettings) -> Self	dispatcher-fallback-executor
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_interceptor(mut self, id: &str, interceptor: Arc<dyn MessageDispatcherInterceptor>) -> Self	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_pinned(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_shutdown_timeout(mut self, id: &str, timeout: Duration) -> Self	data-value
@@ -3107,6 +3181,7 @@ pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Box<dyn FnOn
 pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
+pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor>	dispatcher-fallback-executor
 pub fn fraktor_actor_port::ExecutionHost::catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::context_id(&self) -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::current_thread_name(&self) -> Option<String>	gap-ports
@@ -3151,6 +3226,8 @@ pub fn fraktor_actor_port::dns::ResolvConfParser::parse_lines<'a, I: IntoIterato
 pub fn fraktor_actor_port::dns::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	gap-ports
 pub fn fraktor_actor_port::execution_context_id() -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::execution_host() -> &'static dyn ExecutionHost	gap-ports
+pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_threads(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize>	data-value
+pub fn fraktor_actor_port::executor::ExecutorSettings::with_fallback(self, fallback: Self) -> Self	data-value
 pub fn fraktor_actor_port::id::IdGenerator::next_id(&self) -> Result<i16, IdGenerationError>	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::close(&self)	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::is_closed(&self) -> bool	gap-ports
@@ -4297,6 +4374,18 @@ pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::outcome(&
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::state(&self) -> TerminationState	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::try_complete(&self, outcome: KillSwitchOutcome) -> bool	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch::termination_signal(&self) -> &TerminationSignal	stream-kill-switch
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage::new(buffer_size: usize) -> Self	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::complete(&self) -> Result<(), StreamError>	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::fail(&self, error: StreamError) -> Result<(), StreamError>	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::is_completed(&self) -> bool	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::offer(&self, element: T) -> QueueOfferResult	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::size(&self) -> usize	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture::value(&self) -> Option<Result<QueueOfferResult, StreamError>>	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::QueueSourceStage::new(max_buffer: usize, overflow_strategy: OverflowStrategy, max_concurrent_offers: usize) -> Self	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::complete(&self)	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::fail(&self, error: StreamError)	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::offer(&self, element: T) -> OfferFuture	stream-bounded-queue
+pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::watch_completion(&self) -> AsyncFeedback	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::framing::DelimiterFramingStage::new(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Self	stream-delimiter-runtime
 pub fn fraktor_stream_kernel::kernel::framing::FramingError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::is_empty(&self) -> bool	stream-json-framing
@@ -4617,6 +4706,15 @@ pub fn fraktor_stream_kernel::kernel::operators::SinkStage::create_logic_and_mat
 pub fn fraktor_stream_kernel::kernel::operators::SourceStage::create_logic_and_materialized_value(&self, out_conn: usize, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-source-stage-contract
 pub fn fraktor_stream_kernel::kernel::operators::WireTapStage::new(f: impl Fn(&T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::WireTapStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise::failure(&self) -> Option<StreamError>	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise::is_completed(&self) -> bool	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise::is_none(&self) -> bool	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise::is_some(&self) -> bool	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise::try_failure(&self, error: StreamError) -> bool	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise::try_success(&self, value: Option<T>) -> bool	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::is_completed(&self) -> bool	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::take_value(&self) -> Option<Result<T, StreamError>>	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::value(&self) -> Option<Result<T, StreamError>> where T: Clone	stream-basic-sources-sinks
 pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::invoke(&self, event: T)	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::invoke_with_feedback(&self, event: T) -> AsyncFeedback	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::phase(&self) -> AsyncCallbackPhase	stream-async-callback
@@ -4687,6 +4785,14 @@ pub fn fraktor_stream_kernel::kernel::stage_actor::StageActorReceive::new(receiv
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::clock(&self) -> Option<SharedClock>	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::start(system: &ActorSystem) -> Result<Self, ActorCreationError>	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor::with_drain_batch(mut self, batch: usize) -> Self	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::new(max_substreams: NonZeroUsize, key_for: impl Fn(&T) -> Result<K, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SplitStage::after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SplitStage::when(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::cancel(&self, cause: Option<StreamError>)	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::is_closed(&self) -> bool	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::poll_event(&self) -> Option<SubstreamEvent<T>>	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::pull(&self)	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::timeout(&self)	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::decide(&self, error: &StreamError) -> SupervisionDirective	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::keeps_stage_open(&self, error: &StreamError) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::new(decider: impl Fn(&StreamError) -> SupervisionDirective + Send + Sync + 'static) -> Self	gap-stream-runtime
@@ -5526,6 +5632,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::dispatcher: 
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::mailbox: DeploySetting<String>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::nr_of_instances: DeploySetting<NumberOfInstances>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::optimal_size_exploring_resizer: DeploySetting<OptimalSizeExploringResizerSection>	data-value
+pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::pool_dispatcher: DeploySetting<ExecutorSettings>	dispatcher-fallback-executor
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::pool_dispatcher_given: bool	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::resizer: DeploySetting<ResizerSection>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::routees_paths: DeploySetting<Vec<String>>	data-value
@@ -5933,6 +6040,18 @@ pub fraktor_actor_port::dns::NameserverAddressError::InvalidPort	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::Unparseable	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::UnsupportedHost	gap-ports
 pub fraktor_actor_port::dns::ResolvConfParseError::InvalidNdots	gap-ports
+pub fraktor_actor_port::executor::ExecutorKind::Default	data-value
+pub fraktor_actor_port::executor::ExecutorKind::ForkJoin	data-value
+pub fraktor_actor_port::executor::ExecutorKind::ThreadPool	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_factor: Option<f64>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_max: Option<usize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_min: Option<usize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::executor: Option<ExecutorKind>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::fixed_pool_size: Option<usize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::parallelism_factor: Option<f64>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::parallelism_max: Option<usize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::parallelism_min: Option<usize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::throughput: Option<u32>	data-value
 pub fraktor_actor_port::id::IdGenerationError::EntropyUnavailable	gap-ports
 pub fraktor_actor_port::id::IdGeneratorPolicy::EnhancedDoubleHashRandom	gap-ports
 pub fraktor_actor_port::id::IdGeneratorPolicy::SecureRandom	gap-ports
@@ -6017,6 +6136,11 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
+pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
+pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
@@ -6120,6 +6244,24 @@ pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUidOwnerMismatch	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUnknownOrigin	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::InitialRegistration	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::NewIncarnation { previous_uid: u64 }	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::Unchanged	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidKnown	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidUnknown	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::HarmlessQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::NotQuarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::Quarantined	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::AlreadyOwned	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Collision { existing_owner: u32 }	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Registered	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::RejectedSelfAddress	remote-association-state
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
@@ -6197,6 +6339,10 @@ pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Warn	gap
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::Inflating	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadHeaders	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadTrailer	data-value
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Dropped	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Enqueued	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Failure(StreamError)	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::QueueClosed	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError::NoPorts	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError::NonEagerOutputOutOfRange(usize)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError::NonEagerOutputsRequireEagerCancel	gap-stream-runtime
@@ -6233,6 +6379,11 @@ pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { del
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::PropagateFailure	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::substream::SplitDecision::SplitAfter	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SplitDecision::SplitBefore	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Complete	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Element(T)	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Fail(StreamError)	stream-substream-groupby-split
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Compose { combine: ComposeFn, reverse: bool }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::EnterIsland(u32)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::ExitIsland	gap-stream-runtime
@@ -6711,6 +6862,7 @@ pub mod fraktor_actor_kernel_domain::routing	namespace
 pub mod fraktor_actor_kernel_domain::serialization	namespace
 pub mod fraktor_actor_kernel_domain::supervision	namespace
 pub mod fraktor_actor_port::dns	namespace
+pub mod fraktor_actor_port::executor	namespace
 pub mod fraktor_actor_port::id	namespace
 pub mod fraktor_actor_port::scheduler	namespace
 pub mod fraktor_actor_port::shutdown_hook	namespace
@@ -6745,6 +6897,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
@@ -6760,6 +6913,7 @@ pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::large_message	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
+pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
@@ -6778,6 +6932,7 @@ pub mod fraktor_stream_kernel::kernel::compression	namespace
 pub mod fraktor_stream_kernel::kernel::dsl	namespace
 pub mod fraktor_stream_kernel::kernel::error	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control	namespace
+pub mod fraktor_stream_kernel::kernel::flow_control::queue	namespace
 pub mod fraktor_stream_kernel::kernel::framing	namespace
 pub mod fraktor_stream_kernel::kernel::fusing	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops	namespace
@@ -6785,9 +6940,11 @@ pub mod fraktor_stream_kernel::kernel::interpreter	namespace
 pub mod fraktor_stream_kernel::kernel::io	namespace
 pub mod fraktor_stream_kernel::kernel::materializer	namespace
 pub mod fraktor_stream_kernel::kernel::operators	namespace
+pub mod fraktor_stream_kernel::kernel::operators::basic_sources_sinks	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
 pub mod fraktor_stream_kernel::kernel::stage	namespace
 pub mod fraktor_stream_kernel::kernel::stage_actor	namespace
+pub mod fraktor_stream_kernel::kernel::substream	stream-substream-groupby-split
 pub mod fraktor_stream_kernel::kernel::supervision	namespace
 pub mod fraktor_stream_kernel::kernel::sync	namespace
 pub mod fraktor_stream_kernel::kernel::traversal	namespace
@@ -7171,6 +7328,7 @@ pub struct fraktor_actor_port::ConditionTicket	gap-ports
 pub struct fraktor_actor_port::RejectedExecution	gap-ports
 pub struct fraktor_actor_port::dns::ResolvConf	gap-ports
 pub struct fraktor_actor_port::dns::ResolvConfParser	gap-ports
+pub struct fraktor_actor_port::executor::ExecutorSettings	data-value
 pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdown-hooks
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
 pub struct fraktor_actor_typed::actor_ref::ActorRefResolver	typed-actor-ref-resolver
@@ -7244,6 +7402,9 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_persistence_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
 pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
@@ -7300,6 +7461,7 @@ pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	dat
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
+pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
@@ -7426,6 +7588,11 @@ pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitchFlow<T>	
 pub struct fraktor_stream_kernel::kernel::flow_control::TerminationSignal	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitchFlow<T>	stream-map-async
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage<T>	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue<T>	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::QueueSourceStage<T>	stream-bounded-queue
+pub struct fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::framing::DelimiterFramingStage	stream-delimiter-runtime
 pub struct fraktor_stream_kernel::kernel::framing::FramingError	data-value
 pub struct fraktor_stream_kernel::kernel::framing::JsonObjectParser	stream-json-framing
@@ -7502,6 +7669,13 @@ pub struct fraktor_stream_kernel::kernel::operators::RecoverStage<T>	gap-stream-
 pub struct fraktor_stream_kernel::kernel::operators::RecoverWithStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::SinkCompletion	stream-map-async
 pub struct fraktor_stream_kernel::kernel::operators::WireTapStage<T>	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeSource<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::shape::InletId	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::OutletId	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::SinkShape	gap-stream-runtime
@@ -7516,6 +7690,10 @@ pub struct fraktor_stream_kernel::kernel::stage::StageLogic	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActor	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActorReceive	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor	stream-stage-actor
+pub struct fraktor_stream_kernel::kernel::substream::GroupByStage<T, K>	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::SubstreamHandle<T>	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::supervision::SupervisionDecider	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::sync::LockCell<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::IslandTracking	gap-stream-runtime

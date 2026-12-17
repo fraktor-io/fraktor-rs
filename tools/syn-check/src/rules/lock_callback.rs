@@ -35,6 +35,10 @@ impl Rule for LockCallback {
     "lock-callback"
   }
 
+  fn help(&self) -> &'static str {
+    "Release the lock guard (or return the callback/value out of `LockCell::with`) before invoking callbacks, generic trait methods, `Waker::wake`, or dropping external values; do not add suppression comments."
+  }
+
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
     if paths::is_test_or_build_output(file.path()) || paths::is_bench_or_example(file.path()) {
       return;

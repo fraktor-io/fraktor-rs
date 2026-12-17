@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Single and iterator demand and immediate failure in the graph interpreter."""
+"""Basic sources and sinks demand, promise resolution, and termination in the graph interpreter."""
 
 from quint_fixtures import Mutant, stream_fixture
 
@@ -11,8 +11,23 @@ FIXTURE = stream_fixture(
         "unknownIteratorBoundTest",
         "positiveIteratorBoundTest",
         "failedSourceEmitsErrorImmediatelyTest",
+        "maybeSourceCancelAndResolveTest",
+        "maybeSourceSomeTest",
+        "maybeSourceAbruptStopTest",
+        "headAndTakeLastSinkTest",
+        "headEmptyFailsTest",
+        "takeLastAndNeverSinkTest",
+        "neverSinkCompletesWithoutPullTest",
     ),
-    fields=("phase", "emittedCount", "iterRemaining"),
+    fields=(
+        "phase",
+        "promiseState",
+        "emittedCount",
+        "iterRemaining",
+        "sinkBufLen",
+        "upstreamCancelled",
+        "pulledUpstream",
+    ),
     mutants=(
         Mutant(
             name="premature_completion",
@@ -60,6 +75,40 @@ FIXTURE = stream_fixture(
             ),
             runs=("failedSourceEmitsErrorImmediatelyTest",),
             violates=("failedSourceNeverEmits", "failedSourcePreStart"),
+        ),
+        Mutant(
+            name="maybe_cancel_pending",
+            edits=(
+                (
+                    "opMode' = opMode, phase' = 1, promiseState' = 2,",
+                    "opMode' = opMode, phase' = 1, promiseState' = 0,",
+                ),
+            ),
+            runs=("maybeSourceCancelAndResolveTest",),
+            violates=("maybeTerminalResolvesPromise", "maybeDownstreamCancel"),
+        ),
+        Mutant(
+            name="head_empty_completes",
+            edits=(("phase' = if (opMode == 3) 2 else 1,", "phase' = 1,"),),
+            runs=("headEmptyFailsTest",),
+            violates=("headEmptyFailsHeadOptionSucceeds", "headUpstreamCompleteEmpty"),
+        ),
+        Mutant(
+            name="take_last_exceeds_cap",
+            edits=(("sinkBufLen' = if (sinkBufLen < 2) sinkBufLen + 1 else 2,", "sinkBufLen' = sinkBufLen + 1,"),),
+            runs=("takeLastAndNeverSinkTest",),
+            violates=("takeLastNeverExceedsCap", "takeLastReceive"),
+        ),
+        Mutant(
+            name="never_sink_pulls",
+            edits=(
+                (
+                    "iterRemaining' = iterRemaining, emittedCount' = emittedCount,\n    sinkBufLen' = 0, upstreamCancelled' = false, pulledUpstream' = false,",
+                    "iterRemaining' = iterRemaining, emittedCount' = emittedCount,\n    sinkBufLen' = 0, upstreamCancelled' = false, pulledUpstream' = true,",
+                ),
+            ),
+            runs=("neverSinkCompletesWithoutPullTest",),
+            violates=("neverSinkNeverPulls", "neverSinkUpstreamComplete"),
         ),
     ),
 )

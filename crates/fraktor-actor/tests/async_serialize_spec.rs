@@ -241,7 +241,7 @@ fn async_and_sync_operations_round_trip_every_payload() {
       let async_serializer = serializer.as_async().expect("an async serializer");
       let binary = future_value(async_serializer.to_binary_async(&message), patience).unwrap();
       assert_eq!(binary, text.as_bytes());
-      let back = future_value(async_serializer.from_binary_async(binary.clone(), manifest.clone()), patience).unwrap();
+      let back = future_value(async_serializer.from_binary_async(binary, manifest.clone()), patience).unwrap();
       assert_eq!(payload(&back), payload(&message));
       let sync_back = ser.deserialize(&ser.serialize(&message).unwrap(), serializer.identifier(), &manifest).unwrap();
       assert_eq!(payload(&sync_back), payload(&message));

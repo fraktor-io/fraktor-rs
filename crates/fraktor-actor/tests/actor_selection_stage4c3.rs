@@ -60,7 +60,7 @@ impl Actor for TreeNode {
       let child = context
         .actor_of(Props::new(move || TreeNode::new(log.clone(), identify_log.clone())), spawn.0)
         .expect("child name is free");
-      let sender = context.sender().clone();
+      let sender = context.sender();
       context.tell(&sender, child);
       return Ok(());
     }

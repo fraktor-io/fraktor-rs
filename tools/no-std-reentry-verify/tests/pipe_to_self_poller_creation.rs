@@ -472,6 +472,7 @@ impl DeferredHarness {
         // is dropped. The outcome comes from the pipe step, as a ready pipe
         // looks pending between its poll and the release of its future.
         let piped_ready = self.piped_ready;
+        let state = self.future_b.as_ref().map(Arc::clone);
         Self::wait_until(
           self.system.as_mut(),
           || {
@@ -481,22 +482,26 @@ impl DeferredHarness {
             if piped_ready {
               live == 0 && sent == 1
             } else {
-              polled && live == 1 && sent == 0
+              let waker_installed = state.as_ref().is_some_and(|future| future.lock().unwrap().1.is_some());
+              polled && waker_installed && live == 1 && sent == 0
             }
           },
           "deferred pipe was not polled on completion",
         );
       },
       | "complete(Ok)" => {
-        let state = self.future_b.as_ref().expect("no deferred future");
+        let state = Arc::clone(self.future_b.as_ref().expect("no deferred future"));
+        Self::wait_until(
+          self.system.as_mut(),
+          || state.lock().unwrap().1.is_some(),
+          "first poll did not install a waker before complete(Ok)",
+        );
         let waker = {
           let mut g = state.lock().unwrap();
           g.0 = Some("ok");
-          g.1.take()
+          g.1.take().expect("waker was installed by the first poll")
         };
-        if let Some(waker) = waker {
-          waker.wake();
-        }
+        waker.wake();
         Self::wait_until(
           self.system.as_mut(),
           || {
@@ -683,7 +688,7 @@ fn typed_pipe_to_self_deferred_rejects_dropping_wakeup() {
   let (step, expected, actual) = *replay(&t.deferred_pipe_delivers_without_unrelated_messages_test).unwrap_err();
   assert_eq!((step, expected.action.as_str()), (2, "pollerCreationCompletes"));
   assert_eq!((expected.polls, expected.live), (0, 1));
-  assert_eq!((actual.polls, actual.live), (1, 1));
+  assert_eq!(actual, Frame { polls: 1, ..expected });
 }
 
 #[test]
@@ -693,7 +698,7 @@ fn typed_pipe_to_self_deferred_rejects_dropping_on_restart() {
   let (step, expected, actual) = *replay(&t.deferred_pipe_survives_restart_test).unwrap_err();
   assert_eq!((step, expected.action.as_str()), (2, "restartActor"));
   assert_eq!((expected.polls, expected.live), (0, 0));
-  assert_eq!((actual.polls, actual.live), (0, 1));
+  assert_eq!(actual, Frame { live: 1, ..expected });
 }
 
 #[test]
@@ -703,7 +708,7 @@ fn typed_pipe_to_self_deferred_rejects_skipping_first_poll_at_system_stop() {
   let (step, expected, actual) = *replay(&t.system_stop_releases_deferred_pipe_test).unwrap_err();
   assert_eq!((step, expected.action.as_str()), (2, "stopSystem"));
   assert_eq!((expected.polls, expected.live), (0, 0));
-  assert_eq!((actual.polls, actual.live), (1, 0));
+  assert_eq!(actual, Frame { polls: 1, ..expected });
 }
 
 #[test]
@@ -713,5 +718,9 @@ fn typed_pipe_to_self_deferred_rejects_delivering_behind_system_stop() {
   let (step, expected, actual) = *replay(&t.system_stop_dead_letters_deferred_ready_pipe_test).unwrap_err();
   assert_eq!((step, expected.action.as_str()), (2, "stopSystemBehindStop"));
   assert_eq!((expected.status.as_str(), expected.map_runs, expected.dead_lettered), ("running", 1, 0));
-  assert_eq!((actual.status.as_str(), actual.map_runs, actual.dead_lettered), ("stopped", 0, 1));
+  assert_eq!(expected.handled, ["ok"]);
+  assert_eq!(
+    actual,
+    Frame { status: "stopped".to_owned(), handled: Vec::new(), map_runs: 0, dead_lettered: 1, ..expected }
+  );
 }

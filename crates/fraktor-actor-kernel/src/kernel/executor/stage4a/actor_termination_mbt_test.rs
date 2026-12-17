@@ -811,7 +811,7 @@ impl World {
         self.system.stop(&target);
       },
       | "killGuardian" => {
-        let user_path = self.user.path().clone();
+        let user_path = self.user.path();
         self.system.actor_selection(&user_path).tell(Kill, self.system.dead_letters());
       },
       | "rootIsAFunctionRef" => {

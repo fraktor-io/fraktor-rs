@@ -64,18 +64,9 @@ impl Actor for Forwarder {
 // Original: createForwardingChain(system) = mkforwarder(mkforwarder(mkforwarder(replier)))
 fn create_forwarding_chain(spec: &mut FraktorSpec) -> ActorRef {
   let replier = spec.system_mut().actor_of(Props::new(|| Replier));
-  let inner = spec.system_mut().actor_of({
-    let forward_to = replier.clone();
-    Props::new(move || Forwarder { forward_to: forward_to.clone() })
-  });
-  let middle = spec.system_mut().actor_of({
-    let forward_to = inner.clone();
-    Props::new(move || Forwarder { forward_to: forward_to.clone() })
-  });
-  spec.system_mut().actor_of({
-    let forward_to = middle.clone();
-    Props::new(move || Forwarder { forward_to: forward_to.clone() })
-  })
+  let inner = spec.system_mut().actor_of(Props::new(move || Forwarder { forward_to: replier.clone() }));
+  let middle = spec.system_mut().actor_of(Props::new(move || Forwarder { forward_to: inner.clone() }));
+  spec.system_mut().actor_of(Props::new(move || Forwarder { forward_to: middle.clone() }))
 }
 
 // Original: Props(new Actor { def receive = { case ExpectedMessage => testActor ! ExpectedMessage } })
@@ -98,10 +89,7 @@ fn forward_actor_reference_when_invoking_forward_on_tell() {
   let mut spec = FraktorSpec::new(CUSTOM_SPEC_SYSTEM_NAME);
 
   let test_actor = spec.test_actor();
-  let reply_to = spec.system_mut().actor_of(Props::new({
-    let test_actor = test_actor.clone();
-    move || ReplyToTestActor { test_actor: test_actor.clone() }
-  }));
+  let reply_to = spec.system_mut().actor_of(Props::new(move || ReplyToTestActor { test_actor: test_actor.clone() }));
 
   let chain = create_forwarding_chain(&mut spec);
 
