@@ -19,9 +19,10 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use super::{MaybePromise, SourceStage};
+use super::MaybePromise;
 use crate::kernel::{
   error::{AbruptStageTerminationError, StreamError},
+  operators::SourceStage,
   shape::OutletId,
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},

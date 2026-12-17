@@ -26,7 +26,8 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
-  execution_host, DispatcherExecutor, DispatcherExecutorFactory, ExecutorSettings, RejectedExecution, WakeSignal,
+  execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution,
+  WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 

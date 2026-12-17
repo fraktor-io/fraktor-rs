@@ -36,8 +36,7 @@ mod dispatch;
 mod dispatcher_executor;
 mod dispatcher_executor_factory;
 pub mod dns;
-mod executor_kind;
-mod executor_settings;
+pub mod executor;
 mod host;
 pub mod id;
 mod process_exit;
@@ -62,8 +61,6 @@ pub use deadline::{deadline_timer, DeadlineDecision, DeadlineJob, DeadlineTimer}
 pub use dispatch::WakeSignal;
 pub use dispatcher_executor::DispatcherExecutor;
 pub use dispatcher_executor_factory::DispatcherExecutorFactory;
-pub use executor_kind::ExecutorKind;
-pub use executor_settings::ExecutorSettings;
 pub use host::{execution_context_id, execution_host, ExecutionHost, PanicPayload};
 pub use process_exit::ProcessExit;
 pub use queue_condition::QueueCondition;
