@@ -2378,6 +2378,15 @@
     ],
     "scope": "BoundedSourceQueue and backpressured/fail-mode QueueSource offer rejection, draining, deferred offers, re-entrant offer queueing, cancellation, and watchCompletion."
   },
+  "stream-sink-queue": {
+    "mbt": [
+      "stream-sink-queue"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/sink_queue.qnt#invariant"
+    ],
+    "scope": "Sink.queue pull delivery, too-many-pulls rejection, upstream finish and failure answers, cancellation and abrupt stop of waiting and queued pulls, and re-entrant pull queueing."
+  },
   "stream-hub": {
     "mbt": [
       "stream-hub"

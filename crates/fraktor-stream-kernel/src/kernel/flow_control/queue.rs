@@ -14,18 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! External source queues (`BoundedSourceQueue.scala`, `QueueSource.scala`, `QueueOfferResult.scala`).
+//! External stream queues (`BoundedSourceQueue.scala`, `QueueSource.scala`, `QueueOfferResult.scala`,
+//! `Sinks.scala` `QueueSink`).
 
 mod bounded_queue_stage;
 mod bounded_source_queue;
 mod offer_future;
+mod pull_future;
 mod queue_offer_result;
+mod queue_sink_stage;
 mod queue_source_stage;
+mod sink_queue_with_cancel;
 mod source_queue_with_complete;
 
 pub use bounded_queue_stage::BoundedQueueStage;
 pub use bounded_source_queue::BoundedSourceQueue;
 pub use offer_future::OfferFuture;
+pub use pull_future::PullFuture;
 pub use queue_offer_result::QueueOfferResult;
+pub use queue_sink_stage::QueueSinkStage;
 pub use queue_source_stage::QueueSourceStage;
+pub use sink_queue_with_cancel::SinkQueueWithCancel;
 pub use source_queue_with_complete::SourceQueueWithComplete;
