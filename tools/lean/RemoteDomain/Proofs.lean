@@ -1536,4 +1536,149 @@ theorem restart_window_saturating_overflow_stays_denied (w : RestartWindow) (now
     scalar_tac
   simp [*]
 
+open association_state.association_incarnation
+open association_state.incarnation_transition
+open association_state.remote_uid_state
+open association_state.uid_quarantine_status
+open association_state.uid_registration_decision
+open association_state.inbound_delivery_decision
+
+/- Informal: `AssociationIncarnation::new` starts at incarnation 1 with `peer_uid = none`,
+and completing a handshake when `peer_uid = none` sets `peer_uid = some uid` without
+incrementing `incarnation` (`remote_association.qnt`: `init`, `completeHandshake`). -/
+theorem association_incarnation_initial_registration (s : AssociationIncarnation) (uid : U64)
+    (hnone : s.peer_uid = none) :
+    association_state.association_incarnation.AssociationIncarnation.new ⦃ init =>
+      init.incarnation = 1#u32 ∧ init.peer_uid = none ⦄ ∧
+    association_state.association_incarnation.AssociationIncarnation.complete_handshake s uid ⦃ r =>
+      r.1.incarnation = s.incarnation ∧
+      r.1.peer_uid = some uid ∧
+      r.2 = IncarnationTransition.InitialRegistration ⦄ := by
+  constructor
+  · unfold association_state.association_incarnation.AssociationIncarnation.new
+    unfold association_state.association_incarnation.AssociationIncarnation.INITIAL_INCARNATION
+    simp only [WP.spec_ok, and_self]
+  · unfold association_state.association_incarnation.AssociationIncarnation.complete_handshake
+    simp only [hnone, WP.spec_ok, and_self]
+
+/- Informal: repeating `complete_handshake` with the already-registered UID is idempotent:
+`incarnation` and `peer_uid` stay unchanged and `IncarnationTransition.Unchanged` is returned
+(`remote_association.qnt`: `completeHandshake`, `sameUidNoIncrement`). -/
+theorem association_incarnation_same_uid_idempotent (s : AssociationIncarnation) (uid : U64)
+    (hsome : s.peer_uid = some uid) :
+    association_state.association_incarnation.AssociationIncarnation.complete_handshake s uid ⦃ r =>
+      r.1 = s ∧ r.2 = IncarnationTransition.Unchanged ⦄ := by
+  unfold association_state.association_incarnation.AssociationIncarnation.complete_handshake
+  simp only [hsome, ↓reduceIte, WP.spec_ok, and_self]
+
+/- Informal: completing a handshake with a different UID (including a delayed old-UID
+`HandshakeRsp` after a newer incarnation) saturating-increments `incarnation`, replaces
+`peer_uid`, and returns `NewIncarnation cur` whose `renews_last_used` is `true`
+(`remote_association.qnt`: `completeHandshake`, `incarnationPositive`, `incarnationMonotonic`). -/
+theorem association_incarnation_replacement_and_delayed_old_uid
+    (s : AssociationIncarnation) (cur uid : U64)
+    (hsome : s.peer_uid = some cur) (hne : cur ≠ uid) :
+    association_state.association_incarnation.AssociationIncarnation.complete_handshake s uid ⦃ r =>
+      r.1.incarnation = core.num.U32.saturating_add s.incarnation 1#u32 ∧
+      1 ≤ r.1.incarnation.val ∧
+      (s.incarnation.val < U32.max → r.1.incarnation.val = s.incarnation.val + 1) ∧
+      r.1.peer_uid = some uid ∧
+      r.2 = IncarnationTransition.NewIncarnation cur ⦄ := by
+  unfold association_state.association_incarnation.AssociationIncarnation.complete_handshake
+  simp only [hsome, hne, ↓reduceIte, lift, bind_ok]
+  refine (WP.spec_ok _).2 ⟨rfl, u32_saturating_add_one_pos s.incarnation,
+    u32_saturating_add_one_val s.incarnation, rfl, rfl⟩
+
+/- Informal: `uid_state` maps `peer_uid = none` to `UidUnknown`, `some _` + `NotQuarantined`
+to `UidKnown`, and `some _` + either quarantine status to `UidQuarantined`
+(`ArteryTransport.scala:150-156`). -/
+theorem association_uid_state_classification
+    (s : AssociationIncarnation) (q : UidQuarantineStatus) :
+    association_state.association_incarnation.AssociationIncarnation.uid_state s q ⦃ st =>
+      (s.peer_uid = none → st = RemoteUidState.UidUnknown) ∧
+      (s.peer_uid.isSome → q = UidQuarantineStatus.NotQuarantined → st = RemoteUidState.UidKnown) ∧
+      (s.peer_uid.isSome → q ≠ UidQuarantineStatus.NotQuarantined →
+        st = RemoteUidState.UidQuarantined) ⦄ := by
+  unfold association_state.association_incarnation.AssociationIncarnation.uid_state
+  cases h : s.peer_uid <;> cases q <;> simp [WP.spec_ok]
+
+/- Informal: `UidRegistrationDecision.evaluate` rejects self-address, admits an unowned UID for
+any distinct remote address (including a peer presenting the local numeric UID), is idempotent
+for same-peer re-registration, and rejects cross-association collisions while preserving the
+existing owner (`Association.scala:1184-1204`, `ArteryTransport.scala:775-799`). -/
+theorem uid_registration_decision_spec
+    (same_as_local : Bool) (target : U32) (existing : Option U32) :
+    association_state.uid_registration_decision.UidRegistrationDecision.evaluate
+      same_as_local target existing ⦃ d =>
+      (same_as_local = true → d = UidRegistrationDecision.RejectedSelfAddress) ∧
+      (same_as_local = false → existing = none → d = UidRegistrationDecision.Registered) ∧
+      (same_as_local = false → existing = some target → d = UidRegistrationDecision.AlreadyOwned) ∧
+      (∀ owner, same_as_local = false → existing = some owner → owner ≠ target →
+        d = UidRegistrationDecision.Collision owner) ⦄ := by
+  unfold association_state.uid_registration_decision.UidRegistrationDecision.evaluate
+  cases same_as_local
+  · cases existing with
+    | none => simp [WP.spec_ok]
+    | some owner =>
+      by_cases heq : owner = target
+      · subst heq; simp [WP.spec_ok]
+      · simp [heq, WP.spec_ok]
+  · simp [WP.spec_ok]
+
+/- Informal: `InboundDeliveryDecision.evaluate` delivers a normal message iff the origin UID is
+owned by `connection_association`, matches the active `peer_uid`, and is `NotQuarantined`
+(`remote_association.qnt`: `deliveryMatchesInvariant`). -/
+theorem inbound_delivery_requires_owner_active_uid_and_not_quarantined
+    (origin : U64) (conn : U32) (owner : Option U32)
+    (peer : Option U64) (q : UidQuarantineStatus) :
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+      origin conn owner peer q ⦃ d =>
+      (d = InboundDeliveryDecision.Deliver) ↔
+        (owner = some conn ∧ peer = some origin ∧ q = UidQuarantineStatus.NotQuarantined) ⦄ := by
+  unfold association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+  cases owner with
+  | none => simp [WP.spec_ok]
+  | some o =>
+    by_cases ho : o = conn
+    · subst ho
+      cases q <;> cases peer with
+      | none => simp [WP.spec_ok]
+      | some p =>
+        by_cases hp : p = origin
+        · subst hp; simp [WP.spec_ok]
+        · simp [hp, WP.spec_ok]
+    · simp [ho, WP.spec_ok]
+
+/- Informal: on cross-association UID collision (`owner = some existing`, `colliding ≠ existing`),
+normal delivery from `colliding` is halted with `DropUidOwnerMismatch`, while the owning
+association `existing` keeps delivering when active and not quarantined
+(`remote_association.qnt`: `collisionHaltsCollidingPeer`). -/
+theorem inbound_delivery_collision_halts_colliding_peer_preserves_owner
+    (origin : U64) (existing colliding : U32) (peer : Option U64)
+    (q : UidQuarantineStatus) (hne : existing ≠ colliding) :
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+      origin colliding (some existing) peer q ⦃ d =>
+      d = InboundDeliveryDecision.DropUidOwnerMismatch ⦄ ∧
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+      origin existing (some existing) (some origin) UidQuarantineStatus.NotQuarantined ⦃ d =>
+      d = InboundDeliveryDecision.Deliver ⦄ := by
+  unfold association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+  constructor
+  · simp [hne, WP.spec_ok]
+  · simp [WP.spec_ok]
+
+/- Informal: any quarantined or harmlessly-quarantined UID owned by the connection is always
+dropped regardless of `peer_uid`, including when a delayed old-UID `HandshakeRsp` re-registered
+that quarantined UID (`remote_association.qnt`: `quarantinedUidNeverDelivered`). -/
+theorem inbound_delivery_quarantined_always_dropped
+    (origin : U64) (conn : U32) (peer : Option U64) :
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+      origin conn (some conn) peer UidQuarantineStatus.Quarantined ⦃ d =>
+      d = InboundDeliveryDecision.DropQuarantined ⦄ ∧
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+      origin conn (some conn) peer UidQuarantineStatus.HarmlessQuarantined ⦃ d =>
+      d = InboundDeliveryDecision.DropHarmlessQuarantined ⦄ := by
+  unfold association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
+  exact ⟨by simp [WP.spec_ok], by simp [WP.spec_ok]⟩
+
 end RemoteDomain.Proofs

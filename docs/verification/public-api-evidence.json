@@ -3139,6 +3139,30 @@
     ],
     "scope": "ManualTime の time_passes が待っている開始を届けてから時計を進め、expect_no_message_for が進めた後に届く通知を見つけることを、単発・繰り返しのタイマと actor の中からの進行で照合する。"
   },
+  "remote-association-state": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_initial_registration",
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_same_uid_idempotent",
+      "tools/lean/RemoteDomain/Proofs.lean#association_incarnation_replacement_and_delayed_old_uid",
+      "tools/lean/RemoteDomain/Proofs.lean#association_uid_state_classification",
+      "tools/lean/RemoteDomain/Proofs.lean#uid_registration_decision_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_requires_owner_active_uid_and_not_quarantined",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_collision_halts_colliding_peer_preserves_owner",
+      "tools/lean/RemoteDomain/Proofs.lean#inbound_delivery_quarantined_always_dropped"
+    ],
+    "mbt": [
+      "remote-association"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#incarnationPositive",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessSubsetOfQuarantined",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#collisionSendsQuarantined",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#uidOwnershipSticky",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#localUidAdmittedOnDistinctAddr",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedUidNeverDelivered"
+    ],
+    "scope": "AssociationIncarnation, UidRegistrationDecision, and InboundDeliveryDecision pure predicates verified with Lean 4 proofs, Quint invariants, and 1:1 MBT with negative controls."
+  },
   "remote-restart-counter": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#restart_window_new_spec",
