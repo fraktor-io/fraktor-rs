@@ -105,7 +105,7 @@ impl Run {
   }
 
   fn sweep(&self) -> bool {
-    self.run(json!({"action":"opened","pull_request":{"base":{"ref":"main"}}}))
+    self.trigger("workflow_run", json!({"action":"completed"}))
   }
 }
 #[test]
