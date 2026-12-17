@@ -29,7 +29,7 @@ on:
         description: Outcome of the last required CI step
         value: ${{ jobs.check.outputs.last-step-result }}
       full-check:
-        description: Whether the full check job ran through syn_checker (true or false)
+        description: Whether the full check job ran through evidence verification (true or false)
         value: ${{ jobs.check.outputs.full-check }}
       fast-gates-result:
         description: Outcome of the fast-gates job's last step, check:aislop (empty when the job did not run)
@@ -99,7 +99,7 @@ env:
 permissions: {}
 
 jobs:
-  check:
+  check-tests:
     # A pull_request that changes only Markdown runs docs-check instead
     # (docs/design/ci-md-only-skip-design.md). An empty output, as in
     # merge_group and push, runs the check. A Draft PR skips this job and
@@ -130,16 +130,18 @@ jobs:
       pull-requests: read
     env:
       CHECK_TIMEOUT_MINUTES: 54
+      NEXTEST_TEST_THREADS: "4"
       # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     outputs:
-      last-step-result: ${{ steps.syn_checker.outcome }}
-      full-check: ${{ steps.syn_checker.outcome == 'success' && 'true' || 'false' }}
+      receipt: ${{ steps.receipt.outputs.receipt }}
     steps:
-      - name: Record the job's start
+      - &check_start
+        name: Record the job's start
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Verify PR test merge parents
+      - &verify_pr
+        name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         shell: bash
         env:
@@ -151,7 +153,8 @@ jobs:
       # The base must be on the first-parent chain of the merge group head,
       # not only its direct parent, so that an entry built on earlier queue
       # entries, or a group of several rebased commits, also passes.
-      - name: Verify merge group parents
+      - &verify_group
+        name: Verify merge group parents
         if: ${{ github.event_name == 'merge_group' }}
         shell: bash
         env:
@@ -210,42 +213,154 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          key: check-tests-${{ runner.arch }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # The wrapper lists the tests the command selects before it runs it,
+      # for the check of the replays at the end of the job (#922).
+      - name: Replay draft decisions
+        id: Draft
+        run: |
+          cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
+          cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
+      - name: Download nextest archive
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --download
+      - name: install-nextest
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
+      - name: check-inventory
+        id: Inventory
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory
+      - name: check-run
+        id: Nextest
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run "$RUNNER_TEMP/mbt-test-lists/workspace.json"
+      - name: cargo test (port contracts with tokio)
+        id: Port
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (port contracts with tokio)" -- cargo test --locked -p fraktor-actor --features tokio --test port_contract
+      # The tracing logger is built only with the bundle's `tracing` feature (#1219).
+      - name: cargo test (tracing logger)
+        id: Tracing
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+      - name: Workflow replays
+        id: Workflow
+        run: |
+          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
+      # The Rust model of the Quint PR shard planners: its replays of
+      # quint_shards.qnt and its comparison with the Python planners (#2620).
+      - name: quint shards domain (#2620)
+        id: Shards
+        run: |
+          python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j2 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+          for seed in 1 2 3; do
+            python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
+              --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
+          done
+      # Keep the registry's logical job "check" for both the verified
+      # workspace.json and the five feature and tool selections (#922).
+      - name: MBT replays are selected
+        id: Replays
+        if: ${{ !cancelled() }}
+        run: python3 scripts/mbt_test_selection.py --job check check
+      - name: Report candidate MBT replay selection
+        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          merge_parent=()
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            merge_parent=(--prefer-merge-parent)
+          fi
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job check | tee -a "$GITHUB_STEP_SUMMARY"
+      # The run time against the limit (#1543): past half of it, the margin
+      # #221 chose is gone and the limit is due for a new look.
+      - &check_timeout
+        name: Run time against the limit
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          elapsed=$(( $(date +%s) - CHECK_STARTED_AT ))
+          limit=$(( CHECK_TIMEOUT_MINUTES * 60 ))
+          echo "check took $(( elapsed / 60 )) of ${CHECK_TIMEOUT_MINUTES} minutes"
+          if (( elapsed * 2 > limit )); then
+            echo "::warning::check took $(( elapsed / 60 )) minutes, more than half of its ${CHECK_TIMEOUT_MINUTES}-minute limit; see #1543"
+          fi
+      - name: Record tests evidence
+        id: receipt
+        env:
+          CHECK_STEPS: ${{ toJSON(steps) }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests
+
+  check-lints:
+    # A pull_request that changes only Markdown runs docs-check instead
+    # (docs/design/ci-md-only-skip-design.md). An empty output, as in
+    # merge_group and push, runs the check. A Draft PR skips this job and
+    # every other job that takes a self-hosted runner, so Drafts leave those
+    # runners to the merge queue; marking the PR ready runs them (#640).
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
+    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
+    # workflow_dispatch stay on GitHub's `ubuntu-latest`.
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
+    # About 3x the slowest recent successful run (18.0 minutes in the 25 runs
+    # on 2026-12-06; #1543). This bounds the job's run time instead of the
+    # 6-hour default; a test that runs out of memory before then is still
+    # killed with exit code 137 (#221). The last step warns when a run takes
+    # more than half of it, before the job outgrows it again. Keep
+    # CHECK_TIMEOUT_MINUTES equal to timeout-minutes.
+    timeout-minutes: 54
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      CHECK_TIMEOUT_MINUTES: 54
+      # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      receipt: ${{ steps.receipt.outputs.receipt }}
+    steps:
+      - *check_start
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - *verify_pr
+      - *verify_group
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: check-lints-${{ runner.arch }}
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
       - name: actor Cargo dependency directions (#930)
+        id: Dependencies
         run: |
           python3 scripts/check_crate_dependencies_test.py
           python3 scripts/check_crate_dependencies.py
       - name: actor source dependency directions (#930)
+        id: Architecture
         run: cargo test --locked --manifest-path tools/actor-architecture/Cargo.toml
       # Each crate that defines the execution host declares `links`, so that
       # Cargo refuses a second one instead of the linker keeping one in
       # silence (#999, design §2.8).
       - name: execution host definers carry links (#999)
+        id: Hosts
         run: |
           python3 scripts/check_execution_host_definers_test.py
           python3 scripts/check_execution_host_definers.py
       # tools/kernel-source-tests builds the kernel's source with a copy of the
       # bundle's dependencies and features (#1021); the copy must not drift.
       - name: kernel source tests manifest (#1021)
+        id: Manifest
         run: |
           python3 scripts/check_kernel_source_tests_manifest_test.py
           python3 scripts/check_kernel_source_tests_manifest.py
-      # The wrapper lists the tests the command selects before it runs it,
-      # for the check of the replays at the end of the job (#922).
-      - name: Replay draft decisions
-        run: |
-          cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
-          cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
-      - name: cargo test
-        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test" -- cargo test --locked --workspace
-      - name: cargo test (port contracts with tokio)
-        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (port contracts with tokio)" -- cargo test --locked -p fraktor-actor --features tokio --test port_contract
-      # The tracing logger is built only with the bundle's `tracing` feature (#1219).
-      - name: cargo test (tracing logger)
-        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
       - name: cargo clippy
+        id: Clippy
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           cargo clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
@@ -255,11 +370,13 @@ jobs:
       # its own, not only the one the workspace unifies. A warning fails it:
       # an item only one feature reads is built under that feature (#1041).
       - name: cargo clippy (kernel crate alone, #950)
+        id: KernelClippy
         run: |
           cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings
           cargo clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
           cargo clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
       - name: cargo fmt
+        id: Fmt
         run: cargo fmt --check
       # The kernel builds without std (#234 stage 0). thumbv7em has 32-bit CAS;
       # thumbv6m, which has none, is added after stage 0b (#243).
@@ -271,6 +388,7 @@ jobs:
       # A warning fails the check: an item that only std or test-support code
       # reads must be built under the same cfg as its reader (#1041).
       - name: cargo check (no_std, thumbv7em)
+        id: Thumb
         env:
           RUSTFLAGS: -D warnings
         run: |
@@ -286,6 +404,7 @@ jobs:
       # (#950). Turning it on without std checks that the waits use only the
       # execution host's port, not the standard library.
       - name: cargo check (no_std, thumbv7em, blocking waits)
+        id: Blocking
         run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
       # The actor-core API must not depend on test-support (#440). The verify
       # crate sits outside the workspace so fraktor-testkit's dev-dependency
@@ -294,6 +413,7 @@ jobs:
       # Built without std, its tests also check that the binary links the
       # execution host of a build without std (#941).
       - name: no-test-support verify (#440)
+        id: Support
         run: |
           if cargo tree --locked -e features -i fraktor-actor --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F '"test-support"'; then
             echo "::error::fraktor-actor is built with test-support in the verify crate" >&2
@@ -317,28 +437,21 @@ jobs:
       # The prototypes of the lock re-entry design: the detector's tests, the
       # compile_fail doc tests of the keys, and their build without std.
       - name: lock discipline trial (#1286, #1293, #1294)
+        id: Lock
         run: |
           cargo test -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
           cargo check -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
-      - name: Workflow replays
-        run: |
-          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
-      # The Rust model of the Quint PR shard planners: its replays of
-      # quint_shards.qnt and its comparison with the Python planners (#2620).
-      - name: quint shards domain (#2620)
-        run: |
-          python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j2 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
-          for seed in 1 2 3; do
-            python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
-              --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
-          done
+      - name: Workspace doctests
+        id: Docs
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests
       # The checker's own tests, the public API lister's among them (#279).
       - name: syn-check tests
+        id: SynTests
         run: cargo test --quiet --locked --manifest-path tools/syn-check/Cargo.toml
       # Suppression comments are forbidden (#1044). This does not depend on
       # the checker, so it holds while the checker itself is being changed.
       - name: No syn-check suppression comments
+        id: Suppression
         shell: bash
         run: |
           # A line of a block comment that spans several lines has no opener, so
@@ -350,9 +463,9 @@ jobs:
           fi
       # The checker of the base judges the crates of this change, so a change
       # that loosens the checker and relies on it in the same change fails
-      # (#1044). The step sits before `syn checker`, whose outcome is the
-      # job's result, so that its failure skips that step.
+      # (#1044). Both checker steps are required for the lints receipt.
       - name: syn checker at the base
+        id: BaseSyn
         shell: bash
         env:
           BASE_SHA: ${{ inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -364,7 +477,7 @@ jobs:
           fi
           bash scripts/syn_check_at_base.sh "$base"
       - name: syn checker
-        id: syn_checker
+        id: Syn
         run: |
           for dir in crates/*/; do
             cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}"
@@ -383,33 +496,45 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
           fi
           uv run python3 scripts/pub_api_diff.py --base "$BASE_SHA" --head HEAD --summary "$GITHUB_STEP_SUMMARY"
-      # Every replay of mbt-replays/ that names this job must be selected
-      # by its step, from the lists the wrapped cargo test commands left (#922).
-      - name: MBT replays are selected
+      - *check_timeout
+      - name: Record lints evidence
+        id: receipt
+        env:
+          CHECK_STEPS: ${{ toJSON(steps) }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt lints
+
+  check:
+    needs: [check-tests, check-lints, pr-ci-jobs]
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      last-step-result: ${{ steps.verify.outcome }}
+      full-check: ${{ steps.publish.outputs.full-check }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Validate workflow and dependencies
+        env:
+          CHECK_NEEDS: ${{ toJSON(needs) }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --needs
+      - name: Verify check evidence
+        id: verify
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-verify "$RUNNER_TEMP/tests.json" "$RUNNER_TEMP/lints.json" >> "$GITHUB_OUTPUT"
+      - name: Publish verified completion
+        id: publish
         if: ${{ !cancelled() }}
-        run: python3 scripts/mbt_test_selection.py --job check check
-      - name: Report candidate MBT replay selection
-        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
-        continue-on-error: true
-        shell: bash
-        run: |
-          merge_parent=()
-          if [[ "${{ github.event_name }}" == pull_request ]]; then
-            merge_parent=(--prefer-merge-parent)
-          fi
-          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job check | tee -a "$GITHUB_STEP_SUMMARY"
-      # The run time against the limit (#1543): past half of it, the margin
-      # #221 chose is gone and the limit is due for a new look.
-      - name: Run time against the limit
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          elapsed=$(( $(date +%s) - CHECK_STARTED_AT ))
-          limit=$(( CHECK_TIMEOUT_MINUTES * 60 ))
-          echo "check took $(( elapsed / 60 )) of ${CHECK_TIMEOUT_MINUTES} minutes"
-          if (( elapsed * 2 > limit )); then
-            echo "::warning::check took $(( elapsed / 60 )) minutes, more than half of its ${CHECK_TIMEOUT_MINUTES}-minute limit; see #1543"
-          fi
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          FULL_CHECK: ${{ steps.verify.outputs.full-check }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --publish
 
   # The fast gates run beside the Rust steps of check (#2704). In one job
   # they ran first and held cargo test back for 500 to 540 s (runs

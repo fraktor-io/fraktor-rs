@@ -200,3 +200,43 @@ fn rejects_unverified_archive_and_failed_build() {
   assert!(!dir.join("evidence.json").exists());
   fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn workflow_adapters_propagate_failures_and_stage_only_the_archive() {
+  let dir = scratch("adapters");
+  let run = |mode: &str, program: &str| {
+    cli()
+      .args(["check-workflows", mode])
+      .env("PATH", &dir)
+      .env("RUNNER_TEMP", &dir)
+      .env("GITHUB_PATH", dir.join("path"))
+      .env("FAKE_TOOL", program)
+      .current_dir(&dir)
+      .output()
+      .unwrap()
+  };
+  for tool in ["cargo", "curl"] {
+    let path = dir.join(tool);
+    fs::write(
+      &path,
+      "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n[ \"$FAKE_TOOL\" = \"$0\" ] || exit 1\nprintf archive\n",
+    )
+    .unwrap();
+    assert!(Command::new("chmod").args(["755"]).arg(path).status().unwrap().success());
+  }
+  fs::write(dir.join("path"), "").unwrap();
+  assert!(!run("--doctests", "").status.success());
+  assert!(run("--doctests", dir.join("cargo").to_str().unwrap()).status.success());
+  assert_eq!(fs::read_to_string(dir.join("args")).unwrap(), "test\n--locked\n--workspace\n--doc\n");
+  assert!(!run("--download", "").status.success());
+  assert_eq!(fs::read_to_string(dir.join("path")).unwrap(), "");
+  assert!(run("--download", dir.join("curl").to_str().unwrap()).status.success());
+  assert_eq!(fs::read(dir.join("nextest.tar.gz")).unwrap(), b"archive");
+  assert!(fs::read_to_string(dir.join("args"))
+    .unwrap()
+    .contains("nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/"));
+  assert!(!dir.join("nextest-bin/cargo-nextest").exists());
+  assert!(!run("--download", dir.join("curl").to_str().unwrap()).status.success());
+  fs::remove_dir_all(dir).unwrap();
+}

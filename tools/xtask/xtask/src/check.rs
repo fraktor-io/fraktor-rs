@@ -2,7 +2,7 @@
 use crate::oid;
 use check_domain::{
   advance, bind, cache_write_allowed, evidence_verdict, release, Attempt, CheckPlan, CommitSha, EventKind,
-  EvidenceVerdict, LaneAssignment, Notification, Phase, Platform, Run, Status,
+  EvidenceVerdict, LaneAssignment, NextestReleaseAsset, Notification, Phase, Platform, Run, Status,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -28,6 +28,13 @@ type Result<T> = StdResult<T, Error>;
 pub(super) fn execute(args: &[String]) -> Result<()> {
   let (command, rest) = args.split_first().ok_or("missing command")?;
   match (command.as_str(), rest) {
+    | ("check-workflows", [mode]) if mode == "--download" => download(),
+    | ("check-workflows", [mode]) if mode == "--doctests" => {
+      if !Command::new("cargo").args(["test", "--locked", "--workspace", "--doc"]).status()?.success() {
+        return Err("workspace doctests failed".into());
+      }
+      Ok(())
+    },
     | ("check-inventory", []) => inventory::live(None),
     | ("check-run", [mode, lane]) if mode == "--receipt" => publish(lane),
     | ("check-run", [path]) => inventory::live(Some(Path::new(path))),
@@ -171,14 +178,40 @@ fn verify(tests: &str, lints: &str) -> Result<()> {
   Ok(())
 }
 
-fn install(archive: &str, dir: &str) -> Result<()> {
+fn nextest_asset() -> Result<NextestReleaseAsset> {
   let platform = match (OS, ARCH) {
     | ("linux", "x86_64") if cfg!(target_env = "gnu") => Platform::LinuxX64,
     | ("linux", "aarch64") if cfg!(target_env = "gnu") => Platform::LinuxArm64,
     | ("macos", "x86_64" | "aarch64") => Platform::Darwin,
     | _ => Platform::Unsupported,
   };
-  let asset = release(platform).ok_or("unsupported nextest platform")?;
+  release(platform).ok_or_else(|| "unsupported nextest platform".into())
+}
+
+fn download() -> Result<()> {
+  let asset = nextest_asset()?;
+  let root = env::var("RUNNER_TEMP")?;
+  let temp = Path::new(&root);
+  let url = format!(
+    "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-{}.tar.gz",
+    asset.target
+  );
+  let response = Command::new("curl")
+    .args(["-q", "--proto", "=https", "--proto-redir", "=https", "-fsSL", "--retry", "3", &url])
+    .stderr(Stdio::inherit())
+    .output()?;
+  if !response.status.success() || response.stdout.is_empty() {
+    return Err("nextest download failed".into());
+  }
+  fs::File::create_new(temp.join("nextest.tar.gz"))?.write_all(&response.stdout)?;
+  let bin = temp.join("nextest-bin");
+  fs::create_dir(&bin)?;
+  writeln!(OpenOptions::new().append(true).open(env::var("GITHUB_PATH")?)?, "{}", bin.display())?;
+  Ok(())
+}
+
+fn install(archive: &str, dir: &str) -> Result<()> {
+  let asset = nextest_asset()?;
   let bytes = fs::read(archive)?;
   if format!("{:x}", Sha256::digest(&bytes)) != asset.sha256 {
     return Err(format!("nextest 0.9.154 {} digest mismatch", asset.target).into());
