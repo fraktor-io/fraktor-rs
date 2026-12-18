@@ -23,3 +23,25 @@ pub fn reconcile_outcome(scan: Scan, fatal_request: bool, needs_repair: bool) ->
     | Scan::Complete => Reconcile::Success,
   }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+  Unverified,
+  Current,
+  Stale,
+}
+
+/// A missing PR does not prove a move. Another PR can still share the refused SHA.
+pub fn check_refusal(current: bool, all_observed: bool) -> Refusal {
+  if current {
+    Refusal::Current
+  } else if all_observed {
+    Refusal::Stale
+  } else {
+    Refusal::Unverified
+  }
+}
+
+pub fn refusal_fatal(refusal: Refusal) -> bool {
+  !matches!(refusal, Refusal::Stale)
+}

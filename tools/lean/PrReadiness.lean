@@ -100,6 +100,18 @@ theorem repair_warns (scan : Scan) (repair : Bool) (h : scan ≠ .Failed)
     reconcile_outcome scan false repair = ok Reconcile.Warning := by
   cases scan <;> cases repair <;> simp_all [reconcile_outcome]
 
+theorem clean_reconcile_succeeds :
+    reconcile_outcome .Complete false false = ok Reconcile.Success := by rfl
+
+theorem refused_write_outcome (current allObserved : Bool) :
+    (check_refusal current allObserved >>= refusal_fatal >>=
+      fun fatal => reconcile_outcome .Complete fatal true) =
+      ok (if current || !allObserved then Reconcile.Failure else Reconcile.Warning) := by
+  cases current <;> cases allObserved <;> rfl
+
+theorem unverified_refusal_is_fatal :
+    refusal_fatal .Unverified = ok true := by rfl
+
 /-! One GitHub call. Only a read that the client stopped waiting for is repeated, at most twice,
 after 1 s and then 2 s. A status write is never repeated: a write whose response was lost stays
 `InFlight` until a reread or the next run observes it. -/

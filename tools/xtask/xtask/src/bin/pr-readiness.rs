@@ -29,6 +29,15 @@ impl Display for Fatal {
 }
 impl Error for Fatal {}
 
+#[derive(Debug)]
+struct Refused;
+impl Display for Refused {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("GitHub refused the status write")
+  }
+}
+impl Error for Refused {}
+
 fn failure(err: &(dyn Error + 'static)) -> Input {
   if err.is::<Fatal>() {
     Input::Fatal
@@ -162,8 +171,12 @@ impl Session {
     let parsed = serde_json::from_slice::<Value>(&bytes);
     if !status.success() {
       let partial = parsed.as_ref().is_ok_and(|body| body["data"].is_object() && !body["errors"].is_null());
-      if matches!(request_failure(&String::from_utf8_lossy(&stderr), partial), Input::Fatal) {
+      let diagnostic = String::from_utf8_lossy(&stderr);
+      if matches!(request_failure(&diagnostic, partial), Input::Fatal) {
         return Err(Fatal.into());
+      }
+      if call == Call::Write && refused_status(&diagnostic) {
+        return Err(Refused.into());
       }
       return Err("GitHub request interrupted or rate limited".into());
     }
@@ -386,6 +399,10 @@ fn send(repo: &Session, j: &mut Journal, h: &str, status: Status, correcting: bo
   let held = j.outstanding();
   repo.held.set(if correcting { held.saturating_sub(1) } else { held + 1 });
   match publish(repo, h, &status, correcting) {
+    | Err(err) if err.is::<Refused>() => {
+      j.refuse(h);
+      true
+    },
     | Err(err) if err.is::<NotSent>() => {
       j.unsent(h, &status, correcting);
       false
@@ -432,6 +449,7 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
     repo.held.set(j.outstanding());
     match collect(repo) {
       | Ok(latest) => {
+        j.verify_refusals(groups, &latest);
         *groups = latest;
         retry_uncertain(repo, j, Some(groups));
       },
@@ -468,6 +486,9 @@ fn reconcile(repo: &Session) -> Result<()> {
   if groups.values().flatten().any(|row| row.status.0 == "pending") {
     writeln!(output, "Pending pull requests need fresh evidence or GitHub is recalculating mergeability.")?;
   }
+  if j.has_fatal_refusal() {
+    repo.fatal_request.set(Some(Call::Write));
+  }
   if let Some(call) = repo.fatal_request.get() {
     writeln!(output, "Fatal GitHub request failure ({call:?}).")?;
   }
@@ -475,12 +496,15 @@ fn reconcile(repo: &Session) -> Result<()> {
     for row in rows {
       writeln!(output, "- #{} {} observed {} / {}", row.number, head, row.status.0, row.status.1)?
     }
-    if !j.history.contains_key(head) {
+    if !j.history.contains_key(head) && !j.refusals.contains_key(head) {
       writeln!(output, "- {head} no write in this run")?
     }
   }
   for (head, history) in &j.history {
     writeln!(output, "- {head} {}", history.join(" → "))?
+  }
+  for (head, refusal) in &j.refusals {
+    writeln!(output, "- {head} write refused ({refusal:?})")?
   }
   for (head, delivery) in j.deliveries() {
     let repair = if must_repair(delivery) { ", the next run repairs from GitHub's latest status" } else { "" };

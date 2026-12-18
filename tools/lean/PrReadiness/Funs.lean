@@ -162,6 +162,29 @@ def reconcile.reconcile_outcome
     else ok reconcile.Reconcile.Warning
   | reconcile.Scan.Failed => ok reconcile.Reconcile.Failure
 
+/-- [pr_readiness_domain::reconcile::check_refusal]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 35:0-43:1
+    Visibility: public -/
+def reconcile.check_refusal
+  (current : Bool) (all_observed : Bool) : Result reconcile.Refusal := do
+  if current
+  then ok reconcile.Refusal.Current
+  else
+    if all_observed
+    then ok reconcile.Refusal.Stale
+    else ok reconcile.Refusal.Unverified
+
+/-- [pr_readiness_domain::reconcile::refusal_fatal]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 45:0-47:1
+    Visibility: public -/
+def reconcile.refusal_fatal (refusal : reconcile.Refusal) : Result Bool := do
+  let b ←
+    match refusal with
+    | reconcile.Refusal.Unverified => ok false
+    | reconcile.Refusal.Current => ok false
+    | reconcile.Refusal.Stale => ok true
+  ok (¬ b)
+
 /-- [pr_readiness_domain::retry::timeout_ms]:
     Source: 'pr-readiness-domain/src/retry.rs', lines 33:0-38:1
     Visibility: public -/

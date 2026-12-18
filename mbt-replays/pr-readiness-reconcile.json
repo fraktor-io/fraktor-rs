@@ -16,6 +16,7 @@
   ],
   "target_files": [
     "tools/xtask/pr-readiness-domain/src/reconcile.rs",
+    "tools/xtask/pr-readiness-domain/src/decision.rs",
     "tools/xtask/pr-readiness-domain/src/journal.rs",
     "tools/xtask/xtask/src/bin/pr-readiness.rs"
   ]

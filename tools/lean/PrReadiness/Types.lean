@@ -69,6 +69,15 @@ inductive reconcile.Reconcile where
 | Warning : reconcile.Reconcile
 | Failure : reconcile.Reconcile
 
+/-- [pr_readiness_domain::reconcile::Refusal]
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 28:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reconcile.Refusal where
+| Unverified : reconcile.Refusal
+| Current : reconcile.Refusal
+| Stale : reconcile.Refusal
+
 /-- [pr_readiness_domain::retry::Call]
     Source: 'pr-readiness-domain/src/retry.rs', lines 6:0-9:1
     Visibility: public -/

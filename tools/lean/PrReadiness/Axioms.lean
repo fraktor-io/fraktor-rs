@@ -19,6 +19,9 @@ import PrReadiness
 #print axioms PrReadiness.fatal_reconcile_fails
 #print axioms PrReadiness.nonfatal_reconcile_never_fails
 #print axioms PrReadiness.repair_warns
+#print axioms PrReadiness.clean_reconcile_succeeds
+#print axioms PrReadiness.refused_write_outcome
+#print axioms PrReadiness.unverified_refusal_is_fatal
 #print axioms PrReadiness.read_timeout_raised
 #print axioms PrReadiness.write_never_retried
 #print axioms PrReadiness.fatal_never_retried

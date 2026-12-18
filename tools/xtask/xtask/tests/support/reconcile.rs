@@ -215,3 +215,15 @@ fn movement_does_not_excuse_a_refusal_on_a_shared_head() {
   assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 1);
   assert!(r.log("summary").contains("write refused (Current)"));
 }
+
+#[test]
+fn fatal_write_takes_precedence_over_a_deferred_scan() {
+  let r = unpublished(138);
+  fs::write(r.0.join("post0"), "stderr:gh: HTTP 403").unwrap();
+  r.set("list4", list(401));
+  r.set("list5", list(401));
+  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 1);
+  let summary = r.log("summary");
+  assert!(summary.contains("Confirmation unavailable"));
+  assert!(summary.contains("Fatal GitHub request failure (Write)"));
+}

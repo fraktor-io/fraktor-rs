@@ -49,3 +49,9 @@ pub fn request_failure(diagnostic: &str, incomplete: bool) -> Input {
     .any(|hint| message.contains(hint));
   classify(denied, retryable, incomplete)
 }
+
+/// These status endpoints can refuse a write after the PR head moves.
+pub fn refused_status(diagnostic: &str) -> bool {
+  let message = diagnostic.to_ascii_lowercase();
+  message.contains("http 404") || message.contains("http 422")
+}
