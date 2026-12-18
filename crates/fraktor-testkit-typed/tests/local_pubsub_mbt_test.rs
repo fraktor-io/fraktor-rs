@@ -29,7 +29,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::Behaviors,
   eventstream::Dropped,
-  pubsub::{Topic, TopicCommand, TopicStats},
+  pubsub::topic::{Topic, TopicCommand, TopicStats},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use serde::Deserialize;

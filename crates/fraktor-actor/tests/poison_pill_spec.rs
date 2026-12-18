@@ -31,7 +31,8 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, Info, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::{DeadLetter, DeadLetterSuppression, SuppressedDeadLetter},
-  Actor, ActorContext, Fsm, FsmState, FsmView, Kill, PoisonPill, Props, Terminated,
+  fsm::{Fsm, FsmState, FsmView},
+  Actor, ActorContext, Kill, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
