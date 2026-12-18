@@ -1799,7 +1799,7 @@ pub enum fraktor_stream_kernel_domain::traversal::WireLocality	gap-stream-domain
 pub enum fraktor_stream_port::DeflateFlush	stream-compression-port
 pub enum fraktor_stream_port::IoErrorKind	data-value
 pub enum fraktor_stream_port::tcp::TcpCloseCommand	stream-tcp-port
-pub enum fraktor_stream_port::tcp::TcpConnectionEvent	stream-tcp-port
+pub enum fraktor_stream_port::tcp::TcpConnectionEvent	stream-io-tcp-demand
 pub enum fraktor_stream_port::tls::TlsEngineStatus	stream-tls-port
 pub enum fraktor_stream_port::tls::TlsHandshakeStatus	stream-tls-port
 pub enum fraktor_stream_port::zstd::ZstdEndDirective	stream-compression-port
@@ -5449,9 +5449,9 @@ pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<()
 pub fn fraktor_stream_port::file::FileChannelPort::read_at(&mut self, buffer: &mut [u8], position: u64) -> Result<usize, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::close(&mut self, command: TcpCloseCommand)	stream-tcp-port
-pub fn fraktor_stream_port::tcp::TcpConnectionPort::poll_event(&mut self) -> Option<TcpConnectionEvent>	stream-tcp-port
-pub fn fraktor_stream_port::tcp::TcpConnectionPort::resume_reading(&mut self)	stream-tcp-port
-pub fn fraktor_stream_port::tcp::TcpConnectionPort::write(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-tcp-port
+pub fn fraktor_stream_port::tcp::TcpConnectionPort::poll_event(&mut self) -> Option<TcpConnectionEvent>	stream-io-tcp-demand
+pub fn fraktor_stream_port::tcp::TcpConnectionPort::resume_reading(&mut self)	stream-io-tcp-demand
+pub fn fraktor_stream_port::tcp::TcpConnectionPort::write(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-io-tcp-demand
 pub fn fraktor_stream_port::tls::TlsEnginePort::begin_handshake(&mut self) -> Result<(), PortIoError>	stream-tls-port
 pub fn fraktor_stream_port::tls::TlsEnginePort::close_inbound(&mut self) -> Result<(), PortIoError>	stream-tls-port
 pub fn fraktor_stream_port::tls::TlsEnginePort::close_outbound(&mut self)	stream-tls-port
@@ -7545,8 +7545,8 @@ pub fraktor_stream_port::tcp::TcpConnectionEvent::Closed	stream-tcp-port
 pub fraktor_stream_port::tcp::TcpConnectionEvent::ConfirmedClosed	stream-tcp-port
 pub fraktor_stream_port::tcp::TcpConnectionEvent::ErrorClosed(PortIoError)	stream-tcp-port
 pub fraktor_stream_port::tcp::TcpConnectionEvent::PeerClosed	stream-tcp-port
-pub fraktor_stream_port::tcp::TcpConnectionEvent::Received(Vec<u8>)	stream-tcp-port
-pub fraktor_stream_port::tcp::TcpConnectionEvent::WriteAck	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::Received(Vec<u8>)	stream-io-tcp-demand
+pub fraktor_stream_port::tcp::TcpConnectionEvent::WriteAck	stream-io-tcp-demand
 pub fraktor_stream_port::tls::TlsEngineResult::bytes_consumed: usize	stream-tls-port
 pub fraktor_stream_port::tls::TlsEngineResult::bytes_produced: usize	stream-tls-port
 pub fraktor_stream_port::tls::TlsEngineResult::handshake_status: TlsHandshakeStatus	stream-tls-port
@@ -9007,7 +9007,7 @@ pub trait fraktor_stream_port::DeflaterPort: Send	stream-compression-port
 pub trait fraktor_stream_port::InflaterPort: Send	stream-compression-port
 pub trait fraktor_stream_port::file::FileChannelOpenerPort: Send + Sync	stream-file-channel
 pub trait fraktor_stream_port::file::FileChannelPort: Send	stream-file-channel
-pub trait fraktor_stream_port::tcp::TcpConnectionPort: Send	stream-tcp-port
+pub trait fraktor_stream_port::tcp::TcpConnectionPort: Send	stream-io-tcp-demand
 pub trait fraktor_stream_port::tls::TlsEnginePort: Send	stream-tls-port
 pub trait fraktor_stream_port::zstd::ZstdCodecFactoryPort: Send + Sync	stream-compression-port
 pub trait fraktor_stream_port::zstd::ZstdCompressContextPort: Send	stream-compression-port
