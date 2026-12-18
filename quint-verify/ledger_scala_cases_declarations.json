@@ -2,8 +2,8 @@
   "spec": "tools/xtask/specs/ledger_scala_cases_declarations.qnt",
   "main": "ledger_scala_cases_declarations",
   "invariant": "safe",
-  "max_steps": 19,
+  "max_steps": 21,
   "timeout_sec": 30,
-  "full_max_steps": 20,
+  "full_max_steps": 22,
   "full_timeout_sec": 60
 }

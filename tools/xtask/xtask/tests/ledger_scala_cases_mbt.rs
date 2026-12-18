@@ -9,7 +9,7 @@ use std::{
 use serde_json::Value;
 
 // The CI workflow replay package and xtask both run this test.
-fn run_cli(file: &PathBuf) -> Value {
+fn run_cli(file: &PathBuf, bound: &str) -> Value {
   static CLI: OnceLock<PathBuf> = OnceLock::new();
   let binary = CLI.get_or_init(|| {
     let output = Command::new(env!("CARGO"))
@@ -24,7 +24,12 @@ fn run_cli(file: &PathBuf) -> Value {
       .find_map(|row| row["executable"].as_str().map(PathBuf::from))
       .unwrap()
   });
-  let output = Command::new(binary).args(["ledger-scala-cases", "declarations"]).arg(file).output().unwrap();
+  let output = Command::new(binary)
+    .args(["ledger-scala-cases", "declarations"])
+    .arg(file)
+    .args(["--steps-per-character", bound])
+    .output()
+    .unwrap();
   assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
   serde_json::from_slice(&output.stdout).unwrap()
 }
@@ -63,6 +68,7 @@ fn unit(shape: &str) -> (&'static str, &'static str) {
     | "call" => ("probe.expectMsg(\"\") ", ""),
     | "quoted" => ("\"in {\" ", ""),
     | "dense" => ("\"\".", ""),
+    | "plain" => ("val a = 1 ", ""),
     | "triple-value" => ("val c = \"\"\"x\"\"\"", ""),
     | "triple-unclosed" => ("val c = \"\"\"x", ""),
     | "triple-name" => ("\"\"\"x\"\"\"", " in {} "),
@@ -98,7 +104,7 @@ fn render(state: &Value, mutant: Mutant) -> String {
 fn expected_unreadable(state: &Value) -> String {
   match state["result"]["unreadable"].as_str().unwrap() {
     | "" => "null".to_string(),
-    | reason => Value::from(format!("line 1: {reason}")).to_string(),
+    | reason => Value::from(reason).to_string(),
   }
 }
 
@@ -115,11 +121,11 @@ fn expected(state: &Value) -> String {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_declarations.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 20);
+  assert_eq!(states.len(), 22);
   for (step, state) in states.iter().enumerate() {
     let file = env::temp_dir().join(format!("ledger-scala-cases-{}-{}-{step}.scala", id(), mutant as u8));
     fs::write(&file, render(state, mutant)).unwrap();
-    let output = run_cli(&file);
+    let output = run_cli(&file, state["current"]["bound"]["#bigint"].as_str().unwrap());
     fs::remove_file(&file).unwrap();
     let action = if step == 0 { "init" } else { "step" };
     let (expected_reason, actual_reason) = (expected_unreadable(state), output["unreadable"].to_string());
