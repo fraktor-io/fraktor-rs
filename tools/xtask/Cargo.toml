@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain"]
+members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain"]
 resolver = "2"
 
 [package]
@@ -29,6 +29,7 @@ name = "pr_agent_lifecycle_mbt"
 path = "xtask/tests/pr_agent_lifecycle_mbt.rs"
 
 [dependencies]
+coverage-badge-domain = { path = "coverage-badge-domain" }
 serde_json = "1"
 
 [dev-dependencies]

@@ -136,6 +136,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "coverage-badge-domain"
+version = "0.1.0"
+
+[[package]]
 name = "coverage-domain"
 version = "0.1.0"
 
@@ -1328,6 +1332,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
+ "coverage-badge-domain",
  "pr-signal-yaml",
  "serde_json",
  "workflows-domain",
