@@ -30,10 +30,6 @@ pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_event_stre
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_fsm(mut self, enabled: bool) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_lifecycle(mut self, enabled: bool) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_receive(mut self, enabled: bool) -> Self	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::event(&self) -> &Message	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::new(state_name: S, state_data: D, event: Message) -> Self	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::state_data(&self) -> &D	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::state_name(&self) -> &S	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::defaults() -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::log_level(&self) -> LogLevel	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::logger_startup_timeout(&self) -> Duration	gap-actor-executor
@@ -63,6 +59,10 @@ pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout
 pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::new(timeout: Duration) -> Self	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::registered_by_library(register: RegisterFn) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::new() -> Self	extension-linked-startup
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::event(&self) -> &Message	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::new(state_name: S, state_data: D, event: Message) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::state_data(&self) -> &D	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::state_name(&self) -> &S	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Debug::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Error::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Info::marker(&self) -> Option<&LogMarker>	gap-actor-event
@@ -592,37 +592,37 @@ pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::m
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::new(stream_id: u8, queue_index: usize, max_frame_size: usize) -> Self	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::queue_index(self) -> usize	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::stream_id(self) -> u8	remote-flush-and-large-stream
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::kind(&self) -> InboundPacketKind	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::lane(&self) -> StreamId	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::new(origin_uid: u64, lane: StreamId, kind: InboundPacketKind, propagate_harmless: bool) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::origin_uid(&self) -> u64	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::propagate_harmless(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineCheck::can_reply(policy: QuarantineOriginPolicy, packet: &InboundPacket) -> bool	remote-quarantine-runtime
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineCheck::check(policy: QuarantineOriginPolicy, envelope: InboundQuarantineEnvelope) -> InboundQuarantineDecision	remote-quarantine-runtime
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::delivered(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::envelope(&self) -> &InboundQuarantineEnvelope	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::new(envelope: InboundQuarantineEnvelope, delivered: bool, replied: bool) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::replied(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::current(packet: InboundPacket) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::detach(self, policy: QuarantineOriginPolicy) -> Self	remote-quarantine-runtime
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::new(packet: InboundPacket, origin: InboundEnvelopeOrigin) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::origin(&self) -> InboundEnvelopeOrigin	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::packet(&self) -> &InboundPacket	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::harmless(&self) -> &BTreeSet<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::incarnation(&self) -> u64	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::known(&self) -> &BTreeSet<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::new(remove_after: u32) -> Self	remote-quarantine-runtime
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::notice(&self) -> QuarantineNotice	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::parked_frame(&self) -> Option<&InboundQuarantineEnvelope>	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::quarantined(&self) -> &BTreeSet<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::stop_armed(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::streams(&self) -> QuarantineStreamState	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::uid(&self) -> Option<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::unused_ticks(&self) -> u32	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_harmless(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_known(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_quarantined(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::new(known: bool, quarantined: bool, harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::harmless(&self) -> &BTreeSet<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::incarnation(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::known(&self) -> &BTreeSet<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::new(remove_after: u32) -> Self	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::notice(&self) -> QuarantineNotice	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::parked_frame(&self) -> Option<&InboundQuarantineEnvelope>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::quarantined(&self) -> &BTreeSet<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::stop_armed(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::streams(&self) -> QuarantineStreamState	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::uid(&self) -> Option<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::unused_ticks(&self) -> u32	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::kind(&self) -> InboundPacketKind	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::lane(&self) -> StreamId	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::new(origin_uid: u64, lane: StreamId, kind: InboundPacketKind, propagate_harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::origin_uid(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::propagate_harmless(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineCheck::can_reply(policy: QuarantineOriginPolicy, packet: &InboundPacket) -> bool	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineCheck::check(policy: QuarantineOriginPolicy, envelope: InboundQuarantineEnvelope) -> InboundQuarantineDecision	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineDecision::delivered(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineDecision::envelope(&self) -> &InboundQuarantineEnvelope	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineDecision::new(envelope: InboundQuarantineEnvelope, delivered: bool, replied: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineDecision::replied(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineEnvelope::current(packet: InboundPacket) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineEnvelope::detach(self, policy: QuarantineOriginPolicy) -> Self	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineEnvelope::new(packet: InboundPacket, origin: InboundEnvelopeOrigin) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineEnvelope::origin(&self) -> InboundEnvelopeOrigin	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineEnvelope::packet(&self) -> &InboundPacket	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy::is_harmless(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy::is_known(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy::is_quarantined(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy::new(known: bool, quarantined: bool, harmless: bool) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::inbound_lane_partition_hash(destination_hash: i32, origin_uid: i64) -> i32	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::from_elements(patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::new(enclosed_message: Vec<u8>, serializer_id: i32, patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
@@ -1342,7 +1342,6 @@ pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::with_time_st
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::check_excess(&self) -> bool	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::occurrences(&self) -> usize	gap-testkit-state
 pub const fraktor_actor_kernel::kernel::actor::CLUSTER_PROVIDER_FQCN: &str	gap-actor-executor
-pub const fraktor_actor_kernel::kernel::actor::FSM_TIMER_MAX_DELAY: Duration	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::LOCAL_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::REMOTE_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::SchedulerSettings::DEFAULT_SHUTDOWN_TIMEOUT: Duration	gap-actor-executor
@@ -1368,6 +1367,7 @@ pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettin
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::DEFAULT: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::INFINITE: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::ZERO: Self	gap-actor-executor
+pub const fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY: Duration	data-value
 pub const fraktor_actor_kernel::kernel::actor::logging::Error::NO_CAUSE_NAME: &'static str	gap-actor-event
 pub const fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::DEFAULT_SEED: i32	gap-collections
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str	gap-actor-mailbox
@@ -1438,7 +1438,7 @@ pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::LARG
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::MIN_FRAME_SIZE: usize	remote-flush-and-large-stream
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDINARY_QUEUE_INDEX: usize	remote-flush-and-large-stream
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDINARY_STREAM_ID: u8	remote-flush-and-large-stream
-pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
+pub const fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
 pub const fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::EMPTY: Self	data-value
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
@@ -1504,8 +1504,6 @@ pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	ga
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
 pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCCURRENCES: usize	gap-testkit-state
 pub enum fraktor_actor_kernel::kernel::actor::ActorCreationError	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::FsmStopReason	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::FsmTimeout	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::PoolKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ReceiveTimeoutSetting	gap-actor-executor
@@ -1528,6 +1526,8 @@ pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind	gap
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxRequirement	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout	gap-actor-executor
+pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason	classic-fsm-termination
+pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout	classic-fsm-timing
 pub enum fraktor_actor_kernel::kernel::actor::logging::LogLevel	gap-actor-event
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError	gap-actor-time
@@ -1664,10 +1664,10 @@ pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::HandshakeMessage	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::OutboundItem<M>	data-value
 pub enum fraktor_remote_kernel::kernel::large_message::LargeMessageError	remote-flush-and-large-stream
-pub enum fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin	data-value
-pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
-pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
-pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundEnvelopeOrigin	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent	remote-reliable-delivery
@@ -1949,48 +1949,6 @@ pub fn fraktor_actor_kernel::kernel::actor::FromConfig::resizer(&self) -> Option
 pub fn fraktor_actor_kernel::kernel::actor::FromConfig::supervisor_strategy(&self) -> Option<&SupervisorStrategy>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FromConfig::with_resizer(mut self, resizer: impl Resizer) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FromConfig::with_supervisor_strategy(mut self, strategy: SupervisorStrategy) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::cancel_timer(&mut self, name: &str)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::enable_logging_fsm(&mut self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::initialize(&mut self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::is_timer_active(&self, name: &str) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::new() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_termination<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmStopReason, &S, &D) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_transition<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_transition_with_data<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S, &D, &D) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_transition_with_view<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_single_timer(&mut self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_timer_at_fixed_rate(&mut self, name: &str, message: Message, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_timer_with_fixed_delay(&mut self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_with(&mut self, state: S, data: D)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::transform<F>(func: F) -> FsmTransformHelper<F, S, D> where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::when<F>(&mut self, state: S, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::when_unhandled<F>(&mut self, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::with_data_display(&mut self) where D: fmt::Display	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::with_state_display(&mut self) where S: fmt::Display	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmLogReader::log_depth(&self) -> usize	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::clear_unhandled(mut self) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::for_max(mut self, timeout: FsmTimeout) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::goto(state: S) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::replying<M: Any + Send + Sync>(mut self, message: M) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stay() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stop() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stop_with_reason(reason: FsmStopReason) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stop_with_reason_and_data(reason: FsmStopReason, data: D) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::using(mut self, data: D) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::with_unhandled<F>(mut self, function: F) -> Self where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmStopReason::failure<C: Any + Send + Sync>(cause: C) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmTransformHelper::using<T>(self, and_then: T) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static where T: FnMut(FsmState<S, D>) -> FsmState<S, D> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::cancel_timer(&self, name: &str)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::is_timer_active(&self, name: &str) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::listener_count(&self) -> usize	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::start_single_timer(&self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::state_name(&self) -> &S	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FunctionRef::as_actor_ref(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FunctionRef::forward(&self, message: Message, context: &mut ActorContext<'_>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FunctionRef::path(&self) -> ActorPath	gap-actor-executor
@@ -2362,6 +2320,48 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collected(&
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expect_entries(&mut self, entries: &'static [&'static LibraryExtension])	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expected(&self) -> Option<&'static [&'static LibraryExtension]>	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::load_into(&self, system: &mut ActorSystem) -> Result<(), ExtensionError>	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::cancel_timer(&mut self, name: &str)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::enable_logging_fsm(&mut self)	classic-fsm-logging-pending
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::initialize(&mut self)	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::new() -> Self	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_termination<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmStopReason, &S, &D) + Send + 'static	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S) + Send + 'static	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_data<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S, &D, &D) + Send + 'static	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_view<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_single_timer(&mut self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_at_fixed_rate(&mut self, name: &str, message: Message, interval: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_with_fixed_delay(&mut self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_with(&mut self, state: S, data: D)	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::transform<F>(func: F) -> FsmTransformHelper<F, S, D> where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-transform
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when<F>(&mut self, state: S, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_unhandled<F>(&mut self, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-unhandled
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_data_display(&mut self) where D: fmt::Display	classic-fsm-logging-pending
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	classic-fsm-logging-pending
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_state_display(&mut self) where S: fmt::Display	classic-fsm-logging-pending
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	classic-fsm-logging-pending
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::log_depth(&self) -> usize	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::clear_unhandled(mut self) -> Self	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::for_max(mut self, timeout: FsmTimeout) -> Self	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::goto(state: S) -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::replying<M: Any + Send + Sync>(mut self, message: M) -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stay() -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop() -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop_with_reason(reason: FsmStopReason) -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop_with_reason_and_data(reason: FsmStopReason, data: D) -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::using(mut self, data: D) -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::with_unhandled<F>(mut self, function: F) -> Self where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::failure<C: Any + Send + Sync>(cause: C) -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper::using<T>(self, and_then: T) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static where T: FnMut(FsmState<S, D>) -> FsmState<S, D> + Send + 'static	classic-fsm-transform
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::cancel_timer(&self, name: &str)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::listener_count(&self) -> usize	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_single_timer(&self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::state_name(&self) -> &S	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::of<A: 'static>() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_id(self) -> TypeId	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_name(self) -> &'static str	gap-actor-event
@@ -4276,23 +4276,23 @@ pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_large(&mut self) -> Option<(String, usize)>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_ordinary(&mut self, lane: usize) -> Option<(String, usize)>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::select_route(&mut self, path: &str, path_uid: u64) -> StreamLaneDecision	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::begin_notice(&mut self) -> Option<(u64, bool)>	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::check_inbound(&mut self) -> Option<InboundQuarantineDecision>	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::current_policy(&self, uid: u64) -> QuarantineOriginPolicy	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::defer_inbound(&mut self, packet: InboundPacket) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::finish_notice(&mut self) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::handshake(&mut self, uid: u64) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::is_gated(&self) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::is_quarantined(&self, uid: u64) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::offer_ordinary(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::quarantined_but_harmless(&self, uid: u64) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::recreate(&mut self) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::remove_unused(&mut self) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::request_quarantine(&mut self, uid: u64, harmless: bool) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_control(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_probe(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::stop_idle_lanes(&mut self) -> bool	remote-quarantine-runtime
-pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::tick_unused(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::begin_notice(&mut self) -> Option<(u64, bool)>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::check_inbound(&mut self) -> Option<InboundQuarantineDecision>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::current_policy(&self, uid: u64) -> QuarantineOriginPolicy	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::defer_inbound(&mut self, packet: InboundPacket) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::finish_notice(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::handshake(&mut self, uid: u64) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::is_gated(&self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::is_quarantined(&self, uid: u64) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::offer_ordinary(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::quarantined_but_harmless(&self, uid: u64) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::recreate(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::remove_unused(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::request_quarantine(&mut self, uid: u64, harmless: bool) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::send_control(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::send_probe(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::stop_idle_lanes(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::tick_unused(&mut self) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::inbound_lane(destination_hash: i32, origin_uid: i64, inbound_lanes: usize) -> usize	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::outbound_queue_index(elements: &[SelectionPathElement], outbound_lanes: usize) -> usize	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_bytes(bytes: &[u8]) -> Option<i32>	remote-control-junction
@@ -5217,11 +5217,6 @@ pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::push
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::new(min_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::SlidingStage::new(n: usize, step: usize) -> Self	stream-window-limit-ops
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::invoke(&self, event: T)	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::invoke_with_feedback(&self, event: T) -> AsyncFeedback	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::phase(&self) -> AsyncCallbackPhase	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::queued_before_start(&self) -> usize	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncFeedback::value(&self) -> Option<Result<(), StreamError>>	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::AsyncInputQueue::is_empty(&self) -> bool	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::AsyncInputQueue::len(&self) -> usize	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::InHandler::on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError>	gap-stream-runtime
@@ -5280,6 +5275,11 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_pre_start(&mut self
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_stage_actor_name(&mut self, name: impl Into<String>)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_supervision_decider(&mut self, decider: SupervisionDecider)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::supervision_decider(&self) -> &SupervisionDecider	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::invoke(&self, event: T)	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::invoke_with_feedback(&self, event: T) -> AsyncFeedback	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::phase(&self) -> AsyncCallbackPhase	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::queued_before_start(&self) -> usize	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncFeedback::value(&self) -> Option<Result<(), StreamError>>	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::actor_ref(&self) -> ActorRef	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::unwatch(&self, target: &ActorRef)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::watch(&self, target: &ActorRef)	stream-stage-actor
@@ -6096,14 +6096,7 @@ pub fraktor_actor_kernel::kernel::actor::ActorCreationError::Configuration(Confi
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::IllegalState(IllegalStateException)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::InvalidName(InvalidActorNameException)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::UnsupportedOperation(UnsupportedOperationException)	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::CurrentState::fsm: ActorRef	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::CurrentState::state: S	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::FromConfig::router_dispatcher: Option<String>	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmStopReason::Failure(Message)	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmStopReason::Normal	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmStopReason::Shutdown	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmTimeout::After(Duration)	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmTimeout::Infinite	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::GroupRouterConfig::kind: GroupKind	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::GroupRouterConfig::paths: Vec<String>	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::GroupRouterConfig::router_dispatcher: Option<String>	gap-actor-executor
@@ -6127,11 +6120,6 @@ pub fraktor_actor_kernel::kernel::actor::ResolveOneError::Refused(ScheduleError)
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::nr_of_instances: usize	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::pool: PoolKind	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::router_dispatcher: Option<String>	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::SubscribeTransitionCallBack::0: ActorRef	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::Transition::from: S	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::Transition::fsm: ActorRef	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::Transition::to: S	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::UnsubscribeTransitionCallBack::0: ActorRef	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError::WaitTimedOut	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::close_actor_system_timeout: Duration	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::default_phase_timeout: Duration	gap-actor-executor
@@ -6272,6 +6260,18 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Un
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Finite(Duration)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Immediate	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Infinite	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::fsm: ActorRef	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::state: S	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Failure(Message)	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Normal	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Shutdown	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout::After(Duration)	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout::Infinite	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack::0: ActorRef	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::Transition::from: S	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::Transition::fsm: ActorRef	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::Transition::to: S	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::UnsubscribeTransitionCallBack::0: ActorRef	data-value
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Debug	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Error	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Info	gap-actor-event
@@ -6898,18 +6898,18 @@ pub fraktor_remote_kernel::kernel::handshake::OutboundItem::User(M)	data-value
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameExceedsBudget { stream_id: u8, payload_len: usize, max_frame_size: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameSizeTooSmall { setting: &'static str, size: usize, min_size: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::InvalidLaneCount { outbound_lanes: usize }	remote-flush-and-large-stream
-pub fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin::CurrentAssociation	data-value
-pub fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin::RemovedAssociation(QuarantineOriginPolicy)	data-value
-pub fraktor_remote_kernel::kernel::quarantine::InboundPacketKind::Heartbeat	data-value
-pub fraktor_remote_kernel::kernel::quarantine::InboundPacketKind::Payload	data-value
-pub fraktor_remote_kernel::kernel::quarantine::InboundPacketKind::Quarantined	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineNotice::None	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineNotice::Pending { uid: u64 }	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineNotice::Publishing { uid: u64, harmless: bool }	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ControlSent	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::Dropped	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::OrdinarySent(u64)	data-value
-pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	data-value
+pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice::None	data-value
+pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice::Pending { uid: u64 }	data-value
+pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice::Publishing { uid: u64, harmless: bool }	data-value
+pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome::ControlSent	data-value
+pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome::Dropped	data-value
+pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome::OrdinarySent(u64)	data-value
+pub fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome::ProbeSent	data-value
+pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundEnvelopeOrigin::CurrentAssociation	data-value
+pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundEnvelopeOrigin::RemovedAssociation(QuarantineOriginPolicy)	data-value
+pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacketKind::Heartbeat	data-value
+pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacketKind::Payload	data-value
+pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacketKind::Quarantined	data-value
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
@@ -7650,6 +7650,7 @@ pub mod fraktor_actor_kernel::kernel::actor::dead_letter	namespace
 pub mod fraktor_actor_kernel::kernel::actor::deploy	namespace
 pub mod fraktor_actor_kernel::kernel::actor::dispatch_settings	namespace
 pub mod fraktor_actor_kernel::kernel::actor::extension	namespace
+pub mod fraktor_actor_kernel::kernel::actor::fsm	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::filter	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::marker	namespace
@@ -7774,6 +7775,8 @@ pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::large_message	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
+pub mod fraktor_remote_kernel::kernel::quarantine::association	namespace
+pub mod fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check	namespace
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel::kernel::reliable_delivery	remote-reliable-delivery
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
@@ -7822,6 +7825,7 @@ pub mod fraktor_stream_kernel::kernel::operators::switch_map	namespace
 pub mod fraktor_stream_kernel::kernel::operators::windowing	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
 pub mod fraktor_stream_kernel::kernel::stage	namespace
+pub mod fraktor_stream_kernel::kernel::stage::callback	namespace
 pub mod fraktor_stream_kernel::kernel::stage_actor	namespace
 pub mod fraktor_stream_kernel::kernel::stream_ref	namespace
 pub mod fraktor_stream_kernel::kernel::substream	stream-substream-groupby-split
@@ -7910,16 +7914,9 @@ pub struct fraktor_actor_kernel::kernel::actor::ActorKilledException	gap-actor-e
 pub struct fraktor_actor_kernel::kernel::actor::ActorNotFound	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorSelection	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ConfigurationException	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::CurrentState<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::DebugSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Dropped	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::FromConfig	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::Fsm<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmLogEntry<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmLogReader<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmState<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmTransformHelper<F, S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmView<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::FunctionRef	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::GroupRouterConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Identify	gap-actor-executor
@@ -7936,15 +7933,11 @@ pub struct fraktor_actor_kernel::kernel::actor::ResolveOneFuture	gap-actor-execu
 pub struct fraktor_actor_kernel::kernel::actor::RouterConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::SchedulerSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::StashOverflowException	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::StateTimeout	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Status	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::SubscribeTransitionCallBack	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Terminated	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::TerminationHook	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::TerminationHookDone	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::Transition<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnhandledMessage	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::UnsubscribeTransitionCallBack	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnsupportedOperationException	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::ActorPath	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath	gap-actor-config
@@ -7995,6 +7988,17 @@ pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation	
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::extension::LibraryExtension	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::extension::WasmManifest	extension-linked-startup
+pub struct fraktor_actor_kernel::kernel::actor::fsm::CurrentState<S>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::Fsm<S, D>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry<S, D>	classic-fsm-logging-pending
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader<S, D>	classic-fsm-logging-pending
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmState<S, D>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper<F, S, D>	classic-fsm-transform
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmView<S>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::StateTimeout	classic-fsm-timing
+pub struct fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::Transition<S>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::UnsubscribeTransitionCallBack	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::logging::ActorLogClass	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Debug	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Error	gap-actor-event
@@ -8376,12 +8380,12 @@ pub struct fraktor_remote_kernel::kernel::handshake::HandshakeSettings	data-valu
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings	remote-handshake-transport-settings
 pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::large_message::StreamLaneDecision	remote-flush-and-large-stream
-pub struct fraktor_remote_kernel::kernel::quarantine::InboundPacket	data-value
-pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineCheck	data-value
-pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision	data-value
-pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope	data-value
-pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation	data-value
-pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation	remote-quarantine-runtime
+pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineCheck	remote-quarantine-runtime
+pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineDecision	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineEnvelope	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy	data-value
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer	remote-reliable-delivery
@@ -8658,13 +8662,13 @@ pub struct fraktor_stream_kernel::kernel::shape::InletId	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::OutletId	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::SinkShape	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::SourceShape	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::stage::AsyncCallback<T>	stream-async-callback
-pub struct fraktor_stream_kernel::kernel::stage::AsyncFeedback	stream-async-callback
 pub struct fraktor_stream_kernel::kernel::stage::AsyncInputQueue	stream-async-callback
 pub struct fraktor_stream_kernel::kernel::stage::CreateContext<'a>	stream-map-async
 pub struct fraktor_stream_kernel::kernel::stage::MaterializationEnv	stream-map-async
 pub struct fraktor_stream_kernel::kernel::stage::StageContext<'a>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::stage::StageLogic	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::stage::callback::AsyncCallback<T>	stream-async-callback
+pub struct fraktor_stream_kernel::kernel::stage::callback::AsyncFeedback	stream-async-callback
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActor	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActorReceive	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor	stream-stage-actor

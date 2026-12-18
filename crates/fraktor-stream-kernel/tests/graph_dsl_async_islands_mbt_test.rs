@@ -30,7 +30,9 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{GraphDsl, GraphFragment, GraphStage, Inlet, Outlet},
   shape::{InletId, OutletId},
-  stage::{AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage::{
+    callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
+  },
 };
 use serde::Deserialize;
 use support::{load, mismatch, Mismatch, Row};

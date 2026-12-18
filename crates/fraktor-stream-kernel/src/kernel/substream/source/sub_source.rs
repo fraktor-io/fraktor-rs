@@ -20,7 +20,7 @@ use crate::kernel::{
   error::{StreamError, SubscriptionTimeoutError},
   operators::SourceStage,
   shape::OutletId,
-  stage::{AsyncCallback, CreateContext, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, CreateContext, OutHandler, StageContext, StageLogic},
   substream::{sink::SubSinkCommand, SubstreamEvent, SubstreamMaterializedTwiceError},
   sync::{Arc, LockCell},
   traversal::NotUsed,
