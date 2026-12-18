@@ -11,6 +11,7 @@
 // This file has been modified from the Apache Pekko original.
 
 mod channel_boundary;
+mod condition_one_clones_mbt_test;
 mod condvar_signal;
 mod deadline;
 #[cfg(feature = "blocking-api")]

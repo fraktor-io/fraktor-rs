@@ -1,8 +1,12 @@
 # マージキューの run を先に通す：重いジョブを merge_group に寄せる案
 
-状態：オーナーが案1 を条件2つ付きで承認し、[#1457](https://github.com/fraktor-io/fraktor-rs/issues/1457) で入れる。入れた形は次の節に書く。それより後の節は、承認の前に比べた案と実測である。
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。ただし platform のジョブ（Windows、`id-allocator`、link check の macOS の行）は 03:17 UTC の run でだけ流れる。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
 
-## 入れた形（#1457）
+状態：オーナーが案1 を条件2つ付きで承認し、legacy-1457 で入れる。入れた形は次の節に書く。それより後の節は、承認の前に比べた案と実測である。
+
+## 入れた形
 
 案1 と案2 を組み合わせた。
 
@@ -12,13 +16,13 @@
 - Fraktor CI Gate は、merge_group の run では `quint-parts` が specs と fixtures を選んだこと（`quint-specs == true`）を求め、選ばれていなければ落ちる。選ばれた部の成功は、今までどおり ci.yml の全ジョブの成功（`needs.ci.result`）で求める。`quint` は `quint-parts` と同じ `if` を持ち、それを needs にしているので、選ばれた部は必ず走る。PR では今までどおり、ci.yml の全ジョブの成功だけを求める（オーナー承認条件2）。
 - Gate が実行時に見るのは、部が選ばれたことと、ジョブが成功したことまでである。部の中で specs や fixtures の検査のステップが本当に走るかは、ステップの `if` の誤りで外れうる。これは実行時には見ず、`scripts/workflow_triggers_test.py` の試験で、各部で検査のステップが走ることを確かめる（負の対照つき）。Quint Verify Gate と Check unresolved comments は変えていない。specs と fixtures は Main PR CI（Fraktor CI Gate）の側のジョブで、Quint Verify Gate はこれらを見ない。
 - mbt の部のジョブ ID は `quint` のまま。`mbt-replays/*.json` がジョブ名 `quint` を名指ししている。
-- 試験は `scripts/workflow_triggers_test.py` の `QuintSpecPartsOnPullRequests` と `FraktorCiGateRequiresQuintSpecsInTheMergeGroup`。Gate の試験は main-pr-ci.yml の Gate のステップをそのまま bash で走らせる。#1457 の前の Gate では、specs が走らない merge_group の run が通ってしまう。これを負の対照として残す。
+- 試験は `scripts/workflow_triggers_test.py` の `QuintSpecPartsOnPullRequests` と `FraktorCiGateRequiresQuintSpecsInTheMergeGroup`。Gate の試験は main-pr-ci.yml の Gate のステップをそのまま bash で走らせる。legacy-1457 の前の Gate では、specs が走らない merge_group の run が通ってしまう。これを負の対照として残す。
 
-## merge_group でも入力を見る（#1786）
+## merge_group でも入力を見る
 
 2026-12-07、マージが1時間に1本まで落ちた。merge_group の1グループは、自前のランナーを約43台分×分使っていた（02:00〜05:15 UTC の35グループの中央値。check 16.6分、quint (specs) 8.0、(fixtures) 6.5、(mbt) 5.0）。直近にマージされた40本のうち29本は、Quint の入力に触れていなかった。オーナーは、次の条件4つで、merge_group でも入力を見ることを認めた。
 
-1. 入力の範囲は、上の #1457 の範囲に、次の3つを足したもの。
+1. 入力の範囲は、上の legacy-1457 の範囲に、次の3つを足したもの。
    - quint の Rust の評価器の版と digest の固定（`.github/actions/quint-evaluator/`）
    - この判定とそのジョブの定義（`scripts/ci_quint_parts.py`、`.github/workflows/ci.yml`）
    - Node の版を決めるファイル（`mise.toml`、`.node-version`、`.nvmrc`、`.tool-versions`）
@@ -26,7 +30,7 @@
    specs と fixtures は cargo を呼ばず、Rust のコードを読まない。Rust の実装に対する再生は mbt の部の仕事で、mbt は毎回走る。そのため、上の段の「ci.yml と ci_quint_parts.py は入力に含めない」は、この変更で改める。
 2. merge_group では、グループの head と `github.event.merge_group.base_sha` の差分（グループ全体）で判定する。base を取れないときは、3部とも走らせる。
 3. `quint-specs` の出力は true・false・unchanged の3つになる。merge_group で入力が無いときは unchanged になる。Fraktor CI Gate は、unchanged なら、理由を notice と run の要約に出して success にする。それ以外の、specs を選ばない merge_group の run は、今までどおり落とす。必須の名前は変えない。
-4. 網は、main への push の CI（3部とも走る）である。push の run で quint (specs)・(fixtures) が落ちると、`.github/workflows/quint-net.yml` が issue を起こす（`scripts/quint_net_report.py`）。issue には、コミット、元の PR、落ちたジョブ、戻し方を書く。戻し方は、`scripts/ci_quint_parts.py` の `MERGE_GROUP_SELECTIVE = True` を False にする1行で、行番号も書く。この1行で、merge_group は #1786 の前と同じく、毎回3部を流す。
+4. 網は、main への push の CI（3部とも走る）である。push の run で quint (specs)・(fixtures) が落ちると、`.github/workflows/quint-net.yml` が issue を起こす（`scripts/quint_net_report.py`）。issue には、コミット、元の PR、落ちたジョブ、戻し方を書く。戻し方は、`scripts/ci_quint_parts.py` の `MERGE_GROUP_SELECTIVE = True` を False にする1行で、行番号も書く。この1行で、merge_group は legacy-1786 の前と同じく、毎回3部を流す。
 
 ## 何を解きたいか
 

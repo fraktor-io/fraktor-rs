@@ -42,7 +42,7 @@ use fraktor_stream_kernel::kernel::{
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphSourceProbe, GraphVecSource};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSourceProbe, GraphVecSource};
 use fraktor_stream_typed::actor_flow::ActorFlow;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
