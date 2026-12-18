@@ -101,7 +101,10 @@ fn gate() -> Outcome {
     let files = items(api(&format!("repos/{repository}/pulls/{number}/files"))?);
     let comments = items(api(&format!("repos/{repository}/issues/{number}/comments"))?);
     request.same_repository = pull.same_repository;
-    request.in_scope = files.iter().any(|file| file["filename"].as_str().is_some_and(in_scope));
+    // A rename reports its old path in `previous_filename`; moving a reviewed file out still counts.
+    request.in_scope = files.iter().any(|file| {
+      ["filename", "previous_filename"].iter().any(|key| file[*key].as_str().is_some_and(in_scope))
+    });
     request.reviewed = comments.iter().any(|c| {
       marks(c["user"]["login"].as_str().unwrap_or_default(), c["body"].as_str().unwrap_or_default(), &pull.sha)
     });

@@ -27,13 +27,15 @@ case "$*" in
 esac
 "#;
 
-/// A world in which the stub disagrees with the trace on purpose.
+/// A world in which the stub disagrees with the trace on purpose, or, for `RenameOut`, reports the
+/// scoped change as a rename out of the reviewed paths.
 #[derive(Clone, Copy, PartialEq)]
 enum Mutant {
   SpoofSameRepository,
   LeakKey,
   DropMarker,
   PromoteAuthor,
+  RenameOut,
 }
 
 fn scratch() -> PathBuf {
@@ -57,9 +59,13 @@ fn world(dir: &Path, r: &Value, mutant: Option<Mutant>) -> (String, Value) {
   let owner = if same { REPO } else { "fork/project" };
   fs::write(dir.join("pull.json"), json!({"head": {"sha": SHA, "repo": {"full_name": owner}}, "base": {"sha": BASE}}).to_string())
     .unwrap();
-  let file = if flag("inScope") { "crates/fraktor-actor/src/lib.rs" } else { "docs/guides/a.md" };
+  let file = match (flag("inScope"), mutant) {
+    | (true, Some(Mutant::RenameOut)) => json!({"filename": "docs/moved.rs", "previous_filename": "crates/fraktor-actor/src/lib.rs"}),
+    | (true, _) => json!({"filename": "crates/fraktor-actor/src/lib.rs"}),
+    | (false, _) => json!({"filename": "docs/guides/a.md"}),
+  };
   // Two pages, as `gh api --paginate` prints them.
-  fs::write(dir.join("files.json"), format!("[{{\"filename\":\"README.md\"}}][{{\"filename\":\"{file}\"}}]")).unwrap();
+  fs::write(dir.join("files.json"), format!("[{{\"filename\":\"README.md\"}}][{file}]")).unwrap();
   let marker = format!("<!-- claude-review sha={SHA} -->\nsummary");
   let login = if flag("reviewed") && mutant != Some(Mutant::DropMarker) { "github-actions[bot]" } else { "octocat" };
   fs::write(dir.join("comments.json"), json!([{"user": {"login": login}, "body": marker}]).to_string()).unwrap();
@@ -170,6 +176,12 @@ fn rejects_claude_review_gate_mutants() {
   {
     assert_eq!(replay(Some((index, mutant))), Err(index));
   }
+}
+
+#[test]
+fn renamed_scoped_file_keeps_its_review() {
+  // Step 0 reviews a scoped change; the same change reported as a rename out of scope must too.
+  assert_eq!(replay(Some((0, Mutant::RenameOut))), Ok(()));
 }
 
 fn post(summary: &str) -> (String, Option<String>) {
