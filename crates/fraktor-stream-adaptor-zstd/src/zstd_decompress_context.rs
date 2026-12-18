@@ -16,7 +16,8 @@
 
 //! `ZstdDecompressCtx` on libzstd.
 
-use fraktor_stream_port::{IoErrorKind, PortIoError, ZstdDecompressContextPort, ZstdDecompressProgress};
+use fraktor_stream_port::zstd::{ZstdDecompressContextPort, ZstdDecompressProgress};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use zstd::zstd_safe::{DCtx, DParameter, InBuffer, OutBuffer};
 
 use crate::{closed_context_error, zstd_error};
