@@ -112,8 +112,8 @@ fn replay(root: &Path, case: &str) -> bool {
     | "unscheduled" => mutate(&mut ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'"),
     | "bloated" => mutate(
       &mut smoke,
-      "        run: cargo build --locked --workspace --all-targets\n",
-      "        run: cargo build --locked --workspace --all-targets\n      - run: cargo test --locked --workspace\n",
+      "        run: cargo test --locked --workspace --no-run\n",
+      "        run: cargo test --locked --workspace --no-run\n      - run: cargo test --locked --workspace\n",
     ),
     | "smoke-unsharded" => mutate(&mut smoke, "format('main-smoke-{0}', github.sha)", "'main-smoke'"),
     | "cancelled" | "late" | "lost" | "failed" | "reentrant" | "complete" => {
