@@ -1,0 +1,20 @@
+category: 一時的（原典どおりに戻す）
+topic: FlatMapPrefix binds its nested flow through a port factory instead of a sub-fusing materializer
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:28-48,130-160 and stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:640-690'
+current_behavior: >-
+  Pekko calls f(prefix) to obtain a Flow[In, Out, M] and materializes
+  Source.fromGraph(subSource.source).viaMat(flow)(Keep.right).to(subSink.sink) through
+  interpreter.subFusingMaterializer, reading the NestedMaterializationCancellationPolicy attribute.
+  fraktor has no materializer reachable from a running stage, so FlatMapPrefixStage takes a factory
+  Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> that binds the nested flow to the
+  two ports itself, and the cancellation policy is the stage option
+  with_propagate_to_nested_materialization (default false, as EagerCancellation). Prefix accumulation,
+  deferred and eager early cancellation, independent nested input and output, and the materialized
+  value outcomes (value, NeverMaterializedError, AbruptStageTerminationError) follow Pekko and are
+  replayed from substream_prefix_tail.qnt.
+issue: '#1132'
+resolution_plan: >-
+  Add a sub-fusing materializer reachable from a running stage, change the factory to return a
+  Flow<In, Out, M> and read the cancellation policy from an attribute, keep the
+  substream_prefix_tail.qnt replay green, and delete this entry.
+status: open

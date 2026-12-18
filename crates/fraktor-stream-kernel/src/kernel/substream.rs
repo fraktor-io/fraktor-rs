@@ -17,6 +17,7 @@
 //! Substream primitives and fan-out stages (`StreamOfStreams.scala:385-977`).
 
 mod group_by_stage;
+pub mod prefix_and_tail;
 pub mod sink;
 pub mod source;
 mod split_decision;
@@ -31,6 +32,8 @@ mod too_many_substreams_open_error;
 mod substream_groupby_split_test;
 #[cfg(test)]
 mod substream_lifecycle_test;
+#[cfg(test)]
+mod substream_prefix_tail_test;
 
 pub use group_by_stage::GroupByStage;
 pub use split_decision::SplitDecision;
