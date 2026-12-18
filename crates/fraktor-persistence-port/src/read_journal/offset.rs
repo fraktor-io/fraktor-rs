@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::fmt;
 
-/// Offset cursor passed to and returned by [`crate::ReadJournalPort`] queries.
+/// Offset cursor passed to and returned by [`crate::read_journal::ReadJournalPort`] queries.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub enum ReadJournalOffset {
   /// Start from the beginning of the query stream.

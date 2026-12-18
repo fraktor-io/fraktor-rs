@@ -16,7 +16,10 @@
 
 //! Sans-IO non-blocking durable state store plugin SPI.
 
-use crate::{DurableStateError, DurableStateRecord, PortCompletion};
+use crate::{
+  durable_state::{DurableStateError, DurableStateRecord},
+  PortCompletion,
+};
 
 /// Non-blocking durable state store plugin contract supporting optimistic revision CAS and tags.
 pub trait DurableStateStorePort: Send + Sync + 'static {

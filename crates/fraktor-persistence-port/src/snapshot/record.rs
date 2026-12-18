@@ -18,7 +18,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-/// Serialized snapshot record stored in or loaded from a [`crate::SnapshotStorePort`].
+/// Serialized snapshot record stored in or loaded from a [`crate::snapshot::SnapshotStorePort`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotRecord {
   /// Persistence identifier of the owning entity.

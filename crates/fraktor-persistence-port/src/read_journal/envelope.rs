@@ -18,9 +18,9 @@
 
 use alloc::{string::String, vec::Vec};
 
-use crate::ReadJournalOffset;
+use crate::read_journal::ReadJournalOffset;
 
-/// Event envelope produced by [`crate::ReadJournalPort`] event queries.
+/// Event envelope produced by [`crate::read_journal::ReadJournalPort`] event queries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadJournalEnvelope {
   /// Offset cursor of this event for resuming subsequent queries.

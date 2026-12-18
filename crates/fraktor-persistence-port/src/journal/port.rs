@@ -18,7 +18,10 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use crate::{JournalError, JournalRecord, JournalWriteBatch, PortCompletion};
+use crate::{
+  journal::{JournalError, JournalRecord, JournalWriteBatch},
+  PortCompletion,
+};
 
 /// Non-blocking journal plugin contract for persisting, replaying, and deleting events.
 ///

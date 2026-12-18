@@ -18,7 +18,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-/// Serialized event record stored in or replayed from a [`crate::JournalPort`].
+/// Serialized event record stored in or replayed from a [`crate::journal::JournalPort`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JournalRecord {
   /// Persistence identifier of the owning entity.

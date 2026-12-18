@@ -18,7 +18,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use crate::{JournalError, JournalRecord};
+use crate::journal::{JournalError, JournalRecord};
 
 /// A batch of [`JournalRecord`] entries that must be persisted atomically for one entity.
 #[derive(Clone, Debug, PartialEq, Eq)]

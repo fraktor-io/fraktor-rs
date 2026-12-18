@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::{error::Error, fmt};
 
-/// Structured error returned by [`crate::DurableStateStorePort`] operations.
+/// Structured error returned by [`crate::durable_state::DurableStateStorePort`] operations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DurableStateError {
   /// Optimistic compare-and-swap failed because the stored revision did not match expectations.

@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::{error::Error, fmt};
 
-/// Structured error returned by [`crate::ReadJournalPort`] cursor and offset queries.
+/// Structured error returned by [`crate::read_journal::ReadJournalPort`] cursor and offset queries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadJournalError {
   /// The supplied query offset or cursor is invalid for this plugin.

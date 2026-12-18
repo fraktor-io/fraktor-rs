@@ -18,7 +18,10 @@
 
 use alloc::{string::String, vec::Vec};
 
-use crate::{PortCompletion, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset};
+use crate::{
+  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
+  PortCompletion,
+};
 
 /// Non-blocking read-journal plugin contract supplying cursor/offset batches for read-side queries.
 pub trait ReadJournalPort: Send + Sync + 'static {

@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::{error::Error, fmt};
 
-/// Structured error returned by [`crate::SnapshotStorePort`] operations.
+/// Structured error returned by [`crate::snapshot::SnapshotStorePort`] operations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SnapshotError {
   /// The snapshot store rejected the snapshot operation.
