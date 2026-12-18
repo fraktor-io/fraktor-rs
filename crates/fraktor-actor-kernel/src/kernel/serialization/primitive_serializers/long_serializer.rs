@@ -20,27 +20,30 @@ use alloc::vec::Vec;
 
 use crate::kernel::{bytes::ByteBuffer, message::Message};
 
-use super::{ByteBufferSerializer, DeserializeContext, SerializableType, SerializationError, Serializer, SerializerId};
+use super::super::{
+  ByteBufferSerializer, DeserializeContext, NullSerializer, SerializableType, SerializationError, Serializer,
+  SerializerId,
+};
 
 /// The built-in serializer for `i64`, written as 8 little-endian bytes.
 ///
 /// The byte-array form is always little-endian. The buffer form follows the
 /// byte order of the buffer, as Pekko's `LongSerializer` does.
-pub(super) struct LongSerializer {
+pub(in super::super) struct LongSerializer {
   id: SerializerId,
 }
 
 impl LongSerializer {
-  pub(super) const NAME: &'static str = "org.apache.pekko.serialization.LongSerializer";
+  pub(in super::super) const NAME: &'static str = "org.apache.pekko.serialization.LongSerializer";
   // The key of this serializer in Pekko's `serialization-identifiers`.
-  pub(super) const IDENTIFIER_KEY: &'static str = "primitive-long";
+  pub(in super::super) const IDENTIFIER_KEY: &'static str = "primitive-long";
 
-  pub(super) const fn new(id: SerializerId) -> Self {
+  pub(in super::super) const fn new(id: SerializerId) -> Self {
     Self { id }
   }
 
   fn payload(message: &Message) -> Result<i64, SerializationError> {
-    if super::NullSerializer::is_null_message(message) {
+    if NullSerializer::is_null_message(message) {
       return Ok(0);
     }
     message.downcast_ref::<i64>().copied().ok_or_else(|| SerializationError::class_cast(message, "java.lang.Long"))

@@ -25,8 +25,8 @@ use fraktor_actor_kernel::kernel::{
   bytes::{byte_iterator::ByteOrder, ByteBuffer},
   message::Message,
   serialization::{
-    SerializableTypes, Serialization, SerializationErrorKind, SerializationExtension, SerializationSettings,
-    SerializationSetup, SerializerId,
+    setup::SerializationSetup, SerializableTypes, Serialization, SerializationErrorKind, SerializationExtension,
+    SerializationSettings, SerializerId,
   },
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec};

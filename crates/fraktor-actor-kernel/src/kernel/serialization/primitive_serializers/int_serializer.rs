@@ -20,27 +20,30 @@ use alloc::vec::Vec;
 
 use crate::kernel::{bytes::ByteBuffer, message::Message};
 
-use super::{ByteBufferSerializer, DeserializeContext, SerializableType, SerializationError, Serializer, SerializerId};
+use super::super::{
+  ByteBufferSerializer, DeserializeContext, NullSerializer, SerializableType, SerializationError, Serializer,
+  SerializerId,
+};
 
 /// The built-in serializer for `i32`, written as 4 little-endian bytes.
 ///
 /// The byte-array form is always little-endian. The buffer form follows the
 /// byte order of the buffer, as Pekko's `IntSerializer` does.
-pub(super) struct IntSerializer {
+pub(in super::super) struct IntSerializer {
   id: SerializerId,
 }
 
 impl IntSerializer {
-  pub(super) const NAME: &'static str = "org.apache.pekko.serialization.IntSerializer";
+  pub(in super::super) const NAME: &'static str = "org.apache.pekko.serialization.IntSerializer";
   // The key of this serializer in Pekko's `serialization-identifiers`.
-  pub(super) const IDENTIFIER_KEY: &'static str = "primitive-int";
+  pub(in super::super) const IDENTIFIER_KEY: &'static str = "primitive-int";
 
-  pub(super) const fn new(id: SerializerId) -> Self {
+  pub(in super::super) const fn new(id: SerializerId) -> Self {
     Self { id }
   }
 
   fn payload(message: &Message) -> Result<i32, SerializationError> {
-    if super::NullSerializer::is_null_message(message) {
+    if NullSerializer::is_null_message(message) {
       return Ok(0);
     }
     message.downcast_ref::<i32>().copied().ok_or_else(|| SerializationError::class_cast(message, "java.lang.Integer"))

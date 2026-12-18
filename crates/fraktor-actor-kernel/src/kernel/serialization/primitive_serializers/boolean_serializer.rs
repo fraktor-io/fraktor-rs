@@ -20,7 +20,7 @@ use alloc::{format, vec, vec::Vec};
 
 use crate::kernel::{bytes::ByteBuffer, message::Message};
 
-use super::{
+use super::super::{
   ByteBufferSerializer, DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer,
   SerializerId,
 };
@@ -28,16 +28,16 @@ use super::{
 /// The built-in serializer for `bool`, written as the byte 1 or 0.
 ///
 /// Reading any other flag byte fails, as Pekko's `BooleanSerializer` does.
-pub(super) struct BooleanSerializer {
+pub(in super::super) struct BooleanSerializer {
   id: SerializerId,
 }
 
 impl BooleanSerializer {
-  pub(super) const NAME: &'static str = "org.apache.pekko.serialization.BooleanSerializer";
+  pub(in super::super) const NAME: &'static str = "org.apache.pekko.serialization.BooleanSerializer";
   // The key of this serializer in Pekko's `serialization-identifiers`.
-  pub(super) const IDENTIFIER_KEY: &'static str = "primitive-boolean";
+  pub(in super::super) const IDENTIFIER_KEY: &'static str = "primitive-boolean";
 
-  pub(super) const fn new(id: SerializerId) -> Self {
+  pub(in super::super) const fn new(id: SerializerId) -> Self {
     Self { id }
   }
   const FALSE_BYTE: u8 = 0;

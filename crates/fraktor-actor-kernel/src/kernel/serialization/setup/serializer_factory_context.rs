@@ -18,13 +18,13 @@
 
 use crate::kernel::actor::actor_system::ActorSystem;
 
-use super::{SerializableTypes, SerializationSettings, SerializerId};
+use super::super::{SerializableTypes, SerializationSettings, SerializerId};
 
 /// The resources a factory can use while constructing a serializer.
 pub struct SerializerFactoryContext<'a> {
-  pub(super) system: &'a mut ActorSystem,
-  pub(super) types: &'a mut SerializableTypes,
-  pub(super) settings: &'a SerializationSettings,
+  pub(in super::super) system: &'a mut ActorSystem,
+  pub(in super::super) types: &'a mut SerializableTypes,
+  pub(in super::super) settings: &'a SerializationSettings,
 }
 
 impl SerializerFactoryContext<'_> {
