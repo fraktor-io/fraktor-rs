@@ -119,6 +119,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "claude-review-domain"
+version = "0.1.0"
+
+[[package]]
 name = "colored"
 version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1374,6 +1378,7 @@ name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
  "bypass-merge-domain",
+ "claude-review-domain",
  "coverage-badge-domain",
  "crate-boundary-domain",
  "fsm-timer-scan-domain",
@@ -1395,6 +1400,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "check-domain",
+ "claude-review-domain",
  "coverage-domain",
  "crate-boundary-domain",
  "fsm-timer-scan-domain",

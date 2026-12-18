@@ -81,7 +81,7 @@ impl<'a> AnyBehaviorInterceptor<'a> {
   }
 
   /// Returns whether this interceptor is a
-  /// [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor).
+  /// [`PoisonPillInterceptor`](crate::behavior::poison_pill::PoisonPillInterceptor).
   #[doc(hidden)]
   #[must_use]
   pub const fn is_poison_pill_interceptor(&self) -> bool {

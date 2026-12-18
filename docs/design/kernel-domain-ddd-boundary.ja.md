@@ -680,9 +680,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/initialization_wrapper.rs:27` | `InitializationWrapper` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/logger_queue.rs:38` | `LoggerQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs:47` | `CellSlot`、`Offer`、`MailboxGate`、`Mailbox`、`SystemBatchGuard`、`ProcessingGuard`、`WatchingEntry` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_cell.rs:36` | `MailboxCell` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_run.rs:41` | `MailboxRun`、`RunGuard` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_status.rs:46` | `MailboxStatus` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/cell.rs:36` | `MailboxCell` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/run.rs:42` | `MailboxRun`、`RunGuard` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/status.rs:46` | `MailboxStatus` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:51` | `ManualExecutor`、`ManualQueue`、`ReadyTask`、`UserTurn` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/manual_task.rs:30` | `ManualTask` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak） |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/message_dispatcher.rs:32` | `MessageDispatcher` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |

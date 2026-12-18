@@ -2,10 +2,12 @@
 //! Drives a real classic `ActorSystem` through `Driver`, `HostBoundary`,
 //! `HostWakeSignal` and `HostTaskSpawner` on a fake host whose clock moves
 //! only when every pump is done and a timer is the next event.
+#[path = "support/clock.rs"]
+mod clock;
 mod support;
 
 use std::{
-  sync::{atomic::Ordering, Arc, Mutex},
+  sync::{Arc, Mutex},
   task::Poll,
   time::Duration,
 };
@@ -22,15 +24,6 @@ use support::FakeHost;
 use wasm_browser_prototype::{Driver, Host, HostBoundary, HostWakeSignal};
 
 const DELAY: Duration = Duration::from_millis(30);
-
-/// Moves the host's clock to the earliest deadline and returns the tokens due then.
-fn advance_to_next_deadline(host: &FakeHost) -> Vec<u32> {
-  let armed = host.armed.lock().unwrap();
-  let Some(deadline) = armed.values().min().copied() else { return Vec::new() };
-  let mut now = host.now.lock().unwrap();
-  *now = (*now).max(deadline);
-  armed.iter().filter(|(_, due)| **due <= *now).map(|(token, _)| *token).collect()
-}
 
 struct Fixture {
   host:    Arc<FakeHost>,
@@ -55,7 +48,7 @@ fn run_host(fixture: Fixture, mut after_pump: impl FnMut()) -> usize {
   let mut driver = Driver::start(system, control, host.clone());
   let mut pumps = 0;
   for _ in 0..10_000 {
-    if host.pumps.swap(0, Ordering::AcqRel) > 0 {
+    if clock::take_pump_request(&host) {
       pumps += 1;
       let polled = driver.pump();
       after_pump();
@@ -66,7 +59,7 @@ fn run_host(fixture: Fixture, mut after_pump: impl FnMut()) -> usize {
       }
       continue;
     }
-    let due = advance_to_next_deadline(&host);
+    let due = clock::advance_to_next_deadline(&host);
     assert!(!due.is_empty(), "the driver waits with no pump requested and no timer armed");
     for token in due {
       assert!(host.fire(token));

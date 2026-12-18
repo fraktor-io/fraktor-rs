@@ -18,8 +18,8 @@
 
 use alloc::boxed::Box;
 
-use crate::kernel::dispatch::MailboxCell;
-use crate::kernel::dispatch::MailboxRun;
+use crate::kernel::dispatch::mailbox::MailboxCell;
+use crate::kernel::dispatch::mailbox::MailboxRun;
 
 /// Runs a reserved run of a calling-thread mailbox on the current thread,
 /// or hands it back when that thread cannot hold the system's permit (#259).
