@@ -5,9 +5,11 @@
   "target_crate": "xtask",
   "target_files": [
     "tools/xtask/ledger-scala-cases-domain/src/bound.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/chars.rs",
     "tools/xtask/ledger-scala-cases-domain/src/declarations.rs",
     "tools/xtask/ledger-scala-cases-domain/src/lexer.rs",
     "tools/xtask/ledger-scala-cases-domain/src/lib.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/triple.rs",
     "tools/xtask/xtask/src/ledger_scala_cases.rs"
   ],
   "role": "negative",

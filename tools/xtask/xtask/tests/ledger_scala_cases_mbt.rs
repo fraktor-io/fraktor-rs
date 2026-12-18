@@ -37,6 +37,8 @@ enum Mutant {
   KeywordOnNextLine,
   /// Four `"".` units, which the scan cannot finish within its bound, open the line.
   DensePrefix,
+  /// The keyword after a triple-quoted string is left out, so the string no longer names a case.
+  TripleNameWithoutKeyword,
 }
 
 #[derive(Debug, PartialEq)]
@@ -61,6 +63,10 @@ fn unit(shape: &str) -> (&'static str, &'static str) {
     | "call" => ("probe.expectMsg(\"\") ", ""),
     | "quoted" => ("\"in {\" ", ""),
     | "dense" => ("\"\".", ""),
+    | "triple-value" => ("val c = \"\"\"x\"\"\"", ""),
+    | "triple-unclosed" => ("val c = \"\"\"x", ""),
+    | "triple-name" => ("\"\"\"x\"\"\"", " in {} "),
+    | "triple-interpolated" => ("val s = s\"\"\"${\n  \"\"\"ignored\n  ignored\"\"\"\n}\"\"\"", ""),
     | other => panic!("unknown shape {other}"),
   }
 }
@@ -68,7 +74,9 @@ fn unit(shape: &str) -> (&'static str, &'static str) {
 /// The line of one trace state, as the Scala source the CLI reads.
 fn render(state: &Value, mutant: Mutant) -> String {
   let line = &state["current"];
-  let (subject, keyword) = unit(line["shape"].as_str().unwrap());
+  let shape = line["shape"].as_str().unwrap();
+  let (subject, keyword) = unit(shape);
+  let keyword = if mutant == Mutant::TripleNameWithoutKeyword && shape == "triple-name" { "" } else { keyword };
   let repeat: usize = line["repeat"]["#bigint"].as_str().unwrap().parse().unwrap();
   let first = if mutant == Mutant::KeywordOnNextLine && !keyword.is_empty() {
     format!("{subject}\n{}", keyword.trim_start())
@@ -86,7 +94,15 @@ fn render(state: &Value, mutant: Mutant) -> String {
   }
 }
 
-/// The verdict the trace expects, in the CLI's form: the count, or `exceeded`.
+/// The reason the trace expects the file to be unreadable, in the CLI's form, or `null`.
+fn expected_unreadable(state: &Value) -> String {
+  match state["result"]["unreadable"].as_str().unwrap() {
+    | "" => "null".to_string(),
+    | reason => Value::from(format!("line 1: {reason}")).to_string(),
+  }
+}
+
+/// The declarations the trace expects on the line, in the CLI's form: the count, or `exceeded`.
 fn expected(state: &Value) -> String {
   let result = &state["result"];
   if result["exceeded"].as_bool().unwrap() {
@@ -99,17 +115,23 @@ fn expected(state: &Value) -> String {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_declarations.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 14);
+  assert_eq!(states.len(), 19);
   for (step, state) in states.iter().enumerate() {
     let file = env::temp_dir().join(format!("ledger-scala-cases-{}-{}-{step}.scala", id(), mutant as u8));
     fs::write(&file, render(state, mutant)).unwrap();
     let output = run_cli(&file);
     fs::remove_file(&file).unwrap();
-    assert_eq!(output["unreadable"], Value::Null, "{output}");
+    let action = if step == 0 { "init" } else { "step" };
+    let (expected_reason, actual_reason) = (expected_unreadable(state), output["unreadable"].to_string());
+    if actual_reason != expected_reason {
+      return Err(Divergence { step, action, field: "unreadable", expected: expected_reason, actual: actual_reason });
+    }
+    if actual_reason != "null" {
+      continue;
+    }
     let actual = output["lines"][0].to_string();
     let expected = expected(state);
     if actual != expected {
-      let action = if step == 0 { "init" } else { "step" };
       return Err(Divergence { step, action, field: "declarations", expected, actual });
     }
   }
@@ -145,4 +167,16 @@ fn dense_prefix_diverges() {
     actual:   "\"exceeded\"".to_string(),
   };
   assert_eq!(replay(Mutant::DensePrefix), Err(divergence));
+}
+
+#[test]
+fn triple_name_without_keyword_diverges() {
+  let divergence = Divergence {
+    step:     16,
+    action:   "step",
+    field:    "unreadable",
+    expected: "\"line 1: a case or heading named by a triple-quoted string\"".to_string(),
+    actual:   "null".to_string(),
+  };
+  assert_eq!(replay(Mutant::TripleNameWithoutKeyword), Err(divergence));
 }
