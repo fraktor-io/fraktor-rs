@@ -85,6 +85,38 @@ mod tests {
 }
 "#;
 
+/// A top-level test and helper share names with the registered `tests::rejects`
+/// and the helper it calls; only the nested ones are the control.
+const SHADOWED_NAMES: &str = r#"
+fn replay() -> Result<(), String> { Ok(()) }
+fn rejects() { assert_eq!(replay(), Err("diverged".to_owned())); }
+fn check() { assert_eq!(replay(), Err("diverged".to_owned())); }
+
+mod tests {
+  use super::*;
+  #[test]
+  fn rejects() { check(); assert!(replay().is_err()); }
+  fn check() { assert!(!replay().is_ok()); }
+}
+"#;
+
+const STATUS_ONLY_EQUALITIES: &str = r#"
+fn replay() -> Result<(), usize> { Ok(()) }
+
+#[test]
+fn rejects() {
+  assert_eq!(replay().is_err(), true);
+  assert_ne!(true, replay().is_ok());
+  assert!(matches!(replay(), Err(_)));
+  assert!(!matches!(replay(), Ok(..)));
+  assert_ne!(replay(), Ok(()));
+  assert_eq!(replay().is_err(), false);
+  assert!(matches!(replay(), Err(3)));
+  assert_eq!(replay(), Err(3));
+  assert_ne!(replay(), Err(4));
+}
+"#;
+
 fn run(sources: &[(&str, &str, &str)]) -> (bool, String) {
   static RUNS: AtomicUsize = AtomicUsize::new(0);
   let root = env::temp_dir().join(format!("mbt-negative-{}-{}", id(), RUNS.fetch_add(1, Ordering::SeqCst)));
@@ -141,6 +173,28 @@ fn accepts_named_divergences_and_other_status_checks() {
 fn positive_registrations_are_out_of_scope() {
   let (ok, stderr) = run(&[("positive", "remote_association_rejects_mutants", REMOTE_ASSOCIATION_BEFORE)]);
   assert!(ok, "{stderr}");
+}
+
+#[test]
+fn resolves_the_registered_module_path_and_its_scoped_calls() {
+  let (ok, stderr) = run(&[("negative", "shadowed_mbt_test::tests::rejects", SHADOWED_NAMES)]);
+  assert!(!ok);
+  let lines: Vec<_> = stderr.lines().filter(|line| line.contains("asserts only failure")).collect();
+  assert_eq!(lines.len(), 2, "{stderr}");
+  assert!(lines.iter().any(|line| line.contains("line 9 asserts only failure: `assert ! (replay () . is_err ())`")));
+  assert!(lines.iter().any(|line| line.contains("line 10 asserts only failure: `assert ! (! replay () . is_ok ())`")));
+  let (ok, stderr) = run(&[("negative", "rejects", SHADOWED_NAMES)]);
+  assert!(ok, "{stderr}");
+}
+
+#[test]
+fn rejects_failure_only_equalities_and_patterns() {
+  let (ok, stderr) = run(&[("negative", "rejects", STATUS_ONLY_EQUALITIES)]);
+  assert!(!ok);
+  for line in [6, 7, 8, 9, 10] {
+    assert!(stderr.contains(&format!("`case_0.rs` line {line} asserts only failure")), "line {line}: {stderr}");
+  }
+  assert!(stderr.contains("5 negative MBT control(s) assert only failure"), "{stderr}");
 }
 
 #[test]

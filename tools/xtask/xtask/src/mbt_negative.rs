@@ -9,13 +9,18 @@ use std::{
   path::Path,
 };
 
+use proc_macro2::TokenStream;
 use quote::ToTokens;
 use serde_json::Value;
 use syn::{
+  parse::ParseStream,
   punctuated::Punctuated,
   visit::{self, Visit},
-  Expr, ExprCall, ExprMethodCall, ExprUnary, File, Item, ItemFn, Local, Macro, Pat, Stmt, Token, UnOp,
+  Expr, ExprCall, ExprLit, ExprUnary, File, Item, ItemFn, Lit, Local, Macro, Pat, Stmt, Token, UnOp,
 };
+
+/// The free functions of one file, keyed by module path and name (`["tests", "rejects"]`).
+type Functions<'a> = BTreeMap<Vec<String>, &'a ItemFn>;
 
 /// A status check whose only claim is that replay or a command failed.
 struct FailureOnly {
@@ -62,14 +67,16 @@ fn check(root: &Path) -> Result<Vec<String>, String> {
       let file = syn::parse_file(&text).map_err(|err| format!("{registration}: parse {source}: {err}"))?;
       sources.insert(source.clone(), file);
     }
-    let functions = free_functions(&sources[&source].items);
-    let name = test.rsplit("::").next().unwrap_or(&test);
-    if !functions.contains_key(name) {
+    let mut functions = Functions::new();
+    free_functions(&sources[&source].items, &[], &mut functions);
+    // The registered path starts at the test target or crate root; the file's own path is its longest matching tail.
+    let registered: Vec<String> = test.split("::").map(str::to_owned).collect();
+    let Some(test_path) = functions.keys().filter(|key| registered.ends_with(key)).max_by_key(|key| key.len()) else {
       violations.push(format!("{registration}: `{test}` is not a function in `{source}`"));
       continue;
-    }
-    for path in reachable(&functions, name) {
-      for found in failure_only(functions[&path], &functions) {
+    };
+    for path in reachable(&functions, test_path) {
+      for found in failure_only(&path, &functions) {
         violations.push(format!(
           "{registration}: `{test}` in `{source}` line {} asserts only failure: `{}`",
           found.line, found.text
@@ -105,50 +112,65 @@ fn negative_registrations(root: &Path) -> Result<Vec<(String, String, String)>, 
   Ok(registrations)
 }
 
-fn free_functions(items: &[Item]) -> BTreeMap<String, &ItemFn> {
-  let mut functions = BTreeMap::new();
+fn free_functions<'a>(items: &'a [Item], scope: &[String], functions: &mut Functions<'a>) {
   for item in items {
     match item {
       | Item::Fn(function) => {
-        functions.entry(function.sig.ident.to_string()).or_insert(function);
+        functions.insert([scope, &[function.sig.ident.to_string()]].concat(), function);
       },
       | Item::Mod(module) => {
         if let Some((_, nested)) = &module.content {
-          for (name, function) in free_functions(nested) {
-            functions.entry(name).or_insert(function);
-          }
+          free_functions(nested, &[scope, &[module.ident.to_string()]].concat(), functions);
         }
       },
       | _ => (),
     }
   }
-  functions
+}
+
+/// The function a call path names from `scope`: the innermost enclosing module that has it,
+/// which is what `use super::*` in a test module gives.
+fn resolve(functions: &Functions, scope: &[String], path: &syn::Path) -> Option<Vec<String>> {
+  let mut scope = scope.to_vec();
+  let mut segments: Vec<String> = path.segments.iter().map(|segment| segment.ident.to_string()).collect();
+  while let Some(first) = segments.first().cloned() {
+    match first.as_str() {
+      | "self" => (),
+      | "super" => {
+        scope.pop();
+      },
+      | "crate" => scope.clear(),
+      | _ => break,
+    }
+    segments.remove(0);
+  }
+  (0..=scope.len()).rev().map(|depth| [&scope[..depth], &segments].concat()).find(|key| functions.contains_key(key))
 }
 
 /// The test and every same-file free function it calls, transitively.
-fn reachable(functions: &BTreeMap<String, &ItemFn>, test: &str) -> BTreeSet<String> {
-  let mut seen = BTreeSet::from([test.to_owned()]);
-  let mut pending = vec![test.to_owned()];
-  while let Some(name) = pending.pop() {
-    let mut calls = Calls(BTreeSet::new());
-    calls.visit_item_fn(functions[&name]);
+fn reachable(functions: &Functions, test: &[String]) -> BTreeSet<Vec<String>> {
+  let mut seen = BTreeSet::from([test.to_vec()]);
+  let mut pending = vec![test.to_vec()];
+  while let Some(path) = pending.pop() {
+    let mut calls = Calls(vec![]);
+    calls.visit_item_fn(functions[&path]);
     for called in calls.0 {
-      if functions.contains_key(&called) && seen.insert(called.clone()) {
-        pending.push(called);
+      if let Some(found) = resolve(functions, &path[..path.len() - 1], &called) {
+        if seen.insert(found.clone()) {
+          pending.push(found);
+        }
       }
     }
   }
   seen
 }
 
-struct Calls(BTreeSet<String>);
+struct Calls(Vec<syn::Path>);
 
 impl Visit<'_> for Calls {
   fn visit_expr_call(&mut self, call: &ExprCall) {
     if let Expr::Path(path) = &*call.func {
-      if let Some(segment) = path.path.segments.last() {
-        self.0.insert(segment.ident.to_string());
-      }
+      self.0.push(path.path.clone());
     }
     visit::visit_expr_call(self, call);
   }
@@ -161,10 +183,12 @@ impl Visit<'_> for Calls {
 }
 
 /// Failure-only assertions in `function` whose subject is not read anywhere else.
-fn failure_only(function: &ItemFn, functions: &BTreeMap<String, &ItemFn>) -> Vec<FailureOnly> {
+fn failure_only(path: &[String], functions: &Functions) -> Vec<FailureOnly> {
+  let function = functions[path];
   let mut bindings = Bindings(BTreeMap::new());
   bindings.visit_item_fn(function);
-  let mut finder = Finder { found: vec![], outcomes: Outcomes { functions, bindings: bindings.0 } };
+  let scope = &path[..path.len() - 1];
+  let mut finder = Finder { found: vec![], outcomes: Outcomes { functions, scope, bindings: bindings.0 } };
   finder.visit_item_fn(function);
   let mut reads = PathReads(BTreeMap::new());
   reads.visit_item_fn(function);
@@ -219,7 +243,9 @@ impl<'a> Visit<'a> for Bindings<'a> {
 
 /// Decides whether an expression is the outcome of a replay.
 struct Outcomes<'a> {
-  functions: &'a BTreeMap<String, &'a ItemFn>,
+  functions: &'a Functions<'a>,
+  /// The module of the function being checked.
+  scope: &'a [String],
   bindings: BTreeMap<String, &'a Expr>,
 }
 
@@ -232,7 +258,7 @@ impl Outcomes<'_> {
       | Expr::Reference(inner) => self.is_replay(&inner.expr, depth),
       | Expr::Await(inner) => self.is_replay(&inner.base, depth),
       | Expr::Call(call) => {
-        matches!(&*call.func, Expr::Path(path) if path.path.get_ident().is_some_and(|f| self.functions.contains_key(&f.to_string())))
+        matches!(&*call.func, Expr::Path(path) if resolve(self.functions, self.scope, &path.path).is_some())
       },
       | Expr::Path(path) if depth < 8 => path
         .path
@@ -280,11 +306,50 @@ impl Outcomes<'_> {
           | "success" => negated && self.is_exit_status(&call.receiver, 0),
           | _ => false,
         };
-        fails.then(|| status_owner(call))
+        fails.then(|| plain_local(&call.receiver))
+      },
+      | Expr::Macro(mac) if mac.mac.path.is_ident("matches") => {
+        let (subject, pattern) = mac.mac.parse_body_with(subject_and_pattern).ok()?;
+        let variant = wildcard_variant(&pattern?)?;
+        ((variant == "Err") != negated && self.is_replay(&subject, 0)).then(|| plain_local(&subject))
       },
       | _ => None,
     }
   }
+
+  /// `assert_eq!(replay(..).is_err(), true)`, `assert_ne!(replay(..), Ok(()))`: an equality
+  /// whose only claim is failure, in either argument order.
+  fn equality_subject(&self, left: &Expr, right: &Expr, not_equal: bool) -> Option<Option<String>> {
+    [(left, right), (right, left)].into_iter().find_map(|(value, other)| match other {
+      | Expr::Lit(ExprLit { lit: Lit::Bool(literal), .. }) => self.failure_subject(value, literal.value == not_equal),
+      | Expr::Call(call) if not_equal && is_ok_unit(call) => self.is_replay(value, 0).then(|| plain_local(value)),
+      | _ => None,
+    })
+  }
+}
+
+/// `matches!(subject, pattern)`; the pattern is `None` when a guard follows it.
+fn subject_and_pattern(input: ParseStream) -> syn::Result<(Expr, Option<Pat>)> {
+  let subject = input.parse()?;
+  input.parse::<Token![,]>()?;
+  let pattern = Pat::parse_multi_with_leading_vert(input)?;
+  input.parse::<Option<Token![,]>>()?;
+  let rest: TokenStream = input.parse()?;
+  Ok((subject, rest.is_empty().then_some(pattern)))
+}
+
+/// `"Err"` for `Err(_)` or `Err(..)`, `"Ok"` for `Ok(_)` or `Ok(..)`: a pattern that names no value.
+fn wildcard_variant(pattern: &Pat) -> Option<&'static str> {
+  let Pat::TupleStruct(variant) = pattern else {
+    return None;
+  };
+  let variant_name = ["Ok", "Err"].into_iter().find(|name| variant.path.is_ident(name))?;
+  variant.elems.iter().all(|element| matches!(element, Pat::Wild(_) | Pat::Rest(_))).then_some(variant_name)
+}
+
+fn is_ok_unit(call: &ExprCall) -> bool {
+  matches!(&*call.func, Expr::Path(path) if path.path.is_ident("Ok"))
+    && matches!(call.args.iter().collect::<Vec<_>>().as_slice(), [Expr::Tuple(unit)] if unit.elems.is_empty())
 }
 
 struct Finder<'a> {
@@ -297,8 +362,13 @@ impl Visit<'_> for Finder<'_> {
     let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else {
       return;
     };
-    let assertion = mac.path.is_ident("assert") || mac.path.is_ident("debug_assert");
-    if let Some(local) = args.first().filter(|_| assertion).and_then(|c| self.outcomes.failure_subject(c, false)) {
+    let name = mac.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
+    let subject = match (name.trim_start_matches("debug_"), args.len()) {
+      | ("assert", 1..) => self.outcomes.failure_subject(&args[0], false),
+      | ("assert_eq" | "assert_ne", 2..) => self.outcomes.equality_subject(&args[0], &args[1], name.ends_with("_ne")),
+      | _ => None,
+    };
+    if let Some(local) = subject {
       let line = mac.path.segments[0].ident.span().start().line;
       let own_reads = reads_of(local.as_deref(), |reads| reads.visit_macro(mac));
       self.found.push(FailureOnly { line, text: tokens(mac), local, own_reads });
@@ -313,7 +383,7 @@ impl Visit<'_> for Finder<'_> {
         && self.outcomes.is_replay(&call.receiver, 0)
       {
         let line = call.method.span().start().line;
-        let local = status_owner(call);
+        let local = plain_local(&call.receiver);
         let own_reads = reads_of(local.as_deref(), |reads| reads.visit_stmt(stmt));
         self.found.push(FailureOnly { line, text: tokens(stmt), local, own_reads });
       }
@@ -326,13 +396,12 @@ fn tokens(node: &impl ToTokens) -> String {
   node.to_token_stream().to_string()
 }
 
-/// The local a status is read from: `result.is_err()`, `output.status.success()`.
-fn status_owner(call: &ExprMethodCall) -> Option<String> {
-  let mut receiver = &*call.receiver;
-  while let Expr::Field(field) = receiver {
-    receiver = &field.base;
-  }
-  match receiver {
+/// The local a status is read from: `result` in `result.is_err()`, `output` in `output.status.success()`.
+fn plain_local(expr: &Expr) -> Option<String> {
+  match expr {
+    | Expr::Paren(inner) => plain_local(&inner.expr),
+    | Expr::Reference(inner) => plain_local(&inner.expr),
+    | Expr::Field(field) => plain_local(&field.base),
     | Expr::Path(path) => path.path.get_ident().map(ToString::to_string),
     | _ => None,
   }
