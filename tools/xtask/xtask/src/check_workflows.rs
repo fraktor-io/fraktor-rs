@@ -16,7 +16,10 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed,
-  contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES},
+  contract::{
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, READY_IF, READY_JOBS,
+    SELECTOR_TIMEOUT_MINUTES,
+  },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
   FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
@@ -256,6 +259,7 @@ fn validate(needs: Option<Value>) -> Check {
     return Err("Draft routing changed in ci.yml".into());
   }
   main_cadence(&ci)?;
+  quint_cadence(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
     gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
@@ -374,6 +378,22 @@ fn main_cadence(ci: &Value) -> Check {
       Err("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)".into())
     },
   }
+}
+
+// The mbt part of quint runs on every Ready pull request and gates merging; the hourly run on main runs every part.
+fn quint_cadence(ci: &Value) -> Check {
+  let jobs = &ci["jobs"];
+  if jobs["quint-parts"]["if"] != QUINT_PARTS_IF
+    || jobs["quint"]["if"] != QUINT_IF
+    || jobs["quint"]["needs"] != "quint-parts"
+    || jobs["quint-parts"].get("continue-on-error").is_some()
+    || jobs["quint"].get("continue-on-error").is_some()
+  {
+    return Err("ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
+                may not continue on error (QUINT_PARTS_IF, QUINT_IF)"
+      .into());
+  }
+  Ok(())
 }
 
 // A push to main must never end as cancelled: GitHub keeps one pending run per concurrency group (#1217).

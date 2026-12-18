@@ -174,6 +174,9 @@ fn single_layout_digests_match_the_split_steps() {
   assert!(checked.contains(&"syn-check tests"));
 }
 
+const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
+                             on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF)";
+
 #[test]
 fn workflow_and_local_drift_are_rejected() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -250,6 +253,26 @@ fn workflow_and_local_drift_are_rejected() {
       revision,
       "v9",
       "sonarqube-cloud.yml: invalid pin or cache policy for SonarSource/sonarqube-scan-action@v9",
+    ),
+    // The mbt part off a pull_request, the spec parts accepted on one again, or quint made optional.
+    (
+      ci,
+      "inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only",
+      "inputs.jobs == 'quint') && github.event_name != 'pull_request' && needs.pr-ci-jobs.outputs.docs-only",
+      QUINT_CADENCE,
+    ),
+    (ci, "github.event_name != 'merge_group' && needs.quint-parts.result", "needs.quint-parts.result", QUINT_CADENCE),
+    (
+      ci,
+      "    name: quint (${{ matrix.label }})\n",
+      "    name: quint (${{ matrix.label }})\n    continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ".github/workflows/main-pr-ci.yml",
+      r#"if [[ "$QUINT_SPECS" != false ]]; then"#,
+      r#"if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then"#,
+      "gate=false",
     ),
     (
       ci,

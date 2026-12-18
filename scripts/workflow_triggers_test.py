@@ -920,11 +920,18 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
     def test_a_pr_to_main_without_quint_inputs_runs_only_the_mbt_part(self):
         self.assertEqual(parts("pull_request", "main", OTHER_PATHS), ["mbt"])
 
-    def test_every_kind_of_quint_input_runs_every_part(self):
-        for event, base_ref in (("pull_request", "main"), ("merge_group", "")):
-            with self.subTest(event=event):
-                missed = [path for path in SPEC_INPUT_PATHS if parts(event, base_ref, [path]) != ALL_PARTS]
-                self.assertEqual(missed, [])
+    def test_every_kind_of_quint_input_runs_every_part_in_a_merge_group(self):
+        missed = [path for path in SPEC_INPUT_PATHS if parts("merge_group", "", [path]) != ALL_PARTS]
+        self.assertEqual(missed, [])
+
+    def test_a_pull_request_runs_only_the_mbt_part_whatever_it_changes(self):
+        # The spec, fixture and mutant parts check the specs themselves and run hourly on main;
+        # mbt replays the Rust code and gates every PR.
+        for base_ref in ("main", "j5ik2o/stack"):
+            for paths in ([], OTHER_PATHS, *([path] for path in SPEC_INPUT_PATHS)):
+                with self.subTest(base_ref=base_ref, paths=paths[:1]):
+                    self.assertEqual(parts("pull_request", base_ref, paths), ["mbt"])
+        self.assertEqual(specs_output("pull_request", choose("pull_request", "main", SPEC_INPUT_PATHS)), "false")
 
     def test_a_merge_group_without_quint_inputs_runs_only_the_mbt_part(self):
         self.assertEqual(parts("merge_group", "", OTHER_PATHS), ["mbt"])
@@ -938,7 +945,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(parts("pull_request", "main", OTHER_PATHS), ["mbt"])
 
     def test_other_events_run_every_part_whatever_changed(self):
-        for event, base_ref in (("push", ""), ("workflow_dispatch", ""), ("pull_request", "j5ik2o/stack")):
+        for event, base_ref in (("schedule", ""), ("push", ""), ("workflow_dispatch", "")):
             with self.subTest(event=event, base_ref=base_ref):
                 self.assertEqual(parts(event, base_ref, []), ALL_PARTS)
 
@@ -1110,7 +1117,14 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
                     [sys.executable, script, *args], cwd=repo, env=env, check=True, capture_output=True, text=True
                 ).stdout
 
-            self.assertIn("specs=true", run("--event", "pull_request", "--base-ref", "main"))
+            def first_parent() -> str:
+                return subprocess.run(
+                    ["git", "rev-parse", "HEAD^1"], cwd=repo, check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            # A pull request runs only the mbt part, even when it changes a spec; the spec parts run hourly on main.
+            self.assertIn("specs=false", run("--event", "pull_request", "--base-ref", "main"))
+            self.assertIn("specs=true", run("--event", "merge_group", "--merge-group-base", first_parent()))
             git("checkout", "-q", "-b", "plain", "main~1")
             Path(repo, "lib.rs").write_text("fn f() {}\n")
             git("add", ".")
@@ -1130,7 +1144,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
                 text=True,
             ).stdout
             self.assertTrue(quoted.strip().endswith('.qnt"'), quoted)
-            self.assertIn("specs=true", run("--event", "pull_request", "--base-ref", "main"))
+            self.assertIn("specs=true", run("--event", "merge_group", "--merge-group-base", first_parent()))
             git("checkout", "-q", "plain")
             # Without the group's base the merge group runs every part.
             self.assertIn("specs=true", run("--event", "merge_group"))
@@ -1205,9 +1219,14 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def setUp(self):
         self.script = gate_script(load("main-pr-ci.yml"))
 
-    def test_a_pr_passes_with_full_check_and_quint_parts(self):
+    def test_a_pr_passes_with_full_check_and_only_the_mbt_part(self):
         self.assertTrue(gate_passes(self.script, "pull_request", "false", full_check="true"))
-        self.assertTrue(gate_passes(self.script, "pull_request", "true", full_check="true"))
+
+    def test_a_pr_fails_when_the_spec_parts_ran_on_it(self):
+        # Negative control: the gate before the spec parts left the PRs passed specs=true;
+        # they run hourly on main now, so a PR that reports them fails.
+        self.assertTrue(gate_passes(GATE_WITH_SPECS_ON_PRS, "pull_request", "true", full_check="true"))
+        self.assertFalse(gate_passes(self.script, "pull_request", "true", full_check="true"))
 
     def test_a_pr_fails_when_full_check_is_not_true(self):
         # Negative control 1 (#2043): #1778's gate allowed FULL_CHECK=false on pull_request;
@@ -1250,6 +1269,12 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def test_the_gate_before_let_a_merge_group_run_through_without_them(self):
         self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "false", full_check="false"))
         self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "", full_check=""))
+
+
+# The pull_request check of the gate while the spec parts ran on PRs: it took true or false.
+GATE_WITH_SPECS_ON_PRS = r"""if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
+  exit 1
+fi"""
 
 
 # The gate of origin/main before #2704, which read no output of the fast-gates job.
@@ -1883,14 +1908,21 @@ class QuintNetReport(unittest.TestCase):
         self.assertEqual(issue.get("comments", []), [])
 
     def test_only_failures_of_the_net_parts_are_reported(self):
+        # mbt and Quint Verify's weekly Full run are reported like the spec parts.
         jobs = [
             {"name": "quint (specs)", "conclusion": "failure"},
             {"name": "quint (fixtures)", "conclusion": "success"},
-            {"name": "quint (mbt)", "conclusion": "failure"},
+            {"name": "quint (mbt 2/3)", "conclusion": "failure"},
+            {"name": "Quint Verify (Full) (crates/a/specs/x.qnt)", "conclusion": "failure"},
+            {"name": "Quint Verify Gate", "conclusion": "failure"},
             {"name": "check", "conclusion": "failure"},
         ]
-        self.assertEqual(quint_net_report.failed_parts(jobs), ["quint (specs)"])
-        self.assertEqual(quint_net_report.failed_parts(jobs[1:]), [])
+        self.assertEqual(
+            quint_net_report.failed_parts(jobs),
+            ["Quint Verify (Full) (crates/a/specs/x.qnt)", "quint (mbt 2/3)", "quint (specs)"],
+        )
+        self.assertEqual(quint_net_report.failed_parts(jobs[4:]), [])
+        self.assertEqual(quint_net_report.quint_part(jobs[3]["name"]), "Quint Verify (Full)")
 
     def test_failures_of_the_shards_of_a_net_part_are_reported(self):
         # specs and fixtures run as shards since #2541; the names before it matched only by suffix.
@@ -1898,9 +1930,12 @@ class QuintNetReport(unittest.TestCase):
             {"name": "Run CI / quint (specs 3/3)", "conclusion": "failure"},
             {"name": "quint (fixtures 2/2)", "conclusion": "failure"},
             {"name": "quint (specs 2/3)", "conclusion": "success"},
-            {"name": "quint (mbt)", "conclusion": "failure"},
+            {"name": "quint (mbt 1/3)", "conclusion": "failure"},
         ]
-        self.assertEqual(quint_net_report.failed_parts(jobs), ["Run CI / quint (specs 3/3)", "quint (fixtures 2/2)"])
+        self.assertEqual(
+            quint_net_report.failed_parts(jobs),
+            ["Run CI / quint (specs 3/3)", "quint (fixtures 2/2)", "quint (mbt 1/3)"],
+        )
         before = [
             job["name"]
             for job in jobs
@@ -2015,7 +2050,7 @@ class QuintNetReport(unittest.TestCase):
     def test_the_net_runs_after_the_hourly_run_of_ci(self):
         workflow = load("quint-net.yml")
         self.assertEqual(
-            workflow["on"]["workflow_run"], {"workflows": ["CI"], "types": ["completed"], "branches": ["main"]}
+            workflow["on"]["workflow_run"], {"workflows": ["CI", "Quint Verify"], "types": ["completed"], "branches": ["main"]}
         )
         job = workflow["jobs"]["report"]
         cases = (

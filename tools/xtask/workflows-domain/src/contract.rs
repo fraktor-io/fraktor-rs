@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::routing::Job;
 
-pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
+pub const GATE: &str = "a243b3965b036ecef8dd677c8788ac177f5c2d16da787c9dc7056888af251175";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing
 /// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
@@ -367,3 +367,13 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
+/// ci.yml's quint-parts and quint run on every Ready pull request, where scripts/ci_quint_parts.py
+/// picks only the mbt part and Fraktor CI Gate requires quint-specs=false, and in the hourly run on
+/// main, which runs every part (owner decision of 2026-12-19).
+pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != \
+                                  'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && \
+                                  needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == \
+                                  'pull_request' && github.event.pull_request.draft) }}";
+pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
+                            'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
+                            inputs.jobs == 'quint') }}";

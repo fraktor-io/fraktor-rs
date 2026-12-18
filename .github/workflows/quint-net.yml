@@ -1,15 +1,16 @@
 name: Quint Net
 
-# The net under #1786. A merge group whose change has no Quint input leaves
-# out quint (specs) and (fixtures); the hourly CI run on main runs every part
-# again (scripts/ci_quint_parts.py, #1217). When that run fails one of those parts,
-# this reports the result in an issue for that part and reason, with the
+# The net under #1786. ci.yml's spec, fixture and mutant parts run only in the
+# hourly CI run on main, not on a pull request, and the mbt part runs on both
+# (scripts/ci_quint_parts.py, #1217). Quint Verify's weekly Full run checks every
+# spec with its full budget. When a scheduled run of either fails one of those
+# parts, this reports the result in an issue for that part and reason, with the
 # commit and steps to investigate the failure.
 # It runs as its own workflow because ci.yml is also called by Main PR CI,
 # whose grant has no issues: write.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Quint Verify]
     types: [completed]
     branches: [main]
 
