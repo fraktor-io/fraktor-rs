@@ -20,7 +20,7 @@ use alloc::string::String;
 use core::time::Duration;
 
 use crate::kernel::actor::Props;
-use crate::kernel::pattern::{BackoffOnFailureOptions, BackoffOnStopOptions};
+use crate::kernel::pattern::backoff::{BackoffOnFailureOptions, BackoffOnStopOptions};
 
 /// Factory for [`BackoffOnStopOptions`] and [`BackoffOnFailureOptions`].
 ///

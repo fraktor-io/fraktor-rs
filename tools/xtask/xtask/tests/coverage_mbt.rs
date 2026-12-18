@@ -189,7 +189,11 @@ mod replay {
     let expected = cases["clean"].as_array().unwrap();
     let diverged = observed.as_array().unwrap().iter().zip(expected).position(|(row, model)| row != model);
     assert_eq!(diverged, Some(3), "an unmapped object must leave the clean trace at `reconcile`");
-    assert!(!run.status.success());
+    assert_eq!(
+      (run.status.code(), String::from_utf8_lossy(&run.stderr).as_ref()),
+      (Some(1), "coverage inputs or reports failed verification\n"),
+      "an unmapped object must fail verification, not export an empty report"
+    );
     assert!(!dir.join("llvm.info").exists());
     assert!(fs::read_to_string(dir.join("diagnostics/aaaa/status")).unwrap().contains("lcov exit status: 1"));
   }
