@@ -2322,7 +2322,7 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expected(&s
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::load_into(&self, system: &mut ActorSystem) -> Result<(), ExtensionError>	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::cancel_timer(&mut self, name: &str)	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::enable_logging_fsm(&mut self)	classic-fsm-logging-pending
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::enable_logging_fsm(&mut self)	classic-fsm-logging
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::initialize(&mut self)	classic-fsm-construction
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::new() -> Self	classic-fsm-construction
@@ -2338,10 +2338,10 @@ pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::transform<F>(func: F) -> F
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when<F>(&mut self, state: S, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-construction
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_unhandled<F>(&mut self, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-unhandled
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_data_display(&mut self) where D: fmt::Display	classic-fsm-logging-pending
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	classic-fsm-logging-pending
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_state_display(&mut self) where S: fmt::Display	classic-fsm-logging-pending
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	classic-fsm-logging-pending
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_data_display(&mut self) where D: fmt::Display	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_state_display(&mut self) where S: fmt::Display	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	classic-fsm-logging
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::log_depth(&self) -> usize	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::clear_unhandled(mut self) -> Self	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::for_max(mut self, timeout: FsmTimeout) -> Self	classic-fsm-timing
@@ -2951,13 +2951,13 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwar
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	bounded-queue-pending
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	bounded-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::dequeue(&self) -> Option<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drain(&self) -> Vec<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope>	message-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>>	message-queue-enqueue-first-pending
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>>	message-queue-enqueue-first
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::has_messages(&self) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::number_of_messages(&self) -> usize	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wait_for_room(&self, _spent: &mut Duration) -> bool	message-queue
@@ -8017,8 +8017,8 @@ pub struct fraktor_actor_kernel::kernel::actor::extension::LibraryExtension	gap-
 pub struct fraktor_actor_kernel::kernel::actor::extension::WasmManifest	extension-linked-startup
 pub struct fraktor_actor_kernel::kernel::actor::fsm::CurrentState<S>	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::Fsm<S, D>	classic-fsm-transition
-pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry<S, D>	classic-fsm-logging-pending
-pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader<S, D>	classic-fsm-logging-pending
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry<S, D>	classic-fsm-logging
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader<S, D>	classic-fsm-logging
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmState<S, D>	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper<F, S, D>	classic-fsm-transform
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmView<S>	classic-fsm-transition
@@ -8118,7 +8118,7 @@ pub struct fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline	gap-actor-
 pub struct fraktor_actor_kernel::kernel::dispatch::UnboundedQueue	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue	bounded-control-aware-queue
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue	bounded-priority-queue
-pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue	bounded-queue-pending
+pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue	bounded-queue
 pub struct fraktor_actor_kernel::kernel::event::ActorEventBus<E: Clone + Send + Sync + 'static>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::DeadLetterListener	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventClass	gap-actor-event

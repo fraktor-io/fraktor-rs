@@ -188,9 +188,11 @@
     ],
     "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
   },
-  "bounded-queue-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "BoundedQueue holds at most its capacity in first-in, first-out order. The mailbox-selection and routed-startup MBT replays build it through BoundedQueue::new, but the evidence checker misses how they read their traces (a fixture loaded outside the test body, and the TestRunner and run_test shape). #1247 extends the checker so those replays count."
+  "bounded-queue": {
+    "mbt": [
+      "mailbox-selection"
+    ],
+    "scope": "Mailbox selection builds a BoundedQueue through new and checks FIFO delivery and the first message sent to dead letters when the queue fills."
   },
   "calling-thread-lock": {
     "lean": [
@@ -330,9 +332,11 @@
     ],
     "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers. The fsm-construction MBT replay runs fsm_construction.qnt against a real Fsm."
   },
-  "classic-fsm-logging-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "The fsm-logging replay drives enable_logging_fsm, with_log_depth, with_state_display, with_data_display, and FsmLogReader::get_log against fsm_logging.qnt, but its positive test reads the spec through named_mbt_config, which the public API evidence check does not yet accept as a Quint trace reader. #1247 tracks that gap; these rows point at fsm-logging once it is closed."
+  "classic-fsm-logging": {
+    "mbt": [
+      "fsm-logging"
+    ],
+    "scope": "The replay configures an Fsm with enable_logging_fsm, with_log_depth, with_state_display and with_data_display, then reads the recorded FsmLogEntry values through FsmLogReader::get_log."
   },
   "classic-fsm-termination": {
     "mbt": [
@@ -958,9 +962,11 @@
     ],
     "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
   },
-  "message-queue-enqueue-first-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "MessageQueue::enqueue_first puts envelopes back ahead of the queue for Mailbox::send_first. The receive-timeout-schedule MBT replay drives it, but the evidence checker misses that replay's TestRunner and run_test shape. #1247 extends the checker so it counts."
+  "message-queue-enqueue-first": {
+    "mbt": [
+      "receive-timeout-schedule"
+    ],
+    "scope": "Mailbox::send_first calls MessageQueue::enqueue_first to place envelopes ahead of queued messages during the receive timeout replay."
   },
   "message-shared-payload": {
     "mbt": [
