@@ -9,8 +9,7 @@ crates/fraktor-actor-kernel/src/kernel/dispatch - 49
 crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6
 crates/fraktor-actor-kernel/src/kernel/executor - 21
 crates/fraktor-actor-kernel/src/kernel/pattern - 28
-crates/fraktor-actor-kernel/src/kernel/routing - 38
-crates/fraktor-actor-kernel/src/kernel/routing consistent 7
+crates/fraktor-actor-kernel/src/kernel/routing - 32
 crates/fraktor-actor-typed/src/behavior - 22
 crates/fraktor-remote-kernel/src/kernel/quarantine inbound 6
 crates/fraktor-stream-kernel/src/async_map map 6

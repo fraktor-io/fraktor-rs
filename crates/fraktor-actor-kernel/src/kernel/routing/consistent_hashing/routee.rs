@@ -20,7 +20,7 @@ use core::fmt;
 
 use crate::kernel::routing::Routee;
 
-/// Wraps a [`Routee`] for placement in [`ConsistentHash`](super::ConsistentHash).
+/// Wraps a [`Routee`] for placement in [`ConsistentHash`](crate::kernel::routing::ConsistentHash).
 ///
 /// Mirrors `org.apache.pekko.routing.ConsistentRoutee`
 /// (`ConsistentHashing.scala:446-460`).
