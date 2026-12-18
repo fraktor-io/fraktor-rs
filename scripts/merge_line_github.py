@@ -89,11 +89,37 @@ def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[fl
 
 
 def required_names(run: Runner, repo: str) -> frozenset[str]:
-    """The required status checks of main's branch protection; none readable fails the run."""
-    raw = json.loads(run(["api", f"repos/{repo}/branches/main", "--jq", ".protection.required_status_checks.contexts"]))
-    if not raw:
+    """The required status checks of main. GitHub enforces classic branch protection and the
+    active rulesets together, so both are read and their union counts. A source that cannot be
+    read or answers in an unknown shape fails the run, and so does an empty union."""
+    classic = json.loads(
+        run(["api", f"repos/{repo}/branches/main", "--jq", ".protection.required_status_checks.contexts"])
+    )
+    pages = json.loads(run(["api", "--paginate", "--slurp", f"repos/{repo}/rules/branches/main?per_page=100"]))
+    names = [*_listed(classic), *_ruleset_names(pages)]
+    if any(not isinstance(name, str) or not name for name in names):
+        raise RuntimeError("unknown required status check name for main")
+    if not names:
         raise RuntimeError("no required status checks could be read for main")
-    return frozenset(raw)
+    return frozenset(names)
+
+
+def _listed(value: object) -> list:
+    if not isinstance(value, list):
+        raise RuntimeError("unknown required status checks answer for main")
+    return value
+
+
+def _ruleset_names(pages: object) -> list:
+    """The contexts of every `required_status_checks` rule across the pages of active rules."""
+    names = []
+    for rule in (rule for page in _listed(pages) for rule in _listed(page)):
+        if not isinstance(rule, dict):
+            raise RuntimeError("unknown ruleset rule for main")
+        if rule.get("type") == "required_status_checks":
+            checks = _listed((rule.get("parameters") or {}).get("required_status_checks"))
+            names += [check.get("context") if isinstance(check, dict) else None for check in checks]
+    return names
 
 
 @dataclass(frozen=True)
