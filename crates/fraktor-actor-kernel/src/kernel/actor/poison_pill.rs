@@ -16,15 +16,15 @@
 
 //! The message that asks an actor to stop without a failure.
 
-use super::DeadLetterSuppression;
+use super::dead_letter::DeadLetterSuppression;
 
 /// The message that ends the actor that receives it, without a failure.
 ///
 /// Mirrors `org.apache.pekko.actor.PoisonPill`, a case object that mixes in
 /// `DeadLetterSuppression`: the actor stops and its parent is not informed
 /// of a failure, and an undeliverable one is published as a
-/// [`SuppressedDeadLetter`](super::SuppressedDeadLetter) rather than a
-/// [`DeadLetter`](super::DeadLetter). A plain string `"PoisonPill"` is an
+/// [`SuppressedDeadLetter`](super::dead_letter::SuppressedDeadLetter) rather than a
+/// [`DeadLetter`](super::dead_letter::DeadLetter). A plain string `"PoisonPill"` is an
 /// ordinary message and does neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PoisonPill;

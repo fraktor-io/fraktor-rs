@@ -36,8 +36,9 @@ use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error as ErrorEvent, L
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, GuardianSupervisorStrategy, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, ConfigurationException, DeadLetter, DebugSettings, GroupRouterConfig,
-  IllegalStateException, InvalidActorNameException, Kill, PoolKind, Props, RouterConfig, UnhandledMessage,
+  dead_letter::DeadLetter, Actor, ActorContext, ActorCreationError, ConfigurationException, DebugSettings,
+  GroupRouterConfig, IllegalStateException, InvalidActorNameException, Kill, PoolKind, Props, RouterConfig,
+  UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
   BoundedQueue, DispatcherConfig, DispatcherKind, Dispatchers, MessagePriority, MessageQueue, MessageQueueFactory,

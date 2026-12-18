@@ -21,8 +21,8 @@ use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::DeadLetter;
-use crate::kernel::actor::SuppressedDeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::executor::ArrivalNotice;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;

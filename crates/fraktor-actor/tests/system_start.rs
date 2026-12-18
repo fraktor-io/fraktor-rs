@@ -21,7 +21,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent};
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, PoisonPill, Props, Terminated,
+  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+  Actor, ActorContext, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;

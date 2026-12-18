@@ -25,7 +25,8 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{Info, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::{
-  AllDeadLetters, DeadLetter, DeadLetterSuppression, Kill, PoisonPill, SuppressedDeadLetter, Terminated,
+  dead_letter::{AllDeadLetters, DeadLetter, DeadLetterSuppression, SuppressedDeadLetter},
+  Kill, PoisonPill, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_testkit::fraktorspec::FraktorSpec;

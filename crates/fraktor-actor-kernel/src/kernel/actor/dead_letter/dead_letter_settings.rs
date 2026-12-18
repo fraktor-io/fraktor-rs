@@ -19,7 +19,7 @@
 use core::num::NonZeroU32;
 use core::time::Duration;
 
-use crate::kernel::actor::DeadLetterLogLimit;
+use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
 
 /// The values the dead letter listener runs with.
 ///

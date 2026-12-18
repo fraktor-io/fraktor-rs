@@ -66,8 +66,9 @@ use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::supervision::SupervisorStrategy,
   actor::{
+    dead_letter::{AnyDeadLetter, DeadLetter, SuppressedDeadLetter},
     dispatch_settings::{DispatchSettings, MailboxDefinition},
-    Actor, ActorContext, AnyDeadLetter, DeadLetter, Props, SuppressedDeadLetter,
+    Actor, ActorContext, Props,
   },
   dispatch::{Mailbox, ManualTask, SystemMessage},
   event::EventClass,

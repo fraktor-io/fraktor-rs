@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
   actor::scheduler::{Cancellable, FnSchedulerTask, InlineTaskExecutor, Scheduler},
-  actor::{Actor, ActorContext, DeadLetter, Props},
+  actor::{dead_letter::DeadLetter, Actor, ActorContext, Props},
   event::EventClass,
   message::Message,
 };

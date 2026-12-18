@@ -44,8 +44,8 @@ use fraktor_actor_kernel::kernel::actor::logging::{
 };
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, FunctionRef, Kill, PoisonPill, Props, RegisterTerminationHook, Terminated,
-  TerminationHook, TerminationHookDone, UnhandledMessage,
+  dead_letter::DeadLetter, Actor, ActorContext, FunctionRef, Kill, PoisonPill, Props, RegisterTerminationHook,
+  Terminated, TerminationHook, TerminationHookDone, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;

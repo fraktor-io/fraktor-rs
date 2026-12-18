@@ -110,7 +110,10 @@ fn a_payload_is_reported_under_the_path_it_was_imported_from() {
 fn a_dead_letter_names_the_payload_under_the_kernel_path() {
   use core::num::NonZeroU32;
 
-  use fraktor_actor_kernel::kernel::actor::{DeadLetterLogLimit, DeadLetterSettings, PoisonPill, Terminated};
+  use fraktor_actor_kernel::kernel::actor::{
+    dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+    PoisonPill, Terminated,
+  };
   use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
   use fraktor_testkit::event_filter::EventFilter;
   use fraktor_testkit::fraktorspec::FraktorSpec;

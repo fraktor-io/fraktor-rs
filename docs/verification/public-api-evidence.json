@@ -351,6 +351,18 @@
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
   },
+  "dead-letter-routing": {
+    "mbt": [
+      "bounded-mailbox-overflow"
+    ],
+    "pbt": [
+      "crates/fraktor-actor/tests/dead_letter_routing_property_test.rs#routing_matches_the_model_for_random_sequences"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt#suppressedRoutedAsSuppressedDeadLetter"
+    ],
+    "scope": "Undeliverable messages are classified into DeadLetter or SuppressedDeadLetter by the DeadLetterSuppression marker, and AnyDeadLetter::from_message reads each published event back against the routing model."
+  },
   "death-pact-supervision": {
     "quint": [
       "crates/fraktor-actor/specs/death_pact_supervision.qnt#invariant"

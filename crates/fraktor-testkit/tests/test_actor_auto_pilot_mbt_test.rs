@@ -39,7 +39,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::ActorSystem, DeadLetter},
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, dead_letter::DeadLetter},
   event::EventClass,
   message::Message,
 };

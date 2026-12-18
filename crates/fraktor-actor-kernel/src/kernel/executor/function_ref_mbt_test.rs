@@ -48,8 +48,9 @@ use serde::{Deserialize, Deserializer};
 use super::{death_watch_executor, Actor, ActorContext, ActorRef, EventStreamBus, Executor, Message, Props};
 use crate::kernel::{
   actor::{
+    dead_letter::DeadLetter,
     logging::{EventSink, LogEvent, LogLevel},
-    DeadLetter, FunctionRef, Terminated,
+    FunctionRef, Terminated,
   },
   event::EventClass,
   sync::{Arc, Weak},
