@@ -49,7 +49,7 @@ jobs:
             *) exit 0 ;;
           esac
           head_repo=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
-            --jq 'select(.state == "open" and .draft == false and .base.ref == "main") | .head.repo.full_name')
+            --jq 'select(.state == "open" and .base.ref == "main") | .head.repo.full_name')
           if [[ "$head_repo" == "$GITHUB_REPOSITORY" ]]; then
             {
               echo "allowed=true"

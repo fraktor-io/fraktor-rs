@@ -14,6 +14,11 @@ const REQUIRED: &[&str] = &[
   "diagnose warning \"$reason\"\nexit 0\n",
   "if python3 -m pr_agent.cli ",
 ];
+// The live PR must be open, target main, and come from this repository. Drafts qualify.
+const AUTHORIZE: &[&str] = &[
+  "--jq 'select(.state == \"open\" and .base.ref == \"main\") | .head.repo.full_name')\n",
+  "if [[ \"$head_repo\" == \"$GITHUB_REPOSITORY\" ]]; then\n",
+];
 // Commands that start a process which could write to the runner if it inherited fd 3.
 const CLIENTS: &[&str] = &["python3", "curl", "sleep"];
 // Settings that keep every finding in a summary comment, so no review thread can hold a pull request.
@@ -23,6 +28,12 @@ const AUTO_COMMANDS: &str = "auto) set -- review ;;\n";
 
 /// Keeps the agent step's preflight, bounded retry, fixed diagnostics, and advisory isolation in place.
 pub(super) fn check(doc: &Value) -> Result<(), Box<dyn Error>> {
+  let guard =
+    doc["jobs"]["authorize"]["steps"][0]["run"].as_str().ok_or("pr-agent.yml: authorize step has no script")?;
+  let guard = guard.lines().map(str::trim).collect::<Vec<_>>().join("\n") + "\n";
+  if let Some(fragment) = AUTHORIZE.iter().find(|fragment| !guard.contains(*fragment)) {
+    return Err(format!("pr-agent.yml: PR authorization changed: {}", fragment.trim()).into());
+  }
   let step = &doc["jobs"]["agent"]["steps"][0];
   if step["shell"] != SHELL {
     return Err("pr-agent.yml: agent step must run without errexit until the endpoint check".into());

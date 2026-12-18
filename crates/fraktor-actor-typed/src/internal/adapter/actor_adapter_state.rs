@@ -33,7 +33,10 @@ use crate::{
   actor_ref::ActorRef,
   context::ErasedMessageAdapter,
   internal::{
-    adapter::{PendingSupervisorSignals, PipeToSelfPoller, SupervisionRecords, TypedChildren},
+    adapter::{
+      supervision::{PendingSupervisorSignals, SupervisionRecords},
+      PipeToSelfPoller, TypedChildren,
+    },
     supervision::TypedActorFailedError,
     timer::{ActorTimers, ActorTimersHandle, ErasedTimerPayload},
   },
