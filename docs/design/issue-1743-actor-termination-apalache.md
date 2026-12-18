@@ -1,21 +1,28 @@
-# Design: exempting `actor_termination.qnt` from Apalache registration (#1743)
+# Bounded checks for actor termination (#1347)
 
 English | [日本語](./issue-1743-actor-termination-apalache.ja.md)
 
-This document records the decision for [Issue #1743](https://github.com/fraktor-io/fraktor-rs/issues/1743).
+Apalache starts with a live child watched by its parent. The child has either an empty mailbox or one queued user message.
 
-The following two specs are not registered under `quint-verify/` and are not run through Apalache bounded model checking:
+- [actor_termination.json](../../quint-verify/actor_termination.json) selects `actor_termination_check` for a successful `postStop`.
+- [actor_termination_tests.json](../../quint-verify/actor_termination_tests.json) selects `actor_termination_tests_check` for a throwing `postStop`.
 
-- `crates/fraktor-actor/specs/actor_termination.qnt` (model, about 88KB)
-- `crates/fraktor-actor/specs/actor_termination_tests.qnt` (113 `quint test` runs)
+Both checks enqueue `Terminate` with `stopMode`. Next, `finishTerminateWith` must close the child, dead-letter queued messages, log any failure and send the parent a system message. In step three, `tellRest` delivers the watcher notification. The checks also verify that a late user message and a second stop go to dead letters. Each step must satisfy the integrated invariant.
 
-Under Option D, the integrated model stays intact and CI verifies it through the substitute checks listed below.
+## Negative controls
 
-`APALACHE_EXEMPT_QNT_SPECS` in `scripts/check_mbt_gate_scan.py` exempts these two files from `UNREGISTERED_QNT` for `quint-verify/`. Each spec is exempt independently only while this document exists and cites that spec's path.
+Each command must report an invariant counterexample. The broken modes notify the watcher twice, omit the error log or leave the child open. Omit `--init` to check the fixed behavior.
 
-## Why Apalache is not used
+```sh
+spec=crates/fraktor-actor/specs/actor_termination
+quint verify "$spec.qnt" --main=actor_termination_check --invariant=invariant --max-steps=5 --init=duplicateInit
+quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=unloggedInit
+quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=abortedInit
+```
 
-The target budget per spec is 60 seconds, with a warning at 48 seconds (80% of the budget). Regardless of how this spec was split, rewritten, or initialized, it did not fit within 48 seconds.
+## Earlier measurements of the integrated step (#1743)
+
+The following experiments used a 60-second budget with a warning at 48 seconds. They measured broader transitions than the two registered checks.
 
 Measurement setup:
 
@@ -79,14 +86,14 @@ Both copies passed 109 `quint test` runs. Measured depth 3 on a split containing
 
 Set a concrete state reached by a passing `quint test` run as a literal initial state and checked one step of `step`. Starting from state `P2` (parent `postRestart` failed and `SupervisorStop(ROOT)` is queued), depth 1 returned `[ok]` in 245.9 seconds and 8.00GiB (the container limit), roughly 5x the budget.
 
-## Substitute verification
+## Other checks
 
-All substitute checks run on required CI paths.
+These checks run on required CI paths.
 
 | Verification | Contents | Where CI runs it |
 |:---|:---|:---|
 | `quint test` | 1 smoke run in `actor_termination.qnt` and 113 runs in `actor_termination_tests.qnt`, including separate runs creating same-named children inside and outside hooks (#1733) and runs verifying invariant violations in broken modes | `specs` stage of the `quint` job in `ci.yml` (`scripts/quint-check-specs.sh`); fails if the count differs from the number of runs |
-| `quint run` positive control | Checks both specs with `--invariant=invariant --max-steps=20`, dividing 10,000 samples per spec across shards | Same stage (`scripts/quint-check-specs.sh`) |
+| `quint run` positive control | Checks both specs with `--invariant=invariant --max-steps=50`, dividing 10,000 samples per spec across shards | Same stage (`scripts/quint-check-specs.sh`) |
 | `quint run` negative controls | 9 broken copies from `scripts/quint_actor_termination_evidence.py` that must break the invariant. Fixes the seed and requires `[violation]` for each. Also verifies that the counterexample (`--mbt` ITF) contains the first diverging step where the mutated action (`runSysMode`, `receiveMode`, `stopMode`) produces the expected delta (for example, `suspend` does not increment when an actor starts awaiting child termination, or a system message is queued into a closed mailbox), and confirms 100 `quint run` traces of the unmodified spec never take that `(action, delta)` pair | `quint mutants of actor_termination.qnt` in the `mutants` stage of the same job (`scripts/quint_actor_termination_mutants.py`) |
 | Fixture and spec parity | Regenerates 1 positive fixture and 25 negative fixtures from the runs and 25 mutants in `scripts/quint_fixtures/actor_termination.py` | `fixtures` stage of the same job (`scripts/quint_run_fixtures.py --check`) |
 | 1:1 Rust MBT | `mbt-replays/actor-termination.json` (positive), `mbt-replays/actor-termination-mutants.json` and `mbt-replays/actor-termination-release-name-after-hook.json` (negative). Replays on the real kernel and rejects the delayed-name-release mutant at the hook step | `kernel-no-std` job; runs on PRs changing `crates/fraktor-actor/tests/*` fixtures and pushes to `main`, with `MBT replays are selected` confirming test selection |
@@ -117,10 +124,6 @@ The `specs`, `fixtures`, and `mutants` stages of the `quint` job run on PRs and 
 
 ## Scope and limitations
 
-- Apalache exhaustive checking is limited to each focused spec above. No bounded exhaustive check covers the combined state space of these two files (where stopping, supervision, and watch intersect in a 4-actor tree).
+- The two registered checks cover a leaf with a live parent. No bounded exhaustive check covers the combined state space of these two files (where stopping, supervision, and watch intersect in a 4-actor tree).
 - `quint test` fixes selected paths through 1 smoke run and 113 named runs. `quint run` samples 10,000 random traces of 20 steps per spec.
 - 1:1 MBT verifies the 26 positive fixture runs and the negative fixture paths on the real system. For respawning a child with the same name, it checks that `handleChildTerminated` yields a new reference and that the delayed-name-release mutant diverges at the first expected step. `runChildTermWithRespawn` (creating a same-named child inside the hook) is not picked by the normal `step`, so it does not appear in random `quint run` traces; it is covered by named runs and their fixture MBT.
-
-## Conditions for re-evaluation
-
-If Quint, Apalache, or a Veil backend becomes fast enough to fit within budget, or if a cross-cutting invariant emerges that focused specs cannot capture, add a dedicated focused spec rather than shrinking `actor_termination.qnt`.

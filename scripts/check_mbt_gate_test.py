@@ -298,23 +298,6 @@ class MbtGateTests(unittest.TestCase):
         )
         self.assert_fails_with("UNREGISTERED_QNT", "crates/fraktor-actor/specs/sample_lib.qnt")
 
-    def test_08_apalache_exemption_needs_its_document(self) -> None:
-        spec = "crates/fraktor-actor/specs/actor_termination_tests.qnt"
-        doc = "docs/design/issue-1743-actor-termination-apalache.md"
-        write_text(self.root, spec, "module actor_termination_tests {\n  action init = true\n}\n")
-        data = json.loads((self.root / "mbt-replays/sample.json").read_text(encoding="utf-8"))
-        write_json(self.root, "mbt-replays/sample.json", {**data, "spec": spec})
-        data = json.loads((self.root / "mbt-replays/sample-mutants.json").read_text(encoding="utf-8"))
-        write_json(self.root, "mbt-replays/sample-mutants.json", {**data, "spec": spec})
-        self.assert_fails_with("UNREGISTERED_QNT", f"{spec}: executable `.qnt` is missing from quint-verify")
-
-        write_text(self.root, doc, "# Apalache does not check another spec\n")
-        self.assert_fails_with("UNREGISTERED_QNT", f"{spec}: executable `.qnt` is missing from quint-verify")
-
-        write_text(self.root, doc, f"# Apalache does not check `{spec}`\n")
-        rc, err = run_cli(self.root)
-        self.assertNotIn(spec, err)
-
     def test_09_stray_qnt_location(self) -> None:
         write_text(self.root, "docs/design/specs/stray.qnt", "module stray {\n  action init = true\n}\n")
         self.assert_fails_with("STRAY_QNT_LOCATION", "docs/design/specs/stray.qnt")
