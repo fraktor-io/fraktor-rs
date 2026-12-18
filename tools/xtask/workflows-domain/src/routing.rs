@@ -65,7 +65,8 @@ pub struct Run {
 pub enum Job {
   /// Plans the other jobs of its workflow: `pr-ci-jobs` and each workflow's `changes`.
   Entry,
-  /// The required Quint and Lean gates.
+  /// Jobs that only aggregate other jobs' results: the Quint and Lean gates, `check` and the Quint time
+  /// margins.
   Gate,
   FastGates,
   /// Rust and Quint work that a merge group repeats on the merge-queue pool.
@@ -74,7 +75,7 @@ pub enum Job {
   Quint,
   /// `execution-host-link-check`, whose macOS row stays on GitHub's runner.
   HostLink,
-  /// The scheduled and manual Quint full runs and their time margins.
+  /// The scheduled and manual Quint full runs.
   QuintFull,
   LeanProofs,
 }

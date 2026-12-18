@@ -11,7 +11,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "fast-gates", Job::FastGates),
   ("ci.yml", "check-tests", Job::Heavy),
   ("ci.yml", "check-lints", Job::Heavy),
-  ("ci.yml", "check", Job::Heavy),
+  ("ci.yml", "check", Job::Gate),
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
   ("ci.yml", "kernel-no-std", Job::Heavy),
@@ -26,7 +26,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "quint-verify-pr", Job::Heavy),
   ("quint-verify.yml", "quint-verify-full-changed", Job::Heavy),
   ("quint-verify.yml", "gate", Job::Gate),
-  ("quint-verify.yml", "quint-time-margin", Job::QuintFull),
+  ("quint-verify.yml", "quint-time-margin", Job::Gate),
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
 ];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
