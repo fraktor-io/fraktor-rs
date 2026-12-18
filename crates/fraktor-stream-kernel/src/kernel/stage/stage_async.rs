@@ -29,6 +29,16 @@ use crate::kernel::{
   sync::Arc,
 };
 
+/// A substream port a stage created (`SubSinkInlet`, `SubSourceOutlet`), closed by the stage when
+/// it stops (`cleanUpSubstreams`, `GraphStage.scala:981-999`).
+pub(crate) trait SubstreamPort: Send {
+  /// Returns `true` once the port closed on its own.
+  fn is_closed(&self) -> bool;
+
+  /// Closes the open port as its stage stops, failing it with the stage's `failure` if any.
+  fn close_with_stage(&self, failure: Option<&StreamError>);
+}
+
 /// Owns the async callbacks of one stage: starts them when the stage starts and stops them when
 /// it stops or is dropped. The handles the stage gives out hold the callbacks only weakly.
 pub(crate) struct StageAsync {
@@ -39,6 +49,7 @@ pub(crate) struct StageAsync {
   supervisor: Option<StreamSupervisor>,
   owned_refs: Vec<(StreamSupervisor, FunctionRef)>,
   owned_actors: Vec<ActorRef>,
+  substreams: Vec<Box<dyn SubstreamPort>>,
   closed: bool,
 }
 
@@ -52,6 +63,7 @@ impl StageAsync {
       supervisor: None,
       owned_refs: Vec::new(),
       owned_actors: Vec::new(),
+      substreams: Vec::new(),
       closed: false,
     }
   }
@@ -102,6 +114,28 @@ impl StageAsync {
       }
       drop(released);
     });
+    self.clean_up_substreams(None);
+  }
+
+  /// Keeps a substream port the stage created until it closes (`created`, `GraphStage.scala:1557`);
+  /// a port created after the stage stopped closes at once.
+  pub(crate) fn own_substream(&mut self, port: Box<dyn SubstreamPort>) {
+    self.substreams.retain(|owned| !owned.is_closed());
+    if self.closed {
+      port.close_with_stage(None);
+    } else {
+      self.substreams.push(port);
+    }
+  }
+
+  /// Closes every open substream port, failing it with `failure` if any
+  /// (`cleanUpSubstreams`, `GraphStage.scala:977-999,1666`).
+  pub(crate) fn clean_up_substreams(&mut self, failure: Option<&StreamError>) {
+    for port in mem::take(&mut self.substreams) {
+      if !port.is_closed() {
+        port.close_with_stage(failure);
+      }
+    }
   }
 
   /// Keeps a function reference the stage registered itself, removed when the stage stops
