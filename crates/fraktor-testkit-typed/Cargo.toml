@@ -204,6 +204,18 @@ name = "event_stream_spec"
 path = "tests/event_stream_spec.rs"
 
 [[test]]
+name = "extension_doc_spec"
+path = "tests/extension_doc_spec.rs"
+
+[[test]]
+name = "extensions_spec"
+path = "tests/extensions_spec.rs"
+
+[[test]]
+name = "typed_extensions_mbt_test"
+path = "tests/typed_extensions_mbt_test.rs"
+
+[[test]]
 name = "typed_actor_ref_ignore_mbt_test"
 path = "tests/typed_actor_ref_ignore_mbt_test.rs"
 
