@@ -610,6 +610,22 @@ pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::use
 pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::with_seq(mut self, seq: u64) -> Self	remote-reliable-delivery
 pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::without_seq(mut self) -> Self	remote-reliable-delivery
 pub const fn fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::new(resend_buffer_capacity: usize, sys_resend_limit: usize) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::new() -> Self	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::phase(&self) -> TransportShutdownPhase	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::streams_timeout_armed(&self) -> bool	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::transport_shutdown_count(&self) -> u32	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings::new(stop_idle_outbound_after: Duration, quarantine_idle_outbound_after: Duration) -> Option<Self>	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings::with_connection_timeout(mut self, connection_timeout: Duration) -> Self	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings::with_remove_quarantined_association_after(mut self, after: Duration) -> Option<Self>	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings::with_stop_quarantined_after_idle(mut self, after: Duration) -> Option<Self>	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::compression_origins(&self) -> &BTreeSet<u64>	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::control_state(&self) -> OutboundStreamState	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::has_control_idle_kill_switch(&self) -> bool	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::idle_timer_due(&self) -> Option<Duration>	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::last_used(&self) -> Duration	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::ordinary_state(&self) -> OutboundStreamState	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::peer_uid(&self) -> Option<u64>	remote-idle-shutdown
+pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::stop_quarantined_due(&self) -> Option<Duration>	remote-idle-shutdown
 pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::new(reply: SystemMessageReply, peer_at_receipt: u64) -> Self	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::peer_at_receipt(&self) -> u64	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::reply(&self) -> SystemMessageReply	remote-system-message-runtime
@@ -1572,6 +1588,8 @@ pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect	remote
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError	remote-reliable-delivery
+pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
+pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::system_message::DeliveryCallback	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::DeliveryDecision	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::OfferOutcome<T>	remote-system-message-runtime
@@ -4169,6 +4187,24 @@ pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::clear(
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::is_empty(&self) -> bool	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::handle(&mut self, event: DeliveryEvent) -> Result<Vec<DeliveryEffect>, Box<HopelessAssociationError>>	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::new(initial_uid: Option<i32>, refuse_uid: Option<i32>, config: SupervisorConfig) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>>	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8)	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_flush_finished(&mut self, timeout_scheduled: bool)	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_stream_completed(&mut self, stream_id: u8)	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_streams_timeout(&mut self)	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_transport_shutdown_finished(&mut self)	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::pending_streams(&self) -> usize	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::register_association_stream(&mut self, peer_uid: u64, queue_index: u8) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::register_inbound_stream(&mut self, stream_id: u8) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::shutdown(&mut self) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::advance(&mut self, now: Duration)	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::complete_handshake(&mut self, uid: u64, now: Duration) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::is_removed(&self) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::new(settings: IdleShutdownSettings, now: Duration) -> Self	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::quarantine(&mut self, uid: u64, harmless: bool, now: Duration) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::quarantine_policy(&self, uid: u64) -> QuarantineOriginPolicy	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::remove_if_unused(&mut self, now: Duration) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::send(&mut self, now: Duration) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::send_control(&mut self, now: Duration) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::last_received(&self, origin_uid: u64) -> SeqNo	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::reset(&mut self)	remote-system-message-runtime
@@ -6751,6 +6787,15 @@ pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::resend_b
 pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::retry_gate_closed_for_ms: u64	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::sys_resend_limit: usize	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::sys_resend_timeout_ms: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Active	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Removed	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::StoppedIdle	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::StoppedQuarantined	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::DrainingStreams	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Flushing	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Running	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::ShuttingDownTransport	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Terminated	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::Applying { admitted: AdmittedReply, retry_head: Option<SeqNo> }	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::None	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::AppliedReply { before: SeqNo, highest: SeqNo, seq: SeqNo }	remote-system-message-runtime
@@ -7480,6 +7525,7 @@ pub mod fraktor_remote_kernel::kernel::large_message	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel::kernel::reliable_delivery	remote-reliable-delivery
+pub mod fraktor_remote_kernel::kernel::shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
@@ -8067,6 +8113,9 @@ pub struct fraktor_remote_kernel::kernel::reliable_delivery::DeliveryAck	remote-
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig	remote-reliable-delivery
+pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
+pub struct fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings	remote-idle-shutdown
+pub struct fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::system_message::AdmittedReply	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageAcker	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery<T>	remote-system-message-runtime

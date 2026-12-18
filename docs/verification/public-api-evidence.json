@@ -3395,6 +3395,20 @@
     ],
     "scope": "Verify Artery Flush/FlushAck deduplication, shutdown draining, DuplicateFlush lane fanout, and streamId=3 large-message frame budget isolation via Quint and 1:1 MBT (#443)."
   },
+  "remote-idle-shutdown": {
+    "mbt": [
+      "remote-idle-shutdown"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt#idleStopRespectsTraffic",
+      "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt#removedHasNoTimers",
+      "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt#removalRequiresQuarantineOrUnknown",
+      "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt#quarantinedHasNoCompression",
+      "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt#transportShutdownAtMostOnce",
+      "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt#terminalIsClean"
+    ],
+    "scope": "Verify Artery outbound idle stream shutdown (traffic refreshes idleness, lazy restart, quarantine abort, unused quarantined removal with timer cleanup, inbound compression cleanup) and coordinated transport shutdown (single shutdownTransport, shutdown-streams-timeout, scheduler unavailability) via Quint and 1:1 MBT (#443)."
+  },
   "remote-rolling-event-log": {
     "pbt": [
       "crates/fraktor-remote-kernel/tests/rolling_event_log_simulation_spec.rs#ensure_write_consistency_in_simulation"

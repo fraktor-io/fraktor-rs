@@ -34,4 +34,5 @@ pub mod large_message;
 pub mod quarantine;
 pub mod queue_distribution;
 pub mod reliable_delivery;
+pub mod shutdown;
 pub mod system_message;
