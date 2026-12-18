@@ -29,6 +29,10 @@ use crate::kernel::{
   io::{ByteReader, NextParseStep, ParseError, ParseResult, ParseStep, Truncation},
 };
 
+#[cfg(test)]
+#[path = "inflate_decoder_step_test.rs"]
+mod tests;
+
 /// Decodes gzip members or deflate data with an inflater, in chunks of at most
 /// `max_bytes_per_chunk` bytes.
 pub struct InflateDecoderStep {
@@ -189,7 +193,3 @@ impl ParseStep<ByteString> for InflateDecoderStep {
     self.inflater.end();
   }
 }
-
-#[cfg(test)]
-#[path = "inflate_decoder_step_test.rs"]
-mod tests;
