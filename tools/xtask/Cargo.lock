@@ -592,6 +592,10 @@ name = "lean-layer1-domain"
 version = "0.0.0"
 
 [[package]]
+name = "ledger-scala-cases-domain"
+version = "0.1.0"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1394,6 +1398,7 @@ dependencies = [
  "crate-boundary-domain",
  "fsm-timer-scan-domain",
  "lean-layer1-domain",
+ "ledger-scala-cases-domain",
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
@@ -1418,6 +1423,7 @@ dependencies = [
  "crate-boundary-domain",
  "fsm-timer-scan-domain",
  "lean-layer1-domain",
+ "ledger-scala-cases-domain",
  "md-5",
  "md-links-domain",
  "pr-readiness-domain",

@@ -16,7 +16,8 @@
 
 //! Inbound events handled by `ReliableDeliverySupervisor`.
 
-use super::{DeliveryAck, DeliverySend};
+use super::DeliverySend;
+use crate::kernel::reliable_delivery::acked_delivery::DeliveryAck;
 
 /// Inbound event driving a `ReliableDeliverySupervisor` transition (`Endpoint.scala:236-532`).
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -273,6 +273,14 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
     (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
     (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "expected reviewed step: Workflow replays"),
+    (ci, " -p ledger-scala-cases-domain", "", "expected reviewed step: Workflow replays"),
+    (ci, "-p ledger-scala-cases-domain", "-p ledger-scala-cases-domain || true", "expected reviewed step: Workflow replays"),
+    (
+      script,
+      r#"cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain"#,
+      ":",
+      "missing local command",
+    ),
     (
       ci,
       "run: python3 scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- cargo test",
