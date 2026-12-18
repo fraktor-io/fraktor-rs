@@ -68,6 +68,36 @@ pub fn judge(facts: DirFacts) -> Verdict {
   }
 }
 
+/// The first and last burn-down issue of #1080 a lock row may name.
+pub const FIRST_BURN_DOWN: u32 = 1081;
+pub const LAST_BURN_DOWN: u32 = 1084;
+
+/// Whether a lock row names an open burn-down issue. Every variant except `Open` is a violation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tracking {
+  Open,
+  Missing,
+  Outside,
+  Closed,
+}
+
+/// Judges the issue a lock row names against the burn-down issues `first..=last`.
+/// `closed` says whether that issue is closed and is not read for a row naming none.
+pub fn track(issue: Option<u32>, first: u32, last: u32, closed: bool) -> Tracking {
+  match issue {
+    | None => Tracking::Missing,
+    | Some(id) => {
+      if id < first || id > last {
+        Tracking::Outside
+      } else if closed {
+        Tracking::Closed
+      } else {
+        Tracking::Open
+      }
+    },
+  }
+}
+
 /// Whether a direct Rust file counts. Tests, build output, Cargo target roots,
 /// module roots with a sibling directory, and `mod.rs` do not.
 pub fn is_leaf(test_or_output: bool, target_root: bool, module_root: bool, mod_file: bool) -> bool {

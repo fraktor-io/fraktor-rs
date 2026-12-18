@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `syn-check lock-issues` on a sandbox checkout, with a `gh` that answers from files.
+#![cfg(unix)]
+use std::{
+  env, fs,
+  os::unix::fs::PermissionsExt,
+  path::{Path, PathBuf},
+  process::{Command, Output},
+  sync::atomic::{AtomicUsize, Ordering},
+};
+
+const GH: &str = "#!/bin/sh
+[ \"$1 $2 $4 $5\" = 'issue view --json number,state' ] || exit 9
+dir=\"$(dirname \"$0\")\"
+echo \"$3\" >> \"$dir/calls\"
+if [ -f \"$dir/flaky-$3\" ] && [ \"$(grep -cx \"$3\" \"$dir/calls\")\" -le \"$(cat \"$dir/flaky-$3\")\" ]; then
+  echo 'HTTP 502: Bad Gateway' >&2; exit 1
+fi
+answer=\"$dir/issue-$3\"
+[ -f \"$answer\" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+exec cat \"$answer\"
+";
+
+struct Sandbox(PathBuf);
+
+impl Sandbox {
+  fn new(lock: &str) -> Self {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root =
+      env::temp_dir().join(format!("lock-issues-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    fs::create_dir_all(root.join("checkout/tools/syn-check")).unwrap();
+    fs::create_dir_all(root.join("bin")).unwrap();
+    fs::write(root.join("checkout/tools/syn-check/cohesion.lock"), lock).unwrap();
+    let gh = root.join("bin/gh");
+    fs::write(&gh, GH).unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    Self(root)
+  }
+
+  fn answer(&self, id: u32, json: &str) {
+    fs::write(self.0.join(format!("bin/issue-{id}")), json).unwrap();
+  }
+
+  fn fail_first(&self, id: u32, times: u32) {
+    fs::write(self.0.join(format!("bin/flaky-{id}")), times.to_string()).unwrap();
+  }
+
+  fn calls(&self) -> String {
+    fs::read_to_string(self.0.join("bin/calls")).unwrap_or_default()
+  }
+
+  fn run(&self, args: &[&str]) -> Output {
+    self.run_with_path(&format!("{}:/usr/bin:/bin", self.0.join("bin").display()), args)
+  }
+
+  fn run_with_path(&self, path: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_syn-check"))
+      .arg("lock-issues")
+      .args(args)
+      .arg(self.0.join("checkout"))
+      .env("PATH", path)
+      .output()
+      .unwrap()
+  }
+}
+
+impl Drop for Sandbox {
+  fn drop(&mut self) {
+    fs::remove_dir_all(&self.0).unwrap()
+  }
+}
+
+fn stdout(output: &Output) -> String {
+  String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+  String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+fn open(id: u32) -> String {
+  format!(r#"{{"number":{id},"state":"OPEN"}}"#)
+}
+
+fn closed(id: u32) -> String {
+  format!(r#"{{"number":{id},"state":"CLOSED"}}"#)
+}
+
+#[test]
+fn rows_naming_open_burn_down_issues_pass() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1081\ncrates/b/src fsm 6 #1084\n");
+  sandbox.answer(1081, &open(1081));
+  sandbox.answer(1084, &open(1084));
+  let output = sandbox.run(&[]);
+  assert_eq!((output.status.code(), stdout(&output).as_str(), stderr(&output).as_str()), (Some(0), "", ""));
+}
+
+#[test]
+fn a_row_of_a_closed_issue_fails() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1081\ncrates/b/src fsm 6 #1082\n");
+  sandbox.answer(1081, &open(1081));
+  sandbox.answer(1082, &closed(1082));
+  let output = sandbox.run(&[]);
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    stdout(&output),
+    "tools/syn-check/cohesion.lock: row `crates/b/src fsm` names #1082, which is closed; remove the row or name the open burn-down issue that removes it\n"
+  );
+}
+
+#[test]
+fn a_row_without_an_issue_or_outside_the_burn_down_fails_offline() {
+  let sandbox =
+    Sandbox::new("crates/a/src - 21\ncrates/b/src - 22 #1078\ncrates/c/src - 23 #1085\ncrates/d/src - 24 #1083\n");
+  let output = sandbox.run(&["--offline"]);
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    stdout(&output),
+    "tools/syn-check/cohesion.lock: row `crates/a/src -` names no issue; append the burn-down issue #1081 to #1084 that removes it\n\
+     tools/syn-check/cohesion.lock: row `crates/b/src -` names #1078, outside the burn-down issues #1081 to #1084\n\
+     tools/syn-check/cohesion.lock: row `crates/c/src -` names #1085, outside the burn-down issues #1081 to #1084\n"
+  );
+  assert_eq!(stderr(&output), "syn-check lock-issues: --offline skipped the closed-issue check\n");
+}
+
+#[test]
+fn offline_skips_only_the_closed_issue_check() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1082\n");
+  sandbox.answer(1082, &closed(1082));
+  let offline = sandbox.run(&["--offline"]);
+  assert_eq!((offline.status.code(), stdout(&offline).as_str()), (Some(0), ""));
+  assert_eq!(stderr(&offline), "syn-check lock-issues: --offline skipped the closed-issue check\n");
+  let online = sandbox.run(&[]);
+  assert_eq!(online.status.code(), Some(1));
+  assert!(stdout(&online).contains("names #1082, which is closed"), "{}", stdout(&online));
+}
+
+#[test]
+fn issues_outside_the_burn_down_are_not_asked_about() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1078\n");
+  let output = sandbox.run(&[]);
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    stdout(&output),
+    "tools/syn-check/cohesion.lock: row `crates/a/src -` names #1078, outside the burn-down issues #1081 to #1084\n"
+  );
+}
+
+fn assert_unreadable(output: &Output, why: &str) {
+  assert_eq!((output.status.code(), stdout(output).as_str()), (Some(2), ""));
+  assert_eq!(
+    stderr(output),
+    format!(
+      "syn-check: cannot read whether #1083 is closed after 3 attempts ({why}); this is a network or GitHub API \
+       failure, not a cohesion.lock violation; `syn-check lock-issues --offline` skips only that check\n"
+    )
+  );
+}
+
+#[test]
+fn an_unreadable_state_fails_closed() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1083\n");
+  assert_unreadable(&sandbox.run(&[]), "gh failed: HTTP 404: Not Found");
+  assert_eq!(sandbox.calls(), "1083\n1083\n1083\n");
+}
+
+#[test]
+fn a_read_that_fails_twice_is_retried() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1083\n");
+  sandbox.answer(1083, &closed(1083));
+  sandbox.fail_first(1083, 2);
+  let output = sandbox.run(&[]);
+  assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+  assert!(stdout(&output).contains("names #1083, which is closed"), "{}", stdout(&output));
+  assert_eq!(sandbox.calls(), "1083\n1083\n1083\n");
+}
+
+#[test]
+fn a_read_that_keeps_failing_is_named_a_network_or_api_failure() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1083\n");
+  sandbox.answer(1083, &open(1083));
+  sandbox.fail_first(1083, 3);
+  assert_unreadable(&sandbox.run(&[]), "gh failed: HTTP 502: Bad Gateway");
+}
+
+#[test]
+fn a_state_for_another_issue_fails_closed() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1083\n");
+  sandbox.answer(1083, &open(1084));
+  assert_unreadable(&sandbox.run(&[]), r#"gh answered for another issue: {"number":1084,"state":"OPEN"}"#);
+}
+
+#[test]
+fn a_state_that_is_neither_open_nor_closed_fails_closed() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1083\n");
+  sandbox.answer(1083, r#"{"number":1083}"#);
+  assert_unreadable(&sandbox.run(&[]), r#"gh answered no OPEN or CLOSED state: {"number":1083}"#);
+  sandbox.answer(1083, "not json");
+  let output = sandbox.run(&[]);
+  assert_eq!(output.status.code(), Some(2));
+  assert!(
+    stderr(&output)
+      .starts_with("syn-check: cannot read whether #1083 is closed after 3 attempts (gh printed no JSON: "),
+    "{}",
+    stderr(&output)
+  );
+}
+
+#[test]
+fn a_missing_gh_fails_closed() {
+  let sandbox = Sandbox::new("crates/a/src - 21 #1083\n");
+  let output = sandbox.run_with_path(&sandbox.0.join("checkout").display().to_string(), &[]);
+  assert_eq!(output.status.code(), Some(2));
+  assert!(
+    stderr(&output).starts_with("syn-check: cannot read whether #1083 is closed after 3 attempts (gh did not start: "),
+    "{}",
+    stderr(&output)
+  );
+}
+
+#[test]
+fn the_repository_lock_names_only_burn_down_issues() {
+  let output = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .args(["lock-issues", "--offline"])
+    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    .output()
+    .unwrap();
+  assert_eq!((output.status.code(), stdout(&output).as_str()), (Some(0), ""), "{}", stderr(&output));
+}

@@ -20,6 +20,9 @@ private theorem not_gt_of_val_le {x y : U32} (h : x.val ≤ y.val) : ¬ x > y :=
 private theorem not_le_of_val_lt {x y : U32} (h : y.val < x.val) : ¬ x ≤ y :=
   fun le => Nat.not_le.mpr h ((UScalar.le_equiv x y).mp le)
 
+private theorem not_lt_of_val_le {x y : U32} (h : x.val ≤ y.val) : ¬ y < x :=
+  fun lt => Nat.not_lt.mpr h ((UScalar.lt_equiv y x).mp lt)
+
 private theorem not_lt_self (x : U32) : ¬ x < x :=
   fun lt => Nat.lt_irrefl x.val ((UScalar.lt_equiv x x).mp lt)
 
@@ -127,6 +130,74 @@ theorem clean_closed (f : DirFacts) (h : judge f = ok Verdict.Clean) (cap : U32)
   · rw [row] at unlocked
     cases unlocked
   · exact closed
+
+theorem track_missing (f l : U32) (c : Bool) :
+    track none f l c = ok Tracking.Missing := by
+  simp only [track]
+
+theorem track_below (id f l : U32) (c : Bool) (h : id < f) :
+    track (some id) f l c = ok Tracking.Outside := by
+  simp only [track, if_pos h]
+
+theorem track_above (id f l : U32) (c : Bool) (from_first : ¬ id < f) (h : id > l) :
+    track (some id) f l c = ok Tracking.Outside := by
+  simp only [track, if_neg from_first, if_pos h]
+
+theorem track_closed (id f l : U32) (c : Bool) (from_first : ¬ id < f) (to_last : ¬ id > l)
+    (h : c = true) :
+    track (some id) f l c = ok Tracking.Closed := by
+  simp only [track, if_neg from_first, if_neg to_last, if_pos h]
+
+theorem track_open (id f l : U32) (lo : f.val ≤ id.val) (hi : id.val ≤ l.val) :
+    track (some id) f l false = ok Tracking.Open := by
+  have still_open : ¬ (false = true) := fun h => Bool.noConfusion h
+  simp only [track, if_neg (not_lt_of_val_le lo), if_neg (not_gt_of_val_le hi), if_neg still_open]
+
+/-- Safety: a row passes only when it names an issue in `f..=l` that is open. -/
+theorem track_open_sound (i : Option U32) (f l : U32) (c : Bool) (h : track i f l c = ok Tracking.Open) :
+    ∃ id, i = some id ∧ f.val ≤ id.val ∧ id.val ≤ l.val ∧ c = false := by
+  cases i with
+  | none =>
+    rw [track_missing f l c] at h
+    cases Result.ok_injective h
+  | some id =>
+    by_cases below : id < f
+    · rw [track_below id f l c below] at h
+      cases Result.ok_injective h
+    by_cases above : id > l
+    · rw [track_above id f l c below above] at h
+      cases Result.ok_injective h
+    cases c with
+    | true =>
+      rw [track_closed id f l true below above rfl] at h
+      cases Result.ok_injective h
+    | false =>
+      exact ⟨id, rfl, val_le_of_not_gt below, val_le_of_not_gt above, rfl⟩
+
+/-- The lock-issues gate: each row, as its named issue and whether that issue is closed,
+judged against the burn-down issues. -/
+def gate_passes (rows : List (Option U32 × Bool)) : Prop :=
+  ∀ row ∈ rows, track row.1 FIRST_BURN_DOWN LAST_BURN_DOWN row.2 = ok Tracking.Open
+
+/-- The gate passes only when every row names an open burn-down issue. -/
+theorem gate_sound (rows : List (Option U32 × Bool)) (h : gate_passes rows) :
+    ∀ row ∈ rows, ∃ id, row.1 = some id ∧ FIRST_BURN_DOWN.val ≤ id.val ∧
+      id.val ≤ LAST_BURN_DOWN.val ∧ row.2 = false :=
+  fun row mem => track_open_sound row.1 _ _ row.2 (h row mem)
+
+/-- The gate passes when every row names an open burn-down issue. -/
+theorem gate_complete (rows : List (Option U32 × Bool))
+    (h : ∀ row ∈ rows, ∃ id, row.1 = some id ∧ FIRST_BURN_DOWN.val ≤ id.val ∧
+      id.val ≤ LAST_BURN_DOWN.val ∧ row.2 = false) :
+    gate_passes rows := by
+  intro row mem
+  rcases row with ⟨issue, closed⟩
+  obtain ⟨id, named, lo, hi, still_open⟩ := h (issue, closed) mem
+  have named' : issue = some id := named
+  have still_open' : closed = false := still_open
+  subst named'
+  subst still_open'
+  exact track_open id _ _ lo hi
 
 theorem leaf_plain : is_leaf false false false false = ok true := rfl
 
