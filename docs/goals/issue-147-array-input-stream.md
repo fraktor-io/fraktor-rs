@@ -118,7 +118,7 @@ G0issue130 で入れた `ByteStringInputStream` の公開 API は `read` と `re
 
 ### 独立レビュー（別系統のモデル）
 
-PR 作成後、既出の指摘に対応した HEAD を固定して行う（`docs/decisions/takt-workflow-design.md` §2.6）。結果はここに追記する。
+PR 作成後、既出の指摘に対応した HEAD を固定して行う（`docs/guides/coding-rules.md` §2.6）。結果はここに追記する。
 
 ## 製品編集前の実測
 
@@ -225,4 +225,4 @@ uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml -
 
 台帳は、`goal:` を持つ29ゴールの各々で `check_needs.py` と `rollup.py` を実行し、58コマンドすべて終了値0だった。G0issue147 は1件で `{'green': 1}`、G0issue133 は3件で `{'green': 3}`。
 
-TAKT は使わず、担当（Claude Opus 5.5）が直接実装した。独立レビュー（`docs/decisions/takt-workflow-design.md` §2.6）は、PR 作成後に既出の指摘へ対応した HEAD を固定して、調整担当が別系統のモデルで1回行う。
+TAKT は使わず、担当（Claude Opus 5.5）が直接実装した。独立レビュー（`docs/guides/coding-rules.md` §2.6）は、PR 作成後に既出の指摘へ対応した HEAD を固定して、調整担当が別系統のモデルで1回行う。

@@ -2659,6 +2659,15 @@
     ],
     "scope": "インタープリタ上で WireTap の観測側のキャンセル後も主経路が流れ続けることを照合する。"
   },
+  "tail-chopping-routing": {
+    "mbt": [
+      "tail-chopping-router"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/tail_chopping_router.qnt#invariant"
+    ],
+    "scope": "TailChoppingRoutingLogic asks the first shuffled routee, asks the next one each interval, delivers at most one reply, and sends no more requests once a reply or the within deadline completes the request. The router MBT replays this against the tail-chopping router model."
+  },
   "target-portable-arc-alias": {
     "exclude": "pure-dto-accessor",
     "reason": "Target-portable reference-counted pointer type alias selecting alloc::sync::Arc or portable_atomic_util::Arc by target_has_atomic; carries no runtime state or branching logic of its own."
@@ -3375,6 +3384,31 @@
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedUidNeverDelivered"
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
+  },
+  "remote-heavy-hitters": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#sketch_dimensions_new_valid",
+      "tools/lean/RemoteDomain/Proofs.lean#sketch_dimensions_bucket_in_bounds",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_capacity_new_valid",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_qualifies_new_strict",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_hash_slot_in_bounds",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_next_slot_in_bounds"
+    ],
+    "mbt": [
+      "remote-heavy-hitters"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel-domain/src/compression_table_test.rs#sketch_dimensions_and_heavy_hitter_capacity_validate_bounds",
+      "crates/fraktor-remote-kernel/tests/heavy_hitters_spec.rs#count_min_sketch_validates_and_estimates_monotonically"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#boundedCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#lowestWeightAccurate",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#admittedPositive",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#bucketInBounds",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#sketchEstimateBounded"
+    ],
+    "scope": "CountMinSketch bucket bounds/monotonicity and HeavyHitters top-N admission, eviction, weight aging, and disabled mode verified by Lean 4, Quint, 1:1 MBT, and HeavyHittersSpec (13 cases)."
   },
   "remote-restart-counter": {
     "lean": [

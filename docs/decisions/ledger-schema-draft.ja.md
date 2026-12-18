@@ -2,8 +2,8 @@
 
 [English](ledger-schema-draft.md) | 日本語
 
-状態: draft（2026-11-11 改訂）。ノード粒度、ID、ノード種別、ケース単位の除外は、
-承認済みの `fable-graph-model-proposal.md`（approved 2026-11-11、論点 1 から 4）に基づく。
+状態: draft（2026-11-11 改訂。#1111 の後続台帳ツール移行まで一時保持）。ノード粒度、ID、ノード種別、ケース単位の除外は、
+[docs/guides/porting-rules.ja.md](../guides/porting-rules.ja.md) に要約された承認済みグラフモデル（approved 2026-11-11、論点 1 から 4。旧提案書は Git 履歴を参照）に基づく。
 欄の名前と並びは叩き台のままで、承認の対象ではない。
 
 ## 設計原則

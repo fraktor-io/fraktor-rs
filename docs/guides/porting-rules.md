@@ -2,12 +2,12 @@
 
 English | [日本語](porting-rules.ja.md)
 
-Summary of porting rules grounded in Apache Pekko v2.0.0 test specs. When a summary conflicts with a decision record under `docs/decisions/`, the decision record takes precedence.
+Summary of porting rules grounded in Apache Pekko v2.0.0 test specs. For detailed type mappings and design rules, see [porting-and-design.md](porting-and-design.md).
 
 ## Porting Discipline
 
-- Prioritize Pekko v2.0.0 semantics over raw speed; never weaken or strengthen semantics for performance. Reproduce JVM/Scala quirks that can be faithfully represented in Rust without asking; ask only when dropping or weakening behavior (`docs/decisions/pekko-semantics-first.md`).
-- Consult the Scala/Java-to-Rust correspondence table (`docs/decisions/scala-java-to-rust-correspondence.md`).
+- Prioritize Pekko v2.0.0 semantics over raw speed; never weaken or alter semantics for performance. Reproduce JVM and Scala quirks that Rust can represent faithfully without asking; escalate only when dropping or weakening behavior. Narrowing nondeterminism within the range permitted by Pekko tests and docs is allowed only when it is not documented or guaranteed as a user-facing API promise, whereas accidental strength from internals (such as synchronous global ordering in a single-threaded executor) is a structural divergence that must be fixed. Measure and report performance, but block work only on correctness criteria.
+- Consult the Scala and Java to Rust type mapping rules in [porting-and-design.md](porting-and-design.md#3-mapping-failure-null-and-exceptions-to-rust-types).
 - Test-first: do not write implementation code before observing a failing (red) test.
 - Do not edit ported test files during implementation to make them pass. If a ported test is wrong, revisit the test against the upstream spec first.
 - Do not weaken ported tests (dropping assertions, rounding cases, or using approximations is allowed only when semantics are platform-dependent, and even then requires an explicit human-approved exclusion proposal).
@@ -29,8 +29,8 @@ Summary of porting rules grounded in Apache Pekko v2.0.0 test specs. When a summ
 - Map upstream Pekko library modules to crates under `crates/`. Follow [coding-rules.md](coding-rules.md) for crate boundaries, Port & Adaptor separation, and `tools/syn-check` rules.
 - **Module per Pekko source file (#1077)**: When more than one public type is ported from one Pekko source file, those types become leaves of a submodule named after that file in snake case (for example, the types of `FSM.scala` go under `fsm/`, with `fsm.rs` as its entry point). A Pekko source file from which only one public type is ported becomes a leaf of the package module. Decide the placement when the first type of the file is ported. This keeps a package within the `package-cohesion` limits of `tools/syn-check` (see [tools/syn-check/README.md](../../tools/syn-check/README.md#package-cohesion-と-cohesionlock)).
 - **Ownership model (accepted)**:
-  - Default to single ownership in the executor plus handle types. `ActorRef` equality and hashing are defined by ID and incarnation/generation. Multi-threaded dispatchers may hold `Arc<Mailbox>` on the sender side (`docs/decisions/ownership-model-arc-overhead.md`). Never store `Context`; borrow it as `&mut` during message handling.
-  - Restrict `Arc` / `Rc` to unavoidable sharing boundaries (control plane, cross-thread sender handles, `Weak` back-edges). Use `Rc` only within a single shard.
+  - Default to single ownership in the executor plus handle types. `ActorRef` equality and hashing are defined by ID and incarnation/generation. Multi-threaded dispatchers may hold `Arc<Mailbox>` on the sender side to avoid per-delivery registry table locks (budget: one `Arc` per cell actor; clone once per scheduling reservation, never per processed message). Never store `Context`; borrow it as `&mut` during message handling.
+  - Restrict `Arc` / `Rc` to unavoidable sharing boundaries (control plane, cross-thread sender handles, `Weak` back-edges). Use `Rc` only within a single shard. Back-edges from a mailbox to the dispatcher, system, or dead letters must use `Weak` or IDs, closing a mailbox must drain its queue to dead letters to prevent `Envelope` sender cycles, and termination tests must verify mailbox deallocation (`Weak::upgrade().is_none()`).
   - Represent parent-child relationships, DeathWatch, and subscriptions in ownership tables/registries rather than shared-pointer graphs.
 
 ## Spec Porting Standards

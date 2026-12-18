@@ -3,7 +3,7 @@
 [English](g0e-become-and-supervision.md) | 日本語
 
 状態: 定義済み・未発行（2026-11-14）。着手は、オーナーが 2026-11-14 に「本来の計画を進めて」と指示したことで決まった。
-根拠は承認済みグラフモデル提案（`docs/decisions/fable-graph-model-proposal.md`）の 4 章と、G0d のゴール文書（`docs/goals/g0d-eventfilter-and-lifecycle.md`）の原典プロトコール依存分析である。G0d のゴール文書は、HotSwapSpec と SupervisorMiscSpec を「案A の下流として決まる」と記録している。
+根拠は承認済みグラフモデル提案（`docs/guides/porting-rules.md`）の 4 章と、G0d のゴール文書（`docs/goals/g0d-eventfilter-and-lifecycle.md`）の原典プロトコール依存分析である。G0d のゴール文書は、HotSwapSpec と SupervisorMiscSpec を「案A の下流として決まる」と記録している。
 G0d の実施記録（プルリクエスト #50、マージコミット 3afdfb5）を前提とする。
 
 kind: foundation（基盤ゴール。同時に 1 本だけ走らせる）
