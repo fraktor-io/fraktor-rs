@@ -11,6 +11,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
+use workflows_domain::contract::READY_IF;
 fn sha(n: usize) -> String {
   format!("{n:040x}")
 }
@@ -283,6 +284,15 @@ fn post_write_loss() {
     assert!(r.log("post").lines().skip(5).any(|s| s.contains("state=success")));
   }
 }
+
+fn assert_ready_guard(yaml: &str) {
+  let workflow: Value = pr_signal_yaml::parse(yaml.as_bytes()).unwrap();
+  let job = &workflow["jobs"]["readiness-tests"];
+  assert_eq!(job["if"], READY_IF);
+  assert!(job["steps"].as_array().unwrap().iter().all(|step| step.get("if").is_none()));
+  assert!(!yaml.contains("paths"));
+}
+
 #[test]
 fn selection() {
   let workflow = include_str!("../../../../.github/workflows/pr-readiness.yml");
@@ -291,10 +301,9 @@ fn selection() {
   assert!(workflow.contains(r#"cron: "*/5 * * * *""#));
   assert!(!workflow.contains("actions/checkout"));
   let checks = fs::read_to_string("../../../.github/workflows/pr-readiness-tests.yml").unwrap();
+  assert_ready_guard(&checks);
   assert!(
     checks.contains("pull_request:")
-      && !checks.contains("paths")
-      && !checks.contains("if:")
       && checks.contains("cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness")
   );
   for name in ["pr_readiness.py", "pr_readiness_test.py"] {
@@ -1277,9 +1286,24 @@ fn both_events_select_complete_suite() {
   for event in ["pull_request", "merge_group"] {
     assert!(triggers.contains(&format!("  {event}:\n  ")));
   }
-  assert!(!tests.contains("paths") && !tests.contains("if:"));
+  assert_ready_guard(tests);
   assert!(tests.lines().any(|line| line.ends_with(" -p pr-readiness-domain -p xtask-domain")));
   assert!(tests.lines().any(|line| line.ends_with(" -p xtask --test pr_readiness")));
+}
+
+#[test]
+fn drafts_run_the_same_readiness_suite_in_the_ci_selector() {
+  let ci: Value = pr_signal_yaml::parse(include_bytes!("../../../../.github/workflows/ci.yml")).unwrap();
+  let ready: Value =
+    pr_signal_yaml::parse(include_bytes!("../../../../.github/workflows/pr-readiness-tests.yml")).unwrap();
+  let steps = ci["jobs"]["pr-ci-jobs"]["steps"].as_array().unwrap();
+  let suite = ready["jobs"]["readiness-tests"]["steps"].as_array().unwrap();
+  let cli = &suite[2..];
+  for (step, actual) in cli.iter().zip(&steps[steps.len() - cli.len()..]) {
+    let mut draft = step.clone();
+    draft["if"] = json!("github.event_name == 'pull_request' && github.event.pull_request.draft");
+    assert_eq!(actual, &draft);
+  }
 }
 
 mod trusted_build_extract {

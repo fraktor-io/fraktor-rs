@@ -847,7 +847,7 @@ jobs:
   pr-ci-jobs:
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -891,6 +891,15 @@ jobs:
             fi
           fi
           python3 scripts/select_pr_ci_jobs.py --event "$EVENT" --base-ref "$base_ref" --base "$base" --head "$head"
+      # Run the readiness CLI suite before promotion without allocating a separate Draft job.
+      - if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: npm ci
+      - if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
+      - if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
 
   # Runs in place of check for a pull_request or merge_group to main
   # that changes only allowed docs/website/doc-semantic-verify files
