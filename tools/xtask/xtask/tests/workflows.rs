@@ -57,15 +57,16 @@ fn tests_receipt_requires_the_selected_syn_check_tests() {
   fs::remove_file(output).unwrap();
 }
 
-#[test]
-fn workflow_receipts_pass_the_check_verifier() {
+/// Builds both lane receipts as `event` and runs `check-verify` on them; returns exit code, stdout and stderr.
+fn verify_as(event: &str, reference: &str) -> (Option<i32>, String, String) {
   let dir = tempdir().unwrap();
   let xtask = |args: &[&str]| {
     let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
     command
       .args(args)
       .current_dir(dir.path())
-      .env("GITHUB_EVENT_NAME", "merge_group")
+      .env("GITHUB_EVENT_NAME", event)
+      .env("GITHUB_REF", reference)
       .env("GITHUB_RUN_ID", "321")
       .env("GITHUB_RUN_ATTEMPT", "1")
       .env("GITHUB_SHA", "a".repeat(40));
@@ -86,10 +87,38 @@ fn workflow_receipts_pass_the_check_verifier() {
     fs::write(dir.path().join(format!("{lane}.json")), receipt.trim().strip_prefix("receipt=").unwrap()).unwrap();
   }
   let verified = xtask(&["check-verify", "tests.json", "lints.json"]).output().unwrap();
+  (
+    verified.status.code(),
+    String::from_utf8_lossy(&verified.stdout).into_owned(),
+    String::from_utf8_lossy(&verified.stderr).into_owned(),
+  )
+}
+
+#[test]
+fn workflow_receipts_pass_the_check_verifier() {
   assert_eq!(
-    (String::from_utf8_lossy(&verified.stdout).as_ref(), String::from_utf8_lossy(&verified.stderr).as_ref()),
-    ("check-result=success\nfull-check=true\ncache-write=false\n", ""),
+    verify_as("merge_group", "refs/heads/gh-readonly-queue/main/pr-1"),
+    (Some(0), "check-result=success\nfull-check=true\ncache-write=false\n".into(), String::new()),
   );
+}
+
+/// ci.yml runs the heavy checks on main every hour, so its check job verifies evidence as `schedule` (#1217).
+#[test]
+fn the_hourly_run_passes_the_check_verifier_and_may_write_the_cache() {
+  assert_eq!(
+    verify_as("schedule", "refs/heads/main"),
+    (Some(0), "check-result=success\nfull-check=true\ncache-write=true\n".into(), String::new()),
+  );
+  assert_eq!(
+    verify_as("schedule", "refs/heads/topic"),
+    (Some(0), "check-result=success\nfull-check=true\ncache-write=false\n".into(), String::new()),
+  );
+}
+
+#[test]
+fn an_unknown_event_still_fails_the_check_verifier() {
+  let (code, stdout, stderr) = verify_as("release", "refs/heads/main");
+  assert_eq!((code, stdout.as_str(), stderr.lines().next()), (Some(1), "", Some("unsupported event")));
 }
 
 #[test]
