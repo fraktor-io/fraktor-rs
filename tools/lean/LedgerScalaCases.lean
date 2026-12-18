@@ -48,13 +48,14 @@ def unreadRule (f : decision.LineFacts) (c : decision.Carry) : Bool :=
   || (f.matched && anySites f.residual_declarations)
 
 /-- `line_unread` is exactly the seven rules: it rejects a line when one of them holds and reads it
-when none does. -/
+when none does. The extraction binds the `Sites` match and each `any` through `Result`, whose `bind`
+does not reduce by `rfl`, so each case unfolds them and rewrites the binds with `bind_ok`. -/
 theorem line_unread_spec (f : decision.LineFacts) (c : decision.Carry) :
     decision.line_unread f c = ok (unreadRule f c) := by
   obtain ⟨d, m, cont, brace, itq, rk, rd⟩ := f
   obtain ⟨p, cc, hk⟩ := c
   cases d <;> cases m <;> cases cont <;> cases brace <;> cases itq <;> cases rk <;> cases rd <;> cases p <;>
-    cases cc <;> cases hk <;> rfl
+    cases cc <;> cases hk <;> simp [decision.line_unread, decision.any, unreadRule, anySites, bind_ok]
 
 /-! ## How a count of declaration sites reaches the rules -/
 
