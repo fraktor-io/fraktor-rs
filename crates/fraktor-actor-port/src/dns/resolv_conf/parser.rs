@@ -25,7 +25,7 @@ use alloc::{
 use super::{ResolvConf, ResolvConfParseError};
 
 #[cfg(test)]
-#[path = "resolv_conf_parser_test.rs"]
+#[path = "parser_test.rs"]
 mod tests;
 
 // The initial `ndots` before any `options` line sets it.
