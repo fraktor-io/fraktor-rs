@@ -140,8 +140,6 @@ pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBrea
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::reset_timeout(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_exponential_backoff(mut self, max_reset_timeout: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_max_reset_timeout(mut self, max_reset_timeout: Duration) -> Self	data-value
-pub const fn fraktor_actor_kernel::kernel::routing::AdjustPoolSize::change(&self) -> i32	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::AdjustPoolSize::new(change: i32) -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::BroadcastRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::ConsistentHash::virtual_nodes_factor(&self) -> u32	gap-actor-routing
@@ -174,14 +172,16 @@ pub const fn fraktor_actor_kernel::kernel::routing::ResizeRecord::with_message_c
 pub const fn fraktor_actor_kernel::kernel::routing::ResizeRecord::with_total_queue_length(mut self, total_queue_length: u64) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::ResizeRecord::with_underutilization_streak(mut self, streak: Option<UnderUtilizationStreak>) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::RoundRobinRoutingLogic::new() -> Self	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic::new(within: Duration) -> Self	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic::within(&self) -> Duration	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic::new() -> Self	smallest-mailbox-routing
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::highest_utilization(&self) -> u32	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::new(start: Duration, highest_utilization: u32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::start(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::empty() -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::virtual_nodes_factor(&self) -> u32	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize::change(&self) -> i32	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize::new(change: i32) -> Self	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic::new(within: Duration) -> Self	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic::within(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::interval(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::within(&self) -> Duration	stored-value
@@ -3149,9 +3149,6 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreake
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop(target: &ActorRef, timeout: Duration) -> GracefulStopFuture	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop_with(target: &ActorRef, timeout: Duration, stop_message: Message) -> GracefulStopFuture	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::seed_calculate_delay(seed: u64)	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::routing::AddRoutee::into_routee(self) -> Routee	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::AddRoutee::new(routee: Routee) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::AddRoutee::routee(&self) -> &Routee	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::message(&self) -> &str	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::new(message: impl Into<String>) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Broadcast::from_message(message: Message) -> Self	gap-actor-routing
@@ -3181,18 +3178,12 @@ pub fn fraktor_actor_kernel::kernel::routing::MurmurHash::string_hash(value: &st
 pub fn fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer::report_message_count(&self, current_routees: &[Routee], message_counter: u64)	optimal-resizer-runtime
 pub fn fraktor_actor_kernel::kernel::routing::RandomRoutingLogic::new() -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::RandomRoutingLogic::select_index(&self, routee_count: usize) -> Option<usize>	typed-random-routing
-pub fn fraktor_actor_kernel::kernel::routing::RemoveRoutee::into_routee(self) -> Routee	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::RemoveRoutee::new(routee: Routee) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::RemoveRoutee::routee(&self) -> &Routee	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::as_optimal_size_exploring(&self) -> Option<&dyn OptimalSizeExploringResizer>	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::clamp(&self, proposed_size: i32) -> i32	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::downcast_ref<T: Resizer>(&self) -> Option<&T>	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::is_time_for_resize(&self, message_counter: u64) -> bool	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Resizer::resize(&self, current_routees: &[Routee]) -> i32	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Routee::send(&self, message: Message, sender: ActorRef)	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::Routees::into_routees(self) -> Vec<Routee>	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::Routees::new(routees: Vec<Routee>) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::Routees::routees(&self) -> &[Routee]	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::add_routee(&self, routee: Routee) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::logic(&self) -> &Arc<dyn RoutingLogic>	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::new(logic: Arc<dyn RoutingLogic>, routees: Vec<Routee>) -> Self	gap-actor-routing
@@ -3224,6 +3215,15 @@ pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHash
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::new(virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	consistent-hashing-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::management::AddRoutee::into_routee(self) -> Routee	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::AddRoutee::new(routee: Routee) -> Self	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::AddRoutee::routee(&self) -> &Routee	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::RemoveRoutee::into_routee(self) -> Routee	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::RemoveRoutee::new(routee: Routee) -> Self	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::RemoveRoutee::routee(&self) -> &Routee	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::Routees::into_routees(self) -> Vec<Routee>	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::Routees::new(routees: Vec<Routee>) -> Self	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::management::Routees::routees(&self) -> &[Routee]	stored-value
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer::new(system: &ActorSystem, serializer: S) -> Self	serialization-async-sync-call
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::deserialize_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::to_binary_async(&self, message: &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>	serialization-async-interface
@@ -7696,6 +7696,8 @@ pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker	namespace
 pub mod fraktor_actor_kernel::kernel::routing	namespace
 pub mod fraktor_actor_kernel::kernel::routing::broadcast	namespace
 pub mod fraktor_actor_kernel::kernel::routing::consistent_hashing	namespace
+pub mod fraktor_actor_kernel::kernel::routing::management	namespace
+pub mod fraktor_actor_kernel::kernel::routing::scatter_gather	namespace
 pub mod fraktor_actor_kernel::kernel::routing::tail_chopping	namespace
 pub mod fraktor_actor_kernel::kernel::serialization	namespace
 pub mod fraktor_actor_kernel::kernel::serialization::setup	namespace
@@ -8170,23 +8172,17 @@ pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreake
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersRegistry	circuit-breaker-registry
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersRegistryId	circuit-breaker-registry
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker	circuit-breaker-weak-handle
-pub struct fraktor_actor_kernel::kernel::routing::AddRoutee	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::AdjustPoolSize	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::AskTimeoutException	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::Broadcast	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::BroadcastRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::ConsistentHash<T>	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer	optimal-resizer-runtime
-pub struct fraktor_actor_kernel::kernel::routing::GetRoutees	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::MurmurHash	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::RandomRoutingLogic	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::RemoveRoutee	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::ResizeRecord	data-value
 pub struct fraktor_actor_kernel::kernel::routing::RoundRobinRoutingLogic	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::Routees	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::Router	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic	smallest-mailbox-routing
 pub struct fraktor_actor_kernel::kernel::routing::TimeoutException	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak	data-value
@@ -8197,6 +8193,12 @@ pub struct fraktor_actor_kernel::kernel::routing::broadcast::WithSubscribers	gap
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic	consistent-hashing-routing
+pub struct fraktor_actor_kernel::kernel::routing::management::AddRoutee	data-value
+pub struct fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize	data-value
+pub struct fraktor_actor_kernel::kernel::routing::management::GetRoutees	data-value
+pub struct fraktor_actor_kernel::kernel::routing::management::RemoveRoutee	data-value
+pub struct fraktor_actor_kernel::kernel::routing::management::Routees	data-value
+pub struct fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic	scatter-gather-routing-logic-pending
 pub struct fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic	tail-chopping-routing
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays

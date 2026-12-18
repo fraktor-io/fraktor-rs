@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, PoolKind, Props, RouterConfig, Status, Terminated};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::{AddRoutee, AskTimeoutException, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Routee};
 use fraktor_actor_port::Clock;
 
 use core::mem;

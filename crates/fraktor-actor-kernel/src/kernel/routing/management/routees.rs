@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 
 use crate::kernel::routing::Routee;
 
-/// Reply to [`GetRoutees`](crate::kernel::routing::GetRoutees) carrying a
+/// Reply to [`GetRoutees`](crate::kernel::routing::management::GetRoutees) carrying a
 /// snapshot of the router's current [`Routee`] entries.
 ///
 /// Mirrors `org.apache.pekko.routing.Routees`.
