@@ -5,6 +5,8 @@
 // globals that browsers and Node share (performance, crypto, MessageChannel, setTimeout).
 
 const DELAY_MS = 30;
+// Every wait of the scenario ends with an error after this long instead of hanging.
+const DEADLINE_MS = 5000;
 
 // The JavaScript host: owns the module's timers and pumps, keyed by generation, and keeps
 // a per-generation record with an event log.
@@ -30,6 +32,12 @@ class Host {
   log(generation, event) {
     const at = Math.round((performance.now() - this.started) * 1000) / 1000;
     this.record(generation).events.push(`${at} ${event}`);
+  }
+
+  // Stops pumping and drops every timer, so a failed run leaves nothing to keep the process alive.
+  close() {
+    this.pumpChannel.port1.close();
+    for (const handle of this.timers.values()) clearTimeout(handle);
   }
 
   // Drops whatever the host still holds for a terminated generation.
@@ -102,11 +110,20 @@ class Host {
 
 // Waits on the event loop until `condition` holds, or fails after five seconds.
 async function until(condition, what) {
-  const deadline = performance.now() + 5000;
+  const deadline = performance.now() + DEADLINE_MS;
   while (!condition()) {
-    if (performance.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    if (performance.now() > deadline) throw new Error(`timed out waiting for ${what} after ${DEADLINE_MS} ms`);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+}
+
+// Settles like `promise`, or fails once the deadline has passed.
+function within(promise, what) {
+  let timer;
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what} after ${DEADLINE_MS} ms`)), DEADLINE_MS);
+  });
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
 }
 
 // Exchanges five pings, delivers one tick, then stops `generation`.
@@ -118,14 +135,11 @@ async function finishWork(host, generation, done) {
   await until(finished, `generation ${generation} to finish its work`);
   exports.request_stop(generation);
   host.log(generation, "stop requested");
-  await done;
+  await within(done, `generation ${generation} to terminate`);
 }
 
-// Runs the scenario on the exports `instantiate(imports)` resolves to for the host's
-// imports. Resolves to the report, with `ok` telling whether every check held.
-export async function runScenario(instantiate) {
-  const host = new Host();
-  host.exports = await instantiate(host.imports());
+// Plays the three generations on the instantiated module and builds the report.
+async function play(host) {
   const { exports } = host;
 
   await finishWork(host, 1, host.create(1));
@@ -138,7 +152,7 @@ export async function runScenario(instantiate) {
   exports.ping(2, 1_000_000);
   exports.request_stop(2);
   host.log(2, `stop requested with the tick pending, the exchange queued and host timers ${JSON.stringify(armed)} armed`);
-  await done;
+  await within(done, "generation 2 to terminate");
 
   // Generation 3 is created in the same instance and first receives stale callbacks,
   // among them a late timer callback for every token generation 2 ever armed.
@@ -174,4 +188,16 @@ export async function runScenario(instantiate) {
     && two.pongs < 1_000_000 && two.ticks === 0
     && three.pongs === 5 && three.ticks === 1 && three.earlyTicks === 0;
   return { ...report, ok };
+}
+
+// Runs the scenario on the exports `instantiate(imports)` resolves to for the host's
+// imports. Resolves to the report, with `ok` telling whether every check held.
+export async function runScenario(instantiate) {
+  const host = new Host();
+  try {
+    host.exports = await instantiate(host.imports());
+    return await play(host);
+  } finally {
+    host.close();
+  }
 }
