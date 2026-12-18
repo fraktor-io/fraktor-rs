@@ -27,7 +27,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("check-run", "27e54e5946e2f88346c5a07da6135143a1aab0dc07ccfcf6d911487d00a83823"),
   ("cargo test (port contracts with tokio)", "4094b01a09e6942550aa4b3a2a8a271a9894b42c6a44c058e4c5274de917e60a"),
   ("cargo test (tracing logger)", "e7cef846be1f886095de5ea461cc24d69ed61957c86edc5ebfb04f1ec4a0efdd"),
-  ("Workflow replays", "ec1f0311855acd84f4f3323b2abc34056d6010f80552eb141ba7d30d9ab72375"),
+  ("Workflow replays", "3092dc54a65233b876fa3eb4d562d0edb7700e5c99ed9eada6f68d12f44544e0"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -151,7 +151,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
-  ("Workflow replays", "ff6eb87bb94083a8751a46a01d5a6c99ecdec7e4396945e2708cedf6da1922b2"),
+  ("Workflow replays", "7886db8c03de6a7eecb78dec6e585015656e6e38d833af78b05020c077167468"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -202,4 +202,20 @@ pub const SONAR: &[(&str, &str)] = &[
   ("Read current main", "600ecf662101ef657415d2a14ff654498ab7591b0b570e53aefaabb77da1577e"),
   ("Skip stale analysis", "008aa595e5e4e45397336e52c1b7edf2b2295eb0a7904bae2c5ba3aaa4e632e4"),
   ("SonarSource/sonarqube-scan-action", "bb29603bf39dfb0ebf0bd79c6d4f34c4303c62a21db46e98690fc15a9a927c17"),
+];
+
+pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
+  (
+    "workspace",
+    None,
+    r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --workspace --no-fail-fast -- --ignored"#,
+  ),
+  (
+    "kernel source tests",
+    Some("${{ !cancelled() }}"),
+    concat!(
+      r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml "#,
+      "--lib --no-default-features --features test-support,blocking-api --no-fail-fast -- --ignored",
+    ),
+  ),
 ];

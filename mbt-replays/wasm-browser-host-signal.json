@@ -18,7 +18,7 @@
   "target": "host_signal_mbt",
   "job": "no-std-reentry",
   "step": "wasm browser host verify (#765)",
-  "generator": "tools/wasm-browser-prototype/examples/host_signal_trace.rs",
+  "generator": "tools/wasm-browser-prototype/examples/quint_trace.rs",
   "test": "replays_every_host_signal_run",
   "fixture": "tools/wasm-browser-prototype/tests/host_signal_traces.json"
 }
