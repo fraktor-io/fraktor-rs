@@ -2,10 +2,11 @@
 //! The ScalaTest declarations on each line of a Pekko Scala original, as the ledger reads them
 //! (#1183).
 //!
-//! Comments are removed, string literals are blanked and triple-quoted strings are replaced
-//! before a line is scanned. The scan of a line stops once it has examined more than
-//! `STEPS_PER_CHARACTER` characters per character of the line, so the work on a file is linear in
-//! its length whatever the input.
+//! Triple-quoted strings are replaced across the file, then each line has its comments removed
+//! and its string literals blanked before it is scanned. The triple-quote pass and the scan of
+//! each line stop once they have examined more than eight characters per character of their
+//! input, and the other passes read each character once, so the work on a file is linear in its
+//! length whatever the input.
 #![no_std]
 
 extern crate alloc;
@@ -20,9 +21,9 @@ mod triple;
 
 use alloc::{string::String, vec::Vec};
 
-pub use bound::{within_bound, STEPS_PER_CHARACTER};
 use chars::{split_lines, strip};
-pub use declarations::{count_declarations, LineDeclarations};
+use declarations::count_declarations;
+pub use declarations::LineDeclarations;
 
 /// The declarations of every line of the Scala source `text` (line breaks already `\n`), or why
 /// the source cannot be read (a triple-quoted string that is not closed, opens inside an

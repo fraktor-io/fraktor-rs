@@ -2,10 +2,15 @@
 //! The declaration scan of the ledger's Scala-case reader (#1183): what it counts on a line, the
 //! lexer before it, and the work bound it enforces.
 
-use ledger_scala_cases_domain::{
-  count_declarations, declaration_lines, within_bound, LineDeclarations, STEPS_PER_CHARACTER,
-};
+use ledger_scala_cases_domain::{declaration_lines, LineDeclarations};
 use LineDeclarations::{Counted, Exceeded};
+
+/// The declarations of a one-line source.
+fn count_declarations(line: &str) -> LineDeclarations {
+  let lines = declaration_lines(&format!("{line}\n")).unwrap();
+  assert_eq!(lines.len(), 1, "{line}");
+  lines[0]
+}
 
 #[test]
 fn each_declaration_shape_is_counted() {
@@ -61,17 +66,20 @@ fn growing_lines_are_counted_within_the_bound() {
   }
 }
 
+/// `"".` packs a string literal and a dot into three characters, so each copy costs the scan more
+/// than eight steps per character: three copies fit in the bound, four do not.
 #[test]
-fn the_bound_allows_eight_steps_per_character() {
-  assert_eq!(STEPS_PER_CHARACTER, 8);
-  assert!(within_bound(0, 0) && within_bound(7, 0) && !within_bound(8, 0));
-  assert!(within_bound(8 * 217 + 7, 217) && !within_bound(8 * 218, 217));
+fn a_line_past_the_bound_is_exceeded() {
+  assert_eq!(count_declarations(&"\"\".".repeat(3)), Counted(0));
+  assert_eq!(count_declarations(&"\"\".".repeat(4)), Exceeded);
+  assert_eq!(count_declarations(&"\"\".".repeat(400)), Exceeded);
 }
 
 #[test]
 fn an_empty_line_is_counted() {
+  assert_eq!(declaration_lines(""), Ok(vec![]));
   assert_eq!(count_declarations(""), Counted(0));
-  assert_ne!(count_declarations("\""), Exceeded);
+  assert_eq!(count_declarations("\""), Counted(0));
 }
 
 #[test]

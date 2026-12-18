@@ -22,14 +22,12 @@ set_option maxRecDepth 2048
 namespace ledger_scala_cases_domain
 
 /-- [ledger_scala_cases_domain::bound::STEPS_PER_CHARACTER]
-    Source: 'ledger-scala-cases-domain/src/bound.rs', lines 5:0-5:41
-    Visibility: public -/
+    Source: 'ledger-scala-cases-domain/src/bound.rs', lines 5:0-5:48 -/
 @[global_simps, irreducible]
 def bound.STEPS_PER_CHARACTER : Std.Usize := 8#usize
 
 /-- [ledger_scala_cases_domain::bound::within_bound]:
-    Source: 'ledger-scala-cases-domain/src/bound.rs', lines 9:0-11:1
-    Visibility: public -/
+    Source: 'ledger-scala-cases-domain/src/bound.rs', lines 9:0-11:1 -/
 def bound.within_bound
   (steps : Std.Usize) (chars : Std.Usize) : Result Bool := do
   let i ← steps / bound.STEPS_PER_CHARACTER

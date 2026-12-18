@@ -6,10 +6,9 @@ open ledger_scala_cases_domain
 
 namespace LedgerScalaCases
 
-/-- The declaration scan of a line of `chars` characters may examine `steps` characters exactly
-when `steps ≤ 8 * chars + 7`: eight per character, rounded down to whole groups of eight. The
-scan stops at the first examination this rejects, so it never examines more than
-`8 * chars + 8` characters of the line. -/
+/-- A pass over an input of `chars` characters may make `steps` examinations exactly when
+`steps ≤ 8 * chars + 7`: eight per character, rounded down to whole groups of eight. The
+triple-quote pass and the declaration scan both ask this after every examination. -/
 theorem within_bound_spec (steps chars : Std.Usize) :
     bound.within_bound steps chars ⦃ b => b = decide (steps.val ≤ 8 * chars.val + 7) ⦄ := by
   unfold bound.within_bound

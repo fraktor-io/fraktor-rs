@@ -21,7 +21,7 @@ pub enum LineDeclarations {
 /// Count the ScalaTest declaration sites in a string-blanked line: a string literal followed by
 /// `in`, `ignore`, a heading keyword with its brace, `taggedAs ... in`, the dot syntax
 /// (`"..".can {`), or a single-line concatenation (`"a" + name in ...`).
-pub fn count_declarations(line: &str) -> LineDeclarations {
+pub(crate) fn count_declarations(line: &str) -> LineDeclarations {
   let chars: Vec<char> = line.chars().collect();
   let mut scan = Scan::new(&chars);
   let count = scan.declarations();
