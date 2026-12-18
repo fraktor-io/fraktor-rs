@@ -11,6 +11,9 @@ FIXTURE = Fixture(
     runs=("flushDedupAndDrainTest", "flushTimeoutPathTest", "largeStreamBudgetAndIsolationTest"),
     fields=(
         "phase",
+        "maxOrdinaryFrame",
+        "maxLargeFrame",
+        "lastPayload",
         "enqueued",
         "delivered",
         "remainingAcks",
