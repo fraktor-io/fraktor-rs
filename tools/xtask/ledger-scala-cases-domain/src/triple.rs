@@ -11,7 +11,9 @@ use crate::{
 
 /// The source with every triple-quoted string replaced by `""` and its line breaks, or why it
 /// cannot be read: a triple-quoted string that is not closed, opens inside an interpolated
-/// expression, or names a case or heading. One pass tells comments, character literals, plain
+/// expression, or names a case or heading. The pass also stops when it would examine more than
+/// eight characters per character of the file; that guard fails closed and no known input
+/// reaches it. One pass tells comments, character literals, plain
 /// strings and triple-quoted strings apart, so a triple quote inside a comment or a plain string
 /// is not a delimiter.
 pub(crate) fn blank_triple_quoted(text: &[char]) -> Result<Vec<char>, String> {

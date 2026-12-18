@@ -115,7 +115,7 @@ fn expected(state: &Value) -> String {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_declarations.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 19);
+  assert_eq!(states.len(), 20);
   for (step, state) in states.iter().enumerate() {
     let file = env::temp_dir().join(format!("ledger-scala-cases-{}-{}-{step}.scala", id(), mutant as u8));
     fs::write(&file, render(state, mutant)).unwrap();

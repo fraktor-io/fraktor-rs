@@ -17,6 +17,11 @@ module ledger_scala_cases_declarations {
   // A triple-quoted string the lexer cannot place makes the whole file unreadable: one that is
   // not closed, one that opens inside an interpolated expression (`s"""${ """...`), and one
   // followed by a case or heading keyword, which would name a declaration.
+  // The triple-quote pass also stops when it would examine more than eight characters per
+  // character of the file, and then the file is unreadable. That is a fail-closed guard: no known
+  // input reaches it (at most 6.98 examinations per character over 23.3 million inputs), so it is
+  // not a verdict of the model. The forty-value case below is what fails if the pass is no longer
+  // linear and the guard fires.
   pure val UNREADABLE = Map(
     "triple-unclosed" -> "a triple-quoted string that is not closed",
     "triple-interpolated" -> "a triple-quoted string inside an interpolated expression",
@@ -54,6 +59,9 @@ module ledger_scala_cases_declarations {
     line("triple-name", 1, "none"),
     line("triple-interpolated", 1, "none"),
     line("triple-name", 1, "line"),
+    // Forty triple-quoted values on one line: the triple-quote pass reads them within its bound
+    // only because it counts each line break once.
+    line("triple-value", 40, "none"),
   ]
 
   var index: int
