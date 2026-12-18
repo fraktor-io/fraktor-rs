@@ -837,11 +837,11 @@ pub const fn fraktor_stream_kernel::async_time::TimerFiring::stage_id(self) -> u
 pub const fn fraktor_stream_kernel::async_time::TimerKey::id(self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::new(id: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::rate(&self) -> ThrottleRate	stored-value
-pub const fn fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
-pub const fn fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
-pub const fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
-pub const fn fraktor_stream_kernel::async_time::timers::InitialDelayStage::new(delay: Duration) -> Self	stream-timers-timeout-pending
-pub const fn fraktor_stream_kernel::async_time::timers::InitialTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage::new(timeout: Duration) -> Self	stream-timeout-stages
+pub const fn fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage::new(timeout: Duration) -> Self	stream-timeout-stages
+pub const fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::new(timeout: Duration) -> Self	stream-timeout-stages
+pub const fn fraktor_stream_kernel::async_time::timers::InitialDelayStage::new(delay: Duration) -> Self	stream-timeout-stages
+pub const fn fraktor_stream_kernel::async_time::timers::InitialTimeoutStage::new(timeout: Duration) -> Self	stream-timeout-stages
 pub const fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::kind(&self) -> StreamTimeoutKind	stored-value
 pub const fn fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::kind(self) -> CompletionStrategyKind	stream-actor-ref-source
 pub const fn fraktor_stream_kernel::kernel::actor_interop::WatchStage::new(target: ActorRef) -> Self	stream-ask-watch
@@ -8449,11 +8449,11 @@ pub struct fraktor_stream_kernel::async_time::TimerFiring	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::TimerKey	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::throttle::RateExceededError	data-value
 pub struct fraktor_stream_kernel::async_time::throttle::ThrottleStage<T>	stream-throttle-token-bucket
-pub struct fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage	stream-timers-timeout-pending
-pub struct fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage	stream-timers-timeout-pending
-pub struct fraktor_stream_kernel::async_time::timers::IdleTimeoutStage	stream-timers-timeout-pending
-pub struct fraktor_stream_kernel::async_time::timers::InitialDelayStage	stream-timers-timeout-pending
-pub struct fraktor_stream_kernel::async_time::timers::InitialTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage	stream-timeout-stages
+pub struct fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage	stream-timeout-stages
+pub struct fraktor_stream_kernel::async_time::timers::IdleTimeoutStage	stream-timeout-stages
+pub struct fraktor_stream_kernel::async_time::timers::InitialDelayStage	stream-timeout-stages
+pub struct fraktor_stream_kernel::async_time::timers::InitialTimeoutStage	stream-timeout-stages
 pub struct fraktor_stream_kernel::async_time::timers::KeepAliveStage<T>	stream-timers-keep-alive
 pub struct fraktor_stream_kernel::async_time::timers::StreamTimeoutError	data-value
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink<T>	stream-actor-ref-sink
