@@ -8,7 +8,7 @@ use std::{
   process::{id, Command},
   sync::OnceLock,
 };
-use workflows_domain::{LINTS, TESTS};
+use workflows_domain::{EVENTS, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -106,7 +106,10 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
-  for file in ["lean-verify.yml", "quint-verify.yml"] {
+  for file in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
+    if matches!(file, "ci.yml" | "main-pr-ci.yml") {
+      continue;
+    }
     fs::copy(
       Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows").join(file),
       root.join(".github/workflows").join(file),
@@ -149,4 +152,38 @@ fn workflow_policy() {
 #[test]
 fn rejects_lost_cancellation() {
   assert_eq!(compare(true), Err(13));
+}
+
+#[test]
+fn rejects_ignored_test_fail_fast() {
+  let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
+  let valid = &trace["states"][0];
+  let root = tempfile::tempdir().unwrap();
+  fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+  assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
+  let path = root.path().join(".github/workflows/ignored-tests.yml");
+  let original = fs::read_to_string(&path).unwrap();
+  for step in ["workspace", "kernel source tests"] {
+    let marker = format!("- name: {step}\n");
+    let (before, after) = original.split_once(&marker).unwrap();
+    let guard = "        if: ${{ !cancelled() }}\n";
+    let unguarded = after.strip_prefix(guard).unwrap_or(after);
+    let mut cases = vec![
+      (after.replacen(" --no-fail-fast", "", 1), "requires cargo test --no-fail-fast"),
+      (format!("        if: false\n{unguarded}"), "has an unexpected condition"),
+      (format!("        continue-on-error: true\n{after}"), "must propagate failures"),
+    ];
+    if step == "kernel source tests" {
+      cases.push((unguarded.to_owned(), "has an unexpected condition"));
+    }
+    for (changed, diagnostic) in cases {
+      fs::write(&path, format!("{before}{marker}{changed}")).unwrap();
+      let output = cli(root.path()).output().unwrap();
+      let reason = format!("ignored-tests.yml: {step} {diagnostic}");
+      assert_eq!(
+        (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
+        (Some(1), Some(reason.as_str())),
+      );
+    }
+  }
 }

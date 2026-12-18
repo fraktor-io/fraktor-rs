@@ -37,6 +37,7 @@ module io_stream_converters {
     pendingAcks: int,
     initPending: bool,
     chunksTaken: int,
+    chunksDropped: int,
     stageAlive: bool,
     completionSignalled: bool,
     readerResult: int,
@@ -61,7 +62,7 @@ module io_stream_converters {
 
   action init: bool = st' = {
     queued: 0, marker: 0, pulled: true, pullsOutstanding: 1, detached: false, partlyRead: false,
-    acksSent: 0, pendingAcks: 0, initPending: true, chunksTaken: 0, stageAlive: true, completionSignalled: false, readerResult: 0,
+    acksSent: 0, pendingAcks: 0, initPending: true, chunksTaken: 0, chunksDropped: 0, stageAlive: true, completionSignalled: false, readerResult: 0,
     adapterClosed: false, permits: MAX_BUFFER, inFlightSends: 0, emitted: 0, writerBlocked: false,
     writerResult: 0, outStageAlive: true,
     issCloses: 0, issMat: 0, issMatCompletions: 0, issStopped: false,
@@ -145,11 +146,13 @@ module io_stream_converters {
     st' = { ...st, readerResult: if (st.marker == 1) 1 else 2 },
   }
 
-  // InputStreamSinkStage.scala:201-206 — close() tells a live stage to complete
+  // InputStreamSinkStage.scala:201-207 — close() tells a live stage to complete and drops the
+  // detached chunk without acknowledging it
   action readerClose: bool = all {
     not(st.adapterClosed),
     st' = { ...st, adapterClosed: true, stageAlive: false, completionSignalled: true, pulled: false,
-            pullsOutstanding: 0, detached: false, partlyRead: false },
+            pullsOutstanding: 0, detached: false, partlyRead: false,
+            chunksDropped: st.chunksDropped + (if (st.detached) 1 else 0) },
   }
 
   // OutputStreamSourceStage.scala:84-92 — a write takes a permit and sends to the stage
@@ -261,9 +264,14 @@ module io_stream_converters {
   // --- Invariants ---
   val queueWithinCapacity = queueSlotsUsed + 1 <= CAPACITY
   val atMostOnePullOutstanding = st.pullsOutstanding <= 1
-  val ackOnlyAfterChunkConsumed = st.acksSent + (if (st.detached) 1 else 0) == st.chunksTaken or st.adapterClosed
+  // InputStreamSinkStage.scala:193-207 — every consumed chunk is acknowledged once and a chunk dropped
+  // by close() never is, closed adapter or not
+  val ackOnlyAfterChunkConsumed = st.acksSent + st.chunksDropped + (if (st.detached) 1 else 0) == st.chunksTaken
   val stoppedStageWakesReader = (not(st.stageAlive) and not(st.adapterClosed)) implies st.marker != 0
-  val permitsConserved = st.writerBlocked or not(st.outStageAlive) or st.permits + st.inFlightSends == MAX_BUFFER
+  val permitsConserved = not(st.outStageAlive) or st.permits + st.inFlightSends == MAX_BUFFER
+  // OutputStreamSourceStage.scala:63, 85 — a released permit goes to the blocked writer, so a live
+  // stage never leaves a writer blocked while a permit is free
+  val writerBlockedOnlyWithoutPermits = (st.outStageAlive and st.writerBlocked) implies st.permits == 0
   val stoppedStageReleasesWriter = not(st.outStageAlive) implies (not(st.writerBlocked) and st.inFlightSends == 0)
 
   val resourceStreamsClosedOnce = st.issCloses <= 1 and st.ossCloses <= 1 and
@@ -276,6 +284,7 @@ module io_stream_converters {
     ackOnlyAfterChunkConsumed,
     stoppedStageWakesReader,
     permitsConserved,
+    writerBlockedOnlyWithoutPermits,
     stoppedStageReleasesWriter,
     resourceStreamsClosedOnce,
     firstIoResultWins,
@@ -310,6 +319,23 @@ module io_stream_converters {
   action bugStopLeavesWriterBlocked: bool = all {
     st.outStageAlive, st.writerBlocked,
     st' = { ...st, outStageAlive: false },
+  }
+
+  action bugCloseAcksDetachedChunk: bool = all {
+    not(st.adapterClosed), st.detached,
+    st' = { ...st, adapterClosed: true, stageAlive: false, completionSignalled: true, pulled: false,
+            pullsOutstanding: 0, detached: false, partlyRead: false, chunksDropped: st.chunksDropped + 1,
+            acksSent: st.acksSent + 1 },
+  }
+
+  action bugFinishChunkWithoutAck: bool = all {
+    st.detached,
+    st' = { ...st, detached: false, partlyRead: false },
+  }
+
+  action bugEmitStrandsBlockedWriter: bool = all {
+    st.outStageAlive, st.inFlightSends > 0, st.writerBlocked,
+    st' = { ...st, emitted: st.emitted + 1, inFlightSends: st.inFlightSends - 1, permits: st.permits + 1 },
   }
 
   action bugCloseStreamTwice: bool = all {
@@ -392,6 +418,15 @@ module io_stream_converters {
       .then(readerClose)
       .expect(and { invariant, not(st.stageAlive), st.adapterClosed })
 
+  run inputStreamCloseDropsDetachedChunkTest =
+    init
+      .then(sinkOnPush)
+      .then(readerInit)
+      .then(readerTakeChunk)
+      .then(readerPartialRead)
+      .then(readerClose)
+      .expect(and { invariant, st.chunksDropped == 1, st.acksSent == 0, st.pendingAcks == 0 })
+
   run inputStreamBackpressureTest =
     init
       .then(sinkOnPush)
@@ -461,6 +496,32 @@ module io_stream_converters {
       .then(writerBlocks)
       .then(bugStopLeavesWriterBlocked)
       .expect(not(stoppedStageReleasesWriter) and not(invariant))
+
+  run bugCloseAcksDetachedChunkTest =
+    init
+      .then(sinkOnPush)
+      .then(readerInit)
+      .then(readerTakeChunk)
+      .then(readerPartialRead)
+      .then(bugCloseAcksDetachedChunk)
+      .expect(not(ackOnlyAfterChunkConsumed) and not(invariant))
+
+  run bugFinishChunkWithoutAckTest =
+    init
+      .then(sinkOnPush)
+      .then(readerInit)
+      .then(readerTakeChunk)
+      .then(bugFinishChunkWithoutAck)
+      .expect(not(ackOnlyAfterChunkConsumed) and not(invariant))
+
+  run bugEmitStrandsBlockedWriterTest =
+    init
+      .then(writerWrite)
+      .then(writerWrite)
+      .then(writerBlocks)
+      .then(bugEmitStrandsBlockedWriter)
+      .expect(not(writerBlockedOnlyWithoutPermits) and not(invariant))
+
   run inputStreamSourceLifecycleTest =
     init
       .then(issReadEnd)
