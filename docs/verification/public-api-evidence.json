@@ -519,6 +519,25 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "erased-actor-context-pending": {
+    "exclude": "pending-issue:#1242",
+    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+  },
+  "erased-actor-context-replayed": {
+    "mbt": [
+      "actor-context-adapter-ask",
+      "actor-context-adapter-real-system",
+      "actor-context-log-real-system",
+      "actor-context-timers",
+      "actor-timers-real-system",
+      "stash-unstash-failure",
+      "typed-classic-adapter",
+      "typed-context-delegate-resolver",
+      "typed-pool-router",
+      "typed-watch-lifecycle"
+    ],
+    "scope": "Each ErasedActorContext method is reached on the real replay path of one of these MBT runs: actor-context-adapter-ask reaches ask_erased, message_adapter_erased, and spawn_message_adapter_erased; actor-context-timers reaches schedule_once_erased and timer_scheduler_erased; actor-context-log-real-system reaches log and set_logger_name; typed-watch-lifecycle reaches watch_ref, unwatch_ref, and watch_ref_with; actor-context-adapter-real-system reaches stop_child; typed-context-delegate-resolver reaches on_unhandled; typed-classic-adapter reaches classic_actor_of and self_ref; typed-pool-router reaches children; stash-unstash-failure reaches forget_behavior_on_failure; actor-timers-real-system restarts an actor and reaches cancel_all_timers, now_monotonic, and restart_stash_capacity."
+  },
   "event-sink-replacement": {
     "mbt": [
       "event-sink-replacement"
