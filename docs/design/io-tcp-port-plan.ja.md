@@ -12,7 +12,7 @@ TCP の状態と公開メッセージは `no_std` のアクター側に置き、
 
 | 設計の根拠 | Pekko v2.0.0 | fraktor の接続先 |
 | --- | --- | --- |
-| 拡張の取得と `/system/IO-TCP` | [`IO.scala:24–36`][io]、[`Tcp.scala:608–668`][tcp-settings] | 型で一意になる拡張登録 [`actor_system_extensions.rs:66–115`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs#L66) と [`system_actor_of`][system-actor] |
+| 拡張の取得と `/system/IO-TCP` | [`IO.scala:24–36`][io]、[`Tcp.scala:608–668`][tcp-settings] | 型で一意になる拡張登録 [`actor_system_extensions.rs:66–115`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs#L66) と [`system_actor_of`][system-actor] |
 | ソケット登録、準備完了通知、容量 | [`SelectionHandler.scala:59–81,161–197,255–279,367–384`][selection] | Port の `core::net` 利用例 [`nameserver_address_parser.rs:66`](../../crates/fraktor-actor-port/src/dns/nameserver_address_parser.rs#L66)。kernel に [`io.rs:1–3`](../../crates/fraktor-actor-kernel/src/kernel/io.rs#L1) がある |
 | ローカルの子アクター、送信者、DeathWatch、タイマー | [`TcpManager.scala:57–69`][tcp-manager]、[`TcpIncomingConnection.scala:30–45`][tcp-incoming]、[`TcpOutgoingConnection.scala:52–62,108–152`][tcp-outgoing] | [`ActorContext::watch`][watch]、[`Scheduler::schedule_once_message`][scheduler]、[`ActorRef::tell`][tell] |
 | 読み書きのバイト列とメッセージ | [`TcpConnection.scala:263–306,439–504`][connection] | [`ByteString::from_array`][bytes]、[`ByteString::copy_to_buffer_from`][bytes-copy]、[`Message::new`][message] と [`Message::is_same_instance`][message-identity] |
@@ -414,7 +414,7 @@ done
 [connection-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala#L97-L917
 [integration-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala#L42-L227
 [listener-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala#L38-L144
-[system-actor]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_guardians.rs#L103
+[system-actor]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/guardians.rs#L103
 [watch]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L721
 [receive-timeout]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L875
 [scheduler]: ../../crates/fraktor-actor-kernel/src/kernel/actor/scheduler/scheduler_trait.rs#L73

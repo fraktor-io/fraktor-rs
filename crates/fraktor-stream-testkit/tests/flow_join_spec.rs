@@ -24,9 +24,8 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{Broadcast, Concat, FlowShape, GraphDsl, GraphFlow, Interleave, Merge},
   stage::MaterializationEnv,
 };
-use fraktor_stream_testkit::testkit::{
-  GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, GraphVecSource, InterpreterTestEvent,
-};
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
 const LIMIT: usize = 1_000;
 const TRAVELER: &str = "lonely traveler";

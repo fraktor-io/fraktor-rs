@@ -28,7 +28,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 
-use super::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use super::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
 /// Source stage that records `RequestOne` / `Cancel` and is pushed by
 /// [`GraphInterpreterSpecKit::push_upstream`].

@@ -38,7 +38,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, next_actor_ref};
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDeadline;
+use crate::kernel::actor::actor_system::blocking::WaitDeadline;
 use crate::kernel::actor::Status;
 use crate::kernel::executor::FunctionBoundary;
 #[cfg(feature = "blocking-api")]

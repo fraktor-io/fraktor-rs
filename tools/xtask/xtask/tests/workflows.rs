@@ -445,8 +445,14 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/main-smoke.yml",
+      "        run: cargo test --locked --workspace --no-run\n",
+      "        run: cargo test --locked --workspace --no-run\n      - run: cargo test --locked --workspace\n",
+      "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)",
+    ),
+    (
+      ".github/workflows/main-smoke.yml",
+      "        run: cargo test --locked --workspace --no-run\n",
       "        run: cargo build --locked --workspace --all-targets\n",
-      "        run: cargo build --locked --workspace --all-targets\n      - run: cargo test --locked --workspace\n",
       "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)",
     ),
     (
