@@ -172,6 +172,10 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "behavior-test-kit-effects-pending": {
+    "exclude": "pending-issue:#1301",
+    "reason": "No MBT, PBT, or Lean evidence checks the effects that the typed behavior test kit records (Effect and its payloads, including the Spawned effects) or the StubbedActorContext that records them. #1301 adds an MBT replay with negative controls and a PBT of the payload equality, and moves these rows to evidence."
+  },
   "bounded-control-aware-queue": {
     "mbt": [
       "control-aware-mailbox"
@@ -2905,6 +2909,37 @@
     "exclude": "pending-issue:#1900",
     "reason": "TCP のポート契約と通知。読み取り再開、書き込み完了、正常・異常切断の順序は段 10 の TCP 実装で照合する。"
   },
+  "stream-cancellation-lifecycle": {
+    "mbt": [
+      "stream-cancellation-lifecycle"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt#invariant"
+    ],
+    "scope": "Cancellation strategies and lifecycle hooks driven on the real GraphInterpreter: doOnCancel, doOnFirst with restart, and Sink.onComplete, whose callback runs once with the stream's outcome."
+  },
+  "stream-operator-builders-pending": {
+    "exclude": "pending-issue:#1296",
+    "reason": "No replay, PBT or proof drives the with_attributes builders of ExpandStage, RecoverStage, RecoverWithStage and ForeachSink, the empty and failing-materialization recovery sources, or ForeachSink. Only example tests cover them. #1296 adds MBT for Sink.foreach and for recovery into the empty and failing sources, and PBT or MBT evidence for the attribute merge of the four builders."
+  },
+  "stream-rate-buffer-ops": {
+    "mbt": [
+      "stream-rate-buffer-ops"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt#invariant"
+    ],
+    "scope": "The rate-decoupling operators driven on the real GraphInterpreter: buffer with each overflow strategy, batch and conflate, and expand, which replays its iterator while upstream is slower and keeps Pekko's pull and completion order."
+  },
+  "stream-supervision-recovery": {
+    "mbt": [
+      "stream-supervision-recovery"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/supervision_recovery.qnt#invariant"
+    ],
+    "scope": "Supervision directives and error recovery driven on the real GraphInterpreter: stop, resume, restart and continue, recover emitting its replacement and completing, and recoverWith switching to failing sources until its retry budget is exhausted."
+  },
   "stream-throttle-token-bucket": {
     "mbt": [
       "stream-throttle-token-bucket"
@@ -3747,6 +3782,8 @@
       "remote-association"
     ],
     "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#uidStateFollowsPeerAndQuarantine",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessStatusIsHarmless",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#incarnationPositive",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessSubsetOfQuarantined",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#collisionSendsQuarantined",

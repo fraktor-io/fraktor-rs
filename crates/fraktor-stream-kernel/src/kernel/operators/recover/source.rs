@@ -21,7 +21,7 @@ use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 
 use fraktor_stream_kernel_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
 
-use super::SourceStage;
+use crate::kernel::operators::SourceStage;
 use crate::kernel::{
   error::StreamError,
   shape::OutletId,

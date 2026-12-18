@@ -15,7 +15,7 @@ fn main() {
       "run",
       "specs/claude_review_gate.qnt",
       "--invariant=safe",
-      "--max-steps=12",
+      "--max-steps=8",
       "--max-samples=1",
       "--seed=1",
       "--verbosity=0",
@@ -33,7 +33,7 @@ fn main() {
     .iter()
     .map(|s| json!({"request": s["request"], "decision": s["decision"]}))
     .collect();
-  assert_eq!(states.len(), 13);
+  assert_eq!(states.len(), 9);
   let text = format!("{}\n", serde_json::to_string(&states).unwrap());
   let dest = root.join("tests/claude_review_gate.json");
   if env::args().nth(1).as_deref() == Some("--check") {

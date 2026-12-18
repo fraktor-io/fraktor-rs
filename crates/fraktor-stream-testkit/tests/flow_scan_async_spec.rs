@@ -35,7 +35,8 @@ use fraktor_stream_kernel::{
   async_time::StageTimerRegistry,
   kernel::{error::StreamError, supervision::SupervisionDecider},
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal, DispatchedFuture, TestPromise};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::{DispatchedFuture, TestPromise};
 
 /// The sums still to emit, each with the promise that completes it after the delay.
 type Delayed = Arc<Mutex<Vec<(i32, TestPromise<i32>)>>>;
