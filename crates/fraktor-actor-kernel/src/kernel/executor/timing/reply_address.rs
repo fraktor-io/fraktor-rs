@@ -30,25 +30,25 @@ use core::{mem, time::Duration};
 
 use portable_atomic::Ordering;
 
-use super::executor_value::{ExecutorState, SharedTables};
-use super::ScatterGatherTimeoutKey;
 #[cfg(feature = "blocking-api")]
-use super::SystemBoundDeadline;
+use super::system_bound_deadline::SystemBoundDeadline;
 use crate::kernel::actor::scheduler::{ScheduleError, Scheduler, SchedulerTask};
+use crate::kernel::executor::executor_value::{ExecutorState, SharedTables};
+use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::sync::{Arc, Weak};
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::supervision::FailureCatcher;
 
 /// Expiry callback registered for a scatter-gather temporary reply address.
-pub(super) type ScatterGatherTimeout = Box<dyn FnOnce() + Send>;
+pub(in super::super) type ScatterGatherTimeout = Box<dyn FnOnce() + Send>;
 
 /// Minimum table length before registering a system-bound deadline prunes gone
 /// entries.
 #[cfg(feature = "blocking-api")]
-pub(super) const SYSTEM_BOUND_PRUNE_MIN: usize = 16;
+pub(in super::super) const SYSTEM_BOUND_PRUNE_MIN: usize = 16;
 
 impl ExecutorState {
-  pub(super) fn rebase_scatter_gather_timeouts(&mut self, previous_now: Duration, installed_now: Duration) {
+  pub(in super::super) fn rebase_scatter_gather_timeouts(&mut self, previous_now: Duration, installed_now: Duration) {
     for ((deadline, key), expire) in mem::take(&mut self.scatter_gather_timeouts) {
       let remaining = deadline.saturating_sub(previous_now);
       let deadline = installed_now.saturating_add(remaining);
@@ -58,7 +58,7 @@ impl ExecutorState {
     }
   }
 
-  pub(super) fn remove_scatter_gather_timeout(
+  pub(in super::super) fn remove_scatter_gather_timeout(
     &mut self,
     key: (Duration, ScatterGatherTimeoutKey),
   ) -> Option<ScatterGatherTimeout> {
@@ -248,7 +248,7 @@ impl SharedTables {
   /// stop can close its reply address cleanly. The clock is sampled once so
   /// time spent inside an expiry does not make a later deadline due. Expiries
   /// run outside the executor's lock under `catcher`.
-  pub(super) fn end_reply_deadlines_at_termination(&self) {
+  pub(in super::super) fn end_reply_deadlines_at_termination(&self) {
     let pending = self.inner.with(|state| !state.scatter_gather_timeouts.is_empty());
     let now = if pending { self.now_opt() } else { None };
     let catcher = self.failure_catcher();

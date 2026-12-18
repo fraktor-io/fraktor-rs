@@ -31,26 +31,26 @@ mod tests;
 /// asks for their restart permission, restarts them and stops them: by name,
 /// as Pekko's `ChildrenContainer` enumerates them (#333).
 use core::slice;
-pub(super) struct AllForOneChildren {
+pub(in super::super) struct AllForOneChildren {
   children: Vec<ActorRef>,
 }
 
 impl AllForOneChildren {
   /// Orders the `(name, child)` rows of a parent's table by name.
-  pub(super) fn by_name(mut rows: Vec<(String, ActorRef)>) -> Self {
+  pub(in super::super) fn by_name(mut rows: Vec<(String, ActorRef)>) -> Self {
     rows.sort_by(|left, right| left.0.cmp(&right.0));
     Self { children: rows.into_iter().map(|(_, child)| child).collect() }
   }
 
   /// The children, in name order.
-  pub(super) fn iter(&self) -> slice::Iter<'_, ActorRef> {
+  pub(in super::super) fn iter(&self) -> slice::Iter<'_, ActorRef> {
     self.children.iter()
   }
 
   /// What a granted restart sends, in the order it sends it: child by
   /// child, a `Suspend` to every child but `failed`, then a `Recreate`
   /// carrying `cause` (Pekko's `AllForOneStrategy.processFailure`).
-  pub(super) fn restart_sends(&self, failed: &ActorRef, cause: &RestartCause) -> SupervisionSends {
+  pub(in super::super) fn restart_sends(&self, failed: &ActorRef, cause: &RestartCause) -> SupervisionSends {
     let mut sends = Vec::with_capacity(self.children.len() * 2);
     for child in &self.children {
       if child != failed {

@@ -23,38 +23,38 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 /// Pekko keeps `receiveTimeoutData` in the `ActorCell` itself, so
 /// `ActorCell.invoke` reaches no shared table for an actor that never set a
 /// receive timeout (`ReceiveTimeout.scala:34`, `ActorCell.scala:568-584`).
-pub(super) struct CellActivity {
+pub(in super::super) struct CellActivity {
   receive_timeout_set: AtomicBool,
   frames: AtomicUsize,
 }
 
 impl CellActivity {
-  pub(super) const fn new() -> Self {
+  pub(in super::super) const fn new() -> Self {
     Self { receive_timeout_set: AtomicBool::new(false), frames: AtomicUsize::new(0) }
   }
 
   /// Records that the actor set a receive timeout. It stays recorded for the
   /// actor's whole life, restarts included, as the setting itself does.
-  pub(super) fn note_receive_timeout_set(&self) {
+  pub(in super::super) fn note_receive_timeout_set(&self) {
     self.receive_timeout_set.store(true, Ordering::Release);
   }
 
   /// Returns whether the actor may have receive timeout state to cancel and
   /// check; `false` means it never set one.
-  pub(super) fn receive_timeout_set(&self) -> bool {
+  pub(in super::super) fn receive_timeout_set(&self) -> bool {
     self.receive_timeout_set.load(Ordering::Acquire)
   }
 
-  pub(super) fn enter_frame(&self) {
+  pub(in super::super) fn enter_frame(&self) {
     self.frames.fetch_add(1, Ordering::AcqRel);
   }
 
-  pub(super) fn exit_frame(&self) {
+  pub(in super::super) fn exit_frame(&self) {
     self.frames.fetch_sub(1, Ordering::AcqRel);
   }
 
   /// Returns whether a message delivery of the actor is running.
-  pub(super) fn runs_frame(&self) -> bool {
+  pub(in super::super) fn runs_frame(&self) -> bool {
     self.frames.load(Ordering::Acquire) > 0
   }
 }

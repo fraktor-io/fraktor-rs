@@ -14,24 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::cell_activity::CellActivity;
+//! The per-actor state an actor cell keeps beside its behaviour: activity,
+//! frames, and the supervision messages it sends to children.
 
-/// One frame of a message delivery of an actor, counted in its
-/// [`CellActivity`] from [`enter`](Self::enter) until the guard is dropped,
-/// unwinding included.
-pub(super) struct CellFrame<'a> {
-  activity: &'a CellActivity,
-}
+mod activity;
+mod all_for_one_children;
+mod frame;
+mod supervision_sends;
 
-impl<'a> CellFrame<'a> {
-  pub(super) fn enter(activity: &'a CellActivity) -> Self {
-    activity.enter_frame();
-    Self { activity }
-  }
-}
-
-impl Drop for CellFrame<'_> {
-  fn drop(&mut self) {
-    self.activity.exit_frame();
-  }
-}
+pub(super) use activity::CellActivity;
+pub(super) use all_for_one_children::AllForOneChildren;
+pub(super) use frame::CellFrame;
+pub(super) use supervision_sends::SupervisionSends;
