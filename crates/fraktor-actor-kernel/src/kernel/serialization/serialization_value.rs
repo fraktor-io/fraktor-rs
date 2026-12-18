@@ -102,7 +102,7 @@ impl Serialization {
     let serializer = self.reader(id, manifest)?;
     let cx = &mut DeserializeContext { serialization: self };
     if let Some(serializer) = serializer.as_byte_buffer() {
-      return serializer.from_binary_buffer(buffer, manifest, cx);
+      return serializer.deserialize_binary_buffer(buffer, manifest, cx);
     }
     Self::read_bytes(serializer, buffer.take_remaining(), manifest, cx)
   }
@@ -123,8 +123,8 @@ impl Serialization {
     cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
     match serializer.as_string_manifest() {
-      | Some(serializer) => serializer.from_binary_with_manifest(bytes, manifest, cx),
-      | None => serializer.from_binary(bytes, None, cx),
+      | Some(serializer) => serializer.deserialize_binary_with_manifest(bytes, manifest, cx),
+      | None => serializer.deserialize_binary(bytes, None, cx),
     }
   }
 

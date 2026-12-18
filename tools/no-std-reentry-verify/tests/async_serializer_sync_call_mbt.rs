@@ -316,7 +316,7 @@ impl AsyncSerializer for ReplaySerializer {
     self.start(binary_value)
   }
 
-  fn from_binary_async(
+  fn deserialize_binary_async(
     &self,
     _bytes: Vec<u8>,
     _manifest: String,

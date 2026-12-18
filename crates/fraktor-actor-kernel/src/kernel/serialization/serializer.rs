@@ -40,8 +40,7 @@ pub trait Serializer: Send + Sync + 'static {
   fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError>;
 
   /// Deserializes bytes, given the optional type hint and the enclosing context.
-  #[expect(clippy::wrong_self_convention, reason = "matches the Pekko Serializer operation")]
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     manifest: Option<&SerializableType>,
