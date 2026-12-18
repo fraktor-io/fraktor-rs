@@ -2505,6 +2505,15 @@
     ],
     "scope": "SubSource and SubSink materialized at most once, SubSink commands scheduled before materialization with cancel overriding a pending pull, SubSource subscription timeout and late materialization, outlet commands dropped after close including re-entrant close, and parent stop closing open substream ports."
   },
+  "stream-substream-prefix-tail": {
+    "mbt": [
+      "stream-substream-prefix-tail"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/substream_prefix_tail.qnt#invariant"
+    ],
+    "scope": "PrefixAndTail prefix countdown, tail SubSource handoff with keepGoing and the subscription timer, CancelTermination subscription timeout, FlatMapPrefix nested flow materialized once with deferred or eager early downstream cancellation, nested input and output closed independently, and the materialized value completed or failed with NeverMaterializedError or AbruptStageTerminationError."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"

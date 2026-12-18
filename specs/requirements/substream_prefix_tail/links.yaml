@@ -29,8 +29,9 @@ scenarios:
     - tailSubscribeAndPull
     - reentrantCallbackAfterMaterialize
     - onUpstreamFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:311-359
   SCN-SPT-002:
@@ -41,8 +42,9 @@ scenarios:
     quint_actions:
     - pushPrefixElement
     - tailSubscriptionTimeoutCancel
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:290-307
   SCN-SPT-003:
@@ -57,8 +59,9 @@ scenarios:
     - pushPrefixElement
     - earlyDownstreamCancel
     - nestedFlowFinishPort
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:65-185
   SCN-SPT-004:
@@ -69,8 +72,9 @@ scenarios:
     quint_actions:
     - selectFlatMapPrefixNoPropagate
     - earlyDownstreamCancel
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:113-129
   SCN-SPT-005:
@@ -81,8 +85,9 @@ scenarios:
     quint_actions:
     - selectFlatMapPrefixPropagate
     - abruptTerminatePostStop
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:57-63
   SCN-SPT-006:
@@ -93,8 +98,9 @@ scenarios:
     quint_actions:
     - selectFlatMapPrefixPropagate
     - onUpstreamFailure
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:87-95
   SCN-SPT-007:
@@ -107,8 +113,9 @@ scenarios:
     - selectFlatMapPrefixPropagate
     - onUpstreamFinish
     - nestedFlowFinishPort
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:80-85
 negative_control_runs:
@@ -117,36 +124,31 @@ negative_control_runs:
     - EARS-SPT-002
     breaks:
     - deferredCancelAppliedOnMaterialize
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7E（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
   bugStopLeavesMatPromisePendingTest:
     ears_ids:
     - EARS-SPT-003
     breaks:
     - matPromiseResolvedOnFlatMapStop
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7E（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
   bugReentrantDoubleMaterializeTest:
     ears_ids:
     - EARS-SPT-005
     breaks:
     - noReentrantDoubleMaterialize
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7E（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
   bugTimeoutLeavesTailOpenTest:
     ears_ids:
     - EARS-SPT-004
     breaks:
     - subscriptionTimeoutClosesTail
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7E（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
   bugPrefixLeftUnderflowTest:
     ears_ids:
     - EARS-SPT-001
     breaks:
     - prefixLeftNonNegative
-    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7E（#1895）で
-      Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: work on empty input

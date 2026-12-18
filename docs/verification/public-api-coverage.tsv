@@ -848,6 +848,8 @@ pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Att
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::cause(&self) -> Option<&StreamError>	stream-substream-prefix-tail
+pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::new(cause: Option<StreamError>) -> Self	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::target(&self) -> &ActorRef	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single<T: Send + 'static>() -> UniqueKillSwitchFlow<T>	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::can_complete(&self) -> bool	stream-json-framing
@@ -987,6 +989,8 @@ pub const fn fraktor_stream_kernel::kernel::substream::SplitStage::decision(&sel
 pub const fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::id(&self) -> u64	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::max_substreams(&self) -> usize	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::new(max_substreams: usize) -> Self	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::with_propagate_to_nested_materialization(mut self, propagate: bool) -> Self	stream-substream-prefix-tail
+pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage::new(n: usize) -> Self	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::global_offset(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::last_wire_locality(&self) -> Option<WireLocality>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::wired_count(&self) -> usize	gap-stream-runtime
@@ -5161,6 +5165,8 @@ pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::is_closed(&sel
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::poll_event(&self) -> Option<SubstreamEvent<T>>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::pull(&self)	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::timeout(&self)	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::new(n: usize, factory: impl Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> + Send + Sync + 'static) -> Self	stream-substream-prefix-tail
+pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, inherited: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-prefix-tail
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::cancel(&self, cause: Option<StreamError>)	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::grab(&self) -> Result<T, StreamError>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::has_been_pulled(&self) -> bool	stream-substream-lifecycle
@@ -7576,6 +7582,7 @@ pub mod fraktor_stream_kernel::kernel::stage	namespace
 pub mod fraktor_stream_kernel::kernel::stage_actor	namespace
 pub mod fraktor_stream_kernel::kernel::stream_ref	namespace
 pub mod fraktor_stream_kernel::kernel::substream	stream-substream-groupby-split
+pub mod fraktor_stream_kernel::kernel::substream::prefix_and_tail	namespace
 pub mod fraktor_stream_kernel::kernel::substream::sink	namespace
 pub mod fraktor_stream_kernel::kernel::substream::source	namespace
 pub mod fraktor_stream_kernel::kernel::supervision	namespace
@@ -8251,6 +8258,7 @@ pub struct fraktor_stream_kernel::kernel::error::AbruptStageTerminationError	str
 pub struct fraktor_stream_kernel::kernel::error::AbruptTerminationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::BufferOverflowError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::MessageStreamError	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::error::NeverMaterializedError	stream-substream-prefix-tail
 pub struct fraktor_stream_kernel::kernel::error::NoMoreElementsNeededError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::SpecViolationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamDetachedError	gap-stream-runtime
@@ -8391,6 +8399,8 @@ pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substr
 pub struct fraktor_stream_kernel::kernel::substream::SubstreamHandle<T>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SubstreamMaterializedTwiceError	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage<In, Out, M>	stream-substream-prefix-tail
+pub struct fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage<T>	stream-substream-prefix-tail
 pub struct fraktor_stream_kernel::kernel::substream::sink::SubSink<T>	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet<T>	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::source::SubSource<T>	stream-substream-lifecycle

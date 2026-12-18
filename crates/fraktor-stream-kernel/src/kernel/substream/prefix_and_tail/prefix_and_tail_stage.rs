@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Prefix and tail split of a stream (`PrefixAndTail`, `StreamOfStreams.scala:269-380`).
+
+use alloc::{boxed::Box, vec, vec::Vec};
+use core::{marker::PhantomData, mem, time::Duration};
+
+use crate::{
+  async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
+  kernel::{
+    attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+    error::StreamError,
+    operators::SharedCore,
+    shape::{InletId, OutletId},
+    stage::{InHandler, OutHandler, StageContext, StageLogic},
+    substream::{
+      source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
+      substream_outlet::pull_in,
+    },
+  },
+};
+
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+const SUBSCRIPTION_TIMER: TimerKey = TimerKey::STAGE;
+
+/// Emits the first `n` elements together with a [`SubSource`] of the remaining elements
+/// (`prefixAndTail`), then completes its outlet.
+///
+/// The tail must be materialized within the [`SubscriptionTimeoutAttribute`] timeout. In
+/// `Cancel` mode an unmaterialized tail then times out and the stage completes. `Warn` and `Noop`
+/// leave the tail open; the kernel has no logging facade, so `Warn` does not log.
+pub struct PrefixAndTailStage<T> {
+  n: usize,
+  element: PhantomData<fn() -> T>,
+}
+
+impl<T> PrefixAndTailStage<T> {
+  /// Creates the stage taking a prefix of `n` elements (`PrefixAndTail(n)`).
+  #[must_use]
+  pub const fn new(n: usize) -> Self {
+    Self { n, element: PhantomData }
+  }
+}
+
+struct Core<T> {
+  left: usize,
+  prefix: Option<Vec<T>>,
+  tail: Option<SubSourceOutlet<T>>,
+  timers: StageTimers,
+  timeout: Duration,
+  mode: SubscriptionTimeoutMode,
+}
+
+impl<T: Send + 'static> Core<T> {
+  fn open_substream(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> SubSource<T> {
+    let tail = SubSourceOutlet::new(cx, TailDemand { shared: shared.clone(), subscribed: false });
+    cx.set_keep_going(true);
+    self.timers.schedule_once(SUBSCRIPTION_TIMER, self.timeout);
+    self.prefix = None;
+    let source = tail.source();
+    self.tail = Some(tail);
+    source
+  }
+
+  fn emit_prefix(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> Result<(), StreamError> {
+    let prefix = self.prefix.take().unwrap_or_default();
+    let source = self.open_substream(cx, shared);
+    cx.push(OUT, (prefix, source)).map_err(StreamError::from_protocol)?;
+    cx.complete(OUT);
+    Ok(())
+  }
+}
+
+struct Handler<T>(SharedCore<Core<T>>);
+
+impl<T: Send + 'static> InHandler for Handler<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<T>(IN)?;
+    self.0.run(|core| {
+      let Some(prefix) = core.prefix.as_mut() else {
+        return core.tail.as_ref().map_or(Ok(()), |tail| tail.push(element));
+      };
+      prefix.push(element);
+      core.left = core.left.saturating_sub(1);
+      if core.left == 0 {
+        return core.emit_prefix(cx, &self.0);
+      }
+      pull_in(cx, IN)
+    })
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.run(|core| {
+      if let Some(prefix) = core.prefix.take() {
+        let empty = SubSourceOutlet::new(cx, TailDemand { shared: self.0.clone(), subscribed: true });
+        empty.complete();
+        cx.emit(OUT, (prefix, empty.source())).map_err(StreamError::from_protocol)?;
+      } else if let Some(tail) = core.tail.as_ref().filter(|tail| !tail.is_closed()) {
+        tail.complete();
+      }
+      cx.complete_stage();
+      Ok(())
+    })
+  }
+
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, err: StreamError) -> Result<(), StreamError> {
+    self.0.run(|core| {
+      match core.tail.as_ref() {
+        | Some(tail) if core.prefix.is_none() => {
+          if !tail.is_closed() {
+            tail.fail(err);
+          }
+          cx.complete_stage();
+        },
+        | _ => cx.fail_stage(err),
+      }
+      Ok(())
+    })
+  }
+}
+
+impl<T: Send + 'static> OutHandler for Handler<T> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.run(|core| {
+      if core.left == 0 {
+        return core.emit_prefix(cx, &self.0);
+      }
+      pull_in(cx, IN)
+    })
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    self.0.run(|core| {
+      if core.prefix.is_some() {
+        cx.cancel_stage(cause);
+      }
+      Ok(())
+    })
+  }
+}
+
+struct TailDemand<T> {
+  shared: SharedCore<Core<T>>,
+  subscribed: bool,
+}
+
+impl<T: Send + 'static> SubSourceOutletHandler<T> for TailDemand<T> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>, _outlet: &SubSourceOutlet<T>) -> Result<(), StreamError> {
+    if !mem::replace(&mut self.subscribed, true) {
+      cx.set_keep_going(false);
+      self.shared.run(|core| {
+        core.timers.cancel(SUBSCRIPTION_TIMER);
+        Ok(())
+      })?;
+    }
+    pull_in(cx, IN)
+  }
+}
+
+struct SubscriptionTimer<T>(SharedCore<Core<T>>);
+
+impl<T: Send + 'static> TimerHandler for SubscriptionTimer<T> {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
+    self.0.run(|core| {
+      if let (SubscriptionTimeoutMode::Cancel, Some(tail)) = (core.mode, core.tail.as_ref()) {
+        tail.timeout(core.timeout);
+        if tail.is_closed() {
+          cx.complete_stage();
+        }
+      }
+      Ok(())
+    })
+  }
+}
+
+impl<T: Send + 'static> PrefixAndTailStage<T> {
+  /// Builds the stage at `stage_id`, wired to `in_conn` and `out_conn`, with its subscription
+  /// timer in `registry` and its timeout read from `inherited`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] when `inherited` lacks the mandatory
+  /// [`SubscriptionTimeoutAttribute`].
+  pub fn build_stage_logic(
+    &self,
+    stage_id: usize,
+    in_conn: usize,
+    out_conn: usize,
+    registry: &StageTimerRegistry,
+    inherited: &Attributes,
+  ) -> Result<StageLogic, StreamError> {
+    let attribute = inherited.mandatory_attribute::<SubscriptionTimeoutAttribute>()?;
+    let shared = SharedCore::new(
+      Core {
+        left: self.n,
+        prefix: Some(Vec::<T>::with_capacity(self.n)),
+        tail: None,
+        timers: registry.stage_timers(stage_id),
+        timeout: Duration::from_millis(attribute.timeout_millis()),
+        mode: attribute.mode(),
+      },
+      "prefixAndTail",
+    );
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_label("prefixAndTail");
+    logic.set_in_handler(IN.index(), Box::new(Handler(shared.clone())));
+    logic.set_out_handler(OUT.index(), Box::new(Handler(shared.clone())));
+    registry.install(&mut logic, stage_id, Box::new(SubscriptionTimer(shared)));
+    Ok(logic)
+  }
+}
