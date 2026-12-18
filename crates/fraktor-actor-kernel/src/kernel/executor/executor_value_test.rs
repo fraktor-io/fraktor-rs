@@ -514,7 +514,7 @@ fn a_discarded_gather_timeout_is_cancelled_without_a_clock() {
 
 #[test]
 fn replying_to_a_gather_cancels_its_timeout_after_the_clock_moves_either_way() {
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   for installed in [Duration::from_secs(100), Duration::from_secs(1)] {
     let executor = death_watch_executor();
@@ -536,7 +536,7 @@ fn replying_to_a_gather_cancels_its_timeout_after_the_clock_moves_either_way() {
 
 #[test]
 fn an_expired_gather_reply_address_releases_the_request() {
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   let clock = Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10))));
   let executor = death_watch_executor();
@@ -559,7 +559,7 @@ fn an_expired_gather_reply_address_releases_the_request() {
 // still finds it at its rebased deadline (#2322).
 #[test]
 fn a_gather_deadline_moved_earlier_by_a_clock_switch_still_expires() {
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   let executor = death_watch_executor();
   executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(100)))));
@@ -581,7 +581,7 @@ fn a_gather_deadline_moved_earlier_by_a_clock_switch_still_expires() {
 
 #[test]
 fn a_gather_piped_twice_answers_only_the_first_sender() {
-  use crate::kernel::routing::ScatterGatherRequest;
+  use crate::kernel::routing::scatter_gather::ScatterGatherRequest;
 
   let executor = death_watch_executor();
   let replies = Arc::new(Mutex::new(Vec::new()));
@@ -610,7 +610,7 @@ fn a_gather_piped_twice_answers_only_the_first_sender() {
 fn stopping_a_gather_reply_address_fails_the_ask_as_stopped_once() {
   use crate::kernel::actor::{ActorKilledException, Status};
   use crate::kernel::dispatch::SystemMessage;
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   let executor = death_watch_executor();
   executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));

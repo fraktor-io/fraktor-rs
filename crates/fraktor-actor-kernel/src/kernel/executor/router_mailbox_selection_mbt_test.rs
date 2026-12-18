@@ -40,7 +40,7 @@ use crate::kernel::{
   },
   dispatch::{MessageQueue, MessageQueueFactory},
   executor::CellLocalState,
-  routing::{AdjustPoolSize, GetRoutees, Routees},
+  routing::{management::AdjustPoolSize, management::GetRoutees, management::Routees},
   sync::Arc,
 };
 

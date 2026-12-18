@@ -813,8 +813,8 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
-| `crates/fraktor-actor-kernel/src/kernel/routing/add_routee.rs:27` | `AddRoutee` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
-| `crates/fraktor-actor-kernel/src/kernel/routing/adjust_pool_size.rs:26` | `AdjustPoolSize` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/add_routee.rs:27` | `AddRoutee` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/adjust_pool_size.rs:26` | `AdjustPoolSize` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/routing/ask_timeout_exception.rs:30` | `AskTimeoutException` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast/subscribe.rs:26` | `Subscribe` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
@@ -824,23 +824,23 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast_envelope.rs:28` | `Broadcast` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast_routing_logic.rs:27` | `BroadcastRoutingLogic` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value`、`routee`、`routing_logic` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/custom_routee.rs:32` | `CustomRoutee` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/routing/get_routees.rs:27` | `GetRoutees` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
-| `crates/fraktor-actor-kernel/src/kernel/routing/held_messages.rs:29` | `HeldMessages` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/get_routees.rs:27` | `GetRoutees` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
+| `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint/held_messages.rs:29` | `HeldMessages` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/random_routing_logic.rs:35` | `RandomRoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
-| `crates/fraktor-actor-kernel/src/kernel/routing/remove_routee.rs:29` | `RemoveRoutee` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
-| `crates/fraktor-actor-kernel/src/kernel/routing/resizable_pool.rs:31` | `ResizablePool`、`EndResize` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/routing/resize.rs:24` | `Resize` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/remove_routee.rs:29` | `RemoveRoutee` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint/resizable_pool.rs:31` | `ResizablePool`、`EndResize` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint/resize.rs:24` | `Resize` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/routing/resizer.rs:30` | `Resizer` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/routing/round_robin_routing_logic.rs:31` | `RoundRobinRoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
 | `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint.rs:58` | `RoutedEndpoint` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/routing/routee.rs:33` | `Routee` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/routing/routees.rs:28` | `Routees` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/routees.rs:28` | `Routees` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/router.rs:35` | `Router` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/routing/routing_logic.rs:25` | `RoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_first_completed_routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_reply.rs:33` | `GatherSink`、`PendingReply`、`ScatterGatherReply` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_request.rs:24` | `Phase`、`ScatterGatherRequest` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_routees.rs:35` | `ScatterGatherRoutees` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/reply.rs:33` | `GatherSink`、`PendingReply`、`ScatterGatherReply` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/request.rs:24` | `Phase`、`ScatterGatherRequest` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/routees.rs:35` | `ScatterGatherRoutees` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/fraktor-actor-kernel/src/kernel/routing/smallest_mailbox_routing_logic.rs:38` | `SmallestMailboxRoutingLogic` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value`、`random_routing_logic`、`routee`、`routing_logic` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/timeout_exception.rs:22` | `TimeoutException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 

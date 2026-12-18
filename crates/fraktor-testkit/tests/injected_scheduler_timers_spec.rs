@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
-use fraktor_actor_kernel::kernel::routing::{AddRoutee, AskTimeoutException, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Routee};
 use fraktor_actor_port::Clock;
 use fraktor_testkit::manual_scheduler::ManualScheduler;
 

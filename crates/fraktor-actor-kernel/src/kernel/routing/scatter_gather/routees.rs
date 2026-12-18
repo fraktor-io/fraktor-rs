@@ -23,7 +23,8 @@ use crate::kernel::actor::{IllegalStateException, Status};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{
-  AskTimeoutException, CustomRoutee, Routee, ScatterGatherReply, ScatterGatherRequest, TimeoutException,
+  scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest, AskTimeoutException, CustomRoutee, Routee,
+  TimeoutException,
 };
 use crate::kernel::sync::{Arc, Weak};
 

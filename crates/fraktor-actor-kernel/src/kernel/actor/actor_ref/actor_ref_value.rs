@@ -44,7 +44,7 @@ use crate::kernel::{
   dispatch::{Mailbox, SystemMessage},
   executor::{ActorCell, BoundaryGate, ExecutorId, NoOpBoundary, ShardBoundary, SharedTables, WatchKey},
   message::{Envelope, Message},
-  routing::RoutedEndpoint,
+  routing::routed_endpoint::RoutedEndpoint,
   sync::{Arc, Weak},
 };
 

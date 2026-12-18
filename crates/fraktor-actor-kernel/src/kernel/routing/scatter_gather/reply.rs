@@ -27,7 +27,7 @@ use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, ShardBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
-use crate::kernel::routing::{AskTimeoutException, ScatterGatherRequest};
+use crate::kernel::routing::{scatter_gather::ScatterGatherRequest, AskTimeoutException};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 
