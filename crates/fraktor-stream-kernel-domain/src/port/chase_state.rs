@@ -19,7 +19,7 @@
 use super::{PortChaseTransition, PortProtocolError, PortState};
 
 #[cfg(test)]
-#[path = "port_chase_state_test.rs"]
+#[path = "chase_state_test.rs"]
 mod tests;
 
 /// Combines [`PortState`] with whether the connection currently occupies `chasedPush` or

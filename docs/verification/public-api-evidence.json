@@ -785,6 +785,15 @@
     ],
     "scope": "FsmHandle synchronous set_state, sentinel ordering, timer and state-timer mirror records, lifecycle markers, and FsmDataSlot single-use transfer exercised through TestFsmRef and FSM timing MBT replays."
   },
+  "fsm-timer-cadence": {
+    "mbt": [
+      "fsm-timer-cadence"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_timer_cadence.qnt#invariant"
+    ],
+    "scope": "TestFsmRef starts a named FSM timer in single, fixed-delay, or fixed-rate mode, replacing a timer of the same name, and reports is_timer_active. The machine's accepted message removes a single timer and keeps a repeating one; after a late scheduler run a fixed-rate timer fires one interval after the late message was due and a fixed-delay timer one delay after that run. The fsm-timer-cadence MBT replay runs fsm_timer_cadence.qnt against a real Fsm behind a TestFsmRef with a controlled clock."
+  },
   "fsm-transition": {
     "lean": [
       "tools/lean/FsmTransition/Proofs.lean#termination_decision_refines",

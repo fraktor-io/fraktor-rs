@@ -2678,7 +2678,11 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         gate = jobs["gate"]
         self.assertIn("docs-hygiene", gate["needs"])
         env = gate["steps"][0]["env"]
-        self.assertEqual(env["RUN_HYGIENE"], "${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}")
+        self.assertEqual(
+            env["RUN_HYGIENE"],
+            "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1' "
+            "&& 'false' || needs.detect-doc-changes.outputs.run_docs_hygiene }}",
+        )
         self.assertEqual(env["HYGIENE_RESULT"], "${{ needs.docs-hygiene.result }}")
 
 
@@ -4137,7 +4141,7 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
     for name, job in jobs.items():
         if (
             job.get("if")
-            != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}"
+            != "${{ github.event_name == 'schedule' || (github.event.workflow_run.event == 'pull_request' && endsWith(github.event.workflow_run.display_title, ' Ready')) }}"
         ):
             errors.append(f"{name}: missing PR guard")
         if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:

@@ -8,7 +8,7 @@ use std::{
   process::{id, Command},
   sync::OnceLock,
 };
-use workflows_domain::{EVENTS, LINTS, TESTS};
+use workflows_domain::{contract::pinned_files, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -135,7 +135,7 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
-  for file in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
+  for file in pinned_files() {
     if matches!(file, "ci.yml" | "main-pr-ci.yml") {
       continue;
     }
@@ -241,6 +241,54 @@ fn rejects_ignored_test_fail_fast() {
         (Some(1), Some(reason.as_str())),
       );
     }
+  }
+}
+
+#[test]
+fn rejects_draft_routing_drift() {
+  let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
+  let valid = &trace["states"][0];
+  let root = tempfile::tempdir().unwrap();
+  let workflows = root.path().join(".github/workflows");
+  fs::create_dir_all(&workflows).unwrap();
+  assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
+  let timeout = "timeout-minutes: 10\n    permissions:\n      contents: read\n    outputs:\n      no-std-reentry:";
+  let marker = "endsWith(github.event.workflow_run.display_title, ' Ready')";
+  for (file, from, to) in [
+    ("ci.yml", "  pr-ci-jobs:\n", "  pr-ci-jobs:\n    continue-on-error: true\n"),
+    ("ci.yml", timeout, &timeout.replacen("10", "5", 1)),
+    ("ci.yml", "-p pr-readiness-domain -p xtask-domain", "-p xtask-domain"),
+    ("ci.yml", "--test pr_readiness", "--test workflows"),
+    ("pr-readiness-tests.yml", "  push:\n    branches: [main]", "  push:"),
+    ("requirements-trace.yml", "on:\n  pull_request:", "on:\n  push:\n  pull_request:"),
+    ("ledger-domain-differential.yml", "  workflow_dispatch:", "  push:\n  workflow_dispatch:"),
+    ("pr-readiness-tests.yml", "github.event.pull_request.draft == false", "true"),
+    ("requirements-trace.yml", ", ready_for_review", ""),
+    ("ledger-domain-differential.yml", "github.event.pull_request.draft == false", "true"),
+    ("codeql.yml", "github.event.pull_request.draft == false", "true"),
+    ("codspeed.yml", "(github.event.pull_request.draft == false &&", "(true &&"),
+    ("labeler.yml", marker, "true"),
+    ("security.yml", "PR #{0} {1}", "PR #{0} [{1}]"),
+    ("quint-verify.yml", "PR #{0} {1}", "PR #{0} [{1}]"),
+    ("security.yml", "&& 'Draft'", "&& 'Ready'"),
+    ("quint-verify.yml", "&& 'Draft'", "&& 'Ready'"),
+    ("quint-result-record.yml", marker, "true"),
+    ("docs-ci.yml", " && github.run_attempt == '1') }}", ") }}"),
+    ("docs-ci.yml", " && github.run_attempt == '1'\n            && 'false'", "\n            && 'false'"),
+  ] {
+    let path = workflows.join(file);
+    let original = fs::read_to_string(&path).unwrap();
+    let mut changed = original.clone();
+    mutate(&mut changed, from, to);
+    fs::write(&path, changed).unwrap();
+    let output = cli(root.path()).output().unwrap();
+    let reason = format!("Draft routing changed in {file}");
+    assert_eq!(
+      (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
+      (Some(1), Some(reason.as_str())),
+      "{file} accepted {to} in place of {from}"
+    );
+    fs::write(path, original).unwrap();
   }
 }
 
