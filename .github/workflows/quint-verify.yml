@@ -508,6 +508,8 @@ jobs:
           mode: pr
           quint-version: ${{ env.QUINT_VERSION }}
           apalache-version: ${{ env.APALACHE_VERSION }}
+          # Empty: verify every spec of the shard, not only those a diff touches.
+          base-ref: ''
           working-directory: .
 
   # The full budget: the weekly cron, or a manual run naming a spec or `all`.
