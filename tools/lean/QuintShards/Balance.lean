@@ -81,15 +81,17 @@ theorem mul_capped_spec (a b : U64) :
   · rename_i ha
     have hpos : 0 < a.val := by scalar_tac
     step as ⟨ q, hq ⟩
+    have hr : U64.rMax = 2 ^ 64 - 1 := by decide
+    rw [hr] at hq
     split
     · rename_i hgt
       simp only [WP.spec_ok]
-      have hlt : (2 ^ 64 - 1) / a.val < b.val := by rw [← hmax, ← hq]; scalar_tac
+      have hlt : (2 ^ 64 - 1) / a.val < b.val := by rw [← hq]; scalar_tac
       have hover : 2 ^ 64 - 1 < b.val * a.val := (Nat.div_lt_iff_lt_mul hpos).mp hlt
       rw [hmax, Nat.mul_comm a.val b.val]
       exact (Nat.min_eq_right (Nat.le_of_lt hover)).symm
     · rename_i hle
-      have hle' : b.val ≤ (2 ^ 64 - 1) / a.val := by rw [← hmax, ← hq]; scalar_tac
+      have hle' : b.val ≤ (2 ^ 64 - 1) / a.val := by rw [← hq]; scalar_tac
       have hfit : b.val * a.val ≤ 2 ^ 64 - 1 := (Nat.le_div_iff_mul_le hpos).mp hle'
       have hfit' : a.val * b.val ≤ 2 ^ 64 - 1 := by rw [Nat.mul_comm]; exact hfit
       step as ⟨ p, hp ⟩
@@ -100,8 +102,7 @@ theorem at_least_one_spec (d : U64) :
     domain.shard_balance.at_least_one d ⦃ r => r.val = (if d.val = 0 then 1 else d.val) ⦄ := by
   unfold domain.shard_balance.at_least_one
   by_cases h : d = 0#u64
-  · have h0 : d.val = 0 := by scalar_tac
-    simp [h, h0]
+  · simp [h]
   · have h0 : d.val ≠ 0 := by scalar_tac
     simp [h, h0]
 
@@ -109,8 +110,7 @@ theorem ceil_div_spec (n d : U64) :
     domain.shard_balance.ceil_div n d ⦃ r => r.val = ceilDiv n.val d.val ⦄ := by
   unfold domain.shard_balance.ceil_div
   by_cases hn : n = 0#u64
-  · have h0 : n.val = 0 := by scalar_tac
-    simp [hn, h0, ceilDiv]
+  · simp [hn, ceilDiv]
   · have hn' : n.val ≠ 0 := by scalar_tac
     simp only [hn, ↓reduceIte]
     step as ⟨ m, hm ⟩
@@ -123,11 +123,11 @@ theorem ceil_div_spec (n d : U64) :
     step as ⟨ r, hr ⟩
     have hr' : r.val = q.val + 1 := by scalar_tac
     by_cases hd : d.val = 0
-    · rw [if_pos hd] at he
-      rw [ceilDiv, if_neg hn', if_pos hd, hr', hq, he, Nat.div_one, hm']
+    · rw [ite_eq_left hd] at he
+      rw [ceilDiv, ite_eq_right hn', ite_eq_left hd, hr', hq, he, Nat.div_one, hm']
       scalar_tac
-    · rw [if_neg hd] at he
-      rw [ceilDiv, if_neg hn', if_neg hd, hr', hq, he, hm']
+    · rw [ite_eq_right hd] at he
+      rw [ceilDiv, ite_eq_right hn', ite_eq_right hd, hr', hq, he, hm']
 
 theorem total_weight_loop_spec (ws : Slice U64) :
     ∀ (k : Nat) (acc : U64) (i : Usize), i.val + k = ws.val.length →
@@ -242,7 +242,7 @@ theorem outlier_count_loop_spec (ws : Slice U64) (budget : U64) :
       have hi1' : i1.val = i.val + 1 := by scalar_tac
       refine WP.spec_mono (ih c1 i1 (by scalar_tac) (by scalar_tac)) ?_
       intro r hr
-      simp only [hr, hi1', hc1', List.drop_eq_getElem_cons hlt_nat, nats, List.map_cons, outliersOf, if_pos hgt']
+      simp only [hr, hi1', hc1', List.drop_eq_getElem_cons hlt_nat, nats, List.map_cons, outliersOf, ite_eq_left hgt']
       scalar_tac
     · have hle' : ¬ budget.val < (ws.val[i.val]'hlt_nat).val := by scalar_tac
       simp only [decide_eq_true_eq, hgt, ↓reduceIte, bind_ok]
@@ -250,7 +250,7 @@ theorem outlier_count_loop_spec (ws : Slice U64) (budget : U64) :
       have hi1' : i1.val = i.val + 1 := by scalar_tac
       refine WP.spec_mono (ih count i1 (by scalar_tac) (by scalar_tac)) ?_
       intro r hr
-      simp only [hr, hi1', List.drop_eq_getElem_cons hlt_nat, nats, List.map_cons, outliersOf, if_neg hle']
+      simp only [hr, hi1', List.drop_eq_getElem_cons hlt_nat, nats, List.map_cons, outliersOf, ite_eq_right hle']
       scalar_tac
 
 /-- `outliersExact`: the count is the number of weights above the budget. -/
@@ -316,7 +316,7 @@ theorem over_sharded_iff (ws : Slice U64) (k w : U64) :
     domain.shard_balance.over_sharded ws k w ⦃ b => (b = true ↔ kEffOf (nats ws.val) w.val < k.val) ⦄ := by
   unfold domain.shard_balance.over_sharded
   step with effective_shards_refines as ⟨ e, he ⟩
-  simp only [WP.spec_ok, decide_eq_true_eq]
+  simp only [decide_eq_true_eq]
   rw [← he]
   constructor <;> intro h <;> scalar_tac
 
@@ -337,7 +337,7 @@ theorem ceilDiv_le_iff (t d m : Nat) (hd : 0 < d) : ceilDiv t d ≤ m ↔ t ≤ 
   by_cases ht : t = 0
   · simp [ht]
   · have hd' : d ≠ 0 := by intro h; rw [h] at hd; exact Nat.lt_irrefl 0 hd
-    rw [if_neg ht, if_neg hd', Nat.add_one_le_iff, Nat.div_lt_iff_lt_mul hd]
+    rw [ite_eq_right ht, ite_eq_right hd', Nat.add_one_le_iff, Nat.div_lt_iff_lt_mul hd]
     generalize m * d = p
     constructor <;> intro h <;> scalar_tac
 
@@ -356,11 +356,11 @@ theorem settles_iff_at_least_k_eff (ws : List Nat) (k w : Nat) (hk : 0 < k) (hw 
     shareOf ws k w ≤ maxOf ws ↔ kEffOf ws w ≤ k := by
   have hm0 : maxOf ws ≠ 0 := by intro h; rw [h] at hm; exact Nat.lt_irrefl 0 hm
   unfold shareOf kEffOf capMul
-  rw [Nat.min_eq_left hkw, Nat.min_eq_left hmw, if_neg hm0, settles_iff (totalOf ws) k (maxOf ws) w hk hm hw]
+  rw [Nat.min_eq_left hkw, Nat.min_eq_left hmw, ite_eq_right hm0, settles_iff (totalOf ws) k (maxOf ws) w hk hm hw]
   by_cases hs : ceilDiv (totalOf ws) (maxOf ws * w) = 0
-  · rw [if_pos hs, hs]
+  · rw [ite_eq_left hs, hs]
     exact ⟨fun _ => hk, fun _ => Nat.zero_le k⟩
-  · rw [if_neg hs]
+  · rw [ite_eq_right hs]
 
 /-! ## Edge cases -/
 
@@ -372,7 +372,7 @@ theorem empty_weights (budget w : Nat) :
 /-- All weights 0: one shard is enough. -/
 theorem zero_max_k_eff (ws : List Nat) (w : Nat) (h : maxOf ws = 0) : kEffOf ws w = 1 := by
   unfold kEffOf
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 /-- One item: it is the heaviest, the total, and an outlier exactly when it exceeds the budget. -/
 theorem single_item (x budget : Nat) (hx : x ≤ 2 ^ 64 - 1) :
