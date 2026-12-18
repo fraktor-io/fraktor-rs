@@ -115,6 +115,13 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      # Lean starts one thread per visible core, and a runner container sees
+      # every core of its host under a quota of a few CPUs (#1336).
+      - name: Cap Lean threads to the CPU quota
+        run: >-
+          cargo run --locked --quiet --release --manifest-path tools/xtask/Cargo.toml -p lean-layer1 --
+          threads --github-env "$GITHUB_ENV"
+
       - name: Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)
         id: prebaked
         run: |
