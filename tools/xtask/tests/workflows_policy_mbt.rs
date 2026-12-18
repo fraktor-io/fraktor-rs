@@ -166,13 +166,24 @@ fn rejects_ignored_test_fail_fast() {
   for step in ["workspace", "kernel source tests"] {
     let marker = format!("- name: {step}\n");
     let (before, after) = original.split_once(&marker).unwrap();
-    let changed = after.replacen(" --no-fail-fast", "", 1);
-    fs::write(&path, format!("{before}{marker}{changed}")).unwrap();
-    let output = cli(root.path()).output().unwrap();
-    let reason = format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast");
-    assert_eq!(
-      (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
-      (Some(1), Some(reason.as_str())),
-    );
+    let guard = "        if: ${{ !cancelled() }}\n";
+    let unguarded = after.strip_prefix(guard).unwrap_or(after);
+    let mut cases = vec![
+      (after.replacen(" --no-fail-fast", "", 1), "requires cargo test --no-fail-fast"),
+      (format!("        if: false\n{unguarded}"), "has an unexpected condition"),
+      (format!("        continue-on-error: true\n{after}"), "must propagate failures"),
+    ];
+    if step == "kernel source tests" {
+      cases.push((unguarded.to_owned(), "has an unexpected condition"));
+    }
+    for (changed, diagnostic) in cases {
+      fs::write(&path, format!("{before}{marker}{changed}")).unwrap();
+      let output = cli(root.path()).output().unwrap();
+      let reason = format!("ignored-tests.yml: {step} {diagnostic}");
+      assert_eq!(
+        (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
+        (Some(1), Some(reason.as_str())),
+      );
+    }
   }
 }

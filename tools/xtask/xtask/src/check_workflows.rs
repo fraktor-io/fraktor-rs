@@ -291,13 +291,7 @@ fn validate(needs: Option<Value>) -> Check {
     }
     let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
     if name == "ignored-tests.yml" {
-      let steps = doc["jobs"]["run"]["steps"].as_array().ok_or("ignored-tests.yml: missing run steps")?;
-      for &(step, command) in IGNORED_TESTS {
-        let mut named = steps.iter().filter(|s| s["name"] == step);
-        if !named.next().is_some_and(|s| s["run"] == command) || named.next().is_some() {
-          return Err(format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast").into());
-        }
-      }
+      ignored_tests(&doc)?;
     }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
@@ -579,6 +573,23 @@ fn parity(ci: &Value) -> Check {
       for line in run.replace("\\\n", " ").lines() {
         compare_line(line, flags, &log, SELECTED.contains(name) || *name == "no-std-reentry")?;
       }
+    }
+  }
+  Ok(())
+}
+
+fn ignored_tests(doc: &Value) -> Check {
+  let steps = doc["jobs"]["run"]["steps"].as_array().ok_or("ignored-tests.yml: missing run steps")?;
+  for &(step, condition, command) in IGNORED_TESTS {
+    let mut named = steps.iter().filter(|s| s["name"] == step);
+    let Some(target) = named.next().filter(|s| s["run"] == command && named.next().is_none()) else {
+      return Err(format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast").into());
+    };
+    if target.get("if") != condition.map(Value::from).as_ref() {
+      return Err(format!("ignored-tests.yml: {step} has an unexpected condition").into());
+    }
+    if target.get("continue-on-error").is_some() {
+      return Err(format!("ignored-tests.yml: {step} must propagate failures").into());
     }
   }
   Ok(())
