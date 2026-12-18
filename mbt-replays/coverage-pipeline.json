@@ -13,7 +13,8 @@
   "test": "replay::run",
   "negative_controls": [
     "coverage-pipeline-negative",
-    "coverage-pipeline-unwrapped-disagreement"
+    "coverage-pipeline-unwrapped-disagreement",
+    "coverage-pipeline-unmapped-object"
   ],
   "fixture": "tools/xtask/xtask/tests/data/coverage.json",
   "generator": "tools/xtask/examples/coverage_trace.rs",
