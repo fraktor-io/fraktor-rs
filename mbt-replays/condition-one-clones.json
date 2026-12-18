@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor/specs/condition_one_clones.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/tests/condition_one_clones_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "condition-one-clones-retained-recipient",
+    "condition-one-clones-leaked-run"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "generator": "scripts/quint_run_fixtures.py",
+  "test": "kernel_crate::kernel::tests::condition_one_clones_mbt_test::condition_one_clones_replays_every_run_call_by_call",
+  "fixture": "crates/fraktor-actor/tests/condition_one_clones_traces.json"
+}
