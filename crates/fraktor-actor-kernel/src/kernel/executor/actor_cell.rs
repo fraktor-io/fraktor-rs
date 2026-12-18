@@ -42,9 +42,8 @@ use crate::kernel::{
   sync::Arc,
 };
 
-use super::cell_activity::CellActivity;
-use super::cell_frame::CellFrame;
-use super::not_influence_snapshot::NotInfluenceSnapshot;
+use super::cell::{CellActivity, CellFrame};
+use super::timing::NotInfluenceSnapshot;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::PanicPayload;
 

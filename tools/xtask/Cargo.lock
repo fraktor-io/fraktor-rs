@@ -157,6 +157,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "crate-boundary-domain"
+version = "0.1.0"
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1346,6 +1350,7 @@ version = "0.0.0"
 dependencies = [
  "bypass-merge-domain",
  "coverage-badge-domain",
+ "crate-boundary-domain",
  "loc-badges-domain",
  "pr-signal-yaml",
  "quint-shards-domain",
@@ -1365,6 +1370,7 @@ dependencies = [
  "anyhow",
  "check-domain",
  "coverage-domain",
+ "crate-boundary-domain",
  "md-5",
  "pr-readiness-domain",
  "pr-signal-yaml",

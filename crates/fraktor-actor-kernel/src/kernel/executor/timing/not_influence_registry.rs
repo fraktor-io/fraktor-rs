@@ -30,13 +30,13 @@ use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 /// immutable set and advances the generation. A reader that keeps a
 /// [`NotInfluenceSnapshot`] of the current generation looks a type up
 /// without taking the lock.
-pub(super) struct NotInfluenceRegistry {
+pub(in super::super) struct NotInfluenceRegistry {
   generation: AtomicUsize,
   types: LockCell<Arc<BTreeSet<TypeId>>>,
 }
 
 impl NotInfluenceRegistry {
-  pub(super) fn new() -> Self {
+  pub(in super::super) fn new() -> Self {
     Self {
       generation: AtomicUsize::new(NotInfluenceSnapshot::EMPTY_GENERATION),
       types: LockCell::new(
@@ -48,7 +48,7 @@ impl NotInfluenceRegistry {
   }
 
   /// Adds `id`; a type already registered changes nothing.
-  pub(super) fn register(&self, id: TypeId) {
+  pub(in super::super) fn register(&self, id: TypeId) {
     let replaced = self.types.with(|types| {
       if types.contains(&id) {
         return None;
@@ -63,14 +63,14 @@ impl NotInfluenceRegistry {
   }
 
   /// Returns whether `id` is registered, reading the current set.
-  pub(super) fn contains(&self, id: TypeId) -> bool {
+  pub(in super::super) fn contains(&self, id: TypeId) -> bool {
     self.types.with(|types| types.contains(&id))
   }
 
   /// Returns whether `id` is registered, looking it up in `snapshot`, which
   /// is brought to the current generation first when a registration has
   /// happened since it was taken.
-  pub(super) fn contains_in(&self, snapshot: &mut NotInfluenceSnapshot, id: TypeId) -> bool {
+  pub(in super::super) fn contains_in(&self, snapshot: &mut NotInfluenceSnapshot, id: TypeId) -> bool {
     if !snapshot.is_at(self.generation.load(Ordering::Acquire)) {
       *snapshot =
         self.types.with(|types| NotInfluenceSnapshot::new(self.generation.load(Ordering::Acquire), Arc::clone(types)));

@@ -32,8 +32,8 @@ use alloc::{
 use core::iter;
 use core::time::Duration;
 
-use super::clock_generation::ClockGeneration;
 use super::executor_value::{ActorKey, ExecutorState, SharedTables};
+use super::timing::ClockGeneration;
 use super::ShardBoundary;
 use crate::kernel::{
   actor::actor_ref::ActorRef,

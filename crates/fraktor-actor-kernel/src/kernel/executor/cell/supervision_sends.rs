@@ -29,14 +29,14 @@ mod tests;
 /// concerns, in the order it sends them. The executor delivers them as they
 /// stand.
 use alloc::vec;
-pub(super) struct SupervisionSends {
+pub(in super::super) struct SupervisionSends {
   sends: Vec<(ActorRef, SystemMessage)>,
 }
 
 impl SupervisionSends {
   /// Suspends every one of `children` except those in `spared`, in the
   /// order given (Pekko's `suspendChildren(exceptFor)`).
-  pub(super) fn suspend(children: Vec<ActorRef>, spared: &[ActorRef]) -> Self {
+  pub(in super::super) fn suspend(children: Vec<ActorRef>, spared: &[ActorRef]) -> Self {
     let sends = children
       .into_iter()
       .filter(|child| !spared.contains(child))
@@ -48,7 +48,11 @@ impl SupervisionSends {
   /// Resumes every one of `children`, in the order given; only
   /// `perpetrator`, the child whose failure is being resumed, gets `cause`
   /// (Pekko's `faultResume` and `resumeChildren(causedByFailure, perp)`).
-  pub(super) fn resume(children: Vec<ActorRef>, perpetrator: Option<&ActorRef>, cause: Option<&RestartCause>) -> Self {
+  pub(in super::super) fn resume(
+    children: Vec<ActorRef>,
+    perpetrator: Option<&ActorRef>,
+    cause: Option<&RestartCause>,
+  ) -> Self {
     let sends = children
       .into_iter()
       .map(|child| {
@@ -60,17 +64,17 @@ impl SupervisionSends {
   }
 
   /// Resumes the failed `child` with the `cause` of its failure.
-  pub(super) fn resume_failed(child: &ActorRef, cause: RestartCause) -> Self {
+  pub(in super::super) fn resume_failed(child: &ActorRef, cause: RestartCause) -> Self {
     Self { sends: vec![(child.clone(), SystemMessage::Resume { cause: Some(cause) })] }
   }
 
   /// Wraps sends that a decision has already put in order.
-  pub(super) fn in_order(sends: Vec<(ActorRef, SystemMessage)>) -> Self {
+  pub(in super::super) fn in_order(sends: Vec<(ActorRef, SystemMessage)>) -> Self {
     Self { sends }
   }
 
   /// The sends, in order.
-  pub(super) fn into_sends(self) -> Vec<(ActorRef, SystemMessage)> {
+  pub(in super::super) fn into_sends(self) -> Vec<(ActorRef, SystemMessage)> {
     self.sends
   }
 }

@@ -21,29 +21,29 @@ use crate::kernel::sync::Arc;
 
 /// One reader's copy of the `NotInfluenceReceiveTimeout` types of one
 /// generation of the registry.
-pub(super) struct NotInfluenceSnapshot {
+pub(in super::super) struct NotInfluenceSnapshot {
   generation: usize,
   types: Option<Arc<BTreeSet<TypeId>>>,
 }
 
 impl NotInfluenceSnapshot {
   /// The generation of a registry that nothing has been registered in.
-  pub(super) const EMPTY_GENERATION: usize = 0;
+  pub(in super::super) const EMPTY_GENERATION: usize = 0;
 
   /// A snapshot of the empty registry.
-  pub(super) const fn empty() -> Self {
+  pub(in super::super) const fn empty() -> Self {
     Self { generation: Self::EMPTY_GENERATION, types: None }
   }
 
-  pub(super) fn new(generation: usize, types: Arc<BTreeSet<TypeId>>) -> Self {
+  pub(in super::super) fn new(generation: usize, types: Arc<BTreeSet<TypeId>>) -> Self {
     Self { generation, types: Some(types) }
   }
 
-  pub(super) fn is_at(&self, generation: usize) -> bool {
+  pub(in super::super) fn is_at(&self, generation: usize) -> bool {
     self.generation == generation
   }
 
-  pub(super) fn contains(&self, id: TypeId) -> bool {
+  pub(in super::super) fn contains(&self, id: TypeId) -> bool {
     self.types.as_ref().is_some_and(|types| types.contains(&id))
   }
 }

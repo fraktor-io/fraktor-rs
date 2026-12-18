@@ -1,0 +1,23 @@
+{
+  "spec": "tools/xtask/specs/crate_boundary.qnt",
+  "source": "tools/xtask/tests/crate_boundary_mbt.rs",
+  "layer": "domain",
+  "target_crate": "crate-boundary-domain",
+  "target_files": [
+    "tools/xtask/crate-boundary-domain/src/lib.rs",
+    "tools/xtask/xtask/src/crate_boundary.rs"
+  ],
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "crate_boundary_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "negative_controls": [
+    "crate-boundary-facade-any-kind",
+    "crate-boundary-external-allowed"
+  ],
+  "test": "crate_boundary_replay",
+  "fixture": "tools/xtask/tests/crate_boundary_traces.json"
+}

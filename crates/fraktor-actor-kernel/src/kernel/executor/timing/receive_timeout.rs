@@ -26,9 +26,9 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::{any::TypeId, time::Duration};
 
-use super::actor_cell::ActorCell;
 use super::clock_generation::ClockGeneration;
-use super::executor_value::{ActorKey, ExecutorState, SharedTables, ILLEGAL_ARGUMENT_CAUSE};
+use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables, ILLEGAL_ARGUMENT_CAUSE};
+use crate::kernel::executor::ActorCell;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::check_max_delay,
@@ -40,13 +40,13 @@ use crate::kernel::{
 };
 
 /// Ordered index of scheduled receive timeouts by `(deadline, seq)`.
-pub(super) type ReceiveTimeoutIndex = BTreeMap<(Duration, u64), (ActorKey, u32)>;
+pub(in super::super) type ReceiveTimeoutIndex = BTreeMap<(Duration, u64), (ActorKey, u32)>;
 
 /// The reverse of [`ReceiveTimeoutIndex`]: the row an actor stands in.
-pub(super) type ReceiveTimeoutIndexed = BTreeMap<ActorKey, (Duration, u64)>;
+pub(in super::super) type ReceiveTimeoutIndexed = BTreeMap<ActorKey, (Duration, u64)>;
 
 impl ExecutorState {
-  pub(super) fn sync_receive_timeout_index(&mut self, key: ActorKey) {
+  pub(in super::super) fn sync_receive_timeout_index(&mut self, key: ActorKey) {
     if let Some((old_deadline, old_seq)) = self.receive_timeout_indexed.remove(&key) {
       self.receive_timeout_index.remove(&(old_deadline, old_seq));
     }
@@ -61,7 +61,7 @@ impl ExecutorState {
     }
   }
 
-  pub(super) fn rebase_receive_timeouts(&mut self, previous_now: Duration, installed_now: Duration) {
+  pub(in super::super) fn rebase_receive_timeouts(&mut self, previous_now: Duration, installed_now: Duration) {
     let keys: Vec<ActorKey> = self.receive_timeout_indexed.keys().copied().collect();
     for key in keys {
       let moved = match self.receive_timeouts.get_mut(&key) {
@@ -134,7 +134,7 @@ impl SharedTables {
   /// [`receive_timeout_end`](Self::receive_timeout_end) compares against. An
   /// actor that never set a receive timeout has nothing to cancel, so no
   /// table is read for it.
-  pub(super) fn receive_timeout_begin(
+  pub(in super::super) fn receive_timeout_begin(
     &self,
     cell: &mut ActorCell,
     payload_type: Option<TypeId>,
@@ -151,7 +151,7 @@ impl SharedTables {
   /// it returned. A handler that set the timeout for the first time is
   /// checked as one that changed the version from 0, as an actor without
   /// state reads.
-  pub(super) fn receive_timeout_end(
+  pub(in super::super) fn receive_timeout_end(
     &self,
     cell: &mut ActorCell,
     payload_type: Option<TypeId>,
@@ -233,7 +233,7 @@ impl SharedTables {
   }
 
   /// Runs `checkReceiveTimeout` for `key`'s actor.
-  pub(super) fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), String> {
+  pub(in super::super) fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), String> {
     if let Some(scheduler) = &self.custom_scheduler {
       return self.check_receive_timeout_with_custom_scheduler(key, reschedule, scheduler);
     }
@@ -307,7 +307,7 @@ impl SharedTables {
 
   /// Reports a receive timeout the scheduler rejected after `cell` handled
   /// a message.
-  pub(super) fn report_receive_timeout_rejection(&self, cell: &ActorCell, message: String) {
+  pub(in super::super) fn report_receive_timeout_rejection(&self, cell: &ActorCell, message: String) {
     if self.has_failure_catcher() {
       self.publish_child_failure(&cell.self_ref(), ILLEGAL_ARGUMENT_CAUSE, Some(&message), None);
     } else {
@@ -316,7 +316,7 @@ impl SharedTables {
   }
 
   /// Drops the receive timeout state of `key`'s actor.
-  pub(super) fn clear_receive_timeout(&self, key: ActorKey) {
+  pub(in super::super) fn clear_receive_timeout(&self, key: ActorKey) {
     let cancelled = self.inner.with(|s| {
       s.receive_timeouts.remove(&key);
       if self.custom_scheduler.is_none() {
@@ -419,7 +419,7 @@ impl SharedTables {
   /// Fires the earliest receive timeout when its deadline has come by `now`, read
   /// from the clock of `generation`. Nothing fires when the clock has been
   /// replaced since, because the deadlines have moved with it.
-  pub(super) fn fire_one_receive_timeout(&self, now: Duration, generation: ClockGeneration) -> bool {
+  pub(in super::super) fn fire_one_receive_timeout(&self, now: Duration, generation: ClockGeneration) -> bool {
     let outcome = self.inner.with(|s| {
       if s.clock_generation != generation {
         return None;
