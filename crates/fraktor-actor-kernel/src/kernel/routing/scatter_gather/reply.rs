@@ -30,7 +30,7 @@ use crate::kernel::pattern::{
   temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
   temporary_reply::TemporaryReply,
 };
-use crate::kernel::routing::{AskTimeoutException, ScatterGatherRequest};
+use crate::kernel::routing::{scatter_gather::ScatterGatherRequest, AskTimeoutException};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 

@@ -813,8 +813,8 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/fraktor-actor-kernel/src/kernel/routing/add_routee.rs:27` | `AddRoutee` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
-| `crates/fraktor-actor-kernel/src/kernel/routing/adjust_pool_size.rs:26` | `AdjustPoolSize` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/add_routee.rs:27` | `AddRoutee` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/adjust_pool_size.rs:26` | `AdjustPoolSize` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/fraktor-actor-kernel/src/kernel/routing/ask_timeout_exception.rs:30` | `AskTimeoutException` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast/subscribe.rs:26` | `Subscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref_value` |
@@ -824,23 +824,23 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast_envelope.rs:28` | `Broadcast` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/broadcast_routing_logic.rs:27` | `BroadcastRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value`, `routee`, `routing_logic` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/custom_routee.rs:32` | `CustomRoutee` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
-| `crates/fraktor-actor-kernel/src/kernel/routing/get_routees.rs:27` | `GetRoutees` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
-| `crates/fraktor-actor-kernel/src/kernel/routing/held_messages.rs:29` | `HeldMessages` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref_value`, `message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/get_routees.rs:27` | `GetRoutees` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
+| `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint/held_messages.rs:29` | `HeldMessages` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref_value`, `message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/random_routing_logic.rs:35` | `RandomRoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
-| `crates/fraktor-actor-kernel/src/kernel/routing/remove_routee.rs:29` | `RemoveRoutee` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
-| `crates/fraktor-actor-kernel/src/kernel/routing/resizable_pool.rs:31` | `ResizablePool`, `EndResize` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/routing/resize.rs:24` | `Resize` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/remove_routee.rs:29` | `RemoveRoutee` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint/resizable_pool.rs:31` | `ResizablePool`, `EndResize` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint/resize.rs:24` | `Resize` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/fraktor-actor-kernel/src/kernel/routing/resizer.rs:30` | `Resizer` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/routing/round_robin_routing_logic.rs:31` | `RoundRobinRoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint.rs:58` | `RoutedEndpoint` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/routing/routee.rs:33` | `Routee` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/routing/routees.rs:28` | `Routees` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
+| `crates/fraktor-actor-kernel/src/kernel/routing/management/routees.rs:28` | `Routees` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/router.rs:35` | `Router` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/routing/routing_logic.rs:25` | `RoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_first_completed_routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_reply.rs:33` | `GatherSink`, `PendingReply`, `ScatterGatherReply` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_request.rs:24` | `Phase`, `ScatterGatherRequest` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
-| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather_routees.rs:35` | `ScatterGatherRoutees` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/reply.rs:33` | `GatherSink`, `PendingReply`, `ScatterGatherReply` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/request.rs:24` | `Phase`, `ScatterGatherRequest` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
+| `crates/fraktor-actor-kernel/src/kernel/routing/scatter_gather/routees.rs:35` | `ScatterGatherRoutees` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/fraktor-actor-kernel/src/kernel/routing/smallest_mailbox_routing_logic.rs:38` | `SmallestMailboxRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value`, `random_routing_logic`, `routee`, `routing_logic` |
 | `crates/fraktor-actor-kernel/src/kernel/routing/timeout_exception.rs:22` | `TimeoutException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 

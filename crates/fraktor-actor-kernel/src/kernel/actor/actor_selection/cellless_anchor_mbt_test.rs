@@ -64,7 +64,7 @@ use crate::kernel::{
   executor::Executor,
   message::Message,
   pattern::AskFuture,
-  routing::{Routee, RoutingLogic, ScatterGatherFirstCompletedRoutingLogic},
+  routing::{scatter_gather::ScatterGatherFirstCompletedRoutingLogic, Routee, RoutingLogic},
   sync::Arc,
   tests::{assert_all_rejected, rejected_as_named, run_mbt, ChannelBoundary},
 };
