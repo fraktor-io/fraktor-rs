@@ -8312,7 +8312,7 @@ pub struct fraktor_remote_adaptor_tokio::TokioTcpListener	remote-adaptor-tokio-t
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
 pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockPort>	remote-restart-counter
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
-pub struct fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings	data-value
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings	remote-tcp-magic-settings
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics	data-value
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
