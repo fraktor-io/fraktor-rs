@@ -8199,7 +8199,7 @@ pub struct fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize	dat
 pub struct fraktor_actor_kernel::kernel::routing::management::GetRoutees	data-value
 pub struct fraktor_actor_kernel::kernel::routing::management::RemoveRoutee	data-value
 pub struct fraktor_actor_kernel::kernel::routing::management::Routees	data-value
-pub struct fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic	scatter-gather-routing-logic-pending
+pub struct fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic	scatter-gather-routing-logic
 pub struct fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic	tail-chopping-routing
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays
