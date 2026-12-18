@@ -19,10 +19,10 @@
 use fraktor_actor_kernel_domain::routing::TailChoppingStep;
 use fraktor_actor_port::sync::LockFactory;
 
+use super::TailChoppingState;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, SharedTables};
 use crate::kernel::message::Message;
-use crate::kernel::routing::TailChoppingState;
 use crate::kernel::sync::{LockCell, SpinLockFactory, Weak};
 
 /// Coordinates candidate sends, interval timers, and single-winner completion

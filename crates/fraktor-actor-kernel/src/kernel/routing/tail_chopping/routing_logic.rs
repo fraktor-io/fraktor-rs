@@ -18,8 +18,9 @@
 
 use core::time::Duration;
 
+use super::TailChoppingRoutees;
 use crate::kernel::message::Message;
-use crate::kernel::routing::{Routee, RoutingLogic, TailChoppingRoutees};
+use crate::kernel::routing::{Routee, RoutingLogic};
 use crate::kernel::sync::Arc;
 
 /// Routing logic that shuffles routees, sends to the first, and retries on

@@ -2614,6 +2614,15 @@
     ],
     "scope": "インタープリタ上で WireTap の観測側のキャンセル後も主経路が流れ続けることを照合する。"
   },
+  "tail-chopping-routing": {
+    "mbt": [
+      "tail-chopping-router"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/tail_chopping_router.qnt#invariant"
+    ],
+    "scope": "TailChoppingRoutingLogic asks the first shuffled routee, asks the next one each interval, delivers at most one reply, and sends no more requests once a reply or the within deadline completes the request. The router MBT replays this against the tail-chopping router model."
+  },
   "target-portable-arc-alias": {
     "exclude": "pure-dto-accessor",
     "reason": "Target-portable reference-counted pointer type alias selecting alloc::sync::Arc or portable_atomic_util::Arc by target_has_atomic; carries no runtime state or branching logic of its own."
