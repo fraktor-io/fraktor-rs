@@ -1,8 +1,12 @@
-# 形式検証（Quint・MBT・Lean）で未然に防いだ不具合件数（N/M）の記録・集計仕様（#2155）
+# 形式検証（Quint・MBT・Lean）で未然に防いだ不具合件数（N/M）の記録・集計仕様
+
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査の全件は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
 
 本書は、開発中および CI における形式検証（Quint・Rust MBT・Lean 4）がマージ前に未然に防いだ欠陥件数 `N` と母数 `M` の定義、並行 PR で競合しない記録形式、検証・集計・候補抽出の手順を定める正本である。
 
-出どころ：オーナー直接指示（2026-12-09 09:15 JST）、Issue #2155。
+出どころ：オーナー直接指示（2026-12-09 09:15 JST）、Issue legacy-2155。
 
 ## 1. 分子 `N`・分母 `M`・除外の定義
 
@@ -34,7 +38,7 @@
 
 ## 2. 記録形式（1 件 1 ファイル・非競合構造）
 
-並行 PR でのマージ競合を避けるため、`ledger/mbt-targets/<ID>.json`（#1341）と同様に **1 件 1 ファイル**で配置する。
+並行 PR でのマージ競合を避けるため、`ledger/mbt-targets/<ID>.json`と同様に **1 件 1 ファイル**で配置する。
 
 - 配置先：`ledger/formal-verification-catches/<id>.json`
 - 単一ファイル `ledger/formal-verification-catches.json` の作成・追記は禁止する（バリデータがエラーで落とす）。

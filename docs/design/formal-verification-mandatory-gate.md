@@ -1,6 +1,10 @@
 # 形式検証必須化（MBT・Quint・Veil・Aeneas/Charon）先行調査・小試作・段階設計
 
-状態：一次調査・1 仕様小試作・設計完了（`.github/workflows/` 未変更。PR #2045 の 10 グループ窓計測完了後に第 1 段から順に実装する）。
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査の全件は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+状態：第 1 段（`check_pr.sh` の Quint Verify・Lean Verify）と第 2a 段（`lean-verify.yml` と必須の `Lean Verify Gate`）は `main` に入った。第 2b 段は作り直して #1354 で、第 3a・3b 段（Veil）は #1353 で進める。
 
 ## 1. 目的と到達点
 
@@ -118,7 +122,7 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 **素通り防止の機械ガード**：
 
 - Phase 1 へ進む際に `FRAKTOR_CHECK_PR_PHASE=core` を渡し、コンテナ内（`FRAKTOR_CHECK_PR_QUEUED=1`）で Phase 2〜4 を呼ばない。逆に誰かが `FRAKTOR_CHECK_PR_QUEUED=1` を手打ちして Phase 1 だけを直接呼んだ場合、`select_formal_targets.py` が対象ありを返した時点で「ホスト側入口から形式検証フェーズを通していない」旨のエラーで **exit 2** にする（`check_workflows_check_pr.py` のスタブ試験のみ専用環境変数で切り分ける）。
-- `select_formal_targets.py` は `git diff`（未コミット変更も含む）を `scripts/quint_full_frame.py`（`.qnt` と `from` 連鎖 import、および `quint-verify/*.json`）と `tools/lean/targets.json`（単一正本）で判定し、`--all` では全件を返す。
+- `select_formal_targets.py` は `git diff`（未コミット変更も含む）を `scripts/quint_full_frame.py`（`.qnt` と `from` 連鎖 import、および `quint-verify/*.json`）と `tools/lean/targets/<Name>.json`（対象ごとに 1 ファイル）で判定し、`--all` では全件を返す。
 
 ### 3.3 負の対照テスト（第 1 段の完了条件）
 
@@ -133,6 +137,8 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 ## 4. (c) CI 必須化設計（第 2a・2b・3a・3b 段）と `merge_group` / 自前 ARM64 検討
 
 ### 4.1 オーナー追加観点：`merge_group` での Quint/Lean Verify 実行要否と自前 ARM64 実行可否
+
+`main` のマージキューは無効になった（#1244）。この節の `merge_group` の検討は記録として残し、今は当てはまらない。
 
 #### (1) PR のみ実行・`merge_group` 省略で残る合流破損リスク
 
@@ -151,7 +157,7 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 | **Veil / `lean-cvc5`**（`cvc5-1.3.2`） | **あり**：`cvc5-Linux-arm64-static.zip`（`abdoo8080/cvc5` release 確認済み） | `lean-cvc5/lakefile.lean` が `clang -stdlib=libc++` で `ffi.cpp` をビルドするため、ランナーイメージに `clang`・`libc++-dev`・`unzip` を入れる |
 
 - **差分実行時のコスト**：非変更バッチは `changes`＋`gate` のみ（計 10〜20 秒）で即通過する。変更バッチのみ `verify` が走る（`ubuntu-24.04` 直近 5 回実測の中央値は `6.7 分`、6.0〜8.1 分。自前 ARM64 は永続キャッシュ併用で同等以下を見込む）。
-- **規則 C 制約**：`merge_group` は統合破損確認の核を全件自前 `fraktor` ランナーで流す運用（#2043）。もし ARM64 実機検証で解決できない不具合が出て `ubuntu-24.04`（GitHub 提供ランナー）限定になった場合、規則 C との衝突を避けるため `merge_group` には載せない。
+- **規則 C 制約**：`merge_group` は統合破損確認の核を全件自前 `fraktor` ランナーで流す運用。もし ARM64 実機検証で解決できない不具合が出て `ubuntu-24.04`（GitHub 提供ランナー）限定になった場合、規則 C との衝突を避けるため `merge_group` には載せない。
 
 #### (3) 推奨案
 
@@ -162,7 +168,7 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 
 1. **常時起動＋`changes`＋`gate` 型へ変更（`paths:` 漏れ防止）**：
    - 現行 `lean-verify.yml` の `on.pull_request.paths:`（13 件の静的列挙）を廃止し、`quint-verify.yml` と同型の `changes` → `verify`（条件付き）→ `Lean Verify Gate`（常時実行・必須チェック名）構成にする。
-   - 対象ファイル一覧の単一正本を `tools/lean/targets.json` に置き、Rust ソースパス・Charon `--start-from`・生成先・`lakefile.lean` ターゲットを 1 箇所で管理する。`scripts/check_lean_targets.py` を `check_fast_gates.sh` に入れ、`targets.json` と `lakefile.lean`・`lean-verify.yml` の食い違いを機械的に落とす。
+   - 対象の一覧は `tools/lean/targets/<Name>.json` に対象ごとに 1 ファイルで置き、Rust ソースパス・Charon `--start-from`・生成先・`lakefile.lean` ターゲットをそのファイルで管理する。`scripts/check_lean_targets.py` を `check_fast_gates.sh` に入れ、`tools/lean/targets/*.json` と `lakefile.lean`・`lean-verify.yml` の食い違いを機械的に落とす。
 2. **80% 枠見積り（GitHub 提供 `ubuntu-24.04` 使用時の最悪見積り）**：
    - GitHub 無料枠上限：20 並列 × 60 分 = `1,200 スロット×分/時`、80% 目標 = `960 スロット×分/時`（`docs/design/merge-queue-heavy-jobs.md:121`）。
    - `lean-verify.yml` 直近 5 回実測：`6.0〜8.1 分`（中央値 `6.7 分`、warm cache）。
@@ -204,8 +210,8 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 
 | 段 | 主な変更対象 | 前提条件 | 検証ゲート |
 |---|---|---|---|
-| **事前疎通** | 自前 ARM64 ランナーで Aeneas aarch64 ミラー＋Lean 4＋Veil (`cvc5-Linux-arm64-static`) を 1 回実測 | PR #2045 窓計測完了 | 実機ログで ARM64 可否を確定 |
-| **第 1 段** | `scripts/check_pr.sh`、`scripts/select_formal_targets.py`、`tools/lean/targets.json`、`scripts/check_pr_formal_gate_test.py` | なし（`.github/workflows/` 非変更） | 負の対照 3 件（壊した `.qnt`・壊した `.lean`・道具不在 exit 2）＋ `check_workflows_check_pr.py` |
-| **第 2a 段** | `.github/workflows/lean-verify.yml`、`scripts/check_lean_targets.py`、ブランチ保護（`Lean Verify Gate` 必須化） | PR #2045 計測完了＋事前疎通結果 | 変更 PR で実行・非変更 PR で即通過・`sorry` 混入で失敗 |
+| **事前疎通** | 自前 ARM64 ランナーで Aeneas aarch64 ミラー＋Lean 4＋Veil (`cvc5-Linux-arm64-static`) を 1 回実測 | PR legacy-2045 窓計測完了 | 実機ログで ARM64 可否を確定 |
+| **第 1 段** | `scripts/check_pr.sh`、`scripts/select_formal_targets.py`、`tools/lean/targets/*.json`、`scripts/check_pr_formal_gate_test.py` | なし（`.github/workflows/` 非変更） | 負の対照 3 件（壊した `.qnt`・壊した `.lean`・道具不在 exit 2）＋ `check_workflows_check_pr.py` |
+| **第 2a 段** | `.github/workflows/lean-verify.yml`、`scripts/check_lean_targets.py`、ブランチ保護（`Lean Verify Gate` 必須化） | PR legacy-2045 計測完了＋事前疎通結果 | 変更 PR で実行・非変更 PR で即通過・`sorry` 混入で失敗 |
 | **第 2b 段** | `.github/workflows/bug-pr-mbt.yml`、`scripts/bug_pr_mbt.py`（または `pr_formal_evidence.py`）の `--enforce` 必須化 | 第 2a 段完了 | 厳格 4 類と `file:line` の単体テスト＋負の対照 |
 | **第 3a / 3b 段** | `tools/lean-veil/`、`quint-verify/*.json` スキーマ拡張、`check_pr.sh` Phase 4、`lean-verify.yml` `veil-verify` ジョブ | 第 1〜2b 段完了 | `dead_letter_warning_subscription.qnt` を第 1 号として `--backend veil` / `--proofs`（`sorry` 0）通貫確認 |

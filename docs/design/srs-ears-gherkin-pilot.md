@@ -1,6 +1,10 @@
-# SRS・EARS・Gherkin のリバースとトレーサビリティの検証機（#1826、試行：death_watch）
+# SRS・EARS・Gherkin のリバースとトレーサビリティの検証機（legacy-1826、試行：death_watch）
 
-`docs/design/verification-chain.md`（#1614）の鎖「SRS と EARS → Gherkin → Quint → MBT」のうち、上流の SRS・EARS・Gherkin はリポジトリに無かった。この設計では、それを既存の Quint の仕様と原典 Apache Pekko v2.0.0 からさかのぼって起こす。起こしたものを ID で双方向にたどれるように結び、結びが切れたら検証機（`tools/requirements-trace/`）が落とす。
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査の全件は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+`docs/design/verification-chain.md`の鎖「SRS と EARS → Gherkin → Quint → MBT」のうち、上流の SRS・EARS・Gherkin はリポジトリに無かった。この設計では、それを既存の Quint の仕様と原典 Apache Pekko v2.0.0 からさかのぼって起こす。起こしたものを ID で双方向にたどれるように結び、結びが切れたら検証機（`tools/requirements-trace/`）が落とす。
 
 試行の領域は `death_watch`。1 領域で形と手間を測ってから広げる。
 
@@ -18,7 +22,7 @@
 
 全体で共有するのは 2 つだけ。`specs/requirements/ears-patterns.yaml`（EARS の定型の表）と `specs/requirements/trace-exclusions.yaml`（一度きりの除外。無ければ空）である。
 
-複数の PR が 1 つの大きな表に行を足す形にしない（#1710・#1416 の学び）。領域が違えば PR は衝突しない。1 項目 1 ファイルの案は、1 領域で 30〜50 ファイルになり俯瞰できないので採らなかった。
+複数の PR が 1 つの大きな表に行を足す形にしない（legacy-1710・legacy-1416 の学び）。領域が違えば PR は衝突しない。1 項目 1 ファイルの案は、1 領域で 30〜50 ファイルになり俯瞰できないので採らなかった。
 
 ID には領域の略称（`domain_code`）を入れ、全体の採番表は置かない。`domain_code` の重複は全体の検査（毎日の定時）が見る。
 
@@ -79,7 +83,7 @@ EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、5 つの
 
 `tools/requirements-trace/requirements_trace.py`。規則は領域を読んで指摘（規則、領域、鍵）を返す。
 
-| 規則 | 落とすもの | #1826 の受け入れ条件 |
+| 規則 | 落とすもの | legacy-1826 の受け入れ条件 |
 |---|---|---|
 | `ears-pattern` | EARS の文が宣言した定型だけに合うのでない | (a) |
 | `gherkin-syntax` | Gherkin を公式の parser（`gherkin-official`）で読めない、明示の `# language:` が無い、または `ears-patterns.yaml` が許可する方言でない | (b) |
@@ -96,8 +100,8 @@ EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、5 つの
 | `ears-negative-control` | EARS に、それを破る負の対照の run も、`ears_ids` で指す GAP も無い | 不変条件の強さ（案 A） |
 | `gap` | GAP に issue が無い、どのケースからも `ears_ids` からも指されない | GAP |
 | `other-domain` | ほかの領域への結びに理由か `.qnt` が無い | 運用決定 2 |
-| `public-contract` | 原典の根拠、同じ ID の公開 API・証拠プロファイル、対応する実装仕様、差異記録・承認状況の欠落。StashBuffer は公開 API 台帳から逆引きし、台帳が指す契約の欠落も検出する | #2581 |
-| `implementation-property` | 対応する契約 ID、内部で守る性質、Quint 宣言の欠落 | #2581 |
+| `public-contract` | 原典の根拠、同じ ID の公開 API・証拠プロファイル、対応する実装仕様、差異記録・承認状況の欠落。StashBuffer は公開 API 台帳から逆引きし、台帳が指す契約の欠落も検出する | legacy-2581 |
+| `implementation-property` | 対応する契約 ID、内部で守る性質、Quint 宣言の欠落 | legacy-2581 |
 | `review` | 状態が 2 つのどれでもない、`reviewed` なのに `reviewed_by`・`reviewed_at` が空、`reviewed` の後に中身が変わった | 状態 |
 | `internal` | 規則が想定外の形の入力で例外を出した（検査全体と日次の issue の更新を止めず、指摘にする） | 検証機 |
 
@@ -111,7 +115,7 @@ EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、5 つの
 
 結びがあるだけでは、不変条件が弱い漏れは見つからない（8 節の Fail First）。そこで、EARS ごとに、その要求を破る負の対照の run を求める（案 A、`ears-negative-control`）。結べなければ、`ears_ids` でその EARS を指す GAP（issue つき）にする。オーナーの決まり「bug を .qnt に持ち込み不変条件が破れるか確かめる」を、要求ごとの構造で持つ形である。
 
-単位を原典のケースでなく EARS にしたのは、1 つのケースが複数の要求を確かめるからである（運用担当 2026-12-07）。`DeathWatchSpec.scala:134` は「停止したら各監視者へ必ず届く」と「1 回まで」の 2 つを確かめる。ケースを単位にすると、「1 回まで」を破る `doubleDwnTest` があるだけで通り、「必ず届く」の漏れ（#1797）が隠れた。そのため EARS も 1 文 1 要求に分ける。death_watch では、`EARS-DW-006` を「すべての監視者へ送る」「1 回まで」（`EARS-DW-015`）「受け取るまで届ける」（`EARS-DW-017`）に、`EARS-DW-003` を「解除の後に届く知らせから通知を作らない」と「既に積まれた通知を捨てる」（`EARS-DW-016`）に分けた。1 つの EARS が 2 つの bug を抱えると、1 本の負の対照で 2 件とも隠れるからである。どの負の対照がその EARS を破るのかは人の判断で、reviewed に切り替えるときに見る。
+単位を原典のケースでなく EARS にしたのは、1 つのケースが複数の要求を確かめるからである（運用担当 2026-12-07）。`DeathWatchSpec.scala:134` は「停止したら各監視者へ必ず届く」と「1 回まで」の 2 つを確かめる。ケースを単位にすると、「1 回まで」を破る `doubleDwnTest` があるだけで通り、「必ず届く」の漏れが隠れた。そのため EARS も 1 文 1 要求に分ける。death_watch では、`EARS-DW-006` を「すべての監視者へ送る」「1 回まで」（`EARS-DW-015`）「受け取るまで届ける」（`EARS-DW-017`）に、`EARS-DW-003` を「解除の後に届く知らせから通知を作らない」と「既に積まれた通知を捨てる」（`EARS-DW-016`）に分けた。1 つの EARS が 2 つの bug を抱えると、1 本の負の対照で 2 件とも隠れるからである。どの負の対照がその EARS を破るのかは人の判断で、reviewed に切り替えるときに見る。
 
 ## 5. 状態と reviewed への切り替え
 
@@ -134,8 +138,8 @@ EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、5 つの
 | `Requirements trace daily`（`.github/workflows/requirements-trace-daily.yml`） | 毎日 10:00 JST と手動 | 全領域、スナップショットと原典の実物、除外の消し忘れ、閉じた GAP の issue | 題の決まった issue を 1 件だけ起こすか更新する。0 件になれば閉じる |
 
 - **PR ごとの base**。`pull_request` ではテストのマージコミットの第 1 親、`merge_group` ではこの PR の squash のコミットの第 1 親（前に並んだ PR まで入った木）を使う（`ledger/tools/spec_port_gaps_guard.py` の `first_parent`）。base と head の両方に同じ規則を当て、(規則、領域、鍵、文) が head にだけあるものを、この変更が足した切れ目とする。文まで含めるのは、base で指摘のある同じ鍵に、この変更が別の切れ目を足したときに隠さないためである。main にほかの PR が残した切れ目は base にもあるので、関係の無い PR を落とさない。
-- **必須でなくても赤は止める**。必須でない検査の赤や取り消しも statusCheckRollup を FAILURE にし、auto-merge がキューに入れないことがある（#1139 の記録）。そのため、関係の無い PR では走らせないか（paths）、緑にする（差だけを見る）。待ちの run は workflow の段の concurrency で畳み、取り消しの check run を残さない（#1252）。
-- **一度きりの除外**。検証機は `specs/requirements/trace-exclusions.yaml` に書いた PR の番号を、`pull_request`（`PR_NUMBER`）と `merge_group`（`head_ref` の `pr-<N>-`）の両方で落とさない。毎日の定時の検査は、その PR が閉じていたら消し忘れとして issue に出す。除外を書くのは決まりの例外なので、書く前に運用担当を通してオーナーに確認する（運用担当 2026-12-07）。この PR では書いていない。#1824（death_watch.qnt に action 1・不変条件 1・run 8 を足した）は、この PR より先に main に入ったので、`links.yaml` はマージの後の main の `.qnt` で作り直した。#1824 の前の版の `links.yaml` を当てると、足された 10 個（action 1・不変条件 1・run 8）がさかのぼれないものとして出た。
+- **必須でなくても赤は止める**。必須でない検査の赤や取り消しも statusCheckRollup を FAILURE にし、auto-merge がキューに入れないことがある（legacy-1139 の記録）。そのため、関係の無い PR では走らせないか（paths）、緑にする（差だけを見る）。待ちの run は workflow の段の concurrency で畳み、取り消しの check run を残さない。
+- **一度きりの除外**。検証機は `specs/requirements/trace-exclusions.yaml` に書いた PR の番号を、`pull_request`（`PR_NUMBER`）と `merge_group`（`head_ref` の `pr-<N>-`）の両方で落とさない。毎日の定時の検査は、その PR が閉じていたら消し忘れとして issue に出す。除外を書くのは決まりの例外なので、書く前に運用担当を通してオーナーに確認する（運用担当 2026-12-07）。この PR では書いていない。legacy-1824（death_watch.qnt に action 1・不変条件 1・run 8 を足した）は、この PR より先に main に入ったので、`links.yaml` はマージの後の main の `.qnt` で作り直した。legacy-1824 の前の版の `links.yaml` を当てると、足された 10 個（action 1・不変条件 1・run 8）がさかのぼれないものとして出た。
 - **トレーサビリティの表**は生成物で、リポジトリに置かない。`requirements_trace.py render --domain <domain>` で出し、毎日の定時の run の要約にも出す。
 
 ### 原典の file:line（運用決定 4）
@@ -164,32 +168,32 @@ PR ごとの検査はネットワークも原典の checkout も使わない。�
 | EARS | 17（常時 1、事象 12、状態 1、望ましくない振る舞い 3） |
 | Gherkin のシナリオ | 15 |
 | 負の対照の run | 17 |
-| `.qnt` の run／不変条件の項／`step` の action | 28／12／12（さかのぼれないもの 0。#1824 のマージの後の main） |
+| `.qnt` の run／不変条件の項／`step` の action | 28／12／12（さかのぼれないもの 0。legacy-1824 のマージの後の main） |
 | 台帳のケース（`DeathWatchSpec` 11、`UidClashTest` 1） | 12（結べた 8、外した 0、ほかの領域 2、穴 2） |
 | 受け持たないノードのケースへの結び | 1（`LoggingReceiveSpec` の「log DeathWatch events if requested」を `death_watch_debug` へ） |
-| GAP | 6（issue は既存 1：#1916、新規 5：#1835・#1836・#1837・#1840・#1922） |
+| GAP | 6（issue は既存 1：legacy-1916、新規 5：legacy-1835・legacy-1836・legacy-1837・legacy-1840・legacy-1922） |
 | 置き場待ちの領域 | 3（`death_pact_supervision`・`death_watch_debug`・`watch_with_registration`） |
 
-EARS ごとの負の対照（案 A）の費用：EARS 17 件のうち 15 件は負の対照の run で埋まった。run は 17 本で、どれも `.qnt` に既にある `FaultMode` の run である（この PR で新しく書いた run は 0）。そのうち 5 本（`EARS-DW-003`・`005`・`006`・`016` に結んだもの）は #1824 が #1789〜#1792 を閉じるときに足した。残りの 2 件は GAP で埋めた（`EARS-DW-017` は #1922、`EARS-DW-012` は #1840）。`EARS-DW-005` は負の対照を持つが、既に通知が積まれた相手への外からの DWN の積み増しを見逃す残り（#1916）を GAP-DW-013 でも指す。
+EARS ごとの負の対照（案 A）の費用：EARS 17 件のうち 15 件は負の対照の run で埋まった。run は 17 本で、どれも `.qnt` に既にある `FaultMode` の run である（この PR で新しく書いた run は 0）。そのうち 5 本（`EARS-DW-003`・`005`・`006`・`016` に結んだもの）は legacy-1824 が legacy-1789〜legacy-1792 を閉じるときに足した。残りの 2 件は GAP で埋めた（`EARS-DW-017` は legacy-1922、`EARS-DW-012` は legacy-1840）。`EARS-DW-005` は負の対照を持つが、既に通知が積まれた相手への外からの DWN の積み増しを見逃す残りを GAP-DW-013 でも指す。
 
-Neon の下書き（2026-12-07）からは、次を直した。負の対照 12 本を Gherkin から `negative_control_runs` に移した。追跡枠の `SRS-DW-007` を `source_cases` の `other_domain` と GAP に置き換えた。原典の行の範囲のうち、文の途中で切れていた 4 か所（`DeathWatch.scala:100-119`、`ActorRef.scala:643-697`・`665-672`・`705-725`）を、v2.0.0 の実物の関数の範囲に直した。閉じたアクターへの Watch の経路（`Mailboxes.scala:62-63` から `DeadLetterActorRef`）を足した。MBT の試験名は、#931 の分割で古くなったパスを書く代わりに、再生の登録（`mbt-replays/*.json`）を指す形にした。`issue: null` だった GAP 2 件と、ほかの仕様が実は持っていなかった 1 件（`bounded_stash.qnt` は watchWith を持たない）に issue を起こした。
+Neon の下書き（2026-12-07）からは、次を直した。負の対照 12 本を Gherkin から `negative_control_runs` に移した。追跡枠の `SRS-DW-007` を `source_cases` の `other_domain` と GAP に置き換えた。原典の行の範囲のうち、文の途中で切れていた 4 か所（`DeathWatch.scala:100-119`、`ActorRef.scala:643-697`・`665-672`・`705-725`）を、v2.0.0 の実物の関数の範囲に直した。閉じたアクターへの Watch の経路（`Mailboxes.scala:62-63` から `DeadLetterActorRef`）を足した。MBT の試験名は、legacy-931 の分割で古くなったパスを書く代わりに、再生の登録（`mbt-replays/*.json`）を指す形にした。`issue: null` だった GAP 2 件と、ほかの仕様が実は持っていなかった 1 件（`bounded_stash.qnt` は watchWith を持たない）に issue を起こした。
 
 ### Fail First
 
-2026-12-07 に手で見つけた death_watch の漏れ 5 件を、検証機が見つけられるかを確かめた。#1824 より前の main の `death_watch.qnt` を使い、GAP の `ears_ids` を外した `links.yaml`（Quint からのリバースだけで分かる結び）に検証機を当てた実測である。
+2026-12-07 に手で見つけた death_watch の漏れ 5 件を、検証機が見つけられるかを確かめた。legacy-1824 より前の main の `death_watch.qnt` を使い、GAP の `ears_ids` を外した `links.yaml`（Quint からのリバースだけで分かる結び）に検証機を当てた実測である。
 
 | bug | 原典のケース | 結びがあるかだけ（`source-case`） | ケースごとの負の対照（最初の案） | EARS ごとの負の対照（`ears-negative-control`） |
 |---|---|---|---|---|
-| #1789 全監視者への通知 | `DeathWatchSpec.scala:153` | 見つけない（SCN-DW-007 に結ばれている） | 見つける | 見つける（`EARS-DW-006`） |
-| #1790 unwatch の後の誤通知 | `:168` | 見つけない | 見つける | 見つける（`EARS-DW-003`） |
-| #1791 取り消した Terminated の配送 | `:267` | 見つけない | 見つける | 見つける（`EARS-DW-016`） |
-| #1792 未監視への外からの DWN | `:256` | 見つけない | 見つける | 見つける（`EARS-DW-005`） |
-| #1797 停止したら必ず届く（到達性） | `:134` | 見つけない | 見つけない（`doubleDwnTest` が「1 回まで」を破るので通る） | 見つける（`EARS-DW-017`） |
+| legacy-1789 全監視者への通知 | `DeathWatchSpec.scala:153` | 見つけない（SCN-DW-007 に結ばれている） | 見つける | 見つける（`EARS-DW-006`） |
+| legacy-1790 unwatch の後の誤通知 | `:168` | 見つけない | 見つける | 見つける（`EARS-DW-003`） |
+| legacy-1791 取り消した Terminated の配送 | `:267` | 見つけない | 見つける | 見つける（`EARS-DW-016`） |
+| legacy-1792 未監視への外からの DWN | `:256` | 見つけない | 見つける | 見つける（`EARS-DW-005`） |
+| legacy-1797 停止したら必ず届く（到達性） | `:134` | 見つけない | 見つけない（`doubleDwnTest` が「1 回まで」を破るので通る） | 見つける（`EARS-DW-017`） |
 
-結びがあるかだけでは 0/5、ケースを単位にした負の対照では 4/5、EARS を単位にすると 5/5 で、指摘 5 件と bug 5 件が 1 対 1 になる。EARS を分ける前は、`EARS-DW-003` が #1790・#1791 を、`EARS-DW-006` が #1789・#1797 を抱えており、指摘は 3 件だった。同じ実行で、どこにも結べない原典のケース 2 件（`:194`・`:304`、#1835・#1837）と、負の対照の無い `EARS-DW-012`（#1840）も見つかった。
+結びがあるかだけでは 0/5、ケースを単位にした負の対照では 4/5、EARS を単位にすると 5/5 で、指摘 5 件と bug 5 件が 1 対 1 になる。EARS を分ける前は、`EARS-DW-003` が legacy-1790・legacy-1791 を、`EARS-DW-006` が legacy-1789・legacy-1797 を抱えており、指摘は 3 件だった。同じ実行で、どこにも結べない原典のケース 2 件（`:194`・`:304`、legacy-1835・legacy-1837）と、負の対照の無い `EARS-DW-012`も見つかった。
 
-この規則は、負の対照を正しい EARS に結ぶ人の判断に頼る。たとえば `ignoreDwnIfNotWatchingTest`（親の子の解放だけを見る）を `EARS-DW-005` に結べば #1792 は隠れる。そのため、reviewed への切り替えで負の対照の選び方を見る。到達性（#1797）のように temporal でしか書けない要求は、静止した状態の安全性に言い換えて不変条件にする（#1922）。それまでは GAP で穴として数える。「Rust の試験に委ねる」という結びの種類は、除外に当たるので足さない（運用担当 2026-12-07）。
+この規則は、負の対照を正しい EARS に結ぶ人の判断に頼る。たとえば `ignoreDwnIfNotWatchingTest`（親の子の解放だけを見る）を `EARS-DW-005` に結べば legacy-1792 は隠れる。そのため、reviewed への切り替えで負の対照の選び方を見る。到達性のように temporal でしか書けない要求は、静止した状態の安全性に言い換えて不変条件にする。それまでは GAP で穴として数える。「Rust の試験に委ねる」という結びの種類は、除外に当たるので足さない（運用担当 2026-12-07）。
 
 ## 9. 広げる順
 
-bug の多い領域から広げる。2026-12-07 の Quint の仕様の漏れの一巡で漏れが出た順は、`death_watch`（試行）、`dead_letter_listener`、`receive_timeout`、`stash_buffer`（`bounded_stash`）、`watch_with_registration` である。置き場待ちの 3 領域のうち `watch_with_registration` は #1798 の穴と #1837 を抱えるので、2 番目に置く。1 領域の手間は、下書き（Neon、約 9 分）と、原典との照合・結びの直し（この PR）を合わせて測り、PR の本文に書く。広げるかどうかは、毎日の定時の検査が 1 週間に出す切れ目の数と、PR ごとの検査が実際に止めた PR の数で判断する。
+bug の多い領域から広げる。2026-12-07 の Quint の仕様の漏れの一巡で漏れが出た順は、`death_watch`（試行）、`dead_letter_listener`、`receive_timeout`、`stash_buffer`（`bounded_stash`）、`watch_with_registration` である。置き場待ちの 3 領域のうち `watch_with_registration` は legacy-1798 の穴と legacy-1837 を抱えるので、2 番目に置く。1 領域の手間は、下書き（Neon、約 9 分）と、原典との照合・結びの直し（この PR）を合わせて測り、PR の本文に書く。広げるかどうかは、毎日の定時の検査が 1 週間に出す切れ目の数と、PR ごとの検査が実際に止めた PR の数で判断する。

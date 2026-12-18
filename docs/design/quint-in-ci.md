@@ -1,6 +1,10 @@
-# 設計：CI で Quint 仕様を検査する（Issue #214）
+# 設計：CI で Quint 仕様を検査する（Issue legacy-214）
 
-[Issue #214](https://github.com/fraktor-io/fraktor-rs/issues/214) の設計メモである。
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査の全件は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+Issue legacy-214 の設計メモである。
 「小さな修正」の扱い（設計は数行、状態遷移の変更ではないので Quint の新規モデルは無し）。
 
 ## 何を足すか
@@ -45,7 +49,7 @@ IR には import 先のモジュールも入るので、ファイル名と違う
 `crates/*/specs/*.qnt` の仕様は、どれも `invariant` という名前の不変条件を定義する決まりにする。
 `run` を飛ばす判定は置かない。名前が無い仕様は `quint run` が `Name 'invariant' not found` で
 落ちる。前の版は `val invariant =` を正規表現で探し、無ければ飛ばしていたが、`val invariant: bool =`
-のように型を書くと見落とし、反例があっても必須チェックが通っていた（PR #216 の Devin の指摘）。
+のように型を書くと見落とし、反例があっても必須チェックが通っていた（PR legacy-216 の Devin の指摘）。
 Quint の名前解決（import、main モジュールの決め方）を手で真似ると同じ種類の見落としが残るので、
 判定をやめて、無ければ落ちる側に倒した。不変条件の無い仕様を置く必要が出たら、そのときにジョブを直す。
 `init` や `step` を持たない補助のモジュールを `specs/` に置いた場合も、そのファイルは落ちる。
@@ -69,7 +73,7 @@ Quint の名前解決（import、main モジュールの決め方）を手で真
 `Use --seed=0x… --backend=rust to reproduce.` の seed で同じ反例が出る（レビューで実測）。
 関係の無い PR で初めて出たときは、その seed と反例を付けて issue を立て、仕様か実装を直す。
 `docs/design/specs/` の重い仕様（1 回 50 秒ほど）は seed を固定する方針で、
-[#213](https://github.com/fraktor-io/fraktor-rs/issues/213) で扱う。
+legacy-213 で扱う。
 
 対象は glob で毎回見つけるので、新しい crate に `specs/*.qnt` が増えてもジョブは書き換えない。
 1 本も見つからなければ `::error::` で落とす（glob が壊れて黙って通るのを防ぐ）。
@@ -117,14 +121,14 @@ quint 0.32.0 の既定の評価器（Rust、`v0.6.0`）は npm の包みに入�
   変わると、digest が無いので落ちる。そのときは新しい版の digest を足す
 - 資産は Linux の X64 なら `x86_64-unknown-linux-gnu`、ARM64 なら `aarch64-unknown-linux-gnu` を取り、
   digest も CPU ごとに固定する。それ以外のランナーでは最初の段で落とす。ARM64 は、マージキューの
-  `quint` の各 part（`quint (mbt)` は #1571 から）と `Run CI / check` を Mac mini のセルフホストのランナー（#1469、仕組みは fraktor-io/actions-runner）で
+  `quint` の各 part（`quint (mbt)` は legacy-1571 から）と `Run CI / check` を Mac mini のセルフホストのランナー（legacy-1469、仕組みは fraktor-io/actions-runner）で
   動かすため。両方の digest を置くので、ランナーが落ちたときは `runs-on` の式を `ubuntu-latest` に
   戻すだけで動く
 
 `check` ジョブに足さず別ジョブにしたのは、Rust のビルドキャッシュを待たずに並行で終わり、
 落ちたときにどちらが原因か名前で分かるため。
 
-## tar を 8 に寄せるための Quint への当て布（#782）
+## tar を 8 に寄せるための Quint への当て布
 
 `tar@7` には HIGH の指摘が18件あり、修正は `tar@8.0.0` と `8.0.2` にしかない。ところが、
 `@informalsystems/quint@0.35.0` と `aislop@0.22.2` は、どちらも `tar@^7` を要求する（どちらも
@@ -162,7 +166,7 @@ quint が無い状態で、repo の版の quint を使う）。
 Quint の版を上げると、当て布のファイル名の版と合わなくなり、`patch-package` が `npm ci` の時点で警告を出す。
 当てられないときは、CI では `npm ci` が落ちる。そのときは、
 新しい版の `download.js` を見て当て布を作り直すか、上流が `tar@8` に移っていれば外す。`overrides` と当て布は、
-Quint と aislop の両方が `tar@>=8.0.2` を要求する版に上げたら外す（#809）。
+Quint と aislop の両方が `tar@>=8.0.2` を要求する版に上げたら外す。
 
 ## 守る不変条件
 
@@ -181,7 +185,7 @@ Quint と aislop の両方が `tar@>=8.0.2` を要求する版に上げたら外
   複数のモジュール（`fixed`／`buggy`）を持ち、`--main` と `--match` と不変条件の名前（`inv`）を仕様ごとに
   指定しないと検査にならない（`--match` が無い `quint test` は 0 件で exit 0）。負の対照（`buggy` で
   違反が出ること）も要る。glob で一律に流す形に合わないので、
-  [#213](https://github.com/fraktor-io/fraktor-rs/issues/213) で扱う。仕様の中身は変えない。
+  legacy-213 で扱う。仕様の中身は変えない。
   `quint verify`（Apalache）は入れない（時間と導入の重さが別物）
 - 上流・保存済みデータ・公開 API への影響は無し
 

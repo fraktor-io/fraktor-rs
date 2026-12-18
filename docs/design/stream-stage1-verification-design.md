@@ -1,8 +1,10 @@
-# Stream stage 1 formal verification design: forward spec chain, 1:1 MBT replay plan, and Lean 4 proof targets (#2182 / #1884)
+# Stream stage 1 formal verification design: forward spec chain, 1:1 MBT replay plan, and Lean 4 proof targets
 
 English | [日本語](stream-stage1-verification-design.ja.md)
 
-- Target issue: `#2182` (sub-issue of parent `#1884`, stream stage 1A)
+> **Issue numbers.** References written `legacy-N` are issue or pull request numbers from the tracker used before this repository was re-created on 2026-12-14. They do not resolve here and are kept only as labels.
+
+- Target issue: legacy-2182 (sub-issue of parent legacy-1884, stream stage 1A)
 - Pinned upstream baseline: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
 - Reference plans: `docs/design/stream-port-plan.md`, `docs/design/stream-inventory-v2.0.0.md`
 
@@ -18,7 +20,7 @@ Following the one-domain-per-`.qnt` rule in `tools/requirements-trace/requiremen
 | Domain (`specs/requirements/<domain>/`) | Code | Clean-room `.qnt` (stage 1A location: `crates/fraktor-actor/specs/`, moved to `crates/fraktor-stream-kernel/specs/` in stage 1B) | `quint-verify/*.json` | Primary upstream `file:line` |
 |---|---|---|---|---|
 | `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`, `GraphStage.scala:735-752,872-893`, `SourceSpec.scala:56-64` |
-| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt` (assumes no pending `Emitting`; deferring `GraphStage.scala:971-974,1241-1246` belongs to stage 2 `#1886`) | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`, `GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
+| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt` (assumes no pending `Emitting`; deferring `GraphStage.scala:971-974,1241-1246` belongs to stage 2 legacy-1886) | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`, `GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
 | `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher.json` | `StreamLayout.scala:473-536`, `Sinks.scala:88-109`, `SourceSpec.scala:56-64,78-93` |
 | `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand.json` | `ActorGraphInterpreter.scala:153-325,426-607`, `ActorMaterializer.scala:259-265`, `StreamTestKitSpec.scala:31-209`, `TestPublisherSubscriberSpec.scala:30-85` |
 
@@ -26,7 +28,7 @@ Following the one-domain-per-`.qnt` rule in `tools/requirements-trace/requiremen
 
 ## 2. 1:1 Rust MBT replay design for stage 1B
 
-In stage 1B (the implementation sub-issue of `#1884`), each of the 4 `.qnt` specs connects 1:1 to a Rust MBT replay test, `mbt-replays/<id>.json`, and `scripts/quint_fixtures/<name>.py`. Replay tests live in `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs`. In-island replays step `GraphInterpreter::execute(event_limit)` directly without an actor runtime (`stream-port-plan.md` §4.3).
+In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` specs connects 1:1 to a Rust MBT replay test, `mbt-replays/<id>.json`, and `scripts/quint_fixtures/<name>.py`. Replay tests live in `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs`. In-island replays step `GraphInterpreter::execute(event_limit)` directly without an actor runtime (`stream-port-plan.md` §4.3).
 
 ### 2.1 `port_protocol.qnt` -> `crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs`
 
@@ -118,7 +120,7 @@ The table below defines the pure decision functions and theorem statements place
 
 Under the owner's strict 4-category policy (1: interior mutability, locks, threads, concurrency, scheduler-driven logic; 2: I/O, FFI, external environment adaptors; 3: CI, scripts, documentation, test harnesses only; 4: thin delegation and type wiring), only items from the 4 `.qnt` specs that cannot be extracted into pure decisions are marked out of Lean scope.
 
-| `.qnt` | `Lean #1884` (extracted to `fraktor-stream-kernel-domain` and proved in Lean 4 in stage 1B) | Out of Lean scope (strict 4-category rationale + alternative verification) |
+| `.qnt` | `Lean legacy-1884 (extracted to `fraktor-stream-kernel-domain` and proved in Lean 4 in stage 1B) | Out of Lean scope (strict 4-category rationale + alternative verification) |
 |---|---|---|
 | `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle` (Category 4: terminal model stutter helper; verified by Quint/Apalache) |
 | `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle` (Category 1: stage lifetime and mutable handler-table ordering inside `GraphInterpreter`; verified by Quint/Apalache + stage 1B MBT) |

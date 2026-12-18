@@ -1,8 +1,10 @@
-# Stream stage 10 verification design: I/O forward spec chain, clean-room Quint, port/adaptor/bundle boundaries, and Lean 4 handoff contract (#1900)
+# Stream stage 10 verification design: I/O forward spec chain, clean-room Quint, port/adaptor/bundle boundaries, and Lean 4 handoff contract (#79)
 
 English | [日本語](stream-stage10-verification-design.ja.md)
 
-- **Target issue**: `#1900` (parent: `#1842`, `docs/design/stream-port-plan.md` stage 10)
+> **Issue numbers.** References written `legacy-N` are issue or pull request numbers from the tracker used before this repository was re-created on 2026-12-14. They do not resolve here and are kept only as labels.
+
+- **Target issue**: #79 (parent: legacy-1842, `docs/design/stream-port-plan.md` stage 10)
 - **Pinned upstream baseline**: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
 - **Scope**: Handoff contract from stage 10A (6-domain forward spec chain, 6 clean-room Quint specs, `quint-verify/io_*.json`, `mbt-replays/stream-io-*.json`) to stage 10B and beyond (creating `fraktor-stream-port`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-tokio`, and bundle `fraktor-stream`, plus implementation, Lean 4 proofs, MBT, and Pekko spec ports).
 - **Out of Lean scope (strict Category 3)**: Stage 10A adds only specifications, design docs, Quint definitions, and registrations. It contains no production Rust code and no Lean 4 proofs. The decisions in §4 are extracted into `fraktor-stream-kernel-domain` and proved in Lean 4 starting in stage 10B.
@@ -21,11 +23,11 @@ English | [日本語](stream-stage10-verification-design.ja.md)
 | 6 | `stream_stage10_tls` | `STL` | `io_tls.qnt` | `stream-io-tls.json`, `-negative.json` | 7 | 80 |
 | - | **Total** | - | **8** | **16** | **27** | **289** |
 
-- Static case counts follow `requirements_trace.py snapshot`. All 289 cases are linked in `links.yaml` `source_cases` to scenarios and `GAP-*-001` (`#1900`, unported), with zero gaps reported by `requirements_trace.py check --all`.
-- The 2-case difference from the 291 cases in the issue body comes from `TcpSpec.scala:696` (`bind and unbind correctly`) and `TcpSpec.scala:892` (`show host and port in bind exception message`). Both use `" in EventFilter[...].intercept {`, which the snapshot regex does not capture. They will enter the ledger under `#1846` recounting and be ported in stage 10E.
+- Static case counts follow `requirements_trace.py snapshot`. All 289 cases are linked in `links.yaml` `source_cases` to scenarios and `GAP-*-001` (`#79, unported), with zero gaps reported by `requirements_trace.py check --all`.
+- The 2-case difference from the 291 cases in the issue body comes from `TcpSpec.scala:696` (`bind and unbind correctly`) and `TcpSpec.scala:892` (`show host and port in bind exception message`). Both use `" in EventFilter[...].intercept {`, which the snapshot regex does not capture. They will enter the ledger under legacy-1846 recounting and be ported in stage 10E.
 - `DeflateAutoFlushSpec`, `GzipAutoFlushSpec`, and `ZstdAutoFlushSpec` have 0 direct cases in their own files because they inherit cases from the abstract class `CoderSpec` in another file; `stream_stage10_compression` owns those nodes.
 - Domain names carry the `stream_stage10_` prefix to distinguish stage 10 scope (stages 4A to 6A have no prefix).
-- External GAP dependencies outside stage 10: `GAP-STC-002` (all `TcpSpec` cases, actor-side `IO(Tcp)` `#1390`) and `GAP-SFI-002` (dispatcher default and override, blocking-io dispatcher `#256`).
+- External GAP dependencies outside stage 10: `GAP-STC-002` (all `TcpSpec` cases, actor-side `IO(Tcp)` #61) and `GAP-SFI-002` (dispatcher default and override, blocking-io dispatcher #17).
 - Of the 80 static cases across the 7 TLS specs, 78 (all except 2 in `TlsEngineSelectionSpec`) are not excluded (per the 2026-12-09 owner approval handoff "remaining 83 TLS cases"; 83 and 85 follow `stream-port-plan.md` counting). `GAP-STL-002` links them to the pre-stage-10B implementation spike and primary measurements. The 2 cases in `TlsEngineSelectionSpec` have conditional exclusion approval, but because the ledger row lacks the approval record, they remain un-excluded and are linked to `GAP-STL-003` and the pure def `configuredEngineSource`.
 
 ---
@@ -67,12 +69,12 @@ The 12 stage 10A replay registrations use `package: fraktor-stream-kernel` to ma
 | `fraktor-stream-adaptor-tokio` (new, feature `tokio`) | Tokio TCP port (subject to spike) | Same as above |
 | `fraktor-stream` (bundle, new) | User-facing `FileIO`, `StreamConverters`, `Tcp`, `TLS`, `Compression` wiring adaptor ports into kernel stages, plus default blocking-io dispatcher | Re-exports (user-facing consolidation is a separate pre-release task) |
 
-Items to spike and decide before stage 10B (Issue `#1900` acceptance criteria, not decided in stage 10A):
+Items to spike and decide before stage 10B (Issue #79 acceptance criteria, not decided in stage 10A):
 
 1. **Whether to implement TCP with `std` or `tokio`.** `TcpConnectionPort` carries only acked writes and close kinds, so either implementation fits behind the same port. The spike runs the 4 half-close cases in `TcpSpec` (lines 175, 209, 241, 277) on both backends to record primary behavioral differences.
 2. **Which TLS implementation matches upstream observations.** `TlsEnginePort` uses the `SSLEngine` wrap/unwrap shape. `rustls::Connection` is sans-IO and expected to fit, but unmeasured. The spike checks whether truncation reporting (`TlsTransportOutputCancelSpec`, `TlsGraphStageIsolatedSpec`) and TLS 1.2 renegotiation (`NegotiateNewSession`) match upstream observations for owner review (`GAP-STL-002`).
 3. **Compression implementation and external dependencies.** On 2026-12-11, the owner approved Option 3A: isolate codecs in dedicated crates rather than `fraktor-stream-adaptor-std`. Deflate and gzip use `fraktor-stream-adaptor-deflate` (`miniz_oxide`, pure Rust, `no_std`) plus custom gzip headers and CRC-32 in the kernel; zstd uses `fraktor-stream-adaptor-zstd` (`zstd` crate, `libzstd`, MIT/Apache-2.0). External dependencies of `fraktor-stream-kernel` and `fraktor-stream-adaptor-std` do not increase, and `parking_lot` is forbidden (enforced by `EXTERNAL_ALLOWED` in `scripts/check_crate_dependencies.py`).
-4. **Blocking-io dispatcher (`#256`).** Default dispatchers for `FileIO` and `StreamConverters` are wired in the bundle after actor-side `#256` lands (`GAP-SFI-002`).
+4. **Blocking-io dispatcher (`#17).** Default dispatchers for `FileIO` and `StreamConverters` are wired in the bundle after actor-side #17 lands (`GAP-SFI-002`).
 
 ---
 
@@ -112,11 +114,11 @@ Every source is a `pure def` in a `.qnt` spec whose values are checked in Quint.
 ## 6. Phased PR handoff order (stage 10A -> stages 10B to 10F)
 
 1. **Stage 10A (covered by this design)**: 6-domain spec chain, 6 `.qnt` specs, 6 `quint-verify/io_*.json`, and 12 `mbt-replays/stream-io-*.json`. No production code.
-2. **Stage 10B-1 (Option A, owner-approved 2026-12-10)**: primary spike measurements and decision evidence (TCP `std`/`tokio`, TLS implementation, compression dependencies); creation of `fraktor-stream-port`, `fraktor-stream-adaptor-std`, and bundle `fraktor-stream`; framing and `ByteStringParser` (`SFR` 3 specs, 56 of 58 cases), `FileIO` (`SFI` 2 specs, 18 of 22 cases), `StreamConverters` `fromInputStream`/`fromOutputStream` (`SSC` 2 specs, 16 of 17 cases); `domain::framing`, `domain::byte_string_parser`, `domain::file_io`, and `domain::converters` (12 theorems); `io_framing` and `io_file` MBT replays and negative controls; removing `selection_tracking_issue` from `stream-io-framing*.json` and `stream-io-file*.json`. Remaining GAPs: `GAP-SFR-002` (`BidiFlow`, `#1891`), `GAP-SFR-003` (`throttle`, `#1893`), `GAP-SFI-002` (blocking-io dispatcher, `#256`), `GAP-SSC-002` (`#256`), and `GAP-SSC-003` (`asInputStream`/`asOutputStream` require `getAsyncCallback`, `#1893`).
+2. **Stage 10B-1 (Option A, owner-approved 2026-12-10)**: primary spike measurements and decision evidence (TCP `std`/`tokio`, TLS implementation, compression dependencies); creation of `fraktor-stream-port`, `fraktor-stream-adaptor-std`, and bundle `fraktor-stream`; framing and `ByteStringParser` (`SFR` 3 specs, 56 of 58 cases), `FileIO` (`SFI` 2 specs, 18 of 22 cases), `StreamConverters` `fromInputStream`/`fromOutputStream` (`SSC` 2 specs, 16 of 17 cases); `domain::framing`, `domain::byte_string_parser`, `domain::file_io`, and `domain::converters` (12 theorems); `io_framing` and `io_file` MBT replays and negative controls; removing `selection_tracking_issue` from `stream-io-framing*.json` and `stream-io-file*.json`. Remaining GAPs: `GAP-SFR-002` (`BidiFlow`, #74), `GAP-SFR-003` (`throttle`, #75), `GAP-SFI-002` (blocking-io dispatcher, #17), `GAP-SSC-002` (`#17), and `GAP-SSC-003` (`asInputStream`/`asOutputStream` require `getAsyncCallback`, #75).
 3. **Stage 10B-2 compression (Option 3A, owner-approved)**: compression (`SCO` 10 specs: 55 of 56 cases pass, and the 1 case pending in upstream v2.0.0 at `CoderSpec.scala:93-96` is not ported; instead `emits_decoded_prefix_then_fails_on_corrupt_subsequent_block` asserts the upstream decoders' behavior for that input, `GAP-SCO-003`, #1228); codec ports in `fraktor-stream-port` (`DeflaterPort`, `InflaterPort`, `DeflateCodecFactoryPort`, `ZstdCompressContextPort`, `ZstdDecompressContextPort`, `ZstdDictCompressPort`, `ZstdCodecFactoryPort`); `kernel::compression` (`CompressorStage`, `DeflateCompressor`, `GzipCompressor`, `ZstdCompressor`, `InflateDecoderStep`, `ZstdDecompressorStage`, settings and dictionaries); `fraktor-stream-adaptor-deflate` and `fraktor-stream-adaptor-zstd`; bundle `dsl::Compression`; `domain::compression` (proved in Lean 4); MBT for `io_compression`, `io_inflate`, and `io_zstd_decompression` (replaying Quint runs against real stages with scripted codec ports and rejecting mutated traces); removing registrations' tracking issues. `ByteStringParser`'s `ParseStep::on_truncation` returns `Truncation` allowing completion, and `on_stop` releases resources on stage stop (`DeflateDecompressor`'s `onTruncation = completeStage()` and `postStop = inflater.end()`).
-4. **Stage 10D (depends on `#256`, `#1893`)**: remaining `FileIO` and `StreamConverters` cases (4 dispatcher cases, `emit as soon as read`, and 30 `asInputStream`/`asOutputStream` cases), `io_stream_converters` MBT, and removing its tracking issue. `domain::file_io` and `domain::converters` (5 theorems) already landed in stage 10B-1.
-5. **Stage 10E (depends on `#1390`)**: TCP (`STC`), `domain::tcp` (3 theorems), `io_tcp` MBT, removing its tracking issue, and porting the 2 cases at `TcpSpec.scala:696,892`.
-6. **Stage 10F (after TLS spike decision)**: TLS (`STL` 7 specs), `domain::tls` (5 theorems), `io_tls` MBT, removing its tracking issue, and verifying `#1900` completion (0 remaining `selection_tracking_issue` entries).
+4. **Stage 10D (depends on #17, #75)**: remaining `FileIO` and `StreamConverters` cases (4 dispatcher cases, `emit as soon as read`, and 30 `asInputStream`/`asOutputStream` cases), `io_stream_converters` MBT, and removing its tracking issue. `domain::file_io` and `domain::converters` (5 theorems) already landed in stage 10B-1.
+5. **Stage 10E (depends on #61)**: TCP (`STC`), `domain::tcp` (3 theorems), `io_tcp` MBT, removing its tracking issue, and porting the 2 cases at `TcpSpec.scala:696,892`.
+6. **Stage 10F (after TLS spike decision)**: TLS (`STL` 7 specs), `domain::tls` (5 theorems), `io_tls` MBT, removing its tracking issue, and verifying #79 completion (0 remaining `selection_tracking_issue` entries).
 
 ---
 

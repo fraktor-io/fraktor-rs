@@ -1,16 +1,20 @@
 # md だけを変えた PR で重い CI を流さない設計
 
-状態：規則 A の伺いはオーナー承認済み。実装は #2427 の PR 1 本で入れる。
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査の全件は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+状態：規則 A の伺いはオーナー承認済み。実装は legacy-2427 の PR 1 本で入れる。
 
 ## 1. 目的と結論
 
 オーナーの問い（2026-12-11）は「md だけを変えた PR でも CI が無条件に回るのか。検査対象でない md なら流さない方がよいのでは」だった。
 
-いまは md だけの PR でも次のジョブが自前ランナー（`fraktor-pr`）で流れる。`check`（約 17〜24 分）、`quint-parts`、`quint (mbt)`。GitHub 提供ランナーでは `windows`、`id-allocator`、`execution-host-link-check (macos-15-intel)` が流れる。#2281 の判定ジョブ `pr-ci-jobs` が省くのは重いジョブ 6 本だけである。
+いまは md だけの PR でも次のジョブが自前ランナー（`fraktor-pr`）で流れる。`check`（約 17〜24 分）、`quint-parts`、`quint (mbt)`。GitHub 提供ランナーでは `windows`、`id-allocator`、`execution-host-link-check (macos-15-intel)` が流れる。legacy-2281 の判定ジョブ `pr-ci-jobs` が省くのは重いジョブ 6 本だけである。
 
 調べて分かったことは 3 つある。
 
-1. **「どの検査も読まない md」は、今の木には 1 本も無い。** `license_headers.py --check` は追跡している md を全部読み、SPDX の行があれば落ちる（2 節）。`relocate_nodes.py check` は `docs/`・`legacy-workflow/`・`ledger/`・`scripts/` の md を全部読み、移した旧 id の参照があれば落ちる。厳密に「非チェック対象の md だけの PR」を数えると、直近 50 本でも直近 300 本でも 0 本だった。README だけを変えた #2258 も、SPDX の行で落ちうる検査対象の md だけの PR である（2.3 節、4 節）。
+1. **「どの検査も読まない md」は、今の木には 1 本も無い。** `license_headers.py --check` は追跡している md を全部読み、SPDX の行があれば落ちる（2 節）。`relocate_nodes.py check` は `docs/`・`legacy-workflow/`・`ledger/`・`scripts/` の md を全部読み、移した旧 id の参照があれば落ちる。厳密に「非チェック対象の md だけの PR」を数えると、直近 50 本でも直近 300 本でも 0 本だった。README だけを変えた legacy-2258 も、SPDX の行で落ちうる検査対象の md だけの PR である（2.3 節、4 節）。
 2. **md を読む検査は、Rust のビルドを要らない Python の検査がほとんどである。** 例外は syn-check の `tests/ui/legacy/**` の md で、これは `cargo test` が読む。
 3. **`quint-verify.yml` と `lean-verify.yml` は、md だけの PR では既に重いジョブを流していない。** 流れるのは変更の判定と Gate だけで、どちらも GitHub 提供ランナーで 1 分未満である（4 節）。
 
@@ -67,9 +71,9 @@ CI の検査ではないが、`.coderabbit.yaml:125-135` は `AGENTS.md`・`CLAU
 
 license の検査は、md の中の SPDX の行だけで落ちる。README や設計書の文面を直しただけでは落ちない。それでも検査の対象であることに変わりはないので、本設計では「md を読む検査は流す」側に置く。
 
-### 2.4 手元の fast gates との食い違い（#2428）
+### 2.4 手元の fast gates との食い違い
 
-`scripts/select_fast_gates.py:51` の ledger のゲートの入力に `docs/*` は入っていない。一方で、このゲートの中の `relocate_nodes.py check` は `docs/**` の md を全部読む。手元の `check_fast_gates.sh` は差分で選ぶので、docs の md だけを変えたときは relocate が流れない。CI は `GITHUB_ACTIONS=true` で全部流す（`scripts/select_fast_gates.py:303`）ので、CI では漏れない。本設計の `docs-check` も全部流すので、この食い違いには頼らない。直しは #2428 で別に行う。
+`scripts/select_fast_gates.py:51` の ledger のゲートの入力に `docs/*` は入っていない。一方で、このゲートの中の `relocate_nodes.py check` は `docs/**` の md を全部読む。手元の `check_fast_gates.sh` は差分で選ぶので、docs の md だけを変えたときは relocate が流れない。CI は `GITHUB_ACTIONS=true` で全部流す（`scripts/select_fast_gates.py:303`）ので、CI では漏れない。本設計の `docs-check` も全部流すので、この食い違いには頼らない。直しは legacy-2428 で別に行う。
 
 ### 2.5 監査の限界
 
@@ -88,7 +92,7 @@ license の検査は、md の中の SPDX の行だけで落ちる。README や�
 - `tools/*/tests/` の下でない。syn-check の legacy_ui のように cargo の試験が読む。
 - `tools/*/src/` の下でない。上と同じ理由で、`include_str!` の対象になりうる。
 
-ほかは #2281 と同じくフェイルクローズにする。`pull_request` 以外のイベント、`main` 以外への PR、base が無い、`git diff` が失敗した、変更が空、のどれでも `docs-only=false` を出す。判定の step が落ちたときは出力が空になり、後段は空を `false` と同じに扱う。
+ほかは legacy-2281 と同じくフェイルクローズにする。`pull_request` 以外のイベント、`main` 以外への PR、base が無い、`git diff` が失敗した、変更が空、のどれでも `docs-only=false` を出す。判定の step が落ちたときは出力が空になり、後段は空を `false` と同じに扱う。
 
 ## 4. 実測
 
@@ -96,12 +100,12 @@ license の検査は、md の中の SPDX の行だけで落ちる。README や�
 
 数え方：`git log --first-parent origin/main` のコミット（squash でマージした PR）ごとに、第一親との差分のパスを取った。道具は `classify_prs.py` と `fp_classify.py`（作業ツリーの外。付録 A）。
 
-Fail First：数える前に、分かっている PR と作ったパスに当てた。#2258（`README.md`・`README.ja.md`）と #2408（`docs/design/*.md`）は「md だけ」、#2261（`examples/` の `.rs` を含む）と #2262（`.github/ISSUE_TEMPLATE` を含む）は「md だけでない」、`tools/syn-check/tests/ui/legacy/SUMMARY.md` だけの変更も「md だけでない」と判定し、全部正しかった。「非チェック対象 md だけ」は、`tools/license-headers/x.md` だけの変更で真になり、#2258 では偽になることを確かめた。`gh pr list` の API のファイル一覧とも、ファイル数が 100 に届かない PR では一致した（食い違ったのは 7 本で、どれも md だけの PR ではない）。
+Fail First：数える前に、分かっている PR と作ったパスに当てた。legacy-2258（`README.md`・`README.ja.md`）と legacy-2408（`docs/design/*.md`）は「md だけ」、legacy-2261（`examples/` の `.rs` を含む）と legacy-2262（`.github/ISSUE_TEMPLATE` を含む）は「md だけでない」、`tools/syn-check/tests/ui/legacy/SUMMARY.md` だけの変更も「md だけでない」と判定し、全部正しかった。「非チェック対象 md だけ」は、`tools/license-headers/x.md` だけの変更で真になり、legacy-2258 では偽になることを確かめた。`gh pr list` の API のファイル一覧とも、ファイル数が 100 に届かない PR では一致した（食い違ったのは 7 本で、どれも md だけの PR ではない）。
 
 | 窓 | PR 数 | md だけ（3 節の定義） | うち厳密な非チェック対象 md だけ |
 |---|---:|---:|---:|
-| 直近 50 本（2026-12-10 17:00 〜 12-11 03:20 UTC） | 50 | 3（#2408、#2395、#2379） | 0 |
-| 直近 300 本（2026-12-07 15:23 〜 12-11 03:20 UTC） | 300 | 10（上の 3 本と #2353、#2258、#2143、#2053、#1983、#1948、#1947） | 0 |
+| 直近 50 本（2026-12-10 17:00 〜 12-11 03:20 UTC） | 50 | 3 | 0 |
+| 直近 300 本（2026-12-07 15:23 〜 12-11 03:20 UTC） | 300 | 10（上の 3 本と legacy-2353、legacy-2258、legacy-2143、legacy-2053、legacy-1983、legacy-1948、legacy-1947） | 0 |
 
 直近 50 本はおよそ 10 時間ぶんしかないので、300 本の窓も参考に付けた。md だけの PR は 300 本中 10 本（3.3%）である。窓の端は、作業中に `origin/main` を取り直した時刻で決まる。
 
@@ -109,7 +113,7 @@ Fail First：数える前に、分かっている PR と作ったパスに当て
 
 数え方：PR のコミットごとに `pull_request` イベントの run を引き、ジョブごとに `completed_at - started_at` を足した（`pr_job_minutes.py`、`agg.py`。API の呼び出しは 1 本ずつ 3 秒あけた）。`skipped` は 0 分とした。`cancelled` は、ランナーを待っていた時間を含む疑いがあるので別の列にした。
 
-**直近 50 本の窓（#2408・#2395・#2379。head 7 個）**
+**直近 50 本の窓（legacy-2408・legacy-2395・legacy-2379。head 7 個）**
 
 列の意味：「回」はジョブが流れた回数。「完了（分）」は success と failure の合計、「取消（分）」は cancelled の合計。「本設計」は、本設計で PR 段から外れるかどうか。
 
@@ -128,7 +132,7 @@ Fail First：数える前に、分かっている PR と作ったパスに当て
 | Bug PR MBT | Bug PR MBT evidence | GitHub 提供 | 7 | 1.1 | 0.0 | 残す |
 | Review Thread Resolution | Wait for review bots ＋ Sync PR CI | GitHub 提供 | 7 | 1.7 | 0.0 | 残す |
 
-合計：自前ランナーは完了 100.0 分・取消 46.2 分、GitHub 提供ランナーは完了 27.6 分・取消 1.8 分だった。重い 6 本は #2281 で既に飛んでいて 0 分である。
+合計：自前ランナーは完了 100.0 分・取消 46.2 分、GitHub 提供ランナーは完了 27.6 分・取消 1.8 分だった。重い 6 本は legacy-2281 で既に飛んでいて 0 分である。
 
 本設計で外れる分は、自前ランナーで完了 100.0 分（PR 1 本あたり約 33 分）、GitHub 提供ランナーで完了 16.2 分である。代わりに `docs-check` が GitHub 提供ランナーで run ごとに増える（所要は未測。5.3 節）。自前ランナーの分は 0 になる。
 
@@ -148,13 +152,13 @@ Fail First：数える前に、分かっている PR と作ったパスに当て
 
 合計：自前ランナーは完了 283.4 分・取消 122.3 分、GitHub 提供ランナーは完了 109.8 分・取消 8.6 分だった。six を除いても、本設計で外れるのは自前ランナーで完了 237.1 分（10 本の平均で PR 1 本あたり約 24 分）、GitHub 提供ランナーで完了 42.4 分である。
 
-「check・GitHub 提供・10 回」は、#2053・#1983・#1948・#1947 の run で `ubuntu-latest` に載った `check` で、1 回 0.5〜0.9 分で終わっている。#2043 で PR の `check` が `fraktor-pr` に移る前後の形と見られるが、原因は調べていない（推定）。
+「check・GitHub 提供・10 回」は、legacy-2053・legacy-1983・legacy-1948・legacy-1947 の run で `ubuntu-latest` に載った `check` で、1 回 0.5〜0.9 分で終わっている。legacy-2043 で PR の `check` が `fraktor-pr` に移る前後の形と見られるが、原因は調べていない（推定）。
 
 ### 4.3 数の読み方
 
-- 直近 50 本の 3 本は、#2281 が入った後（2026-12-10 14:28 UTC）にマージされ、変更は `docs/` の md だけなので、重いジョブ 6 本は既に飛んでいる。
-- `docs/` と最上位の md 以外の md（`tools/syn-check/README.md`、`scripts/issue-263/README.md`、`benchmarks/**/*.md` など）は、`select_pr_ci_jobs.py` の `PATH_RULES` で全 6 本を流す側に落ちる（`scripts/*` は全 6 本、`tools/syn-check/*` と `benchmarks/*` は規則が無く未知のパス）。`python3 scripts/select_pr_ci_jobs.py --event pull_request --files tools/syn-check/README.md` で 6 本とも `true` になることを確かめた。300 本の窓では #2053 がこれに当たる。本設計ではこの 6 本も外れる（5.2 節）。
-- 300 本の窓の six の行は、#2281 より前の PR（#2258 など）と #2053 の分を合わせたものである。
+- 直近 50 本の 3 本は、legacy-2281 が入った後（2026-12-10 14:28 UTC）にマージされ、変更は `docs/` の md だけなので、重いジョブ 6 本は既に飛んでいる。
+- `docs/` と最上位の md 以外の md（`tools/syn-check/README.md`、`scripts/issue-263/README.md`、`benchmarks/**/*.md` など）は、`select_pr_ci_jobs.py` の `PATH_RULES` で全 6 本を流す側に落ちる（`scripts/*` は全 6 本、`tools/syn-check/*` と `benchmarks/*` は規則が無く未知のパス）。`python3 scripts/select_pr_ci_jobs.py --event pull_request --files tools/syn-check/README.md` で 6 本とも `true` になることを確かめた。300 本の窓では legacy-2053 がこれに当たる。本設計ではこの 6 本も外れる（5.2 節）。
+- 300 本の窓の six の行は、legacy-2281 より前の PR（legacy-2258 など）と legacy-2053 の分を合わせたものである。
 - 4.2 節の「回」は、再実行も含めたジョブの回数である。
 - force-push で消えた head の run は `pulls/N/commits` から引けないので数えていない。数は下限である。
 - `cancelled` の分には、ランナーの割り当てを待った時間が入っている疑いがある（`quint-parts` は上限 5 分なのに取消の列が 9.1 分ある）。本設計の効果は「完了」の列で見る。
@@ -192,10 +196,10 @@ merge_group・push: main：判定ジョブは流れない。出力は空なの�
 - 流すステップ（`check` から写す）：
   1. `Verify PR test merge parents`（`ci.yml:98-106`）。PR でしか流れないので、ここでも流す。
   2. `setup-uv`、`setup-node` と `npm ci`、`Pekko source`、`Fast gates (python, ledger, license, hygiene)`（`bash scripts/check_fast_gates.sh --skip-aislop`。`GITHUB_ACTIONS=true` で全部のゲートと python の試験が流れる）。2 節の段 1・段 2 の読み手は、syn-check の legacy_ui を除いて全部ここに入る。legacy_ui の md は 3 節で `docs-only` から外した。
-- 流さないもの：`check:aislop`（md は aislop の入力に無い。`scripts/select_fast_gates.py:64-71`。aislop は cargo clippy を呼ぶ。#1847）と cargo の全ステップ。
-- 入れないもの：`Ignored tests name no issue this PR closes (#1557)`。この step は `scripts/check_ignored_tests.py --annotate pr` を呼ぶが、`check_pr.sh` はこの形で流さないので、`docs-check` を LOCAL の行にすると `check_workflows.py` が落ちる。md だけの PR でこの検査が落ちるのは、`#[ignore]` が名指しする issue を閉じるときだけである。merge group の `check` で同じ検査が流れる（6 節）。
+- 流さないもの：`check:aislop`（md は aislop の入力に無い。`scripts/select_fast_gates.py:64-71`。aislop は cargo clippy を呼ぶ。legacy-1847）と cargo の全ステップ。
+- 入れないもの：`Ignored tests name no issue this PR closes`。この step は `scripts/check_ignored_tests.py --annotate pr` を呼ぶが、`check_pr.sh` はこの形で流さないので、`docs-check` を LOCAL の行にすると `check_workflows.py` が落ちる。md だけの PR でこの検査が落ちるのは、`#[ignore]` が名指しする issue を閉じるときだけである。merge group の `check` で同じ検査が流れる（6 節）。
 - 前提：`check_fast_gates.sh:38-41` は uv を要る。`--skip-aislop` なら node_modules は要らない（`check_fast_gates.sh:43-53` は aislop を選んだときだけ見る）。`ledger/tools/verify_green_test.py` などは cargo で syn-check を組むが、`ubuntu-latest` には rustup があり、`rust-toolchain.toml` の版を入れる。ledger と license のゲートは Pekko の原典を読む（`check_fast_gates.sh:55-59`）。`scripts/check_pr_scope_test.py` は `node_modules/aislop/dist/cli.js` を流すので、`setup-node` と `npm ci` は入れる。`check` にある `rust-cache` と aislop の bootstrap の確かめは入れない。
-- 所要と上限：`timeout-minutes: 30`。所要は、作業ブランチの `workflow_dispatch`（`jobs=docs-check`）でキャッシュなしの `ubuntu-latest` に流して測り、run の URL と所要を #2427 の PR 本文に書く。所要が上限の 80%（24 分）を超えるなら入れない（規則 B）。`check` の中の fast gates は 410 秒だった（run 48453735898、キャッシュの効いた自前ランナー）。
+- 所要と上限：`timeout-minutes: 30`。所要は、作業ブランチの `workflow_dispatch`（`jobs=docs-check`）でキャッシュなしの `ubuntu-latest` に流して測り、run の URL と所要を legacy-2427 の PR 本文に書く。所要が上限の 80%（24 分）を超えるなら入れない（規則 B）。`check` の中の fast gates は 410 秒だった（run 48453735898、キャッシュの効いた自前ランナー）。
 
 ci.yml にジョブを足すと、`scripts/check_workflows_check_pr.py` の `JOBS` に行が無ければ `check_workflows.py` が落ちる。`docs-check` の行は LOCAL（check_pr.sh の fast gates で同じ検査が流れる）にする。行を足すことはオーナー承認済み。
 
@@ -203,8 +207,8 @@ ci.yml にジョブを足すと、`scripts/check_workflows_check_pr.py` の `JOB
 
 ### 5.4 飛ばすジョブの条件
 
-- `check`、`quint-parts`：`needs: pr-ci-jobs` を足し、`if:` に `!cancelled() && needs.pr-ci-jobs.outputs.docs-only != 'true'` を足す。`!cancelled()` が要る理由は #2281 と同じで、判定ジョブが skipped（`merge_group`・`push`）のとき暗黙の `success()` が偽になって黙って飛ぶのを防ぐ。比較は `!= 'true'` にして、空のときは流す。
-- `quint`：`needs: quint-parts` のままにする。`quint-parts` が skipped なら `quint` も skipped になる。`workflow_triggers_test.py` の `quint` と `quint-parts` の条件を比べる試験は、`quint-parts` の条件が `quint` の条件を含み、さらに `docs-only` を見ることを確かめる形に直す。（#2477 で直した：GitHub は `!cancelled()` の無いジョブを、直接の need が success でも祖先が skipped なら skipped にする。この形では merge group と push で pr-ci-jobs が skipped になり、quint が丸ごと飛んだ。`quint` の `if:` に `!cancelled() && needs.quint-parts.result == 'success'` を足し、Fraktor CI Gate は quint の最後のステップが出す `quint-ran=true` を求める）
+- `check`、`quint-parts`：`needs: pr-ci-jobs` を足し、`if:` に `!cancelled() && needs.pr-ci-jobs.outputs.docs-only != 'true'` を足す。`!cancelled()` が要る理由は legacy-2281 と同じで、判定ジョブが skipped（`merge_group`・`push`）のとき暗黙の `success()` が偽になって黙って飛ぶのを防ぐ。比較は `!= 'true'` にして、空のときは流す。
+- `quint`：`needs: quint-parts` のままにする。`quint-parts` が skipped なら `quint` も skipped になる。`workflow_triggers_test.py` の `quint` と `quint-parts` の条件を比べる試験は、`quint-parts` の条件が `quint` の条件を含み、さらに `docs-only` を見ることを確かめる形に直す。（legacy-2477 で直した：GitHub は `!cancelled()` の無いジョブを、直接の need が success でも祖先が skipped なら skipped にする。この形では merge group と push で pr-ci-jobs が skipped になり、quint が丸ごと飛んだ。`quint` の `if:` に `!cancelled() && needs.quint-parts.result == 'success'` を足し、Fraktor CI Gate は quint の最後のステップが出す `quint-ran=true` を求める）
 - `windows`、`id-allocator`：同じく `needs: pr-ci-jobs` と `docs-only != 'true'` を足す。
 - 重い 6 本：`if:` は今の条件のまま。`docs-only=true` のときは判定が 6 本の出力を明示して `false` にするので飛ぶ（5.2 節）。
 - `check` に `needs` を足すと、`check` の開始が判定ジョブの分（実測で 1 回約 7 秒、ランナーの割り当て待ちは別）遅れる。md だけでない PR の待ちが少し延びる。これを避けたいなら `check` の最初の step で出力を見て抜ける形もあるが、そうすると `check` のジョブが自前ランナーを取ってしまう。本設計は `needs` を足す形にする。
@@ -228,10 +232,10 @@ fi
 
 ### 5.6 別 workflow の扱い
 
-| workflow | 必須か | md だけの PR で今流れるもの（#2258 の実測） | 本設計 |
+| workflow | 必須か | md だけの PR で今流れるもの（legacy-2258 の実測） | 本設計 |
 |---|---|---|---|
 | `quint-verify.yml` | `Quint Verify Gate` が必須 | `Detect Quint Changes`（0.2〜0.3 分）と Gate（0.05 分）。検証の本体は `scripts/quint_changes.py` の判定で skipped | 変えない。`paths-ignore` を付けると必須の Gate が「保留」のまま残る |
-| `lean-verify.yml` | `Lean Verify Gate` が必須 | `Detect Lean Changes`（約 0.1 分）と Gate。`Lean proofs` は `targets.json` の判定で skipped | 変えない（理由は同上） |
+| `lean-verify.yml` | `Lean Verify Gate` が必須 | `Detect Lean Changes`（約 0.1 分）と Gate。`Lean proofs` は `tools/lean/targets/*.json` の判定で skipped | 変えない（理由は同上） |
 | `review-thread-resolution.yml` | `Check unresolved comments` が必須 | `Wait for review bots`、`Sync PR CI with review threads`（合わせて約 0.3 分） | 変えない |
 | `bug-pr-mbt.yml` | 必須でない | `Bug PR MBT evidence`（約 0.1 分）。PR の本文を読む | 変えない。本文は md の変更と関わらない |
 | `security.yml`（Trivy） | 必須でない | 約 0.4 分 | 変えない。必須でないので `paths-ignore` も使えるが、効果が小さく、規則 A の 1 本に混ぜない |
@@ -266,15 +270,15 @@ md だけの PR（`docs-only=true`）で PR 段から外れる検査ごとに、
 | `quint (specs)`、`quint (fixtures)` | 今も md だけの PR では流れない | md だけなら `unchanged` で流れない | 流れる | 本設計で変わらない |
 | `windows` | 流さない | 対象外（今も merge group では流れない） | 流れる | md を読まない |
 | `id-allocator` | 流さない | 対象外（同上） | 流れる | md を読まない |
-| 重い 6 本 | 流さない（`docs/` と最上位の md だけなら #2281 で既に飛んでいる。それ以外の md では新しく外れる） | 対象外（同上） | 流れる | 代わりに流れる場所は `push: main` だけ。6 本が読むのは crate と tools のソースと `mbt-replays` で、md は読まない（`docs/design/ci-pr-path-skip-design.md` 2 節） |
+| 重い 6 本 | 流さない（`docs/` と最上位の md だけなら legacy-2281 で既に飛んでいる。それ以外の md では新しく外れる） | 対象外（同上） | 流れる | 代わりに流れる場所は `push: main` だけ。6 本が読むのは crate と tools のソースと `mbt-replays` で、md は読まない（`docs/design/ci-pr-path-skip-design.md` 2 節） |
 
 `windows`・`id-allocator`・重い 6 本は、md だけの PR では merge group でも流れず、`push: main` で初めて流れる。どれも md を読まないので、md だけの変更でこれらが落ちることは無いと考える（推定）。落ちたら 7 節の戻す基準に当たる。
 
 ## 7. 規則 A の伺い（経路ごとに 1 本）
 
-- **経路**：Main PR CI の PR 段（`ci.yml` と `main-pr-ci.yml` の Gate）。#2281＋#2349（`pr-ci-jobs` の接続）と同じ経路の 2 本目になる。
+- **経路**：Main PR CI の PR 段（`ci.yml` と `main-pr-ci.yml` の Gate）。legacy-2281＋legacy-2349（`pr-ci-jobs` の接続）と同じ経路の 2 本目になる。
 - **承認**：本件の伺いはオーナー承認済み。
-- **直前の窓の確定結果**：#2281＋#2349 の合算 10 グループの窓はオーナー承認済み。Fail-First は 1/1、窓の 10 グループは 10/10 全成功、後続を含めて 18/18 全成功、p50 は 118 秒から 3 秒になった。
+- **直前の窓の確定結果**：legacy-2281＋legacy-2349 の合算 10 グループの窓はオーナー承認済み。Fail-First は 1/1、窓の 10 グループは 10/10 全成功、後続を含めて 18/18 全成功、p50 は 118 秒から 3 秒になった。
 - **本設計で減る数（見込み）**：4 節の表のとおり。md だけの PR 1 本あたり、自前ランナーで `check`・`quint-parts`・`quint (mbt)` の分（直近 50 本の窓で約 33 分、300 本の窓で約 24 分）が減る。GitHub 提供ランナーでは `windows`・`id-allocator` の分が減る。`docs/` と最上位以外の md では、重い 6 本の分も減る。代わりに `docs-check`（GitHub 提供ランナー。所要は 5.3 節）が増える。
 - **戻す基準**（どれか 1 つで、`docs-only` の出力を常に `false` にする 1 行の変更で戻す）：
   1. `push: main` で、`docs-only=true` だった PR のマージに起因するジョブの失敗が 1 件でも出た。
