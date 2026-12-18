@@ -28,13 +28,14 @@ import sys
 # mutants runs the quint run mutant checks apart from specs, whose time is near its bound (#1743).
 # Each part is (name, timeout in minutes, shards). With three specs shards
 # simulating every spec, repeated quint process startup pushed shards past the
-# 20-minute bound on ubuntu-latest (#169). Each of four specs shards now checks
-# and simulates only its own specs. scripts/quint_fixture_checks.py splits
+# 20-minute bound on ubuntu-latest (#169). Each specs shard now checks and
+# simulates only its own specs, and two shards replaced four to free self-hosted
+# runners (#1066). scripts/quint_fixture_checks.py splits
 # fixtures into three shards (#2691).
 # scripts/quint_mbt_checks.py splits mbt into three shards (#127, #168).
 # Each limit carries 15 extra minutes until Node is preinstalled on the self-hosted
 # runners: a slow setup-node npm cache restore alone took 13 minutes (#589, #567).
-PARTS = (("specs", 35, 4), ("mbt", 30, 3), ("fixtures", 40, 3), ("mutants", 20, 1))
+PARTS = (("specs", 35, 2), ("mbt", 30, 3), ("fixtures", 40, 3), ("mutants", 20, 1))
 SPEC_PARTS = {"specs", "fixtures", "mutants"}
 SPEC_INPUTS = re.compile(
     r"\.qnt$"
