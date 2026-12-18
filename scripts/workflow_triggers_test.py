@@ -27,8 +27,8 @@ as the negative control.
 
 A push to main runs one CI at a time and a newer push replaces the waiting
 one; a call from main-pr-ci.yml and every other event take a group of their
-own (#1839). In a merge group, quint-parts takes a self-hosted
-runner (#1839). Gates use ubuntu-latest on every event (#852).
+own (#1839). quint-parts runs on ubuntu-latest on every event (#1066).
+Gates use ubuntu-latest on every event (#852).
 
 Every self-hosted job, or matrix row of one, is classified as
 architecture-independent or ARM64-only in SELF_HOSTED_RUNNERS (#598). An
@@ -1001,7 +1001,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             with self.subTest(event=event, paths=paths[:1]):
                 self.assertEqual(unsharded_parts(choose(event, base_ref, paths)), [])
         self.assertEqual(unsharded_parts(ci_quint_parts.matrix_of([p for p, _, _ in ci_quint_parts.PARTS])), [])
-        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 4, "mbt": 3, "fixtures": 3})
+        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 2, "mbt": 3, "fixtures": 3})
 
     def test_a_matrix_without_a_shard_is_caught(self):
         matrix = choose("push", "", [])
@@ -1018,10 +1018,8 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(
             legs,
             [
-                ("specs 1/4", 35),
-                ("specs 2/4", 35),
-                ("specs 3/4", 35),
-                ("specs 4/4", 35),
+                ("specs 1/2", 35),
+                ("specs 2/2", 35),
                 ("mbt 1/3", 30),
                 ("mbt 2/3", 30),
                 ("mbt 3/3", 30),
@@ -1360,7 +1358,6 @@ HEAVY_SELECTED_CI_JOBS = (
 SELF_HOSTED_PR_JOBS = (
     "check",
     "fast-gates",
-    "quint-parts",
     "quint",
     "no-std-reentry",
     "kernel-no-std",
@@ -2145,18 +2142,13 @@ class MergeGroupRunners(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
 
-    def test_quint_parts_uses_fraktor_mq_on_merge_group_and_fraktor_pr_on_same_repo_pr(self):
-        runs_on = load("ci.yml")["jobs"]["quint-parts"]["runs-on"]
-        self.assertEqual(evaluate(runs_on, ci_context("merge_group")), MQ_LABELS)
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request")), COMMON_PR_LABELS)
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
-        for event in ("push", "workflow_dispatch"):
-            self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
+    def test_quint_parts_uses_ubuntu_latest_on_every_event(self):
+        self.assertEqual(load("ci.yml")["jobs"]["quint-parts"]["runs-on"], "ubuntu-latest")
 
     def test_a_manual_run_takes_the_common_pool_only_when_asked(self):
         ci = load("ci.yml")
         self.assertEqual(ci["on"]["workflow_dispatch"]["inputs"]["runner"]["default"], "ubuntu-latest")
-        for job, part in (("quint-parts", None), ("quint", "specs"), ("quint", "mbt")):
+        for job, part in (("quint", "specs"), ("quint", "mbt")):
             runs_on = ci["jobs"][job]["runs-on"]
             matrix = {"matrix": {"part": part}}
             for runner, expected in (("fraktor", COMMON_LABELS), ("ubuntu-latest", "ubuntu-latest")):
@@ -2200,7 +2192,6 @@ SELF_HOSTED_RUNNERS = {
         INDEPENDENT,
         "python tests, pinned cargo-deny, and check:aislop support ARM64 and X64 (#845)",
     ),
-    ("ci.yml", "quint-parts", ""): (INDEPENDENT, "a python script picks the quint parts"),
     ("ci.yml", "quint", "specs"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "fixtures"): (INDEPENDENT, QUINT),
     ("ci.yml", "quint", "mutants"): (INDEPENDENT, QUINT),
@@ -2351,12 +2342,12 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
         )
 
     def test_a_fork_pr_on_a_self_hosted_runner_is_caught(self):
-        job = self.workflows["ci.yml"]["jobs"]["quint-parts"]
+        job = self.workflows["ci.yml"]["jobs"]["quint"]
         job["runs-on"] = job["runs-on"].replace(
             "&& github.event.pull_request.head.repo.full_name == github.repository", ""
         )
         self.assertIn(
-            "ci.yml quint-parts on fork pull_request: a fork PR reaches a self-hosted runner",
+            "ci.yml quint (specs) on fork pull_request: a fork PR reaches a self-hosted runner",
             runner_label_gaps(self.workflows),
         )
 

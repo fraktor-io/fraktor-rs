@@ -21,11 +21,11 @@
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs",
     "crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_preparation.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_waiter.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_entry.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/preparation.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/waiter.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/entry.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/extension/pending_extension.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_startup.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/startup.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs"
   ]
 }

@@ -53,7 +53,7 @@ def snapshot(action):
     adapter = AdaptorReadLine()
     if action in ("init", "restricted"):
         fake = adapter.fake()
-        fake.routes["branches/main"] = []
+        fake.routes[f"{REPO}/branches/main"] = []
     elif action in ("missingChecks", "stalePage"):
         fake, _, last, end = adapter.paged_checks()
         if action == "missingChecks":

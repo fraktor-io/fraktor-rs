@@ -20,4 +20,28 @@ set_option maxRecDepth 2048
 
 namespace cohesion_domain
 
+/-- [cohesion_domain::DirFacts]
+    Source: 'cohesion-domain/src/lib.rs', lines 18:0-24:1
+    Visibility: public -/
+structure DirFacts where
+  count : Std.U32
+  limit : Std.U32
+  base_cap : Option Std.U32
+  cand_cap : Option Std.U32
+  added_leaf : Bool
+
+/-- [cohesion_domain::Verdict]
+    Source: 'cohesion-domain/src/lib.rs', lines 28:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Verdict where
+| Clean : Verdict
+| Overflow : Verdict
+| Stale : Verdict
+| Tighten : Verdict
+| Growth : Verdict
+| NewRow : Verdict
+| RaisedRow : Verdict
+| ClosedDirAddition : Verdict
+
 end cohesion_domain

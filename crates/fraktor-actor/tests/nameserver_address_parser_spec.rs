@@ -47,13 +47,13 @@
 // `SocketAddr::new(<numeric IP>.parse::<IpAddr>().unwrap(), <port>)`, which is
 // the same address and port the original's `InetSocketAddress` holds.
 //
-// The port's `DnsSettings` lives at `fraktor_actor_kernel::kernel::io::dns`. Until it
+// The port's `DnsSettings` lives at `fraktor_actor_kernel::kernel::io::dns::settings`. Until it
 // exists the file does not compile: that compile error is the intended red for
 // this node.
 
 use std::net::{IpAddr, SocketAddr};
 
-use fraktor_actor_kernel::kernel::io::dns::DnsSettings;
+use fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings;
 
 // "handle explicit port in IPv4 address"
 #[test]

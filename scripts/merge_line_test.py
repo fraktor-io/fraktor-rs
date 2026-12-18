@@ -324,6 +324,77 @@ class FakeGh:
         return json.dumps({"data": {}})
 
 
+def status_rule(*contexts):
+    checks = [{"context": name, "integration_id": 15368} for name in contexts]
+    return {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
+
+
+class AdaptorRequiredNames(unittest.TestCase):
+    CLASSIC, RULES = f"{REPO}/branches/main", f"{REPO}/rules/branches/main"
+
+    def names(self, classic, rules):
+        return io.required_names(FakeGh({self.CLASSIC: classic, self.RULES: rules}), REPO)
+
+    def assert_fails_closed(self, classic, rules):
+        with self.assertRaises(RuntimeError):
+            self.names(classic, rules)
+
+    def test_classic_protection_alone_names_the_required_checks(self):
+        self.assertEqual(self.names(sorted(REQUIRED), [[]]), REQUIRED)
+
+    def test_rulesets_alone_name_the_required_checks(self):
+        self.assertEqual(self.names([], [[status_rule(*sorted(REQUIRED))]]), REQUIRED)
+
+    def test_both_sources_count_once_across_rulesets_and_pages(self):
+        pages = [
+            [{"type": "merge_queue", "parameters": {}}, status_rule("CI Gate", "Lean Gate")],
+            [{"type": "pull_request", "parameters": {}}, status_rule("Quint Gate", "CI Gate")],
+        ]
+        self.assertEqual(self.names(["CI Gate"], pages), {"CI Gate", "Lean Gate", "Quint Gate"})
+
+    def test_no_required_check_in_either_source_fails_closed(self):
+        self.assert_fails_closed([], [[]])
+        self.assert_fails_closed([], [[{"type": "merge_queue", "parameters": {}}], []])
+        self.assert_fails_closed([], [[status_rule()]])
+
+    def test_an_unreadable_source_fails_closed_even_when_the_other_names_checks(self):
+        for broken in (self.CLASSIC, self.RULES):
+            with self.subTest(broken=broken):
+                fake = FakeGh({self.CLASSIC: sorted(REQUIRED), self.RULES: [[status_rule("Quint Gate")]]})
+
+                def run(args, broken=broken, fake=fake):
+                    if broken in " ".join(args):
+                        raise RuntimeError("gh api: HTTP 403 Resource not accessible by integration")
+                    return fake(args)
+
+                with self.assertRaises(RuntimeError):
+                    io.required_names(run, REPO)
+
+    def test_a_malformed_answer_fails_closed_instead_of_dropping_checks(self):
+        rules = [[status_rule("Quint Gate")]]
+        for classic, pages in (
+            (None, rules),
+            ({"message": "Not Found"}, rules),
+            (["CI Gate", 7], rules),
+            (["CI Gate"], {"message": "Not Found"}),
+            (["CI Gate"], [{"type": "required_status_checks"}]),
+            (["CI Gate"], [["required_status_checks"]]),
+            (["CI Gate"], [[{"type": "required_status_checks"}]]),
+            (["CI Gate"], [[{"type": "required_status_checks", "parameters": {"required_status_checks": "x"}}]]),
+            (["CI Gate"], [[status_rule("")]]),
+            (["CI Gate"], [[{"type": "required_status_checks", "parameters": {"required_status_checks": [{}]}}]]),
+        ):
+            with self.subTest(classic=classic, pages=pages):
+                self.assert_fails_closed(classic, pages)
+
+    def test_rulesets_are_read_on_every_page(self):
+        fake = FakeGh({self.CLASSIC: [], self.RULES: [[status_rule("CI Gate")]]})
+        io.required_names(fake, REPO)
+        (call,) = [args for args in fake.calls if self.RULES in " ".join(args)]
+        self.assertIn("--paginate", call)
+        self.assertIn("--slurp", call)
+
+
 class AdaptorRequiredChecks(unittest.TestCase):
     def test_only_the_required_checks_of_main_count(self):
         checks = [*both_gates(), run_check("FAILURE", name="Optional")]
@@ -478,7 +549,8 @@ class AdaptorChecksSinceReady(unittest.TestCase):
             {
                 "pullRequests(states:OPEN": page([listed(1)]),
                 "p1:pullRequest": {"data": {"repository": {"p1": p1}}},
-                "branches/main": sorted(REQUIRED),
+                f"{REPO}/branches/main": sorted(REQUIRED),
+                f"{REPO}/rules/branches/main": [[]],
             }
         )
         (one,) = io.read_line(fake, REPO).pulls
@@ -614,7 +686,8 @@ class AdaptorReadLine(unittest.TestCase):
                 "cursor=c1": page(nodes[2:]),
                 "pullRequests(states:OPEN": page(nodes[:2], after="c1"),
                 "p1:pullRequest": {"data": {"repository": {"p1": p1, "p2": p2}}},
-                "branches/main": sorted(REQUIRED),
+                f"{REPO}/branches/main": sorted(REQUIRED),
+                f"{REPO}/rules/branches/main": [[]],
                 "commits/main": {"sha": "m" * 40},
                 "compare/": {"behind_by": 0},
             }
@@ -1065,7 +1138,7 @@ class AdaptorReadLine(unittest.TestCase):
 
     def test_no_readable_required_check_fails_the_run(self):
         fake = self.fake()
-        fake.routes["branches/main"] = None
+        fake.routes[f"{REPO}/branches/main"] = None
         with self.assertRaises(RuntimeError):
             io.read_line(fake, REPO)
 
@@ -1167,7 +1240,8 @@ class AdaptorOverlaps(unittest.TestCase):
                         }
                     }
                 },
-                "branches/main": sorted(REQUIRED),
+                f"{REPO}/branches/main": sorted(REQUIRED),
+                f"{REPO}/rules/branches/main": [[]],
                 "pulls/1/files": Raw("src/a.rs\nsrc/b.rs\n"),
                 "pulls/2/files": Raw("src/b.rs\nsrc/c.rs\n"),
                 "pulls/3/files": Raw("src/a.rs\n"),

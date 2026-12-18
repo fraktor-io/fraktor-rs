@@ -14,12 +14,12 @@
   "fixture": "crates/fraktor-actor/tests/backoff_supervisor_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff_on_stop_supervisor.rs",
-    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff_on_restart_supervisor.rs",
-    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff_on_stop_options.rs",
-    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff_on_failure_options.rs",
-    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff_supervisor.rs",
-    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff_core.rs",
+    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_stop_supervisor.rs",
+    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_restart_supervisor.rs",
+    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_stop_options.rs",
+    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_failure_options.rs",
+    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff/supervisor.rs",
+    "crates/fraktor-actor-kernel/src/kernel/pattern/backoff/backoff_core.rs",
     "crates/fraktor-actor-kernel/src/kernel/pattern/retry.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs"
   ]

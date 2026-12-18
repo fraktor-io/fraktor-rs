@@ -111,10 +111,11 @@ use crate::kernel::{
       run_actor_hook, ActorError, CauseLink, DeathPactException, Directive, ErrorCause, FailureCause,
       FailureDescriptions, FailureKind, HookOutcome, SupervisorStrategy,
     },
+    timer::TimerSchedulerImpl,
     ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, ActorSelection, ActorSelectionMessage,
     BehaviorStack, DebugSettings, FunctionRef, Identify, IllegalStateException, InvalidActorNameException, Kill,
     PoisonPill, Props, ReceiveTimeoutState, RegisterTerminationHook, SharedTrampoline, Terminated, TerminationHook,
-    TerminationHookDone, TimerSchedulerImpl, UnhandledMessage, UnsupportedOperationException, WatchNotice,
+    TerminationHookDone, UnhandledMessage, UnsupportedOperationException, WatchNotice,
   },
   dispatch::{
     calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
