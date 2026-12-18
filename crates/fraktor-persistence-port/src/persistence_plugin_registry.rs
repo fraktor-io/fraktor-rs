@@ -16,7 +16,10 @@
 
 //! Type-safe registry contract for resolving persistence plugins by identifier.
 
-use crate::{DurableStateStorePort, JournalPort, PersistencePluginId, ReadJournalPort, SnapshotStorePort};
+use crate::{
+  durable_state::DurableStateStorePort, journal::JournalPort, read_journal::ReadJournalPort,
+  snapshot::SnapshotStorePort, PersistencePluginId,
+};
 
 /// Resolves registered persistence plugins by [`PersistencePluginId`].
 ///

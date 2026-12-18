@@ -20,16 +20,16 @@
 //! Mirrors `org.apache.pekko.actor.typed.Extension`, `ExtensionId`,
 //! `ExtensionSetup`, and the typed extensions registry (`ExtensionsImpl`).
 
-mod extension_id;
-mod extension_key;
-mod extension_setup;
 mod extension_trait;
+mod id;
+mod key;
+mod setup;
 mod typed_extension_registry;
 mod typed_extensions_setup;
 
-pub use extension_id::ExtensionId;
-pub use extension_key::ExtensionKey;
-pub use extension_setup::ExtensionSetup;
 pub use extension_trait::Extension;
+pub use id::ExtensionId;
+pub use key::ExtensionKey;
+pub use setup::ExtensionSetup;
 pub(crate) use typed_extension_registry::TypedExtensionRegistry;
 pub use typed_extensions_setup::TypedExtensionsSetup;

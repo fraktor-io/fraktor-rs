@@ -30,7 +30,7 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_testkit::testkit::GraphInterpreterSpecKit;
+use fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit;
 
 struct IdentityIn;
 impl InHandler for IdentityIn {

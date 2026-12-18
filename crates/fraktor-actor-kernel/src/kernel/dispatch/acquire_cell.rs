@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 
 /// The outcome of acquiring a cell at the start of a
-/// [`MailboxRun`](crate::kernel::dispatch::MailboxRun).
+/// [`MailboxRun`](crate::kernel::dispatch::mailbox::MailboxRun).
 pub(crate) enum AcquireCell<C> {
   /// The mailbox is open and the cell was moved out for this run.
   Acquired(Box<C>),
