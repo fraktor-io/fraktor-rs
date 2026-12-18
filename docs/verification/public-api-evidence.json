@@ -4013,11 +4013,11 @@
       "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#latestUid",
       "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#onceOnly"
     ],
-    "scope": "Two peers exercise first-heartbeat scheduling, detector expiry with known and unknown UIDs, address publication and unknown-host fan-out. The replay checks ordered effects and events, per-peer watches and aggregate statistics."
+    "scope": "Two peers exercise first-heartbeat scheduling and firing, ReWatch after a UID change, detector expiry with known and unknown UIDs, address publication and unknown-host fan-out. The replay checks ordered effects and events, per-peer watches, total subscriptions and distinct watched nodes."
   },
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
-    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+    "reason": "The remaining RemoteWatcher and RemoteDeathWatch entries await multi-node coverage under #464, including remote termination and watch removal."
   },
   "stream-scan-async": {
     "mbt": [
