@@ -152,6 +152,7 @@ use core::any::TypeId;
 use core::cell::Cell;
 use core::hint;
 use core::mem;
+use core::mem::ManuallyDrop;
 use core::ops::Deref;
 #[cfg(all(feature = "test-support", target_has_atomic = "64"))]
 static NEXT_SPAWN: AtomicU64 = AtomicU64::new(0);
@@ -6235,7 +6236,7 @@ impl SharedTables {
         | RunOutcome::Completed | RunOutcome::Failed { payload: None, .. } => return,
       }
     }
-    mem::forget(later);
+    let _leaked = ManuallyDrop::new(later);
   }
 
   /// Ends one live function reference.
