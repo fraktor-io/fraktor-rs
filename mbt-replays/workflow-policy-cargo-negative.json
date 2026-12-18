@@ -13,7 +13,7 @@
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",
-  "test": "rejects_reduced_cargo_parallelism",
+  "test": "rejects_increased_cargo_parallelism",
   "job": "check",
   "step": "Workflow replays",
   "fixture": "tools/xtask/tests/workflows_policy.json",

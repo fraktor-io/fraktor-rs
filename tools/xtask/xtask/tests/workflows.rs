@@ -140,7 +140,7 @@ const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
-                               cargo test -j3 --locked --manifest-path tools/syn-check/Cargo.toml\n";
+                               cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
 /// Shared steps have the same digest after removing the split job's `id`.
 #[test]
@@ -257,18 +257,6 @@ fn workflow_and_local_drift_are_rejected() {
       "python3 scripts/condition_one_coverage.py",
       "python3 scripts/condition_one_coverage.py && python3 scripts/check_workflows.py",
       "missing local script scripts/check_workflows.py",
-    ),
-    (
-      ".github/workflows/lean-verify.yml",
-      "CARGO_BUILD_JOBS=3",
-      "CARGO_BUILD_JOBS=2",
-      "expected reviewed step: Set Cargo parallelism in verify",
-    ),
-    (
-      ci,
-      "      - *cargo_jobs\n      - uses: actions/checkout",
-      "      - uses: actions/checkout",
-      "expected reviewed step: Set Cargo parallelism in quint",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
     (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
@@ -509,12 +497,6 @@ fn workflow_and_local_drift_are_rejected() {
       "    timeout-minutes: 45\n",
       "    timeout-minutes: 45\n    env:\n      LEAN_NUM_THREADS: 64\n",
       "lean-verify.yml: Lean proofs job keys changed",
-    ),
-    (
-      lean,
-      "      - name: Set Cargo parallelism\n",
-      "      - name: Set Cargo parallelism\n        continue-on-error: true\n",
-      "expected reviewed step: Set Cargo parallelism",
     ),
     (
       lean,

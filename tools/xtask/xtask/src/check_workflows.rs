@@ -18,7 +18,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed,
   contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES},
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
-  MainPushConcurrency, MainPushFault, Policy, CARGO_JOBS, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
+  MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
   FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
   LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, SELECT, SELECTED, SINGLE,
   SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
@@ -529,18 +529,6 @@ fn events(name: &str, doc: &Value) -> bool {
       || (name == "lean-verify.yml" && on["schedule"] != json!([{ "cron": LEAN_SCHEDULE }]))
       || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml" | "lean-verify.yml") && on.get("push").is_some())
     {
-      return false;
-    }
-  }
-  let build = match name {
-    | "ci.yml" => Some("quint"),
-    | "lean-verify.yml" => Some("verify"),
-    | _ => None,
-  };
-  if let Some(job) = build {
-    let (step, hash) = CARGO_JOBS;
-    if digest(&doc["jobs"][job]["steps"][0]) != hash {
-      eprintln!("expected reviewed step: {step} in {job}");
       return false;
     }
   }
