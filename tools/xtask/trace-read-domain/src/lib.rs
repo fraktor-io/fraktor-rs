@@ -20,8 +20,8 @@ pub fn resolve(outer: bool, binding: Option<bool>) -> bool {
 }
 
 /// Constructing a config is not a replay. Only its use by run_test consumes it.
-pub fn reads(context: Context, observation: Observation, matching: bool) -> bool {
-  match (context, observation) {
+pub fn reads(ctx: Context, observed: Observation, matching: bool) -> bool {
+  match (ctx, observed) {
     | (Context::Fixture, Observation::Include) | (Context::Quint, Observation::Runner | Observation::RunTest) => {
       matching
     },
@@ -31,14 +31,14 @@ pub fn reads(context: Context, observation: Observation, matching: bool) -> bool
 
 /// Check the generator of the configuration consumed by run_test.
 pub fn configured_read(
-  context: Context,
+  ctx: Context,
   runner: ConfigKind,
   generator: ConfigKind,
   source: SpecSource,
   same_path: bool,
 ) -> bool {
   match (runner, generator) {
-    | (ConfigKind::Test, ConfigKind::Test) | (ConfigKind::Run, ConfigKind::Run) => match (context, source) {
+    | (ConfigKind::Test, ConfigKind::Test) | (ConfigKind::Run, ConfigKind::Run) => match (ctx, source) {
       | (Context::Fixture, _) | (_, SpecSource::Other) => false,
       | _ => same_path,
     },
@@ -47,16 +47,16 @@ pub fn configured_read(
 }
 
 /// A Quint test generates the replay from its driver's attribute.
-pub fn driver_read(context: Context, driver: bool, same_path: bool) -> bool {
-  match context {
+pub fn driver_read(ctx: Context, driver: bool, same_path: bool) -> bool {
+  match ctx {
     | Context::Quint => driver && same_path,
     | _ => false,
   }
 }
 
 /// Only a negative control may run a copy derived from the registered spec.
-pub fn mutant_read(context: Context, negative: bool, derived: bool) -> bool {
-  match context {
+pub fn mutant_read(ctx: Context, negative: bool, derived: bool) -> bool {
+  match ctx {
     | Context::Fixture => false,
     | _ => negative && derived,
   }

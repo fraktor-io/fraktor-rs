@@ -33,19 +33,19 @@ def resolve (outer : Bool) (binding : Option Bool) : Result Bool := do
     Source: 'trace-read-domain/src/lib.rs', lines 23:0-30:1
     Visibility: public -/
 def reads
-  (context : context.Context) (observation : observation.Observation)
+  (ctx : context.Context) (observed : observation.Observation)
   (matching : Bool) :
   Result Bool
   := do
-  match context with
+  match ctx with
   | context.Context.Fixture =>
-    match observation with
+    match observed with
     | observation.Observation.Include => ok matching
     | observation.Observation.Runner => ok false
     | observation.Observation.NamedConfig => ok false
     | observation.Observation.RunTest => ok false
   | context.Context.Quint =>
-    match observation with
+    match observed with
     | observation.Observation.Include => ok false
     | observation.Observation.Runner => ok matching
     | observation.Observation.NamedConfig => ok false
@@ -55,7 +55,7 @@ def reads
     Source: 'trace-read-domain/src/lib.rs', lines 33:0-47:1
     Visibility: public -/
 def configured_read
-  (context : context.Context) (runner : config_kind.ConfigKind)
+  (ctx : context.Context) (runner : config_kind.ConfigKind)
   (generator : config_kind.ConfigKind) (source : spec_source.SpecSource)
   (same_path : Bool) :
   Result Bool
@@ -64,7 +64,7 @@ def configured_read
   | config_kind.ConfigKind.Test =>
     match generator with
     | config_kind.ConfigKind.Test =>
-      match context with
+      match ctx with
       | context.Context.Fixture => ok false
       | context.Context.Quint =>
         match source with
@@ -77,7 +77,7 @@ def configured_read
     match generator with
     | config_kind.ConfigKind.Test => ok false
     | config_kind.ConfigKind.Run =>
-      match context with
+      match ctx with
       | context.Context.Fixture => ok false
       | context.Context.Quint =>
         match source with
@@ -91,10 +91,10 @@ def configured_read
     Source: 'trace-read-domain/src/lib.rs', lines 50:0-55:1
     Visibility: public -/
 def driver_read
-  (context : context.Context) (driver : Bool) (same_path : Bool) :
+  (ctx : context.Context) (driver : Bool) (same_path : Bool) :
   Result Bool
   := do
-  match context with
+  match ctx with
   | context.Context.Fixture => ok false
   | context.Context.Quint => if driver
                              then ok same_path
@@ -104,10 +104,10 @@ def driver_read
     Source: 'trace-read-domain/src/lib.rs', lines 58:0-63:1
     Visibility: public -/
 def mutant_read
-  (context : context.Context) (negative : Bool) (derived : Bool) :
+  (ctx : context.Context) (negative : Bool) (derived : Bool) :
   Result Bool
   := do
-  match context with
+  match ctx with
   | context.Context.Fixture => ok false
   | context.Context.Quint => if negative
                              then ok derived
