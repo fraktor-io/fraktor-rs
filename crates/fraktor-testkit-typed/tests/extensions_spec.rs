@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::extension::{
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::library_extension;
 use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::adapter::ClassicActorSystemOps;
+use fraktor_actor_typed::adapter::classic::ClassicActorSystemOps;
 use fraktor_actor_typed::behavior::Behaviors;
 use fraktor_actor_typed::extension::{Extension, ExtensionId, ExtensionKey, ExtensionSetup, TypedExtensionsSetup};
 use fraktor_actor_typed::logging::LogLevel;

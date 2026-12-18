@@ -31,7 +31,7 @@ use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDeadline;
+use crate::kernel::actor::actor_system::blocking::WaitDeadline;
 use crate::kernel::actor::ActorSelection;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{

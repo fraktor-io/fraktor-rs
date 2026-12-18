@@ -34,7 +34,8 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_port::{IoErrorKind, PortIoError, TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
+use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use serde::Deserialize;
 
 const IN: InletId = InletId::new(0);

@@ -29,7 +29,7 @@ use crate::kernel::{
   error::{AbruptStageTerminationError, BufferOverflowError, StreamError},
   operators::{OverflowStrategy, SharedCore, SourceStage},
   shape::OutletId,
-  stage::{CreateContext, FeedbackPromise, OutHandler, StageContext, StageLogic},
+  stage::{callback::FeedbackPromise, CreateContext, OutHandler, StageContext, StageLogic},
 };
 
 const OUT: OutletId = OutletId::new(0);

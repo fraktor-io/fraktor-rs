@@ -24,7 +24,7 @@ mod support {
 }
 
 use fraktor_remote_kernel::kernel::{
-  flush::{FlushOnShutdownCoordinator, FlushShutdownState},
+  flush::flush_on_shutdown::{FlushOnShutdownCoordinator, FlushShutdownState},
   large_message::LargeMessageRouter,
 };
 use serde_json::{json, Value};

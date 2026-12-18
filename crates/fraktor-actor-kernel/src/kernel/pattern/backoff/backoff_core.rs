@@ -26,7 +26,8 @@ use crate::kernel::actor::{ActorContext, Props};
 use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::{BackoffResetPolicy, ResetRestartCount, StartChild};
 use crate::kernel::pattern::{
-  calculate_delay, CurrentChild, GetCurrentChild, GetRestartCount, HandlingWhileStopped, Reset, RestartCount,
+  backoff::CurrentChild, backoff::GetCurrentChild, backoff::GetRestartCount, backoff::HandlingWhileStopped,
+  backoff::Reset, backoff::RestartCount, calculate_delay,
 };
 
 /// Mirrors `org.apache.pekko.pattern.HandleBackoff`.

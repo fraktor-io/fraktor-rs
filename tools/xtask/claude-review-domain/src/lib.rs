@@ -123,7 +123,7 @@ impl Decision {
   pub const fn notice(self) -> &'static str {
     match self {
       | Self::Review => "the advisory review runs",
-      | Self::NoKey => "ANTHROPIC_API_KEY is not configured, so the advisory review is skipped",
+      | Self::NoKey => "no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered, so the review is skipped",
       | Self::NotPullRequest => "the comment is not on a pull request",
       | Self::NotRequested => "the comment does not mention @claude",
       | Self::Unauthorized => "only an owner, member or collaborator may request a review",
@@ -216,4 +216,206 @@ pub fn comment(sha: &str, summary: &str) -> Option<String> {
   Some(format!(
     "{MARKER_OPEN}{sha}{MARKER_CLOSE}\n### Claude advisory review (non-blocking)\n\nReviewed head `{sha}`.\n\n{summary}\n"
   ))
+}
+
+/// One of the repository secrets `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3`, or none.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyChoice {
+  Key1,
+  Key2,
+  Key3,
+  NoKey,
+}
+
+/// The keys a run tries, in order. Only registered keys appear, each once, then `NoKey`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyOrder {
+  pub first: KeyChoice,
+  pub second: KeyChoice,
+  pub third: KeyChoice,
+}
+
+/// How far the registered keys are rotated for the current time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Shift {
+  Zero,
+  One,
+  Two,
+}
+
+/// The registered keys in their fixed order.
+pub fn registered(key1: bool, key2: bool, key3: bool) -> KeyOrder {
+  let none = KeyChoice::NoKey;
+  let (first, second, third) = if key1 {
+    if key2 {
+      (KeyChoice::Key1, KeyChoice::Key2, if key3 { KeyChoice::Key3 } else { none })
+    } else if key3 {
+      (KeyChoice::Key1, KeyChoice::Key3, none)
+    } else {
+      (KeyChoice::Key1, none, none)
+    }
+  } else if key2 {
+    (KeyChoice::Key2, if key3 { KeyChoice::Key3 } else { none }, none)
+  } else if key3 {
+    (KeyChoice::Key3, none, none)
+  } else {
+    (none, none, none)
+  };
+  KeyOrder { first, second, third }
+}
+
+/// How many keys are registered.
+pub fn registered_count(key1: bool, key2: bool, key3: bool) -> u64 {
+  if key1 {
+    if key2 {
+      if key3 { 3 } else { 2 }
+    } else if key3 {
+      2
+    } else {
+      1
+    }
+  } else if key2 {
+    if key3 { 2 } else { 1 }
+  } else if key3 {
+    1
+  } else {
+    0
+  }
+}
+
+/// The interval number `turn` advances the rotation by one place among `count` keys.
+pub fn shift(turn: u64, count: u64) -> Shift {
+  if count < 1 {
+    Shift::Zero
+  } else {
+    let place = turn % count;
+    if place < 1 {
+      Shift::Zero
+    } else if place < 2 {
+      Shift::One
+    } else {
+      Shift::Two
+    }
+  }
+}
+
+/// Rotates the registered prefix of `order`. A shift of two only occurs with three keys.
+pub fn rotate(order: KeyOrder, by: Shift) -> KeyOrder {
+  match by {
+    | Shift::Zero => order,
+    | Shift::One => match order.third {
+      | KeyChoice::NoKey => KeyOrder { first: order.second, second: order.first, third: order.third },
+      | _ => KeyOrder { first: order.second, second: order.third, third: order.first },
+    },
+    | Shift::Two => KeyOrder { first: order.third, second: order.first, third: order.second },
+  }
+}
+
+/// The keys to try at `unix_seconds`: the registered keys, rotated by one place every 60
+/// seconds, so concurrent runs spread over the keys without any shared state.
+pub fn try_order(unix_seconds: u64, key1: bool, key2: bool, key3: bool) -> KeyOrder {
+  let turn = unix_seconds / 60;
+  rotate(registered(key1, key2, key3), shift(turn, registered_count(key1, key2, key3)))
+}
+
+/// How many keys a run has tried so far.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Tried {
+  Zero,
+  One,
+  Two,
+  Three,
+}
+
+/// How one attempt ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+  Reviewed,
+  KeyFailure,
+  OtherFailure,
+}
+
+/// What a run does next.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Step {
+  Try(KeyChoice),
+  Reviewed,
+  Stopped,
+  Exhausted,
+  Unconfigured,
+}
+
+/// A failed attempt moves on only when the key itself failed: authentication, rate limit, or
+/// exhausted credit. A failure of the review or of the pull request content stops the run.
+pub fn classify(succeeded: bool, key_error: bool) -> Outcome {
+  if succeeded {
+    Outcome::Reviewed
+  } else if key_error {
+    Outcome::KeyFailure
+  } else {
+    Outcome::OtherFailure
+  }
+}
+
+fn attempt(key: KeyChoice, none_left: Step) -> Step {
+  match key {
+    | KeyChoice::NoKey => none_left,
+    | _ => Step::Try(key),
+  }
+}
+
+/// The next step after `tried` attempts, the last of which ended in `last`.
+pub fn next_step(order: KeyOrder, tried: Tried, last: Outcome) -> Step {
+  match tried {
+    | Tried::Zero => attempt(order.first, Step::Unconfigured),
+    | _ => match last {
+      | Outcome::Reviewed => Step::Reviewed,
+      | Outcome::OtherFailure => Step::Stopped,
+      | Outcome::KeyFailure => match tried {
+        | Tried::One => attempt(order.second, Step::Exhausted),
+        | Tried::Two => attempt(order.third, Step::Exhausted),
+        | _ => Step::Exhausted,
+      },
+    },
+  }
+}
+
+/// The SDK error codes that mean the key, not the review, failed.
+pub fn is_key_error(code: &str) -> bool {
+  matches!(code, "authentication_failed" | "rate_limit" | "billing_error")
+}
+
+impl KeyChoice {
+  /// The secret's number, or `none`.
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Key1 => "1",
+      | Self::Key2 => "2",
+      | Self::Key3 => "3",
+      | Self::NoKey => "none",
+    }
+  }
+
+  pub fn parse(code: &str) -> Option<Self> {
+    match code {
+      | "1" => Some(Self::Key1),
+      | "2" => Some(Self::Key2),
+      | "3" => Some(Self::Key3),
+      | "none" => Some(Self::NoKey),
+      | _ => None,
+    }
+  }
+}
+
+impl Step {
+  /// The reason a run ends, for the job summary.
+  pub const fn reason(self) -> &'static str {
+    match self {
+      | Self::Try(_) => "try",
+      | Self::Reviewed => "reviewed",
+      | Self::Stopped => "stopped: the review failed for a reason other than its key",
+      | Self::Exhausted => "skipped: every registered key failed (authentication, rate limit, or credit)",
+      | Self::Unconfigured => "skipped: no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered",
+    }
+  }
 }
