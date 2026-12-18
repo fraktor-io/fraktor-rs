@@ -223,8 +223,8 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
 ];
 /// The reviewed concurrency group of every workflow a push to main starts, with whitespace collapsed (#1217).
 /// GitHub keeps at most one pending run per group and ends the replaced one as `cancelled`, so each group gives a
-/// push to main a group of its own by naming `github.sha`. CodeQL, CodSpeed and Security run on main on schedules
-/// only and have no row, so a push trigger added back to one of them is rejected.
+/// push to main a group of its own by naming `github.sha`. CodeQL, CodSpeed, Security and Lean Verify run on
+/// main on schedules only and have no row, so a push trigger added back to one of them is rejected.
 pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
   (
     "main-smoke.yml",
@@ -237,13 +237,6 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
      github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/main' && \
      github.run_attempt == '1' && format('docs-ci-push-main-{0}', github.sha) || format('docs-ci-run-{0}-{1}', \
      github.run_id, github.run_attempt) }}",
-  ),
-  (
-    "lean-verify.yml",
-    "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('lean-verify-pr-{0}', \
-     github.event.pull_request.number) || (github.event_name == 'schedule' || github.event_name == \
-     'workflow_dispatch') && 'lean-verify-full' || github.event_name == 'push' && format('lean-verify-push-{0}', \
-     github.sha) || format('lean-verify-run-{0}', github.run_id) }}",
   ),
   (
     "line-count.yml",
@@ -272,6 +265,8 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
 ];
 /// The `cancel-in-progress` values that are false on a push, so no run started by a push to main is cancelled.
 pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
+/// The cron of Lean Verify's full proof of main: once an hour, never on a push (#1217).
+pub const LEAN_SCHEDULE: &str = "17 * * * *";
 /// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217).
 pub const HEAVY_SCHEDULE: &str = "17 * * * *";
 /// The runner of both main-smoke.yml jobs: the self-hosted fraktor-pr pool, never GitHub's runners (#1217).

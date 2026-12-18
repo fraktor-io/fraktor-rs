@@ -17,7 +17,7 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence,
   MainCadenceFault, MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK,
-  EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, MAIN_PUSH_CANCEL,
+  EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
   MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
@@ -454,8 +454,8 @@ fn events(name: &str, doc: &Value) -> bool {
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
       || (name != "ci.yml" && on["merge_group"]["types"] != json!(["checks_requested"]))
-      || (name == "lean-verify.yml" && on["push"]["branches"] != json!(["main"]))
-      || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml") && on.get("push").is_some())
+      || (name == "lean-verify.yml" && on["schedule"] != json!([{ "cron": LEAN_SCHEDULE }]))
+      || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml" | "lean-verify.yml") && on.get("push").is_some())
     {
       return false;
     }

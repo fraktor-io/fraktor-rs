@@ -11,13 +11,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
-  push:
-    branches: [main]
   workflow_dispatch:
+  # A push to main starts no proof (#1217). The merge group already proved the
+  # targets its change touches on the tree that lands on main, and a push that
+  # changes a shared input would select all targets again. main is proved in
+  # full once an hour, with ci.yml's heavy checks. The run on main also keeps
+  # the caches below alive, since GitHub evicts a cache that is not read for 7
+  # days.
   schedule:
-    # Weekly, Monday 03:00 JST. The run on main also keeps the caches below
-    # alive, since GitHub evicts a cache that is not read for 7 days.
-    - cron: "0 18 * * 0"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read

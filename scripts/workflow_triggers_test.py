@@ -2097,6 +2097,11 @@ class MainRunsAreNeverReplaced(unittest.TestCase):
             self.assertFalse(runs_share_a_group(self.ci, event), event)
         self.assertFalse(self.ci["concurrency"]["cancel-in-progress"])
 
+    def test_lean_verify_proves_main_hourly_and_never_on_a_push(self):
+        on = load("lean-verify.yml")["on"]
+        self.assertNotIn("push", on)
+        self.assertEqual(on["schedule"], [{"cron": "17 * * * *"}])
+
     def test_each_push_smoke_job_runs_on_the_fraktor_pr_pool(self):
         for name, job in self.smoke["jobs"].items():
             self.assertEqual(job["runs-on"], COMMON_PR_LABELS, name)

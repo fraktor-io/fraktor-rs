@@ -329,6 +329,19 @@ fn workflow_and_local_drift_are_rejected() {
       "format('docs-ci-main-{0}', github.sha)",
       "docs-ci.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
     ),
+    // Lean Verify proves main hourly, never on a push (#1217).
+    (
+      ".github/workflows/lean-verify.yml",
+      "  workflow_dispatch:\n",
+      "  push:\n    branches: [main]\n  workflow_dispatch:\n",
+      "lean-verify.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
+    ),
+    (
+      ".github/workflows/lean-verify.yml",
+      "cron: \"17 * * * *\"",
+      "cron: \"0 18 * * 0\"",
+      "runner or event contract changed in lean-verify.yml",
+    ),
     // CodeQL, CodSpeed and Security run on main on schedules only (#1217): a push trigger added back is rejected.
     (
       ".github/workflows/codeql.yml",

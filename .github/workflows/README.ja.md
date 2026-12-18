@@ -52,9 +52,9 @@ flowchart TD
     subgraph L3["第 3 層: push main と schedule (安全網、キャッシュ生成、定期監査)"]
         Push_Main["main への push"]
         CI_Main["ci.yml (Rust と Quint の安全網; main でのみ rust-cache を保存)"]
-        Docs_Main["docs-ci.yml, lean-verify.yml, line-count.yml, scorecard.yml"]
+        Docs_Main["docs-ci.yml, line-count.yml, scorecard.yml"]
         Quint_Net["quint-net.yml (CI 失敗時に workflow_run で追跡 Issue を作成)"]
-        Sched["定期監査: quint-verify (週次), lean-verify (週次), ignored-tests (日次), bench-actor-compare (日次), fuzz (日次), security (日次), codeql (週次と日次), codspeed (日次), requirements-trace-daily (日次), line-count (日次), linux-coverage (日次), scorecard (週次), spec-port-gaps (週次)"]
+        Sched["定期監査: quint-verify (週次), lean-verify (毎時、全ターゲット), ignored-tests (日次), bench-actor-compare (日次), fuzz (日次), security (日次), codeql (週次と日次), codspeed (日次), requirements-trace-daily (日次), line-count (日次), linux-coverage (日次), scorecard (週次), spec-port-gaps (週次)"]
 
         MG_Gates --> Push_Main
         Push_Main --> CI_Main
@@ -74,7 +74,7 @@ flowchart TD
 | [`docs-ci.yml`](docs-ci.yml) (`Docs CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch` | 全ジョブ `ubuntu-latest` | ドキュメントの公開衛生検査、Web サイトのビルドと検証、ドキュメント意味検証を、`pull_request` と `merge_group` では変更に応じて選んで独立実行する | `Docs CI Gate` |
 | [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知とゲートは `ubuntu-latest`。シャード、変更スペックのフル検証、時間余裕の確認は `merge_group` で `[self-hosted, linux, fraktor-mq]`、同一リポジトリ PR で `[self-hosted, linux, fraktor, fraktor-pr]`、フォーク PR で `ubuntu-latest`。定期・手動のフル実行は `[self-hosted, linux, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で、`pull_request` と `merge_group` の両方で実行する | `Quint Verify Gate` |
 | [`quint-result-record.yml`](quint-result-record.yml) (`Quint Result Record`) | `workflow_run`（`Quint Verify`、`completed`） | `ubuntu-latest` | 同一リポジトリの PR で Quint Verify が通した spec を、`refs/heads/main` スコープの Actions キャッシュに記録する（`scripts/quint_result_record.py`）。同じ入力の後続実行はその spec を飛ばす（#597） | なし（実行後の記録係） |
-| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch`、`schedule`（`0 18 * * 0`、週次） | 変更検知・ゲートは `ubuntu-latest`。`verify` は同一リポジトリ PR・`merge_group`・`push: main`・定期実行で `[self-hosted, linux, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
+| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`workflow_dispatch`、`schedule`（`17 * * * *`、`main` で毎時、全ターゲット。`main` への push では証明しない、#1217） | 変更検知・ゲートは `ubuntu-latest`。`verify` は同一リポジトリ PR・`merge_group`・定期実行で `[self-hosted, linux, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
 | [`bug-pr-mbt.yml`](bug-pr-mbt.yml) (`Bug PR MBT`) | `pull_request`（`main`: `opened`, `reopened`, `synchronize`）、`merge_group`（`checks_requested`） | `ubuntu-latest` | `bug` Issue を閉じる PR を判定し、MBT 証跡を報告（`scripts/bug_pr_mbt.py`）するとともに、シフトレフト記述を強制検証（`scripts/bug_pr_shift_left.py --enforce`）する | `Bug PR MBT evidence` |
 | [`requirements-trace.yml`](requirements-trace.yml) (`Requirements trace`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`、要件・crate・ledger・replay・検証ツールにパス限定）、`merge_group`（`checks_requested`） | `ubuntu-latest` | 今回の変更が要件トレーサビリティの新たな切れ目を増やしていないかを差分で検査する | なし（`Requirements trace (changed)`、非必須） |
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |

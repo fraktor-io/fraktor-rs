@@ -12,7 +12,8 @@ use workflows_domain::{EVENTS, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
-const LEAN: &str = include_str!("../../../.github/workflows/lean-verify.yml");
+// A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
+const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
 const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
 
 fn cli(root: &Path) -> Command {
@@ -70,7 +71,7 @@ fn mutate(s: &mut String, from: &str, to: &str) {
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
-  let mut lean = LEAN.to_owned();
+  let mut readiness = READINESS.to_owned();
   let mut smoke = SMOKE.to_owned();
   let mut cmd = cli(root);
   match case {
@@ -91,16 +92,18 @@ fn replay(root: &Path, case: &str) -> bool {
       "      - name: cargo fmt\n        run: cargo fmt --check\n      - name: cargo fmt",
     ),
     | "skip" => mutate(&mut ci, "      - name: cargo clippy\n", "      - name: cargo clippy\n        if: false\n"),
-    | "unguarded" => mutate(&mut lean, "\nconcurrency:\n", "\nx-concurrency:\n"),
-    | "unsharded" => mutate(&mut lean, "format('lean-verify-push-{0}', github.sha)", "'lean-verify-push'"),
-    | "cancelling" => mutate(
-      &mut lean,
-      "cancel-in-progress: ${{ github.event.action == 'synchronize' }}",
-      "cancel-in-progress: true",
+    | "unguarded" => mutate(&mut readiness, "\nconcurrency:\n", "\nx-concurrency:\n"),
+    | "unsharded" => mutate(
+      &mut readiness,
+      "format('pr-readiness-tests-push-{0}', github.sha)",
+      "'pr-readiness-tests-push'",
     ),
-    | "regrouped" => {
-      mutate(&mut lean, "format('lean-verify-push-{0}', github.sha)", "format('lean-verify-main-{0}', github.sha)")
-    },
+    | "cancelling" => mutate(&mut readiness, "cancel-in-progress: false", "cancel-in-progress: true"),
+    | "regrouped" => mutate(
+      &mut readiness,
+      "format('pr-readiness-tests-push-{0}', github.sha)",
+      "format('pr-readiness-tests-main-{0}', github.sha)",
+    ),
     | "heavy-push" => mutate(
       &mut ci,
       "  schedule:\n    - cron: '17 * * * *'",
@@ -142,7 +145,7 @@ fn replay(root: &Path, case: &str) -> bool {
     )
     .unwrap();
   }
-  fs::write(root.join(".github/workflows/lean-verify.yml"), lean).unwrap();
+  fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
   fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
   #[cfg(unix)]
   symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"), root.join("scripts")).unwrap();
@@ -152,15 +155,17 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   assert!(matches!(result.status.code(), Some(0 | 1)));
   let diagnostic = match case {
-    | "unguarded" => Some("lean-verify.yml: a push to main starts it without a concurrency block (#1217)"),
+    | "unguarded" => Some("pr-readiness-tests.yml: a push to main starts it without a concurrency block (#1217)"),
     | "unsharded" => Some(
-      "lean-verify.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
+      "pr-readiness-tests.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",
     ),
     | "cancelling" => {
-      Some("lean-verify.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)")
+      Some("pr-readiness-tests.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)")
     },
-    | "regrouped" => Some("lean-verify.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)"),
+    | "regrouped" => {
+      Some("pr-readiness-tests.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)")
+    },
     | "heavy-push" => Some("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)"),
     | "unscheduled" => Some("ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)"),
     | "bloated" => Some("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
