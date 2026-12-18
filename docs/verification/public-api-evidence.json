@@ -622,6 +622,27 @@
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
+  "fsm-handle-reentry": {
+    "mbt": [
+      "fsm-handle-reentry"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_handle_reentry.qnt#invariant"
+    ],
+    "scope": "FsmHandle snapshot and state-name operations run user Clone, PartialEq, Drop, and data-cloner callbacks outside the handle lock and publish snapshots only after user code completes."
+  },
+  "fsm-test-support-control": {
+    "mbt": [
+      "test-fsm-ref",
+      "fsm-timing-boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#invariant",
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#syncSetStateKeepsReservations",
+      "crates/fraktor-actor/specs/fsm_timing.qnt#invariant"
+    ],
+    "scope": "FsmHandle synchronous set_state, sentinel ordering, timer and state-timer mirror records, lifecycle markers, and FsmDataSlot single-use transfer exercised through TestFsmRef and FSM timing MBT replays."
+  },
   "fsm-transition": {
     "lean": [
       "tools/lean/FsmTransition/Proofs.lean#termination_decision_refines",

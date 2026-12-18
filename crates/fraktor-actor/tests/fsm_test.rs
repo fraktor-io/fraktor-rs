@@ -58,7 +58,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, EventSink, LogEvent, LogLevel, Warning};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_kernel::kernel::actor::test_support::{FsmControl, FsmTimerKind};
+use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::{DeadLetter, SuppressedDeadLetter},
   Actor, ActorContext, CurrentState, DebugSettings, Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView, PoisonPill,

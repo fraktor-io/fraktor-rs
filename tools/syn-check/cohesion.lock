@@ -12,7 +12,6 @@ crates/fraktor-actor-kernel/src/kernel/actor/actor_system/coordinated_shutdown c
 crates/fraktor-actor-kernel/src/kernel/actor/extension extension 9
 crates/fraktor-actor-kernel/src/kernel/actor/logging - 27
 crates/fraktor-actor-kernel/src/kernel/actor/logging log 6
-crates/fraktor-actor-kernel/src/kernel/actor/test_support fsm 6
 crates/fraktor-actor-kernel/src/kernel/dispatch - 53
 crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6
 crates/fraktor-actor-kernel/src/kernel/executor - 35

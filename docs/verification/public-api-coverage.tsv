@@ -1480,8 +1480,8 @@ pub enum fraktor_actor_kernel::kernel::actor::supervision::Directive	gap-actor-e
 pub enum fraktor_actor_kernel::kernel::actor::supervision::FailureKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::supervision::RestartWindow	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::test_support::FsmControl<S, D>	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::test_support::FsmTimerKind	gap-actor-executor
+pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl<S, D>	data-value
+pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind	data-value
 pub enum fraktor_actor_kernel::kernel::bytes::ByteBufferError	serialization-buffer
 pub enum fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder	gap-collections
 pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	gap-collections
@@ -2517,41 +2517,41 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::receive_t
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::send_probe(&self, target: &ActorRef) -> u64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::send_read_probe(&self, target: &ActorRef) -> u64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::classify(dead_letter: &DeadLetter, local_dead_letters: &ActorRef) -> Option<Self>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmDataSlot::new(data: D) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmDataSlot::take(&self) -> Option<D>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::actor_ref(&self) -> Option<ActorRef>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::allocate_sequence(&self) -> u64	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::clear_snapshot(&self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::generation(&self) -> u64	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::has_started(&self) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::has_state_function(&self, state: &S) -> bool where S: PartialEq	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::install(&self, snapshot: Option<(&S, &D)>, data_cloner: FsmDataCloner<D>) where S: Clone	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::is_state_timer_active(&self) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::is_timer_active(&self, name: &str) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::mark_started(&self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::new() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::next_generation(&self) -> u64	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::note_processed(&self, sequence: u64)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::processed_sequence(&self) -> u64	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::remove_timer_record(&self, name: &str)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::send_sentinel(&self) -> u64 where S: Send + Sync + 'static, D: Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::set_actor_ref(&self, actor_ref: ActorRef)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::set_state_names(&self, names: Vec<S>)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::set_state_on_caller(&self, system: &WeakActorSystem, state: Option<S>, data: Option<D>, timeout: Option<Duration>, stop_reason: Option<FsmStopReason>, drive_until: impl FnOnce(&dyn Fn() -> bool)) -> Result<Option<Duration>, String> where S: Clone + PartialEq + Send + Sync + 'static, D: Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::set_state_timer(&self, record: Option<FsmStateTimerRecord>, active: bool)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::set_timer_record(&self, name: &str, record: FsmTimerRecord)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::state_data(&self) -> Option<D> where D: Clone + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::state_name(&self) -> Option<S> where S: Clone	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::state_timer_record(&self) -> Option<FsmStateTimerRecord>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::timer_records(&self) -> Vec<(String, FsmTimerRecord)>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmHandle::write_snapshot(&self, state: &S, data: &D) where S: Clone	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmStateTimerRecord::delay(&self) -> Duration	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmStateTimerRecord::generation(&self) -> u64	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmStateTimerRecord::new(generation: u64, delay: Duration) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::delay(&self) -> Duration	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::generation(&self) -> u64	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::kind(&self) -> FsmTimerKind	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::new(generation: u64, kind: FsmTimerKind, delay: Duration) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot::new(data: D) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot::take(&self) -> Option<D>	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::actor_ref(&self) -> Option<ActorRef>	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::allocate_sequence(&self) -> u64	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::clear_snapshot(&self)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::generation(&self) -> u64	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::has_started(&self) -> bool	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::has_state_function(&self, state: &S) -> bool where S: PartialEq	fsm-handle-reentry
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::install(&self, snapshot: Option<(&S, &D)>, data_cloner: FsmDataCloner<D>) where S: Clone	fsm-handle-reentry
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::is_state_timer_active(&self) -> bool	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::is_timer_active(&self, name: &str) -> bool	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::mark_started(&self)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::new() -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::next_generation(&self) -> u64	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::note_processed(&self, sequence: u64)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::processed_sequence(&self) -> u64	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::remove_timer_record(&self, name: &str)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::send_sentinel(&self) -> u64 where S: Send + Sync + 'static, D: Send + 'static	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_actor_ref(&self, actor_ref: ActorRef)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_names(&self, names: Vec<S>)	fsm-handle-reentry
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_on_caller(&self, system: &WeakActorSystem, state: Option<S>, data: Option<D>, timeout: Option<Duration>, stop_reason: Option<FsmStopReason>, drive_until: impl FnOnce(&dyn Fn() -> bool)) -> Result<Option<Duration>, String> where S: Clone + PartialEq + Send + Sync + 'static, D: Send + 'static	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_state_timer(&self, record: Option<FsmStateTimerRecord>, active: bool)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::set_timer_record(&self, name: &str, record: FsmTimerRecord)	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_data(&self) -> Option<D> where D: Clone + 'static	fsm-handle-reentry
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_name(&self) -> Option<S> where S: Clone	fsm-handle-reentry
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::state_timer_record(&self) -> Option<FsmStateTimerRecord>	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::timer_records(&self) -> Vec<(String, FsmTimerRecord)>	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::write_snapshot(&self, state: &S, data: &D) where S: Clone	fsm-handle-reentry
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::delay(&self) -> Duration	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::generation(&self) -> u64	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord::new(generation: u64, delay: Duration) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::delay(&self) -> Duration	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::generation(&self) -> u64	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::kind(&self) -> FsmTimerKind	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::new(generation: u64, kind: FsmTimerKind, delay: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::allocate(capacity: usize) -> Self	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::clear(&mut self)	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::flip(&mut self)	serialization-buffer
@@ -6159,14 +6159,14 @@ pub fraktor_actor_kernel::kernel::actor::supervision::RestartWindow::Within(Dura
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::SystemMessage	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::WithSender	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind::WithoutSender	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmControl::CancelTimer { sequence: u64, name: String }	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmControl::Sentinel { sequence: u64 }	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmControl::SetState { sequence: u64, state: Option<S>, data: Option<FsmDataSlot<D>>, timeout: Option<Duration> }	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmControl::StartTimer { sequence: u64, name: String, kind: FsmTimerKind, message: Message, delay: Duration }	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmControl::TimerMark { name: String, generation: u64 }	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmTimerKind::FixedDelay	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmTimerKind::FixedRate	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::test_support::FsmTimerKind::Single	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::CancelTimer { sequence: u64, name: String }	data-value
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::Sentinel { sequence: u64 }	data-value
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::SetState { sequence: u64, state: Option<S>, data: Option<FsmDataSlot<D>>, timeout: Option<Duration> }	data-value
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::StartTimer { sequence: u64, name: String, kind: FsmTimerKind, message: Message, delay: Duration }	data-value
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl::TimerMark { name: String, generation: u64 }	data-value
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind::FixedDelay	data-value
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind::FixedRate	data-value
+pub fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind::Single	data-value
 pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Overflow	serialization-buffer
 pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Underflow	serialization-buffer
 pub fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder::BigEndian	gap-collections
@@ -7465,6 +7465,7 @@ pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support	namespace
+pub mod fraktor_actor_kernel::kernel::actor::test_support::fsm	namespace
 pub mod fraktor_actor_kernel::kernel::bytes	namespace
 pub mod fraktor_actor_kernel::kernel::bytes::byte_iterator	namespace
 pub mod fraktor_actor_kernel::kernel::bytes::byte_string	namespace
@@ -7812,10 +7813,10 @@ pub struct fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorS
 pub struct fraktor_actor_kernel::kernel::actor::supervision::RestartLimit	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::test_support::ActorHandle	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::test_support::FsmDataSlot<D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::test_support::FsmHandle<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::test_support::FsmStateTimerRecord	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot<D>	data-value
+pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle<S, D>	data-value
+pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmStateTimerRecord	data-value
+pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord	data-value
 pub struct fraktor_actor_kernel::kernel::bytes::ByteBuffer	serialization-buffer
 pub struct fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteIterator	gap-collections
 pub struct fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteIteratorInputStream<'a>	gap-collections
@@ -8731,7 +8732,7 @@ pub trait fraktor_testkit::fraktorspec::FraktorSpecHooks	gap-testkit-state
 pub trait fraktor_testkit::test_kit::AutoPilot: Send	gap-testkit-state
 pub type fraktor_actor_kernel::kernel::actor::extension::ExtensionId::Ext	gap-actor-executor
 pub type fraktor_actor_kernel::kernel::actor::logging::Mdc = BTreeMap<String, MdcValue>	gap-actor-event
-pub type fraktor_actor_kernel::kernel::actor::test_support::FsmDataCloner<D> = Arc<dyn Fn(&D) -> Arc<dyn Any + Send + Sync> + Send + Sync>	gap-actor-executor
+pub type fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataCloner<D> = Arc<dyn Fn(&D) -> Arc<dyn Any + Send + Sync> + Send + Sync>	data-value
 pub type fraktor_actor_kernel::kernel::collections::index::ConcurrentMultiMap<K, V> = Index<K, V>	gap-collections
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portable-arc-alias

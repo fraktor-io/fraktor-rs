@@ -17,13 +17,14 @@
 //! The control messages a test sends to a state machine it drives.
 
 use alloc::string::String;
+use core::mem;
 use core::time::Duration;
 
 use portable_atomic::AtomicBool;
 use portable_atomic::Ordering;
 
-use crate::kernel::actor::test_support::FsmDataSlot;
-use crate::kernel::actor::test_support::FsmTimerKind;
+use crate::kernel::actor::test_support::fsm::FsmDataSlot;
+use crate::kernel::actor::test_support::fsm::FsmTimerKind;
 use crate::kernel::actor::FsmStopReason;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell};
@@ -37,10 +38,9 @@ use crate::kernel::sync::{Arc, LockCell};
 /// the machine itself carries it out in `receive`. The numbered variants
 /// carry the sequence number the test assigned when it sent them; the
 /// machine reports the highest number it has processed through its
-/// [`FsmHandle`](crate::kernel::actor::test_support::FsmHandle), which is
+/// [`FsmHandle`](crate::kernel::actor::test_support::fsm::FsmHandle), which is
 /// how a test waits until everything it sent has taken effect. The
 /// firing mark carries no number and never advances it.
-use core::mem;
 pub enum FsmControl<S, D> {
   /// Moves the machine as `setState` does: a `None` element keeps the
   /// current value, and `timeout` arms the state timer.

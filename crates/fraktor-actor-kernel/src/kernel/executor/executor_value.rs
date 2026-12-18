@@ -77,11 +77,11 @@ use super::{
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::WaitDrivers;
 #[cfg(feature = "test-support")]
+use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
+#[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorControl;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
-#[cfg(feature = "test-support")]
-use crate::kernel::actor::test_support::SyncSetStateReply;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::AcquireCell;
 #[cfg(feature = "blocking-api")]
