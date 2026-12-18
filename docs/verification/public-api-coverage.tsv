@@ -4461,6 +4461,10 @@ pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read 
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-scan-async
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::new<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-scan-async
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::new_optional<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-scan-async
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-scan-async
 pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncStatus)	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
@@ -8459,6 +8463,7 @@ pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-code
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDictCompress	stream-compression-codec-adaptor
+pub struct fraktor_stream_kernel::async_map::ScanAsyncStage<In, Out>	stream-scan-async
 pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStage<In, Out>	stream-map-async
 pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStatus	stream-map-async
 pub struct fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage<I, K, O>	stream-map-async-partitioned
