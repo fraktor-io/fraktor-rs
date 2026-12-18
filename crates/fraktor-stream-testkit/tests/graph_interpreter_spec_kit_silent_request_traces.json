@@ -1,0 +1,3 @@
+{
+"pushThenCompleteTest":[{"action":"init","events":[]},{"action":"requestDownstream","events":[]},{"action":"pushUpstream(1)","events":[{"kind":"OnNext","label":"downstream","value":1}]},{"action":"requestDownstream","events":[]},{"action":"pushUpstream(2)","events":[{"kind":"OnNext","label":"downstream","value":2}]},{"action":"completeUpstream","events":[{"kind":"OnComplete","label":"downstream","value":0}]}]
+}

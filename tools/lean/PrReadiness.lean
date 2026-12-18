@@ -120,10 +120,11 @@ theorem refused_write_outcome (current allObserved : Bool) :
     (check_refusal current allObserved >>= refusal_fatal >>=
       fun fatal => reconcile_outcome .Complete fatal true) =
       ok (if current || !allObserved then Reconcile.Failure else Reconcile.Warning) := by
-  cases current <;> cases allObserved <;> rfl
+  cases current <;> cases allObserved <;>
+    simp [check_refusal, refusal_fatal, reconcile_outcome, bind_ok]
 
 theorem unverified_refusal_is_fatal :
-    refusal_fatal .Unverified = ok true := by rfl
+    refusal_fatal .Unverified = ok true := by simp [refusal_fatal]
 
 /-! Timed-out reads and explicitly refused transient writes have at most three attempts.
 A timed-out write stays in flight until a reread or the next run observes it. -/

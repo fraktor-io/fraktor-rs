@@ -19,7 +19,8 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use super::{DeliveryAck, DeliverySend, HopelessAssociationError};
+use super::DeliveryAck;
+use crate::kernel::reliable_delivery::reliable_delivery_supervisor::{DeliverySend, HopelessAssociationError};
 
 /// Bounded resend buffer for sequenced system messages awaiting acknowledgement.
 #[derive(Debug, Clone, PartialEq, Eq)]

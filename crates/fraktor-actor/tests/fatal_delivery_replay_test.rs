@@ -39,7 +39,8 @@ use fraktor_actor_kernel::kernel::actor::actor_system::{
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, PoisonPill, Props, RegisterTerminationHook, TerminationHook, TerminationHookDone,
+  system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
+  Actor, ActorContext, PoisonPill, Props,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
