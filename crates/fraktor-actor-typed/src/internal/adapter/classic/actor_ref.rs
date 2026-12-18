@@ -21,7 +21,7 @@ use core::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::{actor_ref::ActorRefImpl, adapter::CarriedMessage};
+use crate::internal::{actor_ref::ActorRefImpl, adapter::carried::CarriedMessage};
 
 /// The typed reference to an actor that runs in a kernel system.
 ///

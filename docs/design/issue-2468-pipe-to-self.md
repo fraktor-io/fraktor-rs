@@ -61,7 +61,7 @@ Rust の future は poll されないと進まず、poll はその future の中
 | `takePollerName`（名前の先取り） | MBT では最初の pipe の前に、受けたものを数える classic actor を `/system/pipe-to-self` に置く。poll 役は `PipeToSelfPoller::start` で `pipe-to-self-1` に始まり、`stopSystem` はそれを止める。先に住む actor が受けた数は、各段の観測で 0 であることを確かめる |
 | `wakeAfterStop`（停止の後の wake） | 源が持っていた waker で wake する。poller は `Done` なので何も渡さない |
 | `pipePending` の停止の後の分岐（`released`） | `PipeToSelfPoller::keep` が閉じた `PipeHandles` から返された handle をその場で `release` する |
-| 後の番（各 action の中の run） | `PipePollActor`（`crates/fraktor-actor-typed/src/internal/adapter/pipe_poll_actor.rs`）が受ける `PollPiped` と、`PipedRun::run` |
+| 後の番（各 action の中の run） | `PipePollActor`（`crates/fraktor-actor-typed/src/internal/adapter/pipe/poll_actor.rs`）が受ける `PollPiped` と、`PipedRun::run` |
 | `deliver`（関数は actor の中で動く） | `ActorContextAdapter::pipe_to_self_erased` が送る `AdaptMessage` と `ActorAdapter::with_safely_adapted` |
 | `completeBehindStop`・`stopActor` 後の `complete`、`deadLettered` | 止まった actor へ送った `AdaptMessage` は dead letters へ行く（kernel の mailbox） |
 | `starts`・`signals`（再起動） | `Behaviors::supervise(..).on_failure(restart)` と `Signal::PreRestart` |

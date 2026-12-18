@@ -192,7 +192,7 @@ fn replay_parked(json: &str) -> Result<(), ParkedDivergence> {
 
 #[test]
 fn parked_run_replays_the_close_and_park_orderings() {
-  let json = include_str!("../../../tests/typed_pipe_to_self_parked_run_traces.json");
+  let json = include_str!("../../../../tests/typed_pipe_to_self_parked_run_traces.json");
   if let Err(divergence) = replay_parked(json) {
     let (run, step, action, expected, actual) = *divergence;
     panic!("run {run} diverged at step {step} ({action}): expected {expected:?}, got {actual:?}");
@@ -201,7 +201,7 @@ fn parked_run_replays_the_close_and_park_orderings() {
 
 #[test]
 fn parked_run_rejects_parking_a_delayed_run_after_close() {
-  let json = include_str!("../../../tests/typed_pipe_to_self_parked_run_parks_run_after_close_traces.json");
+  let json = include_str!("../../../../tests/typed_pipe_to_self_parked_run_parks_run_after_close_traces.json");
   let divergence = replay_parked(json).expect_err("parks_run_after_close mutant must diverge from ParkedRun");
   assert_eq!(divergence.2, "parkDelayedRun");
   assert_eq!((divergence.3.parked_runs, divergence.4.parked_runs), (1, 0));

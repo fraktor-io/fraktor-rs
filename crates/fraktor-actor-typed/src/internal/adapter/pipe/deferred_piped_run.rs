@@ -24,7 +24,7 @@ use spin::Mutex;
 
 use crate::{
   context::PipedRun,
-  internal::adapter::{PipeHandles, PipePollActor},
+  internal::adapter::{pipe::PipeHandles, pipe::PipePollActor},
 };
 
 /// Hands a [`PipedRun`] back to the poller actor on a later scheduler tick,

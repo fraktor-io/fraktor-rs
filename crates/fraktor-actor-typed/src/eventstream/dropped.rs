@@ -21,7 +21,7 @@ use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef as ClassicActorRef, Dropped as ClassicDropped};
 
-use crate::internal::adapter::{CarriedMessage, LentMessage};
+use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 
 /// A message an actor discarded, observed on the system event stream, with
 /// typed payload inspection.

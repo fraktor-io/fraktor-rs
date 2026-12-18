@@ -22,7 +22,7 @@ use core::any::Any;
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
 use spin::Once;
 
-use crate::internal::{actor_ref::ActorRefImpl, adapter::CarriedMessage};
+use crate::internal::{actor_ref::ActorRefImpl, adapter::carried::CarriedMessage};
 
 /// The reference a context gives back for a child it spawned, before the
 /// caller restores the child's message type.

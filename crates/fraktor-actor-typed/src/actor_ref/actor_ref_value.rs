@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::{
 
 use crate::internal::{
   actor_ref::{ActorRefImpl, AnyActorRef, IgnoreRef, NarrowRef, NothingRef, UpcastRef},
-  adapter::ClassicRef,
+  adapter::classic::ClassicRef,
 };
 
 /// A handle that sends messages of type `T` to one actor.

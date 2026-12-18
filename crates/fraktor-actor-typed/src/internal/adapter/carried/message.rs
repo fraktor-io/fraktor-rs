@@ -25,10 +25,10 @@ use core::{
 use fraktor_actor_kernel::kernel::message::Message;
 use spin::Mutex;
 
-use crate::internal::adapter::{CarriedSlot, LentMessage};
+use crate::internal::adapter::{carried::CarriedSlot, carried::LentMessage};
 
 #[cfg(test)]
-#[path = "carried_message_test.rs"]
+#[path = "message_test.rs"]
 mod tests;
 
 /// A typed message on its way through the kernel, taken out once.
