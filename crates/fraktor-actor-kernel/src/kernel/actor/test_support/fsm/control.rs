@@ -23,9 +23,9 @@ use core::time::Duration;
 use portable_atomic::AtomicBool;
 use portable_atomic::Ordering;
 
+use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::test_support::fsm::FsmDataSlot;
 use crate::kernel::actor::test_support::fsm::FsmTimerKind;
-use crate::kernel::actor::FsmStopReason;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell};
 

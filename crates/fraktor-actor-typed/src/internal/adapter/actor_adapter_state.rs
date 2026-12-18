@@ -39,7 +39,10 @@ use crate::{
       TypedChildren,
     },
     supervision::TypedActorFailedError,
-    timer::{ActorTimers, ActorTimersHandle, ErasedTimerPayload},
+    timer::{
+      actor::{ActorTimers, ActorTimersHandle},
+      ErasedTimerPayload,
+    },
   },
 };
 

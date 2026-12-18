@@ -36,7 +36,10 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  stage::{AsyncCallback, AsyncFeedback, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{
+    callback::{AsyncCallback, AsyncFeedback},
+    InHandler, OutHandler, StageContext, StageLogic,
+  },
 };
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 use serde::Deserialize;

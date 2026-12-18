@@ -18,24 +18,5 @@
 //! (`ArteryTransport.scala:108-229,961-991`, `Association.scala:289-341,399-411,549-678,1210-1263`,
 //! `InboundQuarantineCheck.scala:43-83`).
 
-mod inbound_envelope_origin;
-mod inbound_packet;
-mod inbound_packet_kind;
-mod inbound_quarantine_check;
-mod inbound_quarantine_decision;
-mod inbound_quarantine_envelope;
-mod quarantine_association;
-mod quarantine_notice;
-mod quarantine_origin_policy;
-mod quarantine_send_outcome;
-
-pub use inbound_envelope_origin::InboundEnvelopeOrigin;
-pub use inbound_packet::InboundPacket;
-pub use inbound_packet_kind::InboundPacketKind;
-pub use inbound_quarantine_check::InboundQuarantineCheck;
-pub use inbound_quarantine_decision::InboundQuarantineDecision;
-pub use inbound_quarantine_envelope::InboundQuarantineEnvelope;
-pub use quarantine_association::QuarantineAssociation;
-pub use quarantine_notice::QuarantineNotice;
-pub use quarantine_origin_policy::QuarantineOriginPolicy;
-pub use quarantine_send_outcome::QuarantineSendOutcome;
+pub mod association;
+pub mod inbound_quarantine_check;

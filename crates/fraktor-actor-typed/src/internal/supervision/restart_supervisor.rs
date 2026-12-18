@@ -42,8 +42,8 @@ use crate::{
   logging::LogLevel,
 };
 
-use crate::internal::context::ErasedContextView;
-use crate::internal::context::RewrapBehaviorFn;
+use crate::internal::context::erased::ErasedContextView;
+use crate::internal::context::erased::RewrapBehaviorFn;
 use core::mem;
 
 #[cfg(test)]

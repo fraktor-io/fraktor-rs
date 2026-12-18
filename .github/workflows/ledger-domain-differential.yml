@@ -7,6 +7,7 @@ name: Ledger Domain Differential
 # Design: docs/design/tools-domain-lean.md.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - tools/ledger-domain/**
       - ledger/tools/**
@@ -22,6 +23,7 @@ concurrency:
 
 jobs:
   compare:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: Ledger domain against the ledger tools
     runs-on: ubuntu-24.04
     timeout-minutes: 15
