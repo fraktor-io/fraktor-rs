@@ -75,6 +75,7 @@ fn claude_review_contract_rejects_each_widening() {
     ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          track_progress: \"true\"\n", "jobs.review.steps[2].with.track_progress differs"),
     ("cancel-in-progress: true", "cancel-in-progress: false", "jobs.review.concurrency.cancel-in-progress differs"),
     ("claude-review-${{ github.event_name }}-", "claude-review-", "jobs.review.concurrency.group differs"),
+    ("-${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}\n", "\n", "jobs.review.concurrency.group differs"),
     ("timeout-minutes: 20", "timeout-minutes: 30", "jobs.review.timeout-minutes differs"),
     ("timeout-minutes: 20", "timeout-minutes: 16", "step timeouts of jobs.review must sum below its timeout"),
     ("timeout-minutes: 12", "timeout-minutes: 13", "jobs.gate.steps[3].timeout-minutes differs"),

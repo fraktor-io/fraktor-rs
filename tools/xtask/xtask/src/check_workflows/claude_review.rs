@@ -17,6 +17,8 @@ const AUTHORIZE: &str = "(github.event_name == 'pull_request' \
   && contains(github.event.comment.body, '@claude') \
   && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association))";
 const RUN: &str = "needs.gate.outputs.run == 'true'";
+/// Only runs the gate lets review share a group, so a skipping run cannot cancel a review.
+const REVIEWING: &str = "${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}";
 const KEY_CHECK: &str = "${{ secrets.ANTHROPIC_API_KEY != '' }}";
 const KEY: &str = "${{ secrets.ANTHROPIC_API_KEY }}";
 const TOKEN: &str = "${{ github.token }}";
@@ -115,7 +117,7 @@ fn review(actual: &Value) -> Value {
   json!({
     "name": "Claude review", "needs": "gate", "runs-on": "ubuntu-latest", "timeout-minutes": 20,
     "permissions": {"contents": "read", "pull-requests": "read"},
-    "concurrency": {"group": format!("claude-review-${{{{ github.event_name }}}}-{NUMBER}"), "cancel-in-progress": true},
+    "concurrency": {"group": format!("claude-review-${{{{ github.event_name }}}}-{NUMBER}-{REVIEWING}"), "cancel-in-progress": true},
     "outputs": {"summary": "${{ steps.review.outputs.structured_output }}"},
     "steps": [
       step(3, json!({"id": "checkout", "if": RUN,

@@ -102,8 +102,9 @@ jobs:
       contents: read
       pull-requests: read
     concurrency:
-      # A pull_request run's check sits on the PR head, so a comment run must not cancel it.
-      group: claude-review-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
+      # A pull_request run's check sits on the PR head, so a comment run must not cancel it. Only a
+      # run the gate lets review joins the per-PR group; a run that skips cannot cancel a review.
+      group: claude-review-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}
       cancel-in-progress: true
     outputs:
       summary: ${{ steps.review.outputs.structured_output }}
