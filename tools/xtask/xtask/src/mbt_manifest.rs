@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `mbt-manifest <root>` (#1325): an MBT registration that names a `manifest`
-//! must name the package that compiles its replay. Starting at the root file of
-//! the registered `target` in that manifest, the `::` segments of `test` are
-//! followed as `mod` declarations (`#[path]`, inline modules and the default
+//! must name the package that compiles its replay. Starting at the root file
+//! `cargo metadata` reports for the registered `target` of that manifest, the `::` segments of
+//! `test` are followed as `mod` declarations (`#[path]`, inline modules and the default
 //! `x.rs` / `x/mod.rs` files); the file they end in must be the registered
 //! `source`. A manifest of another package (such as an enclosing workspace
 //! root) has no such target, or reaches another file.
 use std::{
-  fs,
+  cell::RefCell,
+  collections::BTreeMap,
+  env, fs,
   path::{Path, PathBuf},
+  process::Command,
+  rc::Rc,
 };
 
 use serde_json::Value;
@@ -22,6 +26,9 @@ struct Registration {
   test:     String,
   source:   String,
 }
+
+/// Cargo's targets per registered manifest, or why the manifest has none.
+type Packages = BTreeMap<String, Result<BTreeMap<String, PathBuf>, String>>;
 
 /// Where module resolution stands: the file being read and the directory its child modules live in.
 struct Scope {
@@ -41,8 +48,9 @@ pub fn execute(args: &[String]) -> Result<(), String> {
 /// Print every registration whose manifest does not compile its source and fail if there is one.
 pub fn enforce(root: &Path) -> Result<(), String> {
   let mut violations = vec![];
+  let mut packages = Packages::new();
   for registration in registrations(root)? {
-    if let Err(reason) = check(root, &registration) {
+    if let Err(reason) = check(root, &registration, &mut packages) {
       violations.push(format!("{}: manifest `{}` {reason}", registration.name, registration.manifest));
     }
   }
@@ -84,15 +92,16 @@ fn registrations(root: &Path) -> Result<Vec<Registration>, String> {
   Ok(found)
 }
 
-fn check(root: &Path, registration: &Registration) -> Result<(), String> {
+fn check(root: &Path, registration: &Registration, packages: &mut Packages) -> Result<(), String> {
   let manifest = root.join(&registration.manifest);
-  let text = fs::read_to_string(&manifest).map_err(|err| format!("cannot be read: {err}"))?;
-  let table: toml::Table = text.parse().map_err(|err| format!("cannot be parsed: {err}"))?;
-  let package = manifest.parent().unwrap_or(root);
-  let Some(target_root) = target_root(&table, package, &registration.target) else {
+  if !packages.contains_key(&registration.manifest) {
+    packages.insert(registration.manifest.clone(), targets(&manifest));
+  }
+  let targets = packages[&registration.manifest].as_ref().map_err(Clone::clone)?;
+  let Some(target_root) = targets.get(&registration.target) else {
     return Err(format!("has no target `{}`", registration.target));
   };
-  let reached = test_file(&target_root, &registration.test)?;
+  let reached = test_file(target_root, &registration.test)?;
   let source = root.join(&registration.source);
   if same_file(&reached, &source) {
     return Ok(());
@@ -106,36 +115,34 @@ fn check(root: &Path, registration: &Registration) -> Result<(), String> {
   ))
 }
 
-/// The root file of the target named `target`: a declared `[lib]`, `[[bin]]` or `[[test]]`, else
-/// cargo's default `src/lib.rs`, `src/main.rs`, `src/bin/<name>.rs` or `tests/<name>.rs`.
-fn target_root(table: &toml::Table, package: &Path, target: &str) -> Option<PathBuf> {
-  let normalized = |name: &str| name.replace('-', "_");
-  let package_name = table.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()).map(normalized);
-  let declared = |section: &str| -> Vec<&toml::Table> {
-    match table.get(section) {
-      | Some(toml::Value::Table(single)) => vec![single],
-      | Some(toml::Value::Array(many)) => many.iter().filter_map(toml::Value::as_table).collect(),
-      | _ => vec![],
-    }
-  };
-  for (section, default_dir) in [("lib", "src/lib.rs"), ("bin", "src/bin"), ("test", "tests")] {
-    for entry in declared(section) {
-      let name = entry.get("name").and_then(|n| n.as_str()).map(normalized).or_else(|| package_name.clone());
-      if name.as_deref() != Some(target) {
-        continue;
-      }
-      let path = entry.get("path").and_then(|p| p.as_str()).map(PathBuf::from);
-      let default =
-        if section == "lib" { PathBuf::from(default_dir) } else { Path::new(default_dir).join(format!("{target}.rs")) };
-      return Some(package.join(path.unwrap_or(default)));
-    }
+/// The target names and root files cargo reports for the package of `manifest`, so cargo's own
+/// naming, layout and `auto*` discovery rules decide which targets exist.
+fn targets(manifest: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+  let output = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+    .args(["metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path"])
+    .arg(manifest)
+    .output()
+    .map_err(|err| format!("cannot be read by cargo metadata: {err}"))?;
+  if !output.status.success() {
+    return Err(format!("cannot be read by cargo metadata: {}", String::from_utf8_lossy(&output.stderr).trim()));
   }
-  let mut candidates =
-    vec![package.join("tests").join(format!("{target}.rs")), package.join("src/bin").join(format!("{target}.rs"))];
-  if package_name.as_deref() == Some(target) {
-    candidates.extend([package.join("src/lib.rs"), package.join("src/main.rs")]);
-  }
-  candidates.into_iter().find(|path| path.is_file())
+  let metadata: Value =
+    serde_json::from_slice(&output.stdout).map_err(|err| format!("has unparsable cargo metadata: {err}"))?;
+  let own = manifest.canonicalize().map_err(|err| format!("cannot be resolved: {err}"))?;
+  let package = metadata["packages"]
+    .as_array()
+    .into_iter()
+    .flatten()
+    .find(|package| package["manifest_path"].as_str().is_some_and(|path| same_file(Path::new(path), &own)))
+    .ok_or_else(|| "is not a package manifest".to_owned())?;
+  Ok(
+    package["targets"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter_map(|target| Some((target["name"].as_str()?.to_owned(), PathBuf::from(target["src_path"].as_str()?))))
+      .collect(),
+  )
 }
 
 /// Follow every segment of `test` but the last (the test function) from `root` and return the file
@@ -160,7 +167,7 @@ fn test_file(root: &Path, test: &str) -> Result<PathBuf, String> {
         | Some(path) => scope.children.join(path),
         | None => scope.children.join(segment),
       };
-      items = inline.clone();
+      items = Rc::new(inline.clone());
       inline_depth += 1;
       continue;
     }
@@ -195,11 +202,22 @@ fn enter(scope: &Scope, module: &ItemMod, attribute: Option<String>, inline_dept
   Ok(Scope { file, children })
 }
 
-fn parse(file: &Path) -> Result<Vec<Item>, String> {
+/// The items of `file`, parsed once per run: the kernel registrations walk the same module files.
+fn parse(file: &Path) -> Result<Rc<Vec<Item>>, String> {
+  thread_local! {
+    static PARSED: RefCell<BTreeMap<PathBuf, Rc<Vec<Item>>>> = const { RefCell::new(BTreeMap::new()) };
+  }
+  if let Some(items) = PARSED.with(|parsed| parsed.borrow().get(file).cloned()) {
+    return Ok(items);
+  }
   let text = fs::read_to_string(file).map_err(|err| format!("reaches unreadable `{}`: {err}", file.display()))?;
-  syn::parse_file(&text)
-    .map(|parsed| parsed.items)
-    .map_err(|err| format!("reaches unparsable `{}`: {err}", file.display()))
+  let items = Rc::new(
+    syn::parse_file(&text)
+      .map(|parsed| parsed.items)
+      .map_err(|err| format!("reaches unparsable `{}`: {err}", file.display()))?,
+  );
+  PARSED.with(|parsed| parsed.borrow_mut().insert(file.to_path_buf(), Rc::clone(&items)));
+  Ok(items)
 }
 
 fn path_attribute(attributes: &[Attribute]) -> Option<String> {

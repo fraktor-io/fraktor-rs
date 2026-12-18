@@ -17,7 +17,7 @@ use workflow_verify::xtask_cli;
 /// `[[test]]`, enclosing the `xtask` package whose `pr_readiness` test holds
 /// the `support::delivery` replay module.
 const NESTED: &[(&str, &str)] = &[
-  ("tools/Cargo.toml", "[workspace]\n\n[package]\nname = \"outer\"\n\n[[test]]\nname = \"routing_mbt\"\npath = \"inner/tests/routing_mbt.rs\"\n"),
+  ("tools/Cargo.toml", "[workspace]\nmembers = [\"inner\"]\n\n[package]\nname = \"outer\"\n\n[[test]]\nname = \"routing_mbt\"\npath = \"inner/tests/routing_mbt.rs\"\n"),
   ("tools/inner/Cargo.toml", "[package]\nname = \"inner\"\n"),
   ("tools/inner/tests/routing_mbt.rs", "#[test]\nfn replays_routing() {}\n"),
   ("tools/inner/tests/pr_readiness.rs", "mod support;\n"),
@@ -35,6 +35,21 @@ const BORROWED: &[(&str, &str)] = &[
   ("crates/kernel/src/kernel/actor.rs", "#[cfg(test)]\n#[path = \"actor/actor_value_test.rs\"]\nmod tests;\n"),
   ("crates/kernel/src/kernel/actor/actor_value_test.rs", "mod address_mbt_test;\n"),
   ("crates/kernel/src/kernel/actor/address_mbt_test.rs", "#[test]\nfn replays() {}\n"),
+];
+
+/// Cargo's own target rules: a hyphenated `[[test]]` name, a pathless `[[bin]]`
+/// named after the package (rooted at `src/main.rs`), and `autotests = false`,
+/// which leaves an undeclared `tests/hidden.rs` outside every target.
+const CARGO_RULES: &[(&str, &str)] = &[
+  (
+    "tools/tool/Cargo.toml",
+    "[package]\nname = \"replay-tool\"\nautotests = false\n\n[[bin]]\nname = \"replay-tool\"\n\n[[test]]\nname = \
+     \"my-replay\"\npath = \"outside/my_replay.rs\"\n",
+  ),
+  ("tools/tool/src/main.rs", "mod checks;\nfn main() {}\n"),
+  ("tools/tool/src/checks.rs", "#[test]\nfn replays() {}\n"),
+  ("tools/tool/outside/my_replay.rs", "#[test]\nfn replays() {}\n"),
+  ("tools/tool/tests/hidden.rs", "#[test]\nfn replays() {}\n"),
 ];
 
 fn registration(manifest: &str, target: &str, test: &str, source: &str) -> String {
@@ -134,4 +149,25 @@ fn accepts_sources_loaded_from_outside_the_package() {
     "crates/kernel/src/kernel/actor/address_mbt_test.rs",
   )]);
   assert!(ok, "{stderr}");
+}
+
+#[test]
+fn follows_cargo_target_names_layout_and_discovery() {
+  let manifest = "tools/tool/Cargo.toml";
+  let (ok, stderr) = run(CARGO_RULES, &[
+    registration(manifest, "my-replay", "replays", "tools/tool/outside/my_replay.rs"),
+    registration(manifest, "replay-tool", "checks::replays", "tools/tool/src/checks.rs"),
+  ]);
+  assert!(ok, "{stderr}");
+  let (ok, stderr) = run(CARGO_RULES, &[
+    registration(manifest, "my_replay", "replays", "tools/tool/outside/my_replay.rs"),
+    registration(manifest, "hidden", "replays", "tools/tool/tests/hidden.rs"),
+  ]);
+  assert!(!ok);
+  let lines: Vec<_> = stderr.lines().collect();
+  assert_eq!(
+    lines[0], "mbt-replays/case-0.json: manifest `tools/tool/Cargo.toml` has no target `my_replay`",
+    "{stderr}"
+  );
+  assert_eq!(lines[1], "mbt-replays/case-1.json: manifest `tools/tool/Cargo.toml` has no target `hidden`", "{stderr}");
 }
