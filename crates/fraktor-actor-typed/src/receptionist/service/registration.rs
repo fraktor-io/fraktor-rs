@@ -18,21 +18,21 @@
 
 use crate::{
   actor_ref::ActorRef,
-  receptionist::{ServiceInstance, ServiceKey, ServiceKeyId},
+  receptionist::{service::ServiceInstance, ServiceKey, ServiceKeyId},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct ServiceRegistration {
-  pub(super) key: ServiceKeyId,
-  pub(super) instance: ServiceInstance,
+pub(crate) struct ServiceRegistration {
+  pub(crate) key: ServiceKeyId,
+  pub(crate) instance: ServiceInstance,
 }
 
 impl ServiceRegistration {
-  pub(super) fn new<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> Self {
+  pub(crate) fn new<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> Self {
     Self { key: key.identity().clone(), instance: ServiceInstance::new(instance) }
   }
 
-  pub(super) fn service_instance<T: Send + 'static>(&self, key: &ServiceKey<T>) -> ActorRef<T> {
+  pub(crate) fn service_instance<T: Send + 'static>(&self, key: &ServiceKey<T>) -> ActorRef<T> {
     assert_eq!(key.identity(), &self.key, "wrong instance key");
     self.instance.typed()
   }

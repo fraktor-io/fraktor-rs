@@ -22,7 +22,10 @@ use core::any;
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
-  pubsub::{TopicBehavior, TopicCommand, TopicCommandKind, TopicStats},
+  pubsub::{
+    topic::{TopicCommand, TopicStats},
+    TopicBehavior, TopicCommandKind,
+  },
   receptionist::{Listing, Receptionist, ServiceKey},
 };
 

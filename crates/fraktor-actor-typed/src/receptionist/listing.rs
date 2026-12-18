@@ -18,7 +18,7 @@
 
 use crate::{
   actor_ref::ActorRef,
-  receptionist::{ServiceInstance, ServiceKey, ServiceKeyId},
+  receptionist::{service::ServiceInstance, ServiceKey, ServiceKeyId},
 };
 use alloc::{sync::Arc, vec::Vec};
 

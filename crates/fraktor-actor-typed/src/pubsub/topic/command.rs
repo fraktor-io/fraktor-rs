@@ -20,13 +20,13 @@ use core::fmt;
 
 use crate::pubsub::TopicCommandKind;
 
-/// A command accepted by a [`Topic`](crate::pubsub::Topic) actor.
+/// A command accepted by a [`Topic`](crate::pubsub::topic::Topic) actor.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.pubsub.Topic.Command`.
-/// Constructed through [`Topic::publish`](crate::pubsub::Topic::publish),
-/// [`Topic::subscribe`](crate::pubsub::Topic::subscribe),
-/// [`Topic::unsubscribe`](crate::pubsub::Topic::unsubscribe), and
-/// [`Topic::get_topic_stats`](crate::pubsub::Topic::get_topic_stats).
+/// Constructed through [`Topic::publish`](crate::pubsub::topic::Topic::publish),
+/// [`Topic::subscribe`](crate::pubsub::topic::Topic::subscribe),
+/// [`Topic::unsubscribe`](crate::pubsub::topic::Topic::unsubscribe), and
+/// [`Topic::get_topic_stats`](crate::pubsub::topic::Topic::get_topic_stats).
 #[derive(Clone)]
 pub struct TopicCommand<T>(pub(crate) TopicCommandKind<T>);
 

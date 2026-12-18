@@ -26,7 +26,9 @@ use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
   context::ActorContext,
-  receptionist::{CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceInstance, ServiceKeyId},
+  receptionist::{
+    service::ServiceInstance, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKeyId,
+  },
 };
 
 /// Owns the local registry and publishes listings as it handles commands.

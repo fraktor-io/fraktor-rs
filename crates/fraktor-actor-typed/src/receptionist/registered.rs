@@ -18,7 +18,10 @@
 
 use crate::{
   actor_ref::ActorRef,
-  receptionist::{service_registration::ServiceRegistration, ServiceInstance, ServiceKey, ServiceKeyId},
+  receptionist::{
+    service::{ServiceInstance, ServiceRegistration},
+    ServiceKey, ServiceKeyId,
+  },
 };
 
 /// Confirms that the service actor is registered under the key.

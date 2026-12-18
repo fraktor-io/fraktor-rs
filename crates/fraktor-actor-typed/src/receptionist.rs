@@ -16,24 +16,22 @@
 
 //! Typed service registration and discovery.
 
+mod command;
 mod command_kind;
 mod deregistered;
+mod id;
 mod listing;
-mod receptionist_command;
-mod receptionist_id;
 mod receptionist_value;
 mod registered;
-mod service_instance;
+pub(crate) mod service;
 mod service_key;
 mod service_key_id;
-mod service_registration;
 
+pub use command::ReceptionistCommand;
 pub(crate) use command_kind::CommandKind;
 pub use deregistered::Deregistered;
 pub use listing::Listing;
-pub use receptionist_command::ReceptionistCommand;
 pub use receptionist_value::Receptionist;
 pub use registered::Registered;
-pub(crate) use service_instance::ServiceInstance;
 pub use service_key::ServiceKey;
 pub use service_key_id::ServiceKeyId;
