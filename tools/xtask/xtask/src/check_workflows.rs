@@ -69,6 +69,7 @@ fn validate_if_needed(gates: &str) -> Check {
   // The `python` gate is the one selected by MBT registrations and their replay sources.
   if python {
     crate::mbt_negative::enforce(Path::new("."))?;
+    crate::mbt_manifest::enforce(Path::new("."))?;
   }
   Ok(())
 }

@@ -21,6 +21,12 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
+    Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
+
 /-- [workflows_domain::accepts_workflow]:
     Source: 'workflows-domain/src/lib.rs', lines 31:0-40:1
     Visibility: public -/
@@ -82,8 +88,20 @@ def accepts_workflow (p : Policy) : Result Bool := do
     else ok false
   else ok false
 
+/-- [workflows_domain::pinned]:
+    Source: 'workflows-domain/src/lib.rs', lines 67:0-72:1
+    Visibility: public -/
+def pinned
+  (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
+  match app_id with
+  | none => ok false
+  | some id =>
+    if only_ci_success
+    then ok (id = contract.CI_SUCCESS_APP_ID)
+    else ok false
+
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 66:0-68:1
+    Source: 'workflows-domain/src/lib.rs', lines 75:0-77:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -100,7 +118,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 93:0-105:1
+    Source: 'workflows-domain/src/lib.rs', lines 102:0-114:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -118,7 +136,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 127:0-137:1
+    Source: 'workflows-domain/src/lib.rs', lines 136:0-146:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
