@@ -96,8 +96,24 @@ fn reject(file: &str, job: &str, edit: impl Fn(&str) -> String) -> (Option<i32>,
   (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("").to_owned())
 }
 
+/// The runner the Quint trace expects for the first pull request state with these inputs.
+fn trace_runner(draft: &str, origin: &str, job: &str) -> String {
+  let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
+  let state = trace["states"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|state| {
+      let run = &state["current"];
+      run["event"] == "pull_request" && run["draft"] == draft && run["origin"] == origin && run["job"] == job
+    })
+    .unwrap_or_else(|| panic!("no trace state for {draft} {origin} {job}"));
+  state["runner"].as_str().unwrap().to_owned()
+}
+
 #[test]
 fn rejects_a_fork_routed_to_the_pool() {
+  assert_eq!(trace_runner("ready", "fork", "fast-gates"), "ubuntu-latest", "a fork stays hosted in the model");
   let fork_guard = "\n        && github.event.pull_request.head.repo.full_name == github.repository";
   assert_eq!(
     reject("ci.yml", "fast-gates", |runs_on| runs_on.replacen(fork_guard, "", 1)),
@@ -110,6 +126,7 @@ fn rejects_a_fork_routed_to_the_pool() {
 
 #[test]
 fn rejects_a_draft_heavy_job_routed_to_the_pool() {
+  assert_eq!(trace_runner("draft", "same-repository", "heavy"), "ubuntu-latest", "a Draft stays hosted in the model");
   let draft_guard = "\n        && !github.event.pull_request.draft";
   assert_eq!(
     reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(draft_guard, "", 1)),
@@ -122,6 +139,11 @@ fn rejects_a_draft_heavy_job_routed_to_the_pool() {
 
 #[test]
 fn rejects_a_required_gate_moved_back_to_hosted() {
+  assert_eq!(
+    trace_runner("ready", "same-repository", "gate"),
+    "fraktor-pr",
+    "a Ready gate takes the pool in the model"
+  );
   assert_eq!(
     reject("lean-verify.yml", "gate", |_| "    runs-on: ubuntu-latest".to_owned()),
     (
