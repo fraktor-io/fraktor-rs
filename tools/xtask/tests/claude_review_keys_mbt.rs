@@ -89,10 +89,44 @@ fn api_error_log(code: &str, status: u16, kind: &str) -> Value {
   log
 }
 
+/// The real rejected-key log with `edit` applied to each of its messages.
+fn rejected_with(edit: impl Fn(&mut Value)) -> Value {
+  let mut log: Value = serde_json::from_str(REJECTED_KEY).unwrap();
+  log.as_array_mut().unwrap().iter_mut().for_each(edit);
+  log
+}
+
+/// The real rejected-key log with `extra` inserted at `index`.
+fn rejected_inserting(index: usize, extra: Value) -> Value {
+  let mut log: Value = serde_json::from_str(REJECTED_KEY).unwrap();
+  log.as_array_mut().unwrap().insert(index, extra);
+  log
+}
+
 /// The log an attempt with this result leaves, or `None` for a failure before the session.
 fn attempt_log(result: &str) -> Option<Value> {
   let assistant = json!({"type": "assistant", "message": {"model": "claude-opus-5-5", "content": []}});
   Some(match result {
+    // Work, then the rejected key's API-error message and error result: the key failed.
+    | "midauth" => rejected_inserting(1, assistant),
+    // The API-error message, then more work, then an error result: the review failed, not the key.
+    | "recovered" => {
+      let mut log = rejected_inserting(2, assistant);
+      log.as_array_mut().unwrap()[3] = json!({"type": "result", "subtype": "error_max_turns", "is_error": true});
+      log
+    },
+    // A key code on the last assistant message without the CLI's API-error marker.
+    | "unmarked" => rejected_with(|m| {
+      if let Some(fields) = m.as_object_mut().filter(|f| f["type"] == "assistant") {
+        fields.remove("is_api_error_message");
+      }
+    }),
+    // The API-error message, but a result that is not an error.
+    | "noerror" => rejected_with(|m| {
+      if m["type"] == "result" {
+        m["is_error"] = json!(false);
+      }
+    }),
     | "ok" => json!([assistant, {"type": "result", "subtype": "success", "is_error": false}]),
     | "auth" => serde_json::from_str(REJECTED_KEY).unwrap(),
     | "limit" => api_error_log("rate_limit", 429, "rate_limit_error"),
@@ -235,7 +269,7 @@ fn execute(state: &Value, mutant: Option<Mutant>) -> (String, Vec<String>, Strin
 
 fn replay(mutation: Option<(usize, Mutant)>) -> Result<(), usize> {
   let states: Vec<Value> = serde_json::from_str(include_str!("claude_review_keys.json")).unwrap();
-  assert_eq!(states.len(), 16);
+  assert_eq!(states.len(), 20);
   for (i, state) in states.iter().enumerate() {
     let mutant = mutation.filter(|(at, _)| *at == i).map(|(_, m)| m);
     let actual = execute(state, mutant);

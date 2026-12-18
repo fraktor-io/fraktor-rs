@@ -6,7 +6,10 @@ module claude_review_keys {
   // `results` holds, per key 1 to 3, how an attempt with that key ends: "ok"; a failure the key
   // caused, "auth", "limit" or "credit"; a failure of the review itself, "other"; a rate limit the
   // SDK retried before the review failed for another reason, "retried"; or a failure before the
-  // session started, "setup", which leaves no log of its own.
+  // session started, "setup", which leaves no log of its own. The rest pin how the log is read:
+  // "midauth", a key rejected after some work, still moves on; "recovered", an API error followed
+  // by more work, "unmarked", a key code without the API-error marker, and "noerror", an API error
+  // whose result is not an error, all stop.
   type Run = { unix: int, flags: List[bool], results: List[str] }
 
   pure val INTERVAL = 60
@@ -34,9 +37,13 @@ module claude_review_keys {
     mkRun(120, [false, true, true], ["ok", "credit", "other"]),
     mkRun(0, ALL, ["retried", "ok", "ok"]),
     mkRun(0, ALL, ["limit", "setup", "ok"]),
+    mkRun(0, ALL, ["midauth", "ok", "ok"]),
+    mkRun(0, ALL, ["recovered", "ok", "ok"]),
+    mkRun(0, ALL, ["unmarked", "ok", "ok"]),
+    mkRun(0, ALL, ["noerror", "ok", "ok"]),
   ]
 
-  pure def isKeyFailure(result: str): bool = Set("auth", "limit", "credit").contains(result)
+  pure def isKeyFailure(result: str): bool = Set("auth", "limit", "credit", "midauth").contains(result)
 
   pure def registered(flags: List[bool]): List[str] =
     range(0, 3).foldl([], (acc, i) => if (flags[i]) acc.append(LABELS[i]) else acc)

@@ -15,7 +15,7 @@ fn main() {
       "run",
       "specs/claude_review_keys.qnt",
       "--invariant=safe",
-      "--max-steps=15",
+      "--max-steps=19",
       "--max-samples=1",
       "--seed=1",
       "--verbosity=0",
@@ -33,7 +33,7 @@ fn main() {
     .iter()
     .map(|s| json!({"run": s["current"], "order": s["order"], "attempts": s["attempts"], "final": s["final"]}))
     .collect();
-  assert_eq!(states.len(), 16);
+  assert_eq!(states.len(), 20);
   let text = format!("{}\n", serde_json::to_string(&states).unwrap());
   let dest = root.join("tests/claude_review_keys.json");
   if env::args().nth(1).as_deref() == Some("--check") {
