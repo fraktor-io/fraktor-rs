@@ -21,6 +21,7 @@ use core::time::Duration;
 
 use fraktor_actor_port::sync::LockFactory;
 
+use super::TailChoppingRequest;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 use crate::kernel::actor::{
@@ -31,7 +32,6 @@ use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{ShardBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
-use crate::kernel::routing::TailChoppingRequest;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 
 struct TailChoppingSink {

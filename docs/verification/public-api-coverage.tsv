@@ -171,12 +171,12 @@ pub const fn fraktor_actor_kernel::kernel::routing::RoundRobinRoutingLogic::new(
 pub const fn fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic::new(within: Duration) -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic::within(&self) -> Duration	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic::new() -> Self	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic::interval(&self) -> Duration	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic::within(&self) -> Duration	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::highest_utilization(&self) -> u32	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::new(start: Duration, highest_utilization: u32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::start(&self) -> Duration	data-value
+pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::interval(&self) -> Duration	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::within(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::new(id: SerializerId) -> Self	serialization-identifiers
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
@@ -7490,6 +7490,7 @@ pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker	namespace
 pub mod fraktor_actor_kernel::kernel::routing	namespace
 pub mod fraktor_actor_kernel::kernel::routing::broadcast	namespace
+pub mod fraktor_actor_kernel::kernel::routing::tail_chopping	namespace
 pub mod fraktor_actor_kernel::kernel::serialization	namespace
 pub mod fraktor_actor_kernel::kernel::sync	namespace
 pub mod fraktor_actor_kernel::kernel::sync::switch	namespace
@@ -7936,13 +7937,13 @@ pub struct fraktor_actor_kernel::kernel::routing::Routees	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::Router	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic	smallest-mailbox-routing
-pub struct fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::TimeoutException	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak	data-value
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribe	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribers	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::WithSubscribers	gap-actor-routing
+pub struct fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic	tail-chopping-routing
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays
 pub struct fraktor_actor_kernel::kernel::serialization::DeserializeContext<'a>	serialization-message-roundtrip

@@ -21,7 +21,7 @@ crates/fraktor-actor-kernel/src/kernel/pattern - 40
 crates/fraktor-actor-kernel/src/kernel/pattern backoff 12
 crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker circuit 12
 crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker circuit_breaker 9
-crates/fraktor-actor-kernel/src/kernel/routing - 43
+crates/fraktor-actor-kernel/src/kernel/routing - 38
 crates/fraktor-actor-kernel/src/kernel/routing consistent 7
 crates/fraktor-actor-kernel/src/kernel/serialization - 28
 crates/fraktor-actor-kernel/src/kernel/serialization serialization 7
