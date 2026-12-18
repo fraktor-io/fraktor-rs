@@ -12,6 +12,7 @@ mod crate_boundary;
 mod envelope;
 mod fsm_timer_scan;
 mod ledger_scala_cases;
+mod mbt_manifest;
 mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
@@ -127,6 +128,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("trace-read")) {
     return trace_read::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("mbt-manifest")) {
+    return mbt_manifest::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("mbt-negative")) {
     return mbt_negative::execute(&args).map_err(|e| eprintln!("{e}")).ok();
