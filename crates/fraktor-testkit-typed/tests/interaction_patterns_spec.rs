@@ -108,7 +108,7 @@ fn contain_a_sample_for_request_response() {
     CookieResponse { result: "Here are the cookies for [give me cookies]!".to_owned() }
   );
 
-  let fabric_for_ignore = cookie_fabric.clone();
+  let fabric_for_ignore = cookie_fabric;
   kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<()>| {
     fabric_for_ignore.tell(CookieRequest {
       query: "don't send cookies back".to_owned(),
