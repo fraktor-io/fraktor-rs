@@ -152,6 +152,8 @@ if selected ledger; then
     uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml
   queue_task "ledger" "ledger/tools/pekko_baseline.py check-refs" \
     uv run python3 ledger/tools/pekko_baseline.py check-refs
+  queue_task "ledger" "ledger-scala-cases reads pekko/ as the Python scanner did" \
+    cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored
   queue_task "ledger" "ledger/tools/relocate_nodes.py" \
     uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check
   queue_task "ledger" "ledger/tools/report_ledger_1to1.py" \
@@ -191,6 +193,11 @@ if [ -s "$task_manifest" ]; then
       UV_OFFLINE=1 uv run --with pyyaml python3 -c "import yaml"
     fi
     export UV_OFFLINE=1
+  fi
+  # The ledger tools read Scala originals through the xtask binary at the fixed path
+  # ledger/tools/ledger_scala_cases.py runs (#1183), so build it before the parallel phase.
+  if selected python || selected ledger; then
+    cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --target-dir tools/xtask/target
   fi
   if [ -f "$repo_root/scripts/run_fast_gates_parallel.py" ]; then
     python3 "$repo_root/scripts/run_fast_gates_parallel.py" < "$task_manifest"

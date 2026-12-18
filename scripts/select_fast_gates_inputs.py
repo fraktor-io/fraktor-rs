@@ -52,6 +52,8 @@ GATE_INPUTS = {
     ),
     "python": (
         "ledger/tools/*",
+        "tools/xtask/ledger-scala-cases-domain/*",
+        "tools/xtask/xtask/src/ledger_scala_cases.rs",
         "tools/license-headers/*",
         "tools/pekko-source/*",
         "tools/syn-check/*",
@@ -161,7 +163,18 @@ GATE_INPUTS = {
         "renovate.json",
         "rust-toolchain.toml",
     ),
-    "ledger": ("ledger/*", "docs/*", "scripts/*", "tools/pekko-source/*", ".github/workflows/*", ".gitignore"),
+    "ledger": (
+        "ledger/*",
+        "docs/*",
+        "scripts/*",
+        "tools/pekko-source/*",
+        ".github/workflows/*",
+        ".gitignore",
+        # The Scala-case reader the ledger tools run (#1183).
+        "tools/xtask/ledger-scala-cases-domain/*",
+        "tools/xtask/xtask/src/ledger_scala_cases.rs",
+        "tools/xtask/xtask/tests/ledger_scala_cases_corpus.rs",
+    ),
     "license": ("crates/*.rs", "tools/license-headers/*", "docs/design/issue-206-*", "scripts/baseline_renames.py"),
     "hygiene": (
         "crates/*",
@@ -304,12 +317,16 @@ SLOW_TEST_INPUTS = {
     "ledger/tools/goal_complete_gate_markdown_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
     # verify_green.py runs the real tools/syn-check through cargo, which the audit hook does not see.
     "ledger/tools/verify_red_test.py": (
+        "tools/xtask/ledger-scala-cases-domain/*",
+        "tools/xtask/xtask/src/ledger_scala_cases.rs",
         "ledger/tools/*",
         "scripts/local_rust_pause_guard.py",
         "tools/pekko-source/*",
         "tools/syn-check/*",
     ),
     "ledger/tools/verify_green_test.py": (
+        "tools/xtask/ledger-scala-cases-domain/*",
+        "tools/xtask/xtask/src/ledger_scala_cases.rs",
         "ledger/tools/*",
         "scripts/local_rust_pause_guard.py",
         "tools/pekko-source/*",
@@ -318,6 +335,8 @@ SLOW_TEST_INPUTS = {
         "package*.json",
     ),
     "ledger/tools/pekko_baseline_test.py": (
+        "tools/xtask/ledger-scala-cases-domain/*",
+        "tools/xtask/xtask/src/ledger_scala_cases.rs",
         "ledger/*",
         ".github/workflows/*",
         ".gitignore",
