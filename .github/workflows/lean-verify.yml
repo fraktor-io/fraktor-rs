@@ -302,7 +302,13 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions:
       pull-requests: read
-    runs-on: ubuntu-latest
+    # PR_ROUTE of tools/xtask/workflows-domain: Ready same-repository PRs only (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A
