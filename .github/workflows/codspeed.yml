@@ -47,6 +47,7 @@ concurrency:
     ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
       && github.event.pull_request.draft == false
       && format('codspeed-pr-{0}', github.event.pull_request.number)
+      || github.event_name == 'push' && format('codspeed-push-{0}', github.sha)
       || format('codspeed-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 

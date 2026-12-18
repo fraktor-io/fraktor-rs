@@ -27,6 +27,7 @@ concurrency:
     ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
       && format('lean-verify-pr-{0}', github.event.pull_request.number)
       || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'
+      || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
       || format('lean-verify-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 

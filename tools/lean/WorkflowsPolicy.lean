@@ -36,4 +36,22 @@ theorem unreadable_diff_runs (changed : Bool) :
   rw [workflow_selection]
   cases changed <;> rfl
 
+/-- `main_push_fault` names the first missing property, in this order, and accepts only when all hold (#1217). -/
+theorem main_push_fault_order (c : MainPushConcurrency) :
+    main_push_fault c = ok
+      (if !c.block then some .NoConcurrency
+       else if !c.group_names_sha then some .GroupWithoutSha
+       else if !c.cancel_reviewed then some .CancelsMainPush
+       else if !c.group_reviewed then some .GroupChanged
+       else none) := by
+  obtain ⟨b, s, k, g⟩ := c
+  cases b <;> cases s <;> cases k <;> cases g <;> rfl
+
+/-- An accepted main push concurrency block is present, names the commit, cannot cancel the run and is reviewed. -/
+theorem main_push_accepted (c : MainPushConcurrency) (h : main_push_fault c = ok none) :
+    c.block = true ∧ c.group_names_sha = true ∧ c.cancel_reviewed = true ∧ c.group_reviewed = true := by
+  unfold main_push_fault at h
+  repeat' first | contradiction | split at h
+  all_goals simp_all
+
 end workflows_domain

@@ -303,11 +303,18 @@ class DocsCiWorkflowTests(unittest.TestCase):
             }
         }
         push_ctx = {
-            "github": {"event_name": "push", "ref": "refs/heads/main", "run_attempt": "1", "run_id": "12", "event": {}}
+            "github": {
+                "event_name": "push",
+                "ref": "refs/heads/main",
+                "run_attempt": "1",
+                "run_id": "12",
+                "sha": "f" * 40,
+                "event": {},
+            }
         }
         self.assertEqual(gha_expr.evaluate(group, pr_ctx), "docs-ci-pr-42")
         self.assertEqual(gha_expr.evaluate(group, mg_ctx), "docs-ci-merge-group-abc")
-        self.assertEqual(gha_expr.evaluate(group, push_ctx), "docs-ci-push-main")
+        self.assertEqual(gha_expr.evaluate(group, push_ctx), "docs-ci-push-main-" + "f" * 40)
 
     def test_docs_ci_gate_accepts_expected_states_and_rejects_failures(self) -> None:
         gate = self.jobs["gate"]

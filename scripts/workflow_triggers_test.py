@@ -113,13 +113,12 @@ class DraftReadyTriggers(unittest.TestCase):
     def test_only_main_code_can_promote(self):
         workflow = load("draft-ready.yml")
         events = workflow["on"]
-        self.assertEqual(set(events), {"workflow_run", "check_suite", "push", "schedule", "workflow_dispatch"})
+        self.assertEqual(set(events), {"workflow_run", "check_suite", "schedule", "workflow_dispatch"})
         self.assertEqual(
             events["workflow_run"]["workflows"], ["Main PR CI", "Docs CI", "Quint Verify", "Lean Verify", "Bug PR MBT"]
         )
         for event in ("check_suite", "workflow_run"):
             self.assertEqual(events[event]["types"], ["completed"])
-        self.assertEqual(events["push"]["branches"], ["main"])
         self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
         self.assertEqual(workflow["concurrency"], {"group": "draft-ready", "cancel-in-progress": False})
         self.assertEqual(workflow["permissions"], {})
@@ -2065,6 +2064,7 @@ def ci_context(
             "run_id": str(run_id),
             "run_attempt": str(attempt),
             "ref": ref,
+            "sha": f"{run_id:040x}",
             "repository": "fraktor-io/fraktor-rs",
             "event": {"pull_request": pr, "merge_group": {"head_sha": "abc"}},
         }
@@ -2754,7 +2754,8 @@ class LineCountWorkflowTests(unittest.TestCase):
 
     def test_runs_are_queued_not_cancelled_so_a_badge_push_is_never_interrupted(self):
         self.assertIs(self.workflow["concurrency"]["cancel-in-progress"], False)
-        self.assertIn("${{ github.ref }}", self.workflow["concurrency"]["group"])
+        self.assertIn("format('line-count-push-{0}', github.sha)", self.workflow["concurrency"]["group"])
+        self.assertIn("format('line-count-{0}', github.ref)", self.workflow["concurrency"]["group"])
 
     def test_publish_badges_is_the_only_writer_and_runs_only_on_main(self):
         self.assertEqual(self.publish["needs"], ["line-count"])
@@ -3611,6 +3612,7 @@ def codspeed_main_run(event: str = "push", run_id: int = 8000) -> dict:
         "workflow": "CodSpeed",
         "run_id": str(run_id),
         "run_attempt": "1",
+        "sha": f"{run_id:040x}",
     }
     return {"github": github, "inputs": {}}
 

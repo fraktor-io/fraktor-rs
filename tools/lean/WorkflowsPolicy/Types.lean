@@ -37,4 +37,23 @@ structure Policy where
   tests : Bool
   lints : Bool
 
+/-- [workflows_domain::MainPushConcurrency]
+    Source: 'workflows-domain/src/lib.rs', lines 61:0-66:1
+    Visibility: public -/
+structure MainPushConcurrency where
+  block : Bool
+  group_names_sha : Bool
+  cancel_reviewed : Bool
+  group_reviewed : Bool
+
+/-- [workflows_domain::MainPushFault]
+    Source: 'workflows-domain/src/lib.rs', lines 70:0-79:1
+    Visibility: public -/
+@[discriminant isize]
+inductive MainPushFault where
+| NoConcurrency : MainPushFault
+| GroupWithoutSha : MainPushFault
+| CancelsMainPush : MainPushFault
+| GroupChanged : MainPushFault
+
 end workflows_domain
