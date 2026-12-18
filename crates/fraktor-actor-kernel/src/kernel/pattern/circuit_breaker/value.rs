@@ -35,7 +35,7 @@ use crate::kernel::actor::ClassicActorSystemProvider;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
-#[path = "circuit_breaker_value_test.rs"]
+#[path = "value_test.rs"]
 mod tests;
 
 /// A circuit breaker: it lets calls through while they succeed, fails them
