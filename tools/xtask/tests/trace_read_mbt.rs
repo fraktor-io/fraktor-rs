@@ -8,6 +8,13 @@ use workflow_verify::xtask_cli;
 
 fn runner_source(route: &str, same: bool) -> (String, Context) {
   let spec = if same { "trace.qnt" } else { "other.qnt" };
+  if matches!(route, "attribute" | "notDriver") {
+    let result = if route == "attribute" { "impl Driver" } else { "()" };
+    return (
+      format!(r#"#[quint_test(spec = "{spec}", test = "trace.qnt")] fn replay() -> {result} {{ make() }}"#),
+      Context::Quint,
+    );
+  }
   let declaration = if route == "nonConst" { "static" } else { "const" };
   let body = match route {
     | "config" | "nonConst" => {
@@ -15,6 +22,17 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
     },
     | "quoted" => r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "trace.qnt".to_string() } });"#,
     | "returned" => "run_test(driver, build());",
+    | "callback" => "rejected_as_named(name, driver, None, differs, play);",
+    | "into" => "play(driver);",
+    | "mutant" | "unrelated" | "positiveCopy" => {
+      r#"
+      let mut source = fs::read_to_string(SPEC).expect("read");
+      let path = dir.join("copy.qnt");
+      fs::write(&path, without_expects(&source)).expect("write");
+      let config = runner::Config { gen_config: runner::TestConfig {
+        spec: path.to_str().expect("path").to_string() } };
+      runner::run_test(driver, config);"#
+    },
     | "unusedConfig" => {
       "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_string() } }; run_test(driver, other);"
     },
@@ -26,10 +44,11 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
   };
   let code = format!(
     r#"{declaration} SPEC: &str = "{spec}";
+    fn play(driver: D) {{ run_test(driver, Config {{ gen_config: RunConfig {{ spec: "{spec}".into() }} }}); }}
     fn build() -> Config<RunConfig> {{ Config {{ gen_config: RunConfig {{ spec: String::from(SPEC) }} }} }}
     #[test] fn replay() {{ {body} }}"#
   );
-  (code, Context::Quint)
+  (if route == "unrelated" { code.replace("&source", "&other") } else { code }, Context::Quint)
 }
 
 fn source(route: &str, same: bool) -> (String, Context) {
@@ -43,6 +62,9 @@ fn source(route: &str, same: bool) -> (String, Context) {
       Context::Fixture,
     ),
     | "local" => ("", r#"const DATA: &str = include_str!("trace.json"); check(DATA);"#, Context::Fixture),
+    | "fixtureHelper" => {
+      (r#"const DATA: &str = include_str!("trace.json"); fn load() { decode(DATA); }"#, "load();", Context::Fixture)
+    },
     | "helper" => (r#"fn load() { check(include_bytes!("trace.json")); }"#, "load();", Context::Fixture),
     | "direct" => ("", r#"check(include_str!("trace.json",));"#, Context::Fixture),
     | "unused" => (array, "check(0);", Context::Fixture),
@@ -69,20 +91,21 @@ fn source(route: &str, same: bool) -> (String, Context) {
 }
 
 fn observe(root: &Path, state: &Value) -> bool {
-  let (code, context) = source(state["route"].as_str().unwrap(), state["same"].as_bool().unwrap());
+  let route = state["route"].as_str().unwrap();
+  let role = if matches!(route, "mutant" | "unrelated" | "callback" | "returned") { "negative" } else { "positive" };
+  let (code, context) = source(route, state["same"].as_bool().unwrap());
   let mode = if context == Context::Fixture { "fixture" } else { "quint-connect" };
   fs::write(root.join("tools/test.rs"), code).unwrap();
-  let entry = json!({"source":"tools/test.rs", "spec":"tools/trace.qnt", "test":"replay",
+  let entry = json!({"role":role, "source":"tools/test.rs", "spec":"tools/trace.qnt", "test":"replay",
     "manifest":"tools/Cargo.toml", "mode":mode, "fixture":"tools/trace.json"});
   fs::write(root.join("entry.json"), entry.to_string()).unwrap();
   let result = xtask_cli().arg("trace-read").arg(root).arg("entry.json").output().unwrap();
   let error = String::from_utf8(result.stderr).unwrap();
   let expected = if mode == "fixture" { "fixture `tools/trace.json`" } else { "Quint trace from `tools/trace.qnt`" };
+  let rejection = format!("entry.json: `replay` does not read {expected}");
   match result.status.code() {
     | Some(0) => true,
-    | Some(1) if error.lines().next() == Some(format!("entry.json: `replay` does not read {expected}").as_str()) => {
-      false
-    },
+    | Some(1) if error.lines().next() == Some(rejection.as_str()) => false,
     | status => panic!("unexpected trace-read status {status:?}: {error}"),
   }
 }

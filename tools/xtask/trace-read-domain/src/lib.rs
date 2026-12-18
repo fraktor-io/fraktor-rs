@@ -60,3 +60,19 @@ pub fn configured_read(
     | _ => false,
   }
 }
+
+/// A Quint test generates the replay from its driver's attribute.
+pub fn driver_read(context: Context, driver: bool, same_path: bool) -> bool {
+  match context {
+    | Context::Quint => driver && same_path,
+    | _ => false,
+  }
+}
+
+/// Only a negative control may run a copy derived from the registered spec.
+pub fn mutant_read(context: Context, negative: bool, derived: bool) -> bool {
+  match context {
+    | Context::Fixture => false,
+    | _ => negative && derived,
+  }
+}

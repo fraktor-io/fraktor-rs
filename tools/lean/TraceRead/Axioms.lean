@@ -6,3 +6,5 @@ import TraceRead
 #print axioms TraceRead.exact_read
 #print axioms TraceRead.named_config_first_only
 #print axioms TraceRead.configured_read_iff
+#print axioms TraceRead.driver_read_iff
+#print axioms TraceRead.mutant_read_iff

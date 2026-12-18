@@ -147,4 +147,34 @@ def configured_read
     | config_kind.ConfigKind.Other => ok false
   | config_kind.ConfigKind.Other => ok false
 
+/-- [trace_read_domain::driver_read]:
+    Source: 'trace-read-domain/src/lib.rs', lines 65:0-70:1
+    Visibility: public -/
+def driver_read
+  (context : context.Context) (driver : Bool) (same_path : Bool) :
+  Result Bool
+  := do
+  match context with
+  | context.Context.Fixture => ok false
+  | context.Context.Quint => if driver
+                             then ok same_path
+                             else ok false
+  | context.Context.Argument => ok false
+
+/-- [trace_read_domain::mutant_read]:
+    Source: 'trace-read-domain/src/lib.rs', lines 73:0-78:1
+    Visibility: public -/
+def mutant_read
+  (context : context.Context) (negative : Bool) (derived : Bool) :
+  Result Bool
+  := do
+  match context with
+  | context.Context.Fixture => ok false
+  | context.Context.Quint => if negative
+                             then ok derived
+                             else ok false
+  | context.Context.Argument => if negative
+                                then ok derived
+                                else ok false
+
 end trace_read_domain

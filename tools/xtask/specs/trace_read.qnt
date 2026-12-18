@@ -7,6 +7,7 @@ module trace_read {
   pure def reachable(r: str): bool =
     r == "direct" or r == "helper" or r == "constant" or r == "static" or
     r == "config" or r == "quoted" or r == "returned" or
+    r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
     r == "named" or r == "local" or r == "runner" or r == "argument"
 
   action inspect(r: str, matches: bool): bool = all {
@@ -18,6 +19,7 @@ module trace_read {
   action init = inspect("unused", true)
   action step = {
     nondet r = Set("direct", "helper", "constant", "static", "unused", "ambiguous",
+                   "attribute", "mutant", "callback", "into", "fixtureHelper", "unrelated", "positiveCopy", "notDriver",
                    "config", "quoted", "returned", "unusedConfig", "wrongField", "nonConst", "wrongType",
                    "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").oneOf()
     nondet matches = Bool.oneOf()
@@ -26,7 +28,7 @@ module trace_read {
 
   val invariant = accepted == (same and not(Set(
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
-    "unusedConfig", "wrongField", "nonConst", "wrongType").contains(route)))
+    "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver").contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true))
@@ -56,6 +58,19 @@ module trace_read {
     .then(inspect("wrongField", true))
     .then(inspect("nonConst", true))
     .then(inspect("wrongType", true))
+    .then(inspect("attribute", true))
+    .then(inspect("attribute", false))
+    .then(inspect("mutant", true))
+    .then(inspect("mutant", false))
+    .then(inspect("callback", true))
+    .then(inspect("callback", false))
+    .then(inspect("into", true))
+    .then(inspect("into", false))
+    .then(inspect("fixtureHelper", true))
+    .then(inspect("fixtureHelper", false))
+    .then(inspect("unrelated", true))
+    .then(inspect("positiveCopy", true))
+    .then(inspect("notDriver", true))
     .then(inspect("outside", true))
     .expect(invariant and not(accepted))
 }

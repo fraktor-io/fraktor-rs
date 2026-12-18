@@ -39,4 +39,12 @@ theorem configured_read_iff (c : Context) (r g : config_kind.ConfigKind)
       c ≠ .Fixture ∧ s ≠ .Other ∧ same = true := by
   cases r <;> cases g <;> cases c <;> cases s <;> simp [configured_read]
 
+theorem driver_read_iff (c : Context) (d p : Bool) :
+    driver_read c d p = ok true ↔ c = .Quint ∧ d = true ∧ p = true := by
+  cases c <;> cases d <;> cases p <;> simp [driver_read]
+
+theorem mutant_read_iff (c : Context) (n d : Bool) :
+    mutant_read c n d = ok true ↔ c ≠ .Fixture ∧ n = true ∧ d = true := by
+  cases c <;> cases n <;> cases d <;> simp [mutant_read]
+
 end TraceRead

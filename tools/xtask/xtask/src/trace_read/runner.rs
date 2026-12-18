@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve the second argument of run_test without treating unrelated fields as paths.
 use syn::{Expr, ExprCall, ExprLit, ExprStruct, ItemConst, Lit, LitStr, Member, Stmt, Type};
-use trace_read_domain::{configured_read, ConfigKind, SpecSource};
+use trace_read_domain::{configured_read, mutant_read, ConfigKind, SpecSource};
 
 use super::Scan;
 
@@ -27,7 +27,7 @@ fn field<'a>(expr: &'a ExprStruct, name: &str) -> Option<&'a Expr> {
 
 fn spec_value(expr: &Expr) -> &Expr {
   match expr {
-    | Expr::MethodCall(m) if m.method == "to_string" && m.args.is_empty() => &m.receiver,
+    | Expr::MethodCall(m) if (m.method == "to_string" || m.method == "into") && m.args.is_empty() => &m.receiver,
     | Expr::Call(c) if c.args.len() == 1 => {
       let Expr::Path(path) = c.func.as_ref() else { return expr };
       let segments = &path.path.segments;
@@ -41,7 +41,51 @@ fn spec_value(expr: &Expr) -> &Expr {
   }
 }
 
+pub(super) fn ident(expr: &Expr) -> Option<String> {
+  match expr {
+    | Expr::Reference(r) => ident(&r.expr),
+    | Expr::Path(p) => p.path.get_ident().map(ToString::to_string),
+    | _ => None,
+  }
+}
+
 impl Scan<'_> {
+  pub(super) fn spec_matches(&self, expr: &Expr) -> bool {
+    literal(expr).or_else(|| self.const_path(&ident(expr)?, true)).is_some_and(|path| self.same_path(path))
+  }
+
+  pub(super) fn reads_original(&self, expr: &Expr) -> bool {
+    let Expr::MethodCall(result) = expr else { return false };
+    let Expr::Call(read) = result.receiver.as_ref() else { return false };
+    let Expr::Path(path) = read.func.as_ref() else { return false };
+    let mut parts = path.path.segments.iter().rev();
+    result.method == "expect"
+      && parts.next().is_some_and(|s| s.ident == "read_to_string")
+      && parts.next().is_some_and(|s| s.ident == "fs")
+      && read.args.len() == 1
+      && self.spec_matches(&read.args[0])
+  }
+
+  pub(super) fn track_copy(&mut self, write: &ExprCall) {
+    let Some(scope) = self.locals.last_mut() else { return };
+    let Some(dest) = write.args.first().and_then(ident) else { return };
+    scope.copies.remove(&dest);
+    let Some(Expr::Call(edit)) = write.args.get(1) else { return };
+    if matches!(edit.func.as_ref(), Expr::Path(p) if p.path.is_ident("without_expects"))
+      && edit.args.first().and_then(ident).is_some_and(|name| scope.sources.contains(&name))
+    {
+      scope.copies.insert(dest);
+    }
+  }
+
+  fn copied_path(&self, expr: &Expr) -> bool {
+    let Expr::MethodCall(expect) = expr else { return false };
+    let Expr::MethodCall(path) = expect.receiver.as_ref() else { return false };
+    expect.method == "expect"
+      && path.method == "to_str"
+      && ident(&path.receiver).is_some_and(|name| self.locals.last().is_some_and(|scope| scope.copies.contains(&name)))
+  }
+
   pub(super) fn config_matches_target(&self, expr: &Expr) -> bool {
     match expr {
       | Expr::Path(p) => p
@@ -80,6 +124,10 @@ impl Scan<'_> {
       | _ => ConfigKind::Other,
     };
     let value = spec_value(spec);
+    if local && matches!((runner, kind), (ConfigKind::Run, ConfigKind::Test)) {
+      let derived = self.copied_path(value);
+      return mutant_read(self.context, self.index.negative, derived);
+    }
     let (source, path) = match value {
       | Expr::Path(p) => {
         (SpecSource::ConstStr, p.path.get_ident().and_then(|id| self.const_path(&id.to_string(), local)))

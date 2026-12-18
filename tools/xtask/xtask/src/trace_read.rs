@@ -12,12 +12,14 @@ use serde::Deserialize;
 use syn::{
   punctuated::Punctuated,
   visit::{self, Visit},
-  Block, Expr, ExprCall, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, Pat, Stmt, Token,
+  Block, Expr, ExprCall, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, MetaNameValue, Pat, ReturnType,
+  Stmt, Token, Type, TypeParamBound,
 };
-use trace_read_domain::{argument, follow, reads, Call, Context, Observation};
+use trace_read_domain::{argument, driver_read, follow, reads, Call, Context, Observation};
 
 #[derive(Deserialize)]
 struct Entry {
+  role:     Option<String>,
   source:   String,
   spec:     String,
   test:     String,
@@ -73,7 +75,7 @@ impl Entry {
       let trace = if self.mode == "fixture" { "fixture" } else { "Quint trace" };
       format!("`{name}` does not read {trace} from `{}`: cannot parse {}: {e}", self.spec, self.source)
     })?;
-    let mut index = Index::default();
+    let mut index = Index { negative: self.role.as_deref() == Some("negative"), ..Index::default() };
     index.collect(test_scope(&syntax.items, name)?);
     match self.mode.as_str() {
       | "fixture" => {
@@ -127,16 +129,17 @@ fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
       }
     }
   }
-  match found {
-    | Some((scope, f)) if f.attrs.iter().any(|a| a.path().segments.last().is_some_and(|s| s.ident == "test")) => {
-      Ok(scope)
-    },
-    | _ => Err(format!("Rust test `{name}` not found")),
-  }
+  let test =
+    |a: &syn::Attribute| a.path().segments.last().is_some_and(|s| s.ident == "test" || s.ident == "quint_test");
+  found
+    .filter(|(_, f)| f.attrs.iter().any(test))
+    .map(|(scope, _)| scope)
+    .ok_or_else(|| format!("Rust test `{name}` not found"))
 }
 
 #[derive(Default)]
 struct Index<'a> {
+  negative:  bool,
   functions: BTreeMap<String, Option<&'a ItemFn>>,
   bindings:  BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
 }
@@ -172,6 +175,12 @@ impl<'a> Index<'a> {
           scan.visit_expr(expr);
         }
       } else if let Some(Some(f)) = self.functions.get(&key) {
+        if key == name {
+          if let Some(attr) = f.attrs.iter().find(|a| a.path().segments.last().is_some_and(|s| s.ident == "quint_test"))
+          {
+            return scan.driver_spec(f, attr);
+          }
+        }
         scan.visit_block(&f.block);
       }
       if scan.found {
@@ -184,6 +193,8 @@ impl<'a> Index<'a> {
 
 #[derive(Default)]
 struct Scope {
+  sources: BTreeSet<String>,
+  copies:  BTreeSet<String>,
   items:   BTreeMap<String, Option<Expr>>,
   strings: BTreeMap<String, LitStr>,
   configs: BTreeMap<String, bool>,
@@ -200,6 +211,26 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
+  fn driver_spec(&self, f: &ItemFn, attr: &syn::Attribute) -> bool {
+    let ReturnType::Type(_, ty) = &f.sig.output else { return false };
+    let Type::ImplTrait(output) = ty.as_ref() else { return false };
+    let driver = output
+      .bounds
+      .iter()
+      .any(|b| matches!(b, TypeParamBound::Trait(t) if t.path.segments.last().is_some_and(|s| s.ident == "Driver")));
+    let Ok(args) = attr.parse_args_with(Punctuated::<MetaNameValue, Token![,]>::parse_terminated) else { return false };
+    let mut specs = args.iter().filter(|a| a.path.is_ident("spec"));
+    let Some(spec) = specs.next() else { return false };
+    driver_read(self.context, driver && specs.next().is_none(), self.spec_matches(&spec.value))
+  }
+
+  fn follow_helper(&mut self, key: String) {
+    let unique = self.index.functions.get(&key).is_some_and(Option::is_some);
+    if let Some(next) = follow(self.context, Observation::Helper, unique) {
+      self.pending.push((key, next, false));
+    }
+  }
+
   fn same_path(&self, path: &LitStr) -> bool {
     self.base.join(path.value()).canonicalize().is_ok_and(|p| p == self.target)
   }
@@ -237,7 +268,15 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     if let Pat::Ident(id) = pat {
       let matches =
         id.mutability.is_none() && local.init.as_ref().is_some_and(|init| self.config_matches_target(&init.expr));
-      self.locals.last_mut().unwrap().configs.insert(id.ident.to_string(), matches);
+      let name = id.ident.to_string();
+      let source = local.init.as_ref().is_some_and(|init| self.reads_original(&init.expr));
+      let scope = self.locals.last_mut().unwrap();
+      scope.sources.remove(&name);
+      scope.copies.remove(&name);
+      if source {
+        scope.sources.insert(name.clone());
+      }
+      scope.configs.insert(name, matches);
     }
   }
 
@@ -247,9 +286,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     let mut kind = Call::Other;
     if let Expr::Path(path) = call.func.as_ref() {
       let name = path.path.segments.last().unwrap().ident.to_string();
-      let unique = path.path.segments.len() == 1 && self.index.functions.get(&name).is_some_and(Option::is_some);
-      if let Some(next) = follow(self.context, Observation::Helper, unique) {
-        self.pending.push((name.clone(), next, false));
+      if path.path.segments.len() == 1 {
+        self.follow_helper(name.clone());
+      }
+      if name == "write" && path.path.segments.iter().rev().nth(1).is_some_and(|s| s.ident == "fs") {
+        self.track_copy(call);
+      }
+      if name == "rejected_as_named" && call.args.len() == 5 {
+        if let Some(key) = runner::ident(&call.args[4]) {
+          self.follow_helper(key);
+        }
       }
       if name == "run_test" && call.args.len() == 2 {
         self.found |= self.config_matches_target(&call.args[1]);
