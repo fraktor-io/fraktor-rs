@@ -17,8 +17,8 @@
 //! The face a state machine shows to a test that drives it from outside.
 //!
 //! This module exists only under the `test-support` feature. A machine a
-//! test starts carries a shared handle ([`FsmHandle`]) that the test reads
-//! its state through and sends control messages ([`FsmControl`]) to, which
+//! test starts carries a shared handle ([`fsm::FsmHandle`]) that the test reads
+//! its state through and sends control messages ([`fsm::FsmControl`]) to, which
 //! is how the port gives `TestFSMRef` its synchronous grip on the machine
 //! without handing out the actor itself. Without the feature, none of this
 //! surface exists and a machine costs exactly what it cost before.
@@ -30,23 +30,8 @@
 mod actor_control;
 mod actor_handle;
 mod dead_letter_kind;
-mod fsm_control;
-mod fsm_data_slot;
-mod fsm_handle;
-mod fsm_state_timer_record;
-mod fsm_timer_kind;
-mod fsm_timer_record;
+pub mod fsm;
 
 pub(crate) use actor_control::ActorControl;
 pub use actor_handle::ActorHandle;
 pub use dead_letter_kind::DeadLetterKind;
-pub use fsm_control::FsmControl;
-pub(crate) use fsm_control::FsmSyncProbe;
-pub(crate) use fsm_control::SyncSetState;
-pub(crate) use fsm_control::SyncSetStateReply;
-pub use fsm_data_slot::FsmDataSlot;
-pub use fsm_handle::FsmDataCloner;
-pub use fsm_handle::FsmHandle;
-pub use fsm_state_timer_record::FsmStateTimerRecord;
-pub use fsm_timer_kind::FsmTimerKind;
-pub use fsm_timer_record::FsmTimerRecord;

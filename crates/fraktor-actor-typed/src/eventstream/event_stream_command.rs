@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 
-use crate::{actor_ref::ActorRef, eventstream::EventConversions, internal::adapter::CarriedMessage};
+use crate::{actor_ref::ActorRef, eventstream::EventConversions, internal::adapter::carried::CarriedMessage};
 
 /// A command created by a publish, subscribe or unsubscribe factory on
 /// [`EventStream`](crate::eventstream::EventStream).

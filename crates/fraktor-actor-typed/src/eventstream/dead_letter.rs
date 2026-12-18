@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef, actor::dead_letter::DeadLetter as ClassicDeadLetter,
 };
 
-use crate::internal::adapter::{CarriedMessage, LentMessage};
+use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 
 /// A dead letter observed on the system event stream, with typed payload
 /// inspection.

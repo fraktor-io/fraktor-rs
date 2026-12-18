@@ -37,7 +37,7 @@ use crate::{
     AllDeadLetters, ClearSubscriptions, CommandKind, DeadLetter, Dropped, EventConversions, EventStreamBridge,
     EventStreamCommand, Subscription, SuppressedDeadLetter, UnhandledMessage,
   },
-  internal::adapter::CarriedMessage,
+  internal::adapter::carried::CarriedMessage,
 };
 
 /// Carries out the commands of the typed event stream on the kernel stream.

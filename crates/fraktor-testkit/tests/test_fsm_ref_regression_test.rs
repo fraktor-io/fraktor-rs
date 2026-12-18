@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   Directive, GuardianSupervisorStrategy, RestartWindow, SupervisorStrategy,
 };
-use fraktor_actor_kernel::kernel::actor::test_support::{FsmControl, FsmDataSlot};
+use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmDataSlot};
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter, Actor, ActorContext, ActorCreationError, Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView,
   Props, StateTimeout, SubscribeTransitionCallBack, Transition,
