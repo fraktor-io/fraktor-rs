@@ -1006,15 +1006,15 @@ pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::de
 pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::concat(parallelism: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::merge(breadth: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(self) -> OverflowStrategyKind	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::empty() -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::failed(error: StreamError) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::operators::RecoverSource::failing_materialization(error: StreamError) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeSource::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::limit(&self) -> usize	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::new(limit: usize) -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::empty() -> Self	stream-operator-builders-pending
+pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failed(error: StreamError) -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failing_materialization(error: StreamError) -> Self	stream-operator-builders-pending
 pub const fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage::new() -> Self	stream-switch-map
 pub const fn fraktor_stream_kernel::kernel::operators::windowing::IntersperseStage::new(start: Option<T>, inject: T, end: Option<T>) -> Self	stream-window-limit-ops
 pub const fn fraktor_stream_kernel::kernel::shape::InletId::index(self) -> usize	gap-stream-runtime
@@ -5155,14 +5155,7 @@ pub fn fraktor_stream_kernel::kernel::operators::DoOnCancelStage::with_attribute
 pub fn fraktor_stream_kernel::kernel::operators::DoOnFirstStage::new(f: impl Fn(&T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::DoOnFirstStage::try_new<E>(f: impl Fn(&T) -> Result<(), E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::DoOnFirstStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::operators::ExpandStage::extrapolate<I>(extrapolator: impl Fn(&T) -> I + Send + Sync + 'static, initial: Option<T>) -> Self where I: IntoIterator<Item = T> + 'static, I::IntoIter: Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::ExpandStage::new<I>(expander: impl Fn(In) -> I + Send + Sync + 'static) -> Self where I: IntoIterator<Item = Out> + 'static, I::IntoIter: Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::ExpandStage::try_extrapolate<I, E>(extrapolator: impl Fn(&T) -> Result<I, E> + Send + Sync + 'static, initial: Option<T>) -> Self where I: IntoIterator<Item = Result<T, E>> + 'static, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::ExpandStage::try_new<I, E>(expander: impl Fn(In) -> Result<I, E> + Send + Sync + 'static) -> Self where I: IntoIterator<Item = Result<Out, E>> + 'static, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::ExpandStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::FlowStage::create_logic_and_materialized_value(&self, in_conn: usize, out_conn: usize, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::ForeachSink::new(f: impl Fn(T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::ForeachSink::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::new(name: impl Into<String>) -> Self where T: fmt::Display	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::try_with_extract<U: fmt::Display, E: Error + Send + Sync + 'static>(name: impl Into<String>, extract: impl Fn(&T) -> Result<U, E> + Send + Sync + 'static) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_adapter(mut self, adapter: LogPublisher) -> Self	stream-log
@@ -5178,21 +5171,9 @@ pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::with_attributes(
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::new(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::try_new<E>(f: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::operators::OnCompleteSink::new(callback: impl Fn(Result<(), StreamError>) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage::all() -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage::matching(predicate: impl Fn(&StreamError) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::operators::RecoverSource::from_graph<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = Result<T, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::RecoverSource::from_iterator<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = T> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::RecoverSource::from_vec(elements: Vec<T>) -> Self where T: Clone + Sync	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::RecoverSource::single(element: T) -> Self where T: Clone + Sync	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::RecoverStage::new(pf: impl Fn(&StreamError) -> Option<T> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::RecoverStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::operators::RecoverWithStage::new(pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::RecoverWithStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::operators::RecoverWithStage::with_retries(max_retries: i32, pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::SinkCompletion::is_completed(&self) -> bool	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::SinkCompletion::value(&self) -> Option<Result<(), StreamError>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::SinkStage::create_logic_and_materialized_value(&self, in_conn: usize, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::SourceStage::create_logic_and_materialized_value(&self, out_conn: usize, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-source-stage-contract
 pub fn fraktor_stream_kernel::kernel::operators::WireTapStage::new(f: impl Fn(&T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -5206,10 +5187,29 @@ pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromi
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::is_completed(&self) -> bool	stream-basic-sources-sinks
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::take_value(&self) -> Option<Result<T, StreamError>>	stream-basic-sources-sinks
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::value(&self) -> Option<Result<T, StreamError>> where T: Clone	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::extrapolate<I>(extrapolator: impl Fn(&T) -> I + Send + Sync + 'static, initial: Option<T>) -> Self where I: IntoIterator<Item = T> + 'static, I::IntoIter: Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::new<I>(expander: impl Fn(In) -> I + Send + Sync + 'static) -> Self where I: IntoIterator<Item = Out> + 'static, I::IntoIter: Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::try_extrapolate<I, E>(extrapolator: impl Fn(&T) -> Result<I, E> + Send + Sync + 'static, initial: Option<T>) -> Self where I: IntoIterator<Item = Result<T, E>> + 'static, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::try_new<I, E>(expander: impl Fn(In) -> Result<I, E> + Send + Sync + 'static) -> Self where I: IntoIterator<Item = Result<Out, E>> + 'static, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage::new(allocate: impl Fn() -> Result<Agg, StreamError> + Send + Sync + 'static, aggregate: impl Fn(Agg, In) -> Result<(Agg, bool), StreamError> + Send + Sync + 'static, harvest: impl Fn(Agg) -> Result<Out, StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink::new(future: impl Fn() -> StageFuture<EagerInnerSink<T, M>> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource::new(factory: impl Fn() -> Result<(LazyInnerSource<T>, M), StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync::new(create: impl Fn() -> StageFuture<R> + Send + Sync + 'static, read: impl Fn(&R) -> StageFuture<Option<T>> + Send + Sync + 'static, close: impl Fn(R) -> StageFuture<()> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_graph<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = Result<T, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_iterator<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = T> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_vec(elements: Vec<T>) -> Self where T: Clone + Sync	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::single(element: T) -> Self where T: Clone + Sync	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverStage::new(pf: impl Fn(&StreamError) -> Option<T> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage::new(pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage::with_retries(max_retries: i32, pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::sink::ForeachSink::new(f: impl Fn(T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::sink::ForeachSink::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
+pub fn fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink::new(callback: impl Fn(Result<(), StreamError>) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::is_completed(&self) -> bool	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::value(&self) -> Option<Result<(), StreamError>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::complete(&self)	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::fail(&self, error: StreamError)	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::poll_pull(&self, cx: &mut Context<'_>) -> Poll<bool>	stream-switch-map
@@ -7805,7 +7805,10 @@ pub mod fraktor_stream_kernel::kernel::io::tls	stream-io-tls
 pub mod fraktor_stream_kernel::kernel::materializer	namespace
 pub mod fraktor_stream_kernel::kernel::operators	namespace
 pub mod fraktor_stream_kernel::kernel::operators::basic_sources_sinks	namespace
+pub mod fraktor_stream_kernel::kernel::operators::expand	namespace
 pub mod fraktor_stream_kernel::kernel::operators::lazy_future_unfold	stream-lazy-future-unfold
+pub mod fraktor_stream_kernel::kernel::operators::recover	namespace
+pub mod fraktor_stream_kernel::kernel::operators::sink	namespace
 pub mod fraktor_stream_kernel::kernel::operators::switch_map	namespace
 pub mod fraktor_stream_kernel::kernel::operators::windowing	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
@@ -8608,19 +8611,12 @@ pub struct fraktor_stream_kernel::kernel::operators::BatchStage<In, Out>	gap-str
 pub struct fraktor_stream_kernel::kernel::operators::BufferStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnCancelStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnFirstStage<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::ExpandStage<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::FlattenStage<T>	stream-substream-flatten-concat
-pub struct fraktor_stream_kernel::kernel::operators::ForeachSink<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::LogStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::LogWithMarkerStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::MapErrorStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::MapStage<In, Out>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::OnCompleteSink<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::RecoverSource<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::RecoverStage<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::RecoverWithStage<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::SinkCompletion	stream-map-async
 pub struct fraktor_stream_kernel::kernel::operators::WireTapStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink<T>	stream-basic-sources-sinks
@@ -8629,10 +8625,17 @@ pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeS
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::expand::ExpandStage<In, Out>	stream-rate-buffer-ops
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage<In, Agg, Out>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink<T, M>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource<T, M>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync<R, T>	stream-lazy-future-unfold
+pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverSource<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverStage<T>	stream-supervision-recovery
+pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage<T>	stream-supervision-recovery
+pub struct fraktor_stream_kernel::kernel::operators::sink::ForeachSink<T>	stream-operator-builders-pending
+pub struct fraktor_stream_kernel::kernel::operators::sink::OnCompleteSink<T>	stream-cancellation-lifecycle
+pub struct fraktor_stream_kernel::kernel::operators::sink::SinkCompletion	stream-map-async
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink<T>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage<T, K>	stream-window-limit-ops

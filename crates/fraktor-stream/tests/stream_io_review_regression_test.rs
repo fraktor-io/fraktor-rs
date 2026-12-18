@@ -35,7 +35,7 @@ use fraktor_stream_adaptor_std::{StdFileChannel, StdFileChannelOpener};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   io::{FileSinkStage, FileSourceStage, InputStreamSourceStage, IoResultFuture, OutputStreamSinkStage},
-  operators::ForeachSink,
+  operators::sink::ForeachSink,
 };
 use fraktor_stream_port::{
   BlockingByteSinkPort, BlockingByteSourcePort, FileChannelOpenerPort, FileChannelPort, FileWriteOptions, IoErrorKind,
