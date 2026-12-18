@@ -256,8 +256,9 @@ pub const READY_JOBS: &[ReadyJob] = &[
 
 pub const READY_IF: &str = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
 
-// The final three pr-ci-jobs steps install Quint and run the full readiness CLI suite on Drafts.
-pub const DRAFT_READINESS: &str = "d4e136e807d1e66817cb9b1e08a7fa607ef94c1bdef64e1a6dbf15bb66388a3f";
+// The final four pr-ci-jobs steps run the domain tests, install Quint and run the CLI suite.
+pub const DRAFT_READINESS: &str = "8d59fff0e2a1a3aae9d402d3fa77c03a58d8d6507e874447f591126932d718bd";
+pub const SELECTOR_TIMEOUT_MINUTES: u64 = 10;
 
 // Pin scanner guards, both ends of workflow_run routing and the Docs selector.
 // Each digest covers triggers, run-name and each job's condition, needs and outputs.

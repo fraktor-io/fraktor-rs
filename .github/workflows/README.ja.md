@@ -169,9 +169,13 @@ GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です
 
 ### 6. Draft から Ready に切り替えたときの検査
 
-Draft では `pr-ci-jobs` が検査を選び、同じジョブ内で `pr_readiness` の全テストを実行します。コード変更では `fast-gates`、`id-allocator`、`windows` を、ドキュメントだけの変更では `docs-check` を実行します。どちらでも公開情報と Markdown リンクを検査するため、Docs CI は Draft の間だけ重複する検査を省きます。Docs CI Gate、Lean と Quint の変更検出とゲート、Bug PR MBT、レビュー通知と `PR readiness` の更新は引き続き動きます。
+Draft ではセルフホストランナーを使うジョブを省き、マージキューの実行枠を確保します（#640）。CodeRabbit は GitHub Actions の外で Draft をレビューするため、Ready にする前に指摘に対応できます（#1107）。
+
+Draft では `pr-ci-jobs` が検査を選び、同じジョブ内で `pr-readiness-domain` と `xtask-domain` のテストと、`pr_readiness` の CLI テストをすべて実行します。コード変更では `fast-gates`、`id-allocator`、`windows` を、ドキュメントだけの変更では `docs-check` を実行します。どちらでも公開情報と Markdown リンクを検査するため、Docs CI は Draft の間だけ重複する検査を省きます。Docs CI Gate、Lean と Quint の変更検出とゲート、Bug PR MBT、レビュー通知と `PR readiness` の更新は引き続き動きます。
 
 `ready_for_review` とその後の `synchronize` では、同じヘッドに対して必要な重い検査を実行します。Docs CI は通常の選択に戻り、PR readiness tests は独立したジョブで実行します。要件の追跡と台帳の比較は対象パスの変更時に実行します。Labeler と Quint Result Record は、起点となる実行のタイトルが ` Ready` で終わるときにランナーを使います。Labeler の定期実行でも Draft は対象外です。Draft 時にゲートが成功しても、Ready 時の検査が完了したとは限りません。
+
+マージラインは、PR を最後に Ready にした後に始まった必須チェックだけを数えます（#646）。Draft 時の実行をやり直すと、元のイベントの `draft: true` が引き継がれます（#648）。Main PR CI、Lean Verify、Quint Verify は、再実行を成功と判定する前に、PR が現在も Draft かどうかを確認します。
 
 ## 関連ドキュメント
 

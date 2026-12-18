@@ -16,7 +16,7 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed,
-  contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS},
+  contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES},
   should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE,
   IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
 };
@@ -245,8 +245,12 @@ fn validate(needs: Option<Value>) -> Check {
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   issue_readers(&ci, &caller)?;
-  let steps = ci["jobs"]["pr-ci-jobs"]["steps"].as_array().ok_or("missing CI selector steps")?;
-  if digest(&json!(&steps[steps.len().saturating_sub(3)..])) != DRAFT_READINESS {
+  let selector = &ci["jobs"]["pr-ci-jobs"];
+  let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
+  if selector.get("continue-on-error").is_some()
+    || selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES
+    || digest(&json!(&steps[steps.len().saturating_sub(4)..])) != DRAFT_READINESS
+  {
     return Err("Draft routing changed in ci.yml".into());
   }
   let mut policy = Policy {

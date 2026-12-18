@@ -172,9 +172,13 @@ The `fraktor` and `fraktor-lean` pools can mix ARM64 and X64 slots (#598, #845).
 
 ### 6. Checks at Draft and Ready
 
-On a Draft, `pr-ci-jobs` selects checks and runs the full `pr_readiness` test target in the same job. Code changes run `fast-gates`, `id-allocator` and `windows`. Docs-only changes run `docs-check`. Both paths check public hygiene and Markdown links, so Docs CI skips its duplicate hygiene job on Drafts. Docs CI Gate, Lean and Quint detection and gates, Bug PR MBT, review signals and the `PR readiness` publisher remain active.
+Drafts skip self-hosted jobs to leave capacity for the merge queue (#640). CodeRabbit reviews Drafts outside GitHub Actions, so authors can address feedback before promotion (#1107).
+
+On a Draft, `pr-ci-jobs` selects checks and runs the `pr-readiness-domain` and `xtask-domain` tests plus the full `pr_readiness` CLI target in the same job. Code changes run `fast-gates`, `id-allocator` and `windows`. Docs-only changes run `docs-check`. Both paths check public hygiene and Markdown links, so Docs CI skips its duplicate hygiene job on Drafts. Docs CI Gate, Lean and Quint detection and gates, Bug PR MBT, review signals and the `PR readiness` publisher remain active.
 
 At `ready_for_review` and on later `synchronize` events, CI runs the selected heavy checks on the current head. Docs CI resumes normal selection and PR readiness tests run separately. Requirements trace and Ledger Domain Differential run on matching paths. Labeler and Quint Result Record allocate runners for PR events only when the upstream run title ends in ` Ready`. The hourly Labeler sweep also excludes Drafts. A green Draft gate does not establish that Ready checks finished.
+
+The merge line counts only required checks that started after the PR most recently became Ready (#646). A rerun of a Draft event still carries `draft: true` (#648). Main PR CI, Lean Verify and Quint Verify check the live Draft state before accepting such a rerun.
 
 ## Related references
 

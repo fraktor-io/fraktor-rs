@@ -1298,8 +1298,8 @@ fn drafts_run_the_same_readiness_suite_in_the_ci_selector() {
     pr_signal_yaml::parse(include_bytes!("../../../../.github/workflows/pr-readiness-tests.yml")).unwrap();
   let steps = ci["jobs"]["pr-ci-jobs"]["steps"].as_array().unwrap();
   let suite = ready["jobs"]["readiness-tests"]["steps"].as_array().unwrap();
-  let cli = &suite[2..];
-  for (step, actual) in cli.iter().zip(&steps[steps.len() - cli.len()..]) {
+  let readiness = &suite[1..];
+  for (step, actual) in readiness.iter().zip(&steps[steps.len() - readiness.len()..]) {
     let mut draft = step.clone();
     draft["if"] = json!("github.event_name == 'pull_request' && github.event.pull_request.draft");
     assert_eq!(actual, &draft);

@@ -196,8 +196,12 @@ fn rejects_draft_routing_drift() {
   let workflows = root.path().join(".github/workflows");
   fs::create_dir_all(&workflows).unwrap();
   assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
+  let timeout = "timeout-minutes: 10\n    permissions:\n      contents: read\n    outputs:\n      no-std-reentry:";
   let marker = "endsWith(github.event.workflow_run.display_title, ' Ready')";
   for (file, from, to) in [
+    ("ci.yml", "  pr-ci-jobs:\n", "  pr-ci-jobs:\n    continue-on-error: true\n"),
+    ("ci.yml", timeout, &timeout.replacen("10", "5", 1)),
+    ("ci.yml", "-p pr-readiness-domain -p xtask-domain", "-p xtask-domain"),
     ("ci.yml", "--test pr_readiness", "--test workflows"),
     ("pr-readiness-tests.yml", "  push:\n    branches: [main]", "  push:"),
     ("requirements-trace.yml", "on:\n  pull_request:", "on:\n  push:\n  pull_request:"),

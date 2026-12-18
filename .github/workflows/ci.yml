@@ -891,7 +891,9 @@ jobs:
             fi
           fi
           python3 scripts/select_pr_ci_jobs.py --event "$EVENT" --base-ref "$base_ref" --base "$base" --head "$head"
-      # Run the readiness CLI suite before promotion without allocating a separate Draft job.
+      # Run the readiness suite before promotion without allocating a separate Draft job.
+      - if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: cargo test --locked --manifest-path tools/xtask/Cargo.toml -p pr-readiness-domain -p xtask-domain
       - if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: npm ci
       - if: github.event_name == 'pull_request' && github.event.pull_request.draft
