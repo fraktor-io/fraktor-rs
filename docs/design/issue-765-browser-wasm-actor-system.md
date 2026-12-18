@@ -6,6 +6,8 @@ Primary investigation, capability-gap inventory, `#751` dependency boundary, and
 
 Baseline commit audited: `b4b548003ed977da08d7299281d9463d0850ecdb` (`origin/main`).
 
+Status: implemented in [`tools/wasm-browser-prototype`](../../tools/wasm-browser-prototype/README.md). Section 7 records the decisions taken and where the code differs from sections 5 and 6.
+
 ## 1. Goal and Scope
 
 Run a real classic `ActorSystem` compiled to `wasm32-unknown-unknown` inside a single-threaded browser host without worker threads, blocking waits, or a test-only clock, using the approved Wasm registration path from `#751`.
@@ -181,3 +183,34 @@ On each host turn (scheduled via `MessageChannel` / `setTimeout`), the host call
 | **D1: Querying next timer delay (Gap G4)** | (A) Add `pub fn next_timer_delay(&self) -> Option<Duration>` on `ActorSystem` delegating to existing `next_async_wait()` (`actor_system_value.rs:547-552`). (B) Keep kernel API unchanged and have browser glue poll at a fixed `tick_duration` interval while a timer is known to be armed. | **(A)** exposes a single read-only method already implemented internally, avoiding wasted browser timer wakeups. Requires public API review before editing `fraktor-actor-kernel`. |
 | **D2: Bounded scheduler catch-up (Gap G5)** | (A) Add a bounded tick budget option or `fire_due_tasks_bounded(max_ticks)` in `LightArrayRevolverScheduler` so tab-throttled catch-up can yield across browser turns. (B) Keep `fire_due_tasks()` unchanged for the `#765` prototype and track bounded catch-up as a follow-up issue. | **(B)** for `#765` minimal scope (5pt) to keep kernel diff near zero; open a tracked follow-up issue if tab-throttle catch-up is required beyond the prototype. |
 | **D3: Prototype crate location** | (A) Standalone fixture/crate under `tools/wasm-browser-prototype/` (not a workspace member by default, mirroring `tools/wasm-registration/`). (B) Workspace crate under `crates/fraktor-actor-adaptor-wasm/`. | **(A)** for `#765` (Out of Scope lists production packaging); promote to a workspace adaptor crate only after browser semantics stabilize. |
+
+## 7. Decisions Taken and Implementation
+
+### 7.1 Decisions
+
+- **D1: neither option.** No kernel API was added. `ActorSystem::drive_async` already passes the next deadline (`next_async_wait()`) to `AsyncWakeSignal::wait_async(limit)`, so a host that implements the existing ports learns when to arm a timer without a query.
+  - A spike measured that every limit was at most one scheduler tick (10 ms by default), because `next_async_wait()` includes `time_until_next_tick()`. A public `next_timer_delay` would have returned the same value, so it would not reduce wakeups either.
+  - The port's `Send` bound on the wait future is met without `unsafe`: the wait holds only a numeric token, and the JavaScript host keeps the `setTimeout` handle under that token.
+- **D2 = B.** `fire_due_tasks()` is unchanged.
+- **D3 = A.** The crate is `tools/wasm-browser-prototype`, outside the root workspace. It has no runtime dependency beyond the actor kernel and port.
+
+### 7.2 Mapping From Section 5
+
+| Section 5 shape | Implementation |
+|---|---|
+| `WasmExecutionHost` | `src/execution_host.rs`. It draws randomness from the host import `host_random_u64` (`crypto.getRandomValues`). |
+| `HostMonotonicClock` | `Host::now`, fed by `host_now_ms` (`performance.now()`) and kept from moving backwards. `HostBoundary::monotonic_time` reads it. |
+| `HostWakeSignal` | `HostWakeSignal` implements `WakeSignal` and `AsyncWakeSignal`. A wait arms at most one host timer, and a wait that ends clears it. `wait` never blocks. |
+| `SingleThreadBoundary` | `HostBoundary`. |
+| Bounded turn pump (5.3) | `HostTaskSpawner` runs each `drive_async` turn in place and yields to the host once, so every `pump` export runs at most one turn. `Driver` asks the host for a pump through `host_request_pump`. There is no `max_steps` argument. |
+| `InstanceSlot` | `InstanceSlot` in `src/instance_slot.rs`. Every export and every scheduling import carries the generation, a call for any other generation is counted and changes nothing, and generations only grow. |
+| Threading | A build with the `atomics` target feature stops at a `compile_error!`, because the adapter assumes the single thread of a Wasm instance without shared memory. |
+
+### 7.3 Verification
+
+- Quint models of the wait and timer protocol (`specs/wasm_host_signal.qnt`) and the generation slot (`specs/wasm_instance_slot.qnt`), each with an Apalache registration under `quint-verify/` and a 1:1 MBT replay against the real code with negative controls.
+- End-to-end tests that drive real `ActorSystem`s on a fake host, including a restart with stale callbacks and a negative control that bypasses the generation check.
+- The same `.wasm` runs in Node, loaded through `tools/wasm-registration/loader.cjs`, and in headless Chrome, which repeats the loader's checks on the same approval record. Each runtime writes its own report with a per-generation event log.
+
+The crate README describes the commands and the reports.
+
