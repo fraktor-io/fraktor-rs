@@ -81,7 +81,7 @@
 - **ファイル・ディレクトリ名**：Pekko の名前を写す場合でも、Rust のモジュールファイル名・ディレクトリ名は `snake_case` の小文字にする（例：`Logging/` ではなく `logging/`）。
   - 出どころ：オーナー（2026-12-05、`kernel/actor/Logging/` に関する指摘）
 - **1 型 1 ファイル・再エクスポート・`syn-check`**：
-  - 構造規約の検査は [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)と [syn-check の定義](../../tools/syn-check/README.md) を参照する。
+  - 構造規約の検査は [ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)と [syn-check の定義](../../tools/syn-check/README.md) を参照する。
   - 再エクスポートは利用者向けの公開面であり、crate 内部のコード・試験・`tools` は定義元の crate のパスから直接参照する。許可されるのは末端モジュールの直属の親による `mod x; pub use x::X;` のみ（#1045）。
   - `syn-check` に抑制コメントの仕組みは無い（#1044）。`// syn-check: allow(...)` 等の抑制コメントはルール違反となるため、構造を直して対応する。
   - モジュールを再配置する PR では、呼び出し元を新しい定義元へ移す。旧パスだけを残す `pub use` や委譲用の互換シムは置かない。

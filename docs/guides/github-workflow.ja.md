@@ -3,7 +3,7 @@
 [English](github-workflow.md) | 日本語
 
 `fraktor-rs` リポジトリにおける GitHub 運用（Issue・PR・レビュー・CI・マージキュー）とローカル検査の共通規約をまとめる。
-ローカルと CI の検査コマンドは [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)を参照する。
+ローカルと CI の検査コマンドは [ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)を参照する。
 
 ## 1. Issue の作成と管理
 
@@ -39,7 +39,7 @@
 ## 2. PR の作成・言語・コミット
 
 - **英語原則（`AGENTS.md`）**：
-  - PR のタイトル・見出し・説明・ドラフト・コメント・レビュー・返信は 100% 英語で書く（[AGENTS.md](../../AGENTS.md#repository-language-commit-and-pull-request-rules)）。コード識別子・コマンド・出力・URL・原文引用は元の表記のままにする（なお、リポジトリ全体の英語化前は日本語運用だった）。
+  - PR のタイトル・見出し・説明・ドラフト・コメント・レビュー・返信は 100% 英語で書く（[AGENTS.ja.md](../../AGENTS.ja.md#リポジトリの言語コミットpr-規約)）。コード識別子・コマンド・出力・URL・原文引用は元の表記のままにする（なお、リポジトリ全体の英語化前は日本語運用だった）。
   - Rust の doc コメント（`///`・`//!`）も英語で書く（`syn-check` `rustdoc`）。
   - 出どころ：オーナー（2026-11-28・2026-12-04、`AGENTS.md` で英語規約へ更新）
 - **PR の目的と draft**：
@@ -60,7 +60,7 @@
 
 ## 3. レビュー対応とスレッド解決
 
-レビュー返信の手元での検査は [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)を参照する。
+レビュー返信の手元での検査は [ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)を参照する。
 
 - **順序は「直す → 検査 → push → 返信して解決」**：
   - GitHub のブランチ保護で会話の解決を必須にしている。修正を push する前にスレッドを解決すると、古い HEAD のままマージキューに入り、修正が漏れた状態で squash される（#1258・#1298・#1321）。必ず push してから返信・解決する。
@@ -80,7 +80,7 @@
   - 必須チェック（`Fraktor CI Gate`・`Quint Verify Gate`・`Lean Verify Gate`）が失敗したら、そのジョブのログを確認して修正する。
   - 出どころ：オーナー（2026-11-26、PR #222）
 - **probe ブランチとブランチ CI**：
-  - 修正前の RED 確認のためだけの `probe/*` ブランチは作らない（オーナー指示 2026-12-05）。状態遷移・順序・ロック・再入・並行処理に関わる修正では、同一 PR に Rust の MBT 再生と負の対照（修正前の振る舞いを表す壊した版を退ける）を入れることが必須であり（[docs/guides/testing-and-verification.md](testing-and-verification.md) §3）、状態を持たない修正は通常の回帰試験で示す（詳細は [docs/design/ci-branch-run.md](../design/ci-branch-run.md)）。
+  - 修正前の RED 確認のためだけの `probe/*` ブランチは作らない（オーナー指示 2026-12-05）。状態遷移・順序・ロック・再入・並行処理に関わる修正では、同一 PR に Rust の MBT 再生と負の対照（修正前の振る舞いを表す壊した版を退ける）を入れることが必須であり（[docs/guides/testing-and-verification.ja.md](testing-and-verification.ja.md) §3）、状態を持たない修正は通常の回帰試験で示す（詳細は [docs/design/ci-branch-run.md](../design/ci-branch-run.md)）。
   - やむを得ず PR 前にブランチ CI（`gh workflow run ci.yml --ref <ブランチ>`）を使う場合は原則 `jobs=all` にせず、確認したい 1 ジョブだけに `-f jobs=<ジョブ名>` で絞り、同じブランチで同じ `jobs` を再実行した古い run は最新を残して取り消す（異なる `jobs` の run は取り消さない）。ただし、crate 分割等で `scripts/compare_test_runs.py` による試験一覧比較を行う場合は [docs/design/ci-branch-run.md](../design/ci-branch-run.md) に従い `jobs=all` を使う。
   - 用済みの作業ブランチは、関連 PR のマージ後に削除する。
   - 出どころ：オーナー（2026-12-05「probeなしでもCIがあるでしょ」「probe/*ブランチ 用済みは破棄してね」）、開発記録（2026-12-05）、`docs/design/ci-branch-run.md`

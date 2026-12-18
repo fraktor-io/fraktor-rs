@@ -425,7 +425,7 @@ Prepare each wave's replay according to its `mode` in `mbt-replays/`. For fixtur
 [message-identity]: ../../crates/fraktor-actor-kernel/src/kernel/message/message_value.rs#L263-L264
 [bytes]: ../../crates/fraktor-actor-kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L166
 [bytes-copy]: ../../crates/fraktor-actor-kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L764
-[dns-settings]: ../../crates/fraktor-actor-kernel/src/kernel/io/dns/dns_settings_config.rs#L49
+[dns-settings]: ../../crates/fraktor-actor-kernel/src/kernel/io/dns/settings/dns_settings_config.rs#L49
 [dispatchers]: ../../crates/fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs#L33-L43
 [domain-lib]: ../../crates/fraktor-actor-kernel-domain/src/lib.rs#L17-L26
 [kernel-manifest]: ../../crates/fraktor-actor-kernel/Cargo.toml#L26-L37

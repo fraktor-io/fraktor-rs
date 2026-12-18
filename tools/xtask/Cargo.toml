@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain"]
 resolver = "2"
 
 [package]
@@ -23,6 +23,10 @@ path = "pr-signal-yaml"
 [[test]]
 name = "signal_policy_mbt"
 path = "xtask/tests/signal_policy_mbt.rs"
+
+[[test]]
+name = "md_links_mbt"
+path = "xtask/tests/md_links_mbt.rs"
 
 [[test]]
 name = "quint_shards_balance_mbt"

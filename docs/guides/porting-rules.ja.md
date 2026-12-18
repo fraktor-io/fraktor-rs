@@ -12,7 +12,7 @@ Pekko v2.0.0 のテストを正とする規約の要約です。型の写し方�
 - 実装中にテストファイルを書き換えて通さない。テストに誤りがある場合は原典 Spec に照らして先に見直す。
 - 移植したテストを弱めない（アサーション削除、ケースの丸め、近似は意味論がプラットフォーム依存の場合だけ。その場合も除外提案を人間に出す）。
 - untyped（classic）を先に作り、typed はその上に作る。
-- GPL・LGPL・AGPL 系のコード（OpenJDK のソースを含む）を写さず、Java から逐語的に移さない（[coding-rules.ja.md](coding-rules.ja.md)・[porting-and-design.md](porting-and-design.md)）。
+- GPL・LGPL・AGPL 系のコード（OpenJDK のソースを含む）を写さず、Java から逐語的に移さない（[coding-rules.ja.md](coding-rules.ja.md)・[porting-and-design.ja.md](porting-and-design.ja.md)）。
 - 一時的なずれは issue を立て `docs/pekko-differences/<issue>-<slug>.yaml` に足してから入れる。一覧に無いずれは入れない。
 
 ## 台帳とゴール

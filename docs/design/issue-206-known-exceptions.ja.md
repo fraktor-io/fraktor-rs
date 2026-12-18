@@ -3,7 +3,7 @@
 [English](./issue-206-known-exceptions.md) | 日本語
 
 - 対象: [Issue #206](https://github.com/fraktor-io/fraktor-rs/issues/206)、[Issue #218](https://github.com/fraktor-io/fraktor-rs/issues/218)、[PR #215](https://github.com/fraktor-io/fraktor-rs/pull/215)
-- 根拠: 設計 [`docs/design/issue-206-license-policy.md`](./issue-206-license-policy.md) 前提 7.2・§1.3・§3.1・§3.4.4（C6）
+- 根拠: 設計 [`docs/design/issue-206-license-policy.ja.md`](./issue-206-license-policy.ja.md) 前提 7.2・§1.3・§3.1・§3.4.4（C6）
 - 件数: 全 94 件（要確認 85 件、強い根拠あり・原典ファイル未特定 9 件）
 
 以下の 94 件は、いずれも Pekko 由来（`Apache-2.0`）としてヘッダーを付けているが、対応する原典の単一ファイルを機械で特定できなかったものである。

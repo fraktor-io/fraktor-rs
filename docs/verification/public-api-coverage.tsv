@@ -767,6 +767,24 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_arme
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_quarantined(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::cleared_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::applies_immediately(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::evaluate(watcher_stopped: bool, publishing_address_terminated: bool) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::is_deferred(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::triggers_quarantine(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_quarantined(&self) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_reachable(&self) -> (Self, RecoveryDecision)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_unreachable(&self, has_known_uid: bool) -> (Self, UnreachableDecision)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::new() -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::reachability(&self) -> NodeReachability	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::register_watch(&self) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::should_send_heartbeat(&self, watcher_stopped: bool, publishing_address_terminated: bool) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
@@ -881,6 +899,7 @@ pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Att
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::cause(&self) -> Option<&StreamError>	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::new(cause: Option<StreamError>) -> Self	stream-lazy-future-unfold
 pub const fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::target(&self) -> &ActorRef	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single<T: Send + 'static>() -> UniqueKillSwitchFlow<T>	stream-blueprint-reuse
@@ -1025,6 +1044,8 @@ pub const fn fraktor_stream_kernel::kernel::substream::SplitStage::decision(&sel
 pub const fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::id(&self) -> u64	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::max_substreams(&self) -> usize	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::new(max_substreams: usize) -> Self	stream-substream-groupby-split
+pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::with_propagate_to_nested_materialization(mut self, propagate: bool) -> Self	stream-substream-prefix-tail
+pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage::new(n: usize) -> Self	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::global_offset(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::last_wire_locality(&self) -> Option<WireLocality>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::IslandTracking::wired_count(&self) -> usize	gap-stream-runtime
@@ -1663,6 +1684,10 @@ pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
+pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
@@ -5258,6 +5283,8 @@ pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::is_closed(&sel
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::poll_event(&self) -> Option<SubstreamEvent<T>>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::pull(&self)	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SubstreamHandle::timeout(&self)	stream-substream-groupby-split
+pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::new(n: usize, factory: impl Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> + Send + Sync + 'static) -> Self	stream-substream-prefix-tail
+pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, inherited: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-prefix-tail
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::cancel(&self, cause: Option<StreamError>)	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::grab(&self) -> Result<T, StreamError>	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::has_been_pulled(&self) -> bool	stream-substream-lifecycle
@@ -7000,6 +7027,19 @@ pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-han
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Quarantined	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::AlreadyReachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::BlockedByQuarantine	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::Recovered	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::ApplyImmediately	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::DeferDuringPublication	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::RejectStopped	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyQuarantined	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
@@ -7677,6 +7717,7 @@ pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
+pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
@@ -7712,6 +7753,7 @@ pub mod fraktor_stream_kernel::kernel::stage	namespace
 pub mod fraktor_stream_kernel::kernel::stage_actor	namespace
 pub mod fraktor_stream_kernel::kernel::stream_ref	namespace
 pub mod fraktor_stream_kernel::kernel::substream	stream-substream-groupby-split
+pub mod fraktor_stream_kernel::kernel::substream::prefix_and_tail	namespace
 pub mod fraktor_stream_kernel::kernel::substream::sink	namespace
 pub mod fraktor_stream_kernel::kernel::substream::source	namespace
 pub mod fraktor_stream_kernel::kernel::supervision	namespace
@@ -8301,6 +8343,7 @@ pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
 pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value
@@ -8552,6 +8595,8 @@ pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substr
 pub struct fraktor_stream_kernel::kernel::substream::SubstreamHandle<T>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SubstreamMaterializedTwiceError	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError	stream-substream-groupby-split
+pub struct fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage<In, Out, M>	stream-substream-prefix-tail
+pub struct fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage<T>	stream-substream-prefix-tail
 pub struct fraktor_stream_kernel::kernel::substream::sink::SubSink<T>	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet<T>	stream-substream-lifecycle
 pub struct fraktor_stream_kernel::kernel::substream::source::SubSource<T>	stream-substream-lifecycle

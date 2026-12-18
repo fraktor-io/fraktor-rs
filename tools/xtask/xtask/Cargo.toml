@@ -18,6 +18,8 @@ tempfile = "3"
 workflows-domain = { path = "../workflows-domain" }
 coverage-domain = { path = "../coverage-domain" }
 md-5 = "0.10.6"
+md-links-domain = { path = "../md-links-domain" }
+pulldown-cmark = { version = "0.13", default-features = false }
 rustc-demangle = "0.1.28"
 pr-readiness-domain = { path = "../pr-readiness-domain" }
 pr-signal-yaml = { path = "../pr-signal-yaml" }
