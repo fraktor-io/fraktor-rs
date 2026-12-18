@@ -21,14 +21,16 @@ run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE ==
 # auto-merge and update-branch made with GITHUB_TOKEN start no merge_group or pull_request
 # run, so the required checks would never report. check_suite fires only for check suites
 # that GitHub Actions did not create; workflow_run is the signal for the CI workflows.
+# A push to main starts no run: runs must take turns in one group, and GitHub ends a pending
+# push run replaced in that group as cancelled on the main commit (#1217). The workflow_run
+# of the Docs CI push run and of the hourly Lean Verify run, and the schedule, pick up the new
+# main.
 on:
   check_suite:
     types: [completed]
   workflow_run:
     workflows: [Main PR CI, Docs CI, Quint Verify, Lean Verify, Bug PR MBT]
     types: [completed]
-  push:
-    branches: [main]
   schedule:
     - cron: "*/5 * * * *"
 

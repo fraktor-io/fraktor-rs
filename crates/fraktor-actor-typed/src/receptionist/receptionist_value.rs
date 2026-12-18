@@ -32,9 +32,7 @@ use crate::{
   adapter::PropsAdapter,
   internal::{adapter::classic::ClassicRef, receptionist::LocalReceptionist},
   props::Props,
-  receptionist::{
-    receptionist_id::ReceptionistId, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKey,
-  },
+  receptionist::{id::ReceptionistId, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKey},
 };
 
 /// System extension that provides the entry point for publishing and

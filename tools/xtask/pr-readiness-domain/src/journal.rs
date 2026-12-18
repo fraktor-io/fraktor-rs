@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::{
-  aggregate, may_send, must_repair, observed as observed_write, posted, unknown, Delivery, Digest, Row, Status, Written,
+  aggregate, check_refusal, may_send, must_repair, observed as observed_write, posted, refusal_fatal, unknown,
+  Delivery, Digest, Groups, Refusal, Row, Status, Written,
 };
 use alloc::{
   collections::{BTreeMap, BTreeSet},
@@ -15,10 +16,32 @@ pub struct Journal {
   pub history: BTreeMap<String, Vec<String>>,
   delivery: BTreeMap<String, Delivery>,
   deferred: BTreeSet<String>,
+  pub refusals: BTreeMap<String, Refusal>,
 }
 impl Journal {
   fn delivery(&self, h: &str) -> Delivery {
     self.delivery.get(h).copied().unwrap_or(Delivery::Idle)
+  }
+
+  pub fn refuse(&mut self, head: &str) {
+    self.refusals.insert(head.into(), Refusal::Unverified);
+    self.delivery.insert(head.into(), Delivery::Blocked);
+  }
+
+  pub fn verify_refusals(&mut self, before: &Groups, after: &Groups) {
+    for (head, refusal) in &mut self.refusals {
+      if *refusal != Refusal::Unverified {
+        continue;
+      }
+      let all_observed = before.get(head).is_some_and(|rows| {
+        !rows.is_empty() && rows.iter().all(|old| after.values().flatten().any(|new| new.number == old.number))
+      });
+      *refusal = check_refusal(after.contains_key(head), all_observed);
+    }
+  }
+
+  pub fn has_fatal_refusal(&self) -> bool {
+    self.refusals.values().copied().any(refusal_fatal)
   }
 
   pub fn record(&mut self, h: &str, s: Status, ok: bool, correcting: bool) {
@@ -89,7 +112,7 @@ impl Journal {
     self.delivery.iter().map(|(h, d)| (h, *d))
   }
 
-  pub fn failed(&self) -> bool {
+  pub fn needs_repair(&self) -> bool {
     !self.deferred.is_empty() || self.deliveries().any(|(_, d)| must_repair(d))
   }
 

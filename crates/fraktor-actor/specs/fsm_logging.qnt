@@ -2,7 +2,7 @@
 
 // Pekko v2.0.0 FSMActorSpec.scala:263-333 and FSM.scala:596-613, 963-1023.
 module fsm_logging {
-  type Command = Init | DebugOn | DebugOff | PlainFsm | InfoLevel | DepthThree | DepthZero | Go | Stop | Count | ReadLog
+  type Command = Init | DebugOn | EnableOnly | DebugOff | PlainFsm | InfoLevel | DepthThree | DepthZero | Go | Stop | Count | ReadLog
   type Entry = (int, int, str)
 
   var lastAction: Command
@@ -38,6 +38,8 @@ module fsm_logging {
   }
 
   action debugOn = configure("debug", DebugOn)
+  // A LoggingFSM of the default log depth 0, made by enable_logging_fsm alone.
+  action enableOnly = configure("enableOnly", EnableOnly)
   action debugOff = configure("configOff", DebugOff)
   action plainFsm = configure("plain", PlainFsm)
   action infoLevel = configure("info", InfoLevel)
@@ -48,8 +50,8 @@ module fsm_logging {
     "setting timer 't'/1500 milliseconds: Shutdown", "transition 1 -> 2"]
   pure val StopLines = ["processing stop from sender in state 2", "canceling timer 't'"]
 
-  val debugEnabled = mode == "debug"
-  val debugScenario = Set("debug", "configOff", "plain", "info").contains(mode)
+  val debugEnabled = mode == "debug" or mode == "enableOnly"
+  val debugScenario = Set("debug", "enableOnly", "configOff", "plain", "info").contains(mode)
 
   action debugEvent(at: int, lines: List[str], publish: bool): bool = all {
     debugScenario and progress == at,
@@ -105,7 +107,7 @@ module fsm_logging {
   action stepReadsNewest = any { depthThree, count, rollingEvent("log", true), same }
 
   action step = any {
-    debugOn, debugOff, plainFsm, infoLevel, depthThree, depthZero, go, stop, count, readLog,
+    debugOn, enableOnly, debugOff, plainFsm, infoLevel, depthThree, depthZero, go, stop, count, readLog,
     all { progress == 5 or (debugScenario and progress == 2), same },
   }
 
@@ -120,6 +122,8 @@ module fsm_logging {
   val invariant = debugLinesMatchSettings and rollingLogKeepsLatestBeforeHandling
 
   run enabledDebugLinesTest = init.then(debugOn).then(go)
+    .expect(debugLinesMatchSettings).then(stop).expect(debugLinesMatchSettings)
+  run enableOnlyDebugLinesTest = init.then(enableOnly).then(go)
     .expect(debugLinesMatchSettings).then(stop).expect(debugLinesMatchSettings)
   run disabledDebugLinesTest = init.then(debugOff).then(go)
     .expect(debugLinesMatchSettings).then(stop).expect(debugLinesMatchSettings)
@@ -139,6 +143,8 @@ module fsm_logging {
     .expect(entries == [] and invariant)
 
   run bugIgnoresDebugSettingTest = init.then(debugOff).then(debugEvent(0, GoLines, true))
+    .expect(not(debugLinesMatchSettings))
+  run bugEnableOnlyIsPlainTest = init.then(enableOnly).then(debugEvent(0, GoLines, false))
     .expect(not(debugLinesMatchSettings))
   run bugReadsNewestFirstTest = init.then(depthThree).then(count).then(rollingEvent("log", true))
     .expect(not(rollingLogKeepsLatestBeforeHandling))

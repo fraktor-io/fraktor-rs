@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Decisions of the advisory Claude review workflow (`claude-review.yml`, added by a follow-up).
+//!
+//! `decide` holds every reason the workflow may skip a review and is proved in Lean
+//! (`tools/lean/ClaudeReview.lean`). The string helpers bind the path scope, the head marker and
+//! the text that may be published to one definition each.
+#![no_std]
+extern crate alloc;
+
+use alloc::{format, string::String};
+
+/// The event that started the run.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Trigger {
+  Opened,
+  ReadyForReview,
+  Comment,
+}
+
+/// `author_association` of the comment that asked for a review.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Association {
+  Owner,
+  Member,
+  Collaborator,
+  Other,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Decision {
+  Review,
+  NoKey,
+  NotPullRequest,
+  NotRequested,
+  Unauthorized,
+  Fork,
+  OutOfScope,
+  Reviewed,
+}
+
+/// Everything the gate observes. `in_scope` and `reviewed` are read from the pull request that
+/// `same_repository` was read from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Request {
+  pub trigger: Trigger,
+  pub association: Association,
+  pub key_present: bool,
+  pub on_pull_request: bool,
+  pub mentioned: bool,
+  pub same_repository: bool,
+  pub in_scope: bool,
+  pub reviewed: bool,
+}
+
+/// Repository owners, members and collaborators may ask for a review. The action itself then
+/// refuses an actor without write access.
+pub fn writer(association: Association) -> bool {
+  matches!(association, Association::Owner | Association::Member | Association::Collaborator)
+}
+
+/// Reviews only a same-repository pull request while the API key is configured. An explicit
+/// request needs a writer's `@claude` comment. An automatic run needs a scoped change and a head
+/// that has no summary yet.
+pub fn decide(request: Request) -> Decision {
+  if !request.key_present {
+    Decision::NoKey
+  } else if !request.on_pull_request {
+    Decision::NotPullRequest
+  } else {
+    match request.trigger {
+      | Trigger::Comment => {
+        if !request.mentioned {
+          Decision::NotRequested
+        } else if !writer(request.association) {
+          Decision::Unauthorized
+        } else if !request.same_repository {
+          Decision::Fork
+        } else {
+          Decision::Review
+        }
+      },
+      | Trigger::Opened | Trigger::ReadyForReview => {
+        if !request.same_repository {
+          Decision::Fork
+        } else if !request.in_scope {
+          Decision::OutOfScope
+        } else if request.reviewed {
+          Decision::Reviewed
+        } else {
+          Decision::Review
+        }
+      },
+    }
+  }
+}
+
+impl Decision {
+  pub const ALL: [Self; 8] = [
+    Self::Review,
+    Self::NoKey,
+    Self::NotPullRequest,
+    Self::NotRequested,
+    Self::Unauthorized,
+    Self::Fork,
+    Self::OutOfScope,
+    Self::Reviewed,
+  ];
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Review => "review",
+      | Self::NoKey => "no_key",
+      | Self::NotPullRequest => "not_pull_request",
+      | Self::NotRequested => "not_requested",
+      | Self::Unauthorized => "unauthorized",
+      | Self::Fork => "fork",
+      | Self::OutOfScope => "out_of_scope",
+      | Self::Reviewed => "reviewed",
+    }
+  }
+
+  /// The notice shown on the run page. No variant carries runtime text.
+  pub const fn notice(self) -> &'static str {
+    match self {
+      | Self::Review => "the advisory review runs",
+      | Self::NoKey => "no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered, so the review is skipped",
+      | Self::NotPullRequest => "the comment is not on a pull request",
+      | Self::NotRequested => "the comment does not mention @claude",
+      | Self::Unauthorized => "only an owner, member or collaborator may request a review",
+      | Self::Fork => "fork pull requests are not reviewed",
+      | Self::OutOfScope => "the pull request changes no reviewed path",
+      | Self::Reviewed => "this head was already reviewed",
+    }
+  }
+}
+
+/// Paths whose change starts an automatic review. `on.pull_request.paths` must equal this list.
+pub const SCOPE: [&str; 7] = [
+  "crates/**/*.rs",
+  "specs/quint/**/*.qnt",
+  "tools/lean/**/*.lean",
+  "tools/xtask/**/*.rs",
+  "tools/syn-check/**/*.rs",
+  ".github/workflows/*.yml",
+  "Cargo.toml",
+];
+
+/// GitHub's path filter syntax as used by `SCOPE`: `**/` is any run of directories, `*` any run
+/// of characters within one path segment.
+pub fn glob(pattern: &[u8], path: &[u8]) -> bool {
+  if let Some(rest) = pattern.strip_prefix(b"**/") {
+    return glob(rest, path)
+      || path.iter().position(|&c| c == b'/').is_some_and(|slash| glob(pattern, &path[slash + 1..]));
+  }
+  match pattern.split_first() {
+    | None => path.is_empty(),
+    | Some((b'*', rest)) => (0..=path.len()).take_while(|&i| i == 0 || path[i - 1] != b'/').any(|i| glob(rest, &path[i..])),
+    | Some((c, rest)) => path.first() == Some(c) && glob(rest, &path[1..]),
+  }
+}
+
+pub fn in_scope(path: &str) -> bool {
+  SCOPE.iter().any(|pattern| glob(pattern.as_bytes(), path.as_bytes()))
+}
+
+/// Only comments by the workflow token count as an earlier summary.
+pub const BOT: &str = "github-actions[bot]";
+const MARKER_OPEN: &str = "<!-- claude-review sha=";
+const MARKER_CLOSE: &str = " -->";
+
+pub fn is_sha(text: &str) -> bool {
+  text.len() == 40 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A summary marks `sha` only by its first line, which `sanitize` keeps the model from writing.
+pub fn marks(login: &str, body: &str, sha: &str) -> bool {
+  login == BOT
+    && is_sha(sha)
+    && body.lines().next().and_then(|line| line.strip_prefix(MARKER_OPEN)?.strip_suffix(MARKER_CLOSE)) == Some(sha)
+}
+
+const SECRET_PREFIXES: [&str; 7] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "sk-ant-"];
+/// GitHub rejects a comment body above 65,536 characters.
+pub const LIMIT: usize = 60_000;
+
+/// Redacts token-shaped words, disarms HTML comments (and so any marker), and caps the length.
+pub fn sanitize(text: &str) -> String {
+  let mut out = String::with_capacity(text.len().min(LIMIT));
+  let mut rest = text;
+  while let Some(c) = rest.chars().next() {
+    if rest.starts_with("<!--") {
+      out.push_str("&lt;!--");
+      rest = &rest[4..];
+    } else if SECRET_PREFIXES.iter().any(|prefix| rest.starts_with(prefix)) {
+      let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).unwrap_or(rest.len());
+      out.push_str("[redacted]");
+      rest = &rest[end..];
+    } else {
+      out.push(c);
+      rest = &rest[c.len_utf8()..];
+    }
+    if out.len() >= LIMIT {
+      out.push_str("\n\n(truncated)");
+      break;
+    }
+  }
+  out
+}
+
+/// The published comment, or `None` when the review returned nothing to publish.
+pub fn comment(sha: &str, summary: &str) -> Option<String> {
+  let summary = sanitize(summary);
+  if !is_sha(sha) || summary.trim().is_empty() {
+    return None;
+  }
+  Some(format!(
+    "{MARKER_OPEN}{sha}{MARKER_CLOSE}\n### Claude advisory review (non-blocking)\n\nReviewed head `{sha}`.\n\n{summary}\n"
+  ))
+}
+
+/// One of the repository secrets `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3`, or none.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyChoice {
+  Key1,
+  Key2,
+  Key3,
+  NoKey,
+}
+
+/// The keys a run tries, in order. Only registered keys appear, each once, then `NoKey`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyOrder {
+  pub first: KeyChoice,
+  pub second: KeyChoice,
+  pub third: KeyChoice,
+}
+
+/// How far the registered keys are rotated for the current time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Shift {
+  Zero,
+  One,
+  Two,
+}
+
+/// The registered keys in their fixed order.
+pub fn registered(key1: bool, key2: bool, key3: bool) -> KeyOrder {
+  let none = KeyChoice::NoKey;
+  let (first, second, third) = if key1 {
+    if key2 {
+      (KeyChoice::Key1, KeyChoice::Key2, if key3 { KeyChoice::Key3 } else { none })
+    } else if key3 {
+      (KeyChoice::Key1, KeyChoice::Key3, none)
+    } else {
+      (KeyChoice::Key1, none, none)
+    }
+  } else if key2 {
+    (KeyChoice::Key2, if key3 { KeyChoice::Key3 } else { none }, none)
+  } else if key3 {
+    (KeyChoice::Key3, none, none)
+  } else {
+    (none, none, none)
+  };
+  KeyOrder { first, second, third }
+}
+
+/// How many keys are registered.
+pub fn registered_count(key1: bool, key2: bool, key3: bool) -> u64 {
+  if key1 {
+    if key2 {
+      if key3 { 3 } else { 2 }
+    } else if key3 {
+      2
+    } else {
+      1
+    }
+  } else if key2 {
+    if key3 { 2 } else { 1 }
+  } else if key3 {
+    1
+  } else {
+    0
+  }
+}
+
+/// The interval number `turn` advances the rotation by one place among `count` keys.
+pub fn shift(turn: u64, count: u64) -> Shift {
+  if count < 1 {
+    Shift::Zero
+  } else {
+    let place = turn % count;
+    if place < 1 {
+      Shift::Zero
+    } else if place < 2 {
+      Shift::One
+    } else {
+      Shift::Two
+    }
+  }
+}
+
+/// Rotates the registered prefix of `order`. A shift of two only occurs with three keys.
+pub fn rotate(order: KeyOrder, by: Shift) -> KeyOrder {
+  match by {
+    | Shift::Zero => order,
+    | Shift::One => match order.third {
+      | KeyChoice::NoKey => KeyOrder { first: order.second, second: order.first, third: order.third },
+      | _ => KeyOrder { first: order.second, second: order.third, third: order.first },
+    },
+    | Shift::Two => KeyOrder { first: order.third, second: order.first, third: order.second },
+  }
+}
+
+/// The keys to try at `unix_seconds`: the registered keys, rotated by one place every 60
+/// seconds, so concurrent runs spread over the keys without any shared state.
+pub fn try_order(unix_seconds: u64, key1: bool, key2: bool, key3: bool) -> KeyOrder {
+  let turn = unix_seconds / 60;
+  rotate(registered(key1, key2, key3), shift(turn, registered_count(key1, key2, key3)))
+}
+
+/// How many keys a run has tried so far.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Tried {
+  Zero,
+  One,
+  Two,
+  Three,
+}
+
+/// How one attempt ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+  Reviewed,
+  KeyFailure,
+  OtherFailure,
+}
+
+/// What a run does next.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Step {
+  Try(KeyChoice),
+  Reviewed,
+  Stopped,
+  Exhausted,
+  Unconfigured,
+}
+
+/// A failed attempt moves on only when the key itself failed: authentication, rate limit, or
+/// exhausted credit. A failure of the review or of the pull request content stops the run.
+pub fn classify(succeeded: bool, key_error: bool) -> Outcome {
+  if succeeded {
+    Outcome::Reviewed
+  } else if key_error {
+    Outcome::KeyFailure
+  } else {
+    Outcome::OtherFailure
+  }
+}
+
+fn attempt(key: KeyChoice, none_left: Step) -> Step {
+  match key {
+    | KeyChoice::NoKey => none_left,
+    | _ => Step::Try(key),
+  }
+}
+
+/// The next step after `tried` attempts, the last of which ended in `last`.
+pub fn next_step(order: KeyOrder, tried: Tried, last: Outcome) -> Step {
+  match tried {
+    | Tried::Zero => attempt(order.first, Step::Unconfigured),
+    | _ => match last {
+      | Outcome::Reviewed => Step::Reviewed,
+      | Outcome::OtherFailure => Step::Stopped,
+      | Outcome::KeyFailure => match tried {
+        | Tried::One => attempt(order.second, Step::Exhausted),
+        | Tried::Two => attempt(order.third, Step::Exhausted),
+        | _ => Step::Exhausted,
+      },
+    },
+  }
+}
+
+/// The SDK error codes that mean the key, not the review, failed.
+pub fn is_key_error(code: &str) -> bool {
+  matches!(code, "authentication_failed" | "rate_limit" | "billing_error")
+}
+
+impl KeyChoice {
+  /// The secret's number, or `none`.
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Key1 => "1",
+      | Self::Key2 => "2",
+      | Self::Key3 => "3",
+      | Self::NoKey => "none",
+    }
+  }
+
+  pub fn parse(code: &str) -> Option<Self> {
+    match code {
+      | "1" => Some(Self::Key1),
+      | "2" => Some(Self::Key2),
+      | "3" => Some(Self::Key3),
+      | "none" => Some(Self::NoKey),
+      | _ => None,
+    }
+  }
+}
+
+impl Step {
+  /// The reason a run ends, for the job summary.
+  pub const fn reason(self) -> &'static str {
+    match self {
+      | Self::Try(_) => "try",
+      | Self::Reviewed => "reviewed",
+      | Self::Stopped => "stopped: the review failed for a reason other than its key",
+      | Self::Exhausted => "skipped: every registered key failed (authentication, rate limit, or credit)",
+      | Self::Unconfigured => "skipped: no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered",
+    }
+  }
+}

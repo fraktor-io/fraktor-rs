@@ -25,7 +25,7 @@ use fraktor_stream_kernel::kernel::{
   interpreter::Connection,
   shape::{InletId, OutletId},
 };
-use fraktor_stream_testkit::testkit::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
 fn port_setup(chasing: bool) -> GraphInterpreterSpecKit {
   let events = Arc::new(Mutex::new(Vec::new()));

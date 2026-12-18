@@ -1,4 +1,4 @@
-// The ignore filter of TestActor (crates/fraktor-testkit/src/test_kit/test_actor.rs).
+// The ignore filter of TestActor (crates/fraktor-testkit/src/test_kit/actor.rs).
 //
 // Pekko v2.0.0 keeps the filter in the test actor (TestKit.scala:122) and
 // changes it with the SetIgnore message (127, 212), so a new filter applies

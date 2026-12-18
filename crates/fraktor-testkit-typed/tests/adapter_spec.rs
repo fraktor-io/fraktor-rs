@@ -44,8 +44,9 @@ use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps;
 use fraktor_actor_typed::adapter::{
-  ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps, ClassicSchedulerOps, PropsAdapter,
-  TypedActorContextOps, TypedActorRefOps, TypedActorSystemOps,
+  classic::{ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps},
+  typed::{TypedActorContextOps, TypedActorRefOps, TypedActorSystemOps},
+  ClassicSchedulerOps, PropsAdapter,
 };
 use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal};
 use fraktor_actor_typed::context::ActorContext;

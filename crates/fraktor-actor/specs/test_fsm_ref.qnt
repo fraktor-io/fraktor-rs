@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 // The state a `TestFsmRef` reads and sets on a running `Fsm`
-// (crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs): the snapshot of the
+// (crates/fraktor-actor-kernel/src/kernel/actor/fsm/fsm_value.rs): the snapshot of the
 // state name and data, `set_state` from outside the machine, the table
 // of named timers, and the state timer with its generation.
 //

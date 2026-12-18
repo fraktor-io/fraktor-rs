@@ -71,7 +71,7 @@ spec.await_cond(|| refs.iter().all(|r| system.is_actor_terminated(r)), Duration:
 
 G0issue180 のノード（CoronerSpec、AbstractSpec）は、この 2 つの能力を使っていない。このため、`check_needs.py --goal G0issue180` は 2 つの能力を検査しない。能力があるという根拠は、次の単体テストである。
 
-- `test-latch`：`crates/fraktor-testkit/src/test_kit/test_latch_test.rs` の全件（性質 P1、アクターやほかのスレッドが開く場合、期限、time factor、期限の後に開く場合、終了したシステム）
+- `test-latch`：`crates/fraktor-testkit/src/test_kit/latch_test.rs` の全件（性質 P1、アクターやほかのスレッドが開く場合、期限、time factor、期限の後に開く場合、終了したシステム）
 - `receive-while`：`crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` の `receive_while_*`（性質 P2 を含む）、`test_probe_test.rs` の `receive_while_takes_the_messages_of_the_probe`、`fraktor_spec_test.rs` の `receive_while_reads_the_test_actor_of_the_spec`
 
 能力の範囲には制約が 2 つある。どちらも、後続の issue（#197・#200・#201）で扱う。
