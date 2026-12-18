@@ -2931,6 +2931,204 @@ class LineCountWorkflowTests(unittest.TestCase):
             self.assertIn("Skipped badge publish", (root / "summary.md").read_text(encoding="utf-8"))
 
 
+def _git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _badges_remote(root: Path, files: dict[str, str] | None) -> tuple[Path, str]:
+    """A bare remote with one `main` commit and, when `files` is given, a `badges` orphan holding them."""
+    bare = root / "remote.git"
+    who = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+    _git("init", "-q", "--bare", "-b", "main", str(bare))
+    seed = root / "seed"
+    _git("init", "-q", "-b", "main", str(seed))
+    _git("-C", str(seed), *who, "commit", "-q", "--allow-empty", "-m", "seed")
+    _git("-C", str(seed), "push", "-q", str(bare), "main")
+    if files is not None:
+        _badges_commit(root, bare, "refs/heads/badges", files)
+    return bare, _git("-C", str(bare), "rev-parse", "main")
+
+
+def _badges_commit(root: Path, bare: Path, ref: str, files: dict[str, str]) -> None:
+    """Push an orphan commit holding `files` to `ref` in `bare`."""
+    repo = Path(tempfile.mkdtemp(dir=root))
+    _git("init", "-q", "-b", "badges", str(repo))
+    for name, text in files.items():
+        (repo / name).write_text(text, encoding="utf-8")
+    _git("-C", str(repo), "add", "-A")
+    _git("-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", ref)
+    _git("-C", str(repo), "push", "-q", "--force", str(bare), f"HEAD:{ref}")
+
+
+def _badges_tree(bare: Path) -> dict[str, str]:
+    names = _git("-C", str(bare), "ls-tree", "--name-only", "badges").split()
+    return {name: _git("-C", str(bare), "show", f"badges:{name}") for name in names}
+
+
+def _run_publish(step: dict, root: Path, bare: Path, sha: str, racers: int = 0) -> subprocess.CompletedProcess:
+    """Run a badges publish step against `bare`; before each of the first `racers` pushes, another
+    publisher moves `badges` to a commit prepared under `refs/racer/<n>`."""
+    shim_dir = root / "shim"
+    shim_dir.mkdir(exist_ok=True)
+    real_git = shutil.which("git")
+    count = root / "pushes"
+    (shim_dir / "git").write_text(
+        "#!/bin/sh\n"
+        f'printf \'%s\\n\' "$*" >> "{root / "git-argv.log"}"\n'
+        'case " $* " in *" push "*)\n'
+        f'  n=$(($(cat "{count}" 2>/dev/null || echo 0) + 1)); echo "$n" > "{count}"\n'
+        f'  if [ "$n" -le {racers} ]; then "{real_git}" -C "{bare}" update-ref refs/heads/badges "refs/racer/$n"; fi ;;\n'
+        "esac\n"
+        f'exec "{real_git}" "$@"\n',
+        encoding="utf-8",
+    )
+    (shim_dir / "sleep").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    for tool in ("git", "sleep"):
+        (shim_dir / tool).chmod(0o755)
+    summary = root / "summary.md"
+    summary.touch()
+    env = {
+        "PATH": f"{shim_dir}:{os.environ.get('PATH', '')}",
+        "HOME": str(root),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": f"url.{bare}.insteadOf",
+        "GIT_CONFIG_VALUE_0": f"https://github.com/{REPOSITORY}.git",
+        "RUNNER_TEMP": str(root),
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_SHA": sha,
+        "BADGES_TOKEN": TOKEN,
+    }
+    res = subprocess.run(["bash", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    log = root / "git-argv.log"
+    if not log.exists():
+        found = subprocess.run(["bash", "-c", "type -a git"], env=env, capture_output=True, text=True, check=False)
+        raise AssertionError(f"git shim never ran:\n{found.stdout}{found.stderr}\n{res.stdout}{res.stderr}")
+    assert TOKEN not in log.read_text(encoding="utf-8") + res.stdout + res.stderr
+    return res
+
+
+LOC = {"loc.json": '{"message":"1.2M"}', "loc-rust.json": '{"message":"4k"}'}
+COVERAGE = '{"color":"yellowgreen","label":"coverage","message":"78.4%","schemaVersion":1}'
+
+
+class LinuxCoverageWorkflowTests(unittest.TestCase):
+    """linux-coverage.yml renders coverage.json with the Rust `coverage-badge` binary and publishes
+    it to `badges` from a main-only job, keeping the LOC badges there (#1134)."""
+
+    def setUp(self):
+        self.workflow = load("linux-coverage.yml")
+        self.coverage = self.workflow["jobs"]["coverage"]
+        self.publish = self.workflow["jobs"]["publish-badge"]
+
+    def publish_step(self) -> dict:
+        return next(s for s in self.publish["steps"] if s.get("name") == "Publish badges branch")
+
+    def test_runs_daily_and_on_dispatch_without_cancelling(self):
+        on = self.workflow["on"]
+        self.assertEqual(set(on), {"schedule", "workflow_dispatch"})
+        self.assertEqual(on["schedule"], [{"cron": "30 3 * * *"}])
+        self.assertNotEqual(on["schedule"], load("line-count.yml")["on"]["schedule"])
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertIs(self.workflow["concurrency"]["cancel-in-progress"], False)
+
+    def test_badge_is_rendered_from_the_verified_lcov_into_the_step_summary(self):
+        steps = self.coverage["steps"]
+        render = [s.get("name") for s in steps].index("Render coverage badge")
+        # Runs on the llvm.info the coverage step verified, after its LCOV artifact is kept.
+        self.assertEqual(steps[render - 1].get("id"), "lcov")
+        run = steps[render]["run"]
+        self.assertIn("cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin coverage-badge --", run)
+        self.assertIn('--lcov llvm.info --out "$RUNNER_TEMP/badge/coverage.json" >> "$GITHUB_STEP_SUMMARY"', run)
+        self.assertEqual(steps[render + 1]["with"]["name"], "linux-coverage-badge")
+        download = self.publish["steps"][0]
+        self.assertEqual(download["with"], {"name": "linux-coverage-badge", "path": "${{ runner.temp }}/badge"})
+
+    def test_only_the_publish_job_writes_and_only_for_main_schedule_or_dispatch(self):
+        writers = [name for name, job in self.workflow["jobs"].items() if "permissions" in job]
+        self.assertEqual(writers, ["publish-badge"])
+        self.assertEqual(self.publish["permissions"], {"contents": "write"})
+        self.assertEqual(self.publish["needs"], ["coverage"])
+        self.assertEqual(self.publish_step()["env"], {"BADGES_TOKEN": "${{ github.token }}"})
+        guard = self.publish["if"]
+        for ref, event, allowed in [
+            ("refs/heads/main", "schedule", True),
+            ("refs/heads/main", "workflow_dispatch", True),
+            ("refs/heads/main", "pull_request", False),
+            ("refs/heads/main", "push", False),
+            ("refs/heads/feature", "workflow_dispatch", False),
+            ("refs/pull/1/merge", "pull_request", False),
+        ]:
+            with self.subTest(ref=ref, event=event):
+                self.assertIs(bool(evaluate(guard, {"github": {"ref": ref, "event_name": event}})), allowed)
+
+    def run_publish(self, files: dict[str, str] | None, racers: list[dict[str, str]]) -> tuple[subprocess.CompletedProcess, Path]:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        bare, sha = _badges_remote(root, files)
+        for n, racer in enumerate(racers, 1):
+            _badges_commit(root, bare, f"refs/racer/{n}", racer)
+        (root / "badge").mkdir()
+        (root / "badge" / "coverage.json").write_text(COVERAGE, encoding="utf-8")
+        return _run_publish(self.publish_step(), root, bare, sha, len(racers)), bare
+
+    def test_publish_adds_coverage_and_keeps_loc_badges(self):
+        res, bare = self.run_publish(LOC, [])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(_badges_tree(bare), {**LOC, "coverage.json": COVERAGE})
+        self.assertEqual(_git("-C", str(bare), "rev-list", "--count", "badges"), "1")
+
+    def test_publish_creates_badges_when_it_does_not_exist(self):
+        res, bare = self.run_publish(None, [])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(_badges_tree(bare), {"coverage.json": COVERAGE})
+
+    def test_lease_mismatch_rebuilds_from_the_concurrent_badges_tree(self):
+        newer = {"loc.json": '{"message":"1.3M"}', "loc-rust.json": '{"message":"5k"}'}
+        res, bare = self.run_publish(LOC, [newer])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(_badges_tree(bare), {**newer, "coverage.json": COVERAGE})
+
+    def test_publish_fails_closed_when_badges_keeps_moving(self):
+        racers = [{**LOC, "loc.json": f'{{"message":"{n}"}}'} for n in range(5)]
+        res, bare = self.run_publish(LOC, racers)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("coverage.json was not published", res.stderr)
+        self.assertEqual(_badges_tree(bare), racers[-1])
+
+
+class LineCountKeepsCoverageBadgeTests(unittest.TestCase):
+    """line-count.yml republishes the LOC badges without dropping coverage.json (#1134)."""
+
+    def run_publish(self, racers: list[dict[str, str]]) -> tuple[subprocess.CompletedProcess, Path]:
+        workflow = load("line-count.yml")["jobs"]["publish-badges"]
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        bare, sha = _badges_remote(root, {"loc.json": "old", "coverage.json": COVERAGE})
+        for n, racer in enumerate(racers, 1):
+            _badges_commit(root, bare, f"refs/racer/{n}", racer)
+        (root / "badges").mkdir()
+        for name, text in LOC.items():
+            (root / "badges" / name).write_text(text, encoding="utf-8")
+        step = next(s for s in workflow["steps"] if s.get("name") == "Publish badges branch")
+        return _run_publish(step, root, bare, sha, len(racers)), bare
+
+    def test_publish_keeps_coverage_json(self):
+        res, bare = self.run_publish([])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(_badges_tree(bare), {**LOC, "coverage.json": COVERAGE})
+
+    def test_lease_mismatch_keeps_a_concurrently_published_coverage_json(self):
+        newer = '{"color":"green","label":"coverage","message":"81.0%","schemaVersion":1}'
+        res, bare = self.run_publish([{"loc.json": "old", "coverage.json": newer}])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(_badges_tree(bare), {**LOC, "coverage.json": newer})
+
+
 def _match_gha_glob(pattern: str, path: str) -> bool:
     """Match a GitHub Actions path filter glob against a repository-relative POSIX path."""
     parts = pattern.split("/")
