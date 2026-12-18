@@ -729,6 +729,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quint-shards-domain"
+version = "0.0.0"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1334,6 +1338,7 @@ version = "0.0.0"
 dependencies = [
  "bypass-merge-domain",
  "pr-signal-yaml",
+ "quint-shards-domain",
  "serde_json",
  "workflows-domain",
 ]
@@ -1354,6 +1359,7 @@ dependencies = [
  "pr-signal-yaml",
  "proc-macro2",
  "quint-connect",
+ "quint-shards-domain",
  "rustc-demangle",
  "semver",
  "serde",

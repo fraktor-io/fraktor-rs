@@ -3,7 +3,7 @@
 English | [日本語](porting-and-design.ja.md)
 
 This guide defines the porting principles, type mappings, module design rules, and pre-work checks for porting Apache Pekko v2.0.0 to `fraktor-rs`.
-For the foundational semantics-first decision, see [docs/decisions/pekko-semantics-first.md](../decisions/pekko-semantics-first.md). For documented precedents on individual patterns, see [docs/decisions/scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md).
+For the foundational semantics-first rule and ownership model summary, see [porting-rules.md](porting-rules.md).
 
 ## 1. Referencing Upstream Sources
 
@@ -41,26 +41,32 @@ For the foundational semantics-first decision, see [docs/decisions/pekko-semanti
 ### 3.3 Mapping Exceptions to `panic` or `Result`
 
 - Map **unrecoverable exceptions** thrown upstream (precondition violations / bugs: `IllegalArgumentException`, `IllegalStateException`, `require` failures, `NullPointerException`, unreachable states) to Rust `panic` (`assert!`, `panic!`, `unreachable!`).
-- Map **recoverable failures** (external causes, input errors, `Future` failures, `Either::Left`, returned failure values) to `Result::Err`.
+- Map **recoverable failures** (external causes, input errors, `Future` failures, `Either::Left`, returned failure values) and **synchronous exceptions caused by external state** (such as `IllegalStateException` from `scheduleOnce` on a shut-down scheduler, mapped to `ScheduleError::SchedulerShutDown`) to `Result::Err`.
 - Do not exclude upstream "throws exception" cases as JVM-specific; port them as `#[should_panic]` or `Err` assertions, or document why the type system makes the state unrepresentable (such as `Option` or unsigned integers).
-  - Source: Owner (2026-12-06), `j5ik2o/ai-tools` error-handling guidelines.
+  - Source: Owner (2026-12-06, 2026-12-07 on #1646), `j5ik2o/ai-tools` error-handling guidelines.
 
 ### 3.4 `Option` and `Result` at Public API Boundaries
 
 - Ensure `Option` and `Result` signatures across public API boundaries match upstream nullability and failure-reporting semantics.
   - Source: Owner (2026-12-06).
 
+### 3.5 Additional Scala / Java Precedents
+
+- **Unbounded durations (`Duration.Inf`, `MinusInf`, `Undefined`)**: Do not build a generic infinite-duration algebra type; express unbounded states with context-specific types (such as `Option<Duration>` or dedicated enums like `AskDeadline` and `PrettyDurationInput`).
+- **Call-by-name and reflection**: Map call-by-name parameters to lazy `FnOnce() -> A` closures. Map `classOf[...]` and reflective constructor or extension lookups to typed closures (`Props::new`) or `TypeId` keys; format JVM class names (`getClass` / `Class.toString`) as `"class "` followed by `core::any::type_name::<T>()`.
+- **Sentinel returns and object identity**: Map `-1` "not found" returns to `Option::None`, `AtomicBoolean` + monitor locks to `core::sync::atomic::AtomicBool` + `spin::Mutex<()>`, and `Throwable` identity (`assertSame`) to `Arc::ptr_eq` on `Arc<dyn Any + Send + Sync>`.
+
 ## 4. Criteria for Excluding Java / Scala-Specific Cases
 
 - Port anything representable in Rust faithfully without asking, even when it is a JVM or Scala quirk.
-  - Source: Owner (2026-11-26, owner approval, `docs/decisions/pekko-semantics-first.md`).
+  - Source: Owner (2026-11-26, owner approval; see [Porting Discipline](porting-rules.md#porting-discipline)).
 - When requesting or recording an exclusion for a Java/Scala-specific case, explicitly state all three items per case:
   1. The goal the case protects (the behavior promised to users).
   2. How Rust achieves that goal (unrepresentable in types, covered by another test, etc., with file and line evidence).
   3. An alternative test (such as a `compile_fail` test) if any gap remains.
 - If item (3) is required and no alternative exists, do not exclude the case.
   - Source: Owner (2026-12-06).
-- Obtain owner approval per case before recording exclusions in the ledger. See [Ledger Exclusion Rules](porting-rules.md#ledger-and-goals).
+- Obtain owner approval per case before recording exclusions in the ledger. See [Ledger Exclusion Rules](porting-rules.md#ledger-and-goal-tracking).
 
 ## 5. Receiver Shape for State Transitions
 

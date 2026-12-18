@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -300,6 +300,31 @@ class ViolationErrorsParallelTest(unittest.TestCase):
         self.assertEqual(collisions, [])
         self.assertEqual(len(seen_dirs), 7)
         self.assertEqual(len(set(seen_dirs)), 7)
+
+
+class TimingTest(unittest.TestCase):
+    def test_timing_line_gives_whole_milliseconds_and_tenths_of_seconds(self):
+        self.assertEqual(runner.timing_line("fsm_timing", 459_087_654_321), "[fixture] fsm_timing: 459087ms (459.0s)")
+        self.assertEqual(runner.timing_line("tiny", 999_999), "[fixture] tiny: 0ms (0.0s)")
+        self.assertEqual(runner.timing_line("mid", 12_345_000_000), "[fixture] mid: 12345ms (12.3s)")
+
+    def test_main_prints_one_timing_line_per_fixture_in_order(self):
+        fixtures = {"alpha": FIXTURE, "beta": FIXTURE}
+        clock = iter([0, 1_500_000_000, 2_000_000_000, 2_250_000_000])
+        out = io.StringIO()
+        with (
+            patch.object(runner, "load_fixtures", return_value=fixtures),
+            patch.object(quint_fixtures.Fixture, "outputs", return_value=[]),
+            patch.object(runner, "violation_errors", return_value=[]),
+            patch.object(runner.time, "monotonic_ns", side_effect=lambda: next(clock)),
+            redirect_stdout(out),
+        ):
+            status = runner.main(["alpha", "beta"])
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            out.getvalue().splitlines(),
+            ["[fixture] alpha: 1500ms (1.5s)", "[fixture] beta: 250ms (0.2s)"],
+        )
 
 
 if __name__ == "__main__":

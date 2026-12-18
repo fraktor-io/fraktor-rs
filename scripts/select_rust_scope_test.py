@@ -115,6 +115,13 @@ class SelectRustScopeTest(unittest.TestCase):
         )
         self.assertEqual(scope_for_paths(["scripts/syn_check_at_base.sh"], GRAPH), SYN_CHECK)
 
+    def test_a_cohesion_lock_change_selects_a_scope_that_runs_the_base_checker(self) -> None:
+        # check_pr.sh runs `syn checker at the base` only in the `syn-check` and `all` scopes (#1077).
+        lock = "tools/syn-check/cohesion.lock"
+        self.assertEqual(scope_for_paths([lock], GRAPH), SYN_CHECK)
+        self.assertEqual(scope_for_paths([lock, "docs/a.md"], GRAPH), SYN_CHECK)
+        self.assertIsNone(scope_for_paths([lock, "crates/fraktor-actor-port/src/lib.rs"], GRAPH))
+
     def test_api_coverage_ledger_does_not_expand_rust_scope(self) -> None:
         ledger = [
             "docs/verification/public-api-baseline.sha256",

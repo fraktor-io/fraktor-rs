@@ -6,7 +6,7 @@ English | [日本語](./issue-1009-takt-reuse.ja.md)
 
 Since 2026-11-25, porting and fixes proceeded without TAKT, leaving `legacy-workflow/` unmaintained. This document records what was updated to make `legacy-workflow/` load cleanly on `takt 0.77.0`, along with which operational lessons learned in the meantime were incorporated or excluded. Whether to resume running TAKT is outside the scope of this document.
 
-The verified TAKT version is the installed `0.77.0` (tag `v0.77.0` = `ea758d8c7`). Loading checks follow the `takt 0.77.0` update procedure in `docs/decisions/takt-workflow-design.md`.
+The verified TAKT version is the installed `0.77.0` (tag `v0.77.0` = `ea758d8c7`). Loading checks follow the `takt 0.77.0` update procedure in `docs/guides/coding-rules.md`.
 
 ## Inventory
 
@@ -63,7 +63,7 @@ Each lesson was placed in a single location: either the workflow-wide rule `frak
 
 | Lesson | Placement | Primary Source |
 |---|---|---|
-| Upstream is Pekko v2.0.0; prioritize semantics over speed; fix translatable divergences without asking | Porting rules (existing line) | `docs/decisions/pekko-semantics-first.md`, porting intake conventions |
+| Upstream is Pekko v2.0.0; prioritize semantics over speed; fix translatable divergences without asking | Porting rules (existing line) | `docs/guides/porting-rules.md`, porting intake conventions |
 | Track temporary divergences in an issue and add to `docs/pekko-differences.md` before merging | Porting rules | Four rules in `docs/pekko-differences.md` |
 | Five-crate target architecture, four Port & Adaptor principles, `no_std` for `kernel` and `port` | Rule | "Purpose" in `docs/design/issue-931-crate-split.md` |
 | No test-only logic in production code (including `cfg(test)` behavior toggles; no suppressions) | Rule (after `tests-location`) | Owner ruling 2026-12-04 (PR #995 body), #958. Permitted declarations align with `tools/syn-check/notes/tests-location.md`. `mod <name>_test;` and crate-root `extern crate std;` from #995 follow after #995 merges |

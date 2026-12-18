@@ -1,6 +1,6 @@
 # fraktor-rs
 
-A typed-first actor and stream runtime for Rust. It pairs a `no_std` kernel and a Port & Adaptor architecture with formal verification in Quint, model-based testing (MBT), and Lean 4.
+A typed-first actor, stream, remoting, and persistence runtime for Rust. It pairs `no_std` kernels and a Port and Adaptor architecture with formal verification in Quint, model-based testing (MBT), and Lean 4.
 
 English | [日本語](README.ja.md)
 
@@ -16,14 +16,15 @@ English | [日本語](README.ja.md)
 [![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
 
-> **Development in progress.** The crates are not on crates.io yet (every crate has `publish = false`). The actor kernel and typed crates build without `std` (checked against `thumbv7em-none-eabihf` in CI), and the stream kernel crates are also `no_std`. Behavior aligns with [Apache Pekko](https://pekko.apache.org/) v2.0.0 with remaining differences tracked in [docs/pekko-differences/](docs/pekko-differences/README.md).
+> **Development in progress.** The crates are not on crates.io yet (every crate has `publish = false`). The actor, stream, remote, and persistence kernels and domain crates build without `std` (checked against `thumbv7em-none-eabihf` in CI for the actor stack). Behavior aligns with [Apache Pekko](https://pekko.apache.org/) v2.0.0, with remaining differences tracked in [docs/pekko-differences/](docs/pekko-differences/README.md).
 
 ## Highlights
 
 - **Typed-first actor model.** `fraktor-actor-typed` models actors with `Behavior<T>`, `Behaviors`, and `ActorRef<T>` so message protocols are checked at compile time. Supervision, timers, and stash live in the same `no_std` typed layer.
-- **Stream runtime.** `fraktor-stream-kernel` provides a `no_std` reactive stream execution kernel with pure domain logic extracted into `fraktor-stream-kernel-domain` and test probes in `fraktor-stream-testkit`.
-- **Port & Adaptor with a `no_std` kernel.** The actor and stream kernels never call the standard library or an async runtime directly. They talk to the outside world through traits in `fraktor-actor-port`, while `fraktor-actor-adaptor-std` and `fraktor-actor-adaptor-tokio` supply host implementations. The final binary links one execution host.
-- **Formal verification.** State machines and concurrency protocols are specified in Quint (`.qnt`), replayed against the Rust implementation through 1:1 model-based tests (MBT), and pure domain rules in `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain` and `fraktor-stream-kernel-domain` are verified in Lean 4 via Aeneas.
+- **Reactive stream runtime.** `fraktor-stream-kernel` provides a `no_std` reactive stream execution kernel with `fraktor-stream-typed` for typed materialization, `fraktor-stream-adaptor-deflate` and `fraktor-stream-adaptor-zstd` for compression codecs, `fraktor-stream` as the `std` bundle, and `fraktor-stream-testkit` for stream probes.
+- **Sans-IO remoting and persistence foundations.** `fraktor-remote-kernel`, `fraktor-remote-port`, and `fraktor-remote-adaptor-std` implement Artery remoting with deterministic fakes in `fraktor-remote-testkit`. `fraktor-persistence-port` and `fraktor-persistence-domain` define the `no_std` sans-IO plugin SPI and pure persistence domain rules.
+- **Port and Adaptor with `no_std` kernels.** Kernels never call the standard library or an async runtime directly. They talk to the outside world through `*-port` traits, while `*-adaptor-std` and `fraktor-actor-adaptor-tokio` supply concrete host implementations. The final binary links one execution host.
+- **Formal verification and static architecture gates.** State machines and concurrency protocols are specified in Quint (`.qnt`) and replayed against Rust through 1:1 model-based tests (MBT). Pure domain rules in `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-remote-kernel-domain`, and `fraktor-persistence-domain` are verified in Lean 4 via Aeneas. `tools/syn-check` enforces structural rules including `package-cohesion` without suppressions, and daily `cargo-fuzz` targets in [fuzz/](fuzz/README.md) exercise untrusted-input parsers and codecs.
 - **Apache Pekko v2.0.0 compatibility.** Runtime semantics follow Apache Pekko v2.0.0 (derived from Akka). Known differences are tracked in [docs/pekko-differences/](docs/pekko-differences/README.md), and test-suite parity is recorded per test class in [ledger/nodes.yaml](ledger/nodes.yaml).
 
 ## Quickstart
@@ -118,40 +119,63 @@ fn main() {
 
 ## Crate layout
 
+The workspace contains 26 library crates under `crates/` (plus the runnable `examples` member).
+
 | Crate | Role | `std` |
 |:---|:---|:---|
-| `fraktor-actor-port` | Traits through which the kernel reaches its environment (execution host, clock, spawner, and related ports). | `no_std` |
+| `fraktor-actor-port` | Traits through which the actor kernel reaches its environment (execution host, clock, spawner, and related ports). | `no_std` |
 | `fraktor-actor-kernel-domain` | Pure domain models and decision logic extracted from the actor kernel for Lean 4 / Aeneas verification. | `no_std` |
-| `fraktor-actor-kernel` | Actor kernel written against `fraktor-actor-port`. | `no_std` |
+| `fraktor-actor-kernel` | Actor execution kernel written against `fraktor-actor-port`. | `no_std` |
+| `fraktor-actor-typed-domain` | Pure domain models and decision logic extracted from the typed actor layer for Lean 4 / Aeneas verification. | `no_std` |
 | `fraktor-actor-typed` | Typed actor layer (`Behavior`, `Behaviors`, `ActorContext`, `ActorSystem`, supervision, timers, stash) built on `fraktor-actor-kernel` and `fraktor-actor-port`. | `no_std` |
-| `fraktor-actor-typed-domain` | Pure decision logic extracted from the typed actor layer for Lean 4 / Aeneas verification. | `no_std` |
-| `fraktor-actor-adaptor-std` | Port implementations on the standard library. | `std` |
-| `fraktor-actor-adaptor-tokio` | Port implementations on Tokio. | Tokio |
-| `fraktor-actor` | Bundle that assembles a system on `std`. Holds the `adaptor` module and exposes the `std` and `tokio` features. | Optional |
+| `fraktor-actor-adaptor-std` | Standard library execution host and port adaptors for actors. | `std` |
+| `fraktor-actor-adaptor-tokio` | Tokio runtime execution host and port adaptors for actors. | Tokio |
+| `fraktor-actor` | Actor runtime bundle that assembles a system on `std`. Holds the `adaptor` module and exposes the `std`, `tokio`, and `tracing` features. | Optional |
+| `fraktor-stream-port` | Sans-IO port traits for the reactive stream kernel. | `no_std` |
 | `fraktor-stream-kernel-domain` | Pure value objects and decision logic extracted from the stream kernel for Lean 4 / Aeneas verification. | `no_std` |
 | `fraktor-stream-kernel` | Reactive stream execution kernel built on `no_std` + `alloc`. | `no_std` |
-| `fraktor-stream-testkit` | Stream test probes (`TestSubscriber`, `TestPublisher`, `TestSink`). | `std` |
+| `fraktor-stream-typed` | Typed stream materializer and typed actor interoperability. | `no_std` |
+| `fraktor-stream-adaptor-std` | Standard library IO port adaptors for streams. | `std` |
+| `fraktor-stream-adaptor-deflate` | Pure-Rust deflate and gzip codec adaptor for streams. | `no_std` |
+| `fraktor-stream-adaptor-zstd` | Zstandard (`zstd`) codec adaptor for streams. | `std` |
+| `fraktor-stream` | Reactive stream bundle wiring `std` and codec adaptors into the stream kernel. | `std` |
+| `fraktor-remote-port` | Sans-IO port traits for the Artery remoting kernel. | `no_std` |
+| `fraktor-remote-kernel-domain` | Pure domain models and decision logic extracted from the Artery remote kernel for Lean 4 / Aeneas verification. | `no_std` |
+| `fraktor-remote-kernel` | Sans-IO Artery remoting kernel. | `no_std` (optional `std`) |
+| `fraktor-remote-adaptor-std` | Standard library TCP, timer, clock, and flight recorder adaptors for remoting. | `std` |
+| `fraktor-persistence-port` | Sans-IO plugin SPI traits and plugin registry contracts for persistence. | `no_std` |
+| `fraktor-persistence-domain` | Pure value objects and decision logic for persistence, verified in Lean 4 / Aeneas. | `no_std` |
+| `fraktor-testkit` | Test actors and probes for testing code built on the classic actor kernel. | `std` |
 | `fraktor-testkit-typed` | `BehaviorTestKit`, `ActorTestKit`, `TestProbe`, and `LoggingTestKit` for testing typed actors. | `std` |
-| `fraktor-testkit` | Test actors and probes for testing code built on the classic kernel. | `std` |
+| `fraktor-stream-testkit` | Stream test probes (`TestSubscriber`, `TestPublisher`, `TestSink`). | `std` |
+| `fraktor-remote-testkit` | Deterministic fake clock, timer, and transport ports for testing remoting. | `std` |
 
-**Port & Adaptor.** The kernel never calls the standard library or an async runtime directly. It reaches the outside world only through the traits in `fraktor-actor-port`, and `fraktor-actor-adaptor-std` or `fraktor-actor-adaptor-tokio` supplies those traits for a concrete environment. The final binary links one execution host. Because the kernel depends on the port alone, the same kernel code builds for a standard-library host and for an embedded target such as `thumbv7em-none-eabihf`. The execution host also supplies the randomness each actor system draws its uid from (`ExecutionHost::random_u64`), so an environment without `std` needs an adaptor that reads the platform's randomness. That adaptor is not built yet. Until it is, the bundle built without `std` links a stand-in host that panics when a system is created.
+**Port and Adaptor.** The kernels never call the standard library or an async runtime directly. They reach the outside world only through `*-port` traits, and `*-adaptor-std` or `fraktor-actor-adaptor-tokio` supplies those traits for a concrete environment. The final binary links one execution host. Because the actor kernel depends on `fraktor-actor-port` alone, the same kernel code builds for a standard-library host and for an embedded target such as `thumbv7em-none-eabihf`. The execution host also supplies the randomness each actor system draws its uid from (`ExecutionHost::random_u64`), so an environment without `std` needs an adaptor that reads the platform's randomness. That adaptor is not built yet. Until it is, the bundle built without `std` links a stand-in host that panics when a system is created.
 
-The bundle `fraktor-actor` enables the `std` feature by default and also offers `tokio`. Convenience re-exports for users will be settled before the first release, so import types from their defining crates as shown above.
+The bundle `fraktor-actor` enables the `std` feature by default and also offers `tokio` and `tracing`. Convenience re-exports for users will be settled before the first release, so import types from their defining crates as shown above.
 
 ### Migrating to the split actor kernel
 
 - If you match type names in logs or `Message::payload_type_name()`, update the prefix for kernel and ask types to `fraktor_actor_kernel::kernel::`. Import kernel types from `fraktor_actor_kernel`, for example `use fraktor_actor_kernel::kernel::pattern::AskFuture;`.
 - The `fraktor-actor` bundle registers the execution host for you. If you [provide your own host](website/docs/common/architecture.md) and enable `fraktor-actor-kernel/blocking-api`, implement `DeadlineTimer` and register the host once with `define_execution_host!(Host, deadlines)`. Without that feature, `define_execution_host!(Host)` still works.
 
+## Verification and CI
+
+- **Quint and 1:1 MBT.** Behavioral protocols are specified in Quint (`.qnt`) and verified against the real Rust execution paths through model-based replay tests with negative controls. See [Testing and Verification](docs/guides/testing-and-verification.md).
+- **Lean 4 and Aeneas.** Pure decision logic across the five domain crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-remote-kernel-domain`, and `fraktor-persistence-domain`) is extracted to Lean 4 via Charon and Aeneas (`tools/lean/targets/`). See [Lean 4 and Aeneas](docs/guides/lean-aeneas.md).
+- **Static structural checks.** [tools/syn-check](tools/syn-check/README.md) runs on the stable toolchain to enforce `type-per-file`, `module-wiring`, `port-adaptor-boundary`, `cfg-std-forbid`, `lock-callback`, `tell-self-sender`, `inline-qualified-path`, and `package-cohesion` (`tools/syn-check/cohesion.lock`) with zero suppression comments.
+- **Nightly fuzzing.** A separate `cargo-fuzz` workspace in [fuzz/](fuzz/README.md) runs daily against remote framing/protobuf decoders, actor path and `ByteString` parsers, and stream JSON framing and deflate/gzip decoders.
+
 ## Documentation
 
-- See [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases) for automatically generated notes on each version.
-- Developer guides (porting, testing, Quint/MBT, Lean 4/Aeneas, GitHub workflow): [docs/guides/README.md](docs/guides/README.md)
+- Documentation site: [docs.fraktor.io](https://docs.fraktor.io/) (source in [website/docs/index.md](website/docs/index.md))
+- Release notes: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
+- Developer guides (porting, coding rules, testing, Quint/MBT, Lean 4/Aeneas, GitHub workflow): [docs/guides/README.md](docs/guides/README.md)
 - Runnable examples: [examples/README.md](examples/README.md)
-- Design decisions: [docs/decisions/](docs/decisions/)
 - Differences from Pekko v2.0.0: [docs/pekko-differences/](docs/pekko-differences/README.md)
-- Actor-typed plan: [docs/design/actor-typed-plan.md](docs/design/actor-typed-plan.md)
-- Stream plan: [docs/design/stream-port-plan.md](docs/design/stream-port-plan.md)
+- Structural checker (`syn-check`): [tools/syn-check/README.md](tools/syn-check/README.md)
+- Fuzz targets: [fuzz/README.md](fuzz/README.md)
+- Subsystem design plans: [actor-typed](docs/design/actor-typed-plan.md), [stream](docs/design/stream-port-plan.md), [remote](docs/design/remote-port-plan.md)
 - Progress ledger: [ledger/README.md](ledger/README.md)
 - Build and check rules: [AGENTS.md](AGENTS.md)
 

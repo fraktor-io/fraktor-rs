@@ -122,7 +122,7 @@ pub(crate) type Ticket = Box<dyn FnOnce() + Send>;
 /// The executors of a system's dispatchers, by slot, and how to make the
 /// work each of them runs (#256, stage 5a of #234).
 ///
-/// The tasks stay in the system's [`ManualExecutor`](super::ManualExecutor),
+/// The tasks stay in the system's [`ManualExecutor`](super::calling_thread::ManualExecutor),
 /// which keeps their order; each executor is handed a ticket per task, and
 /// the ticket runs the first runnable task of its dispatcher under the
 /// system's permit. Pekko hands the mailbox itself to the executor

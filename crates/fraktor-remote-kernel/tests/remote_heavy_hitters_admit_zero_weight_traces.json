@@ -1,0 +1,3 @@
+{
+"discardZeroWeightTest":[{"action":"initWith(2)","lowestWeight":{"#bigint":"0"},"lastAdmitted":false,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}},{"action":"update(1, 0)","lowestWeight":{"#bigint":"0"},"lastAdmitted":true,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}},{"action":"update(2, 1)","lowestWeight":{"#bigint":"0"},"lastAdmitted":true,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}},{"action":"update(1, 0)","lowestWeight":{"#bigint":"0"},"lastAdmitted":false,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}}]
+}

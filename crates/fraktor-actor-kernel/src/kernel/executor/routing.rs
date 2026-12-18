@@ -50,10 +50,10 @@ use crate::kernel::{
   dispatch::{DispatcherKind, DEFAULT_DISPATCHER_ID},
   message::Message,
   routing::{
-    AddRoutee, AdjustPoolSize, BalancingRoutingLogic, BroadcastRoutingLogic, ConsistentHashMapping,
-    ConsistentHashingRoutingLogic, GetRoutees, RandomRoutingLogic, RemoveRoutee, Resize, RoundRobinRoutingLogic,
-    RoutedEndpoint, Routee, Routees, Router, RoutingLogic, ScatterGatherFirstCompletedRoutingLogic,
-    SmallestMailboxRoutingLogic, TailChoppingRoutingLogic,
+    tail_chopping::TailChoppingRoutingLogic, AddRoutee, AdjustPoolSize, BalancingRoutingLogic, BroadcastRoutingLogic,
+    ConsistentHashMapping, ConsistentHashingRoutingLogic, GetRoutees, RandomRoutingLogic, RemoveRoutee, Resize,
+    RoundRobinRoutingLogic, RoutedEndpoint, Routee, Routees, Router, RoutingLogic,
+    ScatterGatherFirstCompletedRoutingLogic, SmallestMailboxRoutingLogic,
   },
   sync::Arc,
 };

@@ -47,7 +47,10 @@ use crate::kernel::{
     supervision::{ActorError, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props, Terminated,
   },
-  dispatch::{Mailbox, ManualTask, ReadyTask, SystemMessage},
+  dispatch::{
+    calling_thread::{ManualTask, ReadyTask},
+    Mailbox, SystemMessage,
+  },
   event::{EventClass, EventStreamBus},
   executor::{actor_cell::WatchKey, ActorCell, Executor},
   message::Message,
