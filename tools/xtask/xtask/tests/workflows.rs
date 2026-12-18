@@ -242,7 +242,7 @@ fn workflow_and_local_drift_are_rejected() {
       "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs:\n      matrix:",
       "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]\n    timeout-minutes: 5\n    permissions:\n      contents: \
        read\n    outputs:\n      matrix:",
-      "routing=false",
+      "ci.yml: job quint-parts can take a self-hosted runner without a row in the workflow routing table (#1319)",
     ),
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
     (
@@ -264,7 +264,12 @@ fn workflow_and_local_drift_are_rejected() {
       "lock-issues runs in jobs [], expected [\"check-lints\"]",
     ),
     (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
-    (quint, r#""linux", "fraktor-mq""#, r#""linux", "fraktor-pr""#, "runner or event contract changed"),
+    (
+      quint,
+      r#""linux", "fraktor-mq""#,
+      r#""linux", "fraktor-pr""#,
+      "quint-verify.yml: job quint-verify-pr runs-on is not the heavy route of the workflow routing table (#1319)",
+    ),
     (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),
     (draft, "          permission-pull-requests: write\n", "", "draft-ready.yml: app token lacks pull-requests: write"),
     (draft, "permission-contents: write", "permission-contents: read", "app token lacks contents: write"),

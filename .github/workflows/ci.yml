@@ -110,13 +110,15 @@ jobs:
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
     # workflow_dispatch stay on GitHub's `ubuntu-latest`.
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # About 3x the slowest recent successful run (18.0 minutes in the 25 runs
     # on 2026-12-06; #1543). This bounds the job's run time instead of the
     # 6-hour default; a test that runs out of memory before then is still
@@ -308,13 +310,15 @@ jobs:
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
     # workflow_dispatch stay on GitHub's `ubuntu-latest`.
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # About 3x the slowest recent successful run (18.0 minutes in the 25 runs
     # on 2026-12-06; #1543). This bounds the job's run time instead of the
     # 6-hour default; a test that runs out of memory before then is still
@@ -523,13 +527,15 @@ jobs:
   check:
     needs: [check-tests, check-lints, pr-ci-jobs]
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -566,14 +572,15 @@ jobs:
   fast-gates:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    # Rendered by `xtask workflow-route render fast-gates` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && !github.event.pull_request.draft
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # About 3x the slowest fast gates step seen in check (539 s in run
     # 49062708541) with its setup; the bound stops a runaway (#221).
     timeout-minutes: 30
@@ -737,15 +744,18 @@ jobs:
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
     # Every part (including mbt) runs on any self-hosted architecture (#598, #845).
+    # Rendered by `xtask workflow-route render quint` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor'
+        || github.event_name == 'workflow_dispatch'
+        && inputs.runner == 'fraktor'
         && fromJSON('["self-hosted", "linux", "fraktor"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -846,7 +856,7 @@ jobs:
   # true). Rules: docs/design/ci-pr-path-skip-design.md.
   pr-ci-jobs:
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-    # PR_ROUTE of tools/xtask/workflows-domain: Ready same-repository PRs only (#1319).
+    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -981,13 +991,15 @@ jobs:
   no-std-reentry:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
     permissions:
@@ -1037,13 +1049,15 @@ jobs:
   kernel-no-std:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 20
     permissions:
@@ -1136,15 +1150,17 @@ jobs:
         # groups, and GitHub cancelled the job (#1971, as #1085 before).
         # macos-15-intel retires with macos-15 on 2027-11-29.
         os: [ubuntu-latest, macos-15-intel]
+    # Rendered by `xtask workflow-route render host-link` from the routing table (#1319).
     runs-on: >-
-      ${{ matrix.os == 'ubuntu-latest'
-        && (github.event_name == 'merge_group'
-            && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-            || (github.event_name == 'pull_request'
-                && github.event.pull_request.head.repo.full_name == github.repository
-                && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-                || matrix.os))
-        || matrix.os }}
+      ${{ matrix.os != 'ubuntu-latest'
+        && matrix.os
+        || github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # The first three runs took at most 1.0 minute; 5 minutes is a floor
     # with room for a cold cache (#221). The Intel macOS runner is slower: its
     # check step took 3.7 and 4.7 minutes without a cache on 2026-12-07 (a
@@ -1191,13 +1207,15 @@ jobs:
   embedded-link-check:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # The first three runs, one of them with a cold cache, took at most 1.1
     # minutes; 5 minutes is a floor (#221).
     timeout-minutes: 5
@@ -1221,13 +1239,15 @@ jobs:
   fsm-timer-scan-coverage:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -1259,13 +1279,15 @@ jobs:
   condition-one-coverage:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
     permissions:

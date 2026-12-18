@@ -58,3 +58,14 @@ fn routes_keep_forks_and_drafts_off_the_pools_and_send_ready_required_jobs_to_th
   };
   assert_eq!(route(ready, Job::HostLink), Runner::MatrixOs);
 }
+
+#[test]
+fn lean_proofs_take_the_lean_pool_except_for_forks_and_drafts() {
+  for run in runs() {
+    let expected = match (run.event, run.origin, run.draft) {
+      | (Event::PullRequest, Origin::Fork, _) | (Event::PullRequest, _, Draft::Draft) => Runner::Ubuntu2404,
+      | _ => Runner::LeanPool,
+    };
+    assert_eq!(route(run, Job::LeanProofs), expected, "{run:?}");
+  }
+}

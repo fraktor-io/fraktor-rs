@@ -610,61 +610,7 @@ jobs:
 
 
 class LeanVerifyRunnerSelectionTest(unittest.TestCase):
-    """Verify lean-verify.yml routes fork PRs to ubuntu-24.04 and trusted runs to fraktor-lean (#2109)."""
-
-    @staticmethod
-    def eval_lean_verify_runs_on(
-        runs_on_expr: str, *, event_name: str, repository: str, pr_head_repo: str | None = None
-    ) -> list[str] | str:
-        import json
-        import re
-
-        match = re.fullmatch(
-            r"\$\{\{\s*\(github\.event_name != 'pull_request' \|\| "
-            r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)\s*"
-            r"&&\s*fromJSON\('([^']+)'\)\s*\|\|\s*'([^']+)'\s*\}\}",
-            runs_on_expr.strip(),
-        )
-        assert match is not None, f"unexpected runs-on expression: {runs_on_expr!r}"
-        trusted_runner = json.loads(match.group(1))
-        fallback_runner = match.group(2)
-        is_trusted = event_name != "pull_request" or pr_head_repo == repository
-        return trusted_runner if is_trusted else fallback_runner
-
-    def test_lean_verify_routes_trusted_events_and_fork_prs(self):
-        import yaml
-
-        wf_path = check_workflows.WORKFLOWS / "lean-verify.yml"
-        workflow = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
-        runs_on = workflow["jobs"]["verify"]["runs-on"]
-        expected_self_hosted = ["self-hosted", "linux", "fraktor-lean"]
-
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(
-                runs_on,
-                event_name="pull_request",
-                repository="fraktor-io/fraktor-rs",
-                pr_head_repo="fraktor-io/fraktor-rs",
-            ),
-            expected_self_hosted,
-        )
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(
-                runs_on,
-                event_name="pull_request",
-                repository="fraktor-io/fraktor-rs",
-                pr_head_repo="external-contributor/fraktor-rs",
-            ),
-            "ubuntu-24.04",
-        )
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(runs_on, event_name="workflow_dispatch", repository="fraktor-io/fraktor-rs"),
-            expected_self_hosted,
-        )
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(runs_on, event_name="schedule", repository="fraktor-io/fraktor-rs"),
-            expected_self_hosted,
-        )
+    """Verify lean-verify.yml's prebaked toolchain probe. Its runner comes from the routing table (#1319)."""
 
     @staticmethod
     def load_lean_verify_workflow() -> dict:

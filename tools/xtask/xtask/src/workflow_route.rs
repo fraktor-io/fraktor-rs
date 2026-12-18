@@ -2,9 +2,7 @@
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
 use serde_json::Value;
-use workflows_domain::{
-  route, rules, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner, When, EVENTS, ROUTED,
-};
+use workflows_domain::{route, rules, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner, When, ROUTED};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -93,16 +91,17 @@ pub(crate) fn render(job: Job) -> String {
   text
 }
 
-/// Each routed job asks for its rendered route, and no unrouted job of a contracted workflow can
-/// take a self-hosted runner.
+/// Each routed job asks for its rendered route, and no other job of a workflow with routed jobs can
+/// take a self-hosted runner. The other contracted workflows are pinned by their `EVENTS` digests,
+/// and `check-workflows` rejects a self-hosted job in any workflow outside the contract.
 pub(crate) fn check() -> Check {
   let mut docs = BTreeMap::new();
-  for (file, _) in EVENTS {
+  for (file, _, _) in ROUTED {
     let path = Path::new(".github/workflows").join(file);
     docs.insert(*file, pr_signal_yaml::parse::<Value>(&fs::read(path)?)?);
   }
   for (file, job, kind) in ROUTED {
-    let doc = docs.get(file).ok_or_else(|| format!("{file} is not a contracted workflow"))?;
+    let doc = &docs[file];
     let Some(runs_on) = doc["jobs"].get(*job).map(|j| &j["runs-on"]) else { continue };
     if runs_on.as_str() != Some(render(*kind).as_str()) {
       let kind = name(JOB_NAMES, *kind);

@@ -3887,14 +3887,17 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                     self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
 
     def test_dropping_the_draft_guard_puts_a_draft_back_on_the_self_hosted_runners(self):
-        # Negative control: the guard each heavy job carries is what keeps a
-        # Draft off the self-hosted runners.
+        # Negative control: the guards each heavy job carries, its `if` and the
+        # Ready clause of its runs-on route (#1319), keep a Draft off the
+        # self-hosted runners.
         guard = "&& !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
+        route_guard = "\n        && !github.event.pull_request.draft"
         for name in HEAVY_WORKFLOWS:
             with self.subTest(workflow=name):
                 text = (WORKFLOWS / name).read_text(encoding="utf-8")
                 self.assertIn(guard, text)
-                unguarded = parse(text.replace(guard, "").replace("!github.event.pull_request.draft && ", ""))
+                self.assertIn(route_guard, text)
+                unguarded = parse(text.replace(guard, "").replace(route_guard, ""))
                 started = started_jobs(unguarded, run_context("pull_request", "opened", draft=True))
                 self.assertNotEqual(self_hosted(started), [])
 

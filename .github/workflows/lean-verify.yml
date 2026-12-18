@@ -41,7 +41,7 @@ env:
 jobs:
   changes:
     name: Detect Lean Changes
-    # PR_ROUTE of tools/xtask/workflows-domain: Ready same-repository PRs only (#1319).
+    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -102,10 +102,15 @@ jobs:
     # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
     # code never runs on self-hosted Spark runners.
+    # Rendered by `xtask workflow-route render lean-proofs` from the routing table (#1319).
     runs-on: >-
-      ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-          && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
-          || 'ubuntu-24.04' }}
+      ${{ github.event_name != 'pull_request'
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -302,7 +307,7 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions:
       pull-requests: read
-    # PR_ROUTE of tools/xtask/workflows-domain: Ready same-repository PRs only (#1319).
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'pull_request'
         && !github.event.pull_request.draft
