@@ -31,15 +31,15 @@ use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_future::RunOutcome;
+use crate::kernel::actor::actor_system::coordinated_shutdown::future::RunOutcome;
 use crate::kernel::actor::actor_system::coordinated_shutdown::jvm_hook_wait::await_jvm_hook_run;
 use crate::kernel::actor::actor_system::coordinated_shutdown::process_exit_context::ProcessExitContext;
 use crate::kernel::actor::actor_system::coordinated_shutdown::shutdown_hook_handle::{
   ActiveHookGuard, ShutdownHookHandle,
 };
-use crate::kernel::actor::actor_system::coordinated_shutdown::shutdown_task::{TaskFactory, TaskFuture};
-use crate::kernel::actor::actor_system::coordinated_shutdown::task_registry::TaskRegistry;
-use crate::kernel::actor::actor_system::coordinated_shutdown::termination_watcher::TerminationWatcher;
+use crate::kernel::actor::actor_system::coordinated_shutdown::task::TaskRegistry;
+use crate::kernel::actor::actor_system::coordinated_shutdown::task::TerminationWatcher;
+use crate::kernel::actor::actor_system::coordinated_shutdown::task::{TaskFactory, TaskFuture};
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdownError, CoordinatedShutdownFuture, CoordinatedShutdownSettings, JvmExitReason, Reason,
   ShutdownPhase,
