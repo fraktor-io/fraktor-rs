@@ -2,7 +2,8 @@
 import SpecKind
 
 #print axioms spec_kind_domain.interface_needs_black_box
-#print axioms spec_kind_domain.weaker_kinds_admit_all
+#print axioms spec_kind_domain.verdict_matches_claim
+#print axioms spec_kind_domain.understated_iff_proves_interface
 #print axioms spec_kind_domain.library_crate_public
 #print axioms spec_kind_domain.replay_surface_loop_spec
 #print axioms spec_kind_domain.replay_surface_spec

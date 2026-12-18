@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// What `xtask spec-kind` reports for a repository (docs/design/spec-kind.md, #1191).
+// What `xtask spec-kind` reports for a repository (docs/design/spec-kind.md, #1191). A replay
+// proves `interface` exactly when it is external and names library crates only; a spec declares
+// `interface` exactly when its replays prove it.
 // The command is a tool, not a library crate under `crates/`, so this spec is a boundary spec.
 // The repository starts with two specs that declare `impl`. Each action changes one file: a new
 // spec, its header (`none` removes it), or a positive replay in `mbt-replays/`. `violations` and
@@ -31,11 +33,15 @@ module spec_kind {
 
   pure def surface(r: Replay): str = if (packages(r).subseteq(LIBRARIES)) "public" else "internal"
 
+  pure def provesInterface(r: Replay): bool = r.host == "external" and surface(r) == "public"
+
   // An in-crate replay is reported as in-crate even when it also names a package off the surface.
   pure def replayCode(declared: str, r: Replay): str =
-    if (declared != "interface") ""
-    else if (r.host == "in-crate") "INTERFACE_REPLAY_IN_CRATE"
-    else if (surface(r) == "internal") "INTERFACE_REPLAY_OFF_SURFACE"
+    if (declared == "interface")
+      if (r.host == "in-crate") "INTERFACE_REPLAY_IN_CRATE"
+      else if (surface(r) == "internal") "INTERFACE_REPLAY_OFF_SURFACE"
+      else ""
+    else if (Set("boundary", "impl").contains(declared) and provesInterface(r)) "KIND_UNDERSTATED"
     else ""
 
   pure def found(files: str -> str, rs: Set[Replay]): Set[Finding] =
@@ -87,10 +93,18 @@ module spec_kind {
   val interfaceNeedsLibraries = replays.forall(r =>
     (specs.get(r.spec) == "interface" and r.host == "external" and not(packages(r).subseteq(LIBRARIES)))
       implies violations.contains({ code: "INTERFACE_REPLAY_OFF_SURFACE", path: r.spec }))
-  // A boundary or impl spec admits every replay.
+  // Only an interface spec is reported for a replay that does not prove its kind.
   val replayFindingsEarned = violations.forall(v =>
     Set("INTERFACE_REPLAY_IN_CRATE", "INTERFACE_REPLAY_OFF_SURFACE").contains(v.code)
       implies specs.get(v.path) == "interface")
+  // A boundary or impl spec with a replay that proves interface is reported, and only such a spec.
+  val noUnderstatedKind = replays.forall(r =>
+    (Set("boundary", "impl").contains(specs.get(r.spec)) and provesInterface(r))
+      implies violations.contains({ code: "KIND_UNDERSTATED", path: r.spec }))
+  val understatedEarned = violations.forall(v =>
+    v.code == "KIND_UNDERSTATED"
+      implies (Set("boundary", "impl").contains(specs.get(v.path))
+        and replays.exists(r => r.spec == v.path and provesInterface(r))))
   // Every spec without a header is reported, and only those.
   val everySpecDeclared = PATHS.forall(p =>
     (specs.get(p) == "none") iff violations.contains({ code: "KIND_UNDECLARED", path: p }))
@@ -100,6 +114,8 @@ module spec_kind {
     interfaceNeedsExternal,
     interfaceNeedsLibraries,
     replayFindingsEarned,
+    noUnderstatedKind,
+    understatedEarned,
     everySpecDeclared,
     passesIffClean,
   }
@@ -138,4 +154,13 @@ module spec_kind {
       .then(addReplay({ spec: C, host: "external", extra: "lib-b" }))
       .then(annotate(A, "impl"))
       .expect(passes and invariant)
+
+  run understatedTest =
+    init
+      .then(addReplay({ spec: A, host: "external", extra: "lib-b" }))
+      .then(addReplay({ spec: A, host: "in-crate", extra: "" }))
+      .then(annotate(A, "boundary"))
+      .then(addReplay({ spec: A, host: "in-crate", extra: "demo-tool" }))
+      .then(annotate(A, "interface"))
+      .expect(not(passes) and invariant)
 }
