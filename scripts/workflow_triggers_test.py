@@ -3648,9 +3648,11 @@ class CodspeedWorkflowTests(unittest.TestCase):
 
     def test_triggers_runner_and_permissions_match_issue_499(self):
         on = self.workflow["on"]
-        # The daily run on main records the baseline, not each push (#1217).
+        # The daily run on main records the baseline, not each push (#1217), and saves the cache PRs restore.
         self.assertNotIn("push", on)
         self.assertEqual(on["schedule"], [{"cron": "43 4 * * *"}])
+        cache = next(step for step in self.job["steps"] if step.get("uses", "").startswith("Swatinem/rust-cache@"))
+        self.assertEqual(cache["with"]["save-if"], "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}")
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
         self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
