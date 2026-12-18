@@ -31,6 +31,7 @@ use super::{
 };
 use crate::kernel::{
   error::StreamError,
+  io::IllegalArgumentError,
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
@@ -77,7 +78,12 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
         };
       },
     };
-    let delay = self.shared.with(|shared| shared.bucket.offer(i64::from(cost))).map_err(StreamError::from_error)?;
+    // The bucket panics on a negative cost; Pekko's interpreter turns the
+    // exception `offer` throws into a stage failure, so the stage checks first.
+    if cost < 0 {
+      return Err(StreamError::from_error(IllegalArgumentError::new("Cost must be non-negative")));
+    }
+    let delay = self.shared.with(|shared| shared.bucket.offer(i64::from(cost)));
     match ThrottleDecision::decide(self.rate.mode(), delay) {
       | ThrottleDecision::Emit => cx.push(OUT, element).map_err(protocol_failure),
       | ThrottleDecision::Fail => {
@@ -196,8 +202,8 @@ impl<T: Send + 'static> ThrottleStage<T> {
   ///
   /// # Errors
   ///
-  /// Fails when the token bucket rejects the effective burst, as the original's
-  /// `NanoTimeTokenBucket` constructor does for a negative capacity in shaping mode.
+  /// Fails with [`IllegalArgumentError`] when the effective burst is negative, as the
+  /// original's `NanoTimeTokenBucket` constructor does for a negative capacity in shaping mode.
   pub fn build_stage_logic(
     &self,
     stage_id: usize,
@@ -205,9 +211,13 @@ impl<T: Send + 'static> ThrottleStage<T> {
     out_conn: usize,
     registry: &StageTimerRegistry,
   ) -> Result<StageLogic, StreamError> {
-    let bucket =
-      TokenBucket::new(self.rate.effective_maximum_burst(), self.rate.nanos_between_tokens(), registry.clock().clone())
-        .map_err(StreamError::from_error)?;
+    let capacity = self.rate.effective_maximum_burst();
+    // The bucket panics on a negative capacity; the original's constructor
+    // throws inside `createLogic`, which fails the materialization instead.
+    if capacity < 0 {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed("Capacity must be non-negative.")));
+    }
+    let bucket = TokenBucket::new(capacity, self.rate.nanos_between_tokens(), registry.clock().clone());
     let shared = Arc::new(LockCell::new(ThrottleShared { bucket, delayed: None }));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("Throttle");

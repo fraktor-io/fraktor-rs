@@ -1522,7 +1522,6 @@ pub enum fraktor_actor_kernel::kernel::routing::Routee	gap-actor-routing
 pub enum fraktor_actor_kernel::kernel::serialization::SerializationErrorKind	serialization-errors-and-null
 pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-collections
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
-pub enum fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError	gap-actor-time
 pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
 pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
 pub enum fraktor_actor_kernel_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
@@ -3270,8 +3269,8 @@ pub fn fraktor_actor_kernel::kernel::timing::timeout::Timeout::new(duration: Dur
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::capacity(&self) -> i64	stored-value
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::init(&mut self)	token-bucket-init
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::nanos_between_tokens(&self) -> i64	stored-value
-pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::new(capacity: i64, nanos_between_tokens: i64, clock: C) -> Result<Self, TokenBucketError>	token-bucket-init
-pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::offer(&mut self, cost: i64) -> Result<i64, TokenBucketError>	token-bucket-offer
+pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::new(capacity: i64, nanos_between_tokens: i64, clock: C) -> Self	token-bucket-init
+pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::offer(&mut self, cost: i64) -> i64	token-bucket-offer
 pub fn fraktor_actor_kernel_domain::actor::ActorPathUid::parse(text: &str) -> Option<Self>	actor-address
 pub fn fraktor_actor_kernel_domain::actor::ActorPathUid::parse_bytes(bytes: &[u8]) -> Option<Self>	actor-address
 pub fn fraktor_actor_kernel_domain::actor::Address::check_host_characters(&self)	actor-address
@@ -6303,9 +6302,6 @@ pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::
 pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::Infinite	gap-actor-time
 pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::MinusInfinite	gap-actor-time
 pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::Undefined	gap-actor-time
-pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::NegativeCapacity { capacity: i64 }	gap-actor-time
-pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::NegativeCost { cost: i64 }	gap-actor-time
-pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::NonPositivePeriod { nanos_between_tokens: i64 }	gap-actor-time
 pub fraktor_actor_kernel_domain::actor::DeploySetting::Given(T)	data-value
 pub fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven	data-value
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::DeadLetters	selection-anchor

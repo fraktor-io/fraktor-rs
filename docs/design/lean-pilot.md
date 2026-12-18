@@ -224,7 +224,7 @@ Added `TokenBucket::offer` (45 body lines) to Lean Verify, proved theorems match
 
 ### What Aeneas handled
 
-- **`&mut self`.** Aeneas translated `offer` into a pure function taking `self` and returning a pair of the return value and updated `self` (`offer : Clock C → TokenBucket C → I64 → Result (Result I64 TokenBucketError × TokenBucket C)`), with no manual additions.
+- **`&mut self`.** Aeneas translated `offer` into a pure function taking `self` and returning a pair of the return value and updated `self` (`offer : Clock C → TokenBucket C → I64 → Result (I64 × TokenBucket C)`), with no manual additions. Since #50, the negative-cost `assert!` is extracted as `massert (cost >= 0#i64)`.
 - **`Clock` trait (supertraits `Send + Sync`).** Translated to a struct `Clock C` carrying `monotonic`, passed explicitly to `offer`. `Send` and `Sync` disappeared and `C` became a type parameter, so proofs hold for any `Clock C` implementation.
 - **External models.** Only 2 `axiom` items remained (`Duration` and `Duration::as_nanos`). Factored the `round_up` model into `CoreTime.lean` and shared it between both targets, writing zero new models.
 
@@ -234,7 +234,7 @@ Added `TokenBucket::offer` (45 body lines) to Lean Verify, proved theorems match
 
 | Theorem | Statement | Mapping to `token_bucket.qnt` |
 |---|---|---|
-| `offer_negative` | If `cost < 0`, returns `NegativeCost` without mutating state | Outside spec (covered by Rust unit tests) |
+| `offer_negative` | If `cost < 0`, `offer` fails with `assertionFailure` (the Rust panic, #50) before reading the clock | Outside spec (covered by Rust unit tests) |
 | `offer_keeps_state` | When `0 < period`, `0 ≤ available ≤ capacity`, and `0 ≤ cost`, for any clock value (even if time deltas wrap `i64`), `offer` never panics and preserves `0 ≤ available ≤ capacity` as well as `capacity` and `period` | `availableWithinCapacity` |
 | `offer_step` | Without wraparound (caller does not offer before `last_update`, and elapsed time, `2 * period`, `cost * period`, and `now + cost * period` fit in `i64`), `offer` matches `offerWith("none", cost)` exactly. With elapsed time `e` and post-arrival tokens `A = min(available + e / period, capacity)`: if `cost ≤ A`, delay is 0, `available = A - cost`, `last_update = last_update + (e / period) * period`; otherwise delay is `(cost - A) * period - e % period`, `available = 0`, `last_update = last_update + (e / period + cost - A) * period` | `offerWith("none", cost)` |
 | `offer_qnt_invariants` | Derives all 4 invariants from `offer_step` with `lastRemaining = cost - A` | `availableWithinCapacity`, `lastUpdateOnGrid`, `delayNonNegative`, `delayIsEarliest` |
