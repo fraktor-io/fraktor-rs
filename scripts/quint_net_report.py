@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reports Quint failures and job timeouts in the hourly CI run on main (#1786, #1217).
 
-A merge group whose change has no Quint input leaves those parts out
-(scripts/ci_quint_parts.py), and the hourly run on main runs them all again.
-Failures in specs, fixtures or mutants can expose an input the merge group
-missed. An open issue tracks each failed part and reason across commits.
+ci.yml's spec, fixture and mutant parts check the specs themselves and run
+only in the hourly run on main, not on a pull request (scripts/ci_quint_parts.py);
+the mbt part runs on every pull request and hourly. Quint Verify's weekly Full
+run checks every spec with its full budget. A failure there is the first sign
+of a break that already merged. An open issue tracks each failed part and
+reason across commits.
 The issue names the commit, the PR in its squash title, the failed
 job, and the one-line switch that turns the merge group
 back to running every part. The hourly run checks the newest commit of main
@@ -30,15 +32,29 @@ from urllib.parse import quote, unquote
 ROOT = Path(__file__).resolve().parent.parent
 SWITCH_FILE = "scripts/ci_quint_parts.py"
 SWITCH = re.compile(r"^MERGE_GROUP_SELECTIVE = (True|False)$")
-NET_PARTS = ("quint (specs)", "quint (fixtures)", "quint (mutants)")
+NET_PARTS = (
+    "quint (specs)",
+    "quint (fixtures)",
+    "quint (mutants)",
+    "quint (mbt)",
+    "Quint Verify (hourly)",
+    "Quint Verify (Full)",
+    # Lists the specs of the Full matrix; when it fails, the matrix is skipped.
+    "Quint Full specs",
+    # Chooses the quint parts; when it fails, every part is skipped.
+    "quint-parts",
+)
+# The parts a merge group may leave out (scripts/ci_quint_parts.py); only their failures point at its switch.
+SWITCHED_PARTS = ("quint (specs)", "quint (fixtures)", "quint (mutants)")
 LABELS = ("bug", "severity:major", "ci")
 MILESTONE = "Foundation: Crate Architecture, CI, Verification & Docs"
-QUINT_PARTS = (*NET_PARTS, "quint (mbt)")
 TIMEOUT_ANNOTATION = re.compile(r"The job has exceeded the maximum execution time of (?:(\d+)h)?(\d+)m(\d+)s")
 ANNOTATION_TIMEOUT_SECONDS = 15
 GITHUB_ACTIONS_USER_ID = 41898282
 # specs and fixtures run as shards named like `quint (specs 1/2)` (#2541).
 SHARD_SUFFIX = re.compile(r" [1-9][0-9]*/[1-9][0-9]*\)$")
+# GitHub appends the matrix value to a job name that does not use it: `Quint Verify (Full) (crates/a/specs/x.qnt)`.
+MATRIX_VALUE = re.compile(r"(?<=\)) \([^()]*\)$")
 RECEIPT = re.compile(r"<!-- quint-net (\S+) (failure|timeout) (\S+) -->")
 LEGACY_HEADER = re.compile(r"# 起票のきっかけ\nmain への push の CI（\S+）で、次のジョブが落ちた。#1786 の網.*\n")
 
@@ -83,7 +99,7 @@ def timeout_results(repo: str, jobs: list[dict]) -> tuple[set[JobResult], bool]:
     results = set()
     complete = True
     for job in jobs:
-        if job.get("conclusion") != "cancelled" or quint_part(job["name"]) not in QUINT_PARTS:
+        if job.get("conclusion") != "cancelled" or quint_part(job["name"]) not in NET_PARTS:
             continue
         try:
             if timed_out(repo, job):
@@ -128,9 +144,16 @@ def job_line(name: str, result: str) -> str:
     return f"- {name}（時間切れ）" if result == "timeout" else f"- {name}"
 
 
-def recovery_steps(line: int | None, result: str) -> str:
+def recovery_steps(line: int | None, result: str, name: str) -> str:
     if result == "timeout":
         return "- 時間切れになったジョブのログと実行上限を確認し、main の毎時の CI で完走するようにする。"
+    if quint_part(name) not in SWITCHED_PARTS:
+        return "\n".join(
+            (
+                "- 落ちた原因を直す。",
+                "- mbt なら、同じ壊れを PR の `quint (mbt n/3)` が止められなかった理由を調べ、止める検査を足す。",
+            )
+        )
     where = f"`{SWITCH_FILE}` の {line} 行目" if line else f"`{SWITCH_FILE}` の `MERGE_GROUP_SELECTIVE` の行"
     return "\n".join(
         (
@@ -144,9 +167,9 @@ def recovery_steps(line: int | None, result: str) -> str:
 def body(sha: str, run_url: str, job: JobResult, pr: str | None, line: int | None, commits: str) -> str:
     name, result = job
     origin = f"#{pr}" if pr else "（コミットの題から PR を読めなかった）"
-    acceptance = recovery_steps(line, result)
+    acceptance = recovery_steps(line, result, name)
     return f"""# 起票のきっかけ
-main の毎時の CI（{run_url}）で、次のジョブが落ちた。#1786 の網（merge group で Quint の入力が変わらないときに specs・fixtures・mutants を流さない代わりに、main の毎時の CI で全部流す）が拾った。
+main の定期実行（{run_url}）で、次のジョブが落ちた。spec そのものを検査するジョブ（ci.yml の specs・fixtures・mutants と Quint Verify の Full）は PR では流さず、main の定期実行でだけ流す。その網（#1786）が拾った。
 {job_line(name, result)}
 
 # 再現手順
@@ -161,7 +184,7 @@ main の CI で Quint の各ジョブが通る。
 {commits}
 
 # 影響範囲
-merge group は今、Quint の入力が変わらないときに specs・fixtures・mutants を流さない。入力の範囲に漏れがあると、同じ形の壊れが merge group を素通りする。
+PR は spec を検査するジョブを流さないので、この壊れはもう main に入っている。直すまで、後の PR はこの壊れに気づかずに merge される。
 
 # 受け入れ条件
 {acceptance}
@@ -224,7 +247,8 @@ def actions_authored(item: dict) -> bool:
 def quint_part(name: str) -> str:
     """The part a job belongs to; a shard such as `quint (specs 1/2)` belongs to `quint (specs)`."""
     unsharded = SHARD_SUFFIX.sub(")", name)
-    return next((part for part in QUINT_PARTS if unsharded.endswith(part)), name)
+    unsharded = MATRIX_VALUE.sub("", unsharded)
+    return next((part for part in NET_PARTS if unsharded.endswith(part)), name)
 
 
 def receipt(run_url: str, name: str, result: str) -> str:
@@ -295,7 +319,7 @@ def comment_report(repo: str, issue: dict, sha: str, run_url: str, job: JobResul
     _, run_id, _, attempt = run_url.rsplit("/", 3)
     comment = (
         f"コミット `{sha}` の [CI run {run_id} の試行 {attempt}]({run_url}) で、次のジョブが落ちた。\n\n"
-        f"{job_line(name, result)}\n\n{recovery_steps(line, result)}\n\n{receipt(run_url, name, result)}"
+        f"{job_line(name, result)}\n\n{recovery_steps(line, result, name)}\n\n{receipt(run_url, name, result)}"
     )
     print(gh("issue", "comment", str(issue["number"]), "--repo", repo, "--body", comment).strip())
 

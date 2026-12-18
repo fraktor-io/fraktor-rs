@@ -81,9 +81,11 @@ jobs:
         # change needs the full check through syn_checker (#2043) and the
         # fast-gates job through check:aislop (#2704). CI_RESULT requires every
         # job that ran, including the selected heavy jobs, to pass. A
-        # pull_request also needs quint-parts (true or false) and the quint job
-        # through its last step: CI_RESULT counts a skipped job as a pass
-        # (#2477), so each must say so itself. A merge group skips quint-parts
+        # pull_request also needs quint-parts with only the mbt part
+        # (quint-specs=false; the spec, fixture and mutant parts run hourly on
+        # main) and the quint job through its last step: CI_RESULT counts a
+        # skipped job as a pass (#2477), so each must say so itself. This is
+        # quint_specs_valid of check-domain's fraktor_ci_gate on a pull_request. A merge group skips quint-parts
         # and quint (#959) because PRs pass Quint before enqueueing and push to
         # main runs the full Quint suite.
         # A Draft PR runs only the jobs on GitHub's runners (#640): the gate
@@ -144,8 +146,8 @@ jobs:
               "$EVENT" "${QUINT_RAN:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
-            printf 'A pull_request run must run quint-parts (true or false): quint-specs=%s\n' \
+          if [[ "$QUINT_SPECS" != false ]]; then
+            printf 'A pull_request run must run quint-parts with only the mbt part (false): quint-specs=%s\n' \
               "${QUINT_SPECS:-<missing>}" >&2
             exit 1
           fi
