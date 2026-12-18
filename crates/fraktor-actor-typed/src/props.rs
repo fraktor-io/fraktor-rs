@@ -19,15 +19,15 @@
 mod actor_tags;
 mod dispatcher_selector;
 mod mailbox_selector;
-mod props_entry;
-mod props_entry_kind;
-mod props_lookup;
+mod entry;
+mod entry_kind;
+mod lookup;
 mod props_value;
 
 pub use actor_tags::ActorTags;
 pub use dispatcher_selector::DispatcherSelector;
 pub use mailbox_selector::MailboxSelector;
-pub use props_entry::PropsEntry;
-pub use props_entry_kind::PropsEntryKind;
-pub use props_lookup::PropsLookup;
+pub use entry::PropsEntry;
+pub use entry_kind::PropsEntryKind;
+pub use lookup::PropsLookup;
 pub use props_value::Props;
