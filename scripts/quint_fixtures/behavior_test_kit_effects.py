@@ -7,12 +7,7 @@ from quint_fixtures import Fixture, Mutant, project_stream_value
 FIXTURE = Fixture(
     spec="crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt",
     out="crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_traces.json",
-    runs=(
-        "childEffectsTest",
-        "receiveTimeoutAndScheduleTest",
-        "timerRestartAndCancelTest",
-        "cancelAllTimersTest",
-    ),
+    runs=("childEffectsTest", "receiveTimeoutAndScheduleTest", "timerRestartAndCancelTest", "cancelAllTimersTest"),
     fields=("emitted", "lastKind", "lastName", "overriding"),
     project=project_stream_value,
     mutants=(
@@ -22,10 +17,10 @@ FIXTURE = Fixture(
             (
                 ("    emitted' = if (timers.contains(key)) 1 else 0,", "    emitted' = 1,"),
                 (
-                    "    lastKind' = if (timers.contains(key)) \"TimerCancelled\" else \"none\",",
-                    "    lastKind' = \"TimerCancelled\",",
+                    '    lastKind\' = if (timers.contains(key)) "TimerCancelled" else "none",',
+                    '    lastKind\' = "TimerCancelled",',
                 ),
-                ("    lastName' = if (timers.contains(key)) key else \"\",", "    lastName' = key,"),
+                ('    lastName\' = if (timers.contains(key)) key else "",', "    lastName' = key,"),
             ),
             runs=("timerRestartAndCancelTest",),
         ),
@@ -34,8 +29,8 @@ FIXTURE = Fixture(
             "restart_not_overriding",
             (
                 (
-                    "record(\"TimerScheduled\", key, timers.contains(key), children, timers.union(Set(key)))",
-                    "record(\"TimerScheduled\", key, false, children, timers.union(Set(key)))",
+                    'record("TimerScheduled", key, timers.contains(key), children, timers.union(Set(key)))',
+                    'record("TimerScheduled", key, false, children, timers.union(Set(key)))',
                 ),
             ),
             runs=("timerRestartAndCancelTest",),
