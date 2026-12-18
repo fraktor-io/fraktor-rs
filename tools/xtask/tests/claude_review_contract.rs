@@ -35,9 +35,13 @@ fn claude_review_contract_rejects_each_widening() {
     ("[opened, ready_for_review]", "[opened, synchronize, ready_for_review]", "synchronize must not trigger a review"),
     ("[opened, ready_for_review]", "[opened, reopened, ready_for_review]", "on.pull_request.types differs"),
     ("\"crates/**/*.rs\"", "\"**\"", "paths differ from claude_review_domain::SCOPE"),
-    ("  issue_comment:\n", "  merge_group:\n    types: [checks_requested]\n  issue_comment:\n", "on.merge_group differs"),
+    ("\npermissions: {}\n", "  merge_group:\n    types: [checks_requested]\n\npermissions: {}\n", "only pull_request may start a review, not merge_group"),
+    // No event that runs with secrets for another author's code may start a review.
+    ("\npermissions: {}\n", "  issue_comment:\n    types: [created]\n\npermissions: {}\n", "only pull_request may start a review, not issue_comment"),
+    ("\npermissions: {}\n", "  pull_request_target:\n    types: [opened]\n\npermissions: {}\n", "only pull_request may start a review, not pull_request_target"),
+    ("\npermissions: {}\n", "  workflow_run:\n    workflows: [CI]\n\npermissions: {}\n", "only pull_request may start a review, not workflow_run"),
     // A key with a null value is still a key.
-    ("  issue_comment:\n", "  merge_group:\n  issue_comment:\n", "on.merge_group differs"),
+    ("\npermissions: {}\n", "  merge_group:\n\npermissions: {}\n", "only pull_request may start a review, not merge_group"),
     ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          display_report:\n", "jobs.review.steps[4].with.display_report differs"),
     ("permissions: {}\n", "permissions:\n  contents: read\n", "permissions.contents differs"),
     // Workflow-level keys reach every job.
@@ -51,13 +55,12 @@ fn claude_review_contract_rejects_each_widening() {
     ("name: Claude Review\n", "", "missing top-level key name"),
     ("Review a pull request of", "Review ${{ toJSON(secrets) }} of", "the API key is referenced outside the gate presence test"),
     ("Review a pull request of", "Review ${{ secrets['CLAUDE_API_KEY_1'] }} of", "the API key is referenced outside the gate presence test"),
-    ("cancel-in-progress: false", "cancel-in-progress: true", "concurrency.cancel-in-progress differs"),
+    ("\npermissions: {}\n", "\npermissions: {}\nconcurrency:\n  group: x\n", "unreviewed top-level key concurrency"),
     ("  gate:\n", extra_job, "only the gate, review and post jobs may run"),
     // Runner and authorization.
     ("runs-on: ubuntu-latest", "runs-on: ubuntu-24.04", "jobs.gate.runs-on differs"),
     ("runs-on: ubuntu-latest", "runs-on: [self-hosted, fraktor-pr]", "jobs.gate.runs-on differs"),
-    ("\n      && github.event.pull_request.head.repo.full_name == github.repository)", ")", "jobs.gate.if differs"),
-    ("\"COLLABORATOR\"]", "\"COLLABORATOR\",\"CONTRIBUTOR\"]", "jobs.gate.if differs"),
+    ("if: github.event.pull_request.head.repo.full_name == github.repository\n", "if: true\n", "jobs.gate.if differs"),
     // The gate (M7) and the key.
     ("run: UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate", "run: echo run=true >> \"$GITHUB_OUTPUT\"", "jobs.gate.steps[5].run differs"),
     (key_check, "KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 }}", "jobs.gate.steps[5].env.KEY_1_SET differs"),
@@ -74,7 +77,7 @@ fn claude_review_contract_rejects_each_widening() {
     ("allow_fork_prs: \"false\"", "allow_fork_prs: \"true\"", "jobs.review.steps[4].with.allow_fork_prs differs"),
     ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          track_progress: \"true\"\n", "jobs.review.steps[4].with.track_progress differs"),
     ("cancel-in-progress: true", "cancel-in-progress: false", "jobs.review.concurrency.cancel-in-progress differs"),
-    ("claude-review-${{ github.event_name }}-", "claude-review-", "jobs.review.concurrency.group differs"),
+    ("group: claude-review-${{ github.event.pull_request.number }}-", "group: claude-review-", "jobs.review.concurrency.group differs"),
     ("-${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}\n", "\n", "jobs.review.concurrency.group differs"),
     ("timeout-minutes: 45", "timeout-minutes: 50", "jobs.review.timeout-minutes differs"),
     ("timeout-minutes: 45", "timeout-minutes: 39", "step timeouts of jobs.review must sum below its timeout"),

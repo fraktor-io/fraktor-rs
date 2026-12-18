@@ -2,6 +2,8 @@
 name: Claude Review
 
 # Advisory only: never a required check, never on merge_group, never an inline review thread.
+# Only same-repository pull_request events start it. No comment or pull_request_target trigger: a
+# job that holds a key never runs for an event an outsider can raise on another author's code.
 # Decisions live in `xtask claude-review` (built from main) and `claude-review-domain`; the
 # contract in `xtask check-workflows` pins every key and value here except the prompt's wording.
 on:
@@ -16,28 +18,15 @@ on:
       - "tools/syn-check/**/*.rs"
       - ".github/workflows/*.yml"
       - "Cargo.toml"
-  issue_comment:
-    types: [created]
 
 permissions: {}
-
-concurrency:
-  # Unrelated comments start runs whose jobs are skipped, so they must not cancel a review in progress.
-  group: claude-review-event-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.run_id }}
-  cancel-in-progress: false
 
 # Draft promotion needs every check on the head to succeed, so every step reports its own failure
 # without failing its job, every step has a timeout, and each job's timeout exceeds their sum.
 jobs:
   gate:
     name: Claude review gate
-    if: >-
-      (github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository)
-      || (github.event_name == 'issue_comment'
-      && github.event.issue.pull_request
-      && contains(github.event.comment.body, '@claude')
-      && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -109,9 +98,8 @@ jobs:
       contents: read
       pull-requests: read
     concurrency:
-      # A pull_request run's check sits on the PR head, so a comment run must not cancel it. Only a
-      # run the gate lets review joins the per-PR group; a run that skips cannot cancel a review.
-      group: claude-review-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}
+      # Only a run the gate lets review joins the per-PR group; a run that skips cannot cancel a review.
+      group: claude-review-${{ github.event.pull_request.number }}-${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}
       cancel-in-progress: true
     outputs:
       summary: ${{ steps.attempt1.outputs.structured_output || steps.attempt2.outputs.structured_output || steps.attempt3.outputs.structured_output }}

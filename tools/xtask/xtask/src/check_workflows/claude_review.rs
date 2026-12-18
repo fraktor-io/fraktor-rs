@@ -9,13 +9,9 @@ use std::error::Error;
 
 type Check = Result<(), Box<dyn Error>>;
 
-const NUMBER: &str = "${{ github.event.pull_request.number || github.event.issue.number }}";
-const AUTHORIZE: &str = "(github.event_name == 'pull_request' \
-  && github.event.pull_request.head.repo.full_name == github.repository) \
-  || (github.event_name == 'issue_comment' \
-  && github.event.issue.pull_request \
-  && contains(github.event.comment.body, '@claude') \
-  && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association))";
+const NUMBER: &str = "${{ github.event.pull_request.number }}";
+/// Same-repository pull requests only; GitHub gives a fork's `pull_request` run no secrets anyway.
+const AUTHORIZE: &str = "github.event.pull_request.head.repo.full_name == github.repository";
 const RUN: &str = "needs.gate.outputs.run == 'true'";
 /// Only runs the gate lets review share a group, so a skipping run cannot cancel a review.
 const REVIEWING: &str = "${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}";
@@ -146,7 +142,7 @@ fn review(actual: &Value) -> Value {
   json!({
     "name": "Claude review", "needs": "gate", "runs-on": "ubuntu-latest", "timeout-minutes": 45,
     "permissions": {"contents": "read", "pull-requests": "read"},
-    "concurrency": {"group": format!("claude-review-${{{{ github.event_name }}}}-{NUMBER}-{REVIEWING}"), "cancel-in-progress": true},
+    "concurrency": {"group": format!("claude-review-{NUMBER}-{REVIEWING}"), "cancel-in-progress": true},
     "outputs": {"summary": summary},
     "steps": [
       step(3, json!({"id": "checkout", "if": RUN,
@@ -230,8 +226,9 @@ fn secrets(path: &str, value: &Value, found: &mut Vec<String>) {
   }
 }
 
-/// A workflow-level `env`, `defaults` or `run-name` would reach every job, so none may exist.
-const TOP: [&str; 5] = ["name", "on", "permissions", "concurrency", "jobs"];
+/// A workflow-level `env`, `defaults`, `run-name` or `concurrency` would reach every job, so none
+/// may exist.
+const TOP: [&str; 4] = ["name", "on", "permissions", "jobs"];
 
 pub(super) fn check(doc: &Value) -> Check {
   let top = doc.as_object().ok_or_else(|| fail("not a mapping"))?;
@@ -243,11 +240,15 @@ pub(super) fn check(doc: &Value) -> Check {
   }
   same("name", &doc["name"], &json!("Claude Review"))?;
   let on = &doc["on"];
+  // A comment, `pull_request_target` or `workflow_run` event runs with the base branch's secrets
+  // for a pull request another author controls, so a job that holds a key would act on its code.
+  if let Some(event) = on.as_object().into_iter().flat_map(|events| events.keys()).find(|event| *event != "pull_request") {
+    return Err(fail(&format!("only pull_request may start a review, not {event}")));
+  }
   ensure(!on["pull_request"]["types"].to_string().contains("synchronize"), "synchronize must not trigger a review")?;
   ensure(on["pull_request"]["paths"] == json!(SCOPE), "paths differ from claude_review_domain::SCOPE")?;
   let triggers = json!({
     "pull_request": {"branches": ["main"], "types": ["opened", "ready_for_review"], "paths": SCOPE},
-    "issue_comment": {"types": ["created"]},
   });
   same("on", on, &triggers)?;
   let mut found = vec![];
@@ -262,8 +263,6 @@ pub(super) fn check(doc: &Value) -> Check {
   ];
   ensure(found == allowed, "the API key is referenced outside the gate presence tests and the attempt steps")?;
   same("permissions", &doc["permissions"], &json!({}))?;
-  let group = format!("claude-review-event-{NUMBER}-${{{{ github.run_id }}}}");
-  same("concurrency", &doc["concurrency"], &json!({"group": group, "cancel-in-progress": false}))?;
   let jobs = doc["jobs"].as_object().ok_or_else(|| fail("missing jobs"))?;
   ensure(jobs.keys().eq(["gate", "post", "review"]), "only the gate, review and post jobs may run")?;
   for (name, job) in jobs {
