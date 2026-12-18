@@ -30293,7 +30293,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））で抽象 CoderSpec の 18 件を coder_spec_cases! にし、具象 7 Spec（gzip_spec.rs・deflate_spec.rs・zstd_spec.rs）で流す。17 件は通る。残り 1 件（not throw an error if a subsequent block is corrupt）は原典 v2.0.0 自身が pending（CoderSpec.scala:93-96、FIXME）で、原典どおり #[ignore] で写した（運用判断、案 (a)。specs/requirements/stream_stage10_compression/links.yaml の GAP-SCO-003）"
+    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））で抽象 CoderSpec の 18 件を coder_spec_cases! にし、具象 7 Spec（gzip_spec.rs・deflate_spec.rs・zstd_spec.rs）で流す。17 件は通る。残り 1 件（not throw an error if a subsequent block is corrupt）は原典 v2.0.0 自身が pending（CoderSpec.scala:93-96、FIXME）で写さない。代わりに原典の実装が示す振る舞い（後続ブロックが壊れていると、それまでに復号した要素を出してからストリームを失敗させる。DeflateDecompressor.scala:35・GzipDecompressor.scala:33,41-60・ZstdDecompressor.scala:122-133・ByteStringParser.scala:92-93,108-114）を自前の試験 emits_decoded_prefix_then_fails_on_corrupt_subsequent_block として 7 Spec で流す（#1228。#[ignore] なし。specs/requirements/stream_stage10_compression/links.yaml の GAP-SCO-003）"
   needs:
     testkit: []
     premise_flags: []
@@ -30308,6 +30308,10 @@ nodes:
   rust:
     crate: fraktor-stream
     test_file: crates/fraktor-stream/tests/support/coder_spec_cases.rs
+    tests_not_counted:
+    - test: emits_decoded_prefix_then_fails_on_corrupt_subsequent_block
+      kind: auxiliary
+      reason: "#1228 で足した、原典 v2.0.0 が pending の CoderSpec.scala:93-96 の代わり。原典の復号器の振る舞い（復号済みの要素を出してから失敗する）を確かめる自前の試験で、件数に含めない（GAP-SCO-003）。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
   name: stream-tests:CollectionSinkSpec
