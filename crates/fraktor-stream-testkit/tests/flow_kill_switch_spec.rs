@@ -43,7 +43,8 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
-use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, LinearStreamProbe};
+use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe};
+use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 const LIMIT: usize = 10_000;
 

@@ -1099,6 +1099,12 @@
       "tools/lean/PersistenceDomain/Proofs.lean#stop_request_is_kept",
       "tools/lean/PersistenceDomain/Proofs.lean#command_gate_spec"
     ],
+    "mbt": [
+      "persistence-effector"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-domain/specs/persistence_effector.qnt#invariant"
+    ],
     "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
   },
   "persistence-journal-port": {
@@ -1108,6 +1114,12 @@
   "persistence-mode": {
     "lean": [
       "tools/lean/PersistenceDomain/Proofs.lean#persistence_mode_write_spec"
+    ],
+    "mbt": [
+      "persistence-effector"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-domain/specs/persistence_effector.qnt#invariant"
     ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
@@ -2463,6 +2475,15 @@
   "stream-graph-fragment-composition": {
     "exclude": "pending-issue:#1891",
     "reason": "型付きの部分グラフの組み立て、逆方向の配線、BidiFlow の合成・反転・join と Framing の往復アダプターは、Pekko の移植試験だけが確かめる。合成の結合則と物化値の組み合わせの照合は段 5 で決める。"
+  },
+  "stream-graph-kit-boundary-probes": {
+    "mbt": [
+      "stream-graph-interpreter-spec-kit"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_interpreter_spec_kit.qnt#invariant"
+    ],
+    "scope": "GraphInterpreterSpecKit::one_bounded wires the upstream probe to the downstream probe; request_downstream records RequestOne on the upstream probe, push_upstream records OnNext, complete_upstream and fail_upstream record OnComplete and OnError with or without outstanding demand, cancel_downstream records Cancel on the upstream probe, and last_events drains exactly the events of the last call. The replay drives the real kit against the model and rejects a silent request, a completion reported as an error, and a cancellation recorded on the wrong probe."
   },
   "stream-io-result": {
     "quint": [
