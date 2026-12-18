@@ -49,7 +49,13 @@ fn producer(root: &Path, lane: &str) -> String {
   }
   let mut cmd = cli(root);
   cmd.args(["--receipt", lane]).env("GITHUB_OUTPUT", &dest);
-  assert!(!cmd.env("CHECK_STEPS", "{}").output().unwrap().status.success());
+  let refused = cmd.env("CHECK_STEPS", "{}").output().unwrap();
+  let first = if lane == "tests" { TESTS[0] } else { LINTS[0] };
+  assert_eq!(
+    (refused.status.code(), String::from_utf8_lossy(&refused.stderr).lines().next()),
+    (Some(1), Some(format!("missing success for {first}").as_str())),
+    "{lane} receipt must refuse a step without success"
+  );
   assert!(cmd.env("CHECK_STEPS", outcomes.to_string()).status().unwrap().success());
   fs::read_to_string(dest).unwrap().trim().strip_prefix("receipt=").unwrap().to_owned()
 }

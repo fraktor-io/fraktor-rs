@@ -10,7 +10,7 @@
   "step": "syn-check tests",
   "generator": "tools/syn-check/examples/cohesion_traces.rs",
   "role": "negative",
-  "test": "missed_error",
+  "test": "accepts_swap",
   "fixture": "tools/syn-check/tests/cohesion_traces.json",
   "selection_tracking_issue": 916
 }

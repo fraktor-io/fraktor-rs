@@ -24,9 +24,9 @@ use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{ActorContext, Props};
 use crate::kernel::message::Message;
+use crate::kernel::pattern::backoff::{BackoffResetPolicy, ResetRestartCount, StartChild};
 use crate::kernel::pattern::{
-  calculate_delay, BackoffResetPolicy, CurrentChild, GetCurrentChild, GetRestartCount, HandlingWhileStopped, Reset,
-  ResetRestartCount, RestartCount, StartChild,
+  calculate_delay, CurrentChild, GetCurrentChild, GetRestartCount, HandlingWhileStopped, Reset, RestartCount,
 };
 
 /// Mirrors `org.apache.pekko.pattern.HandleBackoff`.

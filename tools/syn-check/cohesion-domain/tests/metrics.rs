@@ -1,23 +1,75 @@
 // SPDX-License-Identifier: Apache-2.0
-use cohesion_domain::{FLAT_LIMIT, PREFIX_LIMIT, contributions, rejects};
+use cohesion_domain::{DirFacts, FLAT_LIMIT, PREFIX_LIMIT, Verdict, contributions, is_leaf, judge};
 
 #[test]
 fn each_leaf_contributes_to_every_token_boundary() {
-  assert!(contributions("dead_letter_log", false, false).eq(["-", "dead", "dead_letter"]));
-  assert!(contributions("fsm", false, false).eq(["-"]));
-  assert!(contributions("mod", false, false).next().is_none());
-  assert!(contributions("fsm_test", true, false).next().is_none());
-  assert!(contributions("fsm", false, true).next().is_none());
+  assert!(contributions("dead_letter_log", true).eq(["-", "dead", "dead_letter"]));
+  assert!(contributions("fsm", true).eq(["-"]));
+  assert!(contributions("fsm_test", false).next().is_none());
 }
 
 #[test]
-fn both_limits_require_exact_locks_only_for_excess() {
-  for limit in [FLAT_LIMIT, PREFIX_LIMIT] {
-    for count in 0..=limit + 2 {
-      assert_eq!(rejects(count, limit, None), count > limit);
-      for cap in 0..=limit + 2 {
-        assert_eq!(!rejects(count, limit, Some(cap)), count > limit && count == cap);
+fn only_plain_files_are_leaves() {
+  assert!(is_leaf(false, false, false, false));
+  for excluded in 0..4 {
+    let flags = [0, 1, 2, 3].map(|bit| bit == excluded);
+    assert!(!is_leaf(flags[0], flags[1], flags[2], flags[3]));
+  }
+}
+
+fn every_fact(limit: u32) -> Vec<DirFacts> {
+  let caps: Vec<_> = [None].into_iter().chain((0..=limit + 2).map(Some)).collect();
+  let mut all = Vec::new();
+  for count in 0..=limit + 2 {
+    for &base_cap in &caps {
+      for &cand_cap in &caps {
+        for added_leaf in [false, true] {
+          all.push(DirFacts { count, limit, base_cap, cand_cap, added_leaf });
+        }
       }
     }
   }
+  all
+}
+
+#[test]
+fn clean_means_within_limit_or_an_exact_closed_row_no_larger_than_the_base() {
+  for limit in [FLAT_LIMIT, PREFIX_LIMIT] {
+    for facts in every_fact(limit) {
+      let exact = facts.cand_cap == Some(facts.count)
+        && facts.count > limit
+        && facts.base_cap.is_some_and(|base| facts.count <= base)
+        && !facts.added_leaf;
+      let unlocked = facts.cand_cap.is_none() && facts.count <= limit;
+      assert_eq!(judge(facts) == Verdict::Clean, exact || unlocked, "{facts:?}");
+    }
+  }
+}
+
+#[test]
+fn rows_new_or_raised_against_the_base_dominate() {
+  for facts in every_fact(PREFIX_LIMIT) {
+    let expected = match (facts.base_cap, facts.cand_cap) {
+      | (None, Some(_)) => Some(Verdict::NewRow),
+      | (Some(base), Some(cap)) if cap > base => Some(Verdict::RaisedRow),
+      | _ => None,
+    };
+    if let Some(verdict) = expected {
+      assert_eq!(judge(facts), verdict, "{facts:?}");
+    }
+  }
+}
+
+#[test]
+fn a_locked_directory_rejects_an_added_leaf_at_its_cap() {
+  let facts = DirFacts { count: 6, limit: PREFIX_LIMIT, base_cap: Some(6), cand_cap: Some(6), added_leaf: true };
+  assert_eq!(judge(facts), Verdict::ClosedDirAddition);
+  assert_eq!(judge(DirFacts { added_leaf: false, ..facts }), Verdict::Clean);
+  assert_eq!(judge(DirFacts { count: 7, ..facts }), Verdict::ClosedDirAddition);
+  assert_eq!(judge(DirFacts { count: 5, ..facts }), Verdict::Stale);
+  assert_eq!(judge(DirFacts { count: 7, added_leaf: false, ..facts }), Verdict::Growth);
+  assert_eq!(
+    judge(DirFacts { count: 7, cand_cap: Some(8), base_cap: Some(8), added_leaf: false, ..facts }),
+    Verdict::Tighten
+  );
 }

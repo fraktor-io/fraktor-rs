@@ -36,7 +36,7 @@ use crate::kernel::{
 };
 
 #[cfg(test)]
-#[path = "coordinated_shutdown_settings_test.rs"]
+#[path = "settings_test.rs"]
 mod tests;
 
 /// The validated values of `pekko.coordinated-shutdown`.

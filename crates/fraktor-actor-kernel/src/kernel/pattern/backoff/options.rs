@@ -17,7 +17,7 @@
 //! Unified options enum accepted by [`BackoffSupervisor::props`](super::BackoffSupervisor::props).
 
 use crate::kernel::actor::Props;
-use crate::kernel::pattern::{BackoffOnFailureOptions, BackoffOnStopOptions};
+use crate::kernel::pattern::backoff::{BackoffOnFailureOptions, BackoffOnStopOptions};
 
 /// Either [`BackoffOnStopOptions`] or [`BackoffOnFailureOptions`].
 #[derive(Clone)]

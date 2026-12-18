@@ -72,6 +72,13 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
     (ci, "  check:\n", "  missing-check:\n", "invalid worker set"),
     (ci, "  check:\n", "  surprise: {}\n  check:\n", "layout=false"),
+    (
+      ci,
+      "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs:\n      matrix:",
+      "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]\n    timeout-minutes: 5\n    permissions:\n      contents: \
+       read\n    outputs:\n      matrix:",
+      "routing=false",
+    ),
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
     (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
     (quint, r#""linux", "fraktor-mq""#, r#""linux", "fraktor-pr""#, "runner or event contract changed"),
