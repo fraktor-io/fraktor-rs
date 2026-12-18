@@ -18,7 +18,7 @@ The runner is `pr-agent-eval` in the `xtask` crate. Its decision rules live in `
 ## Run an arm
 
 1. Install the pinned client on the runner: `pr-agent==0.50.0`.
-2. Export the runner settings: `OPENAI__API_BASE`, `CONFIG__MODEL` and `GITHUB__USER_TOKEN`. The token needs read access to this repository and to the sandbox repository.
+2. Export the runner settings: `OPENAI__API_BASE`, `CONFIG__MODEL` and `GITHUB__USER_TOKEN`. The token needs read access to this repository and to the sandbox repository. Export `OPENAI__KEY` when the endpoint needs a key. Otherwise the runner passes a placeholder. No arm can set it.
 3. Push each Tier 2 entry to the sandbox repository: push `base` and `commit` as two branches and open a pull request from the second to the first. Write the pull request URLs into a file outside the repository, keyed by the original number:
 
    ```json

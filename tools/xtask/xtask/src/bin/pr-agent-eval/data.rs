@@ -174,7 +174,7 @@ pub fn arm_env(data: &Path, name: &str, best: Option<&str>) -> Result<(BTreeMap<
   let mut env = BTreeMap::new();
   for arm in chain.iter().rev() {
     for (key, value) in &arm.env {
-      if ISOLATION.iter().any(|(k, _)| k == key) || RUNNER_SECRETS.contains(&key.as_str()) && key != "OPENAI__KEY" {
+      if ISOLATION.iter().any(|(k, _)| k == key) || RUNNER_SECRETS.contains(&key.as_str()) {
         return Err(format!("arm may not set {key}").into());
       }
       env.insert(key.clone(), value.clone());

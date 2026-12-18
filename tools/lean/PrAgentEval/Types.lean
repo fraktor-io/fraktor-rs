@@ -59,7 +59,7 @@ inductive Verdict where
 | Rejected : Reason → Verdict
 
 /-- [pr_agent_eval_domain::Runs]
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 114:0-118:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 119:0-123:1
     Visibility: public -/
 structure Runs where
   first : Std.U32

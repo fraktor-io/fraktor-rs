@@ -38,7 +38,7 @@ pub fn run(args: &Args) -> Result<()> {
     | None => BTreeMap::new(),
   };
   let runner: Vec<String> = RUNNER_SECRETS.iter().filter_map(|k| env::var(k).ok()).collect();
-  let sandbox_repos = sandbox.values().filter_map(|url| url.split("/pull/").next()).map(str::to_owned);
+  let sandbox_repos = sandbox.values().filter_map(|url| sandbox_repo(url)).map(str::to_owned);
   let secrets_owned: Vec<String> = runner.into_iter().chain(model.clone()).chain(sandbox_repos).collect();
   let secrets = Secrets::new(secrets_owned.iter().map(String::as_str));
   let dir = args.out.join(&args.arm).join(format!("run-{}", args.run));
@@ -91,12 +91,21 @@ fn pr_agent(url: &str, command: &str, raw: &Path) -> Command {
     .stdin(Stdio::null())
     .stdout(Stdio::null())
     .stderr(Stdio::null());
+  if env::var_os("OPENAI__KEY").is_none() {
+    cmd.env("OPENAI__KEY", "unused");
+  }
   for (key, _) in env::vars() {
     if key.contains("__") && !RUNNER_SECRETS.contains(&key.as_str()) {
       cmd.env_remove(key);
     }
   }
   cmd
+}
+
+/// The `owner/name` of a sandbox pull request URL, which also covers the URL itself.
+fn sandbox_repo(url: &str) -> Option<&str> {
+  let path = url.split_once("://")?.1.split_once('/')?.1;
+  path.split("/pull/").next()
 }
 
 fn store(raw: &Path, dest: &Path, command: &str, secrets: &Secrets) -> Result<()> {

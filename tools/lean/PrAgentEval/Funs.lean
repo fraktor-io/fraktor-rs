@@ -29,21 +29,29 @@ def overlaps (a : LineRange) (b : LineRange) : Result Bool := do
   then ok (b.first <= a.last)
   else ok false
 
-/-- [pr_agent_eval_domain::at_least_half]:
+/-- [pr_agent_eval_domain::decided]:
     Source: 'pr-agent-eval-domain/src/lib.rs', lines 49:0-51:1
+    Visibility: public -/
+def decided (valid : Std.U32) (false_findings : Std.U32) : Result Bool := do
+  if valid > 0#u32
+  then ok true
+  else ok (false_findings > 0#u32)
+
+/-- [pr_agent_eval_domain::at_least_half]:
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 54:0-56:1
     Visibility: public -/
 def at_least_half
   (valid : Std.U32) (false_findings : Std.U32) : Result Bool := do
   ok (false_findings <= valid)
 
 /-- [pr_agent_eval_domain::per_pr_within]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 54:0-56:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 59:0-61:1
     Visibility: public -/
 def per_pr_within (non_valid : Std.U32) (slots : Std.U32) : Result Bool := do
   ok (non_valid <= slots)
 
 /-- [pr_agent_eval_domain::wilson_lower_above_30]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 64:0-73:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 69:0-78:1
     Visibility: public -/
 def wilson_lower_above_30 (k : Std.U32) (misses : Std.U32) : Result Bool := do
   let i ← lift (UScalar.cast .U128 k)
@@ -62,16 +70,16 @@ def wilson_lower_above_30 (k : Std.U32) (misses : Std.U32) : Result Bool := do
     ok (i4 > i5)
 
 /-- [pr_agent_eval_domain::verdict]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 76:0-99:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 81:0-104:1
     Visibility: public -/
 def verdict
-  (labelled : Bool) (decided : Bool) (precision : Bool) (wilson : Bool)
+  (labelled : Bool) (decided1 : Bool) (precision : Bool) (wilson : Bool)
   (per_pr : Bool) (pattern_free : Bool) :
   Result Verdict
   := do
   if labelled
   then
-    if decided
+    if decided1
     then
       if precision
       then
@@ -89,19 +97,17 @@ def verdict
   else ok (Verdict.Rejected Reason.Unlabelled)
 
 /-- [pr_agent_eval_domain::bar]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 101:0-110:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 106:0-115:1
     Visibility: public -/
 def bar (t : Tally) : Result Verdict := do
-  let b ← if t.valid > 0#u32
-            then ok true
-            else ok (t.false_findings > 0#u32)
+  let b ← decided t.valid t.false_findings
   let b1 ← at_least_half t.valid t.false_findings
   let b2 ← wilson_lower_above_30 t.valid t.false_findings
   let b3 ← per_pr_within t.non_valid t.slots
   verdict (t.unlabelled = 0#u32) b b1 b2 b3 (t.pattern_hits = 0#u32)
 
 /-- [pr_agent_eval_domain::total]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 120:0-122:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 125:0-127:1
     Visibility: public -/
 def total (r : Runs) : Result Std.U64 := do
   let i ← lift (UScalar.cast .U64 r.first)
@@ -111,7 +117,7 @@ def total (r : Runs) : Result Std.U64 := do
   i2 + i3
 
 /-- [pr_agent_eval_domain::spread]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 125:0-131:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 130:0-136:1
     Visibility: public -/
 def spread (r : Runs) : Result Std.U64 := do
   let high ← if r.first > r.second
@@ -130,7 +136,7 @@ def spread (r : Runs) : Result Std.U64 := do
   ok (UScalar.cast .U64 i)
 
 /-- [pr_agent_eval_domain::adopt]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 136:0-141:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 141:0-146:1
     Visibility: public -/
 def adopt (a0 : Runs) (arm : Runs) (recurrence_kept : Bool) : Result Bool := do
   if recurrence_kept
@@ -144,7 +150,7 @@ def adopt (a0 : Runs) (arm : Runs) (recurrence_kept : Bool) : Result Bool := do
   else ok false
 
 /-- [pr_agent_eval_domain::halves]:
-    Source: 'pr-agent-eval-domain/src/lib.rs', lines 144:0-146:1
+    Source: 'pr-agent-eval-domain/src/lib.rs', lines 149:0-151:1
     Visibility: public -/
 def halves (a0 : Runs) (arm : Runs) : Result Bool := do
   let i ← total arm

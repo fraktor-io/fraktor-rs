@@ -101,16 +101,18 @@ fn patterns_follow_the_issue_regexes() {
 /// stderr and model output. Like the wheel's parser, it fails when `--json-output` follows the
 /// command.
 const STUB: &str = r#"#!/bin/sh
-for arg in "$@"; do case "$arg" in --json-output=*) [ -z "$cmd" ] || exit 2; out="${arg#--json-output=}";; review|improve) cmd="$arg";; esac; done
+for arg in "$@"; do case "$arg" in --json-output=*) [ -z "$cmd" ] || exit 2; out="${arg#--json-output=}";; --pr_url=*) url="${arg#--pr_url=}";; review|improve) cmd="$arg";; esac; done
 printf '%s %s %s\n' "$CONFIG__PUBLISH_OUTPUT" "$PR_REVIEWER__PERSISTENT_FINDING_STATE" "$PR_REVIEWER__MAX_PREVIOUS_FINDINGS_CHARS" >> "$STUB_DIR/settings"
 printf '%s\n' "${PR_REVIEWER__EXTRA_INSTRUCTIONS:-unset}" >> "$STUB_DIR/instructions"
+printf '%s\n' "${OPENAI__KEY:-missing}" >> "$STUB_DIR/keys"
+repo=$(printf '%s' "$url" | sed -e 's#^https://github.com/##' -e 's#/pull/.*##')
 prompt="diff"
 if [ "$CONFIG__PUBLISH_OUTPUT" != false ] && [ "$PR_REVIEWER__PERSISTENT_FINDING_STATE" != false ] && [ "${PR_REVIEWER__MAX_PREVIOUS_FINDINGS_CHARS:-8000}" != 0 ] && [ -f "$STUB_DIR/comment" ]; then
   prompt="$prompt $(cat "$STUB_DIR/comment")"
 fi
 printf '%s\n' "$prompt" >> "$STUB_DIR/prompts"
 echo "$OPENAI__API_BASE $CONFIG__MODEL"; echo "$GITHUB__USER_TOKEN" >&2
-leak="calls $OPENAI__API_BASE/models as $CONFIG__MODEL with $GITHUB__USER_TOKEN"
+leak="calls $OPENAI__API_BASE/models as $CONFIG__MODEL with $GITHUB__USER_TOKEN on $url in $repo"
 if [ "$cmd" = review ]; then
   body="{\"review\": {\"key_issues_to_review\": [{\"relevant_file\": \"a.rs\", \"issue_header\": \"Leak\", \"issue_content\": \"$leak\", \"start_line\": 3, \"end_line\": 4}]}, \"usage\": {\"prompt_tokens\": 1}}"
 else
@@ -146,7 +148,13 @@ impl Runner {
   }
 
   fn run(&self, arm: &str, out: &str) -> Output {
-    eval(&["run", "--arm", arm, "--run", "1", "--tier", "1", "--out"])
+    self.run_tier(arm, out, "1", &[])
+  }
+
+  fn run_tier(&self, arm: &str, out: &str, tier: &str, extra: &[&str]) -> Output {
+    eval(&["run", "--arm", arm, "--run", "1", "--tier", tier])
+      .args(extra)
+      .arg("--out")
       .arg(self.root.join(out))
       .env("PR_AGENT_EVAL_PYTHON", self.root.join("pr-agent"))
       .env("STUB_DIR", self.root.join("stub"))
@@ -188,6 +196,7 @@ fn every_arm_runs_isolated_from_earlier_reviews() {
   assert_eq!(fresh.lines().count(), 34);
   assert_eq!(primed, fresh, "an existing PR-Agent comment changed the prompt");
   assert!(runner.stub("settings").lines().all(|l| l == "false false 0"));
+  assert!(runner.stub("keys").lines().all(|l| l == "unused"), "a runner without a key gets the placeholder");
   assert!(!runner.stub("instructions").contains("operator shell"));
   assert_eq!(runner.stored("fresh"), runner.stored("primed"));
 
@@ -233,7 +242,11 @@ fn stored_output_and_logs_never_carry_the_endpoint() {
     (first["entry"].as_str(), first["command"].as_str(), first["path"].as_str(), &first["lines"]),
     (Some("t1-961"), Some("review"), Some("a.rs"), &serde_json::json!([3, 4]))
   );
-  assert_eq!(first["text"], "calls [redacted] as [redacted] with [redacted]");
+  assert_eq!(
+    first["text"],
+    "calls [redacted] as [redacted] with [redacted] on https://github.com/fraktor-io/fraktor-rs/pull/961 in \
+     fraktor-io/fraktor-rs"
+  );
   assert_eq!((&rows[1]["lines"], rows[1]["self_score"].as_u64()), (&serde_json::json!([7, 9]), Some(6)));
 }
 
@@ -242,7 +255,9 @@ fn arms_cannot_weaken_isolation_or_carry_secrets() {
   let root = env::temp_dir().join(format!("pr-agent-eval-arms-{}", id()));
   fs::create_dir_all(&root).unwrap();
   fs::copy(data().join("manifest.json"), root.join("manifest.json")).unwrap();
-  for (key, value) in [("PR_REVIEWER__PERSISTENT_FINDING_STATE", "true"), ("OPENAI__API_BASE", "x")] {
+  for (key, value) in
+    [("PR_REVIEWER__PERSISTENT_FINDING_STATE", "true"), ("OPENAI__API_BASE", "x"), ("OPENAI__KEY", "arm-key")]
+  {
     let arms = serde_json::json!({"arms": {"A0": {"extends": null, "env": {key: value}}}});
     fs::write(root.join("arms.json"), arms.to_string()).unwrap();
     let output = Command::new(binary())
@@ -258,4 +273,32 @@ fn arms_cannot_weaken_isolation_or_carry_secrets() {
   let m1 = eval(&["run", "--arm", "M1", "--run", "1", "--out"]).arg(root.join("out")).output().unwrap();
   assert_eq!(String::from_utf8_lossy(&m1.stderr).trim(), "pr-agent-eval: this arm needs --best <arm>");
   fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sandbox_repository_never_reaches_stored_output() {
+  let runner = Runner::new("sandbox");
+  let repo = ["eval-owner/", "sandbox-x"].concat();
+  let manifest: Value = serde_json::from_str(&fs::read_to_string(data().join("manifest.json")).unwrap()).unwrap();
+  let map: serde_json::Map<String, Value> = manifest["tier2"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .enumerate()
+    .map(|(i, e)| (e["pr"].to_string(), Value::from(format!("https://github.com/{repo}/pull/{}", i + 1))))
+    .collect();
+  let map_path = runner.root.join("sandbox.json");
+  fs::write(&map_path, Value::Object(map).to_string()).unwrap();
+  let output = runner.run_tier("A0", "out", "2", &["--sandbox", map_path.to_str().unwrap()]);
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  assert!(
+    runner.stub("raw").contains(&format!("in {repo}")),
+    "negative control: the stand-in leaks the bare repository"
+  );
+  let stored = runner.stored("out");
+  assert!(stored.contains("Leak"));
+  assert!(!stored.contains(&repo), "stored output carries the sandbox repository");
+  assert!(!stored.contains("sandbox-x"), "stored output carries the sandbox name");
+  let logs = [output.stdout, output.stderr].concat();
+  assert!(!String::from_utf8_lossy(&logs).contains("sandbox-x"), "logs carry the sandbox name");
 }

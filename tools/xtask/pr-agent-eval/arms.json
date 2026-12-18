@@ -5,7 +5,6 @@
    "extends": null,
    "change": "Configuration on main before #1117: baseline and noise floor",
    "env": {
-    "OPENAI__KEY": "unused",
     "CONFIG__FALLBACK_MODELS": "[]",
     "CONFIG__CUSTOM_MODEL_MAX_TOKENS": "32768",
     "CONFIG__USE_REPO_SETTINGS_FILE": "false",

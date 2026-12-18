@@ -45,6 +45,11 @@ pub enum Verdict {
   Rejected(Reason),
 }
 
+/// At least one finding is valid or false, so precision is defined.
+pub fn decided(valid: u32, false_findings: u32) -> bool {
+  valid > 0 || false_findings > 0
+}
+
 /// valid / (valid + false) is at least 50%.
 pub fn at_least_half(valid: u32, false_findings: u32) -> bool {
   false_findings <= valid
@@ -101,7 +106,7 @@ pub fn verdict(
 pub fn bar(t: Tally) -> Verdict {
   verdict(
     t.unlabelled == 0,
-    t.valid > 0 || t.false_findings > 0,
+    decided(t.valid, t.false_findings),
     at_least_half(t.valid, t.false_findings),
     wilson_lower_above_30(t.valid, t.false_findings),
     per_pr_within(t.non_valid, t.slots),
