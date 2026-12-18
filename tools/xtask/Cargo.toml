@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain"]
 resolver = "2"
 
 [package]
@@ -42,6 +42,7 @@ serde_json = "1"
 
 [dev-dependencies]
 bypass-merge-domain = { path = "bypass-merge-domain" }
+crate-boundary-domain = { path = "crate-boundary-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 tempfile = "3"
 workflows-domain = { path = "workflows-domain" }
