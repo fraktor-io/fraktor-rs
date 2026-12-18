@@ -17,22 +17,33 @@
 //! 1:1 MBT replay of `crates/fraktor-stream-kernel/specs/async_callback_map.qnt`
 //! (`asyncCallbackOrderAndStopTest`, `mapAsyncOrderedAndReversePartitionTest`,
 //! `mapAsyncUnorderedAndFailFastTest`) against `AsyncCallback`, `MapAsyncStage` and
-//! `MapAsyncUnorderedStage` on `GraphInterpreter` (#1893).
+//! `MapAsyncUnorderedStage` on `GraphInterpreter`.
 //!
-//! The spec's slots are the elements a stage holds (`buffer.used`, `todo`), read from the
-//! stage's status; a ready slot is a completed result waiting for demand. An emit step is one
-//! downstream pull. Before the trace starts, the harness pushes one already completed element
-//! straight through, so that the stage has pulled its upstream with no downstream demand left,
-//! as the spec's pushes assume. The ordered run's `completeUpstreamAndFold` is replayed as the
-//! upstream completing and the drained stage completing downstream (`onUpstreamFinish`); the
-//! ScanAsync run and the partition fields wait for ScanAsync and MapAsyncPartitioned.
+//! The harness holds both halves of the spec at once: one stage with an `AsyncCallback` and
+//! one `upstream -> mapAsync(2) -> downstream` graph. Every step observes both and compares
+//! the whole state with the trace row. The slots are the elements the stage passed to its
+//! function and has not emitted downstream, oldest first: `inFlight`, `headSeq`, `secondSeq`
+//! and `nextSeq` come from the function's calls and the downstream's elements, and the ready
+//! flags from the stage's status. A ready slot is a completed result waiting for demand. An
+//! emit step is one downstream pull. Before the trace starts, the harness pushes one already
+//! completed element straight through, so that the stage has pulled its upstream with no
+//! downstream demand left, as the spec's pushes assume. The ordered run's
+//! `completeUpstreamAndFold` is replayed as the upstream completing and the drained stage
+//! completing downstream (`onUpstreamFinish`). The fixture generator names the fields the
+//! replay leaves out (`scripts/quint_fixtures/stream_async_callback_map.py`).
 
 extern crate fraktor_actor;
 
+mod support {
+  mod stream_mbt;
+
+  pub(super) use stream_mbt::{load, mismatch, Mismatch, Row};
+}
+
 use std::{
-  collections::{BTreeMap, VecDeque},
+  collections::BTreeMap,
   future::{ready, Future},
-  mem, panic,
+  mem,
   pin::Pin,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -53,8 +64,12 @@ use fraktor_stream_kernel::{
 };
 use fraktor_stream_kernel_domain::async_slots::{AsyncCallbackPhase, HeadSlot};
 use serde::Deserialize;
+use serde_json::{Map, Value};
+use support::{load, mismatch, Mismatch, Row};
 
 const EVENT_LIMIT: usize = 1_000;
+const ORDERED: u8 = 0;
+const UNORDERED: u8 = 1;
 
 /// Delivers the queued async inputs until none is left, one batch at a time.
 fn settle_async_inputs(interpreter: &mut GraphInterpreter) {
@@ -67,10 +82,30 @@ fn settle_async_inputs(interpreter: &mut GraphInterpreter) {
   }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct TraceRow {
-  action: String,
+enum Action {
+  Init,
+  SelectUnorderedMode,
+  CbInvokePreStart,
+  CbOnStartFlush,
+  CbInvokeRunning,
+  CbStop,
+  CbInvokeAfterStopFeedback,
+  MapPushPartition0,
+  MapPushPartition1,
+  CompleteSecondSlot,
+  CompleteHeadSlot,
+  EmitHeadOrdered,
+  EmitUnordered,
+  EmitHeadUnordered,
+  FailSlotStop,
+  CompleteUpstreamAndFold,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct State {
   cb_phase: u8,
   pre_start_queued: usize,
   pre_start_delivered: usize,
@@ -80,9 +115,13 @@ struct TraceRow {
   detached_feedback_count: usize,
   op_mode: u8,
   in_flight: usize,
+  head_seq: i32,
+  second_seq: i32,
+  next_seq: i32,
+  last_ordered_emitted_seq: i32,
   head_ready: bool,
   second_ready: bool,
-  last_ordered_emitted_seq: i32,
+  emitted_out_of_order: bool,
   decider_evaluations_for_head: usize,
   stage_failed: bool,
   upstream_done: bool,
@@ -177,18 +216,23 @@ struct MapHarness {
   interpreter: GraphInterpreter,
   upstream: Arc<Mutex<Upstream>>,
   downstream: Arc<Mutex<Downstream>>,
+  // The futures the stage's function returned and the harness has not completed, by element.
   slots: Arc<Mutex<BTreeMap<i32, SlotHandle>>>,
+  // The elements the stage passed to its function, in call order.
+  invoked: Arc<Mutex<Vec<i32>>>,
   decider_calls: Arc<AtomicUsize>,
+  decider_base: usize,
   status: Status,
   next_seq: i32,
   upstream_done: bool,
-  // Values whose futures completed and are not emitted yet, in completion order.
-  completed: VecDeque<i32>,
+  // Elements whose futures the harness completed successfully.
+  succeeded: Vec<i32>,
 }
 
 impl MapHarness {
   fn new(op_mode: u8) -> Self {
     let slots: Arc<Mutex<BTreeMap<i32, SlotHandle>>> = Arc::default();
+    let invoked: Arc<Mutex<Vec<i32>>> = Arc::default();
     let decider_calls = Arc::new(AtomicUsize::new(0));
     let calls = decider_calls.clone();
     let decider = SupervisionDecider::on_error_continue(
@@ -199,15 +243,17 @@ impl MapHarness {
       |_error| {},
     );
     let futures = slots.clone();
+    let calls_seen = invoked.clone();
     let f = move |seq: i32| -> Result<StageFuture<i32>, StreamError> {
       if seq == 0 {
         return Ok(Box::pin(ready(Ok(0))));
       }
+      calls_seen.lock().expect("invoked").push(seq);
       let slot = SlotHandle::default();
       futures.lock().expect("slots").insert(seq, slot.clone());
       Ok(Box::pin(slot))
     };
-    let (map_logic, status) = if op_mode == 1 {
+    let (map_logic, status) = if op_mode == UNORDERED {
       let stage = MapAsyncUnorderedStage::new(2, f).with_supervision_decider(decider);
       let (logic, status) = stage.build_stage_logic(0, 1);
       (logic, Status::Unordered(status))
@@ -234,11 +280,13 @@ impl MapHarness {
       upstream,
       downstream,
       slots,
+      invoked,
       decider_calls,
+      decider_base: 0,
       status,
       next_seq: 1,
       upstream_done: false,
-      completed: VecDeque::new(),
+      succeeded: Vec::new(),
     };
     // Warm-up: one completed element goes straight through and takes the downstream demand.
     harness.pull_downstream();
@@ -264,43 +312,88 @@ impl MapHarness {
     self.settle();
   }
 
-  fn push_next(&mut self) {
-    let seq = self.next_seq;
-    self.next_seq += 1;
-    self.push(seq);
-  }
-
-  /// Completes the future of the oldest (`head`) or the newest (`second`) held element.
-  fn complete(&mut self, head: bool, outcome: Result<i32, StreamError>) {
-    let slot = {
-      let slots = self.slots.lock().expect("slots");
-      let (seq, slot) = if head { slots.iter().next() } else { slots.iter().next_back() }.expect("a held element");
-      let (seq, slot) = (*seq, slot.clone());
-      drop(slots);
-      self.slots.lock().expect("slots").remove(&seq);
-      slot
+  /// Completes the future of the oldest (`head`) or the newest (`second`) pending element.
+  fn complete(&mut self, head: bool, success: bool) {
+    let (seq, slot) = {
+      let mut slots = self.slots.lock().expect("slots");
+      let seq = *if head { slots.keys().next() } else { slots.keys().next_back() }.expect("a pending future");
+      (seq, slots.remove(&seq).expect("the pending future"))
     };
-    if let Ok(value) = &outcome {
-      self.completed.push_back(*value);
+    if success {
+      self.succeeded.push(seq);
+      slot.complete(Ok(seq));
+    } else {
+      slot.complete(Err(StreamError::from_message("boom")));
     }
-    slot.complete(outcome);
     self.settle();
   }
 
-  fn complete_upstream(&mut self) {
-    self.interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0))).expect("upstream");
-    self.upstream_done = true;
-    self.settle();
+  fn apply(&mut self, action: Action) {
+    match action {
+      | Action::MapPushPartition0 | Action::MapPushPartition1 => {
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.push(seq);
+      },
+      | Action::CompleteHeadSlot => self.complete(true, true),
+      | Action::CompleteSecondSlot => self.complete(false, true),
+      | Action::FailSlotStop => self.complete(true, false),
+      | Action::EmitHeadOrdered | Action::EmitUnordered | Action::EmitHeadUnordered => {
+        self.pull_downstream();
+        self.decider_base = self.decider_calls.load(Ordering::SeqCst);
+      },
+      | Action::CompleteUpstreamAndFold => {
+        self.interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0))).expect("upstream");
+        self.upstream_done = true;
+        self.settle();
+      },
+      | other => panic!("{other:?} is not a map action"),
+    }
   }
 
-  fn held_and_ready(&self) -> (usize, usize) {
-    match &self.status {
+  /// The elements the stage took and has not emitted, oldest first, and which of them are ready.
+  fn slots(&self, received: &[i32]) -> (Vec<i32>, [bool; 2]) {
+    let held: Vec<i32> =
+      self.invoked.lock().expect("invoked").iter().copied().filter(|seq| !received.contains(seq)).collect();
+    let ready = match &self.status {
       | Status::Ordered(status) => {
         let slots = status.slots();
-        (slots.len(), slots.iter().filter(|slot| **slot == HeadSlot::Succeeded).count())
+        [0, 1].map(|index| slots.get(index) == Some(&HeadSlot::Succeeded))
       },
-      | Status::Unordered(status) => (status.held(), status.buffered()),
-    }
+      | Status::Unordered(status) => {
+        // The status counts the buffered results, and a buffered result belongs to a slot whose
+        // future succeeded. When the count disagrees, the flags follow the count, so they differ
+        // from the trace's.
+        let buffered = status.buffered();
+        let positional = [0, 1].map(|index| held.get(index).is_some_and(|seq| self.succeeded.contains(seq)));
+        if positional.iter().filter(|ready| **ready).count() == buffered {
+          positional
+        } else {
+          [buffered >= 1, buffered >= 2]
+        }
+      },
+    };
+    (held, ready)
+  }
+
+  fn observe(&self, state: &mut State) {
+    let downstream = self.downstream.lock().expect("downstream");
+    let received = &downstream.received;
+    let (held, [head_ready, second_ready]) = self.slots(received);
+    let ordered = self.op_mode == ORDERED;
+    state.op_mode = self.op_mode;
+    state.in_flight = held.len();
+    state.head_seq = held.first().copied().unwrap_or(0);
+    state.second_seq = held.get(1).copied().unwrap_or(0);
+    state.next_seq = i32::try_from(self.invoked.lock().expect("invoked").len()).expect("small trace") + 1;
+    state.last_ordered_emitted_seq = if ordered { received.last().copied().unwrap_or(0) } else { 0 };
+    state.head_ready = head_ready;
+    state.second_ready = second_ready;
+    state.emitted_out_of_order = ordered && received.windows(2).any(|pair| pair[1] <= pair[0]);
+    state.decider_evaluations_for_head = self.decider_calls.load(Ordering::SeqCst) - self.decider_base;
+    state.stage_failed = downstream.failed;
+    state.upstream_done = self.upstream_done;
+    state.fold_final_emitted = downstream.completed;
   }
 }
 
@@ -374,182 +467,139 @@ impl CallbackHarness {
     self.interpreter.execute(EVENT_LIMIT);
     settle_async_inputs(&mut self.interpreter);
   }
-}
 
-fn phase_code(phase: AsyncCallbackPhase) -> u8 {
-  match phase {
-    | AsyncCallbackPhase::PreStart => 0,
-    | AsyncCallbackPhase::Running => 1,
-    | AsyncCallbackPhase::Stopped => 2,
-  }
-}
-
-fn replay_callback_run(run_name: &str, rows: &[TraceRow]) {
-  let mut h = CallbackHarness::new();
-  for (idx, row) in rows.iter().enumerate() {
-    match row.action.as_str() {
-      | "init" => {},
-      | "cbInvokePreStart" => {
-        h.log.lock().expect("log").early_invoked += 1;
-        h.callback.invoke(CbEvent::Early);
+  fn apply(&mut self, action: Action) {
+    match action {
+      | Action::CbInvokePreStart => {
+        self.log.lock().expect("log").early_invoked += 1;
+        self.callback.invoke(CbEvent::Early);
       },
-      | "cbOnStartFlush" => {
-        h.interpreter.init();
-        h.settle();
+      | Action::CbOnStartFlush => {
+        self.interpreter.init();
+        self.settle();
       },
-      | "cbInvokeRunning" => {
-        h.callback.invoke(CbEvent::Running);
-        h.settle();
+      | Action::CbInvokeRunning => {
+        self.callback.invoke(CbEvent::Running);
+        self.settle();
       },
-      | "cbStop" => {
-        h.interpreter.invoke_stage_callback(0, |cx| {
+      | Action::CbStop => {
+        self.interpreter.invoke_stage_callback(0, |cx| {
           cx.complete_stage();
           Ok(())
         });
-        h.settle();
-        h.log.lock().expect("log").stopped = true;
+        self.settle();
+        self.log.lock().expect("log").stopped = true;
       },
-      | "cbInvokeAfterStopFeedback" => {
-        let feedback = h.callback.invoke_with_feedback(CbEvent::Running);
-        h.settle();
+      | Action::CbInvokeAfterStopFeedback => {
+        let feedback = self.callback.invoke_with_feedback(CbEvent::Running);
+        self.settle();
         if let Some(Err(error)) = feedback.value() {
           assert!(error.downcast_ref::<StreamDetachedError>().is_some(), "{error}");
-          h.detached += 1;
+          self.detached += 1;
         }
       },
-      | other => panic!("{run_name} step {idx}: unexpected Quint action: {other}"),
+      | other => panic!("{other:?} is not a callback action"),
     }
-    let at = format!("{run_name} step {idx} ({})", row.action);
-    let log = h.log.lock().expect("log");
-    assert_eq!(phase_code(h.callback.phase()), row.cb_phase, "{at} cbPhase");
-    assert_eq!(h.callback.queued_before_start(), row.pre_start_queued, "{at} preStartQueued");
-    assert_eq!(log.early_delivered, row.pre_start_delivered, "{at} preStartDelivered");
-    assert_eq!(log.running_delivered, row.running_delivered, "{at} runningDelivered");
-    assert_eq!(log.called_after_stop, row.handler_called_after_stop, "{at} handlerCalledAfterStop");
-    assert_eq!(log.running_before_early, row.running_delivered_before_pre_start, "{at} runningDeliveredBeforePreStart");
-    assert_eq!(h.detached, row.detached_feedback_count, "{at} detachedFeedbackCount");
+  }
+
+  fn observe(&self, state: &mut State) {
+    let log = self.log.lock().expect("log");
+    state.cb_phase = match self.callback.phase() {
+      | AsyncCallbackPhase::PreStart => 0,
+      | AsyncCallbackPhase::Running => 1,
+      | AsyncCallbackPhase::Stopped => 2,
+    };
+    state.pre_start_queued = self.callback.queued_before_start();
+    state.pre_start_delivered = log.early_delivered;
+    state.running_delivered = log.running_delivered;
+    state.handler_called_after_stop = log.called_after_stop;
+    state.running_delivered_before_pre_start = log.running_before_early;
+    state.detached_feedback_count = self.detached;
   }
 }
 
-fn replay_map_run(run_name: &str, rows: &[TraceRow]) {
-  let mut h = MapHarness::new(0);
-  let mut decider_base = 0;
-  for (idx, row) in rows.iter().enumerate() {
-    match row.action.as_str() {
-      | "init" => {},
-      | "selectUnorderedMode" => h = MapHarness::new(1),
-      | "mapPushPartition0" | "mapPushPartition1" => h.push_next(),
-      | "completeSecondSlot" => h.complete(false, Ok(h.next_seq - 1)),
-      | "completeHeadSlot" => {
-        let seq = *h.slots.lock().expect("slots").keys().next().expect("a held element");
-        h.complete(true, Ok(seq));
-      },
-      | "emitHeadOrdered" | "emitUnordered" | "emitHeadUnordered" => {
-        let before = h.downstream.lock().expect("downstream").received.len();
-        h.pull_downstream();
-        decider_base = h.decider_calls.load(Ordering::SeqCst);
-        if h.op_mode == 1 {
-          // Unordered: one element, the value of the future the stage saw complete first.
-          let received = h.downstream.lock().expect("downstream").received.clone();
-          assert_eq!(received.len(), before + 1, "{run_name} step {idx} ({}): one element emitted", row.action);
-          assert_eq!(
-            received.last().copied(),
-            h.completed.pop_front(),
-            "{run_name} step {idx} ({}): emitted value",
-            row.action
-          );
-        }
-      },
-      | "failSlotStop" => h.complete(true, Err(StreamError::from_message("boom"))),
-      | "completeUpstreamAndFold" => h.complete_upstream(),
-      | other => panic!("{run_name} step {idx}: unexpected Quint action: {other}"),
+/// The two halves of the spec: a callback stage and a mapAsync graph, both always observed.
+struct Harness {
+  callback: CallbackHarness,
+  map: MapHarness,
+}
+
+impl Harness {
+  fn new() -> Self {
+    Self { callback: CallbackHarness::new(), map: MapHarness::new(ORDERED) }
+  }
+
+  fn apply(&mut self, action: Action) -> State {
+    match action {
+      | Action::Init => *self = Self::new(),
+      | Action::SelectUnorderedMode => self.map = MapHarness::new(UNORDERED),
+      | Action::CbInvokePreStart
+      | Action::CbOnStartFlush
+      | Action::CbInvokeRunning
+      | Action::CbStop
+      | Action::CbInvokeAfterStopFeedback => self.callback.apply(action),
+      | _ => self.map.apply(action),
     }
-    let at = format!("{run_name} step {idx} ({})", row.action);
-    let downstream = h.downstream.lock().expect("downstream");
-    assert_eq!(h.op_mode, row.op_mode, "{at} opMode");
-    assert_eq!(downstream.failed, row.stage_failed, "{at} stageFailed");
-    if !row.stage_failed {
-      // A failed stage dropped its slots; the spec leaves them as they were.
-      let (held, ready) = h.held_and_ready();
-      assert_eq!(held, row.in_flight, "{at} inFlight");
-      assert_eq!(ready, usize::from(row.head_ready) + usize::from(row.second_ready), "{at} ready slots");
-    }
-    if h.op_mode == 0 {
-      assert_eq!(
-        downstream.received.last().copied().unwrap_or(0),
-        row.last_ordered_emitted_seq,
-        "{at} lastOrderedEmittedSeq"
-      );
-    }
-    assert_eq!(
-      h.decider_calls.load(Ordering::SeqCst) - decider_base,
-      row.decider_evaluations_for_head,
-      "{at} deciderEvaluationsForHead"
-    );
-    assert_eq!(h.upstream_done, row.upstream_done, "{at} upstreamDone");
-    assert_eq!(downstream.completed, row.fold_final_emitted, "{at} foldFinalEmitted");
+    let mut state = State::default();
+    self.callback.observe(&mut state);
+    self.map.observe(&mut state);
+    state
   }
 }
 
-fn replay_run(run_name: &str, rows: &[TraceRow]) {
-  if run_name.starts_with("asyncCallback") {
-    replay_callback_run(run_name, rows);
-  } else {
-    replay_map_run(run_name, rows);
+/// Loads a fixture whose rows carry exactly the fields of `State` besides `action`.
+fn traces(fixture: &str) -> BTreeMap<String, Vec<Row<Action, State>>> {
+  let rows: BTreeMap<String, Vec<Map<String, Value>>> = serde_json::from_str(fixture).expect("decode Quint fixture");
+  for mut row in rows.into_values().flatten() {
+    row.remove("action");
+    serde_json::from_value::<State>(Value::Object(row)).expect("every fixture field is a State field");
   }
-}
-
-fn traces(source: &str, name: &str) -> BTreeMap<String, Vec<TraceRow>> {
-  serde_json::from_str(source).unwrap_or_else(|error| panic!("decode {name}: {error}"))
+  load(fixture)
 }
 
 #[test]
 fn async_callback_map_runs_replay_on_interpreter() {
-  let traces = traces(include_str!("async_callback_map_traces.json"), "async_callback_map_traces.json");
+  let traces = traces(include_str!("async_callback_map_traces.json"));
   assert_eq!(traces.len(), 3);
-  for (run_name, rows) in &traces {
-    replay_run(run_name, rows);
-  }
+  let diverged: Vec<(String, Mismatch<Action, State>)> = traces
+    .into_iter()
+    .filter_map(|(run, rows)| {
+      let mut harness = Harness::new();
+      mismatch(&rows, |action| harness.apply(action)).map(|diff| (run, diff))
+    })
+    .collect();
+  assert_eq!(diverged, Vec::new());
 }
 
-/// Replays the single run of a mutant fixture and returns the message of the step the real
-/// system disagrees with.
-fn rejection(source: &str, name: &str) -> String {
-  let mutant = traces(source, name);
-  let (run_name, rows) = mutant.iter().next().expect("one mutant run");
-  let payload = panic::catch_unwind(|| replay_run(run_name, rows)).expect_err("the replay must reject the mutant");
-  payload
-    .downcast_ref::<String>()
-    .cloned()
-    .or_else(|| payload.downcast_ref::<&str>().map(|message| (*message).to_string()))
-    .unwrap_or_default()
+/// The first step at which the real stages disagree with the single run of a mutant fixture.
+fn first_divergence(fixture: &str, run: &str) -> Mismatch<Action, State> {
+  let traces = traces(fixture);
+  let mut harness = Harness::new();
+  mismatch(&traces[run], |action| harness.apply(action)).expect("the mutant must diverge")
 }
 
 #[test]
 fn async_callback_map_rejects_a_flush_that_loses_the_early_events() {
   // Negative control (skip_flush): the mutant's `onStart` flush delivers nothing.
-  let message = rejection(include_str!("async_callback_map_skip_flush_traces.json"), "skip_flush");
-  assert!(message.contains("asyncCallbackOrderAndStopTest step 2 (cbOnStartFlush) preStartDelivered"), "{message}");
-  // The real system delivered the early event (1); the mutant's state says it did not (0).
-  assert!(message.contains("left: 1") && message.contains("right: 0"), "{message}");
+  let diff =
+    first_divergence(include_str!("async_callback_map_skip_flush_traces.json"), "asyncCallbackOrderAndStopTest");
+  assert_eq!((diff.step, diff.action, diff.actual.pre_start_delivered), (2, Action::CbOnStartFlush, 1));
+  assert_eq!(diff.expected, State { pre_start_delivered: 0, ..diff.actual });
 }
 
 #[test]
 fn async_callback_map_rejects_a_decider_asked_twice_for_one_failure() {
   // Negative control (bugCallDeciderTwice): the mutant asks the decider twice for one failure.
-  let message = rejection(include_str!("async_callback_map_decider_twice_traces.json"), "decider_twice");
-  assert!(
-    message.contains("mapAsyncUnorderedAndFailFastTest step 9 (failSlotStop) deciderEvaluationsForHead"),
-    "{message}"
-  );
-  // The real system asked the decider once (1); the mutant's state says twice (2).
-  assert!(message.contains("left: 1") && message.contains("right: 2"), "{message}");
+  let diff =
+    first_divergence(include_str!("async_callback_map_decider_twice_traces.json"), "mapAsyncUnorderedAndFailFastTest");
+  assert_eq!((diff.step, diff.action, diff.actual.decider_evaluations_for_head), (9, Action::FailSlotStop, 1));
+  assert_eq!(diff.expected, State { decider_evaluations_for_head: 2, ..diff.actual });
 }
 
 #[test]
 fn a_stopped_stage_releases_its_callback_and_the_waker_does_not_keep_it_alive() {
-  let mut h = MapHarness::new(0);
-  h.push_next();
+  let mut h = MapHarness::new(ORDERED);
+  h.apply(Action::MapPushPartition0);
   let slot = h.slots.lock().expect("slots").values().next().cloned().expect("a held element");
   let waker = slot.0.lock().expect("slot").waker.clone().expect("the stage polled the future");
   let weak_slots = Arc::downgrade(&h.slots);
