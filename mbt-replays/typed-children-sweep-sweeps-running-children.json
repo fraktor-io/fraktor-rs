@@ -7,8 +7,8 @@
   "mode": "fixture",
   "target_files": [
     "crates/fraktor-actor-typed/src/internal/adapter/typed_children.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter_state.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs"
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/adapter_state.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "typed_children_sweep_mbt_test",

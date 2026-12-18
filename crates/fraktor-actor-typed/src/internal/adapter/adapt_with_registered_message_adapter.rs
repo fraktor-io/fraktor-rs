@@ -22,7 +22,7 @@ use core::any::Any;
 use spin::Mutex;
 
 /// Carries a boxed message sent through the shared `message_adapter`
-/// reference so [`ActorAdapter`](crate::internal::adapter::ActorAdapter) can look up
+/// reference so [`ActorAdapter`](crate::internal::adapter::actor::ActorAdapter) can look up
 /// the registered adapter by concrete `TypeId` on the actor's own turn.
 ///
 /// Mirrors Pekko's `AdaptWithRegisteredMessageAdapter`.

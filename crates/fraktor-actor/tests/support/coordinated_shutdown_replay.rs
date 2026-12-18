@@ -34,6 +34,7 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::take;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
@@ -199,7 +200,7 @@ impl ReplayShutdownHooks {
 
   /// Takes every registered hook out of the registry, to invoke them.
   pub(crate) fn take_all(&self) -> Vec<HookFn> {
-    let hooks = std::mem::take(&mut *self.hooks.lock().unwrap());
+    let hooks = take(&mut *self.hooks.lock().unwrap());
     hooks.into_values().collect()
   }
 

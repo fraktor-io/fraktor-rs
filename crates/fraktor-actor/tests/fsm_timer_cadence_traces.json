@@ -1,0 +1,6 @@
+{
+"fixedRateKeepsItsCadenceAfterALateRunTest":[{"action":"init","w":{"now":0,"delivered":0,"active":false}},{"action":"startTimerAtFixedRate","w":{"now":0,"delivered":0,"active":true}},{"action":"fireTimerLate","w":{"now":3,"delivered":1,"active":true}},{"action":"fireTimer","w":{"now":4,"delivered":2,"active":true}}],
+"fixedDelayCountsFromTheLateRunTest":[{"action":"init","w":{"now":0,"delivered":0,"active":false}},{"action":"startTimerWithFixedDelay","w":{"now":0,"delivered":0,"active":true}},{"action":"fireTimerLate","w":{"now":3,"delivered":1,"active":true}},{"action":"fireTimer","w":{"now":5,"delivered":2,"active":true}}],
+"singleTimerLeavesTheTableTest":[{"action":"init","w":{"now":0,"delivered":0,"active":false}},{"action":"startSingleTimer","w":{"now":0,"delivered":0,"active":true}},{"action":"fireTimer","w":{"now":2,"delivered":1,"active":false}}],
+"singleTimerReplacesARepeatingOneTest":[{"action":"init","w":{"now":0,"delivered":0,"active":false}},{"action":"startTimerAtFixedRate","w":{"now":0,"delivered":0,"active":true}},{"action":"fireTimer","w":{"now":2,"delivered":1,"active":true}},{"action":"startSingleTimer","w":{"now":2,"delivered":1,"active":true}},{"action":"fireTimer","w":{"now":4,"delivered":2,"active":false}}]
+}

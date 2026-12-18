@@ -11,7 +11,10 @@
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
-    "workflow-policy-negative"
+    "workflow-policy-negative",
+    "workflow-policy-draft-negative",
+    "workflow-policy-cargo-negative",
+    "workflow-policy-ignored-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",

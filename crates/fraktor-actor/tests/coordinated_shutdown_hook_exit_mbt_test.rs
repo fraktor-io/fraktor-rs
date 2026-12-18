@@ -24,7 +24,10 @@
 //! leak into non-hook replays.
 
 mod support {
-  pub(super) mod coordinated_shutdown_replay;
+  mod coordinated_shutdown_replay;
+  pub(super) use coordinated_shutdown_replay::{
+    replay, Difference, RecordingExit, ReplayBoundary, ReplayShutdownHooks, Step,
+  };
 }
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,9 +40,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use serde::Deserialize;
-use support::coordinated_shutdown_replay::{
-  replay, Difference, RecordingExit, ReplayBoundary, ReplayShutdownHooks, Step,
-};
+use support::{replay, Difference, RecordingExit, ReplayBoundary, ReplayShutdownHooks, Step};
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

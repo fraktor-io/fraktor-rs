@@ -21,12 +21,13 @@
 //! at the step, action and field where its state first departs.
 
 mod support {
-  pub(super) mod coordinated_shutdown_replay;
+  mod coordinated_shutdown_replay;
+  pub(super) use coordinated_shutdown_replay::{replay, Difference, Step};
 }
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use serde::Deserialize;
-use support::coordinated_shutdown_replay::{replay, Difference, Step};
+use support::{replay, Difference, Step};
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

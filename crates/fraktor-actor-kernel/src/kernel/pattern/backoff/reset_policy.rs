@@ -21,7 +21,7 @@ use core::time::Duration;
 /// Mirrors `org.apache.pekko.pattern.BackoffReset`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BackoffResetPolicy {
-  /// Counter resets only on [`Reset`](crate::kernel::pattern::Reset).
+  /// Counter resets only on [`Reset`](crate::kernel::pattern::backoff::Reset).
   Manual,
   /// Counter resets automatically after the child stays up for `Duration`.
   Auto(Duration),
