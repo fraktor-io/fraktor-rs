@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/coverage_pipeline.qnt",
+  "main": "coverage_pipeline",
+  "invariant": "safe",
+  "max_steps": 6,
+  "timeout_sec": 30,
+  "full_max_steps": 10,
+  "full_timeout_sec": 60
+}

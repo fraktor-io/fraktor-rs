@@ -166,10 +166,13 @@ fn a_context_over_another_one_runs_on_its_underlying_context() {
   let throughput = NonZeroUsize::new(25).expect("a positive throughput");
   let sec = SerializedSuspendableExecutionContext::new(throughput, outer.context());
   outer.suspend();
+  sec.suspend();
   let counter = Arc::new(AtomicUsize::new(0));
   for _ in 0..50 {
     perform(&sec, &counter, |x| x + 1);
   }
+  assert_eq!(sec.size(), 50);
+  sec.resume();
   await_cond(|| counter.load(Ordering::SeqCst) == 50);
   assert!(outer.is_empty());
   assert!(sec.is_empty());

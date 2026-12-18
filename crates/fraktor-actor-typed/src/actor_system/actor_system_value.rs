@@ -27,6 +27,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_system::{ActorSystem as ClassicActorSystem, TerminationFuture},
+    extension::ExtensionError,
     scheduler::TaskExecutor,
     setup::ActorSystemSetup,
     ActorCreationError, ClassicActorSystemProvider, InvalidMessageException,
@@ -41,9 +42,10 @@ use fraktor_actor_port::ThreadFactory;
 use crate::{
   actor_ref::ActorRef,
   actor_system::{ActorSystemView, Settings},
-  adapter::{ClassicSchedulerOps, PropsAdapter},
+  adapter::{ClassicActorSystemOps, ClassicSchedulerOps, PropsAdapter},
   behavior::Behavior,
   eventstream::{EventStream, EventStreamCommand},
+  extension::{ExtensionId, TypedExtensionRegistry, TypedExtensionsSetup},
   internal::{
     adapter::{ActorAdapter, ClassicRef, SystemActorLogger},
     receptionist::ServiceKeySerializer,
@@ -143,10 +145,38 @@ impl<T: Send + 'static> ActorSystem<T> {
     setup: ActorSystemSetup,
     guardian_props: impl Into<Props>,
   ) -> Self {
+    Self::start_with_setup_and_props(guardian_behavior, name, boundary, setup, guardian_props)
+      .unwrap_or_else(|error| panic!("failed to load typed extensions: {error}"))
+  }
+
+  /// Fallible counterpart of [`with_setup`](Self::with_setup) returning [`ExtensionError`] on failure.
+  pub fn try_with_setup(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    boundary: Arc<dyn ShardBoundary>,
+    setup: ActorSystemSetup,
+  ) -> Result<Self, ExtensionError> {
+    Self::start_with_setup_and_props(guardian_behavior, name, boundary, setup, Props::empty())
+  }
+
+  fn start_with_setup_and_props(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    boundary: Arc<dyn ShardBoundary>,
+    setup: ActorSystemSetup,
+    guardian_props: impl Into<Props>,
+  ) -> Result<Self, ExtensionError> {
     let setup = Receptionist::preparation().prepend_to(setup);
     let setup = Self::typed_serialization_setup().prepend_to(setup);
     let guardian = ActorAdapter::props_with(guardian_behavior, &guardian_props.into());
-    Self::from_classic(ClassicActorSystem::with_guardian(name, boundary, setup, guardian))
+    let classic = ClassicActorSystem::try_with_guardian_init(name, boundary, setup, guardian, |classic| {
+      let untyped = classic.to_typed();
+      if let Some(ext_setup) = untyped.settings().setup().get::<TypedExtensionsSetup>() {
+        ext_setup.load_into(&untyped)?;
+      }
+      Ok(())
+    })?;
+    Ok(Self::from_classic(classic))
   }
 
   fn typed_serialization_setup() -> SerializationSetup {
@@ -412,6 +442,23 @@ impl<T: Send + 'static> ActorSystem<T> {
   #[must_use]
   pub fn log(&self) -> Arc<dyn ActorLogger + Send + Sync> {
     Arc::clone(&self.logger)
+  }
+
+  /// Registers `id` and returns its shared extension instance (`Extensions.registerExtension`).
+  pub fn register_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
+    let untyped = self.classic.to_typed();
+    TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.register_extension(id, &untyped)
+  }
+
+  /// Looks up a previously registered extension without creating it (`Extensions.extension`).
+  pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
+    TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.extension(id)
+  }
+
+  /// Returns whether `id` is registered on this system (`Extensions.hasExtension`).
+  #[must_use]
+  pub fn has_extension<E: ExtensionId>(&self, id: &E) -> bool {
+    TypedExtensionRegistry::try_for_weak(&self.classic.downgrade()).is_ok_and(|r| r.has_extension(id))
   }
 
   /// Returns the kernel system behind this one.

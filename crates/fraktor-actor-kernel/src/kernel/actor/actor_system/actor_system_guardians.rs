@@ -21,6 +21,7 @@
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
 use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
+use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::ActorCreationError;
 use crate::kernel::actor::InvalidActorNameException;
@@ -56,9 +57,23 @@ impl ActorSystem {
   ///
   /// Panics as [`with_setup`](Self::with_setup) does.
   pub fn with_guardian(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props) -> Self {
-    let system = Self::start(name, boundary, setup, Some(guardian)).with_library_extensions();
+    Self::try_with_guardian_init(name, boundary, setup, guardian, |_| Ok(()))
+      .unwrap_or_else(|error| panic!("the library extensions failed to load: {error}"))
+  }
+
+  /// Creates a system with `guardian`, running `after_library_extensions` before starting it.
+  #[doc(hidden)]
+  pub fn try_with_guardian_init(
+    name: &str,
+    boundary: Arc<dyn ShardBoundary>,
+    setup: ActorSystemSetup,
+    guardian: Props,
+    after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>,
+  ) -> Result<Self, ExtensionError> {
+    let system =
+      Self::start(name, boundary, setup, Some(guardian)).try_with_library_extensions(after_library_extensions)?;
     Executor::lend(&system.executor, |executor| executor.start_user_guardian());
-    system
+    Ok(system)
   }
 
   /// Returns the handle of the `/user` guardian, which supervises the

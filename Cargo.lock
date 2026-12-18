@@ -315,6 +315,10 @@ name = "fraktor-persistence-domain"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-persistence-port"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-remote-adaptor-std"
 version = "0.0.0"
 dependencies = [
