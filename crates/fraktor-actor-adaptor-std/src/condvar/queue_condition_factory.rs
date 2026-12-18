@@ -14,25 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The standard library's wake signals for callers that wait for a system.
+//! The factory of queue conditions that sleep on standard condition
+//! variables.
 
-use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::{QueueCondition, QueueConditionFactory};
 
-use crate::dispatch::CondvarSignal;
+use super::CondvarQueueCondition;
 
-#[cfg(test)]
-#[path = "condvar_signal_factory_test.rs"]
-mod tests;
-
-/// A [`WakeSignalFactory`] that makes a [`CondvarSignal`] for each waiter.
-///
-/// Pekko has no counterpart; the port is temporary (stage 5c of #234,
-/// #1224).
+/// Makes a [`CondvarQueueCondition`] for each condition of a queue.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CondvarSignalFactory;
+pub struct CondvarQueueConditionFactory;
 
-impl WakeSignalFactory for CondvarSignalFactory {
-  fn new_signal(&self) -> Box<dyn WakeSignal> {
-    Box::new(CondvarSignal::new())
+impl QueueConditionFactory for CondvarQueueConditionFactory {
+  fn new_condition(&self) -> Box<dyn QueueCondition> {
+    Box::new(CondvarQueueCondition::new())
   }
 }
