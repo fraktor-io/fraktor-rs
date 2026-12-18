@@ -7,22 +7,37 @@ module workflow_routing {
 
   pure val base: Run = { event: "", draft: "ready", origin: "same-repository", phase: "after-ready",
     dispatch: "ubuntu-latest", os: "linux", job: "" }
-  pure val pullRequests: List[Run] = ["draft", "ready"].foldl([], (a, d) =>
-    ["same-repository", "fork"].foldl(a, (b, o) =>
-      ["before-ready", "after-ready"].foldl(b, (c, p) =>
-        c.append(base.with("event", "pull_request").with("draft", d).with("origin", o).with("phase", p)))))
-  pure val events: List[Run] = pullRequests.concat([
+  // Thirteen event payloads: every pull request payload, then the other events.
+  pure val events: List[Run] = [
+    base.with("event", "pull_request").with("draft", "draft").with("origin", "same-repository").with("phase", "before-ready"),
+    base.with("event", "pull_request").with("draft", "draft").with("origin", "same-repository").with("phase", "after-ready"),
+    base.with("event", "pull_request").with("draft", "draft").with("origin", "fork").with("phase", "before-ready"),
+    base.with("event", "pull_request").with("draft", "draft").with("origin", "fork").with("phase", "after-ready"),
+    base.with("event", "pull_request").with("draft", "ready").with("origin", "same-repository").with("phase", "before-ready"),
+    base.with("event", "pull_request").with("draft", "ready").with("origin", "same-repository").with("phase", "after-ready"),
+    base.with("event", "pull_request").with("draft", "ready").with("origin", "fork").with("phase", "before-ready"),
+    base.with("event", "pull_request").with("draft", "ready").with("origin", "fork").with("phase", "after-ready"),
     base.with("event", "merge_group"),
     base.with("event", "push"),
     base.with("event", "schedule"),
     base.with("event", "workflow_dispatch"),
     base.with("event", "workflow_dispatch").with("dispatch", "fraktor"),
-  ])
-  pure val jobs = ["entry", "gate", "fast-gates", "heavy", "quint", "host-link", "quint-full", "lean-proofs"]
-  // Only host-link has matrix rows, and its macOS row is the second case of each event.
-  pure val cases: List[Run] = events.foldl([], (a, e) => jobs.foldl(a, (b, j) =>
-    if (j == "host-link") b.append(e.with("job", j)).append(e.with("job", j).with("os", "macos"))
-    else b.append(e.with("job", j))))
+  ]
+  // Nine job rows: only host-link has matrix rows, and its macOS row follows its Linux row.
+  pure val rows: List[{ job: str, os: str }] = [
+    { job: "entry", os: "linux" },
+    { job: "gate", os: "linux" },
+    { job: "fast-gates", os: "linux" },
+    { job: "heavy", os: "linux" },
+    { job: "quint", os: "linux" },
+    { job: "host-link", os: "linux" },
+    { job: "host-link", os: "macos" },
+    { job: "quint-full", os: "linux" },
+    { job: "lean-proofs", os: "linux" },
+  ]
+  pure val caseCount = 117
+  // Case i pairs event i / 9 with row i % 9, so Apalache needs no list built by folds.
+  pure def caseAt(i: int): Run = events[i / 9].with("job", rows[i % 9].job).with("os", rows[i % 9].os)
 
   pure def ready(r: Run): bool =
     r.event == "pull_request" and r.draft == "ready" and r.origin == "same-repository"
@@ -69,14 +84,14 @@ module workflow_routing {
 
   action visit(i: int): bool = all {
     index' = i,
-    current' = cases[i],
-    runner' = route(cases[i]),
+    current' = caseAt(i),
+    runner' = route(caseAt(i)),
   }
   action init = visit(0)
-  action step = visit((index + 1) % cases.length())
+  action step = visit((index + 1) % caseCount)
 
-  val table = cases.indices().forall(i => sound(cases[i], route(cases[i])))
-  val covered = runners.forall(v => cases.indices().exists(i => route(cases[i]) == v))
+  val table = 0.to(caseCount - 1).forall(i => sound(caseAt(i), route(caseAt(i))))
+  val covered = runners.forall(v => 0.to(caseCount - 1).exists(i => route(caseAt(i)) == v))
   val safe = and { table, covered, sound(current, runner) }
 
   run routingTest = init

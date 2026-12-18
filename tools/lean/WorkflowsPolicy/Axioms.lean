@@ -7,3 +7,8 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cancelled_rejected
 #print axioms workflows_domain.workflow_selection
 #print axioms workflows_domain.unreadable_diff_runs
+#print axioms workflows_domain.route_total
+#print axioms workflows_domain.fork_pull_request_stays_on_github
+#print axioms workflows_domain.draft_pull_request_stays_on_github
+#print axioms workflows_domain.ready_same_repository_required_jobs_take_the_pools
+#print axioms workflows_domain.route_ignores_phase
