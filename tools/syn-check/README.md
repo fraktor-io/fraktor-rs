@@ -65,12 +65,23 @@ JSON の出力は次の形である。
 | `lock-callback` | なし（#1266） | ロックのガードが生きている区間での `Waker::wake`、閉包と関数の値の呼び出し、境界つきの型引数の `Clone`・`PartialEq`・`PartialOrd`・`Ord` の実装の呼び出し、`dyn` か閉包の型のフィールドを代入で置き換えて古い値を落とすこと。`with` の区間の中で引数の閉包を呼ぶこと。試験、ベンチ、example のファイルと、`RawLock` を実装する impl の `lock`・`try_lock` の本体は対象外 | 変わらない | [notes/lock-callback.md](notes/lock-callback.md) |
 | `inline-qualified-path` | なし（#2265） | `use`・`extern crate`・属性・可視性制限・マクロ本体の外に書かれたインライン完全修飾パス（先頭 `::`、`core::*` / `alloc::*` / `std::*` / `crate::*` / `fraktor_*::*`、2 段以上のモジュール階層を直接たどる 3 セグメント以上のパス）。`tests/`・`examples/`・`benches/` を含む全ファイルが対象 | 変わらない | [notes/inline-qualified-path.md](notes/inline-qualified-path.md) |
 | `tell-self-sender` | なし（#1845） | `tell`・`send_message` の送り手に宛先自身（同じ式、`.clone()`・`&` つき、同じ関数で束ねた別名）を渡すこと。直し方は `recipient.no_sender()` か原典の送り手。宛先が dead letters のときと、試験、ベンチ、example のファイルは対象外 | 変わらない | [notes/tell-self-sender.md](notes/tell-self-sender.md) |
+| `package-cohesion` | なし（#920） | ディレクトリの直下に 21 個以上の末端モジュールを置くことと、同じディレクトリで同じファイル名の接頭辞（いずれかの `_` より前の部分。`coordinated_shutdown_x` は `coordinated` と `coordinated_shutdown` の両方に数える）を持つ末端モジュールを 6 個以上置くこと。上限を超えたまま残す行は `tools/syn-check/cohesion.lock` に固定する。試験と、同名のディレクトリを持つモジュールのルートと `mod.rs` は数えない | 変わらない | 下の「package-cohesion と cohesion.lock」 |
 
 `lock-callback` は #1287 から既定で有効で、違反は既定の `syn checker` の段で落ちる。経緯は [notes/lock-callback.md](notes/lock-callback.md) にある。
 
 移植メモは、旧 lint のどの関数をどう写したか、写せなかったもの、例外規定、既知の限界、要判断を、ルールごとに書いている。
 
 旧 lint のうち 2 本は入れていない。redundant-fqcn は、`use` のスコープと名前衝突のモデルが要るので見送った。let-underscore-forbid は型情報が要るので syn では作れない。clippy の `let_underscore_must_use` で代替する方針が決まっている。
+
+## package-cohesion と cohesion.lock
+
+`package-cohesion` は、1 つのディレクトリに末端モジュールが平たく積み上がるのを止める（#920）。数えるのは、直下の `.rs` のうち、試験、同名のディレクトリを持つモジュールのルート、`mod.rs` を除いたものである。直下が 20 個（`FLAT_LIMIT`）を超えるか、ファイル名の同じ接頭辞（いずれかの `_` より前の部分）を持つものが 5 個（`PREFIX_LIMIT`）を超えると違反になる。
+
+上限を超えたまま `main` に入っている行は `tools/syn-check/cohesion.lock` に 1 行ずつ固定する。書式は `<ディレクトリ> <グループ> <上限>` で、グループの `-` はディレクトリ全体、それ以外はファイル名の接頭辞を表す。固定した値は今の数とちょうど一致しなければならず、減らせるだけで増やせない。
+
+- 数が減ったら、同じ変更で行の値を下げるか、上限内に戻ったら行を消す。
+- 行を足す、値を上げる変更は、base のチェッカーが落とす。base のバイナリは自分の版の `cohesion.lock` を埋め込んでいて、候補の `cohesion.lock` がそれより広いと読み込みで失敗する。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る（#1077）。
+- 直し方は、関係するファイルを `<name>.rs` を入口にした `<name>/` のサブモジュールにまとめ、呼び出し側を直接移し、互換のための再エクスポートを残さないことである。Pekko の 1 つのソースファイルから複数の公開型を移植したときの置き方は [移植ルール](../../docs/guides/porting-rules.ja.md) にある。
 
 ## 抑制コメントは使えない（#1044）
 
