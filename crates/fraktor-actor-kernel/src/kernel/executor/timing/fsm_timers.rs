@@ -32,9 +32,9 @@ use alloc::{
 use core::iter;
 use core::time::Duration;
 
-use super::executor_value::{ActorKey, ExecutorState, SharedTables};
-use super::timing::ClockGeneration;
-use super::ShardBoundary;
+use super::super::executor_value::{ActorKey, ExecutorState, SharedTables};
+use super::super::ShardBoundary;
+use super::ClockGeneration;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::scheduler::{
@@ -51,7 +51,7 @@ use fraktor_actor_port::Clock;
 
 /// The slot of one FSM timer of one actor in the executor's FSM table.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum FsmTimerSlot {
+pub(in super::super) enum FsmTimerSlot {
   /// The state timer.
   State,
   /// One more state timer armed beside the standing one by a
@@ -122,15 +122,15 @@ pub(crate) struct FsmTimerRequest {
 }
 
 /// One FSM timer the executor holds for an actor.
-pub(super) struct FsmScheduledTimer {
-  pub(super) deadline: Duration,
+pub(in super::super) struct FsmScheduledTimer {
+  pub(in super::super) deadline: Duration,
   delay: Duration,
   expected_run_nanos: i128,
-  pub(super) seq: u64,
+  pub(in super::super) seq: u64,
   mode: FsmTimerMode,
   message: Message,
   instance_id: u64,
-  pub(super) generation: u64,
+  pub(in super::super) generation: u64,
   /// The actor this timer fires at, kept so that a timer left behind
   /// by a stopped actor can still be sent to it once, which the
   /// system's dead letters then report.
@@ -140,7 +140,7 @@ pub(super) struct FsmScheduledTimer {
 }
 
 impl FsmScheduledTimer {
-  pub(super) fn take_cancellable(&mut self) -> Option<Arc<dyn Cancellable>> {
+  pub(in super::super) fn take_cancellable(&mut self) -> Option<Arc<dyn Cancellable>> {
     self.cancellable.take()
   }
 }
@@ -155,7 +155,7 @@ fn cancel_fsm_scheduled(old: Option<FsmScheduledTimer>) {
 }
 
 impl ExecutorState {
-  pub(super) fn rebase_fsm_timers(
+  pub(in super::super) fn rebase_fsm_timers(
     &mut self,
     previous_now: Duration,
     installed_now: Duration,
@@ -185,7 +185,7 @@ impl ExecutorState {
     }
   }
 
-  pub(super) fn remove_fsm_timer(&mut self, key: ActorKey, slot: &FsmTimerSlot) -> Option<FsmScheduledTimer> {
+  pub(in super::super) fn remove_fsm_timer(&mut self, key: ActorKey, slot: &FsmTimerSlot) -> Option<FsmScheduledTimer> {
     let old = self.fsm_timers.remove(&(key, slot.clone()));
     if let Some(ref removed) = old {
       self.fsm_timer_index.remove(&(removed.deadline, removed.seq));
@@ -406,7 +406,7 @@ impl SharedTables {
   /// Fires the earliest FSM timer when its deadline has come by `now`, read
   /// from the clock of `generation`. Nothing fires when the clock has been
   /// replaced since, because the deadlines have moved with it.
-  pub(super) fn fire_one_fsm_timer(&self, now: Duration, generation: ClockGeneration) -> bool {
+  pub(in super::super) fn fire_one_fsm_timer(&self, now: Duration, generation: ClockGeneration) -> bool {
     let outcome = self.inner.with(|s| {
       if s.clock_generation != generation {
         return None;

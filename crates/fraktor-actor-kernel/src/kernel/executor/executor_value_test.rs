@@ -27,7 +27,7 @@ use crate::kernel::actor::dispatch_settings::{MailboxSemantics, DEFAULT_BOUNDED_
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::{fsm::FsmTimerMode, Actor, ReceiveTimeoutSetting, StashOverflowException};
 use crate::kernel::dispatch::{AcquireCell, BoundedQueue, MessageQueue};
-use crate::kernel::executor::FsmTimerRequest;
+use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 

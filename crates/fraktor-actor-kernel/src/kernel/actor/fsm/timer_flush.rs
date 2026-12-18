@@ -31,7 +31,7 @@ use crate::kernel::actor::ActorContext;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::fsm::FsmTimerMode;
-use crate::kernel::executor::FsmTimerRequest;
+use crate::kernel::executor::timing::FsmTimerRequest;
 /// Flushes the pending timer operations once when the value it guards
 /// unwinds, so operations a handler made before it failed still reach
 /// the executor. The normal path disarms it and flushes itself, so the
