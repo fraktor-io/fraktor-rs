@@ -219,10 +219,10 @@ module io_tls {
       st' = { ...st, reentries: st.reentries + 1 },
   }
 
-  // TlsGraphStage.scala:679-680 — delivering plaintext resets the re-entry count
+  // TlsGraphStage.scala:679-685 — flushing resets re-entry even when cancellation suppresses delivery.
   action flushToUser: bool = all {
-    running, st.reentries > 0, not(st.userOutCancelled),
-    st' = { ...st, reentries: 0, plaintext: st.plaintext + 1 },
+    running, st.reentries > 0,
+    st' = { ...st, reentries: 0, plaintext: if (st.userOutCancelled) st.plaintext else st.plaintext + 1 },
   }
 
   // TlsGraphStage.scala:376-560. The first unwrap consumes one of two bytes
@@ -473,6 +473,15 @@ module io_tls {
       .then(unwrapNeedsWrap)
       .then(handshakeFinished)
       .expect(and { invariant, not(st.failed), st.reentries == 0 })
+
+  run unwrapResetAfterCancelTest =
+    init
+      .then(selectIgnoreCancel)
+      .then(handshakeFinished)
+      .then(userOutCancel)
+      .then(unwrapNeedsWrap)
+      .then(flushToUser)
+      .expect(and { invariant, st.phase == INBOUND_CLOSED, st.reentries == 0, st.plaintext == 0 })
 
   run partialOkTest =
     init

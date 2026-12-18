@@ -431,7 +431,7 @@ fn diverge(bug_runs: &str, run: &str) -> Divergence {
 fn io_tls_runs_replay() {
   let traces = include_str!("../../../../tests/io_tls_traces.json");
   let runs: BTreeMap<String, Vec<Row>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 21);
+  assert_eq!(runs.len(), 22);
   for run in runs.keys() {
     replay(traces, run).unwrap_or_else(|(step, actual, expected)| {
       panic!("io_tls run {run} diverged at step {step}: actual={actual:?}, expected={expected:?}");

@@ -22,6 +22,7 @@ FIXTURE = stream_fixture(
         "cancelWhileTruncationPendingTest",
         "unwrapReentryBoundTest",
         "unwrapReentryResetTest",
+        "unwrapResetAfterCancelTest",
         "partialOkTest",
         "partialUnderflowTest",
         "underflowWithPlaintextTest",
