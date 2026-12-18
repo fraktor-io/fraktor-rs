@@ -20,6 +20,8 @@
 mod command_decision;
 mod effector_event;
 mod effector_phase;
+#[cfg(test)]
+mod effector_phase_mbt_test;
 
 #[cfg(test)]
 #[path = "effector_test.rs"]

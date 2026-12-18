@@ -1,0 +1,3 @@
+{
+"fullStashOverflowsTest":[{"action":"initEphemeral","phase":"Recovering","stopRequested":false,"stashed":0,"decision":"None","accepted":true,"writesJournal":false,"retainsWrites":true},{"action":"command","phase":"Recovering","stopRequested":false,"stashed":1,"decision":"Stash","accepted":true,"writesJournal":false,"retainsWrites":true},{"action":"command","phase":"Recovering","stopRequested":false,"stashed":2,"decision":"Stash","accepted":true,"writesJournal":false,"retainsWrites":true},{"action":"command","phase":"Recovering","stopRequested":false,"stashed":3,"decision":"Stash","accepted":true,"writesJournal":false,"retainsWrites":true}]
+}
