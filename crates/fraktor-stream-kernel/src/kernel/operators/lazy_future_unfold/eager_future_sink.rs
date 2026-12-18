@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::task::{Context, Poll, Waker};
 
+use fraktor_stream_kernel_domain::port::PortProtocolError;
+
 use crate::{
   async_map::StageFuture,
   kernel::{
@@ -135,10 +137,26 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
     }
   }
 
-  /// The inner sink's demand and cancellation (`subOutlet` handler).
-  fn on_control(&self, cx: &mut StageContext<'_>, control: SubstreamControl) -> Result<(), StreamError> {
+  /// Fails the stage and the inner sink with it (`failStage` and `cleanUpSubstreams`).
+  fn fail(cx: &mut StageContext<'_>, outlet: &mut SubstreamOutlet<T>, error: StreamError) {
+    outlet.finish(Some(error.clone()));
+    cx.fail_stage(error);
+  }
+
+  /// Completes the inner sink the stage still holds when it stops (`afterPostStop`).
+  fn stop(&self) {
+    if let Some(mut outlet) = self.take_outlet() {
+      outlet.finish(None);
+      self.put_outlet(outlet);
+    }
+    self.promise.abort("EagerFutureSink");
+  }
+
+  /// The inner sink's demand and cancellation (`subOutlet` handler). A timeout before the first
+  /// pull cancels, as it does for the substreams of `GroupByStage` and `SplitStage`.
+  fn on_control(&self, cx: &mut StageContext<'_>, control: SubstreamControl) {
     let Some(mut outlet) = self.take_outlet() else {
-      return Ok(());
+      return;
     };
     match control {
       | SubstreamControl::Pull(_) => {
@@ -151,19 +169,22 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
           outlet.finish(None);
           cx.complete_stage();
         } else if outlet.is_available() && !cx.is_closed_in(IN) {
-          cx.pull(IN).map_err(StreamError::from_protocol)?;
+          if let Err(error) = cx.pull(IN) {
+            Self::fail(cx, &mut outlet, StreamError::from_protocol(error));
+          }
         }
       },
-      | SubstreamControl::Cancel(_, cause) => {
-        if !cx.is_closed_in(IN) {
-          cx.cancel(IN, cause);
-        }
-        cx.complete_stage();
-      },
-      | SubstreamControl::Timeout(_) => {},
+      | SubstreamControl::Cancel(_, cause) => Self::cancel_upstream(cx, cause),
+      | SubstreamControl::Timeout(_) => Self::cancel_upstream(cx, None),
     }
     self.put_outlet(outlet);
-    Ok(())
+  }
+
+  fn cancel_upstream(cx: &mut StageContext<'_>, cause: Option<StreamError>) {
+    if !cx.is_closed_in(IN) {
+      cx.cancel(IN, cause);
+    }
+    cx.complete_stage();
   }
 }
 
@@ -174,7 +195,16 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for EagerIn<T, M> {
     let element: T = cx.grab(IN)?;
     match self.0.take_outlet() {
       | Some(mut outlet) => {
-        outlet.push(element);
+        if outlet.is_available() {
+          outlet.push(element);
+        } else {
+          drop(element);
+          EagerCore::<T, M>::fail(
+            cx,
+            &mut outlet,
+            StreamError::from_protocol(PortProtocolError::CannotPushWithoutPull),
+          );
+        }
         self.0.put_outlet(outlet);
       },
       | None => {
@@ -201,10 +231,11 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
   fn create_logic_and_materialized_value(
     &self,
     in_conn: usize,
-    _cx: &CreateContext<'_>,
+    cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label("EagerFutureSink");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     let promise = SinkValue::new();
     let core = Arc::new(EagerCore {
       promise: promise.clone(),
@@ -228,7 +259,10 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
         .waker(()),
     );
     let controlled = core.clone();
-    let control = Some(logic.async_callback(move |cx, control| controlled.on_control(cx, control)));
+    let control = Some(logic.async_callback(move |cx, control| {
+      controlled.on_control(cx, control);
+      Ok(())
+    }));
     core.state.with(|state| {
       state.wake = wake;
       state.control = control;
@@ -240,8 +274,8 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
       starting.poll_future(cx);
       Ok(())
     });
-    let stopped = promise.clone();
-    logic.set_post_stop(move || stopped.abort("EagerFutureSink"));
+    let stopped = core.clone();
+    logic.set_post_stop(move || stopped.stop());
     logic.set_in_handler(0, Box::new(EagerIn(core)));
     Ok((logic, promise))
   }

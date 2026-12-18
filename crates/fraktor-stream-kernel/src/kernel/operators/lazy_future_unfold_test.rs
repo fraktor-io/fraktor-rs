@@ -25,7 +25,7 @@ use std::{
   vec::Vec,
 };
 
-use core::{future::Future, pin::Pin};
+use core::{future::Future, pin::Pin, time::Duration};
 
 use super::{EagerFutureSink, EagerInnerSink, LazyInnerSource, LazySource};
 use crate::kernel::{
@@ -34,7 +34,7 @@ use crate::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{basic_sources_sinks::SinkValue, SinkStage, SourceStage},
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   substream::{SubstreamEvent, SubstreamHandle},
 };
 
@@ -217,11 +217,15 @@ struct Eager {
 
 impl Eager {
   fn new() -> Self {
-    let (env, none) = (MaterializationEnv::empty(), Attributes::none());
+    Self::with(&Attributes::none())
+  }
+
+  fn with(attributes: &Attributes) -> Self {
+    let env = MaterializationEnv::empty();
     let gate = Gate::new(None);
     let future = gate.clone();
     let stage = EagerFutureSink::new(move || Box::pin(future.clone()));
-    let (logic, value) = stage.create_logic_and_materialized_value(0, &CreateContext::new(&none, &env)).unwrap();
+    let (logic, value) = stage.create_logic_and_materialized_value(0, &CreateContext::new(attributes, &env)).unwrap();
     let upstream = Arc::new(Mutex::new(Signals::default()));
     Self { graph: started(vec![probe_source(&upstream), logic]), gate, value, upstream }
   }
@@ -283,4 +287,54 @@ fn eager_future_sink_fails_its_materialized_value_with_the_future() {
   eager.gate.resolve(Err(failure.clone()));
   settle(&mut eager.graph);
   assert!(matches!(eager.value.take_value(), Some(Err(error)) if error.same_instance(&failure)));
+}
+
+fn assert_failed(handle: &SubstreamHandle<i32>, graph: &GraphInterpreter) {
+  assert!(matches!(handle.poll_event(), Some(SubstreamEvent::Fail(_))));
+  assert!(graph.is_completed());
+}
+
+#[test]
+fn eager_future_sink_fails_the_inner_sink_when_its_pull_finds_the_inlet_still_pulled() {
+  // Pekko pulls the inlet again here and fails the stage (`Sinks.scala:737-738`).
+  let mut eager = Eager::new();
+  let handle = eager.resolve();
+  handle.pull();
+  settle(&mut eager.graph);
+  assert_failed(&handle, &eager.graph);
+}
+
+#[test]
+fn eager_future_sink_fails_the_inner_sink_with_an_element_pushed_before_its_demand() {
+  // Pekko's `SubSourceOutlet.push` rejects an element pushed before the inner sink pulls.
+  let mut eager = Eager::new();
+  let handle = eager.resolve();
+  push(&mut eager.graph, 5);
+  assert_failed(&handle, &eager.graph);
+}
+
+#[test]
+fn eager_future_sink_completes_the_inner_sink_when_it_stops() {
+  let mut eager = Eager::new();
+  let handle = eager.resolve();
+  eager.graph.try_abort(StreamError::from_message("materializer shutdown"));
+  assert!(matches!(handle.poll_event(), Some(SubstreamEvent::Complete)));
+}
+
+#[test]
+fn eager_future_sink_cancels_upstream_when_the_inner_sink_times_out() {
+  let mut eager = Eager::new();
+  eager.resolve().timeout();
+  settle(&mut eager.graph);
+  assert!(eager.upstream.lock().unwrap().cancelled);
+}
+
+#[test]
+fn eager_future_sink_defers_the_inner_cancel_under_the_inherited_cancellation_strategy() {
+  let delayed = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage);
+  let mut eager = Eager::with(&Attributes::cancellation_strategy(delayed));
+  eager.resolve().cancel(None);
+  settle(&mut eager.graph);
+  assert!(!eager.upstream.lock().unwrap().cancelled);
+  assert_eq!(eager.graph.pending_cancellation_timers().len(), 1);
 }
