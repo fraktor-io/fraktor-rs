@@ -49,21 +49,21 @@ impl InflaterPort for TestInflater {
 #[derive(Deserialize)]
 struct Row {
   action: String,
-  st:     Value,
+  st: Value,
 }
 
 #[derive(Default)]
 struct Events {
-  started:   bool,
-  output:    usize,
-  member:    Vec<u8>,
-  closed:    bool,
-  deferred:  bool,
+  started: bool,
+  output: usize,
+  member: Vec<u8>,
+  closed: bool,
+  deferred: bool,
   completed: bool,
-  failed:    bool,
-  rejected:  bool,
+  failed: bool,
+  rejected: bool,
   crc_error: bool,
-  stopped:   bool,
+  stopped: bool,
 }
 
 fn parse(decoder: &mut InflateDecoderStep, events: &mut Events, action: &str) -> Option<bool> {

@@ -37,7 +37,7 @@ use serde::Deserialize;
 struct TraceRow {
   action: String,
   #[serde(flatten)]
-  state:  Observed,
+  state: Observed,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -56,17 +56,17 @@ struct Observed {
 
 #[derive(Debug)]
 struct Divergence {
-  step:     usize,
-  action:   String,
-  actual:   Observed,
+  step: usize,
+  action: String,
+  actual: Observed,
   expected: Observed,
 }
 
 #[derive(Default)]
 struct RecordingSubscriber {
   on_subscribe_count: AtomicUsize,
-  on_error_count:     AtomicUsize,
-  elements:           Mutex<Vec<i32>>,
+  on_error_count: AtomicUsize,
+  elements: Mutex<Vec<i32>>,
 }
 
 impl Subscriber<i32> for RecordingSubscriber {
@@ -237,11 +237,10 @@ fn virtual_publisher_rejects_noop_side_effects() {
     let divergence = replay_run(name, rows).expect_err("Noop changed the publisher");
     assert_eq!((divergence.step, divergence.action.as_str()), (step, "timeoutNoop"));
     assert_eq!(divergence.actual, original[name][step].state);
-    assert_eq!(divergence.expected, Observed {
-      warn_logged: warns,
-      cancelling_subscribed: !warns,
-      ..divergence.actual.clone()
-    });
+    assert_eq!(
+      divergence.expected,
+      Observed { warn_logged: warns, cancelling_subscribed: !warns, ..divergence.actual.clone() }
+    );
     let field = if warns { "warnLogged" } else { "cancellingSubscribed" };
     eprintln!("{name} step {step} timeoutNoop rejected {field} true, observed false");
   }
