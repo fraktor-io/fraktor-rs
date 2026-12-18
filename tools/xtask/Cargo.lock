@@ -1360,6 +1360,7 @@ dependencies = [
  "proc-macro2",
  "quint-connect",
  "quint-shards-domain",
+ "quote",
  "rustc-demangle",
  "semver",
  "serde",
