@@ -20,7 +20,7 @@ use alloc::{boxed::Box, sync::Arc};
 use core::{any::Any, time::Duration};
 
 use crate::{
-  internal::timer::{ActorTimers, ErasedTimerPayload, TimerSchedulerImpl},
+  internal::timer::{actor::ActorTimers, ErasedTimerPayload, TimerSchedulerImpl},
   timer::TimerKey,
 };
 

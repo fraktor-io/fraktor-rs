@@ -289,7 +289,7 @@ fraktor での置き場：
 ### 3.6 拡張の生成と、直列化器の生成の中からの再入
 
 - 原典の `SerializationExtension` はライブラリ拡張で、系の開始のときに作られる（`actor/src/main/resources/reference.conf:78`）。fraktor では、既存の `library_extension!` の列（`crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs:42`、`:215`）に kernel が 1 行足し、`EXPECTED_FROM_FRAKTOR`（`:56`）を 2 にする案を推す。新しい分散スライスは作らない。代わりの案は、系の開始の手順の中で直接作ることである（判断 J5）。
-- 直列化器の生成の関数が `SerializationExtension` を引くと、今の拡張の表は「作っている途中」の失敗を返す（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs:79-102`、`crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_error.rs:45-57`）。`Serialization` の生成はこの失敗を受けたら、原典の文面「A serializer must not access the SerializationExtension from its constructor. Use lazy init.」（`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1213-1217`）を持つ `IllegalState` の失敗で系の生成を止める。原典は `creation-timeout` の間待ってから失敗し、fraktor はすぐ失敗する。この違いは `extension_error.rs:45-57` に書いてある既存の違いと同じものである。
+- 直列化器の生成の関数が `SerializationExtension` を引くと、今の拡張の表は「作っている途中」の失敗を返す（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs:79-102`、`crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_error.rs:45-57`）。`Serialization` の生成はこの失敗を受けたら、原典の文面「A serializer must not access the SerializationExtension from its constructor. Use lazy init.」（`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1213-1217`）を持つ `IllegalState` の失敗で系の生成を止める。原典は `creation-timeout` の間待ってから失敗し、fraktor はすぐ失敗する。この違いは `extension_error.rs:45-57` に書いてある既存の違いと同じものである。
 
 ### 3.7 展開（`Decompression`）
 

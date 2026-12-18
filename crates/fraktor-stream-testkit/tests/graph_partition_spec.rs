@@ -31,9 +31,8 @@ use fraktor_stream_kernel::kernel::{
   stage::MaterializationEnv,
   supervision::SupervisionDecider,
 };
-use fraktor_stream_testkit::testkit::{
-  GraphInterpreterSpecKit, GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource, InterpreterTestEvent,
-};
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
 type Log = Arc<Mutex<Vec<InterpreterTestEvent>>>;
 

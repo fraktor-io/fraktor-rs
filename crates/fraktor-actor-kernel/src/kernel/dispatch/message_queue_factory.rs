@@ -16,7 +16,7 @@
 
 //! The port that makes the queue of each mailbox.
 
-use crate::kernel::dispatch::MessageQueue;
+use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::sync::LockFactory;
 

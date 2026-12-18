@@ -29,7 +29,7 @@ use core::{hint::spin_loop, time::Duration};
 use fraktor_actor_port::execution_host;
 
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::{SignalWaker, WaitDeadline};
+use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::sync::Arc;
 use crate::kernel::{

@@ -24,8 +24,9 @@ use fraktor_actor_port::execution_host;
 use fraktor_stream_kernel_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
 
 use super::{
-  deferred_cancel::DeferredCancel, AsyncBinding, AsyncCallback, CancellationStrategy, InHandler, OutHandler,
-  StageAsync, StageContext,
+  callback::{AsyncCallback, StageAsync},
+  deferred_cancel::DeferredCancel,
+  AsyncBinding, CancellationStrategy, InHandler, OutHandler, StageContext,
 };
 use crate::kernel::{
   error::StreamError,

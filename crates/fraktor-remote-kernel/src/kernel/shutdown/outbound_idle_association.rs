@@ -21,7 +21,7 @@ use alloc::collections::BTreeSet;
 use core::time::Duration;
 
 use super::{IdleShutdownSettings, OutboundStreamState};
-use crate::kernel::quarantine::QuarantineOriginPolicy;
+use crate::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy;
 
 /// Outbound idle shutdown state machine for one remote address.
 ///
