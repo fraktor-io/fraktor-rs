@@ -67,7 +67,7 @@ use crate::{
 };
 
 #[cfg(not(feature = "blocking-api"))]
-use crate::internal::adapter::{AskSlot, AskTimeoutTask};
+use crate::internal::adapter::ask::{AskSlot, AskTimeoutTask};
 use crate::internal::context::ErasedContextView;
 fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>, no_sender: ClassicActorRef) {
   target.tell(CarriedMessage::new(message).into_message(), no_sender);
