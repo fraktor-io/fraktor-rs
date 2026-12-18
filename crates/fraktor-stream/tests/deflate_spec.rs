@@ -30,6 +30,7 @@ use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_kernel::kernel::{
   compression::{Compressor, DataFormatError, DeflateCompressor, BEST_COMPRESSION},
   error::StreamError,
+  io::IllegalStateError,
   operators::FlowStage,
   traversal::NotUsed,
 };
@@ -112,6 +113,18 @@ impl<const AUTO_FLUSH: bool> DeflateCodec<AUTO_FLUSH> {
 
   fn is_corrupt_input(error: &StreamError) -> bool {
     error.downcast_ref::<DataFormatError>().is_some()
+  }
+
+  // Pekko v2.0.0 `DeflateDecompressor.scala:35` never resets the inflater after the first zlib stream,
+  // so the second one spins until `ByteStringParser.scala:108-114` fails the stage.
+  const CORRUPT_SUBSEQUENT_BLOCK_MESSAGE: &'static str = "Parsing logic didn't produce result after 1000 steps. \
+                                                          Aborting processing to avoid infinite cycles. In the \
+                                                          unlikely case that the parsing logic needs more \
+                                                          recursion, override ParsingLogic.recursionLimit.";
+  const DECODED_BEFORE_CORRUPT_SUBSEQUENT_BLOCK: &'static [&'static str] = &["Hello,"];
+
+  fn corrupt_subsequent_block_failure(error: &StreamError) -> Option<String> {
+    error.downcast_ref::<IllegalStateError>().map(ToString::to_string)
   }
 
   const fn auto_flush() -> bool {
