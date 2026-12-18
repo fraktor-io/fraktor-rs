@@ -16,7 +16,8 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE,
+  SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -289,13 +290,22 @@ fn validate(needs: Option<Value>) -> Check {
       continue;
     }
     let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
+    if name == "ignored-tests.yml" {
+      let steps = doc["jobs"]["run"]["steps"].as_array().ok_or("ignored-tests.yml: missing run steps")?;
+      for &(step, command) in IGNORED_TESTS {
+        let mut named = steps.iter().filter(|s| s["name"] == step);
+        if !named.next().is_some_and(|s| s["run"] == command) || named.next().is_some() {
+          return Err(format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast").into());
+        }
+      }
+    }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
   }
-  for (name, _) in EVENTS {
+  for name in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
     }

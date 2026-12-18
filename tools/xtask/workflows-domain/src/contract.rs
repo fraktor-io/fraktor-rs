@@ -203,3 +203,14 @@ pub const SONAR: &[(&str, &str)] = &[
   ("Skip stale analysis", "008aa595e5e4e45397336e52c1b7edf2b2295eb0a7904bae2c5ba3aaa4e632e4"),
   ("SonarSource/sonarqube-scan-action", "bb29603bf39dfb0ebf0bd79c6d4f34c4303c62a21db46e98690fc15a9a927c17"),
 ];
+
+pub const IGNORED_TESTS: &[(&str, &str)] = &[
+  ("workspace", r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --workspace --no-fail-fast -- --ignored"#),
+  (
+    "kernel source tests",
+    concat!(
+      r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml "#,
+      "--lib --no-default-features --features test-support,blocking-api --no-fail-fast -- --ignored",
+    ),
+  ),
+];

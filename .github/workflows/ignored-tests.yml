@@ -61,7 +61,7 @@ jobs:
       # The kernel's unit tests build through tools/kernel-source-tests (#1021)
       # with the features ci.yml's quint job runs its replays with.
       - name: workspace
-        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --workspace -- --ignored
+        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --workspace --no-fail-fast -- --ignored
       - name: kernel source tests
         if: ${{ !cancelled() }}
-        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api -- --ignored
+        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-fail-fast -- --ignored
