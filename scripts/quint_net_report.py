@@ -39,7 +39,11 @@ NET_PARTS = (
     "quint (mbt)",
     "Quint Verify (hourly)",
     "Quint Verify (Full)",
+    # Lists the specs of the Full matrix; when it fails, the matrix is skipped.
+    "Quint Full specs",
 )
+# The parts a merge group may leave out (scripts/ci_quint_parts.py); only their failures point at its switch.
+SWITCHED_PARTS = ("quint (specs)", "quint (fixtures)", "quint (mutants)")
 LABELS = ("bug", "severity:major", "ci")
 MILESTONE = "Foundation: Crate Architecture, CI, Verification & Docs"
 TIMEOUT_ANNOTATION = re.compile(r"The job has exceeded the maximum execution time of (?:(\d+)h)?(\d+)m(\d+)s")
@@ -138,9 +142,16 @@ def job_line(name: str, result: str) -> str:
     return f"- {name}（時間切れ）" if result == "timeout" else f"- {name}"
 
 
-def recovery_steps(line: int | None, result: str) -> str:
+def recovery_steps(line: int | None, result: str, name: str) -> str:
     if result == "timeout":
         return "- 時間切れになったジョブのログと実行上限を確認し、main の毎時の CI で完走するようにする。"
+    if quint_part(name) not in SWITCHED_PARTS:
+        return "\n".join(
+            (
+                "- 落ちた原因を直す。",
+                "- mbt なら、同じ壊れを PR の `quint (mbt n/3)` が止められなかった理由を調べ、止める検査を足す。",
+            )
+        )
     where = f"`{SWITCH_FILE}` の {line} 行目" if line else f"`{SWITCH_FILE}` の `MERGE_GROUP_SELECTIVE` の行"
     return "\n".join(
         (
@@ -154,7 +165,7 @@ def recovery_steps(line: int | None, result: str) -> str:
 def body(sha: str, run_url: str, job: JobResult, pr: str | None, line: int | None, commits: str) -> str:
     name, result = job
     origin = f"#{pr}" if pr else "（コミットの題から PR を読めなかった）"
-    acceptance = recovery_steps(line, result)
+    acceptance = recovery_steps(line, result, name)
     return f"""# 起票のきっかけ
 main の定期実行（{run_url}）で、次のジョブが落ちた。spec そのものを検査するジョブ（ci.yml の specs・fixtures・mutants と Quint Verify の Full）は PR では流さず、main の定期実行でだけ流す。その網（#1786）が拾った。
 {job_line(name, result)}
@@ -306,7 +317,7 @@ def comment_report(repo: str, issue: dict, sha: str, run_url: str, job: JobResul
     _, run_id, _, attempt = run_url.rsplit("/", 3)
     comment = (
         f"コミット `{sha}` の [CI run {run_id} の試行 {attempt}]({run_url}) で、次のジョブが落ちた。\n\n"
-        f"{job_line(name, result)}\n\n{recovery_steps(line, result)}\n\n{receipt(run_url, name, result)}"
+        f"{job_line(name, result)}\n\n{recovery_steps(line, result, name)}\n\n{receipt(run_url, name, result)}"
     )
     print(gh("issue", "comment", str(issue["number"]), "--repo", repo, "--body", comment).strip())
 

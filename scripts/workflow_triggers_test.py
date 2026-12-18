@@ -1993,6 +1993,28 @@ class QuintNetReport(unittest.TestCase):
         self.assertEqual(quint_net_report.pr_number("ci: x (#1786) (#1790)\n\nbody (#1)"), "1790")
         self.assertIsNone(quint_net_report.pr_number("no number"))
 
+    def test_only_a_spec_part_failure_names_the_merge_group_switch(self):
+        # The switch and SPEC_INPUTS decide only which spec parts a merge group runs; an mbt or
+        # Quint Verify failure needs a fix of its own cause.
+        for part in ("quint (mbt)", "Quint Verify (hourly)", "Quint Verify (Full)", "Quint Full specs"):
+            with self.subTest(part=part):
+                issue = quint_net_report.body("a" * 40, "https://run", (part, "failure"), "1790", 5, "")
+                self.assertNotIn("MERGE_GROUP_SELECTIVE", issue)
+                self.assertNotIn("SPEC_INPUTS", issue)
+                self.assertIn("落ちた原因を直す。", issue)
+        for part in ("quint (specs)", "quint (fixtures)", "quint (mutants)"):
+            with self.subTest(part=part):
+                issue = quint_net_report.body("a" * 40, "https://run", (part, "failure"), "1790", 5, "")
+                self.assertIn("MERGE_GROUP_SELECTIVE = False", issue)
+
+    def test_a_failed_full_spec_listing_is_reported(self):
+        # When Quint Full specs fails, the Full matrix is skipped, so the listing job itself is the failure.
+        jobs = [
+            {"name": "Quint Full specs", "conclusion": "failure"},
+            {"name": "Quint Verify (Full)", "conclusion": "skipped"},
+        ]
+        self.assertEqual(quint_net_report.failed_parts(jobs), ["Quint Full specs"])
+
     def test_the_issue_names_the_switch_line(self):
         text = (ROOT / quint_net_report.SWITCH_FILE).read_text(encoding="utf-8")
         line = quint_net_report.switch_line(text)
@@ -3432,7 +3454,7 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertTrue(_paths_triggered(paths, ["README.md", "website/docs/assets/lang-switch.js"]))
 
     def test_merge_line_accepts_missing_or_neutral_codeql_with_green_required_gates(self):
-        required = frozenset({"Fraktor CI Gate", "Quint Verify Gate", "Lean Verify Gate"})
+        required = frozenset({"Fraktor CI Gate", "Lean Verify Gate", "PR readiness"})
         green = [
             {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": "SUCCESS"}
             for name in required

@@ -32,19 +32,16 @@ flowchart TD
         MG_Event["merge_group checks_requested"]
         MG_Main["main-pr-ci.yml calls ci.yml (jobs selected from base_sha..head_sha)"]
         MG_Docs["docs-ci.yml (docs jobs selected from base_sha..head_sha)"]
-        MG_Quint["quint-verify.yml (PR shards and full budget for the changed specs and their importers)"]
         MG_Lean["lean-verify.yml (Lean proofs of the changed targets)"]
         MG_Other["bug-pr-mbt.yml, requirements-trace.yml, merge-group-sweep.yml"]
-        MG_Gates["Required gates: Fraktor CI Gate, Quint Verify Gate, Lean Verify Gate"]
+        MG_Gates["Required gates: Fraktor CI Gate, Lean Verify Gate"]
 
         MG_Event --> MG_Main
         MG_Event --> MG_Docs
-        MG_Event --> MG_Quint
         MG_Event --> MG_Lean
         MG_Event --> MG_Other
         MG_Main --> MG_Gates
         MG_Docs --> MG_DocsGate["Docs CI Gate (optional)"]
-        MG_Quint --> MG_Gates
         MG_Lean --> MG_Gates
         MG_Other --> MG_Gates
     end
@@ -118,7 +115,7 @@ A merge queue entry is `main` plus the PRs ahead of it plus its own PR, a tree n
 Each workflow runs `Verify merge group parents`. The job fails unless the checkout matches `merge_group.head_sha` and its first-parent history contains `merge_group.base_sha`. CI and Quint Verify use `fraktor-mq` for self-hosted merge group jobs (see [Self-hosted runner architectures](#6-self-hosted-runner-architectures)).
 
 - **Main PR CI** selects jobs in `pr-ci-jobs` before checking parents. A missing base, failed fetch, or unreadable diff sets `docs-only=false` and enables all six heavy jobs. The selected `check` or `docs-check` job then verifies the parents.
-- **Quint Verify** and **Lean Verify** check parents first in `changes`. A failed base fetch or diff fails `changes` and its corresponding `Quint Verify Gate` or `Lean Verify Gate`. Lean's `base_commit` stops on an empty base or a failed fetch.
+- **Lean Verify** checks parents first in `changes`. A failed base fetch or diff fails `changes` and `Lean Verify Gate`. Quint Verify runs on `main` only, not in a merge group. Lean's `base_commit` stops on an empty base or a failed fetch.
 - **Docs CI** checks parents first in `detect-doc-changes`. If the subsequent diff fails, the selector enables public hygiene and each website or semantic check whose entry point exists.
 
 ### 2. Mutual separation of Docs CI and Rust/Quint CI

@@ -32,19 +32,16 @@ flowchart TD
         MG_Event["merge_group checks_requested"]
         MG_Main["main-pr-ci.yml が ci.yml を呼ぶ (base_sha..head_sha から選んだジョブ)"]
         MG_Docs["docs-ci.yml (base_sha..head_sha から選んだドキュメント検査)"]
-        MG_Quint["quint-verify.yml (変更スペックとそれを import するスペックの PR シャードとフル予算)"]
         MG_Lean["lean-verify.yml (変更ターゲットの Lean 証明)"]
         MG_Other["bug-pr-mbt.yml, requirements-trace.yml, merge-group-sweep.yml"]
-        MG_Gates["必須ゲート: Fraktor CI Gate, Quint Verify Gate, Lean Verify Gate"]
+        MG_Gates["必須ゲート: Fraktor CI Gate, Lean Verify Gate"]
 
         MG_Event --> MG_Main
         MG_Event --> MG_Docs
-        MG_Event --> MG_Quint
         MG_Event --> MG_Lean
         MG_Event --> MG_Other
         MG_Main --> MG_Gates
         MG_Docs --> MG_DocsGate["Docs CI Gate (必須チェック対象外)"]
-        MG_Quint --> MG_Gates
         MG_Lean --> MG_Gates
         MG_Other --> MG_Gates
     end
@@ -118,7 +115,7 @@ flowchart TD
 各ワークフローの `Verify merge group parents` は、チェックアウトした `HEAD` が `merge_group.head_sha` と一致し、第 1 親をたどって `merge_group.base_sha` に到達できることを確認します。検証に失敗すると、そのジョブも失敗します。CI と Quint Verify はマージグループのセルフホストジョブに `fraktor-mq` を使います（[セルフホストランナーのアーキテクチャ](#6-セルフホストランナーのアーキテクチャ)を参照）。
 
 - **Main PR CI** の `pr-ci-jobs` は親の検証より先に検査対象を選びます。ベースがない場合や取得または差分の読み取りに失敗した場合は、`docs-only=false` として重いジョブを 6 つとも有効にします。その後、`check` または `docs-check` が親を検証します。
-- **Quint Verify** と **Lean Verify** は `changes` で先に親を検証します。ベースの取得や差分の読み取りに失敗すると、`changes` と対応する `Quint Verify Gate` または `Lean Verify Gate` が失敗します。Lean の `base_commit` は、ベースが空の場合や取得に失敗した場合に処理を打ち切ります。
+- **Lean Verify** は `changes` で先に親を検証します。ベースの取得や差分の読み取りに失敗すると、`changes` と `Lean Verify Gate` が失敗します。Quint Verify は `main` でだけ流し、merge group では流しません。Lean の `base_commit` は、ベースが空の場合や取得に失敗した場合に処理を打ち切ります。
 - **Docs CI** は `detect-doc-changes` で先に親を検証します。検証後に差分を読めない場合は、公開衛生検査を有効にし、Web サイト検査と意味検証はそれぞれのスクリプトがある場合に有効にします。
 
 ### 2. Docs CI と Rust/Quint CI の相互分離
