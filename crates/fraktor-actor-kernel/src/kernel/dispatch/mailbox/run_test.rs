@@ -361,7 +361,6 @@ fn a_deadline_under_one_millisecond_counts_as_none() {
 // run of a closed mailbox (design of #234, sections 11.11.2 and 11.11.8;
 // `panicInvoke` and `panicSystem` of `specs/mailbox_scheduling.qnt`).
 mod unwind {
-  use crate::kernel::dispatch;
   use crate::kernel::message;
   use std::boxed;
   use std::panic;
