@@ -87,14 +87,14 @@ impl Serializer for MiscMessageSerializer {
     })
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     manifest: Option<&SerializableType>,
     cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
     let manifest_name = manifest.map_or("", SerializableType::name);
-    self.from_binary_with_manifest(bytes, manifest_name, cx)
+    self.deserialize_binary_with_manifest(bytes, manifest_name, cx)
   }
 
   fn as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest> {
@@ -111,7 +111,7 @@ impl SerializerWithStringManifest for MiscMessageSerializer {
     }
   }
 
-  fn from_binary_with_manifest(
+  fn deserialize_binary_with_manifest(
     &self,
     bytes: &[u8],
     manifest: &str,

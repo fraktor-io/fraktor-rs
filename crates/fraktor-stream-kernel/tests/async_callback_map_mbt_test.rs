@@ -16,21 +16,30 @@
 
 //! 1:1 MBT replay of `crates/fraktor-stream-kernel/specs/async_callback_map.qnt`
 //! (`asyncCallbackOrderAndStopTest`, `mapAsyncOrderedAndReversePartitionTest`,
-//! `mapAsyncUnorderedAndFailFastTest`) against `AsyncCallback`, `MapAsyncStage` and
-//! `MapAsyncUnorderedStage` on `GraphInterpreter`.
+//! `scanAsyncZeroBeforeElemsTest`, `mapAsyncUnorderedAndFailFastTest`) against `AsyncCallback`,
+//! `MapAsyncStage`, `ScanAsyncStage` and `MapAsyncUnorderedStage` on `GraphInterpreter`.
 //!
 //! The harness holds both halves of the spec at once: one stage with an `AsyncCallback` and
-//! one `upstream -> mapAsync(2) -> downstream` graph. Every step observes both and compares
-//! the whole state with the trace row. The slots are the elements the stage passed to its
-//! function and has not emitted downstream, oldest first: `inFlight`, `headSeq`, `secondSeq`
-//! and `nextSeq` come from the function's calls and the downstream's elements, and the ready
-//! flags from the stage's status. A ready slot is a completed result waiting for demand. An
-//! emit step is one downstream pull. Before the trace starts, the harness pushes one already
-//! completed element straight through, so that the stage has pulled its upstream with no
-//! downstream demand left, as the spec's pushes assume. The ordered run's
+//! one `upstream -> mapAsync(2), scanAsync or mapAsyncUnordered(2) -> downstream` graph. Every
+//! step observes both and compares all 25 spec fields with the trace row. The slots are the
+//! elements the stage passed to its function and has not emitted downstream, oldest first:
+//! `inFlight`, `headSeq`, `secondSeq` and `nextSeq` come from the function's calls and the
+//! downstream's elements. A pushed element carries the partition of the spec action that pushed
+//! it; the stages take no partition, so `headPart`, `secondPart` and `samePartConcurrent` are
+//! the labels of the elements the stage holds in each slot.
+//!
+//! mapAsync: the ready flags come from the stage's status, a ready slot is a completed result
+//! waiting for demand, and an emit step is one downstream pull. Before the trace starts, the
+//! harness pushes one already completed element straight through, so that the stage has pulled
+//! its upstream with no downstream demand left, as the spec's pushes assume. The ordered run's
 //! `completeUpstreamAndFold` is replayed as the upstream completing and the drained stage
-//! completing downstream (`onUpstreamFinish`). The fixture generator names the fields the
-//! replay leaves out (`scripts/quint_fixtures/stream_async_callback_map.py`).
+//! completing downstream (`onUpstreamFinish`).
+//!
+//! scanAsync (`Ops.scala:468-585`) pulls its upstream only under downstream demand and pushes a
+//! result from its future callback, so it never holds a result waiting for demand. Its zero is
+//! `emitScanZero`, one downstream pull. A push gives the demand first. Completing the future
+//! queues the stage's callback, and that queued callback is the ready slot; `emitHeadOrdered`
+//! delivers it and the stage pushes the result.
 
 extern crate fraktor_actor;
 
@@ -56,7 +65,7 @@ use fraktor_stream_kernel::{
   async_map::{
     map_async::{MapAsyncStage, MapAsyncStatus},
     map_async_unordered::{MapAsyncUnorderedStage, MapAsyncUnorderedStatus},
-    StageFuture,
+    ScanAsyncStage, StageFuture,
   },
   kernel::{
     error::{StreamDetachedError, StreamError},
@@ -74,6 +83,9 @@ use support::{load, mismatch, Mismatch, Row};
 const EVENT_LIMIT: usize = 1_000;
 const ORDERED: u8 = 0;
 const UNORDERED: u8 = 1;
+const SCAN: u8 = 2;
+/// The scan's zero; the pushed elements are 1, 2, ...
+const ZERO: i32 = 0;
 
 /// Delivers the queued async inputs until none is left, one batch at a time.
 fn settle_async_inputs(interpreter: &mut GraphInterpreter) {
@@ -91,6 +103,7 @@ fn settle_async_inputs(interpreter: &mut GraphInterpreter) {
 enum Action {
   Init,
   SelectUnorderedMode,
+  SelectScanMode,
   CbInvokePreStart,
   CbOnStartFlush,
   CbInvokeRunning,
@@ -103,8 +116,10 @@ enum Action {
   EmitHeadOrdered,
   EmitUnordered,
   EmitHeadUnordered,
+  EmitScanZero,
   FailSlotStop,
   CompleteUpstreamAndFold,
+  BugScanEmitBeforeZero,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -119,15 +134,20 @@ struct State {
   detached_feedback_count: usize,
   op_mode: u8,
   in_flight: usize,
+  head_part: i32,
+  second_part: i32,
   head_seq: i32,
   second_seq: i32,
   next_seq: i32,
   last_ordered_emitted_seq: i32,
   head_ready: bool,
   second_ready: bool,
+  same_part_concurrent: bool,
   emitted_out_of_order: bool,
   decider_evaluations_for_head: usize,
   stage_failed: bool,
+  scan_zero_emitted: bool,
+  scan_elem_before_zero: bool,
   upstream_done: bool,
   fold_final_emitted: bool,
 }
@@ -212,9 +232,11 @@ impl InHandler for DownstreamIn {
 enum Status {
   Ordered(MapAsyncStatus),
   Unordered(MapAsyncUnorderedStatus),
+  Scan,
 }
 
-/// `upstream -> mapAsync(2) or mapAsyncUnordered(2) -> downstream`, with the futures in `slots`.
+/// `upstream -> mapAsync(2), scanAsync or mapAsyncUnordered(2) -> downstream`, with the futures
+/// in `slots`.
 struct MapHarness {
   op_mode: u8,
   interpreter: GraphInterpreter,
@@ -231,6 +253,10 @@ struct MapHarness {
   upstream_done: bool,
   // Elements whose futures the harness completed successfully.
   succeeded: Vec<i32>,
+  // The partition of the spec action that pushed each element.
+  partitions: BTreeMap<i32, i32>,
+  // Whether the stage ever held two elements of one partition.
+  same_part_seen: bool,
 }
 
 impl MapHarness {
@@ -248,23 +274,33 @@ impl MapHarness {
     );
     let futures = slots.clone();
     let calls_seen = invoked.clone();
+    let start = move |seq: i32| -> SlotHandle {
+      calls_seen.lock().expect("invoked").push(seq);
+      let slot = SlotHandle::default();
+      futures.lock().expect("slots").insert(seq, slot.clone());
+      slot
+    };
     let f = move |seq: i32| -> Result<StageFuture<i32>, StreamError> {
       if seq == 0 {
         return Ok(Box::pin(ready(Ok(0))));
       }
-      calls_seen.lock().expect("invoked").push(seq);
-      let slot = SlotHandle::default();
-      futures.lock().expect("slots").insert(seq, slot.clone());
-      Ok(Box::pin(slot))
+      Ok(Box::pin(start(seq)))
     };
-    let (map_logic, status) = if op_mode == UNORDERED {
-      let stage = MapAsyncUnorderedStage::new(2, f).with_supervision_decider(decider);
-      let (logic, status) = stage.build_stage_logic(0, 1);
-      (logic, Status::Unordered(status))
-    } else {
-      let stage = MapAsyncStage::new(2, f).with_supervision_decider(decider);
-      let (logic, status) = stage.build_stage_logic(0, 1);
-      (logic, Status::Ordered(status))
+    let (map_logic, status) = match op_mode {
+      | UNORDERED => {
+        let stage = MapAsyncUnorderedStage::new(2, f).with_supervision_decider(decider);
+        let (logic, status) = stage.build_stage_logic(0, 1);
+        (logic, Status::Unordered(status))
+      },
+      | SCAN => {
+        let stage = ScanAsyncStage::new(ZERO, move |_current: i32, seq: i32| f(seq)).with_supervision_decider(decider);
+        (stage.build_stage_logic(0, 1), Status::Scan)
+      },
+      | _ => {
+        let stage = MapAsyncStage::new(2, f).with_supervision_decider(decider);
+        let (logic, status) = stage.build_stage_logic(0, 1);
+        (logic, Status::Ordered(status))
+      },
     };
     let upstream: Arc<Mutex<Upstream>> = Arc::default();
     let downstream: Arc<Mutex<Downstream>> = Arc::default();
@@ -291,11 +327,15 @@ impl MapHarness {
       next_seq: 1,
       upstream_done: false,
       succeeded: Vec::new(),
+      partitions: BTreeMap::new(),
+      same_part_seen: false,
     };
-    // Warm-up: one completed element goes straight through and takes the downstream demand.
-    harness.pull_downstream();
-    harness.push(0);
-    harness.downstream.lock().expect("downstream").received.clear();
+    if op_mode != SCAN {
+      // Warm-up: one completed element goes straight through and takes the downstream demand.
+      harness.pull_downstream();
+      harness.push(0);
+      harness.downstream.lock().expect("downstream").received.clear();
+    }
     harness
   }
 
@@ -329,7 +369,12 @@ impl MapHarness {
     } else {
       slot.complete(Err(StreamError::from_message("boom")));
     }
-    self.settle();
+    if self.op_mode == SCAN {
+      // The completion waits in the stage's async queue until `emitHeadOrdered` delivers it.
+      self.interpreter.execute(EVENT_LIMIT);
+    } else {
+      self.settle();
+    }
   }
 
   fn apply(&mut self, action: Action) {
@@ -337,8 +382,20 @@ impl MapHarness {
       | Action::MapPushPartition0 | Action::MapPushPartition1 => {
         let seq = self.next_seq;
         self.next_seq += 1;
+        self.partitions.insert(seq, i32::from(action == Action::MapPushPartition1));
+        if self.op_mode == SCAN {
+          // The scan pulls its upstream only under demand, and the first pull takes its zero.
+          for _ in 0..2 {
+            if self.upstream.lock().expect("upstream").pulled {
+              break;
+            }
+            self.pull_downstream();
+          }
+        }
         self.push(seq);
       },
+      | Action::EmitScanZero => self.pull_downstream(),
+      | Action::EmitHeadOrdered | Action::BugScanEmitBeforeZero if self.op_mode == SCAN => self.settle(),
       | Action::CompleteHeadSlot => self.complete(true, true),
       | Action::CompleteSecondSlot => self.complete(false, true),
       | Action::FailSlotStop => self.complete(true, false),
@@ -376,17 +433,34 @@ impl MapHarness {
           [buffered >= 1, buffered >= 2]
         }
       },
+      // The scan holds one element; it is ready while its completion waits in the async queue.
+      | Status::Scan => [!held.is_empty() && !self.interpreter.async_inputs().is_empty(), false],
     };
     (held, ready)
+  }
+
+  /// Records whether the elements the stage now holds share a partition.
+  fn track_partitions(&mut self) {
+    let received = self.downstream.lock().expect("downstream").received.clone();
+    let (held, _) = self.slots(&received);
+    let parts: Vec<i32> = held.iter().map(|seq| self.partitions[seq]).collect();
+    self.same_part_seen |= parts.iter().enumerate().any(|(index, part)| parts[..index].contains(part));
   }
 
   fn observe(&self, state: &mut State) {
     let downstream = self.downstream.lock().expect("downstream");
     let received = &downstream.received;
     let (held, [head_ready, second_ready]) = self.slots(received);
-    let ordered = self.op_mode == ORDERED;
+    let ordered = self.op_mode != UNORDERED;
+    let scan = self.op_mode == SCAN;
+    let part = |index: usize| held.get(index).map_or(-1, |seq| self.partitions[seq]);
     state.op_mode = self.op_mode;
     state.in_flight = held.len();
+    state.head_part = part(0);
+    state.second_part = part(1);
+    state.same_part_concurrent = self.same_part_seen;
+    state.scan_zero_emitted = scan && received.first() == Some(&ZERO);
+    state.scan_elem_before_zero = scan && received.first().is_some_and(|first| *first != ZERO);
     state.head_seq = held.first().copied().unwrap_or(0);
     state.second_seq = held.get(1).copied().unwrap_or(0);
     state.next_seq = i32::try_from(self.invoked.lock().expect("invoked").len()).expect("small trace") + 1;
@@ -537,12 +611,16 @@ impl Harness {
     match action {
       | Action::Init => *self = Self::new(),
       | Action::SelectUnorderedMode => self.map = MapHarness::new(UNORDERED),
+      | Action::SelectScanMode => self.map = MapHarness::new(SCAN),
       | Action::CbInvokePreStart
       | Action::CbOnStartFlush
       | Action::CbInvokeRunning
       | Action::CbStop
       | Action::CbInvokeAfterStopFeedback => self.callback.apply(action),
-      | _ => self.map.apply(action),
+      | _ => {
+        self.map.apply(action);
+        self.map.track_partitions();
+      },
     }
     let mut state = State::default();
     self.callback.observe(&mut state);
@@ -564,7 +642,7 @@ fn traces(fixture: &str) -> BTreeMap<String, Vec<Row<Action, State>>> {
 #[test]
 fn async_callback_map_runs_replay_on_interpreter() {
   let traces = traces(include_str!("async_callback_map_traces.json"));
-  assert_eq!(traces.len(), 3);
+  assert_eq!(traces.len(), 4);
   let diverged: Vec<(String, Mismatch<Action, State>)> = traces
     .into_iter()
     .filter_map(|(run, rows)| {
@@ -598,6 +676,15 @@ fn async_callback_map_rejects_a_decider_asked_twice_for_one_failure() {
     first_divergence(include_str!("async_callback_map_decider_twice_traces.json"), "mapAsyncUnorderedAndFailFastTest");
   assert_eq!((diff.step, diff.action, diff.actual.decider_evaluations_for_head), (9, Action::FailSlotStop, 1));
   assert_eq!(diff.expected, State { decider_evaluations_for_head: 2, ..diff.actual });
+}
+
+#[test]
+fn async_callback_map_rejects_an_element_emitted_before_the_zero() {
+  let diff =
+    first_divergence(include_str!("async_callback_map_scan_emit_before_zero_traces.json"), "bugScanEmitBeforeZeroTest");
+  assert_eq!((diff.step, diff.action), (5, Action::BugScanEmitBeforeZero));
+  assert_eq!((diff.actual.scan_zero_emitted, diff.actual.scan_elem_before_zero), (true, false));
+  assert_eq!(diff.expected, State { scan_zero_emitted: false, scan_elem_before_zero: true, ..diff.actual });
 }
 
 #[test]
