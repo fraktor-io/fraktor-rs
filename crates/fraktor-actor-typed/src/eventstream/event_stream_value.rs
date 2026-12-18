@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use crate::{
   actor_ref::ActorRef,
   eventstream::{CommandKind, EventStreamAdapter, EventStreamCommand, Subscription},
-  internal::adapter::{CarriedMessage, ClassicRef},
+  internal::adapter::{carried::CarriedMessage, classic::ClassicRef},
 };
 
 /// The typed front of a system's event stream.

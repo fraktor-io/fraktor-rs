@@ -10034,7 +10034,7 @@ mod stage4c2_tests {
   #[cfg(feature = "test-support")]
   #[test]
   fn nested_sync_set_state_frames_preserve_outer_stop_observation() {
-    use crate::kernel::actor::test_support::SyncSetStateReply;
+    use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 
     let executor = stage4c2_executor();
     let shared = executor.shared_arc();

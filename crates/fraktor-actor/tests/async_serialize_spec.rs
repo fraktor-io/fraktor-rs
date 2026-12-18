@@ -30,8 +30,9 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
   serialization::{
-    AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest, Serialization, SerializationError,
-    SerializationErrorKind, SerializationExtension, SerializationSettings, SerializationSetup, SerializerId,
+    setup::SerializationSetup, AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest,
+    Serialization, SerializationError, SerializationErrorKind, SerializationExtension, SerializationSettings,
+    SerializerId,
   },
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestKitSettings};

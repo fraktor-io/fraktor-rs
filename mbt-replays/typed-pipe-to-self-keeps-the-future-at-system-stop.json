@@ -12,11 +12,11 @@
     "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter.rs",
     "crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/pipe_poll_actor.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/pipe/poll_actor.rs",
     "crates/fraktor-actor-typed/src/context/piped_run.rs",
     "crates/fraktor-actor-typed/src/context/pipe_handle.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/pipe_handles.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/pipe_to_self_poller.rs"
+    "crates/fraktor-actor-typed/src/internal/adapter/pipe/handles.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/pipe/to_self_poller.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "typed_pipe_to_self_mbt_test",

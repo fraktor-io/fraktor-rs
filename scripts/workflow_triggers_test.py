@@ -2783,8 +2783,8 @@ class LineCountWorkflowTests(unittest.TestCase):
 
     def test_badges_are_rendered_in_a_step_without_the_token(self):
         self.assertNotIn("env", self.render_step())
-        self.assertIn("scripts/render_loc_badges.py", self.render_step()["run"])
-        self.assertNotIn("render_loc_badges", self.publish_step()["run"])
+        self.assertIn("--bin loc-badges", self.render_step()["run"])
+        self.assertNotIn("loc-badges", self.publish_step()["run"])
 
     def test_askpass_helper_answers_username_and_password_from_the_environment(self):
         run = self.publish_step()["run"]
@@ -2827,7 +2827,13 @@ class LineCountWorkflowTests(unittest.TestCase):
         tokei_dir = root / "tokei"
         tokei_dir.mkdir(exist_ok=True)
         (tokei_dir / "loc.json").write_text(
-            json.dumps({"Rust": {"code": 4321}, "Total": {"code": 1_234_567}}), encoding="utf-8"
+            json.dumps(
+                {
+                    "Rust": {"code": 4321, "reports": [{"name": "./crates/a/src/lib.rs", "stats": {"code": 4321}}]},
+                    "Total": {"code": 1_234_567},
+                }
+            ),
+            encoding="utf-8",
         )
         summary = root / "summary.md"
         summary.touch()
@@ -2842,6 +2848,8 @@ class LineCountWorkflowTests(unittest.TestCase):
         env = {
             "PATH": f"{shim_dir}:{os.environ.get('PATH', '')}",
             "HOME": str(root),
+            "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
+            "CARGO_HOME": os.environ.get("CARGO_HOME", str(Path.home() / ".cargo")),
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_COUNT": "1",
@@ -2905,6 +2913,7 @@ class LineCountWorkflowTests(unittest.TestCase):
             rust = json.loads(git("show", "badges:loc-rust.json"))
             self.assertEqual((total["schemaVersion"], total["message"]), (1, "1.2M"))
             self.assertEqual((rust["schemaVersion"], rust["message"]), (1, "4k"))
+            self.assertIn("| Rust product code (badge) | 1 | 4321 |", (root / "summary.md").read_text(encoding="utf-8"))
             self.assertEqual(git("rev-parse", "main"), sha)
 
     def test_publish_skips_a_rerun_whose_commit_is_no_longer_main(self):

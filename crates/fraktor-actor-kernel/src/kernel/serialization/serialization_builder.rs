@@ -25,10 +25,11 @@ use crate::kernel::{
 };
 
 use super::{
-  boolean_serializer::BooleanSerializer, byte_string_serializer::ByteStringSerializer, int_serializer::IntSerializer,
-  long_serializer::LongSerializer, serializer_registry::SerializerRegistry, string_serializer::StringSerializer,
+  primitive_serializers::{BooleanSerializer, ByteStringSerializer, IntSerializer, LongSerializer, StringSerializer},
+  serializer_registry::SerializerRegistry,
+  setup::{SerializationSetup, SerializerDetails, SerializerFactoryContext},
   ByteArraySerializer, SerializableType, SerializableTypes, Serialization, SerializationExtension,
-  SerializationSettings, SerializationSetup, Serializer, SerializerDetails, SerializerFactoryContext, SerializerId,
+  SerializationSettings, Serializer, SerializerId,
 };
 
 type SerializersByAlias = BTreeMap<String, Arc<dyn Serializer>>;

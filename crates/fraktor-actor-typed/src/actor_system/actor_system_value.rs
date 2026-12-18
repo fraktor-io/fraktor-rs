@@ -33,7 +33,10 @@ use fraktor_actor_kernel::kernel::{
     ActorCreationError, ClassicActorSystemProvider, InvalidMessageException,
   },
   executor::ShardBoundary,
-  serialization::{SerializationSetup, Serializer, SerializerDetails},
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    Serializer,
+  },
   sync::Arc as KernelArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
@@ -47,7 +50,7 @@ use crate::{
   eventstream::{EventStream, EventStreamCommand},
   extension::{ExtensionId, TypedExtensionRegistry, TypedExtensionsSetup},
   internal::{
-    adapter::{ActorAdapter, ClassicRef, SystemActorLogger},
+    adapter::{classic::ClassicRef, logger::SystemActorLogger, ActorAdapter},
     receptionist::ServiceKeySerializer,
     MiscMessageSerializer,
   },

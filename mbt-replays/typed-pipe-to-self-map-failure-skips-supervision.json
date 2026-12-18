@@ -12,7 +12,7 @@
     "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter.rs",
     "crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/pipe_poll_actor.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/pipe/poll_actor.rs",
     "crates/fraktor-actor-typed/src/context/piped_run.rs"
   ],
   "package": "fraktor-testkit-typed",
