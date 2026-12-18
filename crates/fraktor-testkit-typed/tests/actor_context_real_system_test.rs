@@ -37,7 +37,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behaviors, PoisonPill, PoisonPillInterceptor, Signal},
+  behavior::{
+    poison_pill::{PoisonPill, PoisonPillInterceptor},
+    Behaviors, Signal,
+  },
   props::{DispatcherSelector, Props},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};

@@ -333,7 +333,6 @@ pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::with_stop
 pub const fn fraktor_actor_typed::behavior::Behaviors::supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T>	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::exception(&self) -> &ActorError	message-adaption-failure
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::new(exception: ActorError) -> Self	message-adaption-failure
-pub const fn fraktor_actor_typed::behavior::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::logging_enabled(&self) -> bool	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::max_restarts(&self) -> Option<u32>	gap-typed-runtime
@@ -350,6 +349,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::logging_enabled(
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::restart() -> RestartSupervisorStrategy	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::resume() -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed::logging::LogLevel::from_classic(level: ClassicLogLevel) -> Option<Self>	gap-actor-event
@@ -7722,6 +7722,7 @@ pub mod fraktor_actor_typed::actor_system	namespace
 pub mod fraktor_actor_typed::adapter	namespace
 pub mod fraktor_actor_typed::adapter::scheduler	namespace
 pub mod fraktor_actor_typed::behavior	namespace
+pub mod fraktor_actor_typed::behavior::poison_pill	namespace
 pub mod fraktor_actor_typed::context	namespace
 pub mod fraktor_actor_typed::eventstream	namespace
 pub mod fraktor_actor_typed::extension	typed-extensions
@@ -8219,8 +8220,6 @@ pub struct fraktor_actor_typed::behavior::ChildFailed	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::DeathPactException	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::MessageAdaptionFailure	message-adaption-failure
 pub struct fraktor_actor_typed::behavior::MessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
-pub struct fraktor_actor_typed::behavior::PoisonPill	data-value
-pub struct fraktor_actor_typed::behavior::PoisonPillInterceptor<M: Send + 'static>	typed-transform-messages
 pub struct fraktor_actor_typed::behavior::PreStartTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::ReceiveTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::RestartSupervisorStrategy	gap-typed-runtime
@@ -8228,6 +8227,8 @@ pub struct fraktor_actor_typed::behavior::SignalTarget<'a, T: Send + 'static>	ga
 pub struct fraktor_actor_typed::behavior::Supervise<T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::SupervisorStrategy	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::Terminated	gap-typed-runtime
+pub struct fraktor_actor_typed::behavior::poison_pill::PoisonPill	data-value
+pub struct fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor<M: Send + 'static>	typed-transform-messages
 pub struct fraktor_actor_typed::context::AskRequest<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::context::ChildBehavior	gap-typed-runtime
 pub struct fraktor_actor_typed::context::PipeHandle	typed-pipe-to-self
