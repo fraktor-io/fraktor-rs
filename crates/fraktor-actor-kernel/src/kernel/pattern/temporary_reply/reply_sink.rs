@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::kernel::pattern::{ReplyOutcome, ReplyWatchers};
+use crate::kernel::pattern::{temporary_reply::ReplyOutcome, temporary_reply::ReplyWatchers};
 
 /// Where a temporary reply address hands its outcome.
 pub(crate) trait ReplySink: Send + Sync {
