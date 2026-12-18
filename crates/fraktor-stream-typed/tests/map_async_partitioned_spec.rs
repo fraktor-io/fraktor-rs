@@ -41,9 +41,9 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
   },
 };
+use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
 use fraktor_stream_testkit::testkit::{
-  AsyncTimeProbe, DispatchedFuture, GraphSinkProbe, GraphSourceProbe, InterpreterTestEvent, LinearStreamProbe,
-  TestPromise,
+  AsyncTimeProbe, DispatchedFuture, GraphSinkProbe, GraphSourceProbe, LinearStreamProbe, TestPromise,
 };
 
 fn parallel(order: PartitionOrder, keys: [usize; 5], completion: [usize; 5], expected: [usize; 5]) {

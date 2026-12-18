@@ -72,7 +72,7 @@ use super::{
   },
 };
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]

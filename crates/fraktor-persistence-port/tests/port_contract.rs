@@ -19,10 +19,11 @@
 use std::sync::{Arc, Mutex};
 
 use fraktor_persistence_port::{
-  DurableStateError, DurableStateRecord, DurableStateStorePort, JournalError, JournalPort, JournalRecord,
-  JournalWriteBatch, PersistencePluginId, PersistencePluginRegistry, PortCompletion, ReadJournalChange,
-  ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort, SnapshotError, SnapshotRecord,
-  SnapshotSelection, SnapshotStorePort,
+  durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch},
+  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
+  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+  PersistencePluginId, PersistencePluginRegistry, PortCompletion,
 };
 
 type Pc<T> = PortCompletion<T>;

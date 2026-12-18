@@ -1460,6 +1460,17 @@
     ],
     "scope": "Failure detector and registry availability, bounded FIFO heartbeat history, acceptable pause margin, minimum standard deviation floor, and outage recovery."
   },
+  "remote-failure-detector-settings": {
+    "mbt": [
+      "remote-failure-detector"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#each_builder_rejects_exactly_its_invalid_values_with_its_error",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#a_rejected_value_leaves_no_partial_update_and_the_last_accepted_write_wins",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#builders_of_different_fields_commute"
+    ],
+    "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
+  },
   "remote-framing-connection-header": {
     "pbt": [
       "crates/fraktor-remote-kernel-domain/src/framing_test.rs#connection_header_is_magic_then_stream"
@@ -1688,6 +1699,10 @@
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
   },
+  "resolv-conf-parse-lines-pending": {
+    "exclude": "pending-issue:#1261",
+    "reason": "No PBT, MBT, or Lean evidence checks ResolvConfParser::parse_lines against Pekko ResolvConfParser.parseLines. #1261 adds a PBT with negative controls and moves this row to evidence."
+  },
   "restart-permission": {
     "lean": [
       "tools/lean/RestartHistory/Proofs.lean#request_permission_refines"
@@ -1906,6 +1921,12 @@
     ],
     "scope": "容量 3 を [1, 2, 3] で埋めると、try_stash(4) は Err(StashOverflowException) を返す。続く for_each の列は [1, 2, 3] のままで、unstash_all は 1、2、3 の順に配送して空にする。実 ActorSystem で stash_buffer_replays_overflow_and_preservation が照合する。内部の満杯判定を空き容量の計算に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
   },
+  "std-condvar-factories": {
+    "mbt": [
+      "std-condvar-factories"
+    ],
+    "scope": "CondvarSignalFactory and CondvarQueueConditionFactory make a new instance on each call: a raise or a signal reaches only the instance it was made on, a new signal starts lowered, and a new condition starts with no waiter. The std-condvar-factories MBT replays raises, signals, and timed waits on two instances of each real factory."
+  },
   "std-condvar-queue-condition": {
     "mbt": [
       "std-condvar-queue"
@@ -1918,16 +1939,32 @@
     ],
     "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
   },
-  "std-condvar-thread-pool-factories-pending": {
-    "exclude": "pending-issue:#1212",
-    "reason": "No evidence profile maps to the condition and wake-signal factories, the thread-pool executor factory and its built-in dispatcher sizes, or scaled_pool_size. #1212 maps the existing dispatcher and bounded-queue replays where they drive these operations and adds PBT evidence for the pool size."
+  "std-scaled-dispatcher-factories": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
+    ],
+    "scope": "ThreadPoolExecutorFactory::default_dispatcher and internal_dispatcher size their pools as Pekko v2.0.0 reference.conf sizes the default-dispatcher and the internal-dispatcher (parallelism-min 8 and 4, parallelism-factor 1.0, parallelism-max 64). One PBT checks the sizing for every processor count from 1 to 256 against that reference; the other checks the two public constructors on the processors of the running machine."
+  },
+  "std-scaled-pool-size": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs#the_scaled_size_matches_pekko_for_every_processor_count_and_bound",
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs#scaled_pool_size_scales_the_processors_of_this_machine_for_every_bound"
+    ],
+    "scope": "scaled_pool_size returns the number of processors times the multiplier, rounded up, then at least the floor, then at most the ceiling, as Pekko's ThreadPoolConfig.scaledPoolSize does. The PBTs compare it with that rule in exact integer arithmetic for every processor count from 1 to 128 and for the processors of the running machine, across floors, quarter-step multipliers, and ceilings."
   },
   "std-thread-pool-executor": {
     "mbt": [
       "std-thread-pool"
     ],
     "scope": "ThreadPoolExecutor queues tasks first in first out until shutdown and then rejects them, runs the tasks already queued after shutdown or drop, and replaces a thread that a panicking task ends with the next numbered thread. The std-thread-pool MBT replays these steps against a real one-thread pool and StdThreadFactory."
+  },  "std-thread-pool-factory": {
+    "mbt": [
+      "std-thread-pool-factory"
+    ],
+    "scope": "ThreadPoolExecutorFactory::new reads back its threads, default_blocking_io_dispatcher has 16, create makes a pool that runs exactly that many tasks at once, create_pinned makes one of one thread, and create_with_settings takes a fixed-pool-size or, with no executor setting, the factory's threads. The std-thread-pool-factory MBT replays these on real pools and counts the tasks each runs at once."
   },
+
   "stored-value": {
     "exclude": "pure-dto-accessor",
     "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"
@@ -2697,6 +2734,10 @@
       "crates/fraktor-stream-kernel/specs/hub.qnt#invariant"
     ],
     "scope": "MergeHub admission, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
+  },
+  "stream-testkit-state-pending": {
+    "exclude": "pending-issue:#1267",
+    "reason": "Stateful stream test APIs (graph kit, async_time probes, TestPublisher, TestSubscriber) hold their own receive queues, clock, terminal signals and event logs. No replaying evidence covers them yet; #1267 adds MBT evidence for queue order, clock advance, terminal signals and recording."
   },
   "stream-zip-unzip-alignment": {
     "mbt": [

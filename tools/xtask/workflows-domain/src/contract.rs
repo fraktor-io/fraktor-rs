@@ -308,7 +308,7 @@ pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates"];
 pub const SMOKE_BUILD: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
   ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
-  ("cargo build", "c882fac8a816fcdc0aab169868971ec5ca488756307641e41f827bc830165a6b"),
+  ("cargo test --no-run", "94cfcbbd63fcceb19cd980a567a9c33acce385fd8d377e6191e1d93c5aec8ec5"),
 ];
 
 /// Draft Ready uses the same job identities as the workflow checker.

@@ -40,7 +40,8 @@ use fraktor_actor_kernel::kernel::pattern::backoff::{
   BackoffOnFailureOptions, BackoffOnStopOptions, BackoffOpts, BackoffSupervisor,
 };
 use fraktor_actor_kernel::kernel::pattern::{
-  calculate_delay, CurrentChild, GetCurrentChild, GetRestartCount, Reset, RestartCount,
+  backoff::CurrentChild, backoff::GetCurrentChild, backoff::GetRestartCount, backoff::Reset, backoff::RestartCount,
+  calculate_delay,
 };
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;

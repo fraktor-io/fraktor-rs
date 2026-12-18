@@ -601,7 +601,7 @@
         "crates/fraktor-actor-kernel-domain/src/serialization.rs",
         "crates/fraktor-actor-kernel-domain/src/serialization/serializer_id_verdict.rs",
         "crates/fraktor-actor-kernel/src/kernel.rs",
-        "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs",
+        "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs",
         "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_entry.rs",
         "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_id.rs",
         "crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs",
