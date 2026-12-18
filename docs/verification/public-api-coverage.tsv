@@ -2567,13 +2567,13 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::g
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::kind(&self) -> FsmTimerKind	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerRecord::new(generation: u64, kind: FsmTimerKind, delay: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel(&mut self, key: &str)	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel_all(&mut self)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel_all(&mut self)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::is_timer_active(&self, key: &str) -> bool	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_single_timer(&mut self, key: &str, message: Message, timeout: Duration)	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)	classic-actor-timers-pending
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration)	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::allocate(capacity: usize) -> Self	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::clear(&mut self)	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::flip(&mut self)	serialization-buffer

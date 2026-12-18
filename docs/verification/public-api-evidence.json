@@ -283,16 +283,14 @@
   },
   "classic-actor-timers": {
     "mbt": [
-      "actor-timers"
+      "actor-timers",
+      "actor-timers-cadence"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/actor_timers.qnt#invariant"
+      "crates/fraktor-actor/specs/actor_timers.qnt#invariant",
+      "crates/fraktor-actor/specs/actor_timers_cadence.qnt#invariant"
     ],
-    "scope": "The classic actor TimerScheduler reached through ActorContext::timers starts keyed single and fixed-delay timers, replaces a timer started again under the same key, cancels by key, and reports is_timer_active. Delivery discards stale owner or generation envelopes, and restart or stop cancels every timer. The actor-timers MBT replays these runs of actor_timers.qnt against a real actor system."
-  },
-  "classic-actor-timers-pending": {
-    "exclude": "pending-issue:#1115",
-    "reason": "Fixed-rate timers, initial delays for repeating timers, and cancel_all are covered only by example tests. #1115 extends actor_timers.qnt and the actor-timers MBT replay to drive them."
+    "scope": "The classic actor TimerScheduler reached through ActorContext::timers starts keyed single, fixed-delay, and fixed-rate timers, with or without an initial delay, replaces a timer started again under the same key, cancels by key or all at once, and reports is_timer_active. A repeating timer sends its first message after its initial delay; after a late run a fixed-rate timer keeps its cadence and a fixed-delay timer waits a delay from that run. Delivery discards stale owner or generation envelopes, and restart or stop cancels every timer. The actor-timers and actor-timers-cadence MBT replays run actor_timers.qnt and actor_timers_cadence.qnt against a real actor system."
   },
   "classic-cached-adapter": {
     "mbt": [
