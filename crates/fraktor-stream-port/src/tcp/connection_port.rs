@@ -16,7 +16,8 @@
 
 //! A connected TCP socket as the connection stage drives it (`TcpStages.scala`, `io_tcp.qnt`).
 
-use crate::{PortIoError, TcpCloseCommand, TcpConnectionEvent};
+use super::{TcpCloseCommand, TcpConnectionEvent};
+use crate::PortIoError;
 
 /// Sans-IO view of one TCP connection: at most one write in flight, acknowledged by
 /// [`TcpConnectionEvent::WriteAck`], and explicit close commands.

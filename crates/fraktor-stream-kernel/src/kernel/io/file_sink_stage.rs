@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, string::String, vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions};
+use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions};
 
 use crate::kernel::{
   attributes::Attributes,

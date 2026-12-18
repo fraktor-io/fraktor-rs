@@ -19,7 +19,8 @@
 
 use alloc::boxed::Box;
 
-use crate::{FileChannelPort, FileWriteOptions, PortIoError};
+use super::{FileChannelPort, FileWriteOptions};
+use crate::PortIoError;
 
 /// The file system as the file stages see it.
 pub trait FileChannelOpenerPort: Send + Sync {
