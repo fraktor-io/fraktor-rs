@@ -556,10 +556,10 @@ pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failur
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::history(&self) -> &HeartbeatHistory	stored-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::last_timestamp_ms(&self) -> Option<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::default_settings() -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_acceptable_heartbeat_pause(mut self, acceptable_heartbeat_pause: Duration) -> Self	remote-failure-detector-runtime
-pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_first_heartbeat_estimate(mut self, estimate: Duration) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
-pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_max_sample_size(mut self, max_sample_size: usize) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
-pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_min_std_deviation(mut self, min_std_deviation: Duration) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_acceptable_heartbeat_pause(mut self, acceptable_heartbeat_pause: Duration) -> Self	remote-failure-detector-settings
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_first_heartbeat_estimate(mut self, estimate: Duration) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_max_sample_size(mut self, max_sample_size: usize) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_min_std_deviation(mut self, min_std_deviation: Duration) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
 pub const fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::flush_sent_count(&self) -> u32	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::new() -> Self	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::state(&self) -> FlushShutdownState	remote-flush-and-large-stream
@@ -4228,7 +4228,7 @@ pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_dete
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi(&self) -> f64	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi_for(time_diff_ms: i64, mean_ms: f64, std_deviation_ms: f64) -> f64	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::new(number_of_lanes: usize) -> Self	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::pull(&mut self) -> Option<FlushItem>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::push(&mut self, item: FlushItem)	remote-flush-and-large-stream
@@ -8350,7 +8350,7 @@ pub struct fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetec
 pub struct fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry<K, F, D>	remote-failure-detector-runtime
 pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory	remote-failure-detector-runtime
 pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
-pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings	remote-failure-detector-settings
 pub struct fraktor_remote_kernel::kernel::flush::DuplicateFlushStage	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::framing::FrameProgress	data-value
