@@ -4,7 +4,7 @@
 
 issue を開かずに1行で足す穴の台帳である（重さが中と軽のもの）。このファイルの決まりは2つである。
 
-- Pekko とのずれは入れない（それは `docs/pekko-differences/`）。
+- Pekko とのずれは入れない（それは [docs/pekko-differences/](pekko-differences/README.ja.md)）。
 - 直すのは、その箇所を次に触る PR の中で。
 
 ## 一覧

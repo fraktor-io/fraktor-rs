@@ -28,7 +28,9 @@ mod support {
 use core::time::Duration;
 
 use fraktor_remote_kernel::kernel::{
-  quarantine::{InboundPacket, InboundPacketKind, InboundQuarantineCheck, InboundQuarantineEnvelope},
+  quarantine::inbound_quarantine_check::{
+    InboundPacket, InboundPacketKind, InboundQuarantineCheck, InboundQuarantineEnvelope,
+  },
   shutdown::{
     ArteryTransportShutdown, IdleShutdownSettings, OutboundIdleAssociation, OutboundStreamState, TransportShutdownPhase,
   },

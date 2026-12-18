@@ -30,7 +30,7 @@ use std::time::Duration;
 
 // The bundle defines the std execution host the kernel links against.
 use fraktor_actor as _;
-use fraktor_actor_adaptor_std::CondvarQueueConditionFactory;
+use fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory;
 use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{BoundedBlockingQueue, DrainTarget, Tagged};
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 

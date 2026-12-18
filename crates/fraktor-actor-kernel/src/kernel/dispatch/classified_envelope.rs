@@ -22,9 +22,9 @@ use crate::kernel::message::Envelope;
 /// An envelope and the priority its queue gave it.
 ///
 /// A queue that orders by a function of the message runs that function in
-/// [`MessageQueue::classify`](super::MessageQueue::classify), before any lock
+/// [`MessageQueue::classify`](super::message_queue::MessageQueue::classify), before any lock
 /// is taken, and keeps the result here for
-/// [`MessageQueue::enqueue_classified`](super::MessageQueue::enqueue_classified),
+/// [`MessageQueue::enqueue_classified`](super::message_queue::MessageQueue::enqueue_classified),
 /// which runs inside the locks. A queue that keeps arrival order ignores the
 /// priority.
 pub struct ClassifiedEnvelope {

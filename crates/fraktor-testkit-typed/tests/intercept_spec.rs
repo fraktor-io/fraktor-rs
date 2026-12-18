@@ -30,8 +30,9 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, PoisonPill,
-    PoisonPillInterceptor, PreStartTarget, ReceiveTarget, Signal, SignalTarget, SupervisorStrategy,
+    poison_pill::{PoisonPill, PoisonPillInterceptor},
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, PreStartTarget, ReceiveTarget,
+    Signal, SignalTarget, SupervisorStrategy,
   },
   context::ActorContext,
 };

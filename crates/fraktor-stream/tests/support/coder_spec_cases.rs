@@ -16,12 +16,17 @@
 
 //! The cases of the abstract `CoderSpec` (`CoderSpec.scala:37-216`), generated for one codec.
 
-/// Generates the 18 cases of `CoderSpec` as `#[test]` functions in the calling module.
+/// Generates the 17 runnable cases of `CoderSpec` as `#[test]` functions in the calling module, plus
+/// `emits_decoded_prefix_then_fails_on_corrupt_subsequent_block`, which asserts Pekko v2.0.0's behaviour
+/// for the case upstream leaves `pending`.
 ///
 /// `$codec` is a type whose associated functions are the abstract members of `CoderSpec`: `new_compressor()`, `encoder_flow()`, `decoder_flow(max_bytes_per_chunk)`,
 /// `default_decoder_flow()`, `stream_encode(&[u8])`, `stream_decode(&[u8])`,
-/// `is_corrupt_input(&StreamError)` and `auto_flush()`. The calling test crate depends on
-/// `fraktor-actor-kernel`, `fraktor-stream-kernel` and `fraktor-stream-testkit`.
+/// `is_corrupt_input(&StreamError)` and `auto_flush()`. It also provides
+/// `DECODED_BEFORE_CORRUPT_SUBSEQUENT_BLOCK`, `CORRUPT_SUBSEQUENT_BLOCK_MESSAGE` and
+/// `corrupt_subsequent_block_failure(&StreamError)`, the message of the expected failure kind.
+/// The calling test crate depends on `fraktor-actor-kernel`, `fraktor-stream-kernel` and
+/// `fraktor-stream-testkit`.
 macro_rules! coder_spec_cases {
   ($codec:ty) => {
     fn coder_bytes(text: &str) -> ::fraktor_actor_kernel::kernel::bytes::byte_string::ByteString {
@@ -152,11 +157,24 @@ macro_rules! coder_spec_cases {
       assert!(<$codec>::is_corrupt_input(&error), "unexpected failure: {error}");
     }
 
+    // Upstream `CoderSpec.scala:93-96` is `pending`; this asserts what Pekko v2.0.0 does instead (GAP-SCO-003).
     #[test]
-    #[ignore = "https://github.com/fraktor-io/fraktor-rs/issues/79"]
-    fn not_throw_an_error_if_a_subsequent_block_is_corrupt() {
+    fn emits_decoded_prefix_then_fails_on_corrupt_subsequent_block() {
       let input = coder_join(&[encode("Hello,"), encode(" dear "), corrupt_content()]);
-      assert_eq!(our_decode(&input).unwrap().decode_string(), "Hello, dear ");
+      let mut probe = ::fraktor_stream_testkit::testkit::LinearStreamProbe::<
+        ::fraktor_actor_kernel::kernel::bytes::byte_string::ByteString,
+        ::fraktor_actor_kernel::kernel::bytes::byte_string::ByteString,
+      >::from_elements(vec![input], vec![<$codec>::default_decoder_flow()]);
+      probe.request(u64::MAX / 2);
+      for text in <$codec>::DECODED_BEFORE_CORRUPT_SUBSEQUENT_BLOCK {
+        probe.expect_next(coder_bytes(text));
+      }
+      let error = probe.expect_error();
+      assert_eq!(
+        <$codec>::corrupt_subsequent_block_failure(&error).as_deref(),
+        Some(<$codec>::CORRUPT_SUBSEQUENT_BLOCK_MESSAGE),
+        "unexpected failure: {error:?}"
+      );
     }
 
     #[test]
