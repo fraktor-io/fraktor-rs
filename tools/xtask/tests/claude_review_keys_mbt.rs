@@ -217,7 +217,9 @@ fn execute(state: &Value, mutant: Option<Mutant>) -> (String, Vec<String>, Strin
   let flags: Vec<bool> = run["flags"].as_array().unwrap().iter().map(|f| f.as_bool().unwrap()).collect();
   let registered_2 = flags[1] || mutant == Some(Mutant::RegisterKey2);
   let flags = [flags[0].to_string(), registered_2.to_string(), flags[2].to_string()];
-  let unix = if mutant == Some(Mutant::FrozenClock) { 0 } else { int(&run["unix"]) };
+  // The model keeps a run's time as its interval and the seconds into it, so the rotation needs no
+  // symbolic division; the gate is given the wall-clock seconds those make.
+  let unix = if mutant == Some(Mutant::FrozenClock) { 0 } else { int(&run["interval"]) * 60 + int(&run["offset"]) };
   let results = strings(&run["results"]);
   let (ok, gated, stderr) = gate(&dir, unix, [&flags[0], &flags[1], &flags[2]]);
   assert!(ok, "gate failed: {stderr}");

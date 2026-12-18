@@ -10,37 +10,38 @@ module claude_review_keys {
   // "midauth", a key rejected after some work, still moves on; "recovered", an API error followed
   // by more work, "unmarked", a key code without the API-error marker, and "noerror", an API error
   // whose result is not an error, all stop.
-  type Run = { unix: int, flags: List[bool], results: List[str] }
+  // A run's time is `interval` * 60 + `offset` seconds; the rotation reads only the interval.
+  type Run = { interval: int, offset: int, flags: List[bool], results: List[str] }
 
-  pure val INTERVAL = 60
   pure val LABELS = ["1", "2", "3"]
   pure val ALL = [true, true, true]
   pure val OK = ["ok", "ok", "ok"]
 
-  pure def mkRun(unix: int, flags: List[bool], results: List[str]): Run = { unix: unix, flags: flags, results: results }
+  pure def mkRun(interval: int, offset: int, flags: List[bool], results: List[str]): Run =
+    { interval: interval, offset: offset, flags: flags, results: results }
 
   // One row per behaviour; rows 0 to 3 are consecutive intervals with all keys registered.
   pure val RUNS: List[Run] = [
-    mkRun(0, ALL, OK),
-    mkRun(60, ALL, OK),
-    mkRun(120, ALL, OK),
-    mkRun(180, ALL, OK),
-    mkRun(180, ALL, ["auth", "ok", "ok"]),
-    mkRun(60, ALL, ["limit", "credit", "auth"]),
-    mkRun(60, ALL, ["ok", "other", "ok"]),
-    mkRun(0, [true, false, true], ["credit", "ok", "ok"]),
-    mkRun(60, [true, false, true], OK),
-    mkRun(0, [false, false, false], OK),
-    mkRun(0, [false, true, false], ["ok", "limit", "ok"]),
-    mkRun(61, ALL, OK),
-    mkRun(1767225600, ALL, ["auth", "limit", "ok"]),
-    mkRun(120, [false, true, true], ["ok", "credit", "other"]),
-    mkRun(0, ALL, ["retried", "ok", "ok"]),
-    mkRun(0, ALL, ["limit", "setup", "ok"]),
-    mkRun(0, ALL, ["midauth", "ok", "ok"]),
-    mkRun(0, ALL, ["recovered", "ok", "ok"]),
-    mkRun(0, ALL, ["unmarked", "ok", "ok"]),
-    mkRun(0, ALL, ["noerror", "ok", "ok"]),
+    mkRun(0, 0, ALL, OK),
+    mkRun(1, 0, ALL, OK),
+    mkRun(2, 0, ALL, OK),
+    mkRun(3, 0, ALL, OK),
+    mkRun(3, 0, ALL, ["auth", "ok", "ok"]),
+    mkRun(1, 0, ALL, ["limit", "credit", "auth"]),
+    mkRun(1, 0, ALL, ["ok", "other", "ok"]),
+    mkRun(0, 0, [true, false, true], ["credit", "ok", "ok"]),
+    mkRun(1, 0, [true, false, true], OK),
+    mkRun(0, 0, [false, false, false], OK),
+    mkRun(0, 0, [false, true, false], ["ok", "limit", "ok"]),
+    mkRun(1, 1, ALL, OK),
+    mkRun(29453760, 0, ALL, ["auth", "limit", "ok"]),
+    mkRun(2, 0, [false, true, true], ["ok", "credit", "other"]),
+    mkRun(0, 0, ALL, ["retried", "ok", "ok"]),
+    mkRun(0, 0, ALL, ["limit", "setup", "ok"]),
+    mkRun(0, 0, ALL, ["midauth", "ok", "ok"]),
+    mkRun(0, 0, ALL, ["recovered", "ok", "ok"]),
+    mkRun(0, 0, ALL, ["unmarked", "ok", "ok"]),
+    mkRun(0, 0, ALL, ["noerror", "ok", "ok"]),
   ]
 
   pure def isKeyFailure(result: str): bool = Set("auth", "limit", "credit", "midauth").contains(result)
@@ -48,12 +49,13 @@ module claude_review_keys {
   pure def registered(flags: List[bool]): List[str] =
     range(0, 3).foldl([], (acc, i) => if (flags[i]) acc.append(LABELS[i]) else acc)
 
-  pure def tryOrder(unix: int, flags: List[bool]): List[str] = {
+  // The shift is `interval mod count`, taken with a constant modulus for each key count.
+  pure def tryOrder(interval: int, flags: List[bool]): List[str] = {
     val listed = registered(flags)
     val count = listed.length()
     if (count == 0) []
     else {
-      val shift = (unix / INTERVAL) % count
+      val shift = if (count == 3) interval % 3 else if (count == 2) interval % 2 else 0
       range(0, 3).foldl([], (acc, i) => if (i < count) acc.append(listed[(i + shift) % count]) else acc)
     }
   }
@@ -63,7 +65,7 @@ module claude_review_keys {
 
   // The attempts a run makes and why it ends.
   pure def simulate(r: Run): { attempts: List[str], final: str } = {
-    val order = tryOrder(r.unix, r.flags)
+    val order = tryOrder(r.interval, r.flags)
     if (order.length() == 0) { attempts: [], final: "unconfigured" }
     else {
       val s = order.foldl({ attempts: [], final: "exhausted", done: false }, (s, key) =>
@@ -94,8 +96,10 @@ module claude_review_keys {
   var order: List[str]
   var attempts: List[str]
   var final: str
-  var previous: Run
-  var previousOrder: List[str]
+  // Only what the rotation check reads of the run before.
+  var previousInterval: int
+  var previousFlags: List[bool]
+  var previousFirst: str
 
   action visit(i: int): bool = {
     val r = RUNS[i]
@@ -103,21 +107,23 @@ module claude_review_keys {
     all {
       index' = i,
       current' = r,
-      order' = tryOrder(r.unix, r.flags),
+      order' = tryOrder(r.interval, r.flags),
       attempts' = outcome.attempts,
       final' = outcome.final,
-      previous' = current,
-      previousOrder' = order,
+      previousInterval' = current.interval,
+      previousFlags' = current.flags,
+      previousFirst' = if (order.length() > 0) order[0] else "none",
     }
   }
   action init = all {
     index' = 0,
     current' = RUNS[0],
-    order' = tryOrder(RUNS[0].unix, RUNS[0].flags),
+    order' = tryOrder(RUNS[0].interval, RUNS[0].flags),
     attempts' = simulate(RUNS[0]).attempts,
     final' = simulate(RUNS[0]).final,
-    previous' = RUNS[0],
-    previousOrder' = tryOrder(RUNS[0].unix, RUNS[0].flags),
+    previousInterval' = RUNS[0].interval,
+    previousFlags' = RUNS[0].flags,
+    previousFirst' = tryOrder(RUNS[0].interval, RUNS[0].flags)[0],
   }
   action step = visit((index + 1) % RUNS.length())
 
@@ -135,8 +141,8 @@ module claude_review_keys {
     (resultOf(current, order[i]) == "ok" and order.indices().forall(j => j >= i or isKeyFailure(resultOf(current, order[j]))))
       implies (attempts.length() == i + 1 and final == "reviewed"))
   val rotates_with_time =
-    (current.unix / INTERVAL == previous.unix / INTERVAL + 1 and current.flags == previous.flags and order.length() > 0)
-      implies order[0] == nextRegistered(current.flags, previousOrder[0])
+    (current.interval == previousInterval + 1 and current.flags == previousFlags and order.length() > 0)
+      implies order[0] == nextRegistered(current.flags, previousFirst)
   val safe = and {
     only_registered_keys,
     no_key_twice,
