@@ -287,6 +287,53 @@ inductive quarantine.quarantine_stream_state.QuarantineStreamState where
 | Idle : quarantine.quarantine_stream_state.QuarantineStreamState
 | Removed : quarantine.quarantine_stream_state.QuarantineStreamState
 
+/-- [fraktor_remote_kernel_domain::remote_watcher::node_reachability::NodeReachability]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.node_reachability.NodeReachability where
+| Reachable : remote_watcher.node_reachability.NodeReachability
+| Unreachable : remote_watcher.node_reachability.NodeReachability
+| Quarantined : remote_watcher.node_reachability.NodeReachability
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::recovery_decision::RecoveryDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/recovery_decision.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.recovery_decision.RecoveryDecision where
+| Recovered : remote_watcher.recovery_decision.RecoveryDecision
+| AlreadyReachable : remote_watcher.recovery_decision.RecoveryDecision
+| BlockedByQuarantine : remote_watcher.recovery_decision.RecoveryDecision
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.reentrancy_decision.ReentrancyDecision where
+| ApplyImmediately : remote_watcher.reentrancy_decision.ReentrancyDecision
+| DeferDuringPublication :
+  remote_watcher.reentrancy_decision.ReentrancyDecision
+| RejectStopped : remote_watcher.reentrancy_decision.ReentrancyDecision
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::unreachable_decision::UnreachableDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.unreachable_decision.UnreachableDecision where
+| IgnoredUnwatched : remote_watcher.unreachable_decision.UnreachableDecision
+| EmitAddressTerminated :
+  Bool →
+  remote_watcher.unreachable_decision.UnreachableDecision
+| AlreadyUnreachable : remote_watcher.unreachable_decision.UnreachableDecision
+| AlreadyQuarantined : remote_watcher.unreachable_decision.UnreachableDecision
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 33:0-36:1
+    Visibility: public -/
+structure remote_watcher.watched_node_state.WatchedNodeState where
+  watched_count : Std.U32
+  reachability : remote_watcher.node_reachability.NodeReachability
+
 /-- [fraktor_remote_kernel_domain::restart_window::RestartWindow]
     Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 29:0-34:1
     Visibility: public -/

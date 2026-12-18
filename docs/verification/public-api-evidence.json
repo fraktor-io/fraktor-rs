@@ -3612,5 +3612,27 @@
       "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
+  },
+  "remote-watcher-domain": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_unreachable_emits_once",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_recovery_clears_unreachable_unless_quarantined",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_register_and_unregister_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_quarantine_blocks_heartbeat_and_recovery",
+      "tools/lean/RemoteDomain/Proofs.lean#reentrancy_decision_spec"
+    ],
+    "mbt": [
+      "remote-watcher"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#countsNonNegative",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#singleAddressTerminated",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#publicationSerialized",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+    ],
+    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
   }
 }
