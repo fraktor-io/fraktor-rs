@@ -71,7 +71,7 @@ impl Serializer for StringSerializer {
     Ok(Self::payload(message)?.as_bytes().to_vec())
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     _manifest: Option<&SerializableType>,
@@ -90,7 +90,7 @@ impl ByteBufferSerializer for StringSerializer {
     buffer.put_slice(Self::payload(message)?.as_bytes()).map_err(SerializationError::from)
   }
 
-  fn from_binary_buffer(
+  fn deserialize_binary_buffer(
     &self,
     buffer: &mut ByteBuffer,
     _manifest: &str,

@@ -34,7 +34,9 @@ use std::{
 
 use fraktor_actor_port::Clock;
 use fraktor_stream_kernel::{
-  async_time::{KeepAliveStage, SharedClock, StageTimerRegistry, StageTimers, TimerFiring, TimerHandler, TimerKey},
+  async_time::{
+    timers::KeepAliveStage, SharedClock, StageTimerRegistry, StageTimers, TimerFiring, TimerHandler, TimerKey,
+  },
   kernel::{
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},

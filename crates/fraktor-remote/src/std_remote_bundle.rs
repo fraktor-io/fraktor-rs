@@ -22,7 +22,7 @@ use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
   StdRemoteClock, StdRemoteTimer,
 };
-use fraktor_remote_kernel::kernel::artery::ArterySettings;
+use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
 /// Entry point wiring `fraktor-remote-adaptor-std` with `fraktor-remote-kernel` settings.

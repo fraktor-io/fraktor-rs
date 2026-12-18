@@ -39,7 +39,8 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphVecSource, LinearStreamProbe};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphVecSource};
+use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 static SEED: AtomicU64 = AtomicU64::new(0);
 

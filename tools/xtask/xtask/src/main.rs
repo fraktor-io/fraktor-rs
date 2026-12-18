@@ -11,6 +11,7 @@ mod claude_review;
 mod crate_boundary;
 mod envelope;
 mod fsm_timer_scan;
+mod ledger_scala_cases;
 mod md_links;
 mod mbt_negative;
 mod merge_group_gate;
@@ -116,6 +117,9 @@ fn run() -> Option<()> {
       process::exit(1);
     }
     return Some(());
+  }
+  if matches!(args.first().map(String::as_str), Some("ledger-scala-cases")) {
+    return ledger_scala_cases::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("crate-boundary")) {
     return crate_boundary::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
