@@ -160,6 +160,16 @@ fn is_target_root(checkout: &Path, dir: &Path) -> bool {
   })
 }
 
+/// Whether `name` in `dir` is a file Cargo compiles as a crate root: `src/lib.rs` or
+/// `src/main.rs` of a package, or the package's `build.rs`.
+fn is_crate_root(dir: &Path, name: &str) -> bool {
+  match name {
+    | "lib.rs" | "main.rs" => dir.ends_with("src") && dir.parent().is_some_and(is_package),
+    | "build.rs" => is_package(dir),
+    | _ => false,
+  }
+}
+
 // Classify on the repository-relative path, so a checkout below `tests` or `target` still counts.
 fn measure(checkout: &Path, files: BTreeSet<PathBuf>) -> Measure {
   let mut found = Measure::default();
@@ -170,6 +180,7 @@ fn measure(checkout: &Path, files: BTreeSet<PathBuf>) -> Measure {
     let leaf = is_leaf(
       paths::is_test_or_build_output(relative),
       relative.parent().is_some_and(|dir| is_target_root(checkout, dir)),
+      is_crate_root(parent, &name.to_string_lossy()),
       file.with_extension("").is_dir(),
       stem == "mod",
     );
