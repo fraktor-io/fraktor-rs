@@ -22,7 +22,6 @@ use core::{
   task::{Context, Poll},
 };
 
-use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::converters::ReadRequest;
 
 use super::{AdapterToStageMessage, SharedBuffer, StreamToAdapterMessage};
@@ -32,6 +31,10 @@ use crate::kernel::{
   stage::callback::AsyncCallback,
   sync::{Arc, LockCell},
 };
+
+#[cfg(test)]
+#[path = "input_stream_adapter_test.rs"]
+mod tests;
 
 const TERMINATED: &str = "Reactive stream is terminated, no reads are possible";
 
@@ -44,7 +47,7 @@ pub struct InputStreamAdapter {
   is_initialized: bool,
   is_active: bool,
   is_stage_alive: bool,
-  detached_chunk: Option<ByteString>,
+  detached_chunk: Option<(Arc<[u8]>, usize)>,
 }
 
 impl InputStreamAdapter {
@@ -66,16 +69,24 @@ impl InputStreamAdapter {
   ///
   /// # Errors
   ///
-  /// Returns [`IllegalArgumentError`] when the first entry is not the start notification.
+  /// Returns the stage failure if it stopped before starting, or [`IllegalArgumentError`] for
+  /// any other unexpected first entry.
   pub fn poll_initialized(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), StreamError>> {
     if self.is_initialized {
       return Poll::Ready(Ok(()));
+    }
+    if !self.is_stage_alive {
+      return Poll::Ready(Err(StreamError::from_message(TERMINATED)));
     }
     Poll::Ready(match self.poll_entry(cx) {
       | None => return Poll::Pending,
       | Some(StreamToAdapterMessage::Initialized) => {
         self.is_initialized = true;
         Ok(())
+      },
+      | Some(StreamToAdapterMessage::Failed(error)) => {
+        self.is_stage_alive = false;
+        Err(error)
       },
       | Some(entry) => Err(StreamError::from_error(IllegalArgumentError::requirement_failed(&format!(
         "First message must be Initialized notification, got {entry:?}"
@@ -102,8 +113,7 @@ impl InputStreamAdapter {
     begin: usize,
     length: usize,
   ) -> Poll<Result<Option<usize>, StreamError>> {
-    let request = ReadRequest::new(saturating_i32(array.len()), saturating_i32(begin), saturating_i32(length));
-    if !request.is_valid() {
+    if !valid_read(array.len(), begin, length) {
       return Poll::Ready(Err(StreamError::from_error(IllegalArgumentError::requirement_failed(
         "array size must be > 0, begin and length >= 0 and begin + length <= array length",
       ))));
@@ -114,31 +124,21 @@ impl InputStreamAdapter {
     if !self.is_active {
       return Poll::Ready(Err(StreamError::from_message(TERMINATED)));
     }
+    if !self.is_stage_alive {
+      return Poll::Ready(Ok(None));
+    }
     match self.poll_initialized(cx) {
       | Poll::Ready(Ok(())) => {},
       | Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
       | Poll::Pending => return Poll::Pending,
     }
-    if !self.is_stage_alive {
-      return Poll::Ready(Ok(None));
-    }
     if self.detached_chunk.is_none() {
-      match self.poll_entry(cx) {
-        | None => return Poll::Pending,
-        | Some(StreamToAdapterMessage::Data(data)) => self.detached_chunk = Some(data),
-        | Some(StreamToAdapterMessage::Finished) => {
-          self.is_stage_alive = false;
-          return Poll::Ready(Ok(None));
-        },
-        | Some(StreamToAdapterMessage::Failed(error)) => {
-          self.is_stage_alive = false;
-          return Poll::Ready(Err(error));
-        },
-        | Some(StreamToAdapterMessage::Initialized) => {
-          return Poll::Ready(Err(StreamError::from_error(IllegalStateError::new(
-            "message 'Initialized' must come first",
-          ))));
-        },
+      let Some(entry) = self.poll_entry(cx) else {
+        return Poll::Pending;
+      };
+      self.detach(entry)?;
+      if !self.is_stage_alive {
+        return Poll::Ready(Ok(None));
       }
     }
     Poll::Ready(self.read_bytes(array, begin, length).map(Some))
@@ -161,55 +161,50 @@ impl InputStreamAdapter {
     entry
   }
 
+  fn detach(&mut self, entry: StreamToAdapterMessage) -> Result<(), StreamError> {
+    match entry {
+      | StreamToAdapterMessage::Data(data) => self.detached_chunk = Some((data.to_array_unsafe(), 0)),
+      | StreamToAdapterMessage::Finished => self.is_stage_alive = false,
+      | StreamToAdapterMessage::Failed(error) => {
+        self.is_stage_alive = false;
+        return Err(error);
+      },
+      | StreamToAdapterMessage::Initialized => {
+        return Err(StreamError::from_error(IllegalStateError::new("message 'Initialized' must come first")));
+      },
+    }
+    Ok(())
+  }
+
   fn read_bytes(&mut self, array: &mut [u8], begin: usize, length: usize) -> Result<usize, StreamError> {
-    let available_in_chunk = self.detached_chunk.as_ref().map_or(0, ByteString::len);
-    let read = self.get_data(array, begin, length)?;
+    let available_in_chunk = self.detached_chunk.as_ref().map_or(0, |(bytes, offset)| bytes.len() - offset);
+    let mut read = 0;
+    while let Some((bytes, offset)) = self.detached_chunk.take() {
+      let count = (bytes.len() - offset).min(length - read);
+      array[begin + read..begin + read + count].copy_from_slice(&bytes[offset..offset + count]);
+      read += count;
+      if offset + count < bytes.len() {
+        self.detached_chunk = Some((bytes, offset + count));
+        break;
+      }
+      if read == length {
+        break;
+      }
+      let Some(entry) = self.shared.with(SharedBuffer::try_poll) else {
+        break;
+      };
+      self.detach(entry)?;
+    }
     if read >= available_in_chunk {
       self.send_to_stage.invoke(AdapterToStageMessage::ReadElementAcknowledgement);
     }
     Ok(read)
   }
-
-  fn get_data(&mut self, array: &mut [u8], mut begin: usize, mut length: usize) -> Result<usize, StreamError> {
-    let mut got = 0;
-    while let Some(data) = self.grab_data_chunk()? {
-      let size = data.len();
-      if size > length {
-        data.copy_to_array(array, begin, length);
-        self.detached_chunk = Some(data.drop(length));
-        return Ok(got + length);
-      }
-      data.copy_to_array(array, begin, size);
-      self.detached_chunk = None;
-      got += size;
-      if size == length {
-        break;
-      }
-      begin += size;
-      length -= size;
-    }
-    Ok(got)
-  }
-
-  fn grab_data_chunk(&mut self) -> Result<Option<ByteString>, StreamError> {
-    if let Some(chunk) = &self.detached_chunk {
-      return Ok(Some(chunk.clone()));
-    }
-    match self.shared.with(SharedBuffer::try_poll) {
-      | Some(StreamToAdapterMessage::Data(data)) => {
-        self.detached_chunk = Some(data.clone());
-        Ok(Some(data))
-      },
-      | Some(StreamToAdapterMessage::Finished) => {
-        self.is_stage_alive = false;
-        Ok(None)
-      },
-      | Some(StreamToAdapterMessage::Failed(error)) => Err(error),
-      | Some(StreamToAdapterMessage::Initialized) | None => Ok(None),
-    }
-  }
 }
 
-fn saturating_i32(value: usize) -> i32 {
-  i32::try_from(value).unwrap_or(i32::MAX)
+fn valid_read(size: usize, begin: usize, length: usize) -> bool {
+  match (i32::try_from(size), i32::try_from(begin), i32::try_from(length)) {
+    | (Ok(size), Ok(begin), Ok(length)) => ReadRequest::new(size, begin, length).is_valid(),
+    | _ => size > 0 && begin <= size && length <= size - begin,
+  }
 }

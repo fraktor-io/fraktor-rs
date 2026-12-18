@@ -52,6 +52,8 @@ scenarios:
   SCN-SSC-002:
     quint_runs:
     - inputStreamAbruptStopWakesReaderTest
+    - inputStreamDroppedBeforeStartTest
+    - inputStreamReadThroughFailureTest
     - inputStreamCloseCompletesStageTest
     - inputStreamCloseDropsDetachedChunkTest
     quint_invariants:
@@ -59,6 +61,11 @@ scenarios:
     - ackOnlyAfterChunkConsumed
     quint_actions:
     - sinkAbruptStop
+    - initDropped
+    - readerInitFailed
+    - sinkUpstreamFails
+    - readerReadThroughFailure
+    - readerAfterFailure
     - readerInit
     - readerSeeMarker
     - sinkOnPush

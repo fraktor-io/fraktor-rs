@@ -33,7 +33,7 @@ use std::{
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  error::StreamError,
+  error::{AbruptStageTerminationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   io::input_stream_sink::{InputStreamAdapter, InputStreamSinkStage},
   operators::SinkStage,
@@ -46,6 +46,10 @@ const CHUNK: usize = 4;
 const EVENTS: usize = 100;
 const UPSTREAM: usize = 0;
 const SINK: usize = 1;
+
+fn chunk_bytes(id: u8) -> [u8; CHUNK] {
+  [id, 0x55, 0xaa, !id]
+}
 
 struct Upstream;
 
@@ -74,10 +78,8 @@ impl Adapter {
     let (sink, reader) = InputStreamSinkStage::default().create_logic_and_materialized_value(0, &cx).unwrap();
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(Upstream));
-    let mut interpreter =
+    let interpreter =
       GraphInterpreter::new(vec![upstream, sink], vec![Connection::new(Some((UPSTREAM, 0)), Some((SINK, 0)))]);
-    interpreter.init();
-    interpreter.execute(EVENTS);
     Self {
       interpreter,
       reader,
@@ -114,6 +116,23 @@ impl Adapter {
     }
   }
 
+  fn read_through_failure(&mut self) -> Result<(), String> {
+    let mut array = [0_u8; CHUNK];
+    let before = self.queued();
+    let poll = self.reader.poll_read(&mut Context::from_waker(Waker::noop()), &mut array, 0, CHUNK);
+    self.acks_sent += self.queued().saturating_sub(before);
+    match poll {
+      | Poll::Ready(Err(error)) if error.to_string() == "upstream failed" => {
+        assert_eq!(&array[..self.remaining], &chunk_bytes(self.pushed)[CHUNK - self.remaining..]);
+        self.reader_result = 2;
+        self.chunks_dropped += 1;
+        self.remaining = 0;
+        Ok(())
+      },
+      | result => Err(format!("expected upstream failure after the chunk suffix, got {result:?}")),
+    }
+  }
+
   fn consume(&mut self, mut bytes: &[u8]) {
     while !bytes.is_empty() {
       if self.remaining == 0 {
@@ -122,7 +141,8 @@ impl Adapter {
       }
       let take = bytes.len().min(self.remaining);
       let expected = u8::try_from(self.chunks_taken).unwrap();
-      assert!(bytes[..take].iter().all(|byte| *byte == expected), "read {bytes:?} outside chunk {expected}");
+      let start = CHUNK - self.remaining;
+      assert_eq!(&bytes[..take], &chunk_bytes(expected)[start..start + take], "chunk {expected}");
       self.remaining -= take;
       bytes = &bytes[take..];
     }
@@ -144,10 +164,15 @@ impl Adapter {
 
   fn apply(&mut self, action: &str) -> Result<(), String> {
     match action {
-      | "init" => Ok(()),
+      | "init" => {
+        self.interpreter.init();
+        self.interpreter.execute(EVENTS);
+        Ok(())
+      },
       | "sinkOnPush" => {
         self.pushed += 1;
-        let chunk = ByteString::from_array(&[self.pushed; CHUNK], 0, CHUNK);
+        let bytes = chunk_bytes(self.pushed);
+        let chunk = ByteString::from_array(&bytes, 0, 2).concat(&ByteString::from_array(&bytes, 2, 2));
         self.upstream(|cx| cx.push(OutletId::new(0), chunk).map_err(|error| format!("{error:?}")))
       },
       | "sinkUpstreamFinish" => self.upstream(|cx| {
@@ -158,10 +183,18 @@ impl Adapter {
         cx.fail(OutletId::new(0), StreamError::from_message("upstream failed"));
         Ok(())
       }),
-      | "sinkAbruptStop" => {
+      | "initDropped" | "sinkAbruptStop" => {
         self.interpreter.finish();
         Ok(())
       },
+      | "readerInitFailed" => match self.reader.poll_initialized(&mut Context::from_waker(Waker::noop())) {
+        | Poll::Ready(Err(error)) if error.downcast_ref::<AbruptStageTerminationError>().is_some() => {
+          self.reader_result = 2;
+          Ok(())
+        },
+        | result => Err(format!("expected abrupt stage termination, got {result:?}")),
+      },
+      | "readerReadThroughFailure" => self.read_through_failure(),
       | "readerInit" => {
         match self.reader.poll_initialized(&mut Context::from_waker(Waker::noop())) {
           | Poll::Ready(Err(_)) => self.reader_result = 2,
@@ -177,7 +210,7 @@ impl Adapter {
         self.read(if self.remaining == 0 { CHUNK } else { self.remaining });
         Ok(())
       },
-      | "readerSeeMarker" => {
+      | "readerSeeMarker" | "readerAfterFailure" => {
         self.read(CHUNK);
         Ok(())
       },
@@ -203,7 +236,7 @@ impl Adapter {
       detached: self.remaining > 0,
       pulled: self.interpreter.with_stage_context(SINK, |cx| cx.has_been_pulled(InletId::new(0))).unwrap_or(false),
       init_pending: !self.reader.is_initialized(),
-      stage_alive: !self.interpreter.stage(SINK).is_finalized(),
+      stage_alive: !self.interpreter.is_finished() && !self.interpreter.stage(SINK).is_finalized(),
       reader_result: self.reader_result,
     }
   }
@@ -285,7 +318,7 @@ fn replay(json: &str, count: usize) -> Result<(), Divergence> {
 
 #[test]
 fn input_stream_adapter_replays_reader_runs() {
-  if let Err(divergence) = replay(include_str!("io_stream_converters_input_traces.json"), 8) {
+  if let Err(divergence) = replay(include_str!("io_stream_converters_input_traces.json"), 10) {
     panic!("the real stage diverged from the model: {divergence:?}");
   }
 }
