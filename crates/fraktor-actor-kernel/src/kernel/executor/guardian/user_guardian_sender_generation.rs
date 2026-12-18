@@ -14,15 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Internal timer envelope that does not reset the actor's receive timeout.
+/// Identifies the failure sender record that `/user` holds during a receive.
+#[derive(Clone, Copy)]
+pub(in super::super) struct UserGuardianSenderGeneration(u64);
 
-use super::{NotInfluenceReceiveTimeout, TimerMsgHeader};
+impl UserGuardianSenderGeneration {
+  pub(in super::super) const fn initial() -> Self {
+    Self(0)
+  }
 
-/// Internal timer message wrapper for user messages that do not influence
-/// receive timeout.
-///
-/// Mirrors `TimerSchedulerImpl.NotInfluenceReceiveTimeoutTimerMsg`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct NotInfluenceReceiveTimeoutTimerMsg(pub(crate) TimerMsgHeader);
+  pub(in super::super) fn advance(&mut self) {
+    self.0 += 1;
+  }
 
-impl NotInfluenceReceiveTimeout for NotInfluenceReceiveTimeoutTimerMsg {}
+  pub(in super::super) fn matches(self, started_with: Self) -> bool {
+    self.0 == started_with.0
+  }
+}
