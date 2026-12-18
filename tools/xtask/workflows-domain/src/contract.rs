@@ -219,3 +219,54 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
     ),
   ),
 ];
+
+/// Draft Ready uses the same job identities as the workflow checker.
+pub struct ReadyJob {
+  pub file: &'static str,
+  pub workflow: &'static str,
+  pub job: &'static str,
+  pub check: &'static str,
+}
+
+pub const READY_JOBS: &[ReadyJob] = &[
+  ReadyJob {
+    file: "pr-readiness-tests.yml",
+    workflow: "PR readiness tests",
+    job: "readiness-tests",
+    check: "readiness-tests",
+  },
+  ReadyJob {
+    file: "requirements-trace.yml",
+    workflow: "Requirements trace",
+    job: "trace",
+    check: "Requirements trace (changed)",
+  },
+  ReadyJob {
+    file: "ledger-domain-differential.yml",
+    workflow: "Ledger Domain Differential",
+    job: "compare",
+    check: "Ledger domain against the ledger tools",
+  },
+];
+
+pub const READY_IF: &str = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
+pub const PR_ACTIONS: &[&str] = &["opened", "synchronize", "reopened", "ready_for_review"];
+
+// Pin both ends of workflow_run routing and the Docs selector that feeds its gate.
+// Each digest covers triggers, run-name and each job's condition, needs and outputs.
+pub const DRAFT_ROUTES: &[(&str, &str)] = &[
+  ("security.yml", "b8cec2cc8cc57eb3dec6e53ac5f17cac4b817c72a57f70f7a0221b5b6f40e700"),
+  ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
+  ("quint-verify.yml", "c55c4814dba3e51209bb6a309d4d99612a4003aa80638e9c6765c489844ea405"),
+  ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
+  ("docs-ci.yml", "2774c25716770ec99470740d51dddceaba89a77d5a4f5b6e3d44c4144c5fb419"),
+];
+
+pub fn pinned_files() -> impl Iterator<Item = &'static str> {
+  EVENTS
+    .iter()
+    .map(|(file, _)| *file)
+    .chain(["ignored-tests.yml"])
+    .chain(READY_JOBS.iter().map(|job| job.file))
+    .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
+}

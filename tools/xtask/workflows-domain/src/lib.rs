@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
-mod contract;
+pub mod contract;
 pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS,
   LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,

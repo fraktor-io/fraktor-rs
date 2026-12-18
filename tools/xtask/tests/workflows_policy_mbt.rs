@@ -8,7 +8,7 @@ use std::{
   process::{id, Command},
   sync::OnceLock,
 };
-use workflows_domain::{EVENTS, LINTS, TESTS};
+use workflows_domain::{contract::pinned_files, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -106,7 +106,7 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
-  for file in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
+  for file in pinned_files() {
     if matches!(file, "ci.yml" | "main-pr-ci.yml") {
       continue;
     }
@@ -185,5 +185,40 @@ fn rejects_ignored_test_fail_fast() {
         (Some(1), Some(reason.as_str())),
       );
     }
+  }
+}
+
+#[test]
+fn rejects_draft_routing_drift() {
+  let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
+  let valid = &trace["states"][0];
+  let root = tempfile::tempdir().unwrap();
+  let workflows = root.path().join(".github/workflows");
+  fs::create_dir_all(&workflows).unwrap();
+  assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
+  let marker = "endsWith(github.event.workflow_run.display_title, ' Ready')";
+  for (file, from, to) in [
+    ("pr-readiness-tests.yml", "github.event.pull_request.draft == false", "true"),
+    ("requirements-trace.yml", ", ready_for_review", ""),
+    ("ledger-domain-differential.yml", "github.event.pull_request.draft == false", "true"),
+    ("labeler.yml", marker, "true"),
+    ("security.yml", "&& 'Draft'", "&& 'Ready'"),
+    ("quint-verify.yml", "&& 'Draft'", "&& 'Ready'"),
+    ("quint-result-record.yml", marker, "true"),
+    ("docs-ci.yml", "&& 'false' || steps.detect", "&& 'true' || steps.detect"),
+  ] {
+    let path = workflows.join(file);
+    let original = fs::read_to_string(&path).unwrap();
+    let mut changed = original.clone();
+    mutate(&mut changed, from, to);
+    fs::write(&path, changed).unwrap();
+    let output = cli(root.path()).output().unwrap();
+    let reason = format!("Draft routing changed in {file}");
+    assert_eq!(
+      (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
+      (Some(1), Some(reason.as_str())),
+      "{file} accepted {to} in place of {from}"
+    );
+    fs::write(path, original).unwrap();
   }
 }

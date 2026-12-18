@@ -15,9 +15,10 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE,
-  SONAR, TESTS,
+  accepts_workflow, action_allowed,
+  contract::{pinned_files, DRAFT_ROUTES, PR_ACTIONS, READY_IF, READY_JOBS},
+  should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE,
+  IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -298,8 +299,9 @@ fn validate(needs: Option<Value>) -> Check {
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
+    draft_routing(name, &doc)?;
   }
-  for name in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
+  for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
     }
@@ -339,6 +341,33 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
   }
   if readers != ISSUE_READERS {
     return Err(format!("lock-issues runs in jobs {readers:?}, expected {ISSUE_READERS:?}").into());
+  }
+  Ok(())
+}
+
+fn draft_routing(name: &str, doc: &Value) -> Check {
+  let error = || format!("Draft routing changed in {name}");
+  if let Some(expected) = READY_JOBS.iter().find(|j| j.file == name) {
+    let jobs = doc["jobs"].as_object().ok_or_else(error)?;
+    let job = jobs.get(expected.job).ok_or_else(error)?;
+    if jobs.len() != 1
+      || doc["name"] != expected.workflow
+      || job["name"].as_str().unwrap_or(expected.job) != expected.check
+      || doc["on"]["pull_request"]["types"] != json!(PR_ACTIONS)
+      || job["if"] != READY_IF
+    {
+      return Err(error().into());
+    }
+  }
+  if let Some((_, expected)) = DRAFT_ROUTES.iter().find(|(file, _)| *file == name) {
+    let mut jobs = Map::new();
+    for (id, job) in doc["jobs"].as_object().ok_or_else(error)? {
+      jobs.insert(id.clone(), json!([job["if"], job["needs"], job["outputs"]]));
+    }
+    let actual = digest(&json!([doc["on"], doc["run-name"], jobs]));
+    if actual != *expected {
+      return Err(error().into());
+    }
   }
   Ok(())
 }

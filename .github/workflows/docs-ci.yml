@@ -3,7 +3,7 @@ name: Docs CI
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   push:
@@ -32,7 +32,8 @@ jobs:
     outputs:
       run-website: ${{ steps.detect.outputs.run-website }}
       run-semantic-verify: ${{ steps.detect.outputs.run-semantic-verify }}
-      run_docs_hygiene: ${{ steps.detect.outputs.run_docs_hygiene }}
+      # Main PR CI checks hygiene and links in both fast-gates and docs-check.
+      run_docs_hygiene: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'false' || steps.detect.outputs.run_docs_hygiene }}
       docs-changed: ${{ steps.detect.outputs.docs-changed }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

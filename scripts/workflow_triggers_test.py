@@ -4060,7 +4060,7 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
     for name, job in jobs.items():
         if (
             job.get("if")
-            != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}"
+            != "${{ github.event_name == 'schedule' || (github.event.workflow_run.event == 'pull_request' && endsWith(github.event.workflow_run.display_title, ' Ready')) }}"
         ):
             errors.append(f"{name}: missing PR guard")
         if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:
