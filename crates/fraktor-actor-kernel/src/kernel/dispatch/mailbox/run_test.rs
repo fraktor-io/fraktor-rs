@@ -32,8 +32,8 @@ use portable_atomic::Ordering;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
-use crate::kernel::dispatch::Mailbox;
-use crate::kernel::dispatch::MailboxCell;
+use crate::kernel::dispatch::mailbox::Mailbox;
+use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::Next;
 use crate::kernel::dispatch::RunLimits;
 use crate::kernel::dispatch::RunOutcome;
@@ -373,8 +373,9 @@ mod unwind {
   use crate::kernel::actor::actor_ref::next_actor_ref;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
   use crate::kernel::dispatch::calling_thread::ManualTask;
-  use crate::kernel::dispatch::Mailbox;
-  use crate::kernel::dispatch::MailboxCell;
+  use crate::kernel::dispatch::mailbox::Mailbox;
+  use crate::kernel::dispatch::mailbox::MailboxCell;
+  use crate::kernel::dispatch::mailbox::MailboxRun;
   use crate::kernel::dispatch::Next;
   use crate::kernel::dispatch::RestartCause;
   use crate::kernel::dispatch::RunLimits;
@@ -472,7 +473,7 @@ mod unwind {
       assert!(Mailbox::send(&self.mailbox, envelope(value)).is_ok());
     }
 
-    fn take_run(&self) -> dispatch::MailboxRun<Fragile> {
+    fn take_run(&self) -> MailboxRun<Fragile> {
       match self.executor.pop() {
         | Some((ManualTask::Run(run), None)) => run,
         | _ => panic!("no run waits"),
@@ -775,7 +776,7 @@ mod single_system_allocation {
   use std::thread_local;
 
   use crate::kernel::dispatch::{
-    Mailbox, MailboxCell, Next, RunLimits, RunOutcome, SystemMessage, Throughput, UnboundedQueue,
+    mailbox::Mailbox, mailbox::MailboxCell, Next, RunLimits, RunOutcome, SystemMessage, Throughput, UnboundedQueue,
   };
   use crate::kernel::message::Envelope;
   use crate::kernel::sync::{Arc, SpinLockFactory};
@@ -1190,9 +1191,9 @@ mod std_locks {
     use crate::kernel::actor::actor_path::ActorPath;
     use crate::kernel::actor::actor_path::RootActorPath;
     use crate::kernel::actor::actor_ref::next_actor_ref;
-    use crate::kernel::dispatch::Mailbox;
-    use crate::kernel::dispatch::MailboxCell;
-    use crate::kernel::dispatch::MailboxRun;
+    use crate::kernel::dispatch::mailbox::Mailbox;
+    use crate::kernel::dispatch::mailbox::MailboxCell;
+    use crate::kernel::dispatch::mailbox::MailboxRun;
     use crate::kernel::dispatch::Next;
     use crate::kernel::dispatch::RunLimits;
     use crate::kernel::dispatch::RunOutcome;

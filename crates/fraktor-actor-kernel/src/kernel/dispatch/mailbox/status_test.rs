@@ -27,7 +27,7 @@ use portable_atomic::Ordering;
 use super::MailboxStatus;
 
 // Replays specs/mailbox_scheduling.qnt traces on the status word (#739).
-mod mailbox_scheduling_mbt_test;
+mod scheduling_mbt_test;
 
 /// The status part of the Quint state (`closed`, `scheduled`, `suspendCount`,
 /// `sysFlag`), changed as the actions of the spec change it.

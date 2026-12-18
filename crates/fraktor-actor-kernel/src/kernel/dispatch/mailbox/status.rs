@@ -19,7 +19,7 @@
 use portable_atomic::{AtomicU32, Ordering};
 
 #[cfg(test)]
-#[path = "mailbox_status_test.rs"]
+#[path = "status_test.rs"]
 mod tests;
 
 const CLOSED: u32 = 1;

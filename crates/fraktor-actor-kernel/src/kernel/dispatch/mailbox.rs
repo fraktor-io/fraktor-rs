@@ -16,6 +16,12 @@
 
 //! The mailbox of one actor.
 
+mod cell;
+mod dispatcher_observer;
+mod gate;
+mod run;
+mod status;
+
 use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::{mem, time::Duration};
 
@@ -25,9 +31,8 @@ use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, DispatcherObserver, MailboxCell, MailboxGate, MailboxRun,
-    MailboxStatus, MessageQueue, Next, Offer, PoolAttachment, ReservationTracker, RunLimits, SenderAdmissions,
-    SystemBatch, SystemMessage, Throughput, UnstartedQueue,
+    AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, MessageQueue, Next, Offer, PoolAttachment,
+    ReservationTracker, RunLimits, SenderAdmissions, SystemBatch, SystemMessage, Throughput, UnstartedQueue,
   },
   executor::{ActorCell, TerminatedNotice, WatchKey},
   message::{Envelope, Message},
@@ -40,6 +45,12 @@ use crate::kernel::{
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
+
+pub(crate) use cell::MailboxCell;
+use dispatcher_observer::DispatcherObserver;
+pub(crate) use gate::MailboxGate;
+pub(crate) use run::MailboxRun;
+pub(crate) use status::MailboxStatus;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]

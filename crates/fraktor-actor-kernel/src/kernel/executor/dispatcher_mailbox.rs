@@ -59,8 +59,8 @@ use crate::kernel::{
     ConfigurationException, Props,
   },
   dispatch::{
-    BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, DispatcherKind, DispatcherPool,
-    Dispatchers, ExecutionContextExecutor, LazyDispatcherExecutor, LoggerQueue, Mailbox, MessageDispatcher,
+    mailbox::Mailbox, BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, DispatcherKind,
+    DispatcherPool, Dispatchers, ExecutionContextExecutor, LazyDispatcherExecutor, LoggerQueue, MessageDispatcher,
     MessageDispatcherInterceptor, MessageQueue, RunLimits, SystemMessage, Throughput, Ticket, UnboundedQueue,
     UnstartedQueue, DEFAULT_DISPATCHER_ID,
   },

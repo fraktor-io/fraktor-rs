@@ -28,7 +28,7 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
-use crate::kernel::dispatch::MailboxCell;
+use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::MessageQueue;
 use crate::kernel::dispatch::Next;
 use crate::kernel::dispatch::RunLimits;
@@ -922,7 +922,7 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Returns the status word of the mailbox, for a replay that moves it
-  /// step by step (`mailbox_scheduling_mbt_test.rs`).
+  /// step by step (`mailbox/scheduling_mbt_test.rs`).
   pub(crate) fn status_for_replay(&self) -> &super::MailboxStatus {
     &self.status
   }

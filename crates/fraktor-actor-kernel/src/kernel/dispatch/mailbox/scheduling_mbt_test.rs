@@ -77,8 +77,11 @@ use crate::kernel::{
   actor::actor_ref::next_actor_ref,
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    AcquireCell, DispatcherPool, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next, RunLimits, SystemMessage,
-    Throughput, UnboundedQueue,
+    mailbox::Mailbox,
+    mailbox::MailboxCell,
+    mailbox::MailboxRun,
+    mailbox::MailboxStatus,
+    AcquireCell, DispatcherPool, Next, RunLimits, SystemMessage, Throughput, UnboundedQueue,
   },
   executor::NoOpBoundary,
   message::{Envelope, Message},

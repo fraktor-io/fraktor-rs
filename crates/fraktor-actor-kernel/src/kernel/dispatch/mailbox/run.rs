@@ -20,16 +20,16 @@ use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 
 use crate::kernel::dispatch::calling_thread::ManualTask;
+use crate::kernel::dispatch::mailbox::Mailbox;
+use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::AcquireCell;
-use crate::kernel::dispatch::Mailbox;
-use crate::kernel::dispatch::MailboxCell;
 use crate::kernel::dispatch::RunOutcome;
 use crate::kernel::dispatch::RunReport;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
-#[path = "mailbox_run_test.rs"]
+#[path = "run_test.rs"]
 mod tests;
 
 /// The right to run one mailbox once, held by whoever won its scheduled bit.

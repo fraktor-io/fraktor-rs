@@ -113,9 +113,12 @@ use crate::kernel::{
   },
   dispatch::{
     calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
+    mailbox::Mailbox,
+    mailbox::MailboxCell,
+    mailbox::MailboxRun,
     ActorInitializationException, CauseOrigin, DispatchFailureReporting, DispatcherKind, Dispatchers, Failure,
-    InitializationWrapper, LoggerQueue, Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RestartCause,
-    RunOutcome as MailboxOutcome, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
+    InitializationWrapper, LoggerQueue, Next, ReservationTracker, RestartCause, RunOutcome as MailboxOutcome,
+    SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   event::{DeadLetterListener, EventStream, EventStreamBus, EventStreamBusWeak},
   executor::{
