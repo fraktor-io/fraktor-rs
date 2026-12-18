@@ -2765,7 +2765,14 @@ class LineCountWorkflowTests(unittest.TestCase):
                 "GITHUB_SHA": "0" * 40,
                 "GITHUB_REF_NAME": "main",
             }
-            res = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True, check=False)
+            res = subprocess.run(
+                ["bash", "-c", step["run"]],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             text = summary.read_text(encoding="utf-8")
             self.assertIn("| Rust | 1 | 23 | 12 | 8 | 3 |", text)
@@ -3002,7 +3009,9 @@ def _run_publish(
         f'  n=$(($(cat "{count}" 2>/dev/null || echo 0) + 1)); echo "$n" > "{count}"\n'
         f'  if [ "$n" -le {racers} ]; then\n'
         + (
-            f'    newer=$("{real_git}" -C "{bare}" commit-tree -p refs/heads/main -m newer'
+            # The step's env has no git identity, and Linux runners cannot guess one (#1217).
+            f'    newer=$("{real_git}" -C "{bare}" -c user.name=Racer -c user.email=racer@example.invalid'
+            f' commit-tree -p refs/heads/main -m newer'
             f' "$("{real_git}" -C "{bare}" rev-parse refs/heads/main^{{tree}})")\n'
             f'    "{real_git}" -C "{bare}" update-ref refs/heads/main "$newer"\n'
             if newer_main
@@ -3024,16 +3033,30 @@ def _run_publish(
         "HOME": str(root),
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_COUNT": "2",
         "GIT_CONFIG_KEY_0": f"url.{bare}.insteadOf",
         "GIT_CONFIG_VALUE_0": f"https://github.com/{REPOSITORY}.git",
+        # Git guesses a committer from the host's user and domain where it can, and the CI runner
+        # has no domain to guess from; no guessing here, so every host behaves like that runner.
+        "GIT_CONFIG_KEY_1": "user.useConfigOnly",
+        "GIT_CONFIG_VALUE_1": "true",
         "RUNNER_TEMP": str(root),
         "GITHUB_STEP_SUMMARY": str(summary),
         "GITHUB_REPOSITORY": REPOSITORY,
         "GITHUB_SHA": sha,
         "BADGES_TOKEN": TOKEN,
     }
-    res = subprocess.run(["bash", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    # A socket on stdin makes bash treat itself as a remote shell and read the system bashrc, which can
+    # rebuild PATH without the shim; the step reads no stdin.
+    res = subprocess.run(
+        ["bash", "-c", step["run"]],
+        cwd=ROOT,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     log = root / "git-argv.log"
     if not log.exists():
         found = subprocess.run(["bash", "-c", "type -a git"], env=env, capture_output=True, text=True, check=False)
@@ -3150,6 +3173,7 @@ class LineCountKeepsCoverageBadgeTests(unittest.TestCase):
             (root / "badges" / name).write_text(text, encoding="utf-8")
         step = next(s for s in workflow["steps"] if s.get("name") == "Publish badges branch")
         self.summary = root / "summary.md"
+        self.counted = sha
         return _run_publish(step, root, bare, sha, len(racers), newer_main), bare
 
     def test_an_older_run_never_overwrites_badges_a_newer_main_published(self):
@@ -3157,6 +3181,7 @@ class LineCountKeepsCoverageBadgeTests(unittest.TestCase):
         commit can lose the lease to a run for a newer main; it must then stop, not republish."""
         newer = {"loc.json": '{"message":"newer"}', "loc-rust.json": '{"message":"newer"}', "coverage.json": COVERAGE}
         res, bare = self.run_publish([newer], newer_main=True)
+        self.assertNotEqual(_git("-C", str(bare), "rev-parse", "main"), self.counted, "the racer moved main")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(_badges_tree(bare), newer)
         self.assertIn("Skipped badge publish: main is at", self.summary.read_text(encoding="utf-8"))
