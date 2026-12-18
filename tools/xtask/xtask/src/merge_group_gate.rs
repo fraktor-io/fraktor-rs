@@ -86,7 +86,7 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
   )?;
   check_wf(root, "lean-verify.yml", &["name: Lean Verify Gate", "merge_group:"])?;
   check_wf(root, "quint-result-record.yml", &["github.event.workflow_run.event == 'pull_request'"])?;
-  check_wf(root, "quint-net.yml", &["github.event.workflow_run.event == 'push'"])?;
+  check_wf(root, "quint-net.yml", &["github.event.workflow_run.event == 'schedule'"])?;
   check_wf(root, "pr-readiness.yml", &["workflows: [PR Review Signal]"])
 }
 

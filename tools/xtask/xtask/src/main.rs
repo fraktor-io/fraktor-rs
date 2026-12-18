@@ -16,6 +16,7 @@ mod md_links;
 mod merge_group_gate;
 mod quint_shards;
 mod trace_read;
+mod workflow_route;
 use xtask_domain::selection::{select, Change};
 
 fn oid(s: &str) -> bool {
@@ -131,6 +132,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("claude-review")) {
     return claude_review::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("workflow-route")) {
+    return workflow_route::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();

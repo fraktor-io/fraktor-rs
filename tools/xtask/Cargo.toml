@@ -29,6 +29,10 @@ name = "md_links_mbt"
 path = "xtask/tests/md_links_mbt.rs"
 
 [[test]]
+name = "workflow_routing_mbt"
+path = "xtask/tests/workflow_routing_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -47,6 +51,7 @@ bypass-merge-domain = { path = "bypass-merge-domain" }
 claude-review-domain = { path = "claude-review-domain" }
 crate-boundary-domain = { path = "crate-boundary-domain" }
 fsm-timer-scan-domain = { path = "fsm-timer-scan-domain" }
+md-links-domain = { path = "md-links-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 tempfile = "3"
 workflows-domain = { path = "workflows-domain" }

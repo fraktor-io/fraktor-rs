@@ -18,14 +18,9 @@
 //!
 //! Mirrors `org.apache.pekko.actor.typed.pubsub`.
 
-mod topic;
+pub mod topic;
 mod topic_behavior;
-mod topic_command;
 mod topic_command_kind;
-mod topic_stats;
 
-pub use topic::Topic;
 pub(crate) use topic_behavior::TopicBehavior;
-pub use topic_command::TopicCommand;
 pub(crate) use topic_command_kind::TopicCommandKind;
-pub use topic_stats::TopicStats;
