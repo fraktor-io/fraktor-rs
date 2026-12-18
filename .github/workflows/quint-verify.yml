@@ -5,11 +5,12 @@ run-name: >-
 # Quint Verify checks the specs themselves, so it runs on main only, never on
 # a pull request or merge group (owner decision of 2026-12-19): every
 # registered spec in seven PR-budget shards once an hour, and every spec with
-# its full budget once a week. Until the schedules on main fire again (#1349),
-# Marshal starts the hourly shards by workflow_dispatch. Quint Net opens a bug
-# issue for a failed run. The PR jobs below (changes, quint-verify-pr,
-# quint-verify-full-changed, gate) no longer start; they stay until the
-# MergeGroupGate model, which describes them, is regenerated without them.
+# its full budget once a week. GitHub delivers the hourly cron late and rarely,
+# so heavy-dispatch.yml also starts the hourly shards by a workflow_dispatch
+# without a spec (#1349). Quint Net opens a bug issue for a failed run. The PR
+# jobs below (changes, quint-verify-pr, quint-verify-full-changed, gate) no
+# longer start; they stay until the MergeGroupGate model, which describes
+# them, is regenerated without them.
 on:
   schedule:
     # Weekly Sunday 03:00 JST (Saturday 18:00 UTC): the Full run.
@@ -476,9 +477,9 @@ jobs:
         run: python3 scripts/quint_time_margin.py
 
   # Every registered spec in seven PR-budget shards: the hourly cron, and a
-  # manual run without a spec, which Marshal starts every hour until the
-  # schedules on main fire again (#1349). Each spec stops at its cutoff, 120
-  # seconds or its registered timeout_sec if longer (#1936).
+  # workflow_dispatch without a spec, which heavy-dispatch.yml starts once an
+  # hour because the cron arrives late and rarely (#1349). Each spec stops at
+  # its cutoff, 120 seconds or its registered timeout_sec if longer (#1936).
   quint-verify-hourly:
     name: Quint Verify (hourly ${{ matrix.shard }}/7)
     if: >-
