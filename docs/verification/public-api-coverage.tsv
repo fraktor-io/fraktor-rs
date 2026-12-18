@@ -434,7 +434,7 @@ pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revi
 pub const fn fraktor_persistence_port::journal::JournalError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
-pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-snapshot-port
+pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::none() -> Self	data-value
 pub const fn fraktor_remote_adaptor_std::StdTcpListener::bind_port(&self) -> u16	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::StdTcpListener::canonical_port(&self) -> u16	remote-adaptor-std-tcp
@@ -4033,12 +4033,12 @@ pub fn fraktor_persistence_port::journal::JournalPort::delete_messages_to(&self,
 pub fn fraktor_persistence_port::journal::JournalPort::read_highest_sequence_nr(&self, persistence_id: &str, from_sequence_nr: u64, completion: PortCompletion<Result<u64, JournalError>>)	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::replay_messages(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, on_record: Box<dyn FnMut(JournalRecord) + Send + 'static>, completion: PortCompletion<Result<(), JournalError>>)	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::write_messages(&self, batches: Vec<JournalWriteBatch>, completion: PortCompletion<Result<Vec<Result<(), JournalError>>, JournalError>>)	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalWriteBatch::highest_sequence_nr(&self) -> Option<u64>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalWriteBatch::highest_sequence_nr(&self) -> Option<u64>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::into_records(self) -> Vec<JournalRecord>	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::is_empty(&self) -> bool	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::len(&self) -> usize	data-value
-pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(&self) -> Option<u64>	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(&self) -> Option<u64>	persistence-port-batch-selection
+pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes(&self, tag: &str, offset: &ReadJournalOffset, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalChange>, ReadJournalError>>)	persistence-read-journal-port
@@ -8319,11 +8319,11 @@ pub struct fraktor_persistence_port::PersistencePluginId	data-value
 pub struct fraktor_persistence_port::PortCompletion<T>	persistence-plugin-registry
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
-pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-journal-port
+pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
 pub struct fraktor_persistence_port::read_journal::ReadJournalChange	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-value
 pub struct fraktor_persistence_port::snapshot::SnapshotRecord	data-value
-pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-snapshot-port
+pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-port-batch-selection
 pub struct fraktor_remote::StdRemoteBundle	remote-bundle
 pub struct fraktor_remote::TokioRemoteBundle	remote-bundle
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp

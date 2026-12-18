@@ -1115,6 +1115,14 @@
     "exclude": "pending-issue:#942",
     "reason": "Type-safe plugin_id normalization/registry and non-blocking PortCompletion SPI contract; end-to-end plugin resolution and callback dispatch are verified in fraktor-persistence-kernel (#942)."
   },
+  "persistence-port-batch-selection": {
+    "pbt": [
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#write_batch_accepts_only_records_of_its_own_persistence_id",
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#write_batch_sequence_bounds_are_min_and_max_of_its_records",
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#snapshot_selection_matches_exactly_its_inclusive_bounds"
+    ],
+    "scope": "Journal write batches accept only records of their own persistence id and report the min and max sequence numbers; snapshot selections match exactly their inclusive sequence-number and timestamp bounds."
+  },
   "persistence-read-journal-port": {
     "exclude": "pending-issue:#951",
     "reason": "Sans-IO read journal cursor and offset query SPI contract; stream Source integration and 1:1 Quint MBT are verified in fraktor-persistence-query (#951)."
