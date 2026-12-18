@@ -321,6 +321,15 @@ name = "fraktor-persistence-domain"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-persistence-kernel"
+version = "0.0.0"
+dependencies = [
+ "fraktor-persistence-port",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fraktor-persistence-port"
 version = "0.0.0"
 

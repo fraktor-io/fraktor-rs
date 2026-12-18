@@ -41,9 +41,11 @@ pub mod journal;
 mod persistence_plugin_id;
 mod persistence_plugin_registry;
 mod port_completion;
+mod port_future;
 pub mod read_journal;
 pub mod snapshot;
 
 pub use persistence_plugin_id::PersistencePluginId;
 pub use persistence_plugin_registry::PersistencePluginRegistry;
 pub use port_completion::PortCompletion;
+pub use port_future::PortFuture;
