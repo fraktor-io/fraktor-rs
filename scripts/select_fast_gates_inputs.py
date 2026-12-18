@@ -118,7 +118,6 @@ GATE_INPUTS = {
         "scripts/check_mbt_gate*.py",
         "ledger/mbt-targets.json",
         "ledger/mbt-targets/*",
-        "scripts/mbt-trace-gate-baseline.json",
         "*mbt*.rs",
         "*_replay_test.rs",
         "crates/fraktor-actor-adaptor-std/*",
