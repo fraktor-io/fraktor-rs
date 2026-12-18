@@ -228,7 +228,7 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> FlowStage for F
     &self,
     in_conn: usize,
     out_conn: usize,
-    _cx: &CreateContext<'_>,
+    cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let value = SinkValue::new();
     let shared = SharedCore::new(
@@ -245,6 +245,7 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> FlowStage for F
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("flatMapPrefix");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_in_handler(IN.index(), Box::new(Handler(shared.clone())));
     logic.set_out_handler(OUT.index(), Box::new(Handler(shared)));
     let stopped = value.clone();

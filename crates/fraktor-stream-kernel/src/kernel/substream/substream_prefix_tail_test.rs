@@ -25,12 +25,12 @@ use super::{
 use crate::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
-    attributes::Attributes,
-    error::{AbruptStageTerminationError, NeverMaterializedError, StreamError},
+    attributes::{Attributes, CancellationStrategyAttribute},
+    error::{AbruptStageTerminationError, NeverMaterializedError, NoMoreElementsNeededError, StreamError},
     interpreter::{Connection, GraphInterpreter},
     operators::{basic_sources_sinks::SinkValue, FlowStage, SinkStage, SourceStage},
     shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+    stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   },
 };
 use serde::Deserialize;
@@ -79,10 +79,11 @@ struct Log<T> {
   completed: bool,
   failure: Option<StreamError>,
   cancelled: bool,
+  cancel_cause: Option<StreamError>,
 }
 impl<T> Default for Log<T> {
   fn default() -> Self {
-    Self { pushed: Vec::new(), pulled: false, completed: false, failure: None, cancelled: false }
+    Self { pushed: Vec::new(), pulled: false, completed: false, failure: None, cancelled: false, cancel_cause: None }
   }
 }
 type Shared<T> = Arc<Mutex<Log<T>>>;
@@ -111,7 +112,10 @@ impl<T: Send + 'static> OutHandler for Probe<T> {
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    self.0.lock().unwrap().cancelled = true;
+    let mut log = self.0.lock().unwrap();
+    log.cancelled = true;
+    log.cancel_cause.clone_from(&cause);
+    drop(log);
     cx.cancel_stage(cause);
     Ok(())
   }
@@ -198,9 +202,13 @@ impl Harness {
   }
 
   fn prefix_and_tail(n: usize) -> Self {
+    Self::prefix_and_tail_with(n, &Attributes::defaults())
+  }
+
+  fn prefix_and_tail_with(n: usize, attrs: &Attributes) -> Self {
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
     let registry = StageTimerRegistry::new(SharedClock::new(clock.clone()));
-    let stage = PrefixAndTailStage::<u8>::new(n).build_stage_logic(1, 0, 1, &registry, &Attributes::defaults());
+    let stage = PrefixAndTailStage::<u8>::new(n).build_stage_logic(1, 0, 1, &registry, attrs);
     let down = Shared::default();
     Self::start(
       stage.unwrap(),
@@ -211,6 +219,10 @@ impl Harness {
   }
 
   fn flat_map_prefix(n: usize, propagate: bool, outcome: Result<(), StreamError>) -> Self {
+    Self::flat_map_prefix_with(n, propagate, outcome, Attributes::defaults())
+  }
+
+  fn flat_map_prefix_with(n: usize, propagate: bool, outcome: Result<(), StreamError>, attrs: Attributes) -> Self {
     let nested = Arc::new(Mutex::new(Nested::default()));
     let bind = nested.clone();
     let stage = FlatMapPrefixStage::new(n, move |prefix, source: SubSource<u8>, sink: SubSink<u8>| {
@@ -220,7 +232,7 @@ impl Harness {
       outcome.clone()
     })
     .with_propagate_to_nested_materialization(propagate);
-    let (attrs, env) = (Attributes::defaults(), MaterializationEnv::empty());
+    let env = MaterializationEnv::empty();
     let (logic, value) = stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&attrs, &env)).unwrap();
     let down = Shared::default();
     let kind = Kind::FlatMapPrefix { propagate, nested, value, down: down.clone() };
@@ -462,4 +474,20 @@ fn flat_map_prefix_carries_elements_through_nested_ports_and_fails_on_factory_er
   let never = err.downcast_ref::<NeverMaterializedError>().unwrap();
   assert!(never.cause().is_some_and(|cause| cause.same_instance(&boom)));
   assert!(down.lock().unwrap().failure.as_ref().is_some_and(|err| err.same_instance(&boom)));
+}
+#[test]
+fn early_downstream_cancel_follows_the_inherited_cancellation_strategy() {
+  let fail_stage =
+    Attributes::defaults().and_attribute(CancellationStrategyAttribute::new(CancellationStrategy::FailStage));
+  let upstream_cause = |harness: &mut Harness| {
+    harness.drive("earlyDownstreamCancel");
+    let log = harness.up.lock().unwrap();
+    assert!(log.cancelled && harness.graph.stage(1).is_finalized());
+    log.cancel_cause.as_ref().map(|cause| cause.downcast_ref::<NoMoreElementsNeededError>().is_some())
+  };
+  assert_eq!(upstream_cause(&mut Harness::prefix_and_tail(PREFIX_N)), None);
+  assert_eq!(upstream_cause(&mut Harness::prefix_and_tail_with(PREFIX_N, &fail_stage)), Some(true));
+  assert_eq!(upstream_cause(&mut Harness::flat_map_prefix(PREFIX_N, false, Ok(()))), None);
+  let mut failing = Harness::flat_map_prefix_with(PREFIX_N, false, Ok(()), fail_stage);
+  assert_eq!(upstream_cause(&mut failing), Some(true));
 }
