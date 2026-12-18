@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, 
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::adapter::{ClassicActorSystemOps, TypedActorSystemOps};
+use fraktor_actor_typed::adapter::{classic::ClassicActorSystemOps, typed::TypedActorSystemOps};
 use fraktor_testkit_typed::TestKitSettings;
 use serde::Deserialize;
 use serde_json::from_str;
