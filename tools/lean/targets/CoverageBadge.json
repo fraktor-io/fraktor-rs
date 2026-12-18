@@ -1,0 +1,17 @@
+{
+  "rust_paths": ["tools/xtask/coverage-badge-domain/src/*", "tools/xtask/src/bin/coverage-badge.rs", "tools/xtask/specs/coverage_badge.qnt"],
+  "lean_paths": ["tools/lean/CoverageBadge.lean", "tools/lean/CoverageBadge/*"],
+  "axioms_file": "CoverageBadge/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/coverage-badge-domain",
+    "start_from": "crate::tenths,crate::color",
+    "rustc_cap_lints": false,
+    "cargo_args": ["--lib"],
+    "llbc_name": "CoverageBadge.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/CoverageBadge/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/CoverageBadge/Funs.lean"}
+    ]
+  }
+}

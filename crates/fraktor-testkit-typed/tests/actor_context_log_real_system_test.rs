@@ -29,8 +29,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
     logging::{
-      ActorLogClass, Debug, Error, Info, LogEvent, LogLevel as KernelLogLevel, LoggingFilter, LoggingFilterSetup,
-      Warning,
+      filter::{LoggingFilter, LoggingFilterSetup},
+      ActorLogClass, Debug, Error, Info, LogEvent, LogLevel as KernelLogLevel, Warning,
     },
     setup::ActorSystemSetup,
     supervision::{ActorError, FailureCause},

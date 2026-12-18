@@ -21,7 +21,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem},
   message::Message,
-  routing::ConsistentHashableEnvelope,
+  routing::consistent_hashing::ConsistentHashableEnvelope,
 };
 use fraktor_examples::classic_consistent_hashing_router::{cache_pool_props, Entry, Evict, Get};
 

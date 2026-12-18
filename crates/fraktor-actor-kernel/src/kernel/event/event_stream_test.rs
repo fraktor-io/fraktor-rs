@@ -41,8 +41,8 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
     logging::{
-      Debug, Error, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException, LoggerInitialized,
-      StandardOutLogger, Warning,
+      std_out::StandardOutLogger, Debug, Error, Info, InitializeLogger, LogEvent, LogLevel,
+      LoggerInitializationException, LoggerInitialized, Warning,
     },
     setup::ActorSystemSetup,
     Actor, ActorContext, DebugSettings, Props, UnhandledMessage,
@@ -388,7 +388,7 @@ fn unsubscribe_all_unwatches_even_when_a_debug_recipient_fails() {
 /// default loggers stop keep reaching it (`event/Logging.scala:183-205`).
 #[test]
 fn the_unsubscriber_keeps_the_standard_out_logger_set_up_while_the_loggers_stop() {
-  use crate::kernel::actor::logging::StandardOutLogger;
+  use crate::kernel::actor::logging::std_out::StandardOutLogger;
 
   let mut system = ActorSystem::new("StdoutLoggerWatched", Arc::new(ChannelBoundary::new()));
   let stream = system.event_stream();

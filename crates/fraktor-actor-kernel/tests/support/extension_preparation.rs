@@ -29,7 +29,8 @@ use fraktor_actor_kernel::{
       actor_system::{ActorSystem, WeakActorSystem},
       extension::{Extension, ExtensionError, ExtensionId, ExtensionPreparation},
       logging::{
-        DefaultLoggingFilter, InitializeLogger, LoggerInitialized, LoggerSpec, LoggersSetup, LoggingFilterSetup,
+        filter::{DefaultLoggingFilter, LoggingFilterSetup},
+        InitializeLogger, LoggerInitialized, LoggerSpec, LoggersSetup,
       },
       setup::ActorSystemSetup,
       supervision::ActorError,

@@ -31,10 +31,10 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::{
-  Broadcast, ConsistentHash, ConsistentHashKey, ConsistentHashMapping, ConsistentHashable, ConsistentHashableEnvelope,
-  GetRoutees, Routees,
+use fraktor_actor_kernel::kernel::routing::consistent_hashing::{
+  ConsistentHashKey, ConsistentHashMapping, ConsistentHashable, ConsistentHashableEnvelope,
 };
+use fraktor_actor_kernel::kernel::routing::{Broadcast, ConsistentHash, GetRoutees, Routees};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 struct EchoActor;

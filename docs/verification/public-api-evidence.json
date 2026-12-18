@@ -315,6 +315,15 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "consistent-hashing-routing": {
+    "mbt": [
+      "consistent-hashing-router"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/consistent_hashing_router.qnt#invariant"
+    ],
+    "scope": "ConsistentHashingRoutingLogic resolves a virtual nodes factor of 0 to the default, takes the hash key from the hash mapping, then a ConsistentHashableEnvelope, then a ConsistentHashable message, routes keyless messages and empty rings to dead letters, and the router strips the envelope before delivery; pool and group fallback keep the hash mapping. The router MBT replays this against the consistent-hashing router model."
+  },
   "coordinated-shutdown-hook-policy": {
     "lean": [
       "tools/lean/ShutdownHookPolicy/Proofs.lean#should_register_system_hook_refines",
@@ -783,6 +792,10 @@
       "crates/fraktor-testkit-typed/specs/watch_with_failure_text.qnt#noEnvelope"
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
+  },
+  "logging-filter-stdout-marker-pending": {
+    "exclude": "pending-issue:#1160",
+    "reason": "No evidence profile maps to the level and marker decisions of LoggingFilter, the factory of LoggingFilterSetup, the standard-output line format of StdOutLogger, or the marked events LogMarkerAdapter publishes. #1160 maps the existing stdout-logger and tracing-logger-marker replays where they drive these operations and adds PBT or MBT evidence for the rest."
   },
   "message-adaption-failure": {
     "mbt": [

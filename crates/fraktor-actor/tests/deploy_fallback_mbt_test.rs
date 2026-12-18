@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, CustomRouterConfig, FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig,
   },
   message::Message,
-  routing::{ConsistentHashMapping, GetRoutees, Routee, Routees, Router, RoutingLogic},
+  routing::{consistent_hashing::ConsistentHashMapping, GetRoutees, Routee, Routees, Router, RoutingLogic},
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use itf::de::decode_value;

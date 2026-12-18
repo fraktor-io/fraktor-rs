@@ -19,8 +19,8 @@
 use alloc::boxed::Box;
 use core::fmt;
 
+use super::ConsistentHashKey;
 use crate::kernel::message::Message;
-use crate::kernel::routing::ConsistentHashKey;
 use crate::kernel::sync::Arc;
 
 type MapperFn = dyn Fn(&Message) -> Option<ConsistentHashKey> + Send + Sync;

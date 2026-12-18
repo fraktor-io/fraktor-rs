@@ -18,7 +18,7 @@
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
-use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, StdOutLogger, Warning};
+use crate::kernel::actor::logging::{std_out::StdOutLogger, Debug, Error, EventSink, Info, LogEvent, Warning};
 use crate::kernel::execution_host;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;

@@ -25,8 +25,9 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{
-  ActorLogClass, Info, LogClass, LogEvent, LogLevel, LogMarker, LogMarkerAdapter, LogPublisher, LoggingFilter,
-  LoggingFilterSetup, Warning,
+  filter::{LoggingFilter, LoggingFilterSetup},
+  marker::LogMarkerAdapter,
+  ActorLogClass, Info, LogClass, LogEvent, LogLevel, LogMarker, LogPublisher, Warning,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, DiagnosticActorLogging, Props};

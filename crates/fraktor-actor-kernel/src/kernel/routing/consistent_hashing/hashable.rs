@@ -16,7 +16,7 @@
 
 //! Trait for messages that supply their own consistent hash key.
 
-use crate::kernel::routing::ConsistentHashKey;
+use super::ConsistentHashKey;
 
 /// Messages that define their own consistent hash key.
 ///
