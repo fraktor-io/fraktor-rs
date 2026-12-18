@@ -31,6 +31,7 @@ mod flatten_stage;
 mod flow_stage;
 mod foreach_sink;
 mod iterator_expander;
+pub mod lazy_future_unfold;
 mod log_stage;
 mod log_with_marker_stage;
 mod map_error_stage;

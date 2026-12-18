@@ -22,6 +22,9 @@
 pub enum StreamRefTimer {
   /// `SubscriptionTimeoutTimerKey`: no partner connected in time.
   SubscriptionTimeout,
+  /// `DemandRedeliveryTimerKey`: the `SourceRef` side resends its cumulative
+  /// demand in case the last one was lost.
+  DemandRedelivery,
   /// `CancellationDeadlineTimerKey`: the `SourceRef` side gives up waiting
   /// for the `Ack` of its cancellation.
   CancellationDeadline,

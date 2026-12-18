@@ -34,6 +34,7 @@ fi
 
 if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -126,6 +127,8 @@ if selected public-api; then
     uv run python3 scripts/check_public_api_verif_coverage.py
 fi
 
+# A deleted or renamed link target need not touch Markdown, so the link check runs on every diff (#1124).
+queue_task "md-links" "xtask md-links" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
 queue_task "workflows" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
 
 if selected python; then

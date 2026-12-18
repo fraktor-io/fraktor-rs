@@ -103,6 +103,8 @@ jobs:
           persist-credentials: false
       - name: Public hygiene check
         run: python3 scripts/check_public_hygiene.py
+      - name: Markdown links (#1124)
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
 
   website-check:
     name: Website check

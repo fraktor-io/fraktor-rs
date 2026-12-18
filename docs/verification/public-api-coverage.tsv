@@ -767,6 +767,24 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_arme
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_quarantined(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::cleared_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::applies_immediately(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::evaluate(watcher_stopped: bool, publishing_address_terminated: bool) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::is_deferred(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::triggers_quarantine(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_quarantined(&self) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_reachable(&self) -> (Self, RecoveryDecision)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_unreachable(&self, has_known_uid: bool) -> (Self, UnreachableDecision)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::new() -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::reachability(&self) -> NodeReachability	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::register_watch(&self) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::should_send_heartbeat(&self, watcher_stopped: bool, publishing_address_terminated: bool) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
@@ -881,8 +899,11 @@ pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Att
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::new(cause: Option<StreamError>) -> Self	stream-lazy-future-unfold
 pub const fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::target(&self) -> &ActorRef	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single<T: Send + 'static>() -> UniqueKillSwitchFlow<T>	stream-blueprint-reuse
+pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::MonitorFlow::new() -> Self	stream-monitor-watch-termination
+pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFlow::new() -> Self	stream-monitor-watch-termination
 pub const fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::can_complete(&self) -> bool	stream-json-framing
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::aborted_shell_count(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::batch_demand(&self) -> usize	gap-stream-runtime
@@ -1660,6 +1681,10 @@ pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
+pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
@@ -1669,6 +1694,7 @@ pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
 pub enum fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::compression::InflatePhase	stream-compression-stage
+pub enum fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState<T>	stream-monitor-watch-termination
 pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult	stream-bounded-queue
 pub enum fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::hub::HubPeerStatus	stream-hub
@@ -1682,6 +1708,7 @@ pub enum fraktor_stream_kernel::kernel::io::tls::TlsInbound	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish	stream-ref-source-stage
 pub enum fraktor_stream_kernel::kernel::stream_ref::SinkRefState	stream-ref-pairing
 pub enum fraktor_stream_kernel::kernel::stream_ref::SourceRefState	stream-ref-pairing
 pub enum fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand	stream-ref-pairing
@@ -4742,6 +4769,8 @@ pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::outcome(&
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::state(&self) -> TerminationState	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::try_complete(&self, outcome: KillSwitchOutcome) -> bool	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch::termination_signal(&self) -> &TerminationSignal	stream-kill-switch
+pub fn fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitor::state(&self) -> FlowMonitorState<T>	stream-monitor-watch-termination
+pub fn fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFuture::value(&self) -> Option<Result<(), StreamError>>	stream-monitor-watch-termination
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage::new(buffer_size: usize) -> Self	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::complete(&self) -> Result<(), StreamError>	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::fail(&self, error: StreamError) -> Result<(), StreamError>	stream-bounded-queue
@@ -5133,6 +5162,8 @@ pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromi
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::is_completed(&self) -> bool	stream-basic-sources-sinks
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::take_value(&self) -> Option<Result<T, StreamError>>	stream-basic-sources-sinks
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::value(&self) -> Option<Result<T, StreamError>> where T: Clone	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink::new(future: impl Fn() -> StageFuture<EagerInnerSink<T, M>> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
+pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource::new(factory: impl Fn() -> Result<(LazyInnerSource<T>, M), StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::complete(&self)	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::fail(&self, error: StreamError)	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::poll_pull(&self, cx: &mut Context<'_>) -> Poll<bool>	stream-switch-map
@@ -5222,9 +5253,21 @@ pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_partner_termi
 pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_remote_stream_completed(&mut self) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_timer(&mut self, _timer: StreamRefTimer) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SinkRefState::on_upstream_finish(&mut self, seq_nr: u64, finish: UpstreamFinish) -> Vec<StreamRefCommand>	stream-ref-sink-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_ack(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_downstream_finish(&mut self, finish: DownstreamFinish) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_partner_terminated(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_pull(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_remote_stream_completed(&mut self, seq_nr: u64) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_remote_stream_failure(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_sequenced_on_next(&mut self, seq_nr: u64) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_subscribe_handshake(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_timer(&mut self, timer: StreamRefTimer) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::on_unexpected_sender(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefStage::start(initial_partner: bool, buffer_capacity: NonZeroUsize) -> (Self, Vec<StreamRefCommand>)	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::fail(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_ack(&mut self) -> Vec<StreamRefCommand>	stream-ref-pairing
-pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_downstream_cancel(&mut self, expecting_seq_nr: u64, buffered: usize) -> Vec<StreamRefCommand>	stream-ref-pairing
-pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_partner_terminated(&mut self) -> Vec<StreamRefCommand>	stream-ref-pairing-pending
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_downstream_finish(&mut self, expecting_seq_nr: u64, buffered: usize, finish: DownstreamFinish) -> Vec<StreamRefCommand>	stream-ref-source-stage
+pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_partner_terminated(&mut self) -> Vec<StreamRefCommand>	stream-ref-source-stage
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_remote_stream_completed(&mut self, buffered: usize) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::SourceRefState::on_timer(&mut self, timer: StreamRefTimer) -> Vec<StreamRefCommand>	stream-ref-pairing
 pub fn fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver::resolve(&self, serialized: &str) -> Option<ActorPath>	stream-ref-pairing
@@ -6979,6 +7022,19 @@ pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-han
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Quarantined	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::AlreadyReachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::BlockedByQuarantine	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::Recovered	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::ApplyImmediately	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::DeferDuringPublication	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::RejectStopped	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyQuarantined	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
@@ -7005,6 +7061,10 @@ pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Warn	gap
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::Inflating	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadHeaders	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadTrailer	data-value
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Failed(StreamError)	stream-monitor-watch-termination
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Finished	stream-monitor-watch-termination
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Initialized	stream-monitor-watch-termination
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Received(T)	stream-monitor-watch-termination
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Dropped	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Enqueued	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Failure(StreamError)	stream-bounded-queue
@@ -7060,30 +7120,38 @@ pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { del
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::PropagateFailure	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish::Cancelled	stream-ref-source-stage
+pub fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish::Failed	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::AwaitingPartnerTermination(UpstreamFinish)	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::Running	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::Stopped	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::SinkRefState::WaitingForFinalSignal	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::AwaitingPartner	stream-ref-source-stage
+pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::AwaitingSubscription	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::Running	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::Stopped	stream-ref-pairing
-pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::UpstreamCompleted	stream-ref-pairing-pending
-pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::UpstreamTerminated	stream-ref-pairing-pending
+pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::UpstreamCompleted	stream-ref-source-stage
+pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::UpstreamTerminated	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::SourceRefState::WaitingForCancelAck	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::BufferElement	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::CancelStage	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::CancelTimer(StreamRefTimer)	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::CompleteStage	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::FailStage	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::PullUpstream	stream-ref-sink-stage
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::PushDownstream	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::Schedule(StreamRefTimer)	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::SendToPartner(StreamRefMessage)	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::UnwatchPartner	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefCommand::WatchPartner	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::Ack	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::CumulativeDemand { seq_nr: u64 }	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::OnSubscribeHandshake	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::RemoteStreamCompleted { seq_nr: u64 }	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::RemoteStreamFailure	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefMessage::SequencedOnNext { seq_nr: u64 }	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer::CancellationDeadline	stream-ref-pairing
+pub fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer::DemandRedelivery	stream-ref-source-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer::SubscriptionTimeout	stream-ref-sink-stage
 pub fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer::TerminationDeadline	stream-ref-pairing
 pub fraktor_stream_kernel::kernel::stream_ref::UpstreamFinish::Completed	stream-ref-sink-stage
@@ -7644,6 +7712,7 @@ pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
+pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
@@ -7657,6 +7726,7 @@ pub mod fraktor_stream_kernel::kernel::compression	namespace
 pub mod fraktor_stream_kernel::kernel::dsl	namespace
 pub mod fraktor_stream_kernel::kernel::error	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control	namespace
+pub mod fraktor_stream_kernel::kernel::flow_control::monitor	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control::queue	namespace
 pub mod fraktor_stream_kernel::kernel::framing	namespace
 pub mod fraktor_stream_kernel::kernel::fusing	namespace
@@ -7670,6 +7740,7 @@ pub mod fraktor_stream_kernel::kernel::io::tls	stream-io-tls
 pub mod fraktor_stream_kernel::kernel::materializer	namespace
 pub mod fraktor_stream_kernel::kernel::operators	namespace
 pub mod fraktor_stream_kernel::kernel::operators::basic_sources_sinks	namespace
+pub mod fraktor_stream_kernel::kernel::operators::lazy_future_unfold	stream-lazy-future-unfold
 pub mod fraktor_stream_kernel::kernel::operators::switch_map	namespace
 pub mod fraktor_stream_kernel::kernel::operators::windowing	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
@@ -8266,6 +8337,7 @@ pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
 pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value
@@ -8363,6 +8435,7 @@ pub struct fraktor_stream_kernel::kernel::error::AbruptStageTerminationError	str
 pub struct fraktor_stream_kernel::kernel::error::AbruptTerminationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::BufferOverflowError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::MessageStreamError	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::error::NeverMaterializedError	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::error::NoMoreElementsNeededError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::SpecViolationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamDetachedError	gap-stream-runtime
@@ -8375,6 +8448,10 @@ pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitchFlow<T>	
 pub struct fraktor_stream_kernel::kernel::flow_control::TerminationSignal	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitchFlow<T>	stream-map-async
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitor<T>	stream-monitor-watch-termination
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::MonitorFlow<T>	stream-monitor-watch-termination
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFlow<T>	stream-monitor-watch-termination
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFuture	stream-monitor-watch-termination
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture	stream-bounded-queue
@@ -8481,6 +8558,8 @@ pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeS
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink<T, M>	stream-lazy-future-unfold
+pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource<T, M>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink<T>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage<T, K>	stream-window-limit-ops
@@ -8503,6 +8582,7 @@ pub struct fraktor_stream_kernel::kernel::stage_actor::StageActorReceive	stream-
 pub struct fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stream_ref::MaterializationClaim	stream-ref-pairing
 pub struct fraktor_stream_kernel::kernel::stream_ref::SinkRefStage	stream-ref-sink-stage
+pub struct fraktor_stream_kernel::kernel::stream_ref::SourceRefStage	stream-ref-source-stage
 pub struct fraktor_stream_kernel::kernel::stream_ref::StreamRefResolver	stream-ref-pairing
 pub struct fraktor_stream_kernel::kernel::substream::GroupByStage<T, K>	stream-substream-groupby-split
 pub struct fraktor_stream_kernel::kernel::substream::SplitStage<T>	stream-substream-groupby-split
@@ -8841,6 +8921,8 @@ pub type fraktor_stream_kernel::kernel::operators::SinkStage::Mat	stream-map-asy
 pub type fraktor_stream_kernel::kernel::operators::SourceStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::In	stream-graph-fragment-composition
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::Out	stream-graph-fragment-composition
+pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerInnerSink<T, M> = Box<dyn FnOnce(SubstreamHandle<T>) -> M + Send>	stream-lazy-future-unfold
+pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazyInnerSource<T> = Box<dyn FnMut(&mut Context<'_>) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = sync::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = portable_atomic_util::Weak<T>	gap-stream-runtime

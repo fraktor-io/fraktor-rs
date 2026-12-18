@@ -16,7 +16,7 @@ Pekko v2.0.0 の `SchedulerSpec.scala` にある39個のテスト宣言を、固
 
 ## Scheduler の公開契約
 
-`ActorSystem::scheduler()` から単発、固定遅延、固定レートの予約を行う。試験では `Clock` を差し替え、時刻を進めてから配送とコールバックを観測する。固定遅延と固定レートの両方に展開する箇所には、対応する Rust の試験名をその順に示す。 [Scheduler の公開 API](../../crates/fraktor-actor-kernel/src/kernel/scheduler/scheduler_trait.rs)
+`ActorSystem::scheduler()` から単発、固定遅延、固定レートの予約を行う。試験では `Clock` を差し替え、時刻を進めてから配送とコールバックを観測する。固定遅延と固定レートの両方に展開する箇所には、対応する Rust の試験名をその順に示す。 [Scheduler の公開 API](../../crates/fraktor-actor-kernel/src/kernel/actor/scheduler/scheduler_trait.rs)
 
 | 原典行 | 観測する契約 | `scheduler_spec.rs` の試験 |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ Pekko v2.0.0 の `SchedulerSpec.scala` にある39個のテスト宣言を、固
 
 ## LightArrayRevolverScheduler 固有の設定と駆動
 
-単独のスケジューラは `LightArrayRevolverScheduler::new` で作る。時刻と駆動を試す場合は `Clock` を差し替え、実行基盤も使う `SchedulerTick` から刻みや待機時間を観測できる。バケットへの格納方法とカウンターの表現は実装の詳細で、アサーションは配送の時刻、順序、回数、受理結果に置く。 [スケジューラの実装](../../crates/fraktor-actor-kernel/src/kernel/scheduler/light_array_revolver_scheduler.rs)・[駆動ポート](../../crates/fraktor-actor-port/src/scheduler/scheduler_tick.rs)
+単独のスケジューラは `LightArrayRevolverScheduler::new` で作る。時刻と駆動を試す場合は `Clock` を差し替え、実行基盤も使う `SchedulerTick` から刻みや待機時間を観測できる。バケットへの格納方法とカウンターの表現は実装の詳細で、アサーションは配送の時刻、順序、回数、受理結果に置く。 [スケジューラの実装](../../crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs)・[駆動ポート](../../crates/fraktor-actor-port/src/scheduler/scheduler_tick.rs)
 
 | 原典行 | 観測する振る舞い | `scheduler_spec.rs` の試験 |
 | --- | --- | --- |

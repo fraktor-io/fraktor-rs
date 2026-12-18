@@ -2,7 +2,7 @@
 
 [English](./issue-1223-blocking-bounded-queue.md) | 日本語
 
-対象は [#1223](https://github.com/fraktor-io/fraktor-rs/issues/1223) です。#234 の段 5（[#256](https://github.com/fraktor-io/fraktor-rs/issues/256)）を 5a・5b・5c に分けたうちの 5b にあたります。分け方は [`issue-234-multithread-executor.md`](issue-234-multithread-executor.md) の §11.14.3 にあります（#256 のブランチ）。前提とする設計は同じ文書の §3.2（閉じる門）と §11.8 の L2 です。
+対象は [#1223](https://github.com/fraktor-io/fraktor-rs/issues/1223) です。#234 の段 5（[#256](https://github.com/fraktor-io/fraktor-rs/issues/256)）を 5a・5b・5c に分けたうちの 5b にあたります。分け方は [`issue-234-multithread-executor.ja.md`](issue-234-multithread-executor.ja.md) の §11.14.3 にあります（#256 のブランチ）。前提とする設計は同じ文書の §3.2（閉じる門）と §11.8 の L2 です。
 
 ## 1. 原典（Pekko v2.0.0）
 

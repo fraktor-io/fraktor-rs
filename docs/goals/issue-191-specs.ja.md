@@ -4,7 +4,7 @@
 
 状態：**green**（2 ノード）。DeadLetterSuspensionSpec は 1 件、DeadLetterSupressionSpec は 2 件を移植し、全件が通っている。除外はない。
 
-[Issue #191](https://github.com/fraktor-io/fraktor-rs/issues/191)。原典は Pekko v2.0.0（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）。TAKT は使っていない。設計は [docs/design/issue-191-specs.md](../design/issue-191-specs.md) にあり、設計の独立レビュー（高 3・中 8・低 8）と再レビュー（低 7）の指摘の扱いは、設計の §9 と §10 に記録した。
+[Issue #191](https://github.com/fraktor-io/fraktor-rs/issues/191)。原典は Pekko v2.0.0（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）。TAKT は使っていない。設計は [docs/design/issue-191-specs.ja.md](../design/issue-191-specs.ja.md) にあり、設計の独立レビュー（高 3・中 8・低 8）と再レビュー（低 7）の指摘の扱いは、設計の §9 と §10 に記録した。
 
 ## 対象ノード
 

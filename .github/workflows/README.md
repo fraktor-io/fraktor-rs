@@ -179,9 +179,9 @@ Each gate requires the jobs that ran, passes, and writes a notice and a step sum
 
 ## Related references
 
-- [`.github/` directory overview](../index.md) ([日本語版](../index.ja.md))
-- [GitHub workflow guide](../../docs/guides/github-workflow.md) ([日本語版](../../docs/guides/github-workflow.ja.md))
-- [Pre-PR verification and enforcement](../../docs/guides/enforcement.md) ([日本語版](../../docs/guides/enforcement.ja.md))
+- [`.github/` directory overview](../index.md)
+- [GitHub workflow guide](../../docs/guides/github-workflow.md)
+- [Pre-PR verification and enforcement](../../docs/guides/enforcement.md)
 - [PR CI path-skip design](../../docs/design/ci-pr-path-skip-design.md)
 - [Markdown-only CI skip design](../../docs/design/ci-md-only-skip-design.md)
 - [Formal verification mandatory gate design](../../docs/design/formal-verification-mandatory-gate.md)

@@ -2,7 +2,7 @@
 
 [English](./issue-1191-test-probe-poison-pill-from-another-thread.md) | 日本語
 
-[#1191](https://github.com/fraktor-io/fraktor-rs/issues/1191) の直し方を記録する。前提は #1166（[設計](issue-1166-test-probe-poison-pill.md)）で、probe の ref に届いた `PoisonPill` を testkit が止める処理に変えた。
+[#1191](https://github.com/fraktor-io/fraktor-rs/issues/1191) の直し方を記録する。前提は #1166（[設計](issue-1166-test-probe-poison-pill.ja.md)）で、probe の ref に届いた `PoisonPill` を testkit が止める処理に変えた。
 
 ## 原典と現行の照合
 

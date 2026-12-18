@@ -425,7 +425,7 @@ done
 [message-identity]: ../../crates/fraktor-actor-kernel/src/kernel/message/message_value.rs#L263-L264
 [bytes]: ../../crates/fraktor-actor-kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L166
 [bytes-copy]: ../../crates/fraktor-actor-kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L764
-[dns-settings]: ../../crates/fraktor-actor-kernel/src/kernel/io/dns/dns_settings_config.rs#L49
+[dns-settings]: ../../crates/fraktor-actor-kernel/src/kernel/io/dns/settings/dns_settings_config.rs#L49
 [dispatchers]: ../../crates/fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs#L33-L43
 [domain-lib]: ../../crates/fraktor-actor-kernel-domain/src/lib.rs#L17-L26
 [kernel-manifest]: ../../crates/fraktor-actor-kernel/Cargo.toml#L26-L37
@@ -435,9 +435,9 @@ done
 [std-boundary]: ../../crates/fraktor-actor-adaptor-std/src/boundary.rs#L109
 [tokio-boundary]: ../../crates/fraktor-actor-adaptor-tokio/src/boundary.rs#L111
 [tokio-spawner]: ../../crates/fraktor-actor-adaptor-tokio/src/task_spawner.rs#L30-L47
-[lean-guide]: ../guides/lean-aeneas.md
-[testing-guide]: ../guides/testing-and-verification.md
-[mbt-guide]: mbt-definition-and-gate.md
+[lean-guide]: ../guides/lean-aeneas.ja.md
+[testing-guide]: ../guides/testing-and-verification.ja.md
+[mbt-guide]: mbt-definition-and-gate.ja.md
 [mbt-example]: ../../mbt-replays/dispatcher-inheritance.json
 [full-check]: ../../scripts/check_pr.sh#L59-L151
 [ledger-cleaner]: ../../ledger/nodes.yaml#L2004

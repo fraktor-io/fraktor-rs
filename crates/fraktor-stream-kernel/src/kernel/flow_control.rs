@@ -17,8 +17,10 @@
 //! Operators that control a running stream from outside it (#1896, stage 8).
 //!
 //! Kill switches (`KillSwitch.scala`): a [`UniqueKillSwitch`] ends the one flow it was
-//! materialized with, and a [`SharedKillSwitch`] ends every flow it handed out.
+//! materialized with, and a [`SharedKillSwitch`] ends every flow it handed out. The [`monitor`]
+//! operators report how a stream ended.
 
+pub mod monitor;
 pub mod queue;
 
 mod kill_switch;

@@ -1,0 +1,3 @@
+{
+"downstreamCancelTest":[{"action":"init","st":{"callbackRuns":0,"elems":0,"inCallback":false,"monitor":0,"phase":0,"stopped":false,"watch":0,"watchSets":0}},{"action":"receive","st":{"callbackRuns":0,"elems":1,"inCallback":false,"monitor":1,"phase":0,"stopped":false,"watch":0,"watchSets":0}},{"action":"downstreamCancel","st":{"callbackRuns":0,"elems":1,"inCallback":false,"monitor":2,"phase":2,"stopped":false,"watch":2,"watchSets":1}},{"action":"postStop","st":{"callbackRuns":0,"elems":1,"inCallback":false,"monitor":2,"phase":2,"stopped":true,"watch":2,"watchSets":1}}]
+}
