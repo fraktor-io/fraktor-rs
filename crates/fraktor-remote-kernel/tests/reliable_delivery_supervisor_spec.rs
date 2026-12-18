@@ -18,7 +18,10 @@
 //! (Apache Pekko v2.0.0, 5 static cases).
 
 use fraktor_remote_kernel::kernel::reliable_delivery::{
-  DeliveryAck, DeliveryEffect, DeliveryEvent, DeliveryPhase, DeliverySend, ReliableDeliverySupervisor, SupervisorConfig,
+  acked_delivery::DeliveryAck,
+  reliable_delivery_supervisor::{
+    DeliveryEffect, DeliveryEvent, DeliveryPhase, DeliverySend, ReliableDeliverySupervisor, SupervisorConfig,
+  },
 };
 
 const OLD_UID: i32 = 1;
