@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Reusable sinks of `Sink.scala` (`Sink.foreach`, `Sink.onComplete`): the sinks, the completion
+//! handle they materialize, and the one-shot callback their handler and `postStop` share.
+
+mod completion;
+mod completion_callback;
+mod foreach_sink;
+mod on_complete_sink;
+
+pub use completion::SinkCompletion;
+pub use foreach_sink::ForeachSink;
+pub use on_complete_sink::OnCompleteSink;

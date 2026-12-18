@@ -925,16 +925,21 @@ fn all_workers_of_a_small_fixed_pool_calling_pipe_to_self_simultaneously_queue_w
     .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::clone(&pool) as Arc<dyn TaskExecutor>));
   let kit = ActorTestKit::with_setup("PipeToSelfSmallPool", setup);
 
-  let barrier = Arc::new(Barrier::new(2));
+  // The dispatcher can hand off the poller on the thread still inside tell,
+  // bypassing the worker-only gate. Join both workers after both tells return.
+  let barrier = Arc::new(Barrier::new(3));
+  let (ready_tx, ready_rx) = mpsc::channel();
   let (returned_tx, returned_rx) = mpsc::channel::<u32>();
   let probe: TestProbe<u32> = kit.create_test_probe();
   let piped = [101_u32, 202].map(|id| {
     let (promise, barrier, reply) = (Promise::new(), Arc::clone(&barrier), probe.actor_ref().clone());
     let (owners, returned) = (Arc::clone(&gate_owners), returned_tx.clone());
+    let ready = ready_tx.clone();
     let future = promise.clone();
     let actor = kit.spawn(Behaviors::receive(move |context: &mut dyn ActorContext<u32>, msg: u32| {
       if msg == 0 {
         let guard = GateOwnerGuard::enter(Arc::clone(&owners));
+        ready.send(()).expect("test stopped before both workers started");
         barrier.wait();
         let future = future.clone();
         context.pipe_to_self(async move { Ok::<u32, ()>(future.await) }, move |result| result.unwrap_or_default() + id);
@@ -951,6 +956,10 @@ fn all_workers_of_a_small_fixed_pool_calling_pipe_to_self_simultaneously_queue_w
     actor.tell(0);
   }
 
+  for _ in &piped {
+    ready_rx.recv_timeout(timeout).expect("worker did not reach the startup barrier");
+  }
+  barrier.wait();
   entered_rx.recv_timeout(timeout).expect("poller creation did not enter the gate");
   let non_blocking_id = returned_rx
     .recv_timeout(timeout)

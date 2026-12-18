@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // The effects a behavior records under the behavior test kit (#1301,
 // crates/fraktor-testkit-typed/src/behavior_test_kit/), written from the

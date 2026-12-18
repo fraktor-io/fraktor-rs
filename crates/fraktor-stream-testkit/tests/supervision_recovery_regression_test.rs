@@ -28,7 +28,11 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{FlowStage, ForeachSink, RecoverSource, RecoverWithStage, WireTapStage},
+  operators::{
+    recover::{RecoverSource, RecoverWithStage},
+    sink::ForeachSink,
+    FlowStage, WireTapStage,
+  },
   stage::CancellationStrategy,
   supervision::SupervisionDecider,
   traversal::NotUsed,

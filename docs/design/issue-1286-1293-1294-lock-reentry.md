@@ -304,8 +304,8 @@ Output of `cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --ex
 | kernel/index/index_value.rs | 1 | 1 | 0 | 0 | 0 | 10 | 0 | 10 (10) |  | yes |  |
 | kernel/pattern/ask_protocol.rs | 2 | 1 | 0 | 0 | 0 | 8 | 0 | 6 (0) |  |  |  |
 | kernel/routing/routed_endpoint.rs | 1 | 1 | 0 | 0 | 0 | 6 | 0 | 6 (0) |  |  |  |
-| kernel/routing/scatter_gather_reply.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
-| kernel/routing/scatter_gather_request.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
+| kernel/routing/scatter_gather/reply.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
+| kernel/routing/scatter_gather/request.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
 | kernel/scheduler/atomic_cancellable.rs | 1 | 1 | 0 | 0 | 0 | 3 | 0 | 3 (1) |  | yes |  |
 | kernel/scheduler/light_array_revolver_scheduler.rs | 1 | 5 | 0 | 0 | 0 | 19 | 0 | 14 (0) |  |  |  |
 | kernel/scheduler/task_holder.rs | 1 | 1 | 0 | 0 | 0 | 4 | 0 | 4 (0) |  |  |  |
