@@ -33,7 +33,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   stash::StashBuffer,
 };
-use fraktor_testkit_typed::behavior_test_kit::StubbedActorContext;
+use fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext;
 
 // The buffer the messages look into, once it exists.
 type Home = Arc<Mutex<Option<StashBuffer<Probe>>>>;

@@ -31,7 +31,10 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };
-use fraktor_testkit_typed::behavior_test_kit::{AskInitiated, BehaviorTestKit, Effect, TestInbox};
+use fraktor_testkit_typed::behavior_test_kit::{
+  effect::{AskInitiated, Effect},
+  BehaviorTestKit, TestInbox,
+};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
