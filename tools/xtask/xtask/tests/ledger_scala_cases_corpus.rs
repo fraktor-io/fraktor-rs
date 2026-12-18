@@ -26,10 +26,13 @@ fn scala_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn outcome(read: &ScalaCases) -> String {
   match read {
     | ScalaCases::Unreadable(reason) => format!("unreadable\u{1f}{reason}"),
-    | ScalaCases::Read(cases) => {
-      let cases: Vec<String> = cases
+    | ScalaCases::Read(read) => {
+      let mut found: Vec<(Option<&str>, &str)> =
+        read.cases.iter().map(|(heading, name)| (heading.map(|h| read.headings[h].as_str()), name.as_str())).collect();
+      found.sort();
+      let cases: Vec<String> = found
         .iter()
-        .map(|c| format!("{}\u{1f}{}", c.heading.as_ref().map_or(String::new(), |h| format!("1{h}")), c.name))
+        .map(|(heading, name)| format!("{}\u{1f}{name}", heading.map_or(String::new(), |h| format!("1{h}"))))
         .collect();
       format!("read\u{1f}{}", cases.join("\u{1e}"))
     },
@@ -55,7 +58,7 @@ fn the_pekko_originals_read_as_the_python_scanner_read_them() {
       let read = read_scala_cases(&text, require_heading, StepsPerCharacter::LEDGER);
       if let ScalaCases::Read(found) = &read {
         readable += 1;
-        cases += found.len();
+        cases += found.cases.len();
       }
       digest.update(format!("{name}\t{}\t{}\n", u8::from(require_heading), outcome(&read)).as_bytes());
     }

@@ -27,4 +27,6 @@ def read_scala_cases(path, *, require_heading=False):
     """Run ``xtask ledger-scala-cases read`` on path; removed by #1226."""
     args = [str(_XTASK), "ledger-scala-cases", "read", str(path)] + ["--require-heading"] * require_heading
     out = json.loads(subprocess.run(args, check=True, capture_output=True, text=True, encoding="utf-8").stdout)
-    return ScalaCases(None if out["cases"] is None else {tuple(case) for case in out["cases"]}, out["unreadable"])
+    headings, cases = out["headings"], out["cases"]
+    found = None if cases is None else {(None if h is None else headings[h], name) for h, name in cases}
+    return ScalaCases(found, out["unreadable"])
