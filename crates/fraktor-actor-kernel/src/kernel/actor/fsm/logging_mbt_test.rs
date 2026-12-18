@@ -31,9 +31,10 @@ use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    fsm::{Fsm, FsmLogEntry, FsmState, FsmStopReason, FsmView},
     logging::{Debug, LogEvent, LogLevel},
     setup::ActorSystemSetup,
-    ActorContext, DebugSettings, Fsm, FsmLogEntry, FsmState, FsmStopReason, FsmView, Props,
+    ActorContext, DebugSettings, Props,
   },
   event::EventClass,
   message::Message,
@@ -51,9 +52,25 @@ fn word(event: &Message) -> Option<&'static str> {
   event.downcast_ref::<&'static str>().copied()
 }
 
-fn machine(logging: bool, depth: usize) -> Fsm<i32, i32> {
+/// How the machine is made a `LoggingFSM`, if at all.
+#[derive(Clone, Copy)]
+enum Logging {
+  Plain,
+  /// `enable_logging_fsm` alone: the default log depth 0, without a reader.
+  EnableOnly,
+  Depth(usize),
+}
+
+fn machine(logging: Logging) -> Fsm<i32, i32> {
   let mut fsm = Fsm::new();
-  let reader = if logging { Some(fsm.with_log_depth(depth)) } else { None };
+  let reader = match logging {
+    | Logging::Plain => None,
+    | Logging::EnableOnly => {
+      fsm.enable_logging_fsm();
+      None
+    },
+    | Logging::Depth(depth) => Some(fsm.with_log_depth(depth)),
+  };
   fsm.with_state_display();
   fsm.with_data_display();
   fsm.start_with(1, 0);
@@ -85,7 +102,7 @@ struct World {
 }
 
 impl World {
-  fn new(logging: bool, enabled: bool, level: LogLevel, depth: usize) -> Self {
+  fn new(logging: Logging, enabled: bool, level: LogLevel) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(DebugSettings::defaults().with_fsm(enabled));
     let mut system = ActorSystem::with_setup("FsmLoggingMbt", Arc::new(ChannelBoundary::new()), setup);
     let stream = system.event_stream();
@@ -111,7 +128,7 @@ impl World {
           .collect();
       }
     });
-    let actor = system.actor_of(Props::new(move || machine(logging, depth)));
+    let actor = system.actor_of(Props::new(move || machine(logging)));
     system.run_until_idle();
     Self { system, actor, sender, debug, entries }
   }
@@ -150,12 +167,13 @@ impl Driver for LoggingDriver {
         self.world = None;
         return Ok(());
       },
-      | "DebugOn" => (true, true, LogLevel::Debug, 0),
-      | "DebugOff" => (true, false, LogLevel::Debug, 0),
-      | "PlainFsm" => (false, true, LogLevel::Debug, 0),
-      | "InfoLevel" => (true, true, LogLevel::Info, 0),
-      | "DepthThree" => (true, false, LogLevel::Info, 3),
-      | "DepthZero" => (true, false, LogLevel::Info, 0),
+      | "DebugOn" => (Logging::Depth(0), true, LogLevel::Debug),
+      | "EnableOnly" => (Logging::EnableOnly, true, LogLevel::Debug),
+      | "DebugOff" => (Logging::Depth(0), false, LogLevel::Debug),
+      | "PlainFsm" => (Logging::Plain, true, LogLevel::Debug),
+      | "InfoLevel" => (Logging::Depth(0), true, LogLevel::Info),
+      | "DepthThree" => (Logging::Depth(3), false, LogLevel::Info),
+      | "DepthZero" => (Logging::Depth(0), false, LogLevel::Info),
       | "Go" | "Stop" | "Count" | "ReadLog" => {
         let world = self.world.as_mut().ok_or_else(|| io::Error::other("configure the logging FSM first"))?;
         world.send(match action {
@@ -168,7 +186,7 @@ impl Driver for LoggingDriver {
       },
       | _ => return Err(io::Error::other(format!("unknown logging action {action}")).into()),
     };
-    self.world = Some(World::new(settings.0, settings.1, settings.2, settings.3));
+    self.world = Some(World::new(settings.0, settings.1, settings.2));
     Ok(())
   }
 }
@@ -204,6 +222,7 @@ impl State<LoggingDriver> for LoggingState {
 fn fsm_logging_matches_quint_spec() {
   for run in [
     "enabledDebugLinesTest",
+    "enableOnlyDebugLinesTest",
     "disabledDebugLinesTest",
     "plainFsmDoesNotLogTest",
     "infoLevelDoesNotPublishDebugTest",
@@ -229,6 +248,14 @@ fn fsm_logging_rejects_each_mutant() {
         from: "action go = debugEvent(0, GoLines, debugEnabled)",
         to: "action go = debugEvent(0, GoLines, true)",
         run: "disabledDebugLinesTest",
+        at: "Go",
+        differs: |model, rust| model.debug_lines != rust.debug_lines,
+      },
+      RunMutant {
+        name: "enable-only-is-a-plain-fsm",
+        from: "val debugEnabled = mode == \"debug\" or mode == \"enableOnly\"",
+        to: "val debugEnabled = mode == \"debug\"",
+        run: "enableOnlyDebugLinesTest",
         at: "Go",
         differs: |model, rust| model.debug_lines != rust.debug_lines,
       },

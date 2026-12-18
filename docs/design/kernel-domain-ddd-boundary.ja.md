@@ -293,7 +293,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/any_dead_letter.rs:32` | `AnyDeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/behavior_stack.rs:32` | `Frame`、`Running`、`BehaviorStack` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/configuration_exception.rs:37` | `ConfigurationException` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`error_cause` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/current_state.rs:25` | `CurrentState` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/current_state.rs:25` | `CurrentState` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/custom_router_config.rs:31` | `CustomRouterConfig` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/dead_letter_value.rs:31` | `DeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/dead_letter_log_limit.rs:29` | `DeadLetterLogLimit` | VO（判定なし） | kernel 残置 | — | — | — | 設定の列挙で判定を持たない（数え方の判定はランタイムの listener にある）。判定を切り出す Wave で一緒に移す |
@@ -309,19 +309,19 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/dropped.rs:33` | `Dropped` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/extension.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/from_config.rs:34` | `FromConfig` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs:73` | `StateFunction`、`PlainTransitionHandler`、`ViewTransitionHandler`、`TransitionHandler`、`ListenerTerminated`、`Fsm` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_construction.rs:40` | `InitialTransition` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_log_entry.rs:29` | `FsmLogEntry` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_log_reader.rs:31` | `SharedEntries`、`FsmLogReader` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_logging.rs:34` | `LogRecorder` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_state.rs:28` | `UnhandledFunction`、`FsmStateParts`、`UnhandledChange`、`FsmState` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_stop_reason.rs:29` | `FsmStopReason` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_timeout.rs:28` | `FsmTimeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定は FSM のランタイム（`fsm.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_timer_flush.rs:39` | `TimerFlushGuard` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_timer_mark.rs:23` | `FsmTimerMode`、`FsmTimerMark` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_transform_helper.rs:33` | `FsmTransformHelper` | ランタイム機構 | kernel 残置 | — | — | — | 閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_transition.rs:37` | `TerminationHandler`、`Termination` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/fsm_view.rs:140` | `FsmTimerEntry`、`FsmTimerOp`、`FsmTimerState`、`FsmView` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/fsm_value.rs:73` | `StateFunction`、`PlainTransitionHandler`、`ViewTransitionHandler`、`TransitionHandler`、`ListenerTerminated`、`Fsm` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/construction.rs:40` | `InitialTransition` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/log_entry.rs:29` | `FsmLogEntry` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/log_reader.rs:31` | `SharedEntries`、`FsmLogReader` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/logging.rs:34` | `LogRecorder` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/state.rs:28` | `UnhandledFunction`、`FsmStateParts`、`UnhandledChange`、`FsmState` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/stop_reason.rs:29` | `FsmStopReason` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/timeout.rs:28` | `FsmTimeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定は FSM のランタイム（`fsm.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/timer_flush.rs:39` | `TimerFlushGuard` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/timer_mark.rs:23` | `FsmTimerMode`、`FsmTimerMark` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/transform_helper.rs:33` | `FsmTransformHelper` | ランタイム機構 | kernel 残置 | — | — | — | 閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/make_transition.rs:37` | `TerminationHandler`、`Termination` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/view.rs:140` | `FsmTimerEntry`、`FsmTimerOp`、`FsmTimerState`、`FsmView` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/group_router_config.rs:31` | `GroupRouterConfig` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/fraktor-actor-kernel/src/kernel/actor/identify.rs:27` | `Identify` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
@@ -351,9 +351,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/setup.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/shared_trampoline.rs:36` | `SharedTrampoline`、`SharedState`、`SharedGuard` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/stash_overflow_exception.rs:35` | `StashOverflowException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/state_timeout.rs:24` | `StateTimeout` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/state_timeout.rs:24` | `StateTimeout` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/status.rs:35` | `Status`、`StatusRepr` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/subscribe_transition_call_back.rs:25` | `SubscribeTransitionCallBack` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/subscribe_transition_call_back.rs:25` | `SubscribeTransitionCallBack` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/supervision.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/suppressed_dead_letter.rs:39` | `SuppressedDeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/terminated.rs:35` | `Terminated` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
@@ -366,9 +366,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/timer/owner_id.rs:27` | `TimerOwnerId` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
 | `crates/fraktor-actor-kernel/src/kernel/actor/timer/scheduler.rs:29` | `TimerScheduler` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`、`TimerSchedulerImpl` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/actor/transition.rs:25` | `Transition` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/unhandled_message.rs:29` | `UnhandledMessage` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/unsubscribe_transition_call_back.rs:25` | `UnsubscribeTransitionCallBack` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/fsm/unsubscribe_transition_call_back.rs:25` | `UnsubscribeTransitionCallBack` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/unsupported_operation_exception.rs:33` | `UnsupportedOperationException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/watch_notice.rs:34` | `WatchNotice` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 

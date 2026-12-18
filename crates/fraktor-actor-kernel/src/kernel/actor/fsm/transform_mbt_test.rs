@@ -32,11 +32,11 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::fsm::FsmState;
+use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::test_support::fsm::FsmHandle;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::Fsm;
-use crate::kernel::actor::FsmState;
-use crate::kernel::actor::FsmView;
 use crate::kernel::actor::Props;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;

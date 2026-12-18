@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use super::FsmLogReader;
-use crate::kernel::actor::FsmLogEntry;
+use crate::kernel::actor::fsm::FsmLogEntry;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 

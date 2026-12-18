@@ -20,8 +20,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use super::fsm::Fsm;
-use crate::kernel::actor::fsm_view::FsmTimerOp;
+use super::fsm_value::Fsm;
+use crate::kernel::actor::fsm::view::FsmTimerOp;
 use crate::kernel::actor::scheduler_settings::check_max_delay;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::FsmTimerKind;
@@ -30,7 +30,7 @@ use crate::kernel::actor::test_support::fsm::FsmTimerRecord;
 use crate::kernel::actor::ActorContext;
 
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::FsmTimerMode;
+use crate::kernel::actor::fsm::FsmTimerMode;
 use crate::kernel::executor::timing::FsmTimerRequest;
 /// Flushes the pending timer operations once when the value it guards
 /// unwinds, so operations a handler made before it failed still reach

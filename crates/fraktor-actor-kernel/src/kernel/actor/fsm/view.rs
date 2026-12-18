@@ -20,13 +20,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use crate::kernel::actor::fsm_timer_mark::FsmTimerMode;
+use crate::kernel::actor::fsm::timer_mark::FsmTimerMode;
 use crate::kernel::executor::timing::FsmClockSource;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell};
 
 #[cfg(test)]
-#[path = "fsm_view_test.rs"]
+#[path = "view_test.rs"]
 mod tests;
 
 use crate::kernel::actor::scheduler_settings;

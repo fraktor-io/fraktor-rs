@@ -56,8 +56,8 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, Identify, NotInfluenceReceiveTimeout, Props, ReceiveTimeout, ReceiveTimeoutSetting,
-  FSM_TIMER_MAX_DELAY,
+  fsm::FSM_TIMER_MAX_DELAY, Actor, ActorContext, Identify, NotInfluenceReceiveTimeout, Props, ReceiveTimeout,
+  ReceiveTimeoutSetting,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;

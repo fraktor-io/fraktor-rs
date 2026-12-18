@@ -18,7 +18,7 @@
 
 use crate::kernel::message::Message;
 
-/// Why an [`Fsm`](crate::kernel::actor::Fsm) stopped.
+/// Why an [`Fsm`](crate::kernel::actor::fsm::Fsm) stopped.
 ///
 /// Mirrors `org.apache.pekko.actor.FSM.Reason`, whose variants are
 /// `Normal`, `Shutdown`, and `Failure(cause: Any)`. The port carries the

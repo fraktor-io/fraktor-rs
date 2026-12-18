@@ -18,7 +18,7 @@
 
 use crate::kernel::message::Message;
 
-/// One event a logging [`Fsm`](crate::kernel::actor::Fsm) recorded,
+/// One event a logging [`Fsm`](crate::kernel::actor::fsm::Fsm) recorded,
 /// with the state and data it was in when the event arrived.
 ///
 /// Mirrors `org.apache.pekko.actor.FSM.LogEntry(stateName, stateData, event)`,

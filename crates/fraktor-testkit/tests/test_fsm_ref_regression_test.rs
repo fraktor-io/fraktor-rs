@@ -53,8 +53,9 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 };
 use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmDataSlot};
 use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::DeadLetter, Actor, ActorContext, ActorCreationError, Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView,
-  Props, StateTimeout, SubscribeTransitionCallBack, Transition,
+  dead_letter::DeadLetter,
+  fsm::{Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView, StateTimeout, SubscribeTransitionCallBack, Transition},
+  Actor, ActorContext, ActorCreationError, Props,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
