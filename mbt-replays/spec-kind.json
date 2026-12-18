@@ -5,7 +5,8 @@
   "target_crate": "xtask",
   "target_files": [
     "tools/xtask/spec-kind-domain/src/lib.rs",
-    "tools/xtask/xtask/src/spec_kind.rs"
+    "tools/xtask/xtask/src/spec_kind.rs",
+    "tools/xtask/xtask/src/spec_kind/source.rs"
   ],
   "mode": "fixture",
   "manifest": "tools/xtask/Cargo.toml",
@@ -18,7 +19,8 @@
   "negative_controls": [
     "spec-kind-interface-accepts-in-crate",
     "spec-kind-interface-accepts-non-library",
-    "spec-kind-undeclared-accepted"
+    "spec-kind-undeclared-accepted",
+    "spec-kind-understated-accepted"
   ],
   "test": "spec_kind_replay"
 }

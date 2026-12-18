@@ -8,4 +8,6 @@ pub enum Remedy {
   ReplayThroughLibraries,
   /// Add a `// spec-kind:` header to the file.
   DeclareKind,
+  /// Declare the kind the replays prove, `interface`.
+  DeclareInterface,
 }

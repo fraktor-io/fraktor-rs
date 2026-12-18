@@ -39,14 +39,16 @@ pub fn replay_surface(items: &[Surface]) -> Surface {
   seen
 }
 
-/// Only an external replay through public API proves `interface`, so an `interface` spec admits
-/// no other replay. A `boundary` or `impl` spec admits every replay. An in-crate replay is
-/// reported as such even when it also names a tool.
+/// Only an external replay through public API proves `interface`. A replay is allowed exactly
+/// when the spec claims `interface` if and only if the replay proves it: an `interface` spec
+/// with any other replay overstates its kind, and a `boundary` or `impl` spec with such a replay
+/// understates it. An in-crate replay is reported as such even when it also names a tool.
 pub fn replay_verdict(claim: Kind, place: Host, exposure: Surface) -> Verdict {
   match (claim, place, exposure) {
     | (Kind::Interface, Host::InCrate, _) => Verdict::InterfaceReplayInCrate,
     | (Kind::Interface, Host::External, Surface::Internal) => Verdict::InterfaceReplayOffSurface,
     | (Kind::Interface, Host::External, Surface::Public) => Verdict::Allowed,
+    | (Kind::Boundary | Kind::Impl, Host::External, Surface::Public) => Verdict::KindUnderstated,
     | (Kind::Boundary | Kind::Impl, _, _) => Verdict::Allowed,
   }
 }
@@ -66,5 +68,6 @@ pub fn hint(outcome: Verdict) -> Option<Remedy> {
     | Verdict::InterfaceReplayInCrate => Some(Remedy::MoveReplayOutOfCrate),
     | Verdict::InterfaceReplayOffSurface => Some(Remedy::ReplayThroughLibraries),
     | Verdict::KindUndeclared => Some(Remedy::DeclareKind),
+    | Verdict::KindUnderstated => Some(Remedy::DeclareInterface),
   }
 }

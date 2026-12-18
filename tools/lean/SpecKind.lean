@@ -8,7 +8,8 @@ extraction of `tools/xtask/spec-kind-domain`.
 | Theorem | Quint |
 |---|---|
 | `interface_needs_black_box` | `interfaceNeedsExternal`, `interfaceNeedsLibraries`, `replayFindingsEarned` |
-| `weaker_kinds_admit_all` | `replayFindingsEarned` |
+| `verdict_matches_claim` | `replayCode`, `provesInterface` |
+| `understated_iff_proves_interface` | `noUnderstatedKind`, `understatedEarned` |
 | `library_crate_public` | `surface` over `LIBRARIES` |
 | `replay_surface_spec`, `one_internal_item_denies_interface` | `surface`, `interfaceNeedsLibraries` |
 | `undeclared_rejected` | `everySpecDeclared` |
@@ -23,10 +24,18 @@ theorem interface_needs_black_box (h : host.Host) (s : surface.Surface) :
     replay_verdict .Interface h s = ok .Allowed ↔ (h = .External ∧ s = .Public) := by
   cases h <;> cases s <;> simp [replay_verdict]
 
-/-- A `boundary` or `impl` spec admits every replay in this step. -/
-theorem weaker_kinds_admit_all (k : kind.Kind) (hk : k ≠ .Interface)
+/-- Only an external replay through public API proves `interface`, and a replay is allowed exactly
+when the spec claims `interface` if and only if the replay proves it. A spec can neither claim more
+than its replays prove nor less. -/
+theorem verdict_matches_claim (k : kind.Kind) (h : host.Host) (s : surface.Surface) :
+    replay_verdict k h s = ok .Allowed ↔ (k = .Interface ↔ (h = .External ∧ s = .Public)) := by
+  cases k <;> cases h <;> cases s <;> simp [replay_verdict]
+
+/-- A `boundary` or `impl` spec is reported as understated exactly for a replay that proves
+`interface`, and admits every other replay. -/
+theorem understated_iff_proves_interface (k : kind.Kind) (hk : k ≠ .Interface)
     (h : host.Host) (s : surface.Surface) :
-    replay_verdict k h s = ok .Allowed := by
+    replay_verdict k h s = ok .KindUnderstated ↔ (h = .External ∧ s = .Public) := by
   cases k <;> cases h <;> cases s <;> simp_all [replay_verdict]
 
 /-- A library crate under `crates/` is public API; a tool or the examples package is not. -/

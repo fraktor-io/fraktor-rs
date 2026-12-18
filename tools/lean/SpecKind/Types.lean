@@ -62,7 +62,7 @@ inductive package.Package where
 | Other : package.Package
 
 /-- [spec_kind_domain::verdict::Verdict]
-    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-12:1
+    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive verdict.Verdict where
@@ -70,14 +70,16 @@ inductive verdict.Verdict where
 | InterfaceReplayInCrate : verdict.Verdict
 | InterfaceReplayOffSurface : verdict.Verdict
 | KindUndeclared : verdict.Verdict
+| KindUnderstated : verdict.Verdict
 
 /-- [spec_kind_domain::remedy::Remedy]
-    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-11:1
+    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-13:1
     Visibility: public -/
 @[discriminant isize]
 inductive remedy.Remedy where
 | MoveReplayOutOfCrate : remedy.Remedy
 | ReplayThroughLibraries : remedy.Remedy
 | DeclareKind : remedy.Remedy
+| DeclareInterface : remedy.Remedy
 
 end spec_kind_domain
