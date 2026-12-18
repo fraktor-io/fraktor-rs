@@ -46,7 +46,7 @@
 //!
 //! `openUnwindTest` is not replayed here: the executor has no system message
 //! whose invocation unwinds while the mailbox stays open.
-//! `dispatch/mailbox_run_test.rs`
+//! `dispatch/mailbox/run_test.rs`
 //! (`issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival`)
 //! covers that order on the mailbox alone.
 
@@ -70,7 +70,7 @@ use crate::kernel::{
     dispatch_settings::{DispatchSettings, MailboxDefinition},
     Actor, ActorContext, Props,
   },
-  dispatch::{calling_thread::ManualTask, Mailbox, SystemMessage},
+  dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
   event::EventClass,
   executor::Executor,
   message::Message,

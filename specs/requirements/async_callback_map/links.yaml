@@ -69,6 +69,9 @@ scenarios:
     - crates/fraktor-stream-testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_produce_future_elements_in_order
     - crates/fraktor-stream-testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_not_run_more_futures_than_requested_parallelism
     - crates/fraktor-stream-testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_complete_without_requiring_further_demand_parallelism_2
+    - crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_rejects_an_element_emitted_before_the_zero
+    - crates/fraktor-stream-testkit/tests/flow_scan_async_spec.rs::a_scan_async_must_complete_after_zero_element_has_been_consumed
+    - crates/fraktor-stream-testkit/tests/flow_scan_async_spec.rs::a_scan_async_with_the_restarting_decider_should_skip_error_values_with_a_failed_scan
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-756
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1355-1475

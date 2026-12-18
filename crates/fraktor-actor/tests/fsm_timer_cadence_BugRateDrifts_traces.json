@@ -1,0 +1,3 @@
+{
+"fixedRateKeepsItsCadenceAfterALateRunTest":[{"action":"init","w":{"now":0,"delivered":0,"active":false}},{"action":"startTimerAtFixedRate","w":{"now":0,"delivered":0,"active":true}},{"action":"fireTimerLate","w":{"now":3,"delivered":1,"active":true}},{"action":"fireTimer","w":{"now":5,"delivered":2,"active":true}}]
+}

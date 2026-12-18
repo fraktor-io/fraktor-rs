@@ -18,7 +18,12 @@
 //! shutdown hooks.
 
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
-use core::{any::Any, cell::Cell, mem, panic::AssertUnwindSafe};
+use core::{
+  any::Any,
+  cell::Cell,
+  mem::{self, ManuallyDrop},
+  panic::AssertUnwindSafe,
+};
 use std::{
   panic,
   sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -194,7 +199,7 @@ fn run_isolated(hook: Box<dyn FnOnce() + Send + 'static>) {
 fn discard_unwind<T>(outcome: Result<T, Box<dyn Any + Send>>) {
   if let Err(payload) = outcome {
     if let Err(drop_failure) = panic::catch_unwind(AssertUnwindSafe(|| drop(payload))) {
-      mem::forget(drop_failure);
+      let _leaked = ManuallyDrop::new(drop_failure);
     }
   }
 }

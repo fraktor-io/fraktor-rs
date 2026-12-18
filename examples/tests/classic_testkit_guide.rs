@@ -31,7 +31,9 @@ use std::{any::Any, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, Actor, ActorContext, ActorKilledException, Fsm, FsmState, FsmView, Kill, PoisonPill, Props,
+    actor_ref::ActorRef,
+    fsm::{Fsm, FsmState, FsmView},
+    Actor, ActorContext, ActorKilledException, Kill, PoisonPill, Props,
   },
   message::Message,
   timing::timeout::Timeout,
