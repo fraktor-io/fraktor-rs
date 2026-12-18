@@ -29,10 +29,12 @@ FIXTURE = stream_fixture(
     mutants=(
         Mutant(
             name="revive_callback",
-            edits=((
-                "    phase == 1,\n    invoked < MAX_INVOKED,\n    phase' = phase,",
-                "    phase == 1,\n    invoked < MAX_INVOKED,\n    phase' = 0,",
-            ),),
+            edits=(
+                (
+                    "    phase == 1,\n    invoked < MAX_INVOKED,\n    phase' = phase,",
+                    "    phase == 1,\n    invoked < MAX_INVOKED,\n    phase' = 0,",
+                ),
+            ),
             runs=("stopWithQueuedInputsTest",),
         ),
         Mutant(

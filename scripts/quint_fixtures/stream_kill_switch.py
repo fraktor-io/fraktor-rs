@@ -23,10 +23,12 @@ FIXTURE = Fixture(
     mutants=(
         Mutant(
             name="overwrite_signal",
-            edits=((
-                "    st' = { ...st, ignoredSignals: st.ignoredSignals + 1 },",
-                "    st' = { ...st, signal: 3 - st.signal, ignoredSignals: st.ignoredSignals + 1 },",
-            ),),
+            edits=(
+                (
+                    "    st' = { ...st, ignoredSignals: st.ignoredSignals + 1 },",
+                    "    st' = { ...st, signal: 3 - st.signal, ignoredSignals: st.ignoredSignals + 1 },",
+                ),
+            ),
             runs=("uniqueShutdownCompletesFlowTest",),
         ),
         Mutant(
