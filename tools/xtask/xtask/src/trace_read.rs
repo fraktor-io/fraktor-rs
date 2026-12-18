@@ -194,13 +194,15 @@ impl<'a> Index<'a> {
   }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Scope {
-  sources: BTreeSet<String>,
-  copies:  BTreeSet<String>,
-  items:   BTreeMap<String, Option<Expr>>,
-  strings: BTreeMap<String, LitStr>,
-  configs: BTreeMap<String, bool>,
+  visited:   BTreeSet<String>,
+  functions: BTreeMap<String, Option<ItemFn>>,
+  sources:   BTreeSet<String>,
+  copies:    BTreeSet<String>,
+  items:     BTreeMap<String, Option<Expr>>,
+  strings:   BTreeMap<String, LitStr>,
+  configs:   BTreeMap<String, bool>,
 }
 
 struct Scan<'a> {
@@ -227,6 +229,33 @@ impl Scan<'_> {
     driver_read(self.context, driver && specs.next().is_none(), self.spec_matches(&spec.value))
   }
 
+  fn binding(&self, name: &str) -> Option<usize> {
+    self.locals.iter().rposition(|s| s.defines(name))
+  }
+
+  // Local items see the declarations in their block, never the caller's inner scopes.
+  fn follow(&mut self, name: String, binding: bool) {
+    let Some(i) = self.binding(&name) else {
+      self.pending.push((name, binding));
+      return;
+    };
+    let caller = self.locals.split_off(i + 1);
+    let scope = &mut self.locals[i];
+    if binding {
+      if let Some(expr) = scope.items.get_mut(&name).and_then(Option::take) {
+        self.visit_expr(&expr);
+      }
+    } else if let Some(f) = scope.functions.get(&name).filter(|_| scope.visited.insert(name.clone())).cloned().flatten()
+    {
+      let mut args = Scope::default();
+      args.visit_signature(&f.sig);
+      self.locals.push(args);
+      self.visit_block(&f.block);
+      self.locals.pop();
+    }
+    self.locals.extend(caller);
+  }
+
   fn same_path(&self, path: &LitStr) -> bool {
     self.base.join(path.value()).canonicalize().is_ok_and(|p| p == self.target)
   }
@@ -248,6 +277,10 @@ impl Visit<'_> for Scope {
 }
 
 impl Scope {
+  fn defines(&self, name: &str) -> bool {
+    self.configs.contains_key(name) || self.items.contains_key(name) || self.functions.contains_key(name)
+  }
+
   fn bind(&mut self, name: String, config: bool, source: bool) {
     self.copies.remove(&name);
     if source {
@@ -262,6 +295,10 @@ impl Scope {
     let mut locals = Scope::default();
     for stmt in &block.stmts {
       let (name, expr, string) = match stmt {
+        | Stmt::Item(Item::Fn(f)) => {
+          locals.functions.entry(f.sig.ident.to_string()).and_modify(|v| *v = None).or_insert_with(|| Some(f.clone()));
+          continue;
+        },
         | Stmt::Item(Item::Use(u)) => {
           locals.visit_item_use(u);
           continue;
@@ -286,20 +323,47 @@ impl Scope {
 
 impl<'ast> Visit<'ast> for Scan<'_> {
   fn visit_block(&mut self, block: &'ast Block) {
+    // Keep block items separate from sequential let bindings at their use sites.
     self.locals.push(Scope::block(block));
+    self.locals.push(Scope::default());
     visit::visit_block(self, block);
+    self.locals.pop();
     self.locals.pop();
   }
 
-  fn visit_expr(&mut self, expr: &'ast Expr) {
-    let scoped = matches!(expr, Expr::Closure(_) | Expr::ForLoop(_) | Expr::If(_) | Expr::While(_));
-    if scoped {
-      self.locals.push(Scope::default());
+  fn visit_expr_if(&mut self, expr: &'ast syn::ExprIf) {
+    self.locals.push(Scope::default());
+    self.visit_expr(&expr.cond);
+    self.visit_block(&expr.then_branch);
+    self.locals.pop();
+    if let Some((_, branch)) = &expr.else_branch {
+      self.visit_expr(branch);
     }
-    visit::visit_expr(self, expr);
-    if scoped {
-      self.locals.pop();
-    }
+  }
+
+  fn visit_expr_let(&mut self, expr: &'ast syn::ExprLet) {
+    self.visit_expr(&expr.expr);
+    self.visit_pat(&expr.pat);
+  }
+
+  fn visit_expr_for_loop(&mut self, expr: &'ast syn::ExprForLoop) {
+    self.visit_expr(&expr.expr);
+    self.locals.push(Scope::default());
+    self.visit_pat(&expr.pat);
+    self.visit_block(&expr.body);
+    self.locals.pop();
+  }
+
+  fn visit_expr_while(&mut self, expr: &'ast syn::ExprWhile) {
+    self.locals.push(Scope::default());
+    visit::visit_expr_while(self, expr);
+    self.locals.pop();
+  }
+
+  fn visit_expr_closure(&mut self, expr: &'ast syn::ExprClosure) {
+    self.locals.push(Scope::default());
+    visit::visit_expr_closure(self, expr);
+    self.locals.pop();
   }
 
   fn visit_arm(&mut self, arm: &'ast syn::Arm) {
@@ -339,14 +403,19 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     if let Expr::Path(path) = call.func.as_ref() {
       let name = path.path.segments.last().unwrap().ident.to_string();
       if path.path.segments.len() == 1 {
-        self.pending.push((name.clone(), false));
+        let local = self.binding(&name).is_some();
+        self.follow(name.clone(), false);
+        if local {
+          visit::visit_expr_call(self, call);
+          return;
+        }
       }
       if name == "write" && path.path.segments.iter().rev().nth(1).is_some_and(|s| s.ident == "fs") {
         self.track_copy(call);
       }
       if name == "rejected_as_named" && call.args.len() == 5 {
         if let Some(key) = runner::ident(&call.args[4]) {
-          self.pending.push((key, false));
+          self.follow(key, false);
         }
       }
       let observed = match name.as_str() {
@@ -376,19 +445,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       return;
     }
     let Some(id) = path.path.get_ident() else { return };
-    let name = id.to_string();
-    for scope in self.locals.iter_mut().rev() {
-      if scope.configs.contains_key(&name) {
-        return;
-      }
-      if let Some(slot) = scope.items.get_mut(&name) {
-        if let Some(expr) = slot.take() {
-          self.visit_expr(&expr);
-        }
-        return;
-      }
-    }
-    self.pending.push((name, true));
+    self.follow(id.to_string(), true);
   }
 
   fn visit_macro(&mut self, mac: &'ast Macro) {

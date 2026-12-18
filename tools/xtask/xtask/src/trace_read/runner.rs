@@ -67,14 +67,18 @@ impl Scan<'_> {
   }
 
   pub(super) fn track_copy(&mut self, write: &ExprCall) {
-    let Some(scope) = self.locals.last_mut() else { return };
     let Some(dest) = write.args.first().and_then(ident) else { return };
-    scope.copies.remove(&dest);
+    let Some(i) = self.binding(&dest) else { return };
+    self.locals[i].copies.remove(&dest);
     let Some(Expr::Call(edit)) = write.args.get(1) else { return };
     if matches!(edit.func.as_ref(), Expr::Path(p) if p.path.is_ident("without_expects"))
-      && edit.args.first().and_then(ident).is_some_and(|name| scope.sources.contains(&name))
+      && edit
+        .args
+        .first()
+        .and_then(ident)
+        .is_some_and(|name| self.binding(&name).is_some_and(|j| self.locals[j].sources.contains(&name)))
     {
-      scope.copies.insert(dest);
+      self.locals[i].copies.insert(dest);
     }
   }
 
@@ -83,7 +87,9 @@ impl Scan<'_> {
     let Expr::MethodCall(path) = expect.receiver.as_ref() else { return false };
     expect.method == "expect"
       && path.method == "to_str"
-      && ident(&path.receiver).is_some_and(|name| scopes.last().is_some_and(|scope| scope.copies.contains(&name)))
+      && ident(&path.receiver).is_some_and(|name| {
+        scopes.iter().rev().find(|s| s.defines(&name)).is_some_and(|scope| scope.copies.contains(&name))
+      })
   }
 
   pub(super) fn config_matches_target(&self, expr: &Expr) -> bool {
@@ -103,18 +109,26 @@ impl Scan<'_> {
 
   pub(super) fn call_config(&self, call: &ExprCall) -> bool {
     let Expr::Path(path) = call.func.as_ref() else { return false };
-    if path.path.segments.last().is_some_and(|s| s.ident == "named_mbt_config") {
+    let name = path.path.segments.last().unwrap().ident.to_string();
+    let local = path.path.get_ident().and_then(|_| self.binding(&name));
+    let (f, mut scopes) = if let Some(i) = local {
+      let Some(Some(f)) = self.locals[i].functions.get(&name) else { return false };
+      (f, self.locals[..=i].to_vec())
+    } else if name == "named_mbt_config" {
       return call.args.len() == 3 && self.spec_matches(&call.args[0]);
-    }
-    let Some(id) = path.path.get_ident() else { return false };
-    let Some(Some(f)) = self.index.functions.get(&id.to_string()) else { return false };
+    } else {
+      let Some(id) = path.path.get_ident() else { return false };
+      let Some(Some(f)) = self.index.functions.get(&id.to_string()) else { return false };
+      (*f, Vec::new())
+    };
     let Some((Stmt::Expr(Expr::Struct(config), None), prefix)) = f.block.stmts.split_last() else { return false };
     if !prefix.iter().all(|s| matches!(s, Stmt::Item(_))) {
       return false;
     }
     let mut scope = Scope::block(&f.block);
     scope.visit_signature(&f.sig);
-    self.matches_config(config, &[scope])
+    scopes.push(scope);
+    self.matches_config(config, &scopes)
   }
 
   fn matches_config(&self, config: &ExprStruct, scopes: &[Scope]) -> bool {

@@ -21,6 +21,14 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
       "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_string() } }; run_test(driver, config);"
     },
     | "quoted" => r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "trace.qnt".to_string() } });"#,
+    | "elseOuter" => "let c = build(); if let Some(c) = other() {} else { run_test(driver, c); }",
+    | "forOuter" => "let c = build(); for c in [run_test(driver, c)] {}",
+    | "ifOuter" => "let c = build(); if let Ok(c) = run_test(driver, c) {}",
+    | "whileOuter" => "let c = build(); while let Ok(c) = run_test(driver, c) { break; }",
+    | "nestedBuild" => {
+      r#"fn build() -> Config { Config { gen_config: RunConfig { spec: SPEC.into() } } } let cfg = build(); run_test(driver, cfg);"#
+    },
+    | "localBuild" => "let build = || other(); run_test(driver, build());",
     | "unusedNamed" => "let config = named_mbt_config(SPEC, run, seed);",
     | "loopShadow" => "let config = build(); for config in [other()] { run_test(driver, config); }",
     | "tupleShadow" => "let config = build(); let (config, _) = (other(), 0); run_test(driver, config);",
@@ -54,6 +62,10 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
 
 fn copy_source(route: &str, spec: &str) -> String {
   let (before, after) = match route {
+    | "nestedSource" => ("{", ""),
+    | "nestedPath" => ("", "{"),
+    | "maskedSource" => ("{ let source = other();", ""),
+    | "maskedPath" => ("", "{ let path = other();"),
     | "tupleSource" => ("let (source, _) = (other(), 0);", ""),
     | "elseSource" => ("let Some(source) = other() else { panic!() };", ""),
     | "structSource" => ("let Values { source } = other();", ""),
@@ -63,6 +75,7 @@ fn copy_source(route: &str, spec: &str) -> String {
     | "mutant" | "unrelated" | "positiveCopy" => ("", ""),
     | _ => panic!("unknown route {route}"),
   };
+  let close = if before.starts_with('{') || after.starts_with('{') { "}" } else { "" };
   let input = if route == "unrelated" { "other" } else { "source" };
   format!(
     r#"const SPEC: &str = "{spec}";
@@ -74,7 +87,7 @@ fn copy_source(route: &str, spec: &str) -> String {
       {after}
       let config = runner::Config {{ gen_config: runner::TestConfig {{
         spec: path.to_str().expect("path").to_string() }} }};
-      runner::run_test(driver, config);
+      runner::run_test(driver, config); {close}
     }}"#
   )
 }
@@ -93,6 +106,27 @@ fn source(route: &str, same: bool) -> (String, Context) {
     | "fixtureHelper" => {
       (r#"const DATA: &str = include_str!("trace.json"); fn load() { decode(DATA); }"#, "load();", Context::Fixture)
     },
+    | "localCall" => ("", r#"fn load() { check(include_str!("trace.json")); } load();"#, Context::Fixture),
+    | "paramCall" => (
+      r#"fn load() { check(include_str!("trace.json")); } fn invoke(load: fn()) { load(); }"#,
+      "invoke(other);",
+      Context::Fixture,
+    ),
+    | "closureCall" | "nestedCall" => {
+      let body = match route {
+        | "closureCall" => "let load = || (); load();",
+        | _ => "fn load() {} load();",
+      };
+      (r#"fn load() { check(include_str!("trace.json")); }"#, body, Context::Fixture)
+    },
+    | "declared" => {
+      (array, r#"const A: &str = DATA[0]; { const DATA: [&str; 1] = [""]; check(A); }"#, Context::Fixture)
+    },
+    | "hidden" => (
+      "",
+      r#"const DATA: &str = ""; const A: &str = DATA; { const DATA: &str = include_str!("trace.json"); check(A); }"#,
+      Context::Fixture,
+    ),
     | "helper" => (r#"fn load() { check(include_bytes!("trace.json")); }"#, "load();", Context::Fixture),
     | "direct" => ("", r#"check(include_str!("trace.json",));"#, Context::Fixture),
     | "unused" => (array, "check(0);", Context::Fixture),
@@ -198,6 +232,13 @@ specTest[37] "inspect(\"elsePath\", true)" accepted=false
 specTest[38] "inspect(\"structPath\", true)" accepted=false
 specTest[39] "inspect(\"tupleSource\", true)" accepted=false
 specTest[40] "inspect(\"elseSource\", true)" accepted=false
-specTest[41] "inspect(\"structSource\", true)" accepted=false"#
+specTest[41] "inspect(\"structSource\", true)" accepted=false
+specTest[50] "inspect(\"localBuild\", true)" accepted=false
+specTest[51] "inspect(\"maskedSource\", true)" accepted=false
+specTest[52] "inspect(\"maskedPath\", true)" accepted=false
+specTest[53] "inspect(\"closureCall\", true)" accepted=false
+specTest[54] "inspect(\"nestedCall\", true)" accepted=false
+specTest[55] "inspect(\"paramCall\", true)" accepted=false
+specTest[56] "inspect(\"hidden\", true)" accepted=false"#
   );
 }

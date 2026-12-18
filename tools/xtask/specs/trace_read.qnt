@@ -4,10 +4,12 @@ module trace_read {
   var same: bool
   var accepted: bool
 
+  pure val outerReads = Set("nestedBuild", "elseOuter", "forOuter", "ifOuter", "whileOuter", "nestedSource", "nestedPath", "localCall", "declared")
+  pure val shadowed = Set("localBuild", "maskedSource", "maskedPath", "closureCall", "nestedCall", "paramCall", "hidden")
   pure val rebindings = Set("tuplePath", "elsePath", "structPath", "tupleSource", "elseSource", "structSource")
 
   pure def reachable(r: str): bool =
-    r == "direct" or r == "helper" or r == "constant" or r == "static" or
+    outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
     r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
     r == "named" or r == "local" or r == "runner" or r == "argument"
@@ -24,7 +26,7 @@ module trace_read {
                    "attribute", "mutant", "callback", "into", "fixtureHelper", "unrelated", "positiveCopy", "notDriver",
                    "config", "quoted", "returned", "unusedConfig", "wrongField", "nonConst", "wrongType",
                    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
-                   "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).oneOf()
+                   "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -32,7 +34,7 @@ module trace_read {
   val invariant = accepted == (same and not(Set(
     "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
-    "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver").union(rebindings).contains(route)))
+    "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver").union(rebindings).union(shadowed).contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true)).then(inspect("static", true))
@@ -68,5 +70,21 @@ module trace_read {
     .then(inspect("structPath", true))
     .then(inspect("tupleSource", true)).then(inspect("elseSource", true))
     .then(inspect("structSource", true))
+    .then(inspect("elseOuter", true))
+    .then(inspect("forOuter", true))
+    .then(inspect("ifOuter", true))
+    .then(inspect("whileOuter", true))
+    .then(inspect("nestedSource", true))
+    .then(inspect("nestedPath", true))
+    .then(inspect("localCall", true))
+    .then(inspect("declared", true))
+    .then(inspect("localBuild", true))
+    .then(inspect("maskedSource", true))
+    .then(inspect("maskedPath", true))
+    .then(inspect("closureCall", true))
+    .then(inspect("nestedCall", true))
+    .then(inspect("paramCall", true))
+    .then(inspect("hidden", true))
+    .then(inspect("nestedBuild", true)).then(inspect("nestedBuild", false))
     .expect(invariant and not(accepted))
 }
