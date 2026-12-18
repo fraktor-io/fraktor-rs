@@ -10,16 +10,17 @@ use std::{
 
 use serde_json::{Map, Value};
 
-const RUNS: [&str; 4] = ["cleanTest", "inCrateInterfaceTest", "examplesInterfaceTest", "undeclaredTest"];
+const RUNS: [&str; 5] =
+  ["cleanTest", "inCrateInterfaceTest", "examplesInterfaceTest", "undeclaredTest", "understatedTest"];
 const FIELDS: [&str; 4] = ["specs", "replays", "violations", "passes"];
 
 /// Each mutant: its name, the run it is replayed on, and the model text it replaces.
-const MUTANTS: [(&str, &str, &str, &str); 3] = [
+const MUTANTS: [(&str, &str, &str, &str); 4] = [
   (
     "interface_accepts_in_crate",
     "inCrateInterfaceTest",
-    "else if (r.host == \"in-crate\") \"INTERFACE_REPLAY_IN_CRATE\"",
-    "else if (false) \"INTERFACE_REPLAY_IN_CRATE\"",
+    "if (r.host == \"in-crate\") \"INTERFACE_REPLAY_IN_CRATE\"",
+    "if (false) \"INTERFACE_REPLAY_IN_CRATE\"",
   ),
   (
     "interface_accepts_non_library",
@@ -28,6 +29,12 @@ const MUTANTS: [(&str, &str, &str, &str); 3] = [
     "if (true) \"public\"",
   ),
   ("undeclared_accepted", "undeclaredTest", "PATHS.filter(p => files.get(p) == \"none\")", "PATHS.filter(p => false)"),
+  (
+    "understated_accepted",
+    "understatedTest",
+    "else if (Set(\"boundary\", \"impl\").contains(declared) and provesInterface(r)) \"KIND_UNDERSTATED\"",
+    "else if (false) \"KIND_UNDERSTATED\"",
+  ),
 ];
 
 /// The states of `runs` in `model`, keeping the report fields only.

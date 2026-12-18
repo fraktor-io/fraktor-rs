@@ -1,6 +1,6 @@
 # Spec kinds and `xtask spec-kind`
 
-Issue #1191, the first step of #1190. Every Quint spec says which contract it states. `xtask spec-kind` rejects a spec without a declared kind, and checks that an `interface` spec is replayed only through the public API. There is no lock and no exception list: every spec in the repository declares its kind.
+Issue #1191, the first step of #1190. Every Quint spec says which contract it states. `xtask spec-kind` rejects a spec without a declared kind, checks that an `interface` spec is replayed only through the public API, and checks that a `boundary` or `impl` spec has no replay that proves more. There is no lock and no exception list: every spec in the repository declares its kind.
 
 ```
 cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind <repository root> [--list]
@@ -21,7 +21,7 @@ module retry { ... }
 | `boundary` | A contract of an internal module boundary, or the contract of a package that is not a library crate (a tool, the examples). |
 | `impl` | A mechanism: state that represents a data structure or a schedule, and steps no caller triggers directly. |
 
-Only an external replay through public API proves `interface`. An `interface` spec with any other replay claims more than it shows. In this step a `boundary` or `impl` spec admits every replay.
+Only an external replay through public API proves `interface`. A spec declares `interface` exactly when its replays prove it: an `interface` spec with any other replay claims more than it shows, and a `boundary` or `impl` spec with such a replay claims less. Replays cannot tell `boundary` from `impl`, so the author's choice between those two stands.
 
 A spec without the line is rejected. A tool cannot tell from the text what a spec models, so the author declares the kind and the command checks that the replays earn it.
 
@@ -33,9 +33,17 @@ Every library crate sets `publish = false` until the first release. Until then, 
 
 The command derives this from `cargo metadata --no-deps` for the root workspace, and from every other `Cargo.toml` in the repository (the `tools/` workspaces) for the crate names a replay may import. No configuration file lists crates. A package is a library crate when its manifest is `crates/<name>/Cargo.toml`, it is in the root workspace, and it has a library target. Every other package is another package.
 
-For an external replay, `rustc` already rejects any item that is not `pub` and reachable. So for such a replay the command checks which package each named item belongs to.
+For an external replay, `rustc` already rejects any item that is not `pub` and reachable. So for such a replay the command checks which package each named item belongs to, and whether it names an item of a library crate it names that rustdoc hides (`#[doc(hidden)]`) or the `test-support` feature gates (a `#[cfg(...)]` that needs `feature = "test-support"`). Such an item is not public API, so a replay that names one is white-box even from an external test crate, and counts as in-crate. The hidden items are:
 
-Not checked yet, and added by the next step of #1191: items that rustdoc hides (`#[doc(hidden)]`) or that the `test-support` feature gates, the module files a replay pulls in through `mod` and `#[path]`, path roots written as `::name`, `use name as alias` or `extern crate name`, and a `boundary` or `impl` spec whose replay proves `interface`. The `publish` key is added by #1193.
+- Modules and module-level items, named as a path segment or in a `use` tree. A module's items are reached through its name.
+- Methods (associated functions of a hidden `impl` block, or hidden ones of a visible block or trait), named after `.` or `::`. Without types a reader cannot tell which crate's method `x.name()` calls, so a hidden method counts only when no library crate defines a visible `pub fn` or visible trait method of the same name. A method of a trait impl is no visible definition: it implements a trait method, whose own attributes decide, so a hidden trait method stays hidden however many types implement it. `collect` therefore never counts, and neither does `resolve_actor_ref`, whose hidden `ActorContext` method shares its name with the public `ActorSystem` one. The fix for such a collision is renaming the hidden method, not a list of names.
+
+A replay file that uses `include!` or `#[cfg_attr(..., path = "...")]` is rejected with `SPEC_KIND_INPUT`: the command does not follow either form, so it fails closed instead of reading less than the test crate compiles.
+
+Not checked yet:
+- A hidden method whose name a visible definition shares, as above.
+- A method that a replay defines in its own `impl` block. The reader records a name only after `.` or `::` or inside a `use` tree, so `fn name` in a replay names nothing. A replay that implements a hidden or `test-support` trait method is not reported for that definition. #1193 removes this limit by reading rustdoc's public surface instead of names.
+- The `publish` key, added by #1193.
 
 ## 3. Rules
 
@@ -43,20 +51,22 @@ The command reads the positive replays of `mbt-replays/*.json`.
 
 | Fact | How the command reads it |
 |---|---|
-| Host | `in-crate` when a directory on the repository-relative `source` path is `src` (at any depth, a `tests` directory below it included). `external` otherwise. |
-| Packages a replay names | Its `target_crate`, plus every package of the repository whose crate name the source uses as a path root, `name::` not preceded by an identifier character or `:`. |
+| Files of a replay | Its `source`, and every module file the source pulls in through `mod name;` or `#[path = "..."] mod name;`, recursively, resolved as `rustc` resolves them. |
+| Host | `in-crate` when a directory on the repository-relative path of one of its files is `src` (at any depth, a `tests` directory below it included), when a file under `src/` of its package includes the `source` by `#[path]`, or when it names a hidden item of a library crate it names (section 2). `external` otherwise. |
+| Packages a replay names | Its `target_crate`, plus every package of the repository whose crate name one of its files uses as a path root: `name::`, `::name`, `use name`, `use name as alias`, `extern crate name`, with any spacing. The files are read as Rust tokens, so comments and string literals name nothing, and a segment after another (`lib::name::`) is no root. |
 | Surface of a replay | Public when every package it names is a library crate under `crates/`, internal as soon as one is not. |
 
 | Code | Rejects |
 |---|---|
 | `INTERFACE_REPLAY_IN_CRATE` | An `interface` spec with a positive replay that runs in-crate. When the replay also names another package, only this code is reported. |
 | `INTERFACE_REPLAY_OFF_SURFACE` | An `interface` spec with an external replay that names a tool or the examples package. The line ends with `names <package>`. |
+| `KIND_UNDERSTATED` | A `boundary` or `impl` spec with an external replay that names library crates only and no hidden item, which proves `interface`. The fix is the `interface` header; the replays then have to earn it. |
 | `KIND_UNDECLARED` | A spec without a `// spec-kind:` line before its first `module` line. |
-| `SPEC_KIND_INPUT` | An input the command cannot read: an unknown kind, two header lines, an unreadable registry, replay source or manifest, or a failed `cargo metadata`. |
+| `SPEC_KIND_INPUT` | An input the command cannot read: an unknown kind, two header lines, an unreadable registry, replay source or manifest, a library source `syn` cannot parse, or a failed `cargo metadata`. |
 
-Each finding is printed on stderr as `[CODE] <path>: <detail>`, followed by one `  fix: <hint>` line. The command exits 1 when it prints a finding and 0 otherwise. No hint offers a weaker kind as a way out: a weaker header that hides an in-crate replay is the exception list this command exists to forbid. A `boundary` or `impl` spec admits every replay in this step. The reach of in-crate replays (#1195) and the other rules of #1190 come in later steps.
+Each finding is printed on stderr as `[CODE] <path>: <detail>`, followed by one `  fix: <hint>` line. The command exits 1 when it prints a finding and 0 otherwise. No hint offers a weaker kind as a way out: a weaker header that hides an in-crate replay is the exception list this command exists to forbid. A `boundary` or `impl` spec admits every replay that does not prove `interface`. The reach of in-crate replays (#1195) and the other rules of #1190 come in later steps.
 
-A downgrade is not caught by this command. An `interface` spec whose replays are all in-crate, relabelled `impl`, passes: nothing on the tree proves what its text states. Review of the header line is the check for that case, and the header PR records each decision with its citation in its description. fraktor-io/fraktor-rs#1481 adds a mechanical check (a comparison of headers with the merge base). Until it lands, this written rule stands in for that check: no replay-move slice (section 3.2, step 2) changes a `// spec-kind:` line, except for the new `impl` spec of a section 3.3 split.
+A downgrade is caught only where a replay proves the stronger kind. An `interface` spec whose replays are all in-crate, relabelled `impl`, passes: nothing on the tree proves what its text states. Review of the header line is the check for that case, and the header PR records each decision with its citation in its description. fraktor-io/fraktor-rs#1481 adds a mechanical check (a comparison of headers with the merge base). Until it lands, this written rule stands in for that check: no replay-move slice (section 3.2, step 2) changes a `// spec-kind:` line, except for the new `impl` spec of a section 3.3 split.
 
 `--list` prints each spec with its declared kind (`undeclared` when it has none). Under each spec it prints one line per positive replay with its host and the packages it names that are not library crates (`-` when there are none).
 
@@ -79,7 +89,7 @@ A spec newer than the inventory takes the kind its replays prove. The 8 example 
 
 ### 3.2 Order of landing
 
-`interface` specs whose positive replays do not prove the kind are reported. With the reader of this step that is 85 `INTERFACE_REPLAY_IN_CRATE` findings (replays under `src/`) and 1 `INTERFACE_REPLAY_OFF_SURFACE` finding (through `no-std-reentry-verify`) on 69 specs. The next step's reader finds more: replays through hidden items and helper modules. There is no allow list and no temporary acceptance of them. The work lands in this order:
+90 `interface` specs have positive replays that do not prove the kind, and the command reports them: 108 `INTERFACE_REPLAY_IN_CRATE` findings (in `src/`, or through `test_support`, a hidden type, a hidden method or a hidden trait method) and 2 `INTERFACE_REPLAY_OFF_SURFACE` findings (through `no-std-reentry-verify`). There is no allow list and no temporary acceptance of them. The work lands in this order:
 
 1. The declarations: every spec gets its header with its true kind.
 2. The replay moves: each of those replays moves to an external test crate, so that it names only public items. The moves are grouped by crate and module into slices of at most 8 points each. A slice whose model the public API cannot drive follows section 3.3.
@@ -91,7 +101,7 @@ A replay that has to move may drive steps of its model through items that are no
 
 1. Drive the step through public API. Most steps have a public trigger: a message, a public method, or a public setting that the restricted item stands in for. Replace the restricted call with that trigger.
 2. When the step has no public trigger, check what the spec states. A model step no caller can trigger is mechanism, not contract. Split the spec in the same slice: the contract (the steps a user triggers and what a user observes) stays in the `interface` spec with an external replay, and the mechanism moves to a new `impl` spec, whose header and text state only the mechanism and which keeps the in-crate replay. The split is reviewed as part of the slice; a split whose `interface` part loses a step a user can observe is a relabel and is rejected.
-3. When the contract itself needs an item that is not public, the slice stops and asks the owner. The answer is either a new public item that Pekko v2.0.0 has as public API, added with its own test, or a change to the spec's contract. Never a `#[doc(hidden)]` or `test-support` item, a test-only constructor, or a weaker header. The first two are not public API even when `rustc` accepts them from an external test crate, and the reader of the next step reports them as in-crate (section 2). The repository forbids the third, and the fourth is an exception under another name.
+3. When the contract itself needs an item that is not public, the slice stops and asks the owner. The answer is either a new public item that Pekko v2.0.0 has as public API, added with its own test, or a change to the spec's contract. Never a `#[doc(hidden)]` or `test-support` item, a test-only constructor, or a weaker header. The first two are not public API even when `rustc` accepts them from an external test crate, and the command reports them as in-crate (section 2). The repository forbids the third, and the fourth is an exception under another name.
 
 The header is the line after a first SPDX or editor-mode line, otherwise the first line. Line references to a spec in tracked documents moved down by one, except commit-pinned links.
 
@@ -102,8 +112,8 @@ The header is the line after a first SPDX or editor-mode line, otherwise the fir
 | `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/SpecKind.lean`), the Quint model, and the replay |
 | Reading the header lines of `.qnt` files, and walking `crates/*/specs` and `tools/*/specs` | Tested only: the replay, `spec_kind_reads_headers_and_kinds`, `spec_kind_reads_tools_specs_and_rejects_bad_inputs` |
 | Reading `mbt-replays/` (positive registrations only), `cargo metadata` and the other manifests | Tested only: the replay (a tool in its own workspace), `spec_kind_names_a_tool_outside_the_root_workspace`, `spec_kind_skips_negative_registrations` |
-| The crate names a replay source roots a path at | Tested only: the replay (a non-library package arrives only by `use`) |
-| The host | Tested only: the replay writes in-crate sources directly in `src/`, two directories down and in `src/tests/` |
+| The crate names a replay's files root a path at, and the module files it follows | Tested only: the replay (a non-library package arrives only by `use`), `spec_kind_names_every_path_root_form`, `spec_kind_ignores_comments_strings_and_nested_segments`, `spec_kind_reads_helper_modules` |
+| The host | Tested only: the replay writes in-crate sources directly in `src/`, two directories down and in `src/tests/`; `spec_kind_rejects_a_path_include_of_src`, `spec_kind_rejects_a_source_the_library_includes`, `spec_kind_rejects_hidden_and_test_support_items`, `spec_kind_admits_ambiguous_methods_and_negated_cfgs` |
 
 Every decision taken on the facts the readers yield is in the domain crate and proved. The readers are adaptor code, which is exemption category 3 of [the Lean guide](../guides/lean-aeneas.md#changes-exempt-from-lean-verification). The command does not call the `quint` CLI, because the fast gates do not install it.
 
@@ -112,7 +122,8 @@ A `target_crate` the command does not recognise counts as another package. A cra
 | Lean theorem | Statement | Quint |
 |---|---|---|
 | `interface_needs_black_box` | `replay_verdict .Interface h s = ok .Allowed ↔ h = .External ∧ s = .Public` | `interfaceNeedsExternal`, `interfaceNeedsLibraries` |
-| `weaker_kinds_admit_all` | `replay_verdict k h s = ok .Allowed` for `k ≠ .Interface` | `replayFindingsEarned` |
+| `verdict_matches_claim` | `replay_verdict k h s = ok .Allowed ↔ (k = .Interface ↔ (h = .External ∧ s = .Public))` | `replayCode`, `provesInterface` |
+| `understated_iff_proves_interface` | For `k ≠ .Interface`, `KindUnderstated` exactly when `h = .External ∧ s = .Public` | `noUnderstatedKind`, `understatedEarned` |
 | `library_crate_public` | `package_surface` maps a library crate to `Public` and another package to `Internal` | `surface` |
 | `replay_surface_spec`, `one_internal_item_denies_interface` | The surface is `Internal` exactly when one item is, and one such item rejects an external interface replay | `surface`, `interfaceNeedsLibraries` |
 | `undeclared_rejected` | A spec passes the header check exactly when it declares a kind | `everySpecDeclared` |
@@ -128,18 +139,20 @@ A `target_crate` the command does not recognise counts as another package. A cra
 | `replays` (`spec`, `host`, `extra`): a replay names `lib-a` and at most one more package | `mbt-replays/*.json` (`spec`, `source`, `target_crate`) and the crates the source uses, read by `spec_kind::replays` |
 | `LIBRARIES` | The packages under `crates/` with a library target in `cargo metadata` |
 | `surface`, `replayCode` | `package_surface`, `replay_surface`, `replay_verdict` |
+| `provesInterface` | `replay_verdict` on `Host::External` and `Surface::Public` |
 | `found` (header part) | `header_verdict` |
 | `violations`, `passes` | The `[CODE] <path>:` lines on stderr and the exit code |
 | `addSpec`, `annotate`, `addReplay` | Writing a spec file, its header (`none` deletes it), and a positive registration with its source |
 
 `tools/xtask/tests/spec_kind_mbt.rs` writes each trace state as a repository in its own directory. Each repository holds a Cargo workspace (`crates/lib-a`, `crates/lib-b`, `examples`), a tool in its own workspace (`tools/demo-tool`), the specs, and the registrations and their sources. Every registration has `target_crate` `lib-a`, and its source names the replay's other package by `use` only. The test then runs the real binary on it and compares the passing flag and the set of `(code, path)` pairs with the model at every step. `spec_kind_traces_cover_every_verdict` fails when a `Verdict` variant is never replayed.
 
-The traces are generated by `tools/xtask/examples/spec_kind_trace.rs`, which runs the pinned `quint test` on the model and on three mutants (`--check` compares instead of writing). Each negative control asserts the run, the step and the report entry only the command has:
+The traces are generated by `tools/xtask/examples/spec_kind_trace.rs`, which runs the pinned `quint test` on the model and on four mutants (`--check` compares instead of writing). Each negative control asserts the run, the step and the report entry only the command has:
 
 | Negative control | Mutant of the model | First divergence |
 |---|---|---|
 | `interface_accepts_in_crate` | An interface spec admits an in-crate replay | `inCrateInterfaceTest[2]`: `INTERFACE_REPLAY_IN_CRATE crates/lib-a/specs/a.qnt` |
 | `interface_accepts_non_library` | Every replay is public | `examplesInterfaceTest[2]`: `INTERFACE_REPLAY_OFF_SURFACE crates/lib-a/specs/b.qnt` |
 | `undeclared_accepted` | A spec without a header passes | `undeclaredTest[1]`: `KIND_UNDECLARED crates/lib-b/specs/c.qnt` |
+| `understated_accepted` | A `boundary` or `impl` spec admits a replay that proves `interface` | `understatedTest[1]`: `KIND_UNDERSTATED crates/lib-a/specs/a.qnt` |
 
-Bounds: three spec paths, four packages (two library crates, the examples, a tool), both hosts and all three kinds. A replay names `lib-a` plus at most one other package, which keeps Apalache within budget: a set of packages per replay took over 110 s at 4 steps. `quint-verify/spec_kind.json` sets 6 steps (8 in a full run). Measured locally on a shared machine: Apalache takes 14 s at 6 steps and 28 s at 8 steps, and `quint run` with 5,000 samples of 10 steps finds no violation.
+Bounds: three spec paths, four packages (two library crates, the examples, a tool), both hosts and all three kinds. A replay names `lib-a` plus at most one other package, which keeps Apalache within budget: a set of packages per replay took over 110 s at 4 steps. `quint-verify/spec_kind.json` sets 6 steps (8 in a full run). Measured locally on a shared machine with the understated rule: Apalache takes 10 s at 6 steps and 50 s at 8 steps (the full run has a 120 s timeout), and `quint run` with 5,000 samples of 10 steps finds no violation.

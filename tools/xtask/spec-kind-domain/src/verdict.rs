@@ -9,4 +9,7 @@ pub enum Verdict {
   InterfaceReplayOffSurface,
   /// A spec has no `// spec-kind:` header.
   KindUndeclared,
+  /// A `boundary` or `impl` spec has an external replay through public API, which proves
+  /// `interface`.
+  KindUnderstated,
 }
