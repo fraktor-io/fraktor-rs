@@ -27,5 +27,5 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 ## Markdown のリンク
 
-- `xtask md-links`: リポジトリのルートで `git ls-files --cached --others --exclude-standard` が列挙する Markdown の相対リンクをすべて検査します（#1124）。リンクは列挙されたファイルかディレクトリを指す必要があります。`*.ja.md` のページは `foo.ja.md` があればそちらへ張り、英語のページは `*.ja.md` へ張りません。例外は自分の対訳への言語切替リンクだけです。違反は `<file>:<line>: <missing|ja-to-en|en-to-ja>: (<link>) <直し方>` の形で出力し、終了コード 1 で終わります。
+- `xtask md-links`: リポジトリのルートで `git ls-files --cached --others --exclude-standard` が列挙する Markdown について、Markdown 記法の相対リンクと画像を検査します（#1124）。生の HTML（`<a href>`・`<img src>`）、コードスパン、コードブロック、スキームのある URI（`https:`・`mailto:`・`ftp:` など）、スキーム相対の `//host`、メールの自動リンク、脚注、同じページ内の `#アンカー` は検査しません。`/` で始まるリンクはリポジトリのルートから解決します。Markdown のシンボリックリンクは、検査対象の追跡中の Markdown を指すときだけ走査を省き、それ以外は `unchecked-symlink` として報告します。列挙したファイルを、削除以外の理由で調べられないときは失敗します。リンクは列挙されたファイルかディレクトリを指す必要があります。`*.ja.md` のページは `foo.ja.md` があればそちらへ張り、英語のページは `*.ja.md` へ張りません。例外は自分の対訳への言語切替リンクだけです。違反は `<file>:<line>: <missing|ja-to-en|en-to-ja>: (<link>) <直し方>` の形で出力し、終了コード 1 で終わります。
 - `md-links-domain`: 判定（`verdict`）を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/MdLinks.lean` で証明し、`xtask/tests/md_links_mbt.rs` が `specs/md_links.qnt` を CLI 経由で再生します。

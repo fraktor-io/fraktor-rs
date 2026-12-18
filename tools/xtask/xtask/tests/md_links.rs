@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{fs, path::Path, process::Command};
+use std::{
+  fs,
+  path::Path,
+  process::{Command, Output},
+};
 
 fn write(root: &Path, path: &str, text: &str) {
   let file = root.join(path);
@@ -9,6 +13,10 @@ fn write(root: &Path, path: &str, text: &str) {
 
 fn git(root: &Path, args: &[&str]) {
   assert!(Command::new("git").args(args).current_dir(root).status().unwrap().success(), "git {args:?}");
+}
+
+fn md_links(root: &Path) -> Output {
+  Command::new(env!("CARGO_BIN_EXE_xtask")).arg("md-links").current_dir(root).output().unwrap()
 }
 
 const GUIDE: &str = "# Guide
@@ -32,6 +40,8 @@ Use [ref] and ![image](img/missing.png).
 Write to <someone@example.invalid>, see the note[^note].
 
 [^note]: footnote
+
+Other URIs: [ftp](ftp://example.invalid/missing.md) [host](//example.invalid/missing.md) [tel](tel:+10000000000)
 ";
 
 const GUIDE_JA: &str = "# ガイド
@@ -54,7 +64,7 @@ fn reports_each_violation_with_its_fix() {
   #[cfg(unix)]
   std::os::unix::fs::symlink("docs/guide.md", root.join("LINKED.md")).unwrap();
   git(root, &["add", "-A"]);
-  let output = Command::new(env!("CARGO_BIN_EXE_xtask")).arg("md-links").current_dir(root).output().unwrap();
+  let output = md_links(root);
   assert_eq!(output.status.code(), Some(1));
   assert_eq!(
     String::from_utf8(output.stderr).unwrap(),
@@ -82,7 +92,44 @@ fn accepts_a_clean_tree() {
   write(root, "README.ja.md", "[English](README.md) | 日本語\n\n[ガイド](docs/guide.ja.md)\n");
   write(root, "docs/guide.md", "[home](../README.md)\n");
   write(root, "docs/guide.ja.md", "[ホーム](../README.ja.md)\n");
-  let output = Command::new(env!("CARGO_BIN_EXE_xtask")).arg("md-links").current_dir(root).output().unwrap();
+  let output = md_links(root);
   assert_eq!(String::from_utf8_lossy(&output.stderr), "");
   assert!(output.status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_a_symlink_whose_target_is_not_checked() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "content.txt", "[bad](missing.md)\n");
+  write(root, "docs/page.md", "# Page\n");
+  std::os::unix::fs::symlink("content.txt", root.join("README.md")).unwrap();
+  std::os::unix::fs::symlink("docs/page.md", root.join("PAGE.md")).unwrap();
+  git(root, &["add", "-A"]);
+  let output = md_links(root);
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    String::from_utf8(output.stderr).unwrap(),
+    "README.md: unchecked-symlink: (content.txt) link a tracked Markdown file that is checked itself\n\
+     md-links: 1 violation(s)\n"
+  );
+}
+
+#[cfg(unix)]
+#[test]
+fn fails_when_a_listed_markdown_file_cannot_be_inspected() {
+  use std::os::unix::fs::PermissionsExt;
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "locked/page.md", "[broken](missing.md)\n");
+  git(root, &["add", "-A"]);
+  let locked = root.join("locked");
+  fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+  let output = md_links(root);
+  fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(String::from_utf8(output.stderr).unwrap(), "locked/page.md: Permission denied (os error 13)\n");
 }
