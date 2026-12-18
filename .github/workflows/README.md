@@ -66,7 +66,7 @@ flowchart TD
     end
 ```
 
-## Complete 29-workflow inventory
+## Complete 31-workflow inventory
 
 The table below lists every workflow under `.github/workflows/`, verified directly against each YAML definition.
 
