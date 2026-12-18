@@ -162,8 +162,8 @@ theorem shiftNat_cases (q : Nat) (k1 k2 k3 : Bool) :
       (regCount k1 k2 k3 = 3 ∧
         (shiftNat q (regCount k1 k2 k3) = .One ∨ shiftNat q (regCount k1 k2 k3) = .Two)) := by
   cases k1 <;> cases k2 <;> cases k3 <;> simp only [regCount] <;> unfold shiftNat <;> first
-    | (simp [shiftOf]; done)
-    | (rcases Nat.mod_two_eq_zero_or_one q with h | h <;> simp [h, shiftOf])
+    | (simp [shiftOf, Nat.mod_one]; done)
+    | (rcases Nat.mod_two_eq_zero_or_one q with h | h <;> simp [h, shiftOf]; done)
     | (rcases mod3_cases q with h | h | h <;> simp [h, shiftOf])
 
 /-- (1) Only registered keys are chosen, whatever the time. -/
@@ -230,7 +230,7 @@ theorem first_key_steps (q : Nat) (k1 k2 k3 : Bool) :
     (orderSpec (q + 1) k1 k2 k3).first = nextReg k1 k2 k3 (orderSpec q k1 k2 k3).first := by
   unfold orderSpec
   cases k1 <;> cases k2 <;> cases k3 <;> simp only [regCount] <;> unfold shiftNat <;> first
-    | (simp [shiftOf, rotateSpec, nextReg, regOrder]; done)
+    | (simp [shiftOf, rotateSpec, nextReg, regOrder, Nat.mod_one]; done)
     | (rw [← Nat.mod_add_mod q 2 1]
        rcases Nat.mod_two_eq_zero_or_one q with h | h <;> rw [h] <;>
          simp [shiftOf, rotateSpec, nextReg, regOrder])
