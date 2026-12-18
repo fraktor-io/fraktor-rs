@@ -1,0 +1,19 @@
+{
+  "spec": "tools/wasm-browser-prototype/specs/wasm_host_signal.qnt",
+  "source": "tools/wasm-browser-prototype/tests/host_signal_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "wasm-browser-prototype",
+  "target_files": [
+    "tools/wasm-browser-prototype/src/signal.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/wasm-browser-prototype/Cargo.toml",
+  "target": "host_signal_mbt",
+  "job": "no-std-reentry",
+  "step": "wasm browser host verify (#765)",
+  "generator": "tools/wasm-browser-prototype/examples/host_signal_trace.rs",
+  "test": "rejects_a_model_that_loses_a_raise_before_the_wait",
+  "fixture": "tools/wasm-browser-prototype/tests/host_signal_loses_early_raise_traces.json"
+}
