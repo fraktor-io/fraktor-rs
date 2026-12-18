@@ -3540,23 +3540,23 @@ pub fn fraktor_actor_typed::actor_system::Settings::classic_settings(&self) -> &
 pub fn fraktor_actor_typed::actor_system::Settings::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::new(classic_settings: ClassicSettings) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::setup(&self) -> &ActorSystemSetup	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorSystemOps::to_typed(&self) -> Arc<ActorSystem<Infallible>>	classic-typed-adapter
 pub fn fraktor_actor_typed::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorContextOps::actor_of(&mut self, props: ClassicProps) -> Option<ClassicActorRef>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorContextOps::to_classic<R>(&mut self, use_classic: impl FnOnce(&mut ClassicActorContext<'_>) -> R) -> Option<R>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorRefOps::to_classic(&self) -> Option<ClassicActorRef>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorSystemOps::to_classic(&self) -> &ClassicActorSystem	gap-typed-runtime
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::to_typed(&self) -> Arc<ActorSystem<Infallible>>	classic-typed-adapter
 pub fn fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps::to_classic(&self) -> Arc<dyn ClassicScheduler>	gap-typed-runtime
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of(&mut self, props: ClassicProps) -> Option<ClassicActorRef>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::to_classic<R>(&mut self, use_classic: impl FnOnce(&mut ClassicActorContext<'_>) -> R) -> Option<R>	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::typed::TypedActorRefOps::to_classic(&self) -> Option<ClassicActorRef>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::typed::TypedActorSystemOps::to_classic(&self) -> &ClassicActorSystem	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::as_any(&self) -> &'a dyn Any	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::downcast_ref<T: Any>(&self) -> Option<&'a T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is<T: Any>(&self) -> bool	gap-typed-runtime
@@ -7720,7 +7720,9 @@ pub mod fraktor_actor_port::sync	namespace
 pub mod fraktor_actor_typed::actor_ref	namespace
 pub mod fraktor_actor_typed::actor_system	namespace
 pub mod fraktor_actor_typed::adapter	namespace
+pub mod fraktor_actor_typed::adapter::classic	namespace
 pub mod fraktor_actor_typed::adapter::scheduler	namespace
+pub mod fraktor_actor_typed::adapter::typed	namespace
 pub mod fraktor_actor_typed::behavior	namespace
 pub mod fraktor_actor_typed::context	namespace
 pub mod fraktor_actor_typed::eventstream	namespace
@@ -8891,14 +8893,14 @@ pub trait fraktor_actor_port::shutdown_hook::ShutdownHooks: Send + Sync	coordina
 pub trait fraktor_actor_port::supervision::FailureCatcher: Send + Sync	gap-ports
 pub trait fraktor_actor_port::sync::LockFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_typed::actor_system::ActorSystemView	typed-system-view
-pub trait fraktor_actor_typed::adapter::ClassicActorContextOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::ClassicActorRefOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::ClassicActorSystemOps	gap-typed-runtime
 pub trait fraktor_actor_typed::adapter::ClassicSchedulerOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::TypedActorContextOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::TypedActorRefOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::TypedActorSystemOps	gap-typed-runtime
+pub trait fraktor_actor_typed::adapter::classic::ClassicActorContextOps	data-value
+pub trait fraktor_actor_typed::adapter::classic::ClassicActorRefOps	data-value
+pub trait fraktor_actor_typed::adapter::classic::ClassicActorSystemOps	data-value
 pub trait fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps	gap-typed-runtime
+pub trait fraktor_actor_typed::adapter::typed::TypedActorContextOps	data-value
+pub trait fraktor_actor_typed::adapter::typed::TypedActorRefOps	data-value
+pub trait fraktor_actor_typed::adapter::typed::TypedActorSystemOps	data-value
 pub trait fraktor_actor_typed::behavior::BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + Send + Sync	gap-typed-runtime
 pub trait fraktor_actor_typed::behavior::ExtensibleBehavior<T: 'static>: Send + Sync	gap-typed-runtime
 pub trait fraktor_actor_typed::behavior::IntoMessageTransformer<O: 'static, I: 'static>	gap-typed-runtime

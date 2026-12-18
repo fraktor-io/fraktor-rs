@@ -2937,6 +2937,20 @@
     ],
     "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
   },
+  "typed-adapter-ops-pending": {
+    "exclude": "pending-issue:#1232",
+    "reason": "No MBT replay calls ClassicActorContextOps::watch_typed, unwatch_typed, or stop_typed, or TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  },
+  "typed-classic-adapter-ops": {
+    "mbt": [
+      "classic-actor-system-to-typed",
+      "message-adaption-failure",
+      "typed-children-sweep",
+      "typed-classic-adapter",
+      "typed-pipe-to-self-deferred"
+    ],
+    "scope": "Each adapter operation is called on the replay path of one of these MBT runs: typed-classic-adapter calls ClassicActorContextOps::spawn_anonymous, ClassicActorRefOps::to_typed, TypedActorContextOps::actor_of, and TypedActorRefOps::to_classic; message-adaption-failure calls ClassicActorContextOps::spawn; typed-pipe-to-self-deferred calls ClassicActorSystemOps::spawn; typed-children-sweep calls ClassicActorSystemOps::spawn_anonymous; classic-actor-system-to-typed calls TypedActorSystemOps::to_classic."
+  },
   "typed-adapter-terminate": {
     "mbt": [
       "classic-actor-system-to-typed"
