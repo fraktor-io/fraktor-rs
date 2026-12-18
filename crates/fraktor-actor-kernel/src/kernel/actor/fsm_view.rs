@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use crate::kernel::actor::fsm_timer_mark::FsmTimerMode;
-use crate::kernel::executor::FsmClockSource;
+use crate::kernel::executor::timing::FsmClockSource;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell};
 

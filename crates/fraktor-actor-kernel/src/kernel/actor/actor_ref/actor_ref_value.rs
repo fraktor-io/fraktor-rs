@@ -41,7 +41,7 @@ use crate::kernel::{
     actor_ref::{ActorUid, DeadLettersEndpoint, Endpoint, GatedBoundary, RoutedBoundary, SystemRoute},
     ActorContext,
   },
-  dispatch::{Mailbox, SystemMessage},
+  dispatch::{mailbox::Mailbox, SystemMessage},
   executor::{ActorCell, BoundaryGate, ExecutorId, NoOpBoundary, ShardBoundary, SharedTables, WatchKey},
   message::{Envelope, Message},
   routing::RoutedEndpoint,
