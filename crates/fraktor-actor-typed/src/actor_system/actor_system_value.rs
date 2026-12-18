@@ -50,7 +50,7 @@ use crate::{
   eventstream::{EventStream, EventStreamCommand},
   extension::{ExtensionId, TypedExtensionRegistry, TypedExtensionsSetup},
   internal::{
-    adapter::{classic::ClassicRef, logger::SystemActorLogger, ActorAdapter},
+    adapter::{actor::ActorAdapter, classic::ClassicRef, logger::SystemActorLogger},
     receptionist::ServiceKeySerializer,
     MiscMessageSerializer,
   },

@@ -6,7 +6,7 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/adapter.rs",
     "crates/fraktor-actor-typed/src/internal/behavior/receive_behavior.rs",
     "crates/fraktor-actor-typed/src/behavior/message_adaption_failure.rs",
     "crates/fraktor-actor-typed/src/behavior/signal.rs",
