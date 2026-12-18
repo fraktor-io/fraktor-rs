@@ -35,7 +35,7 @@ use alloc::vec;
 use core::time::Duration;
 
 use super::{DnsSettingsConfig, NameserversSetting, NdotsSetting, SearchDomainsSetting, TtlSetting};
-use crate::kernel::io::dns::{CachePolicy, Ttl};
+use crate::kernel::io::dns::settings::{CachePolicy, Ttl};
 use fraktor_actor_port::id::IdGeneratorPolicy;
 
 // The builder setters must reach the matching getters. A setter wired to the

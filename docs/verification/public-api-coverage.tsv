@@ -1505,13 +1505,13 @@ pub enum fraktor_actor_kernel::kernel::bytes::ByteBufferError	serialization-buff
 pub enum fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder	gap-collections
 pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	gap-collections
 pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbox
-pub enum fraktor_actor_kernel::kernel::io::dns::CachePolicy	gap-host-sync
-pub enum fraktor_actor_kernel::kernel::io::dns::DnsSettingsError	gap-host-sync
-pub enum fraktor_actor_kernel::kernel::io::dns::NameserversSetting	gap-host-sync
-pub enum fraktor_actor_kernel::kernel::io::dns::NdotsSetting	gap-host-sync
-pub enum fraktor_actor_kernel::kernel::io::dns::SearchDomainsSetting	gap-host-sync
-pub enum fraktor_actor_kernel::kernel::io::dns::TtlSetting	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
+pub enum fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::settings::NameserversSetting	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::settings::NdotsSetting	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::settings::SearchDomainsSetting	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting	data-value
 pub enum fraktor_actor_kernel::kernel::pattern::AskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::AskStart	ask-start
 pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
@@ -2976,28 +2976,6 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&se
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::user_name(&self) -> Option<String>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::wake_signal(&self) -> Option<Arc<dyn WakeSignal>>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::id_generator_policy(&self) -> &str	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::nameservers(&self) -> &NameserversSetting	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::ndots(&self) -> NdotsSetting	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::negative_ttl(&self) -> TtlSetting	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::new(nameservers: NameserversSetting, resolve_timeout: Duration, search_domains: SearchDomainsSetting, ndots: NdotsSetting, positive_ttl: TtlSetting, negative_ttl: TtlSetting, id_generator_policy: impl Into<String>) -> Self	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::positive_ttl(&self) -> TtlSetting	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::resolve_timeout(&self) -> Duration	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::search_domains(&self) -> &SearchDomainsSetting	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::with_nameservers(self, nameservers: NameserversSetting) -> Self	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::with_ndots(self, ndots: NdotsSetting) -> Self	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::with_negative_ttl(self, negative_ttl: TtlSetting) -> Self	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::with_positive_ttl(self, positive_ttl: TtlSetting) -> Self	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig::with_search_domains(self, search_domains: SearchDomainsSetting) -> Self	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::id_generator_policy(&self) -> IdGeneratorPolicy	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::name_servers(&self) -> &[SocketAddr]	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::ndots(&self) -> i32	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::negative_cache_policy(&self) -> CachePolicy	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::new<H: HostDnsConfiguration + ?Sized>(config: &DnsSettingsConfig, host: &H) -> Result<Self, DnsSettingsError>	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::positive_cache_policy(&self) -> CachePolicy	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::resolve_timeout(&self) -> Duration	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues::search_domains(&self) -> &[String]	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::as_str(&self) -> &str	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::parse(reader: &mut WireReader<'_>) -> Result<Self, WireFormatError>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::additional_records(&self) -> &[ResourceRecord]	gap-host-sync
@@ -3008,8 +2986,30 @@ pub fn fraktor_actor_kernel::kernel::io::dns::Message::questions(&self) -> &[Que
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordType::from_code(code: u16) -> Option<Self>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::record_type(self) -> Option<RecordType>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::data(&self) -> &[u8]	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::Ttl::value(&self) -> Duration	gap-host-sync
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::id_generator_policy(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::nameservers(&self) -> &NameserversSetting	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::ndots(&self) -> NdotsSetting	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::negative_ttl(&self) -> TtlSetting	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::new(nameservers: NameserversSetting, resolve_timeout: Duration, search_domains: SearchDomainsSetting, ndots: NdotsSetting, positive_ttl: TtlSetting, negative_ttl: TtlSetting, id_generator_policy: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::positive_ttl(&self) -> TtlSetting	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::resolve_timeout(&self) -> Duration	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::search_domains(&self) -> &SearchDomainsSetting	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::with_nameservers(self, nameservers: NameserversSetting) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::with_ndots(self, ndots: NdotsSetting) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::with_negative_ttl(self, negative_ttl: TtlSetting) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::with_positive_ttl(self, positive_ttl: TtlSetting) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::with_search_domains(self, search_domains: SearchDomainsSetting) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::id_generator_policy(&self) -> IdGeneratorPolicy	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::name_servers(&self) -> &[SocketAddr]	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::ndots(&self) -> i32	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::negative_cache_policy(&self) -> CachePolicy	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::new<H: HostDnsConfiguration + ?Sized>(config: &DnsSettingsConfig, host: &H) -> Result<Self, DnsSettingsError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::positive_cache_policy(&self) -> CachePolicy	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::resolve_timeout(&self) -> Duration	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::search_domains(&self) -> &[String]	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::value(&self) -> Duration	stored-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::downcast_ref<T: Any>(&self) -> Option<&T>	gap-data-types
@@ -6229,26 +6229,6 @@ pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Default	gap-actor-ma
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::ForkJoin	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Manual	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Pinned	gap-actor-mailbox
-pub fraktor_actor_kernel::kernel::io::dns::CachePolicy::Forever	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::CachePolicy::Never	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::CachePolicy::Ttl(Ttl)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::DnsSettingsError::EmptyNameservers	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::DnsSettingsError::InvalidIdGeneratorPolicy	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::DnsSettingsError::InvalidNameserver(NameserverAddressError)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::DnsSettingsError::NegativeNdots	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::DnsSettingsError::NonPositiveTtl	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::DnsSettingsError::UnableToDetermineDefaultNameservers	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::NameserversSetting::Default	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::NameserversSetting::List(Vec<String>)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::NameserversSetting::Single(String)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::NdotsSetting::Default	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::NdotsSetting::Value(i32)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::SearchDomainsSetting::Default	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::SearchDomainsSetting::List(Vec<String>)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::SearchDomainsSetting::Single(String)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::TtlSetting::Duration(Duration)	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::TtlSetting::Forever	gap-host-sync
-pub fraktor_actor_kernel::kernel::io::dns::TtlSetting::Never	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NameTooLong	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NegativeTtl(i32)	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::ReservedLabelType(u8)	gap-host-sync
@@ -6256,6 +6236,26 @@ pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::TooManyCompressionPo
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::Truncated	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordClass(u16)	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordType(u16)	gap-host-sync
+pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Forever	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Never	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Ttl(Ttl)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError::EmptyNameservers	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError::InvalidIdGeneratorPolicy	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError::InvalidNameserver(NameserverAddressError)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError::NegativeNdots	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError::NonPositiveTtl	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError::UnableToDetermineDefaultNameservers	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::NameserversSetting::Default	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::NameserversSetting::List(Vec<String>)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::NameserversSetting::Single(String)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::NdotsSetting::Default	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::NdotsSetting::Value(i32)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::SearchDomainsSetting::Default	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::SearchDomainsSetting::List(Vec<String>)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::SearchDomainsSetting::Single(String)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting::Duration(Duration)	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting::Forever	data-value
+pub fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting::Never	data-value
 pub fraktor_actor_kernel::kernel::pattern::AskError::AskTimedOut(AskTimeoutException)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::Failed(Arc<dyn Error + Send + Sync>)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::WaitTimedOut	gap-actor-time
@@ -7542,6 +7542,7 @@ pub mod fraktor_actor_kernel::kernel::execution_context	namespace
 pub mod fraktor_actor_kernel::kernel::executor	namespace
 pub mod fraktor_actor_kernel::kernel::io	namespace
 pub mod fraktor_actor_kernel::kernel::io::dns	namespace
+pub mod fraktor_actor_kernel::kernel::io::dns::settings	namespace
 pub mod fraktor_actor_kernel::kernel::message	namespace
 pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::backoff	namespace
@@ -7932,21 +7933,21 @@ pub struct fraktor_actor_kernel::kernel::event::EventStreamBus	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::LookupEventBus<E, C: PartialEq, S: PartialEq>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::ScanningEventBus<E, C: PartialEq, S: PartialEq>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext	serialized-suspendable-execution-context
-pub struct fraktor_actor_kernel::kernel::io::dns::DnsSettings	gap-host-sync
-pub struct fraktor_actor_kernel::kernel::io::dns::DnsSettingsConfig	gap-host-sync
-pub struct fraktor_actor_kernel::kernel::io::dns::DnsSettingsValues	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::DomainName	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::Message	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::MessageFlags	gap-host-sync
-pub struct fraktor_actor_kernel::kernel::io::dns::NonPositiveTtlError	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::Question	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordClass	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordClassCode	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordType	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordTypeCode	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::ResourceRecord	gap-host-sync
-pub struct fraktor_actor_kernel::kernel::io::dns::Ttl	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::WireReader<'a>	gap-host-sync
+pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings	data-value
+pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig	data-value
+pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues	data-value
+pub struct fraktor_actor_kernel::kernel::io::dns::settings::NonPositiveTtlError	data-value
+pub struct fraktor_actor_kernel::kernel::io::dns::settings::Ttl	data-value
 pub struct fraktor_actor_kernel::kernel::message::Envelope	gap-data-types
 pub struct fraktor_actor_kernel::kernel::message::Message	gap-data-types
 pub struct fraktor_actor_kernel::kernel::pattern::AskFuture	gap-actor-time
