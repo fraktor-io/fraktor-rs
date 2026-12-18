@@ -477,7 +477,7 @@ impl Actor for SelectorParent {
 }
 
 #[test]
-#[should_panic(expected = "For input string: \"abc\"")]
+#[should_panic(expected = "invalid actor selection UID suffix after #")]
 fn a_string_path_whose_fragment_is_not_a_uid_fails_the_tell() {
   let mut generations = Generations::new();
   let target = generations.system.actor_of_named(generations.recorder_props(), "target").expect("target starts");

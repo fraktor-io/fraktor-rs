@@ -103,7 +103,7 @@ fn split_name_and_uid(element: &str) -> (&str, UidSelector) {
     | None => (element, UidSelector::ANY),
     | Some((name, uid)) => match uid.parse() {
       | Ok(uid) => (name, UidSelector::from_raw(uid)),
-      | Err(_) => panic!("For input string: \"{uid}\""),
+      | Err(_) => panic!("invalid actor selection UID suffix after #"),
     },
   }
 }
