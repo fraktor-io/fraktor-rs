@@ -15,7 +15,7 @@ crates/fraktor-actor-kernel/src/kernel/actor/logging log 6
 crates/fraktor-actor-kernel/src/kernel/actor/test_support fsm 6
 crates/fraktor-actor-kernel/src/kernel/dispatch - 49
 crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6
-crates/fraktor-actor-kernel/src/kernel/executor - 35
+crates/fraktor-actor-kernel/src/kernel/executor - 31
 crates/fraktor-actor-kernel/src/kernel/io/dns - 22
 crates/fraktor-actor-kernel/src/kernel/pattern - 40
 crates/fraktor-actor-kernel/src/kernel/pattern backoff 12

@@ -178,7 +178,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 ### W4：システムのライフサイクル（エンティティ）
 
-- `executor/system_lifecycle.rs:74` の `SystemLifecycle` は、ガーディアンへの通知と停止、終了の予約と順序、致命的な配達の扱いの状態遷移を `&mut self` のメソッドで持つ、純粋なエンティティである。executor の状態の欄（`executor_value.rs:924`）として持たれ、自分はロックを持たない。既に domain の `FatalDeliveryState` を使っている。
+- `executor/guardian/system_lifecycle.rs:74` の `SystemLifecycle` は、ガーディアンへの通知と停止、終了の予約と順序、致命的な配達の扱いの状態遷移を `&mut self` のメソッドで持つ、純粋なエンティティである。executor の状態の欄（`executor_value.rs:924`）として持たれ、自分はロックを持たない。既に domain の `FatalDeliveryState` を使っている。
 - `executor/end_stage.rs:39` の `EndStage`（`TerminationOrder` に沿って次の段へ進む状態遷移）と `user_guardian_sender_generation.rs:19` の世代（`matches`）を一緒に移す。全部 `pub(super)` なので丸ごと移す。
 - 定理案は、読んだ本体（`end_stage.rs:58-82`、`system_lifecycle.rs:123-308`）に合わせた。
   - `end_stage_reaches_finish`：どちらの順序でも、`first` から高々6回の `next` で `Finish` に着き、その次は `None` になる。
@@ -746,10 +746,10 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:35` | `ShardBoundary` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/executor/supervision_sends.rs:31` | `SupervisionSends` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`system_message` |
 | `crates/fraktor-actor-kernel/src/kernel/executor/system_bound_deadline.rs:26` | `SystemBoundDeadline` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/system_lifecycle.rs:23` | `Guardian`、`SystemGuardianPhase`、`EndProgress`、`TerminationOrder`、`SystemLifecycle` | エンティティ | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::system_lifecycle` | fraktor-actor-kernel | 新規 SystemLifecycle：`mark_told_returns_previous`・`begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request` | 丸ごと（crate 内） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/temp_actor_registration.rs:37` | `TempActorRegistration` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | 新規 SystemLifecycle：`advanced_generation_does_not_match`（`u64::MAX` 未満の世代について） | 丸ごと（crate 内） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/user_guardian_watch_delivery.rs:20` | `UserGuardianWatchDelivery` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`terminated` |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/system_lifecycle.rs:23` | `Guardian`、`SystemGuardianPhase`、`EndProgress`、`TerminationOrder`、`SystemLifecycle` | エンティティ | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::system_lifecycle` | fraktor-actor-kernel | 新規 SystemLifecycle：`mark_told_returns_previous`・`begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request` | 丸ごと（crate 内） |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/temp_actor_registration.rs:37` | `TempActorRegistration` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | 新規 SystemLifecycle：`advanced_generation_does_not_match`（`u64::MAX` 未満の世代について） | 丸ごと（crate 内） |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/user_guardian_watch_delivery.rs:20` | `UserGuardianWatchDelivery` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`terminated` |
 
 ### 8.20 `kernel/io`（23 ファイル）
 

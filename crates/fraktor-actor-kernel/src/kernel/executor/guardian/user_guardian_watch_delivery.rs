@@ -17,7 +17,7 @@
 use crate::kernel::actor::Terminated;
 
 /// An ordinary guardian delivery backed by a matching pending DeathWatch entry.
-pub(super) struct UserGuardianWatchDelivery {
-  pub(super) notice: Terminated,
-  pub(super) serial: u64,
+pub(in super::super) struct UserGuardianWatchDelivery {
+  pub(in super::super) notice: Terminated,
+  pub(in super::super) serial: u64,
 }

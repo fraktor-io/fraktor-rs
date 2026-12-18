@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::system_lifecycle::TerminationOrder;
+use super::guardian::TerminationOrder;
 
 /// How the system guardian goes down when its branch stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
