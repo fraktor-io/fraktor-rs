@@ -16,7 +16,8 @@
 
 //! A zstd compression context (`ZstdCompressCtx`).
 
-use crate::{PortIoError, ZstdCompressProgress, ZstdDictCompressPort, ZstdEndDirective};
+use super::{ZstdCompressProgress, ZstdDictCompressPort, ZstdEndDirective};
+use crate::PortIoError;
 
 /// One zstd compression context.
 pub trait ZstdCompressContextPort: Send {

@@ -18,7 +18,8 @@
 
 use alloc::boxed::Box;
 
-use crate::{PortIoError, ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort};
+use super::{ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort};
+use crate::PortIoError;
 
 /// The source of zstd contexts and digested dictionaries.
 pub trait ZstdCodecFactoryPort: Send + Sync {

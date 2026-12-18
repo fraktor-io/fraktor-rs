@@ -16,9 +16,10 @@
 
 //! Creates the libzstd contexts and dictionaries.
 
-use fraktor_stream_port::{
-  PortIoError, ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort,
+use fraktor_stream_port::zstd::{
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort,
 };
+use fraktor_stream_port::PortIoError;
 
 use crate::{ZstdCompressContext, ZstdDecompressContext, ZstdDictCompress};
 
