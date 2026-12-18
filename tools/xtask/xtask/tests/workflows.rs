@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-use sha2::{Digest, Sha256};
 use std::{
   env, fs,
   process::{id, Command},
 };
 use std::{os::unix::fs::symlink, path::Path};
+use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
 
@@ -99,15 +99,12 @@ fn only_xtask_checkers_run_as_cargo() {
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
-  assert_eq!(
-    calls,
-    [
-      invocation,
-      links,
-      &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
-      &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
-    ]
-  );
+  assert_eq!(calls, [
+    invocation,
+    links,
+    &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
+    &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
+  ]);
 }
 
 const RECEIPT: &str =
