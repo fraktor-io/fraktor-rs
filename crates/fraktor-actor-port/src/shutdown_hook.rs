@@ -16,10 +16,10 @@
 
 //! The port for registering and removing process shutdown hooks.
 
-mod shutdown_hook_error;
-mod shutdown_hook_id;
-mod shutdown_hooks;
+mod error;
+mod hooks;
+mod id;
 
-pub use shutdown_hook_error::ShutdownHookError;
-pub use shutdown_hook_id::ShutdownHookId;
-pub use shutdown_hooks::ShutdownHooks;
+pub use error::ShutdownHookError;
+pub use hooks::ShutdownHooks;
+pub use id::ShutdownHookId;

@@ -21,8 +21,14 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
+    Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
+
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 26:0-35:1
+    Source: 'workflows-domain/src/lib.rs', lines 31:0-40:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -82,8 +88,20 @@ def accepts_workflow (p : Policy) : Result Bool := do
     else ok false
   else ok false
 
+/-- [workflows_domain::pinned]:
+    Source: 'workflows-domain/src/lib.rs', lines 67:0-72:1
+    Visibility: public -/
+def pinned
+  (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
+  match app_id with
+  | none => ok false
+  | some id =>
+    if only_ci_success
+    then ok (id = contract.CI_SUCCESS_APP_ID)
+    else ok false
+
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 56:0-58:1
+    Source: 'workflows-domain/src/lib.rs', lines 75:0-77:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -98,5 +116,131 @@ def should_run_workflows
     else if xtask_changed
          then ok true
          else ok (¬ diff_readable)
+
+/-- [workflows_domain::main_push_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 102:0-114:1
+    Visibility: public -/
+def main_push_fault
+  (c : MainPushConcurrency) : Result (Option MainPushFault) := do
+  if c.block
+  then
+    if c.group_names_sha
+    then
+      if c.cancel_reviewed
+      then
+        if c.group_reviewed
+        then ok none
+        else ok (some MainPushFault.GroupChanged)
+      else ok (some MainPushFault.CancelsMainPush)
+    else ok (some MainPushFault.GroupWithoutSha)
+  else ok (some MainPushFault.NoConcurrency)
+
+/-- [workflows_domain::main_cadence_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 136:0-146:1
+    Visibility: public -/
+def main_cadence_fault
+  (c : MainCadence) : Result (Option MainCadenceFault) := do
+  if c.heavy_on_push
+  then ok (some MainCadenceFault.HeavyOnPush)
+  else
+    if c.heavy_hourly
+    then
+      if c.smoke_shape
+      then ok none
+      else ok (some MainCadenceFault.SmokeGrown)
+    else ok (some MainCadenceFault.NoHourlySchedule)
+
+/-- [workflows_domain::routing::route]:
+    Source: 'workflows-domain/src/routing.rs', lines 133:0-170:1
+    Visibility: public -/
+def routing.route
+  (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
+  match job with
+  | routing.Job.Entry => ok routing.Runner.UbuntuLatest
+  | routing.Job.Gate => ok routing.Runner.UbuntuLatest
+  | routing.Job.FastGates =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+  | routing.Job.Heavy =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+  | routing.Job.Quint =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch =>
+      match run.dispatch with
+      | routing.DispatchRunner.Hosted => ok routing.Runner.UbuntuLatest
+      | routing.DispatchRunner.Pool => ok routing.Runner.SharedPool
+  | routing.Job.HostLink =>
+    match run.os with
+    | routing.Os.Linux =>
+      match run.event with
+      | routing.Event.PullRequest =>
+        match run.draft with
+        | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+        | routing.Draft.Ready =>
+          match run.origin with
+          | routing.Origin.SameRepository => ok routing.Runner.PrPool
+          | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+      | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+      | routing.Event.Push => ok routing.Runner.UbuntuLatest
+      | routing.Event.Schedule => ok routing.Runner.PrPool
+      | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+    | routing.Os.Macos => ok routing.Runner.MatrixOs
+  | routing.Job.QuintFull =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.SharedPool
+    | routing.Event.Schedule => ok routing.Runner.SharedPool
+    | routing.Event.Dispatch => ok routing.Runner.SharedPool
+  | routing.Job.LeanProofs =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.Ubuntu2404
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.LeanPool
+        | routing.Origin.Fork => ok routing.Runner.Ubuntu2404
+    | routing.Event.MergeGroup => ok routing.Runner.LeanPool
+    | routing.Event.Push => ok routing.Runner.LeanPool
+    | routing.Event.Schedule => ok routing.Runner.LeanPool
+    | routing.Event.Dispatch => ok routing.Runner.LeanPool
 
 end workflows_domain

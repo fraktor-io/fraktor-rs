@@ -28,7 +28,10 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::ActorSystem,
-  actor::{Fsm, FsmState, Props, StateTimeout},
+  actor::{
+    fsm::{Fsm, FsmState, StateTimeout},
+    Props,
+  },
   message::Message,
 };
 

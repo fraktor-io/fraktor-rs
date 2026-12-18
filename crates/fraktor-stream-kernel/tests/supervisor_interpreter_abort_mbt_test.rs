@@ -41,7 +41,7 @@ use fraktor_stream_kernel::kernel::{
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
   error::{AbruptTerminationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
-  operators::{FlowStage, OverflowStrategy, RecoverStage},
+  operators::{recover::RecoverStage, FlowStage, OverflowStrategy},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,

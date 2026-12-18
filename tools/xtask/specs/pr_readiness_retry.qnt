@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // One `pr-readiness reconcile` run per action, on one open PR. Each read attempt is admitted on its
 // own; only a read the client stopped waiting for is repeated, at most twice, after 1 s and 2 s. A
-// status write is never repeated: a write that timed out stays in flight until a reread shows it,
-// and a run that cannot see it corrects it and ends in a state the next run must repair.
+// timed-out write stays in flight until a reread shows it. Explicit transient HTTP refusals
+// are covered by pr_readiness_reconcile. A run that cannot see a timed-out write corrects it
+// and ends in a state the next run must repair.
 module pr_readiness_retry {
   // Mirrors tools/xtask/pr-readiness-domain/src/retry.rs.
   pure val READ_TIMEOUT_MS = 12000
@@ -12,7 +13,7 @@ module pr_readiness_retry {
 
   // The wait before the attempt after attempt `n` (1-based), or -1 when the failure is final.
   pure def retryDelay(write: bool, failure: str, n: int): int =
-    if (write or failure != "timedOut") -1
+    if (if (write) failure != "retryableRefusal" else failure != "timedOut") -1
     else if (n == 1) 1000
     else if (n == 2) 2000
     else -1
@@ -93,7 +94,8 @@ module pr_readiness_retry {
 
   // Policy laws, over every outcome of every attempt.
   pure val OUTCOMES = Set("ok", "slow", "timedOut", "transient", "fatal")
-  val writesNeverRetry = OUTCOMES.forall(f => 1.to(ATTEMPTS).forall(n => retryDelay(true, f, n) < 0))
+  val writesRetryOnlyOnRefusal = OUTCOMES.union(Set("retryableRefusal")).forall(f =>
+    1.to(ATTEMPTS).forall(n => (retryDelay(true, f, n) >= 0) == (f == "retryableRefusal" and n < ATTEMPTS)))
   val onlyTimeoutsRetry = OUTCOMES.forall(f => 1.to(ATTEMPTS).forall(n => retryDelay(false, f, n) >= 0 implies f == "timedOut"))
   val lastAttemptIsFinal = OUTCOMES.forall(f => retryDelay(false, f, ATTEMPTS) < 0)
   val backoffDoubles = retryDelay(false, "timedOut", 2) == 2 * retryDelay(false, "timedOut", 1)
@@ -106,12 +108,12 @@ module pr_readiness_retry {
     waited == (if (listings == 1) 0 else if (listings == 2) 1000 else 3000)
   val finalFailuresNotRetried = result.in(Set("fatal", "transient")) implies (listings == 1 and waited == 0)
   val exhaustionStopsWrites = result == "timedOut" implies (listings == ATTEMPTS and sent == [])
-  val writeNeverRepeated = sent.indices().forall(i => i == 0 or sent[i] != sent[i - 1])
+  val timedOutWriteNeverRepeated = sent.indices().forall(i => i == 0 or sent[i] != sent[i - 1])
   val successSettles = result == "ok" implies not(mustRepair(delivery))
   val lostWriteMustRepair = result == "unconfirmed" implies mustRepair(delivery)
 
   val safe = and {
-    writesNeverRetry,
+    writesRetryOnlyOnRefusal,
     onlyTimeoutsRetry,
     lastAttemptIsFinal,
     backoffDoubles,
@@ -121,7 +123,7 @@ module pr_readiness_retry {
     waitMatchesRetries,
     finalFailuresNotRetried,
     exhaustionStopsWrites,
-    writeNeverRepeated,
+    timedOutWriteNeverRepeated,
     successSettles,
     lostWriteMustRepair,
   }

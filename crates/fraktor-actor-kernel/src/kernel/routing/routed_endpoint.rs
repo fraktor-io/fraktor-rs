@@ -16,6 +16,10 @@
 
 //! Direct-routing endpoint attached to a routed actor reference.
 
+mod held_messages;
+mod resizable_pool;
+mod resize;
+
 use alloc::vec::Vec;
 
 use portable_atomic::AtomicBool;
@@ -26,22 +30,22 @@ use crate::kernel::actor::Identify;
 use crate::kernel::actor::Kill;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Terminated;
-use crate::kernel::dispatch::Mailbox;
+use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
-use crate::kernel::routing::AddRoutee;
-use crate::kernel::routing::AdjustPoolSize;
-use crate::kernel::routing::GetRoutees;
-use crate::kernel::routing::HeldMessages;
-use crate::kernel::routing::RemoveRoutee;
-use crate::kernel::routing::ResizablePool;
-use crate::kernel::routing::Resize;
+use crate::kernel::routing::management::AddRoutee;
+use crate::kernel::routing::management::AdjustPoolSize;
+use crate::kernel::routing::management::GetRoutees;
+use crate::kernel::routing::management::RemoveRoutee;
 use crate::kernel::routing::Resizer;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::Router;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
+use held_messages::HeldMessages;
+use resizable_pool::ResizablePool;
+pub(crate) use resize::Resize;
 
 #[cfg(test)]
 #[path = "routed_endpoint_test.rs"]

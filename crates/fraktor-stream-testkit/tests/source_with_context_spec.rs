@@ -26,7 +26,7 @@ use fraktor_stream_kernel::{
   async_time::{FlowWithContext, SourceWithContext, StageTimerRegistry},
   kernel::error::StreamError,
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
 
 #[derive(Debug, Clone, PartialEq)]
 struct Message {

@@ -29,7 +29,7 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{
@@ -45,7 +45,8 @@ use fraktor_actor_kernel::kernel::{
     scheduler::{InlineTaskExecutor, TaskExecutor},
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::FailureCause,
-    Actor, ActorContext, Props, RegisterTerminationHook, TerminationHook, TerminationHookDone,
+    system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
+    Actor, ActorContext, Props,
   },
   dispatch::{
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,

@@ -15,9 +15,16 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE,
-  SONAR, TESTS,
+  accepts_workflow, action_allowed,
+  contract::{
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+  },
+  main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
+  MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
+  FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
+  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, SELECT, SELECTED, SINGLE,
+  SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -62,6 +69,7 @@ fn validate_if_needed(gates: &str) -> Check {
   // The `python` gate is the one selected by MBT registrations and their replay sources.
   if python {
     crate::mbt_negative::enforce(Path::new("."))?;
+    crate::mbt_manifest::enforce(Path::new("."))?;
   }
   Ok(())
 }
@@ -143,7 +151,6 @@ fn steps_match(job: &Value, expected: &[(&str, &str)]) -> bool {
 fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {
   job["needs"] == "pr-ci-jobs"
     && job["if"] == SELECT
-    && job["runs-on"] == ROUTE
     && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
@@ -172,7 +179,6 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         worker(job, steps) && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
       }) && check["needs"] == json!(["check-tests", "check-lints", "pr-ci-jobs"])
         && check["if"] == SELECT
-        && check["runs-on"] == ROUTE
         && check["permissions"] == json!({"contents":"read"})
         && check["continue-on-error"].is_null()
         && check["strategy"].is_null()
@@ -243,7 +249,18 @@ fn validate(needs: Option<Value>) -> Check {
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
+  crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
+  let selector = &ci["jobs"]["pr-ci-jobs"];
+  let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
+  if selector.get("continue-on-error").is_some()
+    || selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES
+    || digest(&json!(&steps[steps.len().saturating_sub(4)..])) != DRAFT_READINESS
+  {
+    return Err("Draft routing changed in ci.yml".into());
+  }
+  main_cadence(&ci)?;
+  quint_cadence(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
     gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
@@ -287,19 +304,26 @@ fn validate(needs: Option<Value>) -> Check {
     }
     let name = path.file_name().and_then(|s| s.to_str()).ok_or("workflow name")?;
     if name == "ci.yml" {
+      main_push_concurrency(name, &ci)?;
       continue;
     }
     let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
     if name == "ignored-tests.yml" {
       ignored_tests(&doc)?;
     }
+    ready_job(name, &doc)?;
+    main_push_concurrency(name, &doc)?;
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
+    draft_routing(name, &doc)?;
+    if name == "lean-verify.yml" {
+      lean_proofs(&doc).map_err(|e| format!("{name}: {e}"))?;
+    }
   }
-  for name in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
+  for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
     }
@@ -317,6 +341,110 @@ fn validate(needs: Option<Value>) -> Check {
     }
   }
   Ok(())
+}
+
+// ci.yml runs the heavy checks on main every hour, and a push to main runs only main-smoke.yml (#1217).
+fn main_cadence(ci: &Value) -> Check {
+  let smoke: Value = fs::read(".github/workflows/main-smoke.yml")
+    .ok()
+    .and_then(|raw| pr_signal_yaml::parse(&raw).ok())
+    .unwrap_or_default();
+  let jobs = &smoke["jobs"];
+  let pooled = |job: &Value| {
+    job["runs-on"] == json!(SMOKE_RUNNER)
+      && job.as_object().is_some_and(|keys| {
+        keys.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
+      })
+  };
+  let gates = &ci["jobs"]["fast-gates"];
+  let smoke_shape = smoke["on"] == json!({ "push": { "branches": ["main"] } })
+    && smoke.get("defaults").is_none()
+    && jobs.as_object().is_some_and(|names| {
+    names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name))
+  }) && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))
+    && steps_match(&jobs["build"], SMOKE_BUILD)
+    && jobs["fast-gates"]["steps"] == gates["steps"]
+    && jobs["fast-gates"]["env"] == gates["env"];
+  let fault = main_cadence_fault(&MainCadence {
+    heavy_on_push: ci["on"].get("push").is_some(),
+    heavy_hourly: ci["on"]["schedule"] == json!([{ "cron": HEAVY_SCHEDULE }, { "cron": PLATFORM_SCHEDULE }]),
+    smoke_shape,
+  });
+  match fault {
+    | None => Ok(()),
+    | Some(MainCadenceFault::HeavyOnPush) => {
+      Err("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)".into())
+    },
+    | Some(MainCadenceFault::NoHourlySchedule) => {
+      Err("ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)".into())
+    },
+    | Some(MainCadenceFault::SmokeGrown) => {
+      Err("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)".into())
+    },
+  }
+}
+
+// The mbt part of quint runs on every Ready pull request and gates merging; the hourly run on main runs every part.
+fn quint_cadence(ci: &Value) -> Check {
+  let jobs = &ci["jobs"];
+  if jobs["quint-parts"]["if"] != QUINT_PARTS_IF
+    || jobs["quint"]["if"] != QUINT_IF
+    || jobs["quint"]["needs"] != "quint-parts"
+    || jobs["quint-parts"].get("continue-on-error").is_some()
+    || jobs["quint"].get("continue-on-error").is_some()
+    || !steps_match(&jobs["quint"], QUINT_STEPS)
+  {
+    return Err("ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
+                may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)"
+      .into());
+  }
+  let verify: Value = fs::read(".github/workflows/quint-verify.yml")
+    .ok()
+    .and_then(|raw| pr_signal_yaml::parse(&raw).ok())
+    .unwrap_or_default();
+  let hourly = &verify["jobs"]["quint-verify-hourly"];
+  if hourly.get("continue-on-error").is_some() || !steps_match(hourly, QUINT_VERIFY_HOURLY_STEPS) {
+    return Err("quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)".into());
+  }
+  Ok(())
+}
+
+// A push to main must never end as cancelled: GitHub keeps one pending run per concurrency group (#1217).
+fn main_push_concurrency(name: &str, doc: &Value) -> Check {
+  let on = &doc["on"];
+  let pushes_main = match on {
+    | Value::String(event) => event == "push",
+    | Value::Array(events) => events.iter().any(|event| event == "push"),
+    | _ => on.get("push").is_some_and(|push| push["branches"].as_array().is_none_or(|b| b.iter().any(|b| b == "main"))),
+  };
+  if !pushes_main {
+    return Ok(());
+  }
+  let block = &doc["concurrency"];
+  let words = |value: &Value| match value.as_str() {
+    | Some(text) => text.split_whitespace().collect::<Vec<_>>().join(" "),
+    | None => value.to_string(),
+  };
+  let group = words(if block.is_string() { block } else { &block["group"] });
+  let cancel = words(&block["cancel-in-progress"]);
+  let fault = main_push_fault(&MainPushConcurrency {
+    block: !block.is_null(),
+    group_names_sha: group.contains("github.sha"),
+    cancel_reviewed: MAIN_PUSH_CANCEL.contains(&cancel.as_str()),
+    group_reviewed: MAIN_PUSH_GROUPS.contains(&(name, group.as_str())),
+  });
+  let reason = match fault {
+    | None => return Ok(()),
+    | Some(MainPushFault::NoConcurrency) => "a push to main starts it without a concurrency block",
+    | Some(MainPushFault::GroupWithoutSha) => {
+      "the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending run"
+    },
+    | Some(MainPushFault::CancelsMainPush) => {
+      "cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main"
+    },
+    | Some(MainPushFault::GroupChanged) => "the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
+  };
+  Err(format!("{name}: {reason} (#1217)").into())
 }
 
 // `syn-check lock-issues` fails closed when it cannot read an issue, so every job that runs it
@@ -343,8 +471,68 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
   Ok(())
 }
 
+fn ready_job(name: &str, doc: &Value) -> Check {
+  let error = || format!("Draft routing changed in {name}");
+  if let Some(expected) = READY_JOBS.iter().find(|j| j.file == name) {
+    let jobs = doc["jobs"].as_object().ok_or_else(error)?;
+    let job = jobs.get(expected.job).ok_or_else(error)?;
+    if jobs.len() != 1
+      || doc["name"] != expected.workflow
+      || job["name"].as_str().unwrap_or(expected.job) != expected.check
+      || digest(&doc["on"]) != expected.triggers
+      || job["if"] != READY_IF
+    {
+      return Err(error().into());
+    }
+  }
+  Ok(())
+}
+
+fn draft_routing(name: &str, doc: &Value) -> Check {
+  let error = || format!("Draft routing changed in {name}");
+  if let Some((_, expected)) = DRAFT_ROUTES.iter().find(|(file, _)| *file == name) {
+    let mut jobs = Map::new();
+    for (id, job) in doc["jobs"].as_object().ok_or_else(error)? {
+      let mut route = vec![&job["if"], &job["needs"], &job["outputs"]];
+      if name == "docs-ci.yml" && id == "gate" {
+        route.push(&job["steps"][0]["env"]["RUN_HYGIENE"]);
+      }
+      jobs.insert(id.clone(), json!(route));
+    }
+    let actual = digest(&json!([doc["on"], doc["run-name"], jobs]));
+    if actual != *expected {
+      return Err(error().into());
+    }
+  }
+  Ok(())
+}
+
+// The Lean proofs job keeps the timeout its runs were measured against and its reviewed steps, so
+// the thread cap cannot drift unnoticed (#1335, #1336).
+fn lean_proofs(doc: &Value) -> Check {
+  let job = &doc["jobs"]["verify"];
+  // `continue-on-error` would report a failed proof as success to the gate, and a job-level `env`
+  // could override the thread cap: only these keys are reviewed.
+  let reviewed = ["name", "needs", "if", "runs-on", "timeout-minutes", "steps"];
+  let keys_reviewed = job.as_object().is_some_and(|keys| keys.keys().all(|k| reviewed.contains(&k.as_str())));
+  if job["name"] != "Lean proofs" || !keys_reviewed {
+    return Err("Lean proofs job keys changed".into());
+  }
+  if job["timeout-minutes"] != LEAN_PROOFS_TIMEOUT_MINUTES {
+    return Err(format!("Lean proofs timeout-minutes must be {LEAN_PROOFS_TIMEOUT_MINUTES}").into());
+  }
+  if !steps_match(job, LEAN_PROOFS) {
+    return Err("Lean proofs steps changed".into());
+  }
+  Ok(())
+}
+
 // Keep job selection, matrix rows and runner expressions together across the required workflows.
 fn events(name: &str, doc: &Value) -> bool {
+  // main_cadence pins main-smoke.yml's trigger, jobs, steps and its SMOKE_RUNNER pool (#1217).
+  if name == "main-smoke.yml" {
+    return true;
+  }
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
@@ -354,7 +542,7 @@ fn events(name: &str, doc: &Value) -> bool {
       || doc["permissions"] != json!({"contents":"read"})
       || doc.get("env").is_some()
       || doc.get("defaults").is_some()
-      || doc["concurrency"] != json!({"group":"sonarqube-cloud-${{ github.ref }}","cancel-in-progress":false})
+      || doc["concurrency"] != json!({"group":"${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || format('sonarqube-cloud-{0}', github.ref) }}","cancel-in-progress":false})
       || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
       || !scan.as_object().is_some_and(|job| {
         job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
@@ -363,13 +551,23 @@ fn events(name: &str, doc: &Value) -> bool {
     {
       return false;
     }
+  } else if name == "quint-verify.yml" {
+    // Quint Verify runs on main only: its two crons and a manual run (owner decision of 2026-12-19).
+    if on.get("pull_request").is_some()
+      || on.get("merge_group").is_some()
+      || on.get("push").is_some()
+      || on["schedule"] != json!(QUINT_VERIFY_SCHEDULE.map(|cron| json!({ "cron": cron })))
+      || on.get("workflow_dispatch").is_none()
+    {
+      return false;
+    }
   } else if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
       || (name != "ci.yml" && on["merge_group"]["types"] != json!(["checks_requested"]))
-      || (matches!(name, "ci.yml" | "lean-verify.yml") && on["push"]["branches"] != json!(["main"]))
-      || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml") && on.get("push").is_some())
+      || (name == "lean-verify.yml" && on["schedule"] != json!([{ "cron": LEAN_SCHEDULE }]))
+      || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml" | "lean-verify.yml") && on.get("push").is_some())
     {
       return false;
     }

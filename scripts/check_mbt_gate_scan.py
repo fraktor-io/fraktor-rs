@@ -10,9 +10,6 @@ from pathlib import Path
 
 EXCLUDED_DIRS = frozenset({".git", "node_modules", "target", "pekko", ".aeneas"})
 
-# Verified non-replay tool-input .qnt files: spec path -> companion script that reads it.
-TOOL_INPUT_QNT_SPECS = {"crates/fraktor-actor/specs/condition_one_clones.qnt": "scripts/condition_one_coverage.py"}
-
 # `.qnt` files that Apalache does not check, by a recorded decision: spec path -> the
 # design document that names the spec and says why (#1743). The exemption holds only
 # while that document names the spec.
@@ -219,15 +216,6 @@ def qnt_has_run(root: Path, spec_path: Path, run_name: str) -> bool:
     return False
 
 
-def is_verified_tool_input_qnt(root: Path, rel_path: str) -> bool:
-    """Return True iff `rel_path` is a documented tool-input `.qnt` whose companion script still reads it."""
-    script_rel = TOOL_INPUT_QNT_SPECS.get(rel_path)
-    if not script_rel:
-        return False
-    script_path = root / script_rel
-    return script_path.is_file() and rel_path in script_path.read_text(encoding="utf-8")
-
-
 def is_documented_apalache_exemption(root: Path, rel_path: str) -> bool:
     """Return True iff `rel_path` is exempt from `quint-verify/` and its document still names it."""
     doc_rel = APALACHE_EXEMPT_QNT_SPECS.get(rel_path)
@@ -263,7 +251,7 @@ def check_qnt_files(
         if not SPEC_LOCATION_RE.match(rel):
             fail(violations, "STRAY_QNT_LOCATION", rel, "`.qnt` must live under `crates/*/specs/` or `tools/*/specs/`")
             continue
-        if (rel in imported and rel not in has_exec) or is_verified_tool_input_qnt(root, rel):
+        if rel in imported and rel not in has_exec:
             continue
         missing = [
             name for name, reg in (("mbt-replays", replay_specs), ("quint-verify", quint_specs)) if rel not in reg

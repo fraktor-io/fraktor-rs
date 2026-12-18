@@ -58,7 +58,6 @@ use super::{
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
-  fsm_timers::{FsmScheduledTimer, FsmTimerSlot},
   guardian::{
     Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
     UserGuardianWatchDelivery,
@@ -67,10 +66,13 @@ use super::{
   routing::DeferredPool,
   settle_attention::SettleAttention,
   timer_floor::TimerFloor,
-  timing::{ClockGeneration, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed, ScatterGatherTimeout},
+  timing::{
+    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
+    ScatterGatherTimeout,
+  },
 };
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]
@@ -105,17 +107,21 @@ use crate::kernel::{
       run_actor_hook, ActorError, CauseLink, DeathPactException, Directive, ErrorCause, FailureCause,
       FailureDescriptions, FailureKind, HookOutcome, SupervisorStrategy,
     },
+    system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
     timer::TimerSchedulerImpl,
     ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, ActorSelection, ActorSelectionMessage,
     BehaviorStack, DebugSettings, FunctionRef, Identify, IllegalStateException, InvalidActorNameException, Kill,
-    PoisonPill, Props, ReceiveTimeoutState, RegisterTerminationHook, SharedTrampoline, Terminated, TerminationHook,
-    TerminationHookDone, UnhandledMessage, UnsupportedOperationException, WatchNotice,
+    PoisonPill, Props, ReceiveTimeoutState, SharedTrampoline, Terminated, UnhandledMessage,
+    UnsupportedOperationException, WatchNotice,
   },
   dispatch::{
     calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
+    mailbox::Mailbox,
+    mailbox::MailboxCell,
+    mailbox::MailboxRun,
     ActorInitializationException, CauseOrigin, DispatchFailureReporting, DispatcherKind, Dispatchers, Failure,
-    InitializationWrapper, LoggerQueue, Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RestartCause,
-    RunOutcome as MailboxOutcome, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
+    InitializationWrapper, LoggerQueue, Next, ReservationTracker, RestartCause, RunOutcome as MailboxOutcome,
+    SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   event::{DeadLetterListener, EventStream, EventStreamBus, EventStreamBusWeak},
   executor::{

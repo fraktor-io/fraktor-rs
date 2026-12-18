@@ -11,6 +11,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
+use workflows_domain::contract::READY_IF;
 fn sha(n: usize) -> String {
   format!("{n:040x}")
 }
@@ -89,6 +90,10 @@ impl Run {
   }
 
   fn trigger(&self, name: &str, event: Value) -> bool {
+    self.exit_code(name, event) == 0
+  }
+
+  fn exit_code(&self, name: &str, event: Value) -> i32 {
     self.set("event", event);
     Command::new(env!("CARGO_BIN_EXE_pr-readiness"))
       .arg("reconcile")
@@ -99,10 +104,12 @@ impl Run {
       .env("GITHUB_STEP_SUMMARY", "summary")
       .env("GITHUB_EVENT_NAME", name)
       .env("GITHUB_EVENT_PATH", "event")
+      .stdout(fs::File::create(self.0.join("stdout")).unwrap())
       .stderr(fs::File::create(self.0.join("stderr")).unwrap())
       .status()
       .unwrap()
-      .success()
+      .code()
+      .expect("reconcile terminated by signal")
   }
 
   fn sweep(&self) -> bool {
@@ -283,6 +290,15 @@ fn post_write_loss() {
     assert!(r.log("post").lines().skip(5).any(|s| s.contains("state=success")));
   }
 }
+
+fn assert_ready_guard(yaml: &str) {
+  let workflow: Value = pr_signal_yaml::parse(yaml.as_bytes()).unwrap();
+  let job = &workflow["jobs"]["readiness-tests"];
+  assert_eq!(job["if"], READY_IF);
+  assert!(job["steps"].as_array().unwrap().iter().all(|step| step.get("if").is_none()));
+  assert!(!yaml.contains("paths"));
+}
+
 #[test]
 fn selection() {
   let workflow = include_str!("../../../../.github/workflows/pr-readiness.yml");
@@ -291,16 +307,17 @@ fn selection() {
   assert!(workflow.contains(r#"cron: "*/5 * * * *""#));
   assert!(!workflow.contains("actions/checkout"));
   let checks = fs::read_to_string("../../../.github/workflows/pr-readiness-tests.yml").unwrap();
+  assert_ready_guard(&checks);
   assert!(
     checks.contains("pull_request:")
-      && !checks.contains("paths")
-      && !checks.contains("if:")
       && checks.contains("cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness")
   );
   for name in ["pr_readiness.py", "pr_readiness_test.py"] {
     assert!(!std::path::Path::new("../../../scripts").join(name).exists())
   }
 }
+#[path = "pr_readiness/protection_pin.rs"]
+mod protection_pin;
 mod replay {
   use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
   use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc};
@@ -327,9 +344,9 @@ mod replay {
     }
   }
 
-  fn published(r: &Run, replacement: Option<&str>) -> String {
+  fn published(r: &Run, replacement: Option<&str>, expected_ok: bool) -> String {
     mutate_write(r, 0, replacement);
-    assert!(r.sweep());
+    assert_eq!(r.sweep(), expected_ok);
     let log = r.log("accepted");
     assert_eq!(log.lines().count(), 1);
     assert!(log.contains(&format!("/statuses/{} -f context=PR readiness", super::sha(1))));
@@ -344,12 +361,12 @@ mod replay {
       super::block(&mut g, 1);
     }
     r.set("graph-default", g);
-    published(&r, replacement)
+    published(&r, replacement, true)
   }
   fn interrupted(message: &str, replacement: Option<&str>) -> String {
     let run = Run::new(1);
     fs::write(run.0.join("graph-default"), format!("stderr:gh: {message}")).unwrap();
-    published(&run, replacement)
+    published(&run, replacement, !message.starts_with("Resource not accessible"))
   }
 
   fn partial_response(replacement: Option<&str>) -> String {
@@ -358,7 +375,7 @@ mod replay {
     pr(&mut body, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
     body["errors"] = serde_json::json!([{"message":"upstream unavailable"}]);
     run.set("graph-default", body);
-    published(&run, replacement)
+    published(&run, replacement, true)
   }
 
   fn last_round(replacement: Option<&str>) -> String {
@@ -438,7 +455,7 @@ mod replay {
         } else {
           let r = Run::new(1);
           paged(&r, s.seen.contains(&101));
-          published(&r, None)
+          published(&r, None, true)
         };
       },
       recalculate=>{
@@ -603,7 +620,7 @@ fn recalculating_correction() {
   let correction = journal.correction("h", Some(&[row(pending)]), |_| unreachable!()).unwrap();
   assert_eq!(correction.0, "pending");
   journal.record("h", correction, true, true);
-  assert!(journal.failed() && journal.outstanding() == 0);
+  assert!(journal.needs_repair() && journal.outstanding() == 0);
   assert!(!journal.needs_correction("h"));
 }
 
@@ -730,7 +747,8 @@ fn accepted_then_lost() {
       block(&mut reopened, 1)
     }
     r.set("graph-default", reopened);
-    assert_eq!(r.sweep(), fault == "stable", "only a reread that shows the lost write settles it");
+    assert_eq!(r.sweep(), fault != "listing");
+    assert_eq!(r.log("stdout").contains("::warning::"), matches!(fault, "block" | "correction"));
     let accepted = r.log("accepted");
     let summary = r.log("summary");
     assert!(accepted.lines().next().unwrap().contains("state=success"));
@@ -797,7 +815,8 @@ fn correction_rejected_blocks_until_next_sweep() {
   r.set("graph1", clear.clone());
   r.set("graph-default", bad);
   r.fail("post1");
-  assert!(!r.sweep());
+  assert!(r.sweep());
+  assert!(r.log("stdout").contains("::warning::"));
   assert_eq!(r.log("post").lines().count(), 2);
   assert_eq!(r.log("accepted").lines().count(), 1);
   assert!(r.log("summary").contains("correction unconfirmed"));
@@ -845,7 +864,8 @@ fn other_head_continues() {
   }
   r.set("graph-default", g);
   r.fail("post0");
-  assert!(!r.sweep());
+  assert!(r.sweep());
+  assert!(r.log("stdout").contains("::warning::"));
   assert!(r.log("accepted").lines().any(|s| s.contains(&sha(2)) && s.contains("state=success")));
 }
 #[test]
@@ -1007,7 +1027,8 @@ fn malformed_ack_is_uncertain() {
   r.set("post0", json!({"state":"success","context":"other"}));
   block(&mut g, 1);
   r.set("graph-default", g);
-  assert!(!r.sweep());
+  assert!(r.sweep());
+  assert!(r.log("stdout").contains("::warning::"));
   assert!(r.log("summary").contains("response lost"));
   assert!(r.log("accepted").lines().last().unwrap().contains("state=failure"));
 }
@@ -1173,7 +1194,8 @@ fn quota_138_distinct_heads() {
     assert!(log.lines().any(|s| s.contains(&sha(n)) && s.contains("state=pending")))
   }
   let prior = log.lines().count();
-  assert!(!r.sweep());
+  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 0, "{}", r.log("stderr"));
+  assert!(r.log("stdout").contains("::warning::"));
   let next = r.log("accepted");
   let fresh = next.lines().skip(prior).count();
   assert!(fresh > 0 && fresh <= 83);
@@ -1221,7 +1243,8 @@ fn expanded_reread_cannot_consume_corrections() {
   r.set("list4", list(401));
   r.set("list5", list(401));
   fs::write(r.0.join("post0"), "lost").unwrap();
-  assert!(!r.sweep());
+  assert!(r.sweep());
+  assert!(r.log("stdout").contains("::warning::"));
   let accepted = r.log("accepted");
   let greens = accepted.lines().filter(|s| s.contains("state=success")).count();
   assert!(greens > 0);
@@ -1277,9 +1300,24 @@ fn both_events_select_complete_suite() {
   for event in ["pull_request", "merge_group"] {
     assert!(triggers.contains(&format!("  {event}:\n  ")));
   }
-  assert!(!tests.contains("paths") && !tests.contains("if:"));
+  assert_ready_guard(tests);
   assert!(tests.lines().any(|line| line.ends_with(" -p pr-readiness-domain -p xtask-domain")));
   assert!(tests.lines().any(|line| line.ends_with(" -p xtask --test pr_readiness")));
+}
+
+#[test]
+fn drafts_run_the_same_readiness_suite_in_the_ci_selector() {
+  let ci: Value = pr_signal_yaml::parse(include_bytes!("../../../../.github/workflows/ci.yml")).unwrap();
+  let ready: Value =
+    pr_signal_yaml::parse(include_bytes!("../../../../.github/workflows/pr-readiness-tests.yml")).unwrap();
+  let steps = ci["jobs"]["pr-ci-jobs"]["steps"].as_array().unwrap();
+  let suite = ready["jobs"]["readiness-tests"]["steps"].as_array().unwrap();
+  let readiness = &suite[1..];
+  for (step, actual) in readiness.iter().zip(&steps[steps.len() - readiness.len()..]) {
+    let mut draft = step.clone();
+    draft["if"] = json!("github.event_name == 'pull_request' && github.event.pull_request.draft");
+    assert_eq!(actual, &draft);
+  }
 }
 
 mod trusted_build_extract {
@@ -1412,7 +1450,7 @@ mod budget_trace {
         pr(&mut g, n)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
       }
       r.set("graph-default", g);
-      assert_eq!(r.sweep(), phase == 3);
+      assert_eq!(r.sweep(), phase != 1);
       let log = r.log("accepted");
       let rows = &log[self.offset..];
       self.offset = log.len();
@@ -1493,7 +1531,7 @@ fn deferred_shared(size: usize, lost_list: bool, reject: bool) -> (usize, usize)
   if reject {
     r.fail("post84");
   }
-  assert!(!r.sweep());
+  assert_eq!(r.sweep(), !lost_list);
   let summary = r.log("summary");
   assert!(summary.contains("API invocations 200 "));
   let posts = r.log("post");
@@ -1566,7 +1604,8 @@ fn timeout_before_ack_and_late_acceptance() {
     block(&mut blocked, 1);
     r.set("graph-default", blocked);
     fs::write(r.0.join("post0"), behavior).unwrap();
-    assert!(!r.sweep());
+    assert!(r.sweep());
+    assert!(r.log("stdout").contains("::warning::"));
     assert!(r.log("summary").contains("success response lost or rejected → published failure"));
     assert!(r.log("accepted").lines().last().unwrap().contains("state=failure"));
     assert!(r.sweep());
@@ -1608,6 +1647,7 @@ fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
 mod support {
   mod delivery;
   mod publication;
+  mod reconcile;
   mod retry;
 }
 

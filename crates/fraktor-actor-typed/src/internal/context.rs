@@ -18,19 +18,12 @@
 //!
 //! Mirrors Pekko's `org.apache.pekko.actor.typed.internal.ActorContextImpl`.
 
-mod erased_actor_context;
-mod erased_context_view;
-mod erased_timer_scheduler_view;
+pub mod erased;
 mod hand_over_mark;
 mod pipe_poller;
 mod poll_in_progress;
 mod typed_schedule_once_payload;
 
-pub use erased_actor_context::ErasedActorContext;
-pub(crate) use erased_context_view::ErasedContextView;
-#[doc(hidden)]
-pub use erased_context_view::RewrapBehaviorFn;
-pub(crate) use erased_timer_scheduler_view::ErasedTimerSchedulerView;
 pub(crate) use hand_over_mark::HandOverMark;
 pub(crate) use pipe_poller::PipePoller;
 pub(crate) use poll_in_progress::PollInProgress;

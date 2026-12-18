@@ -27,7 +27,7 @@ mod support {
 use core::mem::take;
 
 use fraktor_remote_kernel::kernel::{
-  artery::AdvancedSettings,
+  artery::artery_settings::AdvancedSettings,
   connection::OutboundConnection,
   envelope::{EnvelopeHeader, HeaderRef},
   handshake::{HandshakeOutlet, OutboundItem},

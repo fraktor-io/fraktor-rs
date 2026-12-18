@@ -28,12 +28,15 @@ use std::time::Duration;
 
 use fraktor_stream_kernel::{
   async_time::{
-    BackpressureTimeoutStage, CompletionTimeoutStage, IdleTimeoutStage, InitialTimeoutStage, StageTimerRegistry,
-    StreamTimeoutError, StreamTimeoutKind,
+    timers::{
+      BackpressureTimeoutStage, CompletionTimeoutStage, IdleTimeoutStage, InitialTimeoutStage, StreamTimeoutError,
+      StreamTimeoutKind,
+    },
+    StageTimerRegistry,
   },
   kernel::{error::StreamError, stage::StageLogic},
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 
 fn ms(millis: u64) -> Duration {
   Duration::from_millis(millis)

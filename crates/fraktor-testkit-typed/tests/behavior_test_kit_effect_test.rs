@@ -31,7 +31,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
 };
-use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, Effect, Spawned, TestInbox};
+use fraktor_testkit_typed::behavior_test_kit::{effect::spawned::Spawned, effect::Effect, BehaviorTestKit, TestInbox};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Command {

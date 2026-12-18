@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/pipe_poller.qnt",
+  "source": "crates/fraktor-actor-typed/src/internal/context/pipe_poller_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "pipe-poller-mutants"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-typed/src/internal/context/pipe_poller.rs",
+    "crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs"
+  ],
+  "package": "fraktor-actor-typed",
+  "target": "fraktor_actor_typed",
+  "test": "internal::context::pipe_poller::tests::pipe_poller_replays_the_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-typed/tests/pipe_poller_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

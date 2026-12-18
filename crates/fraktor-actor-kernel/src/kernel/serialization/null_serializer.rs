@@ -55,7 +55,7 @@ impl Serializer for NullSerializer {
     Ok(Vec::new())
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     _bytes: &[u8],
     _manifest: Option<&SerializableType>,

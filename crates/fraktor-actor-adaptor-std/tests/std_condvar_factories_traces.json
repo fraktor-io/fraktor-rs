@@ -1,0 +1,9 @@
+{
+"eachSignalIsItsOwnTest":[{"action":"initWith(Fixed)","s":{"waits":0,"woke":false}},{"action":"notifySignal(0)","s":{"waits":0,"woke":false}},{"action":"waitSignal(1)","s":{"waits":1,"woke":false}},{"action":"waitSignal(0)","s":{"waits":2,"woke":true}}],
+"aNewSignalStartsLoweredTest":[{"action":"initWith(Fixed)","s":{"waits":0,"woke":false}},{"action":"waitSignal(0)","s":{"waits":1,"woke":false}},{"action":"waitSignal(1)","s":{"waits":2,"woke":false}}],
+"eachConditionIsItsOwnTest":[{"action":"initWith(Fixed)","s":{"waits":0,"woke":false}},{"action":"enroll(0)","s":{"waits":0,"woke":false}},{"action":"enroll(1)","s":{"waits":0,"woke":false}},{"action":"signalCondition(1)","s":{"waits":0,"woke":false}},{"action":"awaitCondition(0)","s":{"waits":1,"woke":false}},{"action":"awaitCondition(1)","s":{"waits":2,"woke":true}}],
+"aNewConditionHasNoWaiterTest":[{"action":"initWith(Fixed)","s":{"waits":0,"woke":false}},{"action":"signalCondition(0)","s":{"waits":0,"woke":false}},{"action":"enroll(0)","s":{"waits":0,"woke":false}},{"action":"awaitCondition(0)","s":{"waits":1,"woke":false}}],
+"sharedSignalWakesTheOtherTest":[{"action":"initWith(SharedSignal)","s":{"waits":0,"woke":false}},{"action":"notifySignal(0)","s":{"waits":0,"woke":false}},{"action":"waitSignal(1)","s":{"waits":1,"woke":true}}],
+"raisedSignalWakesAtOnceTest":[{"action":"initWith(RaisedSignal)","s":{"waits":0,"woke":false}},{"action":"waitSignal(0)","s":{"waits":1,"woke":true}}],
+"sharedConditionReachesTheFirstTest":[{"action":"initWith(SharedCondition)","s":{"waits":0,"woke":false}},{"action":"enroll(0)","s":{"waits":0,"woke":false}},{"action":"enroll(1)","s":{"waits":0,"woke":false}},{"action":"signalCondition(1)","s":{"waits":0,"woke":false}},{"action":"awaitCondition(0)","s":{"waits":1,"woke":true}}]
+}

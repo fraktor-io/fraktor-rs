@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use fraktor_actor_adaptor_std::CondvarQueueCondition;
+use fraktor_actor_adaptor_std::condvar::CondvarQueueCondition;
 use fraktor_actor_port::{ConditionTicket, QueueCondition};
 use serde::Deserialize;
 

@@ -35,8 +35,8 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
   routing::{
-    DefaultOptimalSizeExploringResizer, GetRoutees, OptimalSizeExploringResizer, ResizeRecord, Resizer, Routee,
-    Routees, UnderUtilizationStreak,
+    management::GetRoutees, management::Routees, DefaultOptimalSizeExploringResizer, OptimalSizeExploringResizer,
+    ResizeRecord, Resizer, Routee, UnderUtilizationStreak,
   },
 };
 use fraktor_actor_port::Clock;

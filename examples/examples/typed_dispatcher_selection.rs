@@ -27,7 +27,7 @@
 use std::{io, num::NonZeroUsize, sync::Arc};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_examples::{run_example, typed_props::observe_dispatcher_selection};
 use fraktor_testkit_typed::TestKitSettings;
 

@@ -1,15 +1,16 @@
 name: Quint Net
 
-# The net under #1786. A merge group whose change has no Quint input leaves
-# out quint (specs) and (fixtures); the push to main runs every part again
-# (scripts/ci_quint_parts.py). When that push run fails one of those parts,
-# this reports the result in an issue for that part and reason, with the
+# The net under #1786. ci.yml's spec, fixture and mutant parts run only in the
+# hourly CI run on main, not on a pull request, and the mbt part runs on both
+# (scripts/ci_quint_parts.py, #1217). Quint Verify's weekly Full run checks every
+# spec with its full budget. When a scheduled run of either fails one of those
+# parts, this reports the result in an issue for that part and reason, with the
 # commit and steps to investigate the failure.
 # It runs as its own workflow because ci.yml is also called by Main PR CI,
 # whose grant has no issues: write.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Quint Verify]
     types: [completed]
     branches: [main]
 
@@ -25,7 +26,7 @@ jobs:
       group: quint-net
       queue: max
     if: >-
-      ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      ${{ github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main'
         && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}
     permissions:
       actions: read
@@ -39,6 +40,40 @@ jobs:
         with:
           persist-credentials: false
       - name: Open an issue for a failed spec or fixture part
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 scripts/quint_net_report.py
+
+  # The same report after a manual run on main. Until the schedules on main
+  # fire again (#1349), Marshal starts ci.yml (jobs=quint) and Quint Verify by
+  # workflow_dispatch every hour, and their failures need an issue too. Kept
+  # apart from `report`, whose `schedule`-only condition the MergeGroupGate
+  # model and its Lean proofs state (downstream_event_isolation); fold it in
+  # when that model is regenerated.
+  report-dispatched:
+    name: Report a failed Quint part of a manual run on main
+    concurrency:
+      group: quint-net
+      queue: max
+    if: >-
+      ${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'
+        && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Open an issue for a failed Quint part
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}

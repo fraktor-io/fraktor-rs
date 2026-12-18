@@ -39,7 +39,8 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext as ClassicActorCon
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_actor_typed::adapter::{
-  ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps, TypedActorRefOps,
+  classic::{ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps},
+  typed::TypedActorRefOps,
 };
 use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal};
 use fraktor_actor_typed::props::Props;
