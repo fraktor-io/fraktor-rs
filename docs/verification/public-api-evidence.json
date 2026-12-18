@@ -2606,7 +2606,7 @@
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_tls.qnt#invariant"
     ],
-    "scope": "Sans-IO TLS stage: closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound truncation reporting on transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
+    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound truncation reporting on transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
   },
   "stream-iterator-completion": {
     "lean": [
@@ -3068,7 +3068,7 @@
   },
   "stream-tls-port": {
     "exclude": "pending-issue:#79",
-    "reason": "The scripted engine omits overflow, underflow, NeedTask and NeedUnwrap. The replay never drives close_inbound or queries is_outbound_done."
+    "reason": "The TLS replay does not call close_inbound or query is_outbound_done."
   },
   "stream-typed-actor-flow": {
     "mbt": [
