@@ -20,7 +20,7 @@ concurrency:
       || github.event_name == 'pull_request' && github.run_attempt == '1'
       && format('docs-ci-pr-{0}', github.event.pull_request.number)
       || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
-      && 'docs-ci-push-main'
+      && format('docs-ci-push-main-{0}', github.sha)
       || format('docs-ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 

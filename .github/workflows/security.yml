@@ -3,9 +3,8 @@ name: Security
 run-name: >-
   ${{ github.event_name == 'pull_request' && format('Security PR #{0} {1}', github.event.pull_request.number, github.event.pull_request.draft && 'Draft' || 'Ready') || '' }}
 
+# A push to main starts no scan; main is scanned daily (#1217).
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   schedule:
@@ -19,12 +18,14 @@ permissions:
 # replaces; the cancelled checks stay on that older head. A re-run keeps the
 # head of its first attempt, so it takes a group of its own and never cancels
 # the run of the current head (#1139, #1453). A reopen keeps the head, so it
-# waits instead of cancelling.
+# waits instead of cancelling. A scheduled or manual run on main waits in its
+# ref's group and is never cancelled (#1217).
 concurrency:
   group: >-
     ${{ github.run_attempt != '1' && format('security-rerun-{0}', github.run_id)
+      || github.event_name == 'push' && format('security-push-{0}', github.sha)
       || format('security-{0}', github.event.pull_request.number || github.ref) }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' || github.event_name == 'push' }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 jobs:
   # One job per run (#1453): both scans run on one runner, and the secrets

@@ -17,7 +17,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: scorecard-${{ github.ref }}
+  group: >-
+    ${{ github.event_name == 'push' && format('scorecard-push-{0}', github.sha)
+      || format('scorecard-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:

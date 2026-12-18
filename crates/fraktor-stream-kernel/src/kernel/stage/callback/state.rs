@@ -20,7 +20,8 @@ use alloc::collections::{BTreeMap, VecDeque};
 
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
-use super::{AsyncBinding, FeedbackPromise};
+use super::FeedbackPromise;
+use crate::kernel::stage::AsyncBinding;
 
 /// A feedback of one invocation, with the key it is tracked under.
 pub(crate) type TrackedFeedback = Option<(u64, FeedbackPromise)>;

@@ -20,13 +20,16 @@ use core::task::Waker;
 
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
-use super::{AsyncFeedback, CallbackShared, CallbackWaker, FeedbackPromise, WakeGate};
-use crate::kernel::sync::{Arc, Weak};
+use super::{AsyncFeedback, CallbackShared, CallbackWaker, FeedbackPromise};
+use crate::kernel::{
+  stage::WakeGate,
+  sync::{Arc, Weak},
+};
 
 /// Runs a handler in its stage, safely from any thread (`getAsyncCallback(handler)`).
 ///
-/// A stage creates its callbacks with [`StageLogic::async_callback`](super::StageLogic::async_callback)
-/// or [`StageContext::async_callback`](super::StageContext::async_callback). An event invoked
+/// A stage creates its callbacks with [`StageLogic::async_callback`](crate::kernel::stage::StageLogic::async_callback)
+/// or [`StageContext::async_callback`](crate::kernel::stage::StageContext::async_callback). An event invoked
 /// before the stage starts waits, in order, until the interpreter starts the stage; after the
 /// stage stops, an event is dropped and [`invoke_with_feedback`](Self::invoke_with_feedback) fails
 /// with [`StreamDetachedError`](crate::kernel::error::StreamDetachedError). The owner of the

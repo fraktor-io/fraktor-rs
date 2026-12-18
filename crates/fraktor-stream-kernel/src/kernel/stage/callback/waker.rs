@@ -18,8 +18,8 @@
 
 use alloc::task::Wake;
 
-use super::{AsyncCallback, WakeGate};
-use crate::kernel::sync::Arc;
+use super::AsyncCallback;
+use crate::kernel::{stage::WakeGate, sync::Arc};
 
 /// Wakes a stage by invoking its callback with `event`, once until the stage polls again.
 ///
