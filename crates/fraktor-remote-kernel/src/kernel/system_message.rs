@@ -17,22 +17,10 @@
 //! Artery reliable system-message delivery and acknowledgement state machines
 //! (`SystemMessageDelivery.scala:51-326,351-412`, `Association.scala:584-606,709-735`).
 
-mod admitted_reply;
-mod delivery_callback;
-mod delivery_decision;
-mod offer_outcome;
-mod system_message_acker;
-mod system_message_delivery;
-mod system_message_envelope;
-mod system_message_receipt;
-mod system_message_reply;
+pub mod acker;
+pub mod delivery;
+mod envelope;
+mod reply;
 
-pub use admitted_reply::AdmittedReply;
-pub use delivery_callback::DeliveryCallback;
-pub use delivery_decision::DeliveryDecision;
-pub use offer_outcome::OfferOutcome;
-pub use system_message_acker::SystemMessageAcker;
-pub use system_message_delivery::SystemMessageDelivery;
-pub use system_message_envelope::SystemMessageEnvelope;
-pub use system_message_receipt::SystemMessageReceipt;
-pub use system_message_reply::SystemMessageReply;
+pub use envelope::SystemMessageEnvelope;
+pub use reply::SystemMessageReply;

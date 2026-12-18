@@ -31,10 +31,10 @@
   clippy::needless_doctest_main
 )]
 
-mod fake_clock;
-mod fake_timer;
-mod fake_transport;
+mod clock;
+mod timer;
+mod transport;
 
-pub use fake_clock::FakeClock;
-pub use fake_timer::FakeTimer;
-pub use fake_transport::FakeTransport;
+pub use clock::FakeClock;
+pub use timer::FakeTimer;
+pub use transport::FakeTransport;

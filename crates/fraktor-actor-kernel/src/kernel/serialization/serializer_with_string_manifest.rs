@@ -31,8 +31,7 @@ pub trait SerializerWithStringManifest: Serializer {
   fn manifest(&self, message: &Message) -> String;
 
   /// Deserializes a payload with the manifest supplied by the sender.
-  #[expect(clippy::wrong_self_convention, reason = "matches the Pekko SerializerWithStringManifest operation")]
-  fn from_binary_with_manifest(
+  fn deserialize_binary_with_manifest(
     &self,
     bytes: &[u8],
     manifest: &str,

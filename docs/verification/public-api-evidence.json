@@ -1103,6 +1103,12 @@
       "tools/lean/PersistenceDomain/Proofs.lean#stop_request_is_kept",
       "tools/lean/PersistenceDomain/Proofs.lean#command_gate_spec"
     ],
+    "mbt": [
+      "persistence-effector"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-domain/specs/persistence_effector.qnt#invariant"
+    ],
     "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
   },
   "persistence-journal-port": {
@@ -1113,11 +1119,25 @@
     "lean": [
       "tools/lean/PersistenceDomain/Proofs.lean#persistence_mode_write_spec"
     ],
+    "mbt": [
+      "persistence-effector"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-domain/specs/persistence_effector.qnt#invariant"
+    ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
   "persistence-plugin-registry": {
     "exclude": "pending-issue:#942",
     "reason": "Type-safe plugin_id normalization/registry and non-blocking PortCompletion SPI contract; end-to-end plugin resolution and callback dispatch are verified in fraktor-persistence-kernel (#942)."
+  },
+  "persistence-port-batch-selection": {
+    "pbt": [
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#write_batch_accepts_only_records_of_its_own_persistence_id",
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#write_batch_sequence_bounds_are_min_and_max_of_its_records",
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#snapshot_selection_matches_exactly_its_inclusive_bounds"
+    ],
+    "scope": "Journal write batches accept only records of their own persistence id and report the min and max sequence numbers; snapshot selections match exactly their inclusive sequence-number and timestamp bounds."
   },
   "persistence-read-journal-port": {
     "exclude": "pending-issue:#951",
@@ -1180,7 +1200,11 @@
       "tools/lean/PipePoll/Proofs.lean#on_pending_poll_end_refines",
       "tools/lean/PipePoll/Proofs.lean#a_run_releases_only_when_stopped_during_its_poll"
     ],
+    "mbt": [
+      "pipe-poller"
+    ],
     "quint": [
+      "crates/fraktor-actor-typed/specs/pipe_poller.qnt#invariant",
       "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt#invariant"
     ],
     "scope": "pipe_to_self が送る future の poller の遷移。待っている poller だけが wake で1回分の poll を後の番へ渡し（通知をまとめる）、渡された番だけが poll し、poll 中の wake は失わずに次の番を渡し、done は done のまま。系の停止ではすべて done になり、poll 中でない future は今、poll 中の future は poll の終わりに解放する。"
@@ -1463,6 +1487,17 @@
       "crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt#exactAvailabilityBoundary"
     ],
     "scope": "Failure detector and registry availability, bounded FIFO heartbeat history, acceptable pause margin, minimum standard deviation floor, and outage recovery."
+  },
+  "remote-failure-detector-settings": {
+    "mbt": [
+      "remote-failure-detector"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#each_builder_rejects_exactly_its_invalid_values_with_its_error",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#a_rejected_value_leaves_no_partial_update_and_the_last_accepted_write_wins",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#builders_of_different_fields_commute"
+    ],
+    "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
   },
   "remote-framing-connection-header": {
     "pbt": [
@@ -2445,6 +2480,15 @@
     "exclude": "pending-issue:#1891",
     "reason": "型付きの部分グラフの組み立て、逆方向の配線、BidiFlow の合成・反転・join と Framing の往復アダプターは、Pekko の移植試験だけが確かめる。合成の結合則と物化値の組み合わせの照合は段 5 で決める。"
   },
+  "stream-graph-kit-boundary-probes": {
+    "mbt": [
+      "stream-graph-interpreter-spec-kit"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_interpreter_spec_kit.qnt#invariant"
+    ],
+    "scope": "GraphInterpreterSpecKit::one_bounded wires the upstream probe to the downstream probe; request_downstream records RequestOne on the upstream probe, push_upstream records OnNext, complete_upstream and fail_upstream record OnComplete and OnError with or without outstanding demand, cancel_downstream records Cancel on the upstream probe, and last_events drains exactly the events of the last call. The replay drives the real kit against the model and rejects a silent request, a completion reported as an error, and a cancellation recorded on the wrong probe."
+  },
   "stream-io-result": {
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_file.qnt#ioResultCompletedOnce",
@@ -2864,6 +2908,28 @@
   "stream-tcp-port": {
     "exclude": "pending-issue:#1900",
     "reason": "TCP のポート契約と通知。読み取り再開、書き込み完了、正常・異常切断の順序は段 10 の TCP 実装で照合する。"
+  },
+  "stream-throttle-token-bucket": {
+    "mbt": [
+      "stream-throttle-token-bucket"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/throttle_token_bucket.qnt#invariant"
+    ],
+    "scope": "The throttle operator in shaping and enforcing modes, driven on the real GraphInterpreter with a resuming supervision decider: the token bucket stays within its burst, an enforcing throttle fails on a deficit instead of delaying, upstream completion waits for the delayed element, and resuming a failed cost function keeps the bucket."
+  },
+  "stream-timers-timeout-pending": {
+    "exclude": "pending-issue:#1272",
+    "reason": "No replay, PBT or proof drives the initial, completion, idle and backpressure timeout stages or the initial delay stage, the StreamTimeoutException messages that StreamTimeoutError::new renders from the coarsest unit of the timeout, or the idle-timeout check interval of IdleTimeoutStage::check_interval. Only the ported Pekko example specs in fraktor-stream-testkit cover them. #1272 adds MBT for the stages and PBT or Lean evidence for the message and the interval against Pekko's Timers.scala."
+  },
+  "stream-timers-keep-alive": {
+    "mbt": [
+      "stream-timers-timeout"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timers_timeout.qnt#invariant"
+    ],
+    "scope": "The keep-alive operator driven on the real GraphInterpreter and StageTimerRegistry: it injects an element only after its idle timeout with demand pending, and stale or cancelled timer generations never fire."
   },
   "stream-tls-port": {
     "exclude": "pending-issue:#1900",
@@ -3885,5 +3951,14 @@
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
     "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+  },
+  "stream-scan-async": {
+    "mbt": [
+      "stream-async-callback-map"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/async_callback_map.qnt#invariant"
+    ],
+    "scope": "ScanAsyncStage emits its zero on the first pull, then scans one element at a time and pushes each result from its future callback (MBT replays the zero, the slot fields and the emitted values). Stop fails the stage, Resume skips the element, and Restart skips it and starts again from the zero (FlowScanAsyncSpec)."
   }
 }

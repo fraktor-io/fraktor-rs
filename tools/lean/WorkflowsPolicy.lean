@@ -83,33 +83,48 @@ def requiredPath : routing.Job → Bool
   | routing.Job.LeanProofs => true
   | _ => false
 
+/-! `Result` is an interaction tree whose `bind` does not reduce by `rfl`, so the proofs below unfold
+`route` and rewrite its binds with `bind_ok`, split what is left on the fields it still matches on,
+and let `simp_all` compute each branch. -/
+
 theorem route_total (r : routing.Run) (j : routing.Job) : ∃ x, routing.route r j = ok x := by
   obtain ⟨e, d, o, p, w, s⟩ := r
-  cases e <;> cases d <;> cases o <;> cases p <;> cases w <;> cases s <;> cases j <;> exact ⟨_, rfl⟩
+  cases e <;> cases j <;> simp only [routing.route, routing.ready_same_repository, bind_ok] <;>
+    repeat' split
+  all_goals simp_all
 
 theorem fork_pull_request_stays_on_github (d : routing.Draft) (p : routing.Phase)
     (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
     routing.takes_self_hosted
       ⟨routing.Event.PullRequest, d, routing.Origin.Fork, p, w, s⟩ j = ok false := by
-  cases d <;> cases p <;> cases w <;> cases s <;> cases j <;> rfl
+  cases d <;> cases j <;>
+    simp only [routing.takes_self_hosted, routing.route, routing.ready_same_repository, bind_ok] <;>
+    repeat' split
+  all_goals simp_all
 
 theorem draft_pull_request_stays_on_github (o : routing.Origin) (p : routing.Phase)
     (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
     routing.takes_self_hosted
       ⟨routing.Event.PullRequest, routing.Draft.Draft, o, p, w, s⟩ j = ok false := by
-  cases o <;> cases p <;> cases w <;> cases s <;> cases j <;> rfl
+  cases j <;>
+    simp only [routing.takes_self_hosted, routing.route, routing.ready_same_repository, bind_ok] <;>
+    repeat' split
+  all_goals simp_all
 
 theorem ready_same_repository_required_jobs_take_the_pools (p : routing.Phase)
     (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) (h : requiredPath j = true) :
     routing.takes_self_hosted
       ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s⟩ j =
       ok true := by
-  cases p <;> cases w <;> cases s <;> cases j <;> first | rfl | simp [requiredPath] at h
+  cases j <;>
+    simp only [routing.takes_self_hosted, routing.route, routing.ready_same_repository, bind_ok] <;>
+    repeat' split
+  all_goals simp_all [requiredPath]
 
 theorem route_ignores_phase (e : routing.Event) (d : routing.Draft) (o : routing.Origin)
     (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
     routing.route ⟨e, d, o, routing.Phase.BeforeReady, w, s⟩ j =
       routing.route ⟨e, d, o, routing.Phase.AfterReady, w, s⟩ j := by
-  cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases j <;> rfl
+  simp only [routing.route, routing.ready_same_repository]
 
 end workflows_domain
