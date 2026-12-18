@@ -32,7 +32,7 @@ use super::{FlowStage, SharedCore};
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
   traversal::NotUsed,
 };
 

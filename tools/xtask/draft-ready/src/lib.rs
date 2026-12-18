@@ -26,10 +26,13 @@ const REQUIRED: &[(&str, &str)] = &[
 ];
 
 fn success(check: &Value, workflow: &str) -> bool {
+  check["conclusion"] == "SUCCESS" && from_workflow(check, workflow)
+}
+
+fn from_workflow(check: &Value, workflow: &str) -> bool {
   let suite = &check["checkSuite"];
   check["__typename"] == "CheckRun"
     && check["status"] == "COMPLETED"
-    && check["conclusion"] == "SUCCESS"
     && suite["app"]["slug"] == "github-actions"
     && suite["workflowRun"]["event"] == "pull_request"
     && suite["workflowRun"]["workflow"]["name"] == workflow
@@ -117,7 +120,14 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
       | Some("SKIPPED") => {
-        optional_skip(name) || (docs && code_jobs.contains(name)) || (code && *name == "Run CI / docs-check")
+        let deferred = !ready
+          && workflows_domain::contract::READY_JOBS
+            .iter()
+            .any(|job| job.check == *name && runs.iter().all(|c| from_workflow(c, job.workflow)));
+        deferred
+          || optional_skip(name)
+          || (docs && code_jobs.contains(name))
+          || (code && *name == "Run CI / docs-check")
       },
       | _ => false,
     })

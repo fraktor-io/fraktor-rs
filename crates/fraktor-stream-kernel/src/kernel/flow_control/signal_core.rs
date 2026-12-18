@@ -22,7 +22,7 @@ use core::mem;
 use fraktor_stream_kernel_domain::termination_signal::{ListenerRegistration, SignalKind, TerminationState};
 
 use super::KillSwitchOutcome;
-use crate::kernel::stage::AsyncCallback;
+use crate::kernel::stage::callback::AsyncCallback;
 
 /// The first-wins result and the listeners still waiting for it.
 pub(crate) struct SignalCore {

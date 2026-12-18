@@ -40,7 +40,8 @@ use std::sync::Mutex;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, CurrentState, Fsm, FsmState, FsmView, Props, SubscribeTransitionCallBack, Transition,
+  fsm::{CurrentState, Fsm, FsmState, FsmView, SubscribeTransitionCallBack, Transition},
+  Actor, ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;

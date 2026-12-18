@@ -669,3 +669,25 @@ esac
     fs::remove_dir_all(dir).unwrap();
   }
 }
+
+#[test]
+fn deferred_jobs_only_allow_skips_from_their_own_workflow() {
+  for (name, workflow) in [
+    ("readiness-tests", "PR readiness tests"),
+    ("Requirements trace (changed)", "Requirements trace"),
+    ("Ledger domain against the ledger tools", "Ledger Domain Differential"),
+  ] {
+    let mut s = clean();
+    let mut c = job(name, workflow);
+    c["conclusion"] = json!("SKIPPED");
+    s.checks.insert("deferred".into(), c);
+    assert!(s.eligible(), "{name}");
+    let c = s.checks.get_mut("deferred").unwrap();
+    c["checkSuite"]["workflowRun"]["workflow"]["name"] = json!("other");
+    assert!(!s.eligible(), "{name} from other workflow");
+    let mut failed = job(name, workflow);
+    failed["conclusion"] = json!("FAILURE");
+    s.checks.insert("deferred".into(), failed);
+    assert!(!s.eligible(), "{name} failure");
+  }
+}

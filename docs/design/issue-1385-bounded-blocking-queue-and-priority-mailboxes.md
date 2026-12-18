@@ -28,8 +28,8 @@ Upstream `BoundedBlockingQueue` is ported into `kernel::bounded_blocking_queue`.
 | `fraktor-actor-port/src/queue_condition.rs` | `QueueCondition` (trait) | `java.util.concurrent.locks.Condition` |
 | `fraktor-actor-port/src/queue_condition_factory.rs` | `QueueConditionFactory` (trait) | `lock.newCondition()` |
 | `fraktor-actor-port/src/condition_ticket.rs` | `ConditionTicket` | Waiter ticket (see Section 3.2) |
-| `fraktor-actor-adaptor-std/src/condvar_queue_condition.rs` | `CondvarQueueCondition` | `ReentrantLock` condition (backed by `std::sync::Condvar`) |
-| `fraktor-actor-adaptor-std/src/condvar_queue_condition_factory.rs` | `CondvarQueueConditionFactory` | Same |
+| `fraktor-actor-adaptor-std/src/condvar/queue_condition.rs` | `CondvarQueueCondition` | `ReentrantLock` condition (backed by `std::sync::Condvar`) |
+| `fraktor-actor-adaptor-std/src/condvar/queue_condition_factory.rs` | `CondvarQueueConditionFactory` | Same |
 | `fraktor-actor-kernel/src/kernel/bounded_blocking_queue/blocking_queue.rs` | `BoundedBlockingQueue<E, B>` | `BoundedBlockingQueue` |
 | `.../bounded_blocking_queue/backing_queue.rs` | `BackingQueue<E>` (trait, implemented for `VecDeque<E>`) | `backing: java.util.Queue` |
 | `.../bounded_blocking_queue/drain_target.rs` | `DrainTarget<E>` (trait, implemented for `Vec`, `VecDeque`, `&BoundedBlockingQueue`) | `Collection` in `drainTo` |

@@ -36,9 +36,9 @@ ledger:
 
 scenarios:
   SCN-FSM-001:
-    quint_runs: [fsm_termination::stopFromStateTest]
+    quint_runs: [fsm_termination::stopFromStateTest, fsm_termination::stopWithReasonTest]
     quint_invariants: [fsm_termination::oncePerReason, fsm_termination::stoppedCalledHandler, fsm_termination::stoppedShowsNothing]
-    quint_actions: [fsm_termination::bump, fsm_termination::stopFromState]
+    quint_actions: [fsm_termination::bump, fsm_termination::stopFromState, fsm_termination::stopWithReason]
     mbt_replays: [mbt-replays/fsm-termination.json]
     rust_tests:
       - crates/fraktor-actor/tests/fsm_termination_test.rs::a_plain_stop_reaches_the_handler_with_normal_in_the_state_it_stopped_in
@@ -351,9 +351,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:886-913
 
   SCN-FSM-029:
-    quint_runs: [fsm_logging::enabledDebugLinesTest, fsm_logging::disabledDebugLinesTest, fsm_logging::plainFsmDoesNotLogTest, fsm_logging::infoLevelDoesNotPublishDebugTest]
+    quint_runs: [fsm_logging::enabledDebugLinesTest, fsm_logging::enableOnlyDebugLinesTest, fsm_logging::disabledDebugLinesTest, fsm_logging::plainFsmDoesNotLogTest, fsm_logging::infoLevelDoesNotPublishDebugTest]
     quint_invariants: [fsm_logging::debugLinesMatchSettings]
-    quint_actions: [fsm_logging::debugOn, fsm_logging::debugOff, fsm_logging::plainFsm, fsm_logging::infoLevel, fsm_logging::go, fsm_logging::stop]
+    quint_actions: [fsm_logging::debugOn, fsm_logging::enableOnly, fsm_logging::debugOff, fsm_logging::plainFsm, fsm_logging::infoLevel, fsm_logging::go, fsm_logging::stop]
     mbt_replays: [mbt-replays/fsm-logging.json]
     rust_tests:
       - crates/fraktor-actor/tests/fsm_actor_spec.rs::logs_events_and_transitions_if_asked_to_do_so
@@ -410,6 +410,10 @@ negative_control_runs:
     ears_ids: [EARS-FSM-023]
     breaks: [fsm_logging::debugLinesMatchSettings]
     mbt_replays: [mbt-replays/fsm-logging-mutants.json]
+  fsm_logging::bugEnableOnlyIsPlainTest:
+    ears_ids: [EARS-FSM-023]
+    breaks: [fsm_logging::debugLinesMatchSettings]
+    mbt_replays: [mbt-replays/fsm-logging-mutants.json]
   fsm_logging::bugReadsNewestFirstTest:
     ears_ids: [EARS-FSM-024]
     breaks: [fsm_logging::rollingLogKeepsLatestBeforeHandling]
@@ -427,6 +431,10 @@ negative_control_runs:
     breaks: [fsm_termination::oncePerReason]
     mbt_replays: [mbt-replays/fsm-termination-mutants.json]
   fsm_termination::bugOldDataTest:
+    ears_ids: [EARS-FSM-002]
+    breaks: [fsm_termination::handlerSawStoppingArgs]
+    mbt_replays: [mbt-replays/fsm-termination-mutants.json]
+  fsm_termination::bugHandsNormalTest:
     ears_ids: [EARS-FSM-002]
     breaks: [fsm_termination::handlerSawStoppingArgs]
     mbt_replays: [mbt-replays/fsm-termination-mutants.json]
