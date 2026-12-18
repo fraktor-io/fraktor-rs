@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::{Directive, RestartLimit, RestartWindow, SupervisorStrategy},
     Props,
   },
-  pattern::{BackoffOpts, BackoffSupervisor},
+  pattern::backoff::{BackoffOpts, BackoffSupervisor},
 };
 
 pub use echo::Echo;

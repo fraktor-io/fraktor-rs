@@ -19,7 +19,7 @@
 use crate::kernel::actor::supervision::{ActorError, Directive, RestartLimit, RestartWindow, SupervisorStrategy};
 use crate::kernel::actor::{Actor, ActorContext, Terminated};
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{BackoffCore, BackoffRestartBridge, ResetRestartCount, StartChild};
+use crate::kernel::pattern::backoff::{BackoffCore, BackoffRestartBridge, ResetRestartCount, StartChild};
 use crate::kernel::sync::Arc;
 
 /// Mirrors `org.apache.pekko.pattern.internal.BackoffOnRestartSupervisor`.
