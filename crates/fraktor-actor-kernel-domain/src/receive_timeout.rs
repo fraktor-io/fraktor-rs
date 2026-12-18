@@ -16,10 +16,10 @@
 
 //! The receive timeout state machine judgments for an actor.
 
-mod receive_timeout_setting;
-mod receive_timeout_state;
-mod receive_timeout_task;
+mod setting;
+mod state;
+mod task;
 
-pub use receive_timeout_setting::ReceiveTimeoutSetting;
-pub use receive_timeout_state::ReceiveTimeoutState;
-pub use receive_timeout_task::ReceiveTimeoutTask;
+pub use setting::ReceiveTimeoutSetting;
+pub use state::ReceiveTimeoutState;
+pub use task::ReceiveTimeoutTask;

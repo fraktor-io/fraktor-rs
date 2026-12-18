@@ -30,7 +30,11 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
-  behavior_test_kit::{BehaviorTestKit, Effect, Spawned, SpawnedAnonymous, TestInbox},
+  behavior_test_kit::{
+    effect::spawned::{Spawned, SpawnedAnonymous},
+    effect::Effect,
+    BehaviorTestKit, TestInbox,
+  },
   test_probe::TestProbe,
   TestKitSettings,
 };

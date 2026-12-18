@@ -1357,7 +1357,6 @@ HEAVY_SELECTED_CI_JOBS = (
     "condition-one-coverage",
 )
 SELF_HOSTED_PR_JOBS = (
-    "check",
     "fast-gates",
     "quint",
     "no-std-reentry",
@@ -1498,7 +1497,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
 
         # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
-        unguarded = self.ci["jobs"]["check"]["runs-on"].replace(
+        unguarded = self.ci["jobs"]["no-std-reentry"]["runs-on"].replace(
             "&& github.event.pull_request.head.repo.full_name == github.repository", ""
         )
         self.assertEqual(evaluate(unguarded, fork_pr), COMMON_PR_LABELS)
@@ -2142,28 +2141,9 @@ class WorkflowTokenPermissions(unittest.TestCase):
 
 class MergeGroupRunners(unittest.TestCase):
     def test_gates_use_ubuntu_latest_unconditionally(self):
-        for name in ("main-pr-ci.yml", "docs-ci.yml"):
+        for name in ("main-pr-ci.yml", "docs-ci.yml", "quint-verify.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
-
-    # The required gates leave GitHub's runners only for a Ready same-repository PR (#1319); a merge
-    # group keeps ubuntu-latest, so its gate never queues behind later groups' builds (#853).
-    def test_required_gates_take_the_pool_only_for_ready_same_repo_prs(self):
-        ready, draft = ci_context("pull_request"), ci_context("pull_request")
-        draft["github"]["event"]["pull_request"]["draft"] = True
-        ready["github"]["event"]["pull_request"]["draft"] = False
-        fork = ci_context("pull_request", head_repo="fork/fraktor-rs")
-        cases = (
-            ("ready", ready, COMMON_PR_LABELS),
-            ("merge_group", ci_context("merge_group"), "ubuntu-latest"),
-            ("draft", draft, "ubuntu-latest"),
-            ("fork", fork, "ubuntu-latest"),
-        )
-        for name in ("quint-verify.yml", "lean-verify.yml"):
-            runs_on = load(name)["jobs"]["gate"]["runs-on"]
-            for case, context, expected in cases:
-                with self.subTest(workflow=name, case=case):
-                    self.assertEqual(evaluate(runs_on, context), expected)
 
     def test_a_gate_on_the_merge_queue_pool_is_caught(self):
         pre_853_gate = load("quint-verify.yml")["jobs"]["quint-verify-pr"]["runs-on"]
@@ -2213,7 +2193,6 @@ QUINT = "quint on node; its evaluator is pinned per architecture"
 # the x64 slot both take it; an ARM64-only job keeps asking for ARM64. A key is
 # (workflow, job, row), where row is the matrix value runs-on reads, or "".
 SELF_HOSTED_RUNNERS = {
-    ("ci.yml", "check", ""): (INDEPENDENT, "Rust workspace tests and checks run on both ARM64 and X64 (#845)"),
     ("ci.yml", "fast-gates", ""): (
         INDEPENDENT,
         "python tests, pinned cargo-deny, and check:aislop support ARM64 and X64 (#845)",
@@ -2236,7 +2215,6 @@ SELF_HOSTED_RUNNERS = {
     ("ci.yml", "condition-one-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
     ("quint-verify.yml", "quint-verify-pr", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
-    ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
     ("main-smoke.yml", "build", ""): (INDEPENDENT, "the workspace test build runs on ARM64 and X64 (#845, #1217, #1344)"),
     ("main-smoke.yml", "fast-gates", ""): (INDEPENDENT, "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)"),
@@ -2317,16 +2295,16 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
         self.workflows = all_workflows()
 
     def test_shared_merge_group_runner_is_caught(self):
-        job = self.workflows["ci.yml"]["jobs"]["check"]
+        job = self.workflows["ci.yml"]["jobs"]["no-std-reentry"]
         job["runs-on"] = job["runs-on"].replace('"fraktor-mq"', '"fraktor"')
-        self.assertIn("ci.yml check on merge_group: missing fraktor-mq", runner_label_gaps(self.workflows))
+        self.assertIn("ci.yml no-std-reentry on merge_group: missing fraktor-mq", runner_label_gaps(self.workflows))
 
     def test_queue_label_outside_merge_group_is_caught(self):
-        job = self.workflows["quint-verify.yml"]["jobs"]["quint-time-margin"]
+        job = self.workflows["quint-verify.yml"]["jobs"]["quint-verify-full"]
         job["runs-on"] = job["runs-on"].replace('"fraktor"', '"fraktor-mq"')
         gaps = runner_label_gaps(self.workflows)
         for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
-            self.assertIn(f"quint-verify.yml quint-time-margin on {event}: unexpected fraktor-mq", gaps)
+            self.assertIn(f"quint-verify.yml quint-verify-full on {event}: unexpected fraktor-mq", gaps)
 
     def test_independent_jobs_take_their_event_pool(self):
         for (workflow, job_id, row), (side, _) in SELF_HOSTED_RUNNERS.items():
@@ -2361,11 +2339,11 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
             runner_label_gaps(self.workflows),
         )
 
-    def test_re_adding_arm64_to_ci_check_is_caught(self):
-        job = self.workflows["ci.yml"]["jobs"]["check"]
+    def test_re_adding_arm64_to_a_heavy_job_is_caught(self):
+        job = self.workflows["ci.yml"]["jobs"]["no-std-reentry"]
         job["runs-on"] = job["runs-on"].replace('"linux", "fraktor-mq"', '"linux", "ARM64", "fraktor-mq"')
         self.assertIn(
-            "ci.yml check on merge_group: architecture-independent job asks for ARM64",
+            "ci.yml no-std-reentry on merge_group: architecture-independent job asks for ARM64",
             runner_label_gaps(self.workflows),
         )
 

@@ -37,13 +37,14 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
   graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Merge, Outlet, StageRef, TypedFlow},
-  operators::{FlowStage, OnCompleteSink, RecoverStage},
+  operators::{recover::RecoverStage, sink::OnCompleteSink, FlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
-use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, LinearStreamProbe};
+use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe};
+use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 const LIMIT: usize = 10_000;
 

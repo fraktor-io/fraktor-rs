@@ -43,8 +43,9 @@ module workflow_routing {
     r.event == "pull_request" and r.draft == "ready" and r.origin == "same-repository"
 
   pure def route(r: Run): str =
-    if (r.job == "entry" or r.job == "gate")
-      if (ready(r)) "fraktor-pr" else "ubuntu-latest"
+    // The light entry jobs and gates stay on GitHub's runners for every event, so they never queue behind
+    // heavy jobs on the self-hosted pools.
+    if (r.job == "entry" or r.job == "gate") "ubuntu-latest"
     else if (r.job == "fast-gates" or r.job == "heavy")
       if (r.event == "merge_group") "fraktor-mq"
       else if (r.event == "schedule" or ready(r)) "fraktor-pr"
@@ -70,14 +71,16 @@ module workflow_routing {
 
   pure val pools = Set("fraktor-pr", "fraktor-mq", "fraktor", "fraktor-lean")
   pure val runners = pools.union(Set("ubuntu-latest", "ubuntu-24.04", "matrix.os"))
-  pure val requiredPath = Set("entry", "gate", "fast-gates", "heavy", "lean-proofs")
+  pure val light = Set("entry", "gate")
+  pure val heavyRequiredPath = Set("fast-gates", "heavy", "lean-proofs")
 
   // The properties, stated without the decision order of `route`.
   pure def sound(r: Run, runner: str): bool = and {
     runners.contains(runner),
     (r.event == "pull_request" and r.origin == "fork") implies not(pools.contains(runner)),
     (r.event == "pull_request" and r.draft == "draft") implies not(pools.contains(runner)),
-    (ready(r) and requiredPath.contains(r.job)) implies pools.contains(runner),
+    (ready(r) and heavyRequiredPath.contains(r.job)) implies pools.contains(runner),
+    light.contains(r.job) implies runner == "ubuntu-latest",
     route(r.with("phase", "before-ready")) == route(r.with("phase", "after-ready")),
   }
 

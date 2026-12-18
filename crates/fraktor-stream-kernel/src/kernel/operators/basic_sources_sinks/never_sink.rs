@@ -21,7 +21,7 @@ use core::marker::PhantomData;
 
 use crate::kernel::{
   error::{AbruptStageTerminationError, StreamError},
-  operators::{SinkCompletion, SinkStage},
+  operators::{sink::SinkCompletion, SinkStage},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
 };
 

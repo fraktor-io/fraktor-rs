@@ -41,10 +41,10 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
   },
 };
+use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
-use fraktor_stream_testkit::testkit::{
-  AsyncTimeProbe, DispatchedFuture, GraphSinkProbe, GraphSourceProbe, LinearStreamProbe, TestPromise,
-};
+use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe};
+use fraktor_stream_testkit::testkit::{DispatchedFuture, LinearStreamProbe, TestPromise};
 
 fn parallel(order: PartitionOrder, keys: [usize; 5], completion: [usize; 5], expected: [usize; 5]) {
   let gates: Vec<_> = (0..5).map(|_| TestPromise::new()).collect();
