@@ -55,6 +55,29 @@ fn main() {
       thread::park();
     }
   }
+  if let Some(message) = response.strip_prefix("stderr:") {
+    eprintln!("{message}");
+    process::exit(1);
+  }
+  let mut parts = response.split(':');
+  let http = (parts.next() == Some("http")).then(|| parts.next().unwrap().parse::<u16>().unwrap());
+  if let Some(code) = http {
+    if args.iter().any(|a| a == "--include") {
+      print!("HTTP/2.0 {code} Response\r\nContent-Type: application/json\r\n");
+      if let Some(delay) = parts.next() {
+        print!("Retry-After: {delay}\r\n");
+      }
+      print!("\r\n");
+    }
+    if !(200..300).contains(&code) {
+      if parts.next() == Some("secondary") {
+        println!("{{\"message\":\"You have exceeded a secondary rate limit.\"}}");
+      } else {
+        println!("{{}}");
+      }
+      process::exit(i32::from(code >= 400));
+    }
+  }
   if kind == "post" && Path::new("queued").exists() {
     fs::write("corrected", "").unwrap();
   }
@@ -68,10 +91,6 @@ fn main() {
     writeln!(fs::OpenOptions::new().append(true).create(true).open("accepted").unwrap(), "{}", accepted.join(" "))
       .unwrap();
   }
-  if let Some(message) = response.strip_prefix("stderr:") {
-    eprintln!("{message}");
-    process::exit(1);
-  }
   if response == "delay" {
     loop {
       thread::park();
@@ -83,7 +102,10 @@ fn main() {
   if response == "fail" {
     process::exit(1)
   }
-  if kind == "post" && response == "{}" {
+  if kind == "post" && (response == "{}" || http.is_some()) {
+    if http.is_none() && args.iter().any(|a| a == "--include") {
+      print!("HTTP/2.0 201 Created\nContent-Type: application/json\n\n");
+    }
     let field = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)).unwrap();
     println!(
       "{{\"state\":{:?},\"context\":{:?},\"description\":{:?}}}",

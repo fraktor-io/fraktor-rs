@@ -23,7 +23,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::WeakActorRef, ActorCreationError, ClassicActorSystemProvider, IllegalStateException, PoisonPill, Props,
 };
-use fraktor_actor_typed::{adapter::TypedActorContextOps, context::ActorContext};
+use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
 use fraktor_stream_kernel::kernel::{attributes::Attributes, error::StreamError, materializer::StreamMaterializer};
 
 use super::{bound_materializer_actor::BoundMaterializerActor, SystemMaterializer};

@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::CondvarQueueConditionFactory;
+use fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics,
@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
-  BoundedPriorityQueue, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue,
+  message_queue::BoundedPriorityQueue, message_queue::MessageQueue, MessagePriority, MessageQueueFactory, PriorityQueue,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::sync::LockFactory;

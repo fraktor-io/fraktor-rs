@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/pr_readiness_reconcile.qnt",
+  "main": "pr_readiness_reconcile",
+  "invariant": "safe",
+  "max_steps": 1,
+  "timeout_sec": 30,
+  "full_max_steps": 2,
+  "full_timeout_sec": 60
+}

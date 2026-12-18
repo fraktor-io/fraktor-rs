@@ -37,11 +37,29 @@ type RowSizeMap = BTreeMap<i64, i64>;
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 struct NarrowState {
-  #[serde(rename = "narrow::frequency_sketch_model::counters")]
+  #[serde(
+    rename = "narrow::frequency_sketch_model::counters",
+    alias = "bugNoOddAdjust::frequency_sketch_model::counters",
+    alias = "bugNoSaturation::frequency_sketch_model::counters",
+    alias = "bugStaleSize::frequency_sketch_model::counters",
+    alias = "bugFirstRowSize::frequency_sketch_model::counters"
+  )]
   counters: CounterMap,
-  #[serde(rename = "narrow::frequency_sketch_model::rowSizes")]
+  #[serde(
+    rename = "narrow::frequency_sketch_model::rowSizes",
+    alias = "bugNoOddAdjust::frequency_sketch_model::rowSizes",
+    alias = "bugNoSaturation::frequency_sketch_model::rowSizes",
+    alias = "bugStaleSize::frequency_sketch_model::rowSizes",
+    alias = "bugFirstRowSize::frequency_sketch_model::rowSizes"
+  )]
   row_sizes: RowSizeMap,
-  #[serde(rename = "narrow::frequency_sketch_model::updatedSize")]
+  #[serde(
+    rename = "narrow::frequency_sketch_model::updatedSize",
+    alias = "bugNoOddAdjust::frequency_sketch_model::updatedSize",
+    alias = "bugNoSaturation::frequency_sketch_model::updatedSize",
+    alias = "bugStaleSize::frequency_sketch_model::updatedSize",
+    alias = "bugFirstRowSize::frequency_sketch_model::updatedSize"
+  )]
   updated_size: i64,
 }
 
@@ -266,33 +284,47 @@ fn frequency_sketch_model_matches_rust() {
   .expect("the counter matrix follows the model");
 }
 
-fn assert_rejects_broken_counter_models(label: &str) {
-  // Each broken model is rejected on what its defect decides (#979).
-  let bugs: [(&str, NarrowDiffers); 4] = [
-    ("noOddAdjust", |model, rust| model.row_sizes != rust.row_sizes),
-    ("noSaturation", |model, rust| model.counters != rust.counters),
-    ("staleSize", |model, rust| model.updated_size != rust.updated_size),
-    ("firstRowSize", |model, rust| model.updated_size != rust.updated_size),
-  ];
-  assert_all_rejected(bugs.map(|(bug, differs)| {
-    let entry = ModelEntry::new("frequency_sketch", "narrow", &narrow_params(bug), None);
-    rejected_as_named(bug, NarrowDriver::default(), None, differs, |observed| {
-      replay_mbt(label, entry.spec(), Some("narrow"), "0x2a01", 40, 25, observed)
-    })
-  }));
-}
+/// The broken counter models: the model's `Bug` switch, the module of
+/// `frequency_sketch_test.qnt` that sets it on the `narrow` parameters, and
+/// what each must differ from the counter matrix in (#979).
+const BROKEN_COUNTER_MODELS: [(&str, &str, NarrowDiffers); 4] = [
+  ("noOddAdjust", "bugNoOddAdjust", |model, rust| model.row_sizes != rust.row_sizes),
+  ("noSaturation", "bugNoSaturation", |model, rust| model.counters != rust.counters),
+  ("staleSize", "bugStaleSize", |model, rust| model.updated_size != rust.updated_size),
+  ("firstRowSize", "bugFirstRowSize", |model, rust| model.updated_size != rust.updated_size),
+];
 
-// Negative controls: the model's own broken variants whose counters or sizes
-// leave the fixed model within these traces. `maxFrequency` changes only the
+// Negative controls of `frequency_sketch_narrow_mbt`: the `bug*` modules of the
+// registered `frequency_sketch_test.qnt`, whose counters or sizes leave the
+// fixed model within these traces. `maxFrequency` changes only the
 // frequency the model reads, which the compared state does not hold.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_the_broken_counter_models() {
-  assert_rejects_broken_counter_models("frequency_sketch_broken_model");
+  assert_all_rejected(BROKEN_COUNTER_MODELS.iter().map(|&(bug, module, differs)| {
+    rejected_as_named(bug, NarrowDriver::default(), None, differs, |observed| {
+      replay_mbt(
+        "frequency_sketch_broken_model",
+        "../../crates/fraktor-actor/specs/frequency_sketch_test.qnt",
+        Some(module),
+        "0x2a01",
+        40,
+        25,
+        observed,
+      )
+    })
+  }));
 }
 
+// The same broken counters, made from the model `frequency_sketch.qnt` on its
+// own, as the negative controls of `frequency_sketch_model_matches_rust`.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_frequency_sketch_model_mutants() {
-  assert_rejects_broken_counter_models("frequency_sketch_model_broken_model");
+  assert_all_rejected(BROKEN_COUNTER_MODELS.iter().map(|&(bug, _, differs)| {
+    let entry = ModelEntry::new("frequency_sketch", "narrow", &narrow_params(bug), None);
+    rejected_as_named(bug, NarrowDriver::default(), None, differs, |observed| {
+      replay_mbt("frequency_sketch_model_broken_model", entry.spec(), Some("narrow"), "0x2a01", 40, 25, observed)
+    })
+  }));
 }

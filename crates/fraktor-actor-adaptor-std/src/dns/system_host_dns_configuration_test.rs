@@ -49,9 +49,9 @@ use std::{
   time::{SystemTime, UNIX_EPOCH},
 };
 
-use fraktor_actor_port::dns::HostDnsConfiguration;
 #[cfg(not(windows))]
-use fraktor_actor_port::dns::ResolvConf;
+use fraktor_actor_port::dns::resolv_conf::ResolvConf;
+use fraktor_actor_port::dns::HostDnsConfiguration;
 
 use super::SystemHostDnsConfiguration;
 

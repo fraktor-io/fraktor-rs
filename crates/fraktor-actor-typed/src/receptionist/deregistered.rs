@@ -18,7 +18,10 @@
 
 use crate::{
   actor_ref::ActorRef,
-  receptionist::{service_registration::ServiceRegistration, ServiceInstance, ServiceKey, ServiceKeyId},
+  receptionist::{
+    erased::{ServiceInstance, ServiceRegistration},
+    ServiceKey, ServiceKeyId,
+  },
 };
 
 /// Confirms that the service is no longer registered under the key.

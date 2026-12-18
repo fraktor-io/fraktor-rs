@@ -1,5 +1,5 @@
-// FSM termination handler (crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs,
-// fsm_transition.rs `terminate`).
+// FSM termination handler (crates/fraktor-actor-kernel/src/kernel/actor/fsm/fsm_value.rs,
+// make_transition.rs `terminate`).
 //
 // The model of Pekko v2.0.0's `FSM.onTermination` contract that #302 ports
 // (FSM.scala 679-680, 874-899, 924-946). `terminate` works only while no stop
@@ -70,6 +70,8 @@ module fsm_termination {
   // `stop(Failure(cause), STOP_DATA)`: the handler sees the new data.
   action stopWithData = all { alive, terminate(FAILURE, state, STOP_DATA, false) }
 
+  // `stop(Shutdown)`: the handler hears the reason the state function names.
+  action stopWithReason = all { alive, terminate(SHUTDOWN, state, data, false) }
   // A stop from outside reaches `postStop` with `Shutdown`.
   action stopExternally = all { alive, terminate(SHUTDOWN, state, data, false) }
 
@@ -134,6 +136,25 @@ module fsm_termination {
     alive' = false,
   }
 
+  // The handler hears `Normal` in place of the reason `stop(reason)` names.
+  action stopWithReasonBugHandsNormal = all {
+    alive,
+    if (reason == NONE) all {
+      reason' = SHUTDOWN,
+      calls' = calls.append((NORMAL, state, data)),
+      lastStopArg' = (SHUTDOWN, state, data),
+      sinceClear' = sinceClear + 1,
+    } else all {
+      reason' = reason,
+      calls' = calls,
+      lastStopArg' = lastStopArg,
+      sinceClear' = sinceClear,
+    },
+    state' = -1,
+    data' = -1,
+    alive' = false,
+  }
+
   // A `stay` leaves the reason recorded.
   action bumpBugKeepsReason = all {
     alive,
@@ -150,6 +171,7 @@ module fsm_termination {
     init,
     stopFromState,
     stopWithData,
+    stopWithReason,
     stopExternally,
     gotoMissing,
     tick,
@@ -188,6 +210,12 @@ module fsm_termination {
       .then(stopWithData)
       .expect(calls == List((FAILURE, 1, STOP_DATA)))
 
+  run stopWithReasonTest =
+    init
+      .then(tick)
+      .then(stopWithReason)
+      .expect(calls == List((SHUTDOWN, 2, 0)) and not(alive))
+
   run missingStateKeepsReasonTest =
     init
       .then(gotoMissing)
@@ -212,6 +240,11 @@ module fsm_termination {
     init
       .then(stopWithDataBugOldData)
       .expect(calls == List((FAILURE, 1, 0)) and not(handlerSawStoppingArgs) and not(invariant))
+
+  run bugHandsNormalTest =
+    init
+      .then(stopWithReasonBugHandsNormal)
+      .expect(calls == List((NORMAL, 1, 0)) and not(handlerSawStoppingArgs) and not(invariant))
 
   run bugKeepsReasonTest =
     init

@@ -47,7 +47,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  adapter::ClassicActorSystemOps,
+  adapter::classic::ClassicActorSystemOps,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   props::Props as TypedProps,
 };

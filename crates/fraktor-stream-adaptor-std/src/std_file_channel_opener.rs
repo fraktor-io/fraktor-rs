@@ -21,7 +21,8 @@ use std::{
   io::{Seek, SeekFrom},
 };
 
-use fraktor_stream_port::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions, IoErrorKind, PortIoError};
+use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 
 use crate::{io_error_conversion::to_port_error, StdFileChannel};
 

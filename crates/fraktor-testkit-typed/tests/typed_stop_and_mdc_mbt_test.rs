@@ -44,8 +44,8 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, PoisonPill, PoisonPillInterceptor, ReceiveTarget, Signal,
-    SupervisorStrategy,
+    poison_pill::{PoisonPill, PoisonPillInterceptor},
+    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy,
   },
   context::ActorContext,
 };
