@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_watcher
+domain_code: RWT
+quint:
+  spec: crates/fraktor-remote-kernel/specs/remote_watcher.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala
+scenarios:
+  SCN-RWT-001:
+    quint_runs:
+    - zeroWatchedExcludedFromHeartbeatsTest
+    quint_invariants:
+    - zeroWatchedExcludedFromHeartbeats
+    - countsNonNegative
+    quint_actions:
+    - heartbeatTick
+    - watch
+    - unwatch
+    mbt_replays:
+    - mbt-replays/remote-watcher.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::have_correct_interaction_when_watching
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:284-318
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:111-168
+  SCN-RWT-002:
+    quint_runs:
+    - singleAddressTerminatedAndQuarantineTriggerTest
+    quint_invariants:
+    - singleAddressTerminated
+    quint_actions:
+    - watch
+    - reapUnreachable
+    - finishPublication
+    mbt_replays:
+    - mbt-replays/remote-watcher.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_heartbeats
+    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_first_heartbeat
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:170-240
+  SCN-RWT-003:
+    quint_runs:
+    - reReachableRecoveryBeforeQuarantineTest
+    quint_invariants:
+    - singleAddressTerminated
+    quint_actions:
+    - watch
+    - reapUnreachable
+    - finishPublication
+    - recoverReachable
+    - heartbeatTick
+    mbt_replays:
+    - mbt-replays/remote-watcher.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::generate_address_terminated_for_new_watch_after_broken_connection_reestablished_and_broken_again
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:242-320
+  SCN-RWT-004:
+    quint_runs:
+    - quarantineBlocksRecoveryTest
+    quint_invariants:
+    - quarantineBlocksRecovery
+    quint_actions:
+    - quarantineNode
+    - recoverReachable
+    - heartbeatTick
+    - reapUnreachable
+    mbt_replays:
+    - mbt-replays/remote-watcher.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
+  SCN-RWT-005:
+    quint_runs:
+    - reentrantWatchDeferredDuringPublicationAndStopRejectsTest
+    quint_invariants:
+    - publicationSerialized
+    - stoppedRejectsCommands
+    quint_actions:
+    - watch
+    - unwatch
+    - finishPublication
+    - stopWatcher
+    mbt_replays:
+    - mbt-replays/remote-watcher.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_watcher_runtime_test.rs::watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-161
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
+  SCN-RWT-006:
+    quint_excluded_reason: remote_watcher.qnt models one watcher and its nodes, not the fan-out to local watchers. GAP-RWT-001 tracks the end-to-end check.
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs::receive_terminated_when_system_of_deserialized_actor_ref_is_not_running
+    - crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs::receive_terminated_when_watched_node_is_unknown_host
+    - crates/fraktor-remote-kernel/tests/remote_watcher_runtime_test.rs::death_watch_keeps_heartbeating_node_and_quarantines_known_uid_when_it_stops
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:290-303
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:70-110
+  SCN-RWT-007:
+    quint_excluded_reason: Identify resolution is outside remote_watcher.qnt. GAP-RWT-001 tracks the end-to-end check.
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs::receive_actor_identity_none_when_identified_node_is_unknown_host
+    pekko_sources:
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:112-121
+negative_control_runs:
+  bugHeartbeatUnwatchedTest:
+    ears_ids:
+    - EARS-RWT-001
+    breaks:
+    - zeroWatchedExcludedFromHeartbeats
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-318
+  bugDuplicateAddressTerminatedTest:
+    ears_ids:
+    - EARS-RWT-002
+    breaks:
+    - singleAddressTerminated
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-203
+  bugRecoverQuarantinedTest:
+    ears_ids:
+    - EARS-RWT-003
+    breaks:
+    - quarantineBlocksRecovery
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
+  bugWatchAppliedDuringPublicationTest:
+    ears_ids:
+    - EARS-RWT-004
+    breaks:
+    - publicationSerialized
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
+  bugWatchAppliedAfterStopTest:
+    ears_ids:
+    - EARS-RWT-005
+    breaks:
+    - stoppedRejectsCommands
+    mbt_excluded_reason: The runtime has no switch that accepts commands after stop. remote_watcher_runtime_test.rs::watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model and the reject_stopped step of the positive replay check the stopped guard instead.
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-150
+source_cases:
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: have correct interaction when watching
+  scenarios:
+  - SCN-RWT-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: generate AddressTerminated when missing heartbeats
+  scenarios:
+  - SCN-RWT-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: generate AddressTerminated when missing first heartbeat
+  scenarios:
+  - SCN-RWT-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: generate AddressTerminated for new watch after broken connection that was re-established and broken again
+  scenarios:
+  - SCN-RWT-003
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala
+  case: receive Terminated when system of de-serialized ActorRef is not running
+  scenarios:
+  - SCN-RWT-006
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala
+  case: receive Terminated when watched node is unknown host
+  scenarios:
+  - SCN-RWT-006
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala
+  case: receive ActorIdentity(None) when identified node is unknown host
+  scenarios:
+  - SCN-RWT-007
+gaps:
+- id: GAP-RWT-001
+  issue: '#464'
+  reason: RemoteDeathWatch delivery of Terminated and ActorIdentity is checked by the RemoteDeathWatchSpec port and runtime tests only. The Stage 8c multi-node DeathWatch specs in #464 check it end to end over real associations.
+  ears_ids:
+  - EARS-RWT-006
+  - EARS-RWT-007

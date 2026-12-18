@@ -26790,9 +26790,9 @@ nodes:
     module: remote
     class: RemoteDeathWatchSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'test-probe', 'event-filter']
@@ -26801,14 +26801,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/RemoteDeathWatchSpec.scala
   name: remote:RemoteDeathWatchSpec
   kind: test

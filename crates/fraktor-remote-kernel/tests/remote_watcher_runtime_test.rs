@@ -14,19 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Stopped and publishing guards of the sans-IO `RemoteWatcher` (#444).
+//! Live-node `RemoteDeathWatch` paths and stopped / publishing guards of `RemoteWatcher` (#444).
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   failure_detector::{FailureDetectorRegistry, PhiAccrualFailureDetector, PhiAccrualSettings},
-  remote_watcher::{RemoteActorRefId, RemoteWatcher},
+  remote_watcher::{DeathWatchEvent, RemoteActorRefId, RemoteDeathWatch, RemoteWatcher, WatcherEffect, WatcherStats},
 };
 use fraktor_remote_port::RemoteClockPort;
 
 #[derive(Clone)]
 struct ManualClock(Rc<Cell<u64>>);
+
+impl ManualClock {
+  fn advance_ms(&self, ms: u64) {
+    self.0.set(self.0.get() + ms * 1_000_000);
+  }
+}
 
 impl RemoteClockPort for ManualClock {
   fn now_nanos(&self) -> u64 {
@@ -49,6 +55,11 @@ fn registry(clock: &ManualClock) -> FailureDetectorRegistry<Address, Factory, De
   )
 }
 
+fn new_death_watch() -> (RemoteDeathWatch<Factory, Detector>, ManualClock) {
+  let clock = ManualClock(Rc::new(Cell::new(1_000_000)));
+  (RemoteDeathWatch::new(registry(&clock)), clock)
+}
+
 fn remote_addr() -> Address {
   Address::with_host_port("pekko", "RemoteSystem", "127.0.0.1", 2552)
 }
@@ -63,6 +74,57 @@ fn local(name: &str, uid: u64) -> RemoteActorRefId {
 
 fn remote(name: &str, uid: u64) -> RemoteActorRefId {
   RemoteActorRefId::new(remote_addr(), format!("/user/{name}"), uid)
+}
+
+#[test]
+fn death_watch_keeps_heartbeating_node_and_quarantines_known_uid_when_it_stops() {
+  let (mut dw, clock) = new_death_watch();
+  let (watcher, watchee) = (local("w", 1), remote("b", 11));
+  dw.watch(watchee.clone(), watcher.clone());
+  assert!(dw.heartbeat_tick().contains(&WatcherEffect::SendHeartbeat { address: remote_addr() }));
+  assert_eq!(dw.receive_heartbeat_rsp(&remote_addr(), 77), vec![WatcherEffect::ReWatch { watchee: watchee.clone() }]);
+  clock.advance_ms(1_000);
+  assert!(dw.receive_heartbeat_rsp(&remote_addr(), 77).is_empty());
+  assert!(dw.reap_unreachable().is_empty(), "a heartbeating node is not reaped");
+
+  clock.advance_ms(15_000);
+  assert_eq!(
+    dw.reap_unreachable(),
+    vec![
+      DeathWatchEvent::DetectedUnreachable { address: remote_addr() },
+      DeathWatchEvent::Quarantine { address: remote_addr(), uid: 77 },
+      DeathWatchEvent::Terminated { watcher, watchee, existence_confirmed: false, address_terminated: true },
+    ]
+  );
+  assert!(!dw.watcher().is_publishing_address_terminated());
+}
+
+#[test]
+fn death_watch_unwatch_stops_heartbeats_and_address_terminated_delivery() {
+  let (mut dw, _clock) = new_death_watch();
+  let (watcher, watchee) = (local("w", 1), remote("b", 11));
+  dw.watch(watchee.clone(), watcher.clone());
+  assert_eq!(dw.unwatch(&watchee, &watcher), vec![WatcherEffect::SendUnwatch { watchee }]);
+  assert_eq!(dw.watcher().stats(), WatcherStats::EMPTY);
+  assert!(dw.heartbeat_tick().is_empty());
+  assert!(dw.handle_unknown_host(&remote_addr()).is_empty());
+}
+
+#[test]
+fn death_watch_forwards_remote_termination_to_every_local_watcher_once() {
+  let (mut dw, _clock) = new_death_watch();
+  let (w1, w2, watchee) = (local("w1", 1), local("w2", 2), remote("b", 11));
+  dw.watch(watchee.clone(), w1.clone());
+  dw.watch(watchee.clone(), w2.clone());
+  let terminated = |watcher| DeathWatchEvent::Terminated {
+    watcher,
+    watchee: watchee.clone(),
+    existence_confirmed: true,
+    address_terminated: false,
+  };
+  assert_eq!(dw.terminated(&watchee, true), vec![terminated(w1), terminated(w2)]);
+  assert_eq!(dw.watcher().stats(), WatcherStats::EMPTY);
+  assert!(dw.handle_unknown_host(&remote_addr()).is_empty(), "terminated bindings are not notified again");
 }
 
 #[test]

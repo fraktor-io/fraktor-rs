@@ -3673,6 +3673,6 @@
   },
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
-    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics are covered by the RemoteWatcherSpec port and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
   }
 }
