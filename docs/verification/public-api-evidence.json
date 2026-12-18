@@ -172,6 +172,14 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "behavior-test-kit-effect-equality": {
+    "pbt": [
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#scheduled_is_equal_exactly_when_delay_target_and_message_are_equal",
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#watched_with_is_equal_exactly_when_target_and_message_are_equal",
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#ask_initiated_is_equal_exactly_when_target_timeout_and_response_type_are_equal"
+    ],
+    "scope": "On random pairs drawn from small domains, Scheduled, WatchedWithErased, and AskInitiated built with expected compare equal exactly when the fields of Pekko's first parameter list are equal (delay, target, and message; target and message; target, response timeout, and response type), and their getters return the values they were built with."
+  },
   "behavior-test-kit-effects-pending": {
     "exclude": "pending-issue:#1301",
     "reason": "No MBT, PBT, or Lean evidence checks the effects that the typed behavior test kit records (Effect and its payloads, including the Spawned effects) or the StubbedActorContext that records them. #1301 adds an MBT replay with negative controls and a PBT of the payload equality, and moves these rows to evidence."
@@ -188,9 +196,11 @@
     ],
     "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
   },
-  "bounded-queue-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "BoundedQueue holds at most its capacity in first-in, first-out order. The mailbox-selection and routed-startup MBT replays build it through BoundedQueue::new, but the evidence checker misses how they read their traces (a fixture loaded outside the test body, and the TestRunner and run_test shape). #1247 extends the checker so those replays count."
+  "bounded-queue": {
+    "mbt": [
+      "mailbox-selection"
+    ],
+    "scope": "Mailbox selection builds a BoundedQueue through new and checks FIFO delivery and the first message sent to dead letters when the queue fills."
   },
   "calling-thread-lock": {
     "lean": [
@@ -330,9 +340,11 @@
     ],
     "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers. The fsm-construction MBT replay runs fsm_construction.qnt against a real Fsm."
   },
-  "classic-fsm-logging-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "The fsm-logging replay drives enable_logging_fsm, with_log_depth, with_state_display, with_data_display, and FsmLogReader::get_log against fsm_logging.qnt, but its positive test reads the spec through named_mbt_config, which the public API evidence check does not yet accept as a Quint trace reader. #1247 tracks that gap; these rows point at fsm-logging once it is closed."
+  "classic-fsm-logging": {
+    "mbt": [
+      "fsm-logging"
+    ],
+    "scope": "The replay configures an Fsm with enable_logging_fsm, with_log_depth, with_state_display and with_data_display, then reads the recorded FsmLogEntry values through FsmLogReader::get_log."
   },
   "classic-fsm-termination": {
     "mbt": [
@@ -958,9 +970,11 @@
     ],
     "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
   },
-  "message-queue-enqueue-first-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "MessageQueue::enqueue_first puts envelopes back ahead of the queue for Mailbox::send_first. The receive-timeout-schedule MBT replay drives it, but the evidence checker misses that replay's TestRunner and run_test shape. #1247 extends the checker so it counts."
+  "message-queue-enqueue-first": {
+    "mbt": [
+      "receive-timeout-schedule"
+    ],
+    "scope": "Mailbox::send_first calls MessageQueue::enqueue_first to place envelopes ahead of queued messages during the receive timeout replay."
   },
   "message-shared-payload": {
     "mbt": [
@@ -2949,9 +2963,18 @@
     ],
     "scope": "The throttle operator in shaping and enforcing modes, driven on the real GraphInterpreter with a resuming supervision decider: the token bucket stays within its burst, an enforcing throttle fails on a deficit instead of delaying, upstream completion waits for the delayed element, and resuming a failed cost function keeps the bucket."
   },
+  "stream-timeout-stages": {
+    "mbt": [
+      "stream-timeout-stages"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timeout_stages.qnt#invariant"
+    ],
+    "scope": "The initial, completion, idle and backpressure timeout stages and the initial delay stage, each built and driven on the real GraphInterpreter and StageTimerRegistry tick by tick: a timeout fails the stage with its StreamTimeoutKind only once its deadline has passed, an element resets the idle deadline, downstream demand stops the backpressure deadline, completion stops the timers, and the initial delay holds the upstream pull until the delay passed."
+  },
   "stream-timers-timeout-pending": {
     "exclude": "pending-issue:#1272",
-    "reason": "No replay, PBT or proof drives the initial, completion, idle and backpressure timeout stages or the initial delay stage, the StreamTimeoutException messages that StreamTimeoutError::new renders from the coarsest unit of the timeout, or the idle-timeout check interval of IdleTimeoutStage::check_interval. Only the ported Pekko example specs in fraktor-stream-testkit cover them. #1272 adds MBT for the stages and PBT or Lean evidence for the message and the interval against Pekko's Timers.scala."
+    "reason": "No replay, PBT or proof checks the StreamTimeoutException messages that StreamTimeoutError::new renders from the coarsest unit of the timeout, or the idle-timeout check interval of IdleTimeoutStage::check_interval against Pekko's Timers.timeoutCheckInterval. #1272 adds PBT or Lean evidence for both."
   },
   "stream-timers-keep-alive": {
     "mbt": [

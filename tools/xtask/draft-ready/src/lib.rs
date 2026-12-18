@@ -13,15 +13,14 @@ pub struct Snapshot {
   pub checks: Nodes,
 }
 
+// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks is required.
 const REQUIRED: &[(&str, &str)] = &[
   ("Fraktor CI Gate", "Main PR CI"),
-  ("Quint Verify Gate", "Quint Verify"),
   ("Lean Verify Gate", "Lean Verify"),
   ("Docs CI Gate", "Docs CI"),
   ("Bug PR MBT evidence", "Bug PR MBT"),
   ("Run CI / pr-ci-jobs", "Main PR CI"),
   ("Detect Lean Changes", "Lean Verify"),
-  ("Detect Quint Changes", "Quint Verify"),
   ("Detect doc changes", "Docs CI"),
 ];
 

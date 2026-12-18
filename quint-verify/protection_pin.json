@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/protection_pin.qnt",
+  "main": "protection_pin",
+  "invariant": "safe",
+  "max_steps": 7,
+  "timeout_sec": 30,
+  "full_max_steps": 7,
+  "full_timeout_sec": 60
+}
