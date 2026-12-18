@@ -89,6 +89,10 @@ impl Run {
   }
 
   fn trigger(&self, name: &str, event: Value) -> bool {
+    self.exit_code(name, event) == 0
+  }
+
+  fn exit_code(&self, name: &str, event: Value) -> i32 {
     self.set("event", event);
     Command::new(env!("CARGO_BIN_EXE_pr-readiness"))
       .arg("reconcile")
@@ -99,10 +103,12 @@ impl Run {
       .env("GITHUB_STEP_SUMMARY", "summary")
       .env("GITHUB_EVENT_NAME", name)
       .env("GITHUB_EVENT_PATH", "event")
+      .stdout(fs::File::create(self.0.join("stdout")).unwrap())
       .stderr(fs::File::create(self.0.join("stderr")).unwrap())
       .status()
       .unwrap()
-      .success()
+      .code()
+      .expect("reconcile terminated by signal")
   }
 
   fn sweep(&self) -> bool {
@@ -1173,7 +1179,8 @@ fn quota_138_distinct_heads() {
     assert!(log.lines().any(|s| s.contains(&sha(n)) && s.contains("state=pending")))
   }
   let prior = log.lines().count();
-  assert!(!r.sweep());
+  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 0, "{}", r.log("stderr"));
+  assert!(r.log("stdout").contains("::warning::"));
   let next = r.log("accepted");
   let fresh = next.lines().skip(prior).count();
   assert!(fresh > 0 && fresh <= 83);
@@ -1608,6 +1615,7 @@ fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
 mod support {
   mod delivery;
   mod publication;
+  mod reconcile;
   mod retry;
 }
 
