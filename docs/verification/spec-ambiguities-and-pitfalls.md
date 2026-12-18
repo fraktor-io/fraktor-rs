@@ -85,7 +85,7 @@ When the former `heavy-queue-quint-verify` wrapper fell back locally, it once ex
 
 ## Parenthesizing Boolean Expressions on the RHS of Quint Assignments
 
-Quint parses `x' = a or b` as `(x' = a) or b`. To assign the computed boolean to the next state, write `x' = (a or b)` (and likewise for `and`). An unparenthesized assignment previously missed a shared-state mutation during stream blueprint verification. See [Quint and Fixture Authoring Rules](../design/issue-2504-stream-blueprint-reuse.md#92-quint-と-fixture-の書き方の決まり).
+Quint parses `x' = a or b` as `(x' = a) or b`. To assign the computed boolean to the next state, write `x' = (a or b)` (and likewise for `and`). An unparenthesized assignment previously missed a shared-state mutation during stream blueprint verification. See [Quint and Fixture Authoring Rules](../design/issue-2504-stream-blueprint-reuse.md#92-quint-and-fixture-authoring-rules).
 
 ## Startup Failure Limit: Initial Start Counts Itself; Synchronous Restart Chains Keep the Window Open
 

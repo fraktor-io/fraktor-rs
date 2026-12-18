@@ -20,7 +20,8 @@ use std::{path::Path, sync::Arc};
 
 use fraktor_stream_adaptor_std::StdFileChannelOpener;
 use fraktor_stream_kernel::kernel::io::{FileSinkStage, FileSourceStage};
-use fraktor_stream_port::{FileChannelOpenerPort, FileWriteOptions, IoErrorKind, PortIoError};
+use fraktor_stream_port::file::{FileChannelOpenerPort, FileWriteOptions};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 
 const DEFAULT_CHUNK_SIZE: usize = 8192;
 

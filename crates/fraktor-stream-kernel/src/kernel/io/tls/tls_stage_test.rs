@@ -32,9 +32,8 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::{
-  IoErrorKind, PortIoError, TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus,
-};
+use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use serde::Deserialize;
 
 use super::{

@@ -231,3 +231,33 @@ fn panic_payload_that_panics_on_drop_does_not_stop_other_hooks() {
   assert!(registry.run_hooks());
   assert_eq!(counter.load(Ordering::Acquire), 2);
 }
+
+/// A panic payload that counts its drops on `drops` and, while `remaining`
+/// is above zero, panics with the next link when dropped.
+struct PanicChain {
+  remaining: usize,
+  drops: Arc<AtomicUsize>,
+}
+
+impl Drop for PanicChain {
+  fn drop(&mut self) {
+    self.drops.fetch_add(1, Ordering::SeqCst);
+    if self.remaining > 0 {
+      panic::panic_any(PanicChain { remaining: self.remaining - 1, drops: Arc::clone(&self.drops) });
+    }
+  }
+}
+
+#[test]
+fn a_hook_payload_drops_once_and_what_its_drop_throws_is_leaked() {
+  let registry = ShutdownHookRegistry::new();
+  let drops = Arc::new(AtomicUsize::new(0));
+  for name in ["coordinator-chain", "worker-chain"] {
+    let thrown = Arc::clone(&drops);
+    registry.add_hook(name, Box::new(move || panic::panic_any(PanicChain { remaining: 3, drops: thrown }))).unwrap();
+  }
+
+  assert!(registry.run_hooks());
+  assert_eq!(drops.load(Ordering::SeqCst), 2, "each caught payload drops once");
+  assert_eq!(Arc::strong_count(&drops), 3, "the payloads their drops threw are leaked, not dropped");
+}

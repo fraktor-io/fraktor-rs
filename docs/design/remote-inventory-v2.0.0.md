@@ -105,7 +105,7 @@
 
 | 対象領域・Spec（ファイル数 / 静的ケース数） | 守る目的 | Rust で達成している（できる）根拠と `file:line` | 代替試験 / 代替設計 |
 |---|---|---|---|
-| **Classic Remoting（Netty transport / `EndpointManager` / `PekkoProtocol`）**（27 ファイル / 129 ケース。うち `remote/test` 22・`remote-tests/test` 1・`multi-jvm` 4） | 旧 Netty ベースの接続管理・ゲート・クォランティン・バックプレッシャ・SSL を守る | Pekko v2.0.0 自体で `reference.conf:303` に `Classic remoting is deprecated, use artery.` と明記され、`RemoteActorRefProvider.scala:288-295` で Netty は optional classpath 扱い。現行標準は Artery TCP/TLS（`reference.conf:784-790`） | Artery TCP/TLS 側で同等の配送・ゲート・クォランティン・TLS 意味論（Artery Core 56 ファイル＋TCP/TLS 10 ファイル）を完全移植する。Classic 固有プロトコルは後回し／除外候補としてオーナー判断に上げる（[計画 §3.1](remote-port-plan.md#31-判断点-1artery-tcptls-主軸-vs-aeron--classic-netty)） |
+| **Classic Remoting（Netty transport / `EndpointManager` / `PekkoProtocol`）**（27 ファイル / 129 ケース。うち `remote/test` 22・`remote-tests/test` 1・`multi-jvm` 4） | 旧 Netty ベースの接続管理・ゲート・クォランティン・バックプレッシャ・SSL を守る | Pekko v2.0.0 自体で `reference.conf:303` に `Classic remoting is deprecated, use artery.` と明記され、`RemoteActorRefProvider.scala:288-295` で Netty は optional classpath 扱い。現行標準は Artery TCP/TLS（`reference.conf:784-790`） | Artery TCP/TLS 側で同等の配送・ゲート・クォランティン・TLS 意味論（Artery Core 56 ファイル＋TCP/TLS 10 ファイル）を完全移植する。Classic 固有プロトコルは後回し／除外候補としてオーナー判断に上げる（[計画 §3.1](remote-port-plan.md#31-判断点-1artery-tcptls-主軸-vs-aeron--classic-netty案-1a-確定)） |
 | **Artery Aeron（UDP / 共有メモリ MediaDriver）**（5 ファイル / 9 ケース: `AeronSinkSpec` 1・`multi-jvm` 4） | 低遅延 UDP トランスポート・メディアドライバ障害検知・フレーム輸送を守る | `RemoteActorRefProvider.scala:297-302` で Aeron は optional classpath。`fraktor-remote-port` を sans-IO の `RemoteTransportPort` に切れば、上位の Artery 状態機械（Handshake・SystemMessageDelivery・Compression・Quarantine）はトランスポート非依存で共有できる | Artery TCP/TLS を第一実装とし、Aeron 固有 5 Spec は「別 adaptor 追加時に port 契約＋結合試験で実装」する後回し候補とする |
 | **Java Serialization 禁止・AllowList 検証**（`AllowJavaSerializationOffSpec` 3、`DaemonMsgCreateSerializerAllowJavaSerializationSpec` 8 ＝ 2 ファイル / 11 ケース） | 危険な `java.io.Serializable` による任意コード実行を防ぎ、明示的シリアライザのみ許可することを守る | Rust には JVM リフレクションによる自動直列化（`ObjectInputStream`）が構造的に存在しない。`fraktor-remote-port` の `RemoteSerializerPort` は明示登録された ID＋manifest のみデシリアライズする | 未登録 `serializer_id`・未許可 manifest・ネスト深度超過（`NestedPayloadDepthSpec` 5 ケース）を拒否する Rust 単体・MBT テスト＋`DaemonMsgCreateSerializerAllowListSpec`（6 ケース）の型安全な許可リスト検査で代替する |
 | **ScalaPB 固有連携**（`ScalaPbSerializationSpec` 1 ファイル / 4 ケース） | ScalaPB 生成メッセージが `ProtobufSerializer` で往復できることを守る | Rust に ScalaPB は無い。`ProtobufSerializerSpec`（13 ケース）と同一の Protobuf wire format 往復（`prost` 等の候補は判断点 2）で目的を達成する | Rust 側 Protobuf メッセージの wire 往復テストへ畳む |
@@ -165,7 +165,7 @@ rm -rf "$TMPDIR"
 ### 6.2 未確認点
 
 1. **動的生成・継承ケースの実行時総数**: `has_loop`・`interpolated_case`・親 Spec 継承（`RemoteActorSelectionSpec` 等 4 件）・multi-jvm 継承（`RemoteRandomSpec`, `RemoteScatterGatherSpec`）により実行時に展開されるケースは静的抽出 629 件に含まれない。`ledger_scala_cases.py` のパーサ拡張（`#1846`）および段 0 の台帳同期時に精査する。
-2. **`multi-node-testkit` 自体の棚卸し**: `remote-tests/src/test` に含まれる `BarrierSpec`（31 ケース）・`ControllerSpec`（3 ケース）等は `multi-node-testkit` 連携テストを含む。Rust 側ハーネス方針（[計画 §3.3](remote-port-plan.md#33-判断点-3remote-testsmulti-jvmの-rust-試験ハーネス方針)）の確定後に移植対象を最終化する。
+2. **`multi-node-testkit` 自体の棚卸し**: `remote-tests/src/test` に含まれる `BarrierSpec`（31 ケース）・`ControllerSpec`（3 ケース）等は `multi-node-testkit` 連携テストを含む。Rust 側ハーネス方針（[計画 §3.3](remote-port-plan.md#33-判断点-3remote-testsmulti-jvmの-rust-側試験ハーネス方針案-3a-確定)）の確定後に移植対象を最終化する。
 
 ---
 

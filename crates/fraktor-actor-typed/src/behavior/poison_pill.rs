@@ -14,15 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Signal-based poison pill for typed actors.
+//! The signal poison pill for typed actors and the interceptor that stops on it.
+//!
+//! Mirrors the types of `org/apache/pekko/actor/typed/internal/PoisonPill.scala`.
 
-/// A signal poison pill for typed actors.
-///
-/// Mirrors `org.apache.pekko.actor.typed.internal.PoisonPill`. Sending this
-/// value to a typed actor (for example via `actor_ref.unsafe_upcast()`)
-/// delivers [`Signal::PoisonPill`](crate::behavior::Signal::PoisonPill) to the
-/// actor's behavior stack. Pair it with
-/// [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor) to stop
-/// the actor automatically when the signal is left unhandled.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PoisonPill;
+mod interceptor;
+mod poison_pill_value;
+
+pub use interceptor::PoisonPillInterceptor;
+pub use poison_pill_value::PoisonPill;

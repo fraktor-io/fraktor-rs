@@ -21,7 +21,9 @@ mod boundary;
 mod driver;
 mod execution_host;
 mod host;
+mod instance_slot;
 mod lock;
+pub mod ping;
 mod signal;
 mod spawner;
 #[cfg(target_arch = "wasm32")]
@@ -30,5 +32,6 @@ mod wasm;
 pub use boundary::HostBoundary;
 pub use driver::Driver;
 pub use host::Host;
+pub use instance_slot::{Entry, InstanceSlot, Phase, Pumped, Refused};
 pub use signal::HostWakeSignal;
 pub use spawner::{HostTaskJoin, HostTaskSpawner};
