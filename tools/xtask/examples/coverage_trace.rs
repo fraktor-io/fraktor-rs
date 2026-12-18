@@ -30,7 +30,7 @@ fn main() {
     traces.entry(states[0]["fault"].as_str().unwrap().to_owned()).or_insert(rows);
   }
   fs::remove_dir_all(dir).unwrap();
-  assert_eq!(traces.len(), 8, "the seed must sample every fault");
+  assert_eq!(traces.len(), 10, "the seed must sample every fault");
   let body: Vec<_> = traces.iter().map(|(fault, rows)| format!("  \"{fault}\": [{}]", rows.join(", "))).collect();
   let data = format!("{{\n{}\n}}\n", body.join(",\n"));
   let file = root.join("xtask/tests/data/coverage.json");

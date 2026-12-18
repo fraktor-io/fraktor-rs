@@ -12,13 +12,15 @@
   "role": "positive",
   "test": "replay::run",
   "negative_controls": [
-    "coverage-pipeline-negative"
+    "coverage-pipeline-negative",
+    "coverage-pipeline-unwrapped-disagreement"
   ],
   "fixture": "tools/xtask/xtask/tests/data/coverage.json",
   "generator": "tools/xtask/examples/coverage_trace.rs",
   "target_files": [
     "tools/xtask/coverage-domain/src/lib.rs",
     "tools/xtask/xtask/src/bin/coverage/main.rs",
-    "tools/xtask/xtask/src/bin/coverage/report.rs"
+    "tools/xtask/xtask/src/bin/coverage/report.rs",
+    "tools/xtask/xtask/src/bin/coverage/reconcile.rs"
   ]
 }
