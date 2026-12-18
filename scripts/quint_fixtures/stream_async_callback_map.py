@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/async_callback_map.qnt` (#1893).
+"""Fixture for `crates/fraktor-stream-kernel/specs/async_callback_map.qnt`.
 
-The async callback run and the mapAsync and mapAsyncUnordered runs are replayed. The ScanAsync
-run waits for ScanAsync, and the partition and slot sequence fields for MapAsyncPartitioned
-(the next stage of #1893).
+The async callback run and the mapAsync and mapAsyncUnordered runs are replayed on the real
+`AsyncCallback`, `MapAsyncStage` and `MapAsyncUnorderedStage`. Five spec fields are left out.
+`headPart`, `secondPart` and `samePartConcurrent` are partition bookkeeping: `mapAsync` and
+`mapAsyncUnordered` take no partition, and `map_async_partitioned.qnt` replays partitions on
+`MapAsyncPartitionedStage`. `scanZeroEmitted` and `scanElemBeforeZero` belong to ScanAsync,
+which the crate does not implement yet (#75), so `scanAsyncZeroBeforeElemsTest` is not replayed.
 """
 
 from __future__ import annotations
@@ -28,9 +31,13 @@ FIXTURE = Fixture(
         "detachedFeedbackCount",
         "opMode",
         "inFlight",
+        "headSeq",
+        "secondSeq",
+        "nextSeq",
+        "lastOrderedEmittedSeq",
         "headReady",
         "secondReady",
-        "lastOrderedEmittedSeq",
+        "emittedOutOfOrder",
         "deciderEvaluationsForHead",
         "stageFailed",
         "upstreamDone",

@@ -19,7 +19,7 @@
 use super::AsyncInputQueue;
 use crate::kernel::sync::Weak;
 
-/// The interpreter queue and the stage index an [`AsyncCallback`](super::AsyncCallback) delivers to.
+/// The interpreter queue and the stage index an [`AsyncCallback`](super::callback::AsyncCallback) delivers to.
 #[derive(Clone)]
 pub(crate) struct AsyncBinding {
   queue: Weak<AsyncInputQueue>,

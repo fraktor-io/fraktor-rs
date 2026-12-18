@@ -37,8 +37,9 @@ module merge_group_gate {
   pure def ciQuintRuns(event: str, docsOnly: bool, draft: bool, dispatchQuint: bool): bool =
     if (event == "pull_request") (not(docsOnly) and not(draft))
     else if (event == "merge_group") false
-    else if (event == "push_main") true
+    else if (event == "push_main") false
     else if (event == "workflow_dispatch") dispatchQuint
+    else if (event == "schedule") true
     else false
 
   pure def qvPrRuns(event: str, due: bool, draft: bool): bool =
@@ -50,7 +51,7 @@ module merge_group_gate {
 
   pure def downstreamTriggered(workflow: str, upstreamEvent: str): bool =
     if (workflow == "quint_result_record") upstreamEvent == "pull_request"
-    else if (workflow == "quint_net") upstreamEvent == "push_main"
+    else if (workflow == "quint_net") upstreamEvent == "schedule"
     else false
 
   pure def fraktorCiGate(s: Scenario): str =
@@ -124,13 +125,13 @@ module merge_group_gate {
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped" },
-    // 7: push_main keeps full Quint and triggers Quint Net only
+    // 7: push_main starts no CI Quint and no downstream; only main-smoke.yml runs (#1217)
     { event: "push_main", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
       fullCheck: true, quintRan: true, quintSpecs: true,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "success" },
-    // 8: schedule runs weekly Quint Verify Full
+    // 8: schedule runs weekly Quint Verify Full and the hourly CI with every Quint part, then Quint Net (#1217)
     { event: "schedule", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "skipped", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
@@ -182,7 +183,7 @@ module merge_group_gate {
   val safe = and {
     lastEvent == "merge_group" implies (not(lastCiQuintRuns) and not(lastQvRuns) and not(lastScheduleFull)),
     lastEvent == "merge_group" implies (not(lastDownstreamRecord) and not(lastDownstreamNet) and not(lastDownstreamReadiness)),
-    lastEvent == "push_main" implies (lastCiQuintRuns and lastDownstreamNet and not(lastDownstreamRecord)),
-    lastEvent == "schedule" implies lastScheduleFull,
+    lastEvent == "push_main" implies (not(lastCiQuintRuns) and not(lastDownstreamNet) and not(lastDownstreamRecord)),
+    lastEvent == "schedule" implies (lastScheduleFull and lastCiQuintRuns and lastDownstreamNet),
   }
 }

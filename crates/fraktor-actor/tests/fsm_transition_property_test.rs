@@ -26,8 +26,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, CurrentState, Fsm, FsmState, FsmView, Props, SubscribeTransitionCallBack, Transition,
-  UnsubscribeTransitionCallBack,
+  fsm::{CurrentState, Fsm, FsmState, FsmView, SubscribeTransitionCallBack, Transition, UnsubscribeTransitionCallBack},
+  Actor, ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;

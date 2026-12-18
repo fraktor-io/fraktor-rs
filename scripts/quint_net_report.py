@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Reports Quint failures and job timeouts on a push to main (#1786).
+"""Reports Quint failures and job timeouts in the hourly CI run on main (#1786, #1217).
 
 A merge group whose change has no Quint input leaves those parts out
-(scripts/ci_quint_parts.py), and the push to main runs them all again.
+(scripts/ci_quint_parts.py), and the hourly run on main runs them all again.
 Failures in specs, fixtures or mutants can expose an input the merge group
 missed. An open issue tracks each failed part and reason across commits.
 The issue names the commit, the PR in its squash title, the failed
 job, and the one-line switch that turns the merge group
-back to running every part. A push to main runs CI for its newest commit only
-(#1839), so the issue lists every commit from the last green push run up to
+back to running every part. The hourly run checks the newest commit of main
+only, so the issue lists every commit from the last green hourly run up to
 the failed one. Run by .github/workflows/quint-net.yml with
 RUN_ID, RUN_ATTEMPT, RUN_URL and HEAD_SHA.
 """
@@ -46,7 +46,7 @@ JobResult = tuple[str, str]
 
 
 def failed_parts(jobs: list[dict]) -> list[str]:
-    """The failed jobs covered by the push net, matched by name suffix."""
+    """The failed jobs covered by the net, matched by name suffix."""
     return sorted(
         job["name"] for job in jobs if job.get("conclusion") == "failure" and quint_part(job["name"]) in NET_PARTS
     )
@@ -108,9 +108,9 @@ def switch_line(text: str) -> int | None:
 
 
 def commit_range(last_green: str | None, commits: list[tuple[str, str]] | None) -> str:
-    """The commits from the last green push run of main (exclusive) to the failed one."""
+    """The commits from the last green hourly run of main (exclusive) to the failed one."""
     if not last_green:
-        return "最後に緑だった main の push の run を読めなかったので、範囲は分からない。落ちたコミットの前のコミットも疑う。"
+        return "最後に緑だった main の毎時の run を読めなかったので、範囲は分からない。落ちたコミットの前のコミットも疑う。"
     if commits is None:
         return (
             f"最後に緑だった main は {last_green[:9]}。そこからのコミットの一覧は読めなかったので、範囲は分からない。"
@@ -121,7 +121,7 @@ def commit_range(last_green: str | None, commits: list[tuple[str, str]] | None) 
 
 def title(sha: str, name: str, result: str) -> str:
     outcome = "時間切れになった" if result == "timeout" else "落ちた"
-    return f"ci：main への push で {name} が{outcome}（{sha[:9]}、#1786 の網）"
+    return f"ci：main の毎時の CI で {name} が{outcome}（{sha[:9]}、#1786 の網）"
 
 
 def job_line(name: str, result: str) -> str:
@@ -130,7 +130,7 @@ def job_line(name: str, result: str) -> str:
 
 def recovery_steps(line: int | None, result: str) -> str:
     if result == "timeout":
-        return "- 時間切れになったジョブのログと実行上限を確認し、main への push の CI で完走するようにする。"
+        return "- 時間切れになったジョブのログと実行上限を確認し、main の毎時の CI で完走するようにする。"
     where = f"`{SWITCH_FILE}` の {line} 行目" if line else f"`{SWITCH_FILE}` の `MERGE_GROUP_SELECTIVE` の行"
     return "\n".join(
         (
@@ -146,7 +146,7 @@ def body(sha: str, run_url: str, job: JobResult, pr: str | None, line: int | Non
     origin = f"#{pr}" if pr else "（コミットの題から PR を読めなかった）"
     acceptance = recovery_steps(line, result)
     return f"""# 起票のきっかけ
-main への push の CI（{run_url}）で、次のジョブが落ちた。#1786 の網（merge group で Quint の入力が変わらないときに specs・fixtures・mutants を流さない代わりに、main への push で全部流す）が拾った。
+main の毎時の CI（{run_url}）で、次のジョブが落ちた。#1786 の網（merge group で Quint の入力が変わらないときに specs・fixtures・mutants を流さない代わりに、main の毎時の CI で全部流す）が拾った。
 {job_line(name, result)}
 
 # 再現手順
@@ -157,7 +157,7 @@ main への push の CI（{run_url}）で、次のジョブが落ちた。#1786 
 main の CI で Quint の各ジョブが通る。
 
 # 実際の動作
-上のジョブが落ちた。該当コミット {sha[:9]} の PR は {origin}。main への push の CI は、待機中に新しい push が来ると最新のコミットを検査する（#1839）。
+上のジョブが落ちた。該当コミット {sha[:9]} の PR は {origin}。main の CI は毎時、そのときの最新のコミットを検査する（#1217）。
 {commits}
 
 # 影響範囲
@@ -170,7 +170,7 @@ merge group は今、Quint の入力が変わらないときに specs・fixtures
 （なし）
 
 # 検証方法・完了の証拠
-main への push の CI で、上に挙げたジョブが通る。
+main の毎時の CI で、上に挙げたジョブが通る。
 
 # 制約
 必須の検査の名前は変えない。
@@ -182,10 +182,13 @@ def gh(*args: str, timeout: int | None = None) -> str:
 
 
 def last_green_sha(repo: str, sha: str) -> str | None:
-    """The newest commit before `sha` whose push run of ci.yml on main passed."""
+    """The newest commit before `sha` whose hourly run of ci.yml on main passed."""
     try:
         runs = json.loads(
-            gh("api", f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=50")
+            gh(
+                "api",
+                f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=success&per_page=50",
+            )
         )["workflow_runs"]
         for green in dict.fromkeys(run["head_sha"] for run in runs if run["head_sha"] != sha):
             if gh("api", f"repos/{repo}/compare/{green}...{sha}", "--jq", ".status").strip() == "ahead":
