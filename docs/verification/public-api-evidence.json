@@ -1159,6 +1159,15 @@
     ],
     "scope": "Journal write batches accept only records of their own persistence id and report the min and max sequence numbers; snapshot selections match exactly their inclusive sequence-number and timestamp bounds."
   },
+  "persistence-port-future": {
+    "mbt": [
+      "persistence-port-future"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-kernel/specs/persistence_port_future.qnt#invariant"
+    ],
+    "scope": "Drive concrete futures through pending polls, repeated or late wakes, shutdown, timeout and a single terminal result on a synchronous worker."
+  },
   "persistence-read-journal-port": {
     "exclude": "pending-issue:#951",
     "reason": "Sans-IO read journal cursor and offset query SPI contract; stream Source integration and 1:1 Quint MBT are verified in fraktor-persistence-query (#951)."
