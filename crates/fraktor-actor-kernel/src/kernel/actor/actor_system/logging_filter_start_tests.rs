@@ -28,7 +28,7 @@ use crate::kernel::{
   actor::actor_system::ActorSystem,
   actor::setup::ActorSystemSetup,
   actor::{
-    logging::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
+    logging::filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
     DebugSettings,
   },
   executor::Executor,

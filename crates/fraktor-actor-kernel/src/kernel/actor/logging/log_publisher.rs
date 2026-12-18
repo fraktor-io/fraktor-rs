@@ -22,8 +22,8 @@ use alloc::string::String;
 use alloc::string::ToString;
 use core::fmt;
 
-use crate::kernel::actor::logging::default_logging_filter::DefaultLoggingFilter;
-use crate::kernel::actor::logging::logging_filter::LoggingFilter;
+use crate::kernel::actor::logging::filter::DefaultLoggingFilter;
+use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::{
   empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, Mdc, Warning,
 };

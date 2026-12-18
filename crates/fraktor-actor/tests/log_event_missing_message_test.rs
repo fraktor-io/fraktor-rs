@@ -23,7 +23,7 @@ use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{
-  Debug, Error, EventSink, Info, LogEvent, LogLevel, LogMarker, StdOutLogger, Warning,
+  std_out::StdOutLogger, Debug, Error, EventSink, Info, LogEvent, LogLevel, LogMarker, Warning,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{

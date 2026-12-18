@@ -19,8 +19,8 @@
 use alloc::boxed::Box;
 
 use crate::kernel::actor::logging::actor_log_class::ActorLogClass;
+use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::log_level::LogLevel;
-use crate::kernel::actor::logging::logging_filter::LoggingFilter;
 use crate::kernel::event::EventStream;
 use crate::kernel::sync::Arc;
 
