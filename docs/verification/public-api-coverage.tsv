@@ -1675,7 +1675,7 @@ pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_sup
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent	remote-watcher-pending
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatchCommand	remote-watcher-pending
-pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	remote-watcher-pending
+pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	death-watch-heartbeat
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryCallback	remote-system-message-runtime
@@ -4310,7 +4310,7 @@ pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_super
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::new(address: Address, path: impl Into<String>, uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&self) -> &str	stored-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	death-watch-heartbeat
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::reap_unreachable(&mut self) -> Vec<DeathWatchEvent>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_actor_identity(&mut self, from: &Address, correlation_id: &str, actor_ref: Option<RemoteActorRefId>) -> Option<DeathWatchEvent>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-watcher-pending
@@ -6995,7 +6995,7 @@ pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddress
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ReWatch { watchee: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpectedFirstHeartbeat { address: Address }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendHeartbeat { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendHeartbeat { address: Address }	death-watch-heartbeat
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendUnwatch { watchee: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendWatch { watchee: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Active	remote-idle-shutdown
