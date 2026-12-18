@@ -10,6 +10,7 @@ mod check_workflows;
 mod envelope;
 mod mbt_negative;
 mod merge_group_gate;
+mod quint_shards;
 use xtask_domain::selection::{select, Change};
 
 fn oid(s: &str) -> bool {
@@ -106,6 +107,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("mbt-negative")) {
     return mbt_negative::execute(&args).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("quint-shards")) {
+    return quint_shards::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();

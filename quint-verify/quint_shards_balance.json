@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/quint_shards_balance.qnt",
+  "main": "quint_shards_balance_small",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 30,
+  "full_max_steps": 4,
+  "full_timeout_sec": 60
+}

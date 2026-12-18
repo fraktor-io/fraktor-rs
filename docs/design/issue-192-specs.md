@@ -231,7 +231,7 @@ DeadLetter publication reuses #191's types and path (updated in re-review 2 Medi
 
 Files: `crates/fraktor-actor/src/kernel/actor/function_ref.rs`, `function_ref/function_ref_value.rs`, and unit tests `function_ref_value_test.rs`. Existing `ActorSystem::function_ref` (system-root) remains for compatibility and shares the internal registry.
 
-**Make `FunctionRef` a newtype around `ActorRef` (ID + generation only; fixed per review H1, direction settled by owner decision 2026-11-26).** The earlier design stored `WeakActorSystem` (`alloc::rc::Weak<RefCell<Executor>>`), making `FunctionRef` `!Send` and `!Sync`, which violated `Message::new`'s `M: Any + Send + Sync` bound and prevented sending `FunctionRef` as a message (`replyTo ! ref`, `DropForwarder(ref)`). Review confirmed `E0277` with a scratch `cargo check`. It also violated the ownership decision (`docs/decisions/ownership-model-arc-overhead.md`: refs are value handles of ID + generation, and runtime references are passed at call sites).
+**Make `FunctionRef` a newtype around `ActorRef` (ID + generation only; fixed per review H1, direction settled by owner decision 2026-11-26).** The earlier design stored `WeakActorSystem` (`alloc::rc::Weak<RefCell<Executor>>`), making `FunctionRef` `!Send` and `!Sync`, which violated `Message::new`'s `M: Any + Send + Sync` bound and prevented sending `FunctionRef` as a message (`replyTo ! ref`, `DropForwarder(ref)`). Review confirmed `E0277` with a scratch `cargo check`. It also violated the ownership decision (`docs/guides/porting-rules.md`: refs are value handles of ID + generation, and runtime references are passed at call sites).
 
 ```rust
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

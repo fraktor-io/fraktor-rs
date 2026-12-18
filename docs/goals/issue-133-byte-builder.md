@@ -104,7 +104,7 @@ kernel の `byte_string` モジュールに足した。どれも `core` と `all
 
 ### 独立レビュー（別系統のモデル）
 
-- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、`gpt-6.2-sol`）で、調整担当が手配した。実装（第2工程）と自己レビューがどちらも Claude Opus 5.5 なので、`docs/decisions/takt-workflow-design.md` §2.6 に従って別系統のレビューを足した。
+- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、`gpt-6.2-sol`）で、調整担当が手配した。実装（第2工程）と自己レビューがどちらも Claude Opus 5.5 なので、`docs/guides/coding-rules.md` §2.6 に従って別系統のレビューを足した。
 - 対象: PR #135 の固定 HEAD `d272ecc8b23aa8f9a3ff425bc74d93bba2559233`。比較元は `8cecd4783b864f7e19f6ff0a1ba6dfd96985658a`。原典は Pekko 固定 SHA `9a54d1294c3ac7821bbed3c940769c3d5027d1ff`。記録は [PR のコメント](https://github.com/fraktor-io/fraktor-rs/pull/135#issuecomment-7132355633)にある。
 - 判定: APPROVE。原典8件（Scala 3＋3、Java 2）の入力の種類、追加順、生成結果、等値比較は等価で、移植テストの弱体化も既存公開 API の回帰もない。除外は0件である。固定 HEAD の `cargo test --locked --workspace` は 494 件成功・失敗0・無視0。製品変更前の `23e10601` で、対象3スイートのコンパイル失敗を再現した。
 - 文書への補足1件と対応状況: 下位8ビットへの変換の根拠として、原典の実式 `num.toInt(x).toByte`（`ByteString.scala` L1196–1198）を参照できる、という指摘。本書の「実装」節と自己レビューの表に追記した。テストと実装のコードは変えていない。

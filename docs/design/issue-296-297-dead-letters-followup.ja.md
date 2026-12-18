@@ -314,7 +314,7 @@ dead letter mailbox へ振り替える（§5.1）。振り替えの責任が 1 �
 流れないこと）は、std の `SenderThreadTrampoline` を入れたシステムだけに当たり、
 kernel 既定の `SharedTrampoline` ではその場で流れる。どれも、今の深さ優先の順序に
 利用者が頼ることはできない。深さ優先は再帰の作りから偶然生まれた強さであり、
-`docs/decisions/pekko-semantics-first.md` の分け方では「作りのずれ」に当たる。
+`docs/guides/porting-rules.md` の分け方では「作りのずれ」に当たる。
 公開単位の先入れ先出しは原典のメールボックスの順序に近い。3 つ目は、システムごとの
 待ち行列を採らなかったことの代償であり、std の実装を使うシステムでは利用者に
 rustdoc の注意（§3.4）で伝える。
@@ -348,7 +348,7 @@ thread, before `tell` returns (issue #286)」と、同期とスレッドの約�
 注意は残す。
 
 先入れ先出しの順序と「最も外側の `tell` が返る前に購読者が受け取る」は、
-`docs/decisions/pekko-semantics-first.md` が「狭めた振る舞いを利用者への約束として
+`docs/guides/porting-rules.md` が「狭めた振る舞いを利用者への約束として
 公開 API の文書に書かない」としているものに当たる。rustdoc には事実だけを書き、
 順序や同期を約束として書かない。約束として書くなら、オーナーの新しい決定が要る。
 

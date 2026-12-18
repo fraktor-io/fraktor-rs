@@ -3,7 +3,7 @@
 [English](g0c-testprobe-and-rename.md) | 日本語
 
 状態: 定義済み・未発行（2026-11-13）。着手はオーナーの判断を待つ。
-根拠は承認済みグラフモデル提案（`docs/decisions/fable-graph-model-proposal.md`）の 4 章と論点 12。
+根拠は承認済みグラフモデル提案（`docs/guides/porting-rules.md`）の 4 章と論点 12。
 改名は 2026-11-13 に窓口（オーナー）が指示し、判断 A〜D を承認した（下記「承認済みの判断」）。
 
 kind: foundation（基盤ゴール。同時に 1 本だけ走らせる）
@@ -77,7 +77,7 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
 - **facet**: `legacy-workflow/facets/instructions/pekko-*.md`（8 件）→ `fraktor-*.md`。
   `legacy-workflow/facets/knowledge/pekko-porting-rules.md` → `fraktor-porting-rules.md`。
   ワークフローと output-contracts からの参照も追随させる
-- **設計文書の参照**: `docs/decisions/takt-workflow-design.md` の名前の参照
+- **設計文書の参照**: `docs/guides/coding-rules.md` の名前の参照
 
 ### 対象外
 
@@ -104,7 +104,7 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
   - `ledger/nodes.yaml`。対象 2 ノードの欄と、PekkoSpec ノードの `rust.test_file` 欄（判断 B の例外）だけ
 - 改名の段（上記に加えて）:
   - `legacy-workflow/workflows/**`、`legacy-workflow/facets/**`、`legacy-workflow/config.yaml`、`legacy-workflow/runtime.yaml`
-  - `docs/decisions/takt-workflow-design.md`
+  - `docs/guides/coding-rules.md`
 
 範囲外の変更が要るときは、止めて報告する。
 

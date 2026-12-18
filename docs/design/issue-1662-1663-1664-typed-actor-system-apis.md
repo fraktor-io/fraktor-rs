@@ -26,7 +26,7 @@
   - `crates/fraktor-actor-kernel/src/kernel/actor/dispatch_settings/dispatch_settings_value.rs`（`resolve_mailbox`・`mailbox_kind`）
   - `crates/fraktor-actor/tests/actor_system_spec.rs:783-802`（classic の `"not include username in toString"`）
   - `crates/fraktor-actor/tests/actor_creation_configuration_test.rs:233-241`（`"bounded-capacity:1"` を未対応組込名として検査している既存テスト）
-  - `docs/decisions/pekko-semantics-first.md`・`docs/decisions/scala-java-to-rust-correspondence.md`
+  - `docs/guides/porting-rules.md`・`docs/guides/porting-and-design.md`
 
 ---
 
@@ -54,7 +54,7 @@
 
 ## 2. JVM 概念の Rust 対応表（オーナーの原則：目的・達成の根拠・代わり）
 
-`docs/decisions/pekko-semantics-first.md` と `docs/decisions/scala-java-to-rust-correspondence.md` に従い、JVM / Scala 固有の概念について「原典が利用者に約束している振る舞い（目的）」「Rust / `#![no_std]` カーネルで満たす根拠」「Rust での代わり」を整理する。いずれも **数から外さず（除外・`not_built` にせず）そのまま写す**。
+`docs/guides/porting-rules.md` と `docs/guides/porting-and-design.md` に従い、JVM / Scala 固有の概念について「原典が利用者に約束している振る舞い（目的）」「Rust / `#![no_std]` カーネルで満たす根拠」「Rust での代わり」を整理する。いずれも **数から外さず（除外・`not_built` にせず）そのまま写す**。
 
 | 原典の概念 | 目的（利用者に見える約束） | 達成の根拠 | Rust での代わり（採用 API） |
 |---|---|---|---|
