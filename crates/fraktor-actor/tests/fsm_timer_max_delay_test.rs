@@ -47,7 +47,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  ActorContext, Fsm, FsmState, FsmTimeout, FsmView, PoisonPill, Props, StateTimeout, FSM_TIMER_MAX_DELAY,
+  fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout, FSM_TIMER_MAX_DELAY},
+  ActorContext, PoisonPill, Props,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;

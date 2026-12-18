@@ -12,8 +12,11 @@ on:
 
 permissions: {}
 
+# Sweeps take turns, but a push to main takes a group of its own: GitHub keeps one pending run per
+# group and ends the replaced one as cancelled on that commit (#1217).
 concurrency:
-  group: pr-readiness
+  group: >-
+    ${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || 'pr-readiness' }}
   cancel-in-progress: false
 
 jobs:

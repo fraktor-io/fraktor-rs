@@ -28,7 +28,7 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
-  stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::SubstreamEvent,
   sync::{Arc, LockCell},
   traversal::NotUsed,

@@ -409,3 +409,87 @@ fn a_test_kit_dropped_with_queued_runs_of_futures_whose_drops_panic_releases_the
   assert!(unwound.is_err(), "the first panic of the drops was not raised");
   assert!(released.0.upgrade().is_none() && released.1.upgrade().is_none(), "a future was kept");
 }
+
+/// A panic payload that counts its drops on `drops` and, while `remaining`
+/// is above zero, panics with the next link when dropped.
+struct PanicChain {
+  remaining: usize,
+  drops: Arc<AtomicUsize>,
+}
+
+impl Drop for PanicChain {
+  fn drop(&mut self) {
+    self.drops.fetch_add(1, Ordering::SeqCst);
+    if self.remaining > 0 {
+      panic::panic_any(PanicChain { remaining: self.remaining - 1, drops: Arc::clone(&self.drops) });
+    }
+  }
+}
+
+/// Stays pending with its waker kept outside, and panics with a chain of
+/// `links` payloads when dropped.
+struct PanicsWithAChain {
+  waker: WakerSlot,
+  links: usize,
+  drops: Arc<AtomicUsize>,
+}
+
+impl Future for PanicsWithAChain {
+  type Output = Result<u32, String>;
+
+  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+    let previous = self.waker.lock().unwrap().replace(context.waker().clone());
+    drop(previous);
+    Poll::Pending
+  }
+}
+
+impl Drop for PanicsWithAChain {
+  fn drop(&mut self) {
+    panic::panic_any(PanicChain { remaining: self.links - 1, drops: Arc::clone(&self.drops) });
+  }
+}
+
+/// A kit piping one future per entry of `links`, each panicking with a chain
+/// of that many payloads counted on `drops` when dropped, with the slots
+/// that keep their wakers.
+fn piping_chains(links: &'static [usize], drops: &Arc<AtomicUsize>) -> (BehaviorTestKit<String>, Vec<WakerSlot>) {
+  let slots: Vec<WakerSlot> = links.iter().map(|_| Arc::new(Mutex::new(None))).collect();
+  let (counted, kept_slots) = (Arc::clone(drops), slots.clone());
+  let mut testkit = BehaviorTestKit::new(Behaviors::receive(move |context, _: String| {
+    for (slot, links) in kept_slots.iter().zip(links) {
+      context.pipe_to_self(
+        PanicsWithAChain { waker: Arc::clone(slot), links: *links, drops: Arc::clone(&counted) },
+        |result| format!("{result:?}"),
+      );
+    }
+    Behaviors::same()
+  }));
+  testkit.run("pipe".to_owned());
+  (testkit, slots)
+}
+
+#[test]
+fn a_test_kit_dropped_while_its_thread_unwinds_drops_the_payloads_of_the_futures_whose_drops_panic() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let (testkit, slots) = piping_chains(&[1, 1], &drops);
+  let unwound = panic::catch_unwind(AssertUnwindSafe(move || {
+    let _dropped_while_unwinding = testkit;
+    panic::panic_any("the test unwinds");
+  }));
+  assert!(unwound.is_err(), "the panic of the test was not raised");
+  drop(slots);
+  assert_eq!(drops.load(Ordering::SeqCst), 2, "a payload of a release during unwinding was leaked, not dropped");
+  assert_eq!(Arc::strong_count(&drops), 1, "a payload of a release is still alive");
+}
+
+#[test]
+fn a_test_kit_dropped_leaks_only_the_payload_thrown_by_the_drop_of_a_discarded_payload() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let (testkit, slots) = piping_chains(&[1, 3], &drops);
+  let unwound = panic::catch_unwind(AssertUnwindSafe(move || drop(testkit)));
+  drop(unwound.expect_err("the first panic of the drops was not raised"));
+  drop(slots);
+  assert_eq!(drops.load(Ordering::SeqCst), 2, "the raised payload and the discarded one each drop once");
+  assert_eq!(Arc::strong_count(&drops), 2, "the payload the discarded drop threw is leaked, not dropped");
+}

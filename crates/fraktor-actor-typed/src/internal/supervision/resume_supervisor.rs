@@ -38,8 +38,8 @@ use crate::{
 /// behavior captured on unstash failure) when a matching failure occurs.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.internal.ResumeSupervisor`.
-use crate::internal::context::ErasedContextView;
-use crate::internal::context::RewrapBehaviorFn;
+use crate::internal::context::erased::ErasedContextView;
+use crate::internal::context::erased::RewrapBehaviorFn;
 pub(crate) struct ResumeSupervisor<T: 'static> {
   matcher: FailureMatcher,
   logging_enabled: bool,

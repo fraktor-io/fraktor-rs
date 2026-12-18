@@ -18,7 +18,7 @@
 
 use crate::kernel::dispatch::RunOutcome;
 
-/// The end of one [`MailboxRun::run`](super::MailboxRun::run).
+/// The end of one [`MailboxRun::run`](super::mailbox::MailboxRun::run).
 pub(crate) struct RunReport<C> {
   /// Whether the mailbox is to run again.
   pub(crate) outcome: RunOutcome<C>,

@@ -1,12 +1,14 @@
 name: Draft Ready
+# A push to main starts no run: promotions must take turns in one group to respect
+# DRAFT_READY_MAX_ACTIVE_READY, and GitHub ends a pending push run replaced in that group as
+# cancelled on the main commit (#1217). The workflow_run of the Docs CI push run and of the
+# hourly Lean Verify run, and the schedule, pick up the new main.
 on:
   workflow_run:
     workflows: [Main PR CI, Docs CI, Quint Verify, Lean Verify, Bug PR MBT]
     types: [completed]
   check_suite:
     types: [completed]
-  push:
-    branches: [main]
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:

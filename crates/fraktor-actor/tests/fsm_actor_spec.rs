@@ -45,8 +45,11 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{ActorLogClass, Debug, Error as LoggingError, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, CurrentState, DebugSettings, Fsm, FsmLogEntry, FsmState, FsmStopReason, FsmTimeout, FsmView,
-  LoggingSettings, Props, StateTimeout, SubscribeTransitionCallBack, Transition,
+  fsm::{
+    CurrentState, Fsm, FsmLogEntry, FsmState, FsmStopReason, FsmTimeout, FsmView, StateTimeout,
+    SubscribeTransitionCallBack, Transition,
+  },
+  Actor, ActorContext, DebugSettings, LoggingSettings, Props,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
