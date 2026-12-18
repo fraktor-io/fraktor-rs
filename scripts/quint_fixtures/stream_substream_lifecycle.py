@@ -27,12 +27,14 @@ FIXTURE = stream_fixture(
         "subSourceTimeoutAndParentCleanupTest",
         "subSourceLateSubscribeAfterTimeoutTest",
         "subSourceSingleMaterializationTest",
+        "subSourceFailBeforeMatTest",
     ),
     mutants=(
         Mutant(
             name="defects",
             edits=(),
             runs=(
+                "bugFailureAsCompletionTest",
                 "bugAllowSecondMaterializationTest",
                 "bugParentStopLeaksChildTest",
                 "bugDeliverCallbackAfterCloseTest",
