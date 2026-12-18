@@ -34,7 +34,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::{IslandTracking, NotUsed},
 };
-use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphVecSource};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphVecSource};
 
 // FusingSpec: work with async boundaries (IslandTracking slot/wire locality)
 #[test]

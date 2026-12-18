@@ -2,7 +2,9 @@
 
 [English](./mbt-definition-and-gate.md) | 日本語
 
-- 関連 Issue: 親 `#2173`、段 1 `#2174`、段 2 `#2175`、段 3 `#2176`、合流先 `#2163`・`#2164`
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+- 関連 Issue: 親 legacy-2173、段 1 legacy-2174、段 2 legacy-2175、段 3 legacy-2176、合流先 legacy-2163・legacy-2164
 - 位置づけ: 本リポジトリにおける Model-Based Testing（MBT）の定義基準、拡張スキーマ、および構造品質厳守ゲート `scripts/check_mbt_gate.py` の正本。
 
 ## 1. 案 B：Lean 4 と MBT のレイヤ別住み分け
@@ -11,7 +13,7 @@
 
 | `layer` 値 | 対象クレート | Lean 4 定理証明 | Quint `.qnt` ＋ MBT | 備考 |
 |---|---|---|---|---|
-| `domain` | `fraktor-actor-kernel-domain`（および将来の `*-domain`） | **必須**（`#2163`・`#2164`） | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
+| `domain` | `fraktor-actor-kernel-domain`（および将来の `*-domain`） | **必須** | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
 | `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | 純粋判定は切り出して必須 | **必須** | ランタイム挙動・並行・再入・ライフサイクルの主対象 |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | 純粋計算のみ対象 | **必須**（状態・並行プリミティブを持つ全ファイル） | 自由記述の除外表を置かず、ソース構造で機械判定する（第 4 節） |
 
@@ -138,15 +140,15 @@
 
 ## 6. 段階適用（段 1 → 段 2 → 段 3）
 
-- **段 1（`#2174`）**: 本定義文書・`scripts/check_mbt_gate.py`・Fail-First 負の対照単体テスト `scripts/check_mbt_gate_test.py` を導入し、`scripts/select_fast_gates.py` 経由で `check_fast_gates.sh` における単体テスト実行を必須化する。
-- **段 2（`#2175`）**: 既存レジストリのゴミ一掃（死んだ登録・重複・`docs/design` `.qnt`・未登録 30 ファイル）および全 `mbt-replays/*.json` の拡張スキーマ一括移行を実施し、`scripts/check_fast_gates.sh` での `scripts/check_mbt_gate.py` 常時実行を有効化する。
-- **段 3（`#2176`）**: `adaptor-tokio` / `adaptor-std` の状態・並行プリミティブを持つ全ファイルに `layer: "io-adaptor"` の Quint 仕様・MBT・負の対照を整備する。`scripts/check_fast_gates.sh` で `scripts/check_mbt_gate.py --io-adaptor` を常時実行し、`io-adaptor` 層の違反を 0 件にする。
+- **段 1**: 本定義文書・`scripts/check_mbt_gate.py`・Fail-First 負の対照単体テスト `scripts/check_mbt_gate_test.py` を導入し、`scripts/select_fast_gates.py` 経由で `check_fast_gates.sh` における単体テスト実行を必須化する。
+- **段 2**: 既存レジストリのゴミ一掃（死んだ登録・重複・`docs/design` `.qnt`・未登録 30 ファイル）および全 `mbt-replays/*.json` の拡張スキーマ一括移行を実施し、`scripts/check_fast_gates.sh` での `scripts/check_mbt_gate.py` 常時実行を有効化する。
+- **段 3**: `adaptor-tokio` / `adaptor-std` の状態・並行プリミティブを持つ全ファイルに `layer: "io-adaptor"` の Quint 仕様・MBT・負の対照を整備する。`scripts/check_fast_gates.sh` で `scripts/check_mbt_gate.py --io-adaptor` を常時実行し、`io-adaptor` 層の違反を 0 件にする。
 
-`--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。#2574 で移設予定の `crates/fraktor-actor/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
+`--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。legacy-2574 で移設予定の `crates/fraktor-actor/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
 
 登録 3 ディレクトリの JSON 構文と、各ファイルの最上位がオブジェクトであることは両モードで調べる。台帳の参照先の実在と、対象層の再生が使う試験の重複は、全再生登録に照らして確認する。共有仕様に対する runtime の再生も、台帳が指定した仕様を再生するなら有効とする。
 
-## 7. トレース読み込みと負の対照の規則（`#2306`）
+## 7. トレース読み込みと負の対照の規則
 
 第 2 節の原則 2・4 を、登録の宣言ではなく MBT ソースの中身で確かめる規則を `scripts/check_mbt_gate_traces.py` に置く。既定の `python3 scripts/check_mbt_gate.py` に含まれ、`--trace-rules` を付けるとこの規則だけを流す。
 
@@ -157,7 +159,7 @@
 | `SPEC_WITHOUT_NEGATIVE_CONTROL` | 負でない再生を持つ `spec` に、`role: "negative"` の再生が無い。`negative_controls` に名指されるだけでは数えない（正の再生が自分や別の正の再生を名指して通るのを防ぐ） |
 | `INVALID_TRACE_BASELINE` | ベースラインの行に既知の `code`・`path`・`#N` 形式の `issue` が無い、導入時に無かった issue を書いた、行数が上限（`BASELINE_CEILING`）を超えた、または base のコミットのベースラインに無い `(code, path)` の行を足した |
 
-既知の違反は `scripts/mbt-trace-gate-baseline.json` に 1 違反 1 行で置き、各行に解消する issue（段 4〜11 の `#1889`・`#1891`・`#1893`・`#1895`・`#1896`・`#1898`・`#1900`・`#1901`、旧スキーマの `#2175`）を書く。ベースラインに無い違反は失敗し、違反でなくなった行は `[STALE_TRACE_BASELINE]` として名指しする（失敗にはしない。別の PR が既知の違反を直して先にマージされても main を壊さないため）。ベースラインは縮むだけで、base のコミットのベースラインに無い行は足せない（行を1つ消して別の違反を1つ足す入れ替えも落ちる）。行数の上限（`BASELINE_CEILING`）と使える issue（`BASELINE_ISSUES`）を `scripts/check_mbt_gate_traces.py` に固定した。上限や issue を広げることは除外の追加にあたり、人間の判断を要する。
+既知の違反は `scripts/mbt-trace-gate-baseline.json` に 1 違反 1 行で置き、各行に解消する issue を、`BASELINE_ISSUES` が受け付ける作り直し前の番号で書く（段 4〜11 は `#1889`・`#1891`・`#1893`・`#1895`・`#1896`・`#1898`・`#1900`・`#1901`、旧スキーマは `#2175`）。段は今 #73〜#80 で追い、旧スキーマの番号に当たる今の issue は無い。ベースラインに無い違反は失敗し、違反でなくなった行は `[STALE_TRACE_BASELINE]` として名指しする（失敗にはしない。別の PR が既知の違反を直して先にマージされても main を壊さないため）。ベースラインは縮むだけで、base のコミットのベースラインに無い行は足せない（行を1つ消して別の違反を1つ足す入れ替えも落ちる）。行数の上限（`BASELINE_CEILING`）と使える issue（`BASELINE_ISSUES`）を `scripts/check_mbt_gate_traces.py` に固定した。上限や issue を広げることは除外の追加にあたり、人間の判断を要する。
 
 負の対照が正の再生と同じ fixture を読むことは違反にしない。壊した実装で正のトレースを再生して食い違いを確かめる形（例：`tokio-*-controls`）は正当な負の対照である。
 
