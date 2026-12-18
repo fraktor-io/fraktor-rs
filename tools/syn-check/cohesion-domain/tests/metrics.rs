@@ -10,10 +10,10 @@ fn each_leaf_contributes_to_every_token_boundary() {
 
 #[test]
 fn only_plain_files_are_leaves() {
-  assert!(is_leaf(false, false, false, false));
-  for excluded in 0..4 {
-    let flags = [0, 1, 2, 3].map(|bit| bit == excluded);
-    assert!(!is_leaf(flags[0], flags[1], flags[2], flags[3]));
+  assert!(is_leaf(false, false, false, false, false));
+  for excluded in 0..5 {
+    let flags = [0, 1, 2, 3, 4].map(|bit| bit == excluded);
+    assert!(!is_leaf(flags[0], flags[1], flags[2], flags[3], flags[4]));
   }
 }
 
