@@ -47,7 +47,7 @@ Pekko の `TestAppender` はロガーごとに、登録が新しいフィルタ�
 
 ## 繰り返しタイマーの再 arm での期限の下限の引き下げは、外しても試験では見分けられない
 
-実行器は期限の下限を、索引へタイマーを入れるたびに下げる。繰り返しの FSM タイマーの再 arm は `fire_due_timers` の遅い道の中でしか起きない。そこでは下限が `now` 以下で、次の期限は `now` より後にある。そのため、再 arm で下限を下げなくても、下限はすでに次の期限より前にある。この引き下げは、索引へ入れるたびに下げるという規則を構造として保つために残している（#2322）。 [`fsm_timers.rs:399`](../../crates/fraktor-actor-kernel/src/kernel/executor/fsm_timers.rs#L399) [`executor_value.rs:2515`](../../crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs#L2515)
+実行器は期限の下限を、索引へタイマーを入れるたびに下げる。繰り返しの FSM タイマーの再 arm は `fire_due_timers` の遅い道の中でしか起きない。そこでは下限が `now` 以下で、次の期限は `now` より後にある。そのため、再 arm で下限を下げなくても、下限はすでに次の期限より前にある。この引き下げは、索引へ入れるたびに下げるという規則を構造として保つために残している（#2322）。 [`fsm_timers.rs:399`](../../crates/fraktor-actor-kernel/src/kernel/executor/timing/fsm_timers.rs#L399) [`executor_value.rs:2515`](../../crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs#L2515)
 
 ## 監督は型の違うメッセージも受ける
 

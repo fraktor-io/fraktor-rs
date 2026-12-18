@@ -47,7 +47,7 @@ Only `fatal_stop_all_publishes_termination_once_after_last_reservation_drops` en
 
 ## Lowering the Deadline Floor on Repeating-Timer Re-Arm Is Unobservable in Tests
 
-The executor lowers the deadline floor on every timer insertion into the index. Re-arming a repeating FSM timer only occurs on `fire_due_timers`'s slow path, where the floor is already `<= now` and the next deadline is `> now`. Removing the floor update on re-arm is therefore unobservable in tests, but it is kept to preserve the structural invariant that every index insertion updates the floor (#2322). See [`fsm_timers.rs:399`](../../crates/fraktor-actor-kernel/src/kernel/executor/fsm_timers.rs#L399) and [`executor_value.rs:2515`](../../crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs#L2515).
+The executor lowers the deadline floor on every timer insertion into the index. Re-arming a repeating FSM timer only occurs on `fire_due_timers`'s slow path, where the floor is already `<= now` and the next deadline is `> now`. Removing the floor update on re-arm is therefore unobservable in tests, but it is kept to preserve the structural invariant that every index insertion updates the floor (#2322). See [`fsm_timers.rs:399`](../../crates/fraktor-actor-kernel/src/kernel/executor/timing/fsm_timers.rs#L399) and [`executor_value.rs:2515`](../../crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs#L2515).
 
 ## Supervision Also Intercepts Differently Typed Messages
 
@@ -85,7 +85,7 @@ When the former `heavy-queue-quint-verify` wrapper fell back locally, it once ex
 
 ## Parenthesizing Boolean Expressions on the RHS of Quint Assignments
 
-Quint parses `x' = a or b` as `(x' = a) or b`. To assign the computed boolean to the next state, write `x' = (a or b)` (and likewise for `and`). An unparenthesized assignment previously missed a shared-state mutation during stream blueprint verification. See [Quint and Fixture Authoring Rules](../design/issue-2504-stream-blueprint-reuse.md#92-quint-と-fixture-の書き方の決まり).
+Quint parses `x' = a or b` as `(x' = a) or b`. To assign the computed boolean to the next state, write `x' = (a or b)` (and likewise for `and`). An unparenthesized assignment previously missed a shared-state mutation during stream blueprint verification. See [Quint and Fixture Authoring Rules](../design/issue-2504-stream-blueprint-reuse.md#92-quint-and-fixture-authoring-rules).
 
 ## Startup Failure Limit: Initial Start Counts Itself; Synchronous Restart Chains Keep the Window Open
 
