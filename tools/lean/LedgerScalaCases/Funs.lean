@@ -254,4 +254,17 @@ def decision.line_unread
                 then decision.any facts.residual_declarations
                 else ok false
 
+/-- [ledger_scala_cases_domain::decision::file_outcome]:
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 84:0-92:1 -/
+def decision.file_outcome
+  (found : Std.Usize) (distinct : Std.Usize) :
+  Result decision.FileOutcome
+  := do
+  if distinct != found
+  then ok decision.FileOutcome.DeclaredTwice
+  else
+    if distinct = 0#usize
+    then ok decision.FileOutcome.NoCase
+    else ok decision.FileOutcome.Read
+
 end ledger_scala_cases_domain
