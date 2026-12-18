@@ -1,0 +1,24 @@
+{
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "source": "tools/xtask/tests/trace_read_mbt.rs",
+  "layer": "domain",
+  "target_crate": "trace-read-domain",
+  "target_files": [
+    "tools/xtask/trace-read-domain/src/lib.rs",
+    "tools/xtask/trace-read-domain/src/config_kind.rs",
+    "tools/xtask/trace-read-domain/src/spec_source.rs",
+    "tools/xtask/trace-read-domain/src/context.rs",
+    "tools/xtask/trace-read-domain/src/observation.rs",
+    "tools/xtask/xtask/src/trace_read/runner.rs",
+    "tools/xtask/xtask/src/trace_read.rs"
+  ],
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "trace_read_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "rejects_unused_binding",
+  "fixture": "tools/xtask/tests/trace_read_accept_unused_traces.json"
+}

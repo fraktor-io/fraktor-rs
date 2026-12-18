@@ -136,7 +136,7 @@ structure routing.Run where
   os : routing.Os
 
 /-- [workflows_domain::routing::Job]
-    Source: 'workflows-domain/src/routing.rs', lines 65:0-80:1
+    Source: 'workflows-domain/src/routing.rs', lines 65:0-81:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Job where
@@ -150,7 +150,7 @@ inductive routing.Job where
 | LeanProofs : routing.Job
 
 /-- [workflows_domain::routing::Runner]
-    Source: 'workflows-domain/src/routing.rs', lines 84:0-92:1
+    Source: 'workflows-domain/src/routing.rs', lines 85:0-93:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Runner where

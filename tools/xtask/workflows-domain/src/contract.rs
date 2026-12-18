@@ -3,15 +3,15 @@ use crate::routing::Job;
 
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
 
-/// Every job of the contracted workflows that can take a self-hosted runner, with its routing kind.
-/// `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted job
-/// missing here.
+/// Every job of the contracted workflows whose runner the routing table decides, with its routing
+/// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
+/// job missing here.
 pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "pr-ci-jobs", Job::Entry),
   ("ci.yml", "fast-gates", Job::FastGates),
   ("ci.yml", "check-tests", Job::Heavy),
   ("ci.yml", "check-lints", Job::Heavy),
-  ("ci.yml", "check", Job::Heavy),
+  ("ci.yml", "check", Job::Gate),
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
   ("ci.yml", "kernel-no-std", Job::Heavy),
@@ -26,7 +26,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "quint-verify-pr", Job::Heavy),
   ("quint-verify.yml", "quint-verify-full-changed", Job::Heavy),
   ("quint-verify.yml", "gate", Job::Gate),
-  ("quint-verify.yml", "quint-time-margin", Job::QuintFull),
+  ("quint-verify.yml", "quint-time-margin", Job::Gate),
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
 ];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
@@ -212,10 +212,10 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "acfb3478bbba926e08ff6a216a19106a5ab34b7dc7afd5da63ae5a77cdef3ba0"),
-  ("lean-verify.yml", "6fa329ae60459133da1439c688417c57ffcc357bef619901e7416bab06baf7d6"),
+  ("ci.yml", "160c0e2cfa8383b44f2f2ecd4cc7adcd233c0db5893d48bbbcf8dff2a0ed28d5"),
+  ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "e5da6003a653bf39ad8060bbee390ddff3f661804cc338d131ffb6c3cfaf2183"),
+  ("quint-verify.yml", "6b0c01712b3de66378dc59d96359c14412a489c2a057fe964ff6e4ff06e903a4"),
 ];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),

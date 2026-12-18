@@ -287,7 +287,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", job)
         self.assertIn("actions: read", job)
         self.assertIn('contains(fromJSON(\'["success", "failure"]\'), needs.quint-verify-pr.result)', job)
-        self.assertIn('fromJSON(\'["self-hosted", "linux", "fraktor"]\')', job)
+        # The routing table keeps this log reader on GitHub's runners (#1319).
+        self.assertIn("runs-on: ubuntu-latest", job)
 
 
 if __name__ == "__main__":
