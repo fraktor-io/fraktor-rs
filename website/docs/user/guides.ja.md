@@ -291,6 +291,10 @@ mat.shutdown();
 
 `cargo run -p fraktor-examples --example stream_quickstart_sample` で完全な例を実行できます。さらに 2 件を要求すると、`items=[10, 20, 30, 40] completed=true` と表示されます。
 
+## リモート通信の方式を選ぶ
+
+同期 TCP には `fraktor_remote::StdRemoteBundle` を使います。非同期 TCP には `fraktor-remote` の `tokio` を有効にして `fraktor_remote::TokioRemoteBundle` を使います。`fraktor-actor` の `tokio` はアクターの実行を制御する別の設定です。ソケットを使わないテストには `fraktor_remote_testkit::FakeTransport` を使います。
+
 ## `no_std` 組み込み互換性を確認する
 
 次のコマンドはサンプルライブラリを組み込みターゲット向けに検査し、ホスト上でサンプルのテストを実行します。

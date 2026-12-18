@@ -18,6 +18,5 @@
     "cohesion-accepts-type-alias-shim"
   ],
   "test": "replay_cohesion",
-  "fixture": "tools/syn-check/tests/cohesion_traces.json",
-  "selection_tracking_issue": 916
+  "fixture": "tools/syn-check/tests/cohesion_traces.json"
 }

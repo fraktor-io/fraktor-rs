@@ -6,7 +6,7 @@ This tutorial walks you through creating a small typed actor application with `f
 
 ## Prerequisites
 
-- Rust stable toolchain (see `rust-toolchain.toml` in the repository root)
+- Stable Rust 1.95 or later (the workspace declares `rust-version = "1.95"`)
 - Git
 
 ## Add dependencies

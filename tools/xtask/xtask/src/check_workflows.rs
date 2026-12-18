@@ -16,7 +16,7 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -122,18 +122,21 @@ fn digest(value: &Value) -> String {
 
 fn steps_match(job: &Value, expected: &[(&str, &str)]) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
-  steps.len() == expected.len()
-    && steps.iter().zip(expected).all(|(step, (name, hash))| {
-      let mut normalized = step.clone();
-      if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
-        normalized["uses"] = json!(action);
-      }
-      if digest(&normalized) != *hash {
-        eprintln!("expected reviewed step: {name}");
-        return false;
-      }
-      true
-    })
+  let reviewed = steps.iter().zip(expected).all(|(step, (name, hash))| {
+    let mut normalized = step.clone();
+    if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
+      normalized["uses"] = json!(action);
+    }
+    if digest(&normalized) != *hash {
+      eprintln!("expected reviewed step: {name}");
+      return false;
+    }
+    true
+  });
+  if reviewed && steps.len() != expected.len() {
+    eprintln!("expected {} reviewed steps, found {}", expected.len(), steps.len());
+  }
+  reviewed && steps.len() == expected.len()
 }
 
 fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {
@@ -239,6 +242,7 @@ fn validate(needs: Option<Value>) -> Check {
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
+  issue_readers(&ci, &caller)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
     gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
@@ -311,12 +315,51 @@ fn validate(needs: Option<Value>) -> Check {
   Ok(())
 }
 
+// `syn-check lock-issues` fails closed when it cannot read an issue, so every job that runs it
+// holds `issues: read` and passes its token, and so does the caller that grants ci.yml its token.
+fn issue_readers(ci: &Value, caller: &Value) -> Check {
+  if caller["jobs"]["ci"]["permissions"]["issues"] != "read" {
+    return Err("main-pr-ci.yml: job ci lacks issues: read for lock-issues".into());
+  }
+  let mut readers = Vec::new();
+  for (name, job) in ci["jobs"].as_object().ok_or("missing jobs")? {
+    for step in job["steps"].as_array().into_iter().flatten() {
+      if !step["run"].as_str().is_some_and(|run| run.contains("-- lock-issues")) {
+        continue;
+      }
+      if job["permissions"]["issues"] != "read" || step["env"]["GH_TOKEN"] != "${{ github.token }}" {
+        return Err(format!("job {name} runs lock-issues without issues: read and GH_TOKEN").into());
+      }
+      readers.push(name.as_str());
+    }
+  }
+  if readers != ISSUE_READERS {
+    return Err(format!("lock-issues runs in jobs {readers:?}, expected {ISSUE_READERS:?}").into());
+  }
+  Ok(())
+}
+
 // Keep job selection, matrix rows and runner expressions together across the required workflows.
 fn events(name: &str, doc: &Value) -> bool {
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
-  if expected.is_some() {
+  if name == "sonarqube-cloud.yml" {
+    let scan = &doc["jobs"]["scan"];
+    if on != &json!({"push":{"branches":["main"]},"schedule":[{"cron":"47 2 * * *"}],"workflow_dispatch":null})
+      || doc["permissions"] != json!({"contents":"read"})
+      || doc.get("env").is_some()
+      || doc.get("defaults").is_some()
+      || doc["concurrency"] != json!({"group":"sonarqube-cloud-${{ github.ref }}","cancel-in-progress":false})
+      || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
+      || !scan.as_object().is_some_and(|job| {
+        job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
+      })
+      || !steps_match(scan, SONAR)
+    {
+      return false;
+    }
+  } else if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
