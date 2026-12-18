@@ -189,7 +189,7 @@ fn rejects_ignored_test_fail_fast() {
 }
 
 #[test]
-fn rejects_hosted_pr_entry_jobs() {
+fn rejects_hosted_ready_pr_jobs() {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let valid = &trace["states"][0];
   let root = tempfile::tempdir().unwrap();
