@@ -28,7 +28,7 @@ use std::sync::{
 use fraktor_actor_port::{DeadlineJob, DeadlineTimer};
 use serde::Deserialize;
 
-use super::{lock, schedule_cancellable, DeliveryPool};
+use super::{lock, run_isolated, schedule_cancellable, DeliveryPool};
 use crate::StdExecutionHost;
 
 use std::env;
@@ -384,4 +384,30 @@ fn drop_panicking_payloads_do_not_kill_timer_or_delivery_workers() {
   );
   rx.recv_timeout(dilated(Duration::from_secs(2)))
     .expect("timer and delivery workers must keep advancing after drop-panicking payloads");
+}
+
+/// A panic payload that counts its drops on `drops` and, while `remaining`
+/// is above zero, panics with the next link when dropped.
+struct PanicChain {
+  remaining: usize,
+  drops: Arc<AtomicUsize>,
+}
+
+impl Drop for PanicChain {
+  fn drop(&mut self) {
+    self.drops.fetch_add(1, Ordering::SeqCst);
+    if self.remaining > 0 {
+      panic::panic_any(PanicChain { remaining: self.remaining - 1, drops: Arc::clone(&self.drops) });
+    }
+  }
+}
+
+#[test]
+fn an_isolated_run_drops_the_payload_once_and_leaks_what_its_drop_throws() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let thrown = Arc::clone(&drops);
+  let ran = run_isolated::<(), _>(move || panic::panic_any(PanicChain { remaining: 3, drops: thrown }));
+  assert!(ran.is_none(), "a run that panics yields nothing");
+  assert_eq!(drops.load(Ordering::SeqCst), 1, "the caught payload drops once");
+  assert_eq!(Arc::strong_count(&drops), 2, "the payload its drop threw is leaked, not dropped");
 }

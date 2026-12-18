@@ -7,8 +7,10 @@ use std::{
 };
 mod check;
 mod check_workflows;
+mod claude_review;
 mod crate_boundary;
 mod envelope;
+mod fsm_timer_scan;
 mod md_links;
 mod mbt_negative;
 mod merge_group_gate;
@@ -123,6 +125,9 @@ fn run() -> Option<()> {
   if matches!(args.first().map(String::as_str), Some("quint-shards")) {
     return quint_shards::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
+  if matches!(args.first().map(String::as_str), Some("claude-review")) {
+    return claude_review::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }
@@ -158,6 +163,10 @@ fn run() -> Option<()> {
 }
 
 fn main() -> ExitCode {
+  let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
+    return fsm_timer_scan::main(&args[1..]);
+  }
   if run().is_some() {
     ExitCode::SUCCESS
   } else {

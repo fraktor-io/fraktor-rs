@@ -23,8 +23,8 @@ use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
 use fraktor_stream_kernel::kernel::{
   compression::{
-    Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep, ZstdCompressionSettings,
-    ZstdCompressor, ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary, BEST_COMPRESSION,
+    zstd::{ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary},
+    Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep, BEST_COMPRESSION,
   },
   error::StreamError,
   io::ByteStringParserStage,

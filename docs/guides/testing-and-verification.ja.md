@@ -39,7 +39,7 @@
 - **2 段の数え方**：
   - **ケース数（ケース単位）**：原典との差を観測するケースと `#[ignore]` の残るケースだけを、移植済みのケースに数えない。
   - **ノードの `green`（ノード単位）**：差を観測するケースか `#[ignore]` の残るケースが 1 件でもあるノード、および対象機能そのものに一時的なずれがあるノードは `green` にしない。
-  - 出どころ：オーナー（2026-12-06、#1609・`docs/pekko-differences/README.md`）
+  - 出どころ：オーナー（2026-12-06、#1609・`docs/pekko-differences/README.ja.md`）
 - **`kind: fixture` の基準**：
   - 原典 v2.0.0 でケースが 0 件、かつ他テストが継承するだけの土台（基底クラス・trait・ヘルパ）のノードは `kind: fixture` として分母から外す対象となる（TCK、テスト記述があるもの、CompileOnly・文書・Java API には適用しない）。
   - 合格率の分母が変わるため、ノードを `kind: fixture` に変更する前に人間の承認を得る（[docs/decisions/ledger-schema-draft.ja.md](../decisions/ledger-schema-draft.ja.md)）。1 件ずつ確認して根拠を PR に書く。
@@ -73,6 +73,9 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
 - **登録は 1 件 1 ファイル**：
   - 新しい登録は `ledger/mbt-targets/<ID>.json`・`mbt-replays/<再生 ID>.json`・`quint-verify/<.qnt 名>.json` に 1 件 1 ファイルで追加する。まとめたファイル（`mbt-targets.json` 等）は廃止済み（#1417）であり追記しない。
   - 出どころ：設計・実装（2026-12-06、#1341・#1417・#1458、`docs/design/issue-1341-registry-split.md`）
+- 仕様ごとに `scripts/quint_fixtures/<name>.py` で `FIXTURE` を定義する。実行スクリプトがモジュール名で自動検出するため、一覧への登録は不要。
+  アクターの既定のパスには `actor_fixture` を使い、別のパスを指定する場合は `Fixture(spec=..., out=..., ...)` を使う。
+  `python3 scripts/quint_run_fixtures.py <name>` でトレースを生成し、同じコマンドに `--check` を付けて照合する。
 - **変異テスト（`cargo-mutants`）の位置づけ**：
   - `cargo-mutants` と `.qnt` の壊した版・手書きの変異は目的に応じて使い分ける。`cargo-mutants` は重いため必須 CI には入れず、PR では差分のみ、全体は手動または定時で実行する。
   - 出どころ：オーナー（2026-12-05、#1007・#1016）

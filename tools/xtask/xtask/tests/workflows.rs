@@ -4,7 +4,9 @@ use std::{
   process::{id, Command},
 };
 use std::{os::unix::fs::symlink, path::Path};
+use sha2::{Digest, Sha256};
 use tempfile::tempdir;
+use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
 
 #[test]
 fn publish_requires_both_success_and_evidence() {
@@ -29,6 +31,68 @@ fn publish_requires_both_success_and_evidence() {
 }
 
 #[test]
+fn tests_receipt_requires_the_selected_syn_check_tests() {
+  let output = env::temp_dir().join(format!("workflow-receipt-{}", id()));
+  fs::File::create_new(&output).unwrap();
+  let steps: serde_json::Map<_, _> = TESTS
+    .iter()
+    .filter(|id| **id != "SynTests")
+    .map(|id| (id.to_string(), serde_json::json!({"outcome":"success"})))
+    .collect();
+  let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["check-workflows", "--receipt", "tests"])
+    .env("GITHUB_OUTPUT", &output)
+    .env("GITHUB_EVENT_NAME", "merge_group")
+    .env("GITHUB_RUN_ID", "321")
+    .env("GITHUB_RUN_ATTEMPT", "1")
+    .env("GITHUB_SHA", "a".repeat(40))
+    .env("CHECK_STEPS", serde_json::Value::Object(steps).to_string())
+    .output()
+    .unwrap();
+  assert_eq!(
+    (result.status.code(), String::from_utf8_lossy(&result.stderr).lines().next()),
+    (Some(1), Some("missing success for SynTests")),
+  );
+  assert_eq!(fs::read_to_string(&output).unwrap(), "");
+  fs::remove_file(output).unwrap();
+}
+
+#[test]
+fn workflow_receipts_pass_the_check_verifier() {
+  let dir = tempdir().unwrap();
+  let xtask = |args: &[&str]| {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    command
+      .args(args)
+      .current_dir(dir.path())
+      .env("GITHUB_EVENT_NAME", "merge_group")
+      .env("GITHUB_RUN_ID", "321")
+      .env("GITHUB_RUN_ATTEMPT", "1")
+      .env("GITHUB_SHA", "a".repeat(40));
+    command
+  };
+  for (lane, ids) in [("tests", TESTS), ("lints", LINTS)] {
+    let output = dir.path().join(format!("{lane}.out"));
+    fs::write(&output, "").unwrap();
+    let steps: serde_json::Map<_, _> =
+      ids.iter().map(|id| (id.to_string(), serde_json::json!({"outcome":"success"}))).collect();
+    let result = xtask(&["check-workflows", "--receipt", lane])
+      .env("GITHUB_OUTPUT", &output)
+      .env("CHECK_STEPS", serde_json::Value::Object(steps).to_string())
+      .output()
+      .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let receipt = fs::read_to_string(&output).unwrap();
+    fs::write(dir.path().join(format!("{lane}.json")), receipt.trim().strip_prefix("receipt=").unwrap()).unwrap();
+  }
+  let verified = xtask(&["check-verify", "tests.json", "lints.json"]).output().unwrap();
+  assert_eq!(
+    (String::from_utf8_lossy(&verified.stdout).as_ref(), String::from_utf8_lossy(&verified.stderr).as_ref()),
+    ("check-result=success\nfull-check=true\ncache-write=false\n", ""),
+  );
+}
+
+#[test]
 fn only_xtask_checkers_run_as_cargo() {
   let script = include_str!("../../../../scripts/check_fast_gates.sh");
   let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
@@ -41,6 +105,44 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
   ]);
+}
+
+const RECEIPT: &str =
+  "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
+const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
+                               scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
+                               cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
+
+/// Shared steps have the same digest after removing the split job's `id`.
+#[test]
+fn single_layout_digests_match_the_split_steps() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(repo.join(".github/workflows/ci.yml")).unwrap()).unwrap();
+  let mut split = vec![];
+  for job in ["check-tests", "check-lints"] {
+    for step in ci["jobs"][job]["steps"].as_array().unwrap() {
+      let mut step = step.clone();
+      if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
+        step["uses"] = serde_json::json!(action);
+      }
+      let label = step["name"].as_str().or(step["uses"].as_str()).unwrap().to_owned();
+      step.as_object_mut().unwrap().remove("id");
+      split.push((label, format!("{:x}", Sha256::digest(step.to_string()))));
+    }
+  }
+  let distinct = ["Swatinem/rust-cache", "cargo test"];
+  let mut checked = vec![];
+  for (name, hash) in SINGLE {
+    if distinct.contains(name) {
+      continue;
+    }
+    let found =
+      split.iter().find(|(label, _)| label == name).or_else(|| split.iter().find(|(label, _)| label.starts_with(name)));
+    assert_eq!(found.map(|(_, digest)| digest.as_str()), Some(*hash), "{name}");
+    checked.push(*name);
+  }
+  assert_eq!(checked.len(), SINGLE.len() - distinct.len());
+  assert!(checked.contains(&"syn-check tests"));
 }
 
 #[test]
@@ -66,7 +168,48 @@ fn workflow_and_local_drift_are_rejected() {
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
   let baseline = run();
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+  let sonar = ".github/workflows/sonarqube-cloud.yml";
+  let workflow = fs::read_to_string(repo.join(sonar)).unwrap();
+  let revision = workflow.split_once("sonarqube-scan-action@").unwrap().1.split_whitespace().next().unwrap();
+  let contract = "runner or event contract changed in sonarqube-cloud.yml";
+  let step = |name| format!("expected reviewed step: {name}\n{contract}");
   for (file, from, to, reason) in [
+    (sonar, "  push:", "  pull_request:\n  push:", contract),
+    (sonar, "branches: [main]", "branches: [topic]", contract),
+    (sonar, "ubuntu-latest", "self-hosted", contract),
+    (sonar, "contents: read", "contents: write", contract),
+    (sonar, "jobs:", "env:\n  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}\njobs:", contract),
+    (sonar, "    env:", "    env:\n      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}", contract),
+    (sonar, "    runs-on:", "    container: example/image:latest\n    runs-on:", contract),
+    (
+      sonar,
+      "        with:",
+      "        env:\n          EXTRA: ${{ secrets.SONAR_TOKEN }}\n        with:",
+      &step("actions/checkout"),
+    ),
+    (sonar, "cancel-in-progress: false", "cancel-in-progress: true", contract),
+    (sonar, "    runs-on:", "    continue-on-error: true\n    runs-on:", contract),
+    (sonar, "github.ref != 'refs/heads/main'", "false", &step("Skip other refs")),
+    (
+      sonar,
+      "github.ref == 'refs/heads/main' && env.HAS_TOKEN != 'true' && github.event_name ==",
+      "env.HAS_TOKEN != 'true' && github.event_name ==",
+      &step("Require token for dispatch"),
+    ),
+    (sonar, "    runs-on:", "    permissions: write-all\n    runs-on:", contract),
+    (sonar, "secrets.SONAR_TOKEN != ''", "true", contract),
+    (sonar, "exit 1", "exit 0", &step("Require token for dispatch")),
+    (sonar, "::notice::Skipping", "::error::Skipping", &step("Skip automatic analysis")),
+    (sonar, "fetch-depth: 0", "fetch-depth: 1", &step("actions/checkout")),
+    (sonar, "persist-credentials: false", "persist-credentials: true", &step("actions/checkout")),
+    (sonar, "origin refs/heads/main", "origin HEAD", &step("Read current main")),
+    (sonar, "steps.main.outputs.sha == github.sha", "true", &step("SonarSource/sonarqube-scan-action")),
+    (
+      sonar,
+      revision,
+      "v9",
+      "sonarqube-cloud.yml: invalid pin or cache policy for SonarSource/sonarqube-scan-action@v9",
+    ),
     (
       ci,
       "python3 scripts/condition_one_coverage.py",
@@ -74,6 +217,22 @@ fn workflow_and_local_drift_are_rejected() {
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
+    (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
+    (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "expected reviewed step: Workflow replays"),
+    (
+      ci,
+      "run: python3 scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- cargo test",
+      "run: cargo test",
+      "expected reviewed step: syn-check tests",
+    ),
+    (ci, "--step \"syn-check tests\"", "--step \"syn-check\"", "expected reviewed step: syn-check tests"),
+    (ci, SYN_CHECK_TESTS, "", "expected reviewed step: syn-check tests"),
+    (
+      ci,
+      RECEIPT,
+      &*format!("{RECEIPT}      - run: \"true\"\n"),
+      &*format!("expected {} reviewed steps, found {}", CHECK_TESTS.len(), CHECK_TESTS.len() + 1),
+    ),
     (ci, "elapsed * 2 > limit", "elapsed > limit", "layout=false"),
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
     (ci, "  check:\n", "  missing-check:\n", "invalid worker set"),
@@ -131,9 +290,26 @@ fn workflow_and_local_drift_are_rejected() {
     fs::write(&target, original.replacen(from, to, 1)).unwrap();
     let output = run();
     let error = String::from_utf8_lossy(&output.stderr);
+    if file == sonar {
+      assert_eq!(error, format!("{reason}\ninvalid diff or incomplete verification\n"));
+    }
     assert!(!output.status.success() && error.contains(reason), "{from}: {error}");
     fs::write(target, original).unwrap();
   }
+  let target = root.path().join(ci);
+  let original = fs::read_to_string(&target).unwrap();
+  let suppression = "      # Suppression comments are forbidden (#1044).";
+  assert!(original.contains(SYN_CHECK_TESTS) && original.contains(suppression));
+  let moved =
+    original.replacen(SYN_CHECK_TESTS, "", 1).replacen(suppression, &format!("{SYN_CHECK_TESTS}{suppression}"), 1);
+  fs::write(&target, moved).unwrap();
+  let output = run();
+  let error = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    !output.status.success() && error.lines().next() == Some("expected reviewed step: syn-check tests"),
+    "{error}"
+  );
+  fs::write(target, original).unwrap();
 }
 
 #[test]

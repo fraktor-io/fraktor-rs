@@ -461,7 +461,7 @@ if in_job condition-one-coverage; then
 fi
 if in_job fsm-timer-scan-coverage; then
   stage "[jobs] fsm-timer-scan-coverage"
-  python3 scripts/fsm_timer_scan_coverage.py --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
+  cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
 fi
 
 if in_job id-allocator; then
@@ -628,8 +628,12 @@ if in_scope fraktor-actor; then
 fi
 cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+# The package-cohesion replays run by manifest too, so every scope runs and checks them (#1171).
+stage "[rust 6/7] syn-check tests"
+mbt_run check "syn-check tests" cargo test -j "$jobs" --locked --manifest-path tools/syn-check/Cargo.toml
 # A scoped run checks the replays of the packages it tested.
 if [ "$scope" = all ]; then
   mbt_check check
@@ -708,6 +712,8 @@ if in_scope fraktor-actor; then
   mbt_run no-std-reentry "no-std reentry verify (#689)" cargo test -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
   mbt_run no-std-reentry "no-std reentry verify (#689)" cargo test -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
   cargo check -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
+  mbt_run no-std-reentry "wasm browser host verify (#765)" cargo test -j "$jobs" --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
+  cargo build -j "$jobs" --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
   mbt_check no-std-reentry
 else
   skip "${rust_stages[6]}" "fraktor-actor is not in the scope"
@@ -715,12 +721,9 @@ else
 fi
 
 if [ "$scope" = all ]; then
-  stage "[rust 6/7] syn-check tests"
-  cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
   lock_issues
 else
-  skip "${syn_check_stages[0]}" "tools/syn-check did not change"
   skip "${syn_check_stages[1]}" "tools/syn-check did not change"
   skip "${syn_check_stages[3]}" "tools/syn-check did not change"
 fi

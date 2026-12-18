@@ -34,7 +34,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::{
-  async_map::{MapAsyncUnorderedStage, StageFuture},
+  async_map::{map_async_unordered::MapAsyncUnorderedStage, StageFuture},
   async_time::StageTimerRegistry,
   kernel::{error::StreamError, supervision::SupervisionDecider},
 };

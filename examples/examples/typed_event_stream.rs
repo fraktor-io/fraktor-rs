@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::actor::{
   dead_letter::SuppressedDeadLetter, logging::LogLevel, setup::ActorSystemSetup, Dropped as ClassicDropped,
   LoggingSettings,
 };
-use fraktor_actor_typed::{adapter::TypedActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed::{adapter::typed::TypedActorRefOps, behavior::Behaviors};
 use fraktor_examples::{
   run_example,
   typed_event_stream::{all_dead_letter_listener, dead_letter_listener, unhandled_worker, DemoMessage},

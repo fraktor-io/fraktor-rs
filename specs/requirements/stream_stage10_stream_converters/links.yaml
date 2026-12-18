@@ -42,7 +42,7 @@ scenarios:
     - sinkUpstreamFinish
     - sinkUpstreamFails
     - readerSeeMarker
-    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
+    mbt_excluded_reason: pending-issue:#1209 the asInputStream and asOutputStream stages lack a production path for this replay (#702).
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:70-111
@@ -51,25 +51,30 @@ scenarios:
     quint_runs:
     - inputStreamAbruptStopWakesReaderTest
     - inputStreamCloseCompletesStageTest
+    - inputStreamCloseDropsDetachedChunkTest
     quint_invariants:
     - stoppedStageWakesReader
+    - ackOnlyAfterChunkConsumed
     quint_actions:
     - sinkAbruptStop
     - readerInit
     - readerSeeMarker
     - sinkOnPush
     - readerClose
-    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
+    - readerTakeChunk
+    - readerPartialRead
+    mbt_excluded_reason: pending-issue:#1209 the asInputStream and asOutputStream stages lack a production path for this replay (#702).
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
-    - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-206
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-207
   SCN-SSC-003:
     quint_runs:
     - outputStreamWritesAndClosesTest
     - outputStreamStopReleasesBlockedWriterTest
     quint_invariants:
     - permitsConserved
+    - writerBlockedOnlyWithoutPermits
     - stoppedStageReleasesWriter
     quint_actions:
     - writerWrite
@@ -77,7 +82,7 @@ scenarios:
     - stageEmitSend
     - writerClose
     - outStageStops
-    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
+    mbt_excluded_reason: pending-issue:#1209 the asInputStream and asOutputStream stages lack a production path for this replay (#702).
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-121
@@ -153,6 +158,24 @@ negative_control_runs:
     - stoppedStageReleasesWriter
     mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
       CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugCloseAcksDetachedChunkTest:
+    ears_ids:
+    - EARS-SSC-002
+    breaks:
+    - ackOnlyAfterChunkConsumed
+    mbt_excluded_reason: pending-issue:#1209 bugCloseAcksDetachedChunkTest is a broken mode checked by quint test until the asInputStream stage exists to replay it (#702).
+  bugFinishChunkWithoutAckTest:
+    ears_ids:
+    - EARS-SSC-002
+    breaks:
+    - ackOnlyAfterChunkConsumed
+    mbt_excluded_reason: pending-issue:#1209 bugFinishChunkWithoutAckTest is a broken mode checked by quint test until the asInputStream stage exists to replay it (#702).
+  bugEmitStrandsBlockedWriterTest:
+    ears_ids:
+    - EARS-SSC-005
+    breaks:
+    - writerBlockedOnlyWithoutPermits
+    mbt_excluded_reason: pending-issue:#1209 bugEmitStrandsBlockedWriterTest is a broken mode checked by quint test until the asOutputStream stage exists to replay it (#702).
   bugCloseStreamTwiceTest:
     ears_ids:
     - EARS-SSC-007

@@ -24,7 +24,7 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutException, timing::timeout::Timeout};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  adapter::{ClassicActorRefOps, TypedActorRefOps},
+  adapter::{classic::ClassicActorRefOps, typed::TypedActorRefOps},
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };

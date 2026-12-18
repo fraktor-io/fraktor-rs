@@ -93,7 +93,7 @@ impl WakeSignal for ManualWakeSignal {
   /// this example's own thread can raise the signal, so a wait could never be woken early; the
   /// loop drives the system with `run_until_idle`, which delivers until nothing is left instead
   /// of sleeping on the signal. A real port must sleep, as `CondvarSignal` in
-  /// `crates/fraktor-actor-adaptor-std/src/dispatch.rs` does.
+  /// `crates/fraktor-actor-adaptor-std/src/condvar/signal.rs` does.
   fn wait(&self, _max: Duration) -> bool {
     self.raised.swap(false, Ordering::AcqRel)
   }

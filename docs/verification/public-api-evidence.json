@@ -172,6 +172,22 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "bounded-control-aware-queue": {
+    "mbt": [
+      "control-aware-mailbox"
+    ],
+    "scope": "The bounded control-aware mailbox queue that new and with_push_timeout assemble from a capacity, a lock and a push time-out: control messages leave ahead of the others, and the queue never holds more than its capacity."
+  },
+  "bounded-priority-queue": {
+    "mbt": [
+      "priority-mailbox"
+    ],
+    "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
+  },
+  "bounded-queue-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "BoundedQueue holds at most its capacity in first-in, first-out order. The mailbox-selection and routed-startup MBT replays build it through BoundedQueue::new, but the evidence checker misses how they read their traces (a fixture loaded outside the test body, and the TestRunner and run_test shape). #1247 extends the checker so those replays count."
+  },
   "calling-thread-lock": {
     "lean": [
       "tools/lean/CallingThreadLock/Proofs.lean#decide_refines"
@@ -492,9 +508,51 @@
     ],
     "scope": "スレッドプール dispatcher の住人の出入り、停止の予約（UNSCHEDULED・SCHEDULED・RESCHEDULED）、停止の予約の拒否、実行器の作り直し、系の終了。Rust の DispatcherLifecycle の各操作が Quint の遷移を詳細化することを Lean で証明し、本物の LazyDispatcherExecutor と scheduler で再生する。"
   },
-  "dns-settings-validation": {
-    "exclude": "pending-issue:#1127",
-    "reason": "DNS の設定値を検査し、名前サーバのアドレスを解析する操作。PBT か Lean 4 による検証を #1127 で追う。"
+  "dns-nameserver-address": {
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#rendered_numeric_addresses_parse_to_the_rendered_host_and_port",
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#random_address_texts_match_the_pekko_regex_model",
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#a_bare_ipv6_address_ending_in_decimal_digits_splits_at_its_last_colon"
+    ],
+    "scope": "DnsSettings::parse_nameserver_address on seeded random inputs: rendered IPv4 (zero-padded), bracketed IPv6 and IPv4-mapped addresses with and without a port parse to the rendered host and port (53 by default), and random token texts and bare IPv6 texts match a model of Pekko's lazy regex split (DnsSettings.scala:173) with the InvalidPort, UnsupportedHost and Unparseable rejections."
+  },
+  "dns-settings-values": {
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#dns_settings_values_match_the_pekko_field_order_model",
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#each_mutated_model_is_rejected_on_the_first_failure_it_changes"
+    ],
+    "scope": "DnsSettingsValues::new on seeded random configurations and hosts matches a model of Pekko's class DnsSettings field order (DnsSettings.scala:61-157): Ok with every resolved field exactly when each setting is valid, otherwise the DnsSettingsError of the first invalid setting, with the host name servers read only for nameservers = default and resolv.conf read at most once. Seven mutated models, at least one per DnsSettingsError variant plus one that reorders the checks, are each rejected on a named case."
+  },
+  "dns-ttl": {
+    "lean": [
+      "tools/lean/DnsTtl/Proofs.lean#from_positive_rejects_zero",
+      "tools/lean/DnsTtl/Proofs.lean#from_positive_keeps_positive",
+      "tools/lean/DnsTtl/Proofs.lean#cache_policy_rejects_zero",
+      "tools/lean/DnsTtl/Proofs.lean#cache_policy_keeps_positive"
+    ],
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#ttl_from_positive_accepts_exactly_the_non_zero_durations_unchanged"
+    ],
+    "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
+  },
+  "erased-actor-context-pending": {
+    "exclude": "pending-issue:#1242",
+    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+  },
+  "erased-actor-context-replayed": {
+    "mbt": [
+      "actor-context-adapter-ask",
+      "actor-context-adapter-real-system",
+      "actor-context-log-real-system",
+      "actor-context-timers",
+      "actor-timers-real-system",
+      "stash-unstash-failure",
+      "typed-classic-adapter",
+      "typed-context-delegate-resolver",
+      "typed-pool-router",
+      "typed-watch-lifecycle"
+    ],
+    "scope": "Each ErasedActorContext method is reached on the real replay path of one of these MBT runs: actor-context-adapter-ask reaches ask_erased, message_adapter_erased, and spawn_message_adapter_erased; actor-context-timers reaches schedule_once_erased and timer_scheduler_erased; actor-context-log-real-system reaches log and set_logger_name; typed-watch-lifecycle reaches watch_ref, unwatch_ref, and watch_ref_with; actor-context-adapter-real-system reaches stop_child; typed-context-delegate-resolver reaches on_unhandled; typed-classic-adapter reaches classic_actor_of and self_ref; typed-pool-router reaches children; stash-unstash-failure reaches forget_behavior_on_failure; actor-timers-real-system restarts an actor and reaches cancel_all_timers, now_monotonic, and restart_stash_capacity."
   },
   "event-sink-replacement": {
     "mbt": [
@@ -817,6 +875,19 @@
       "crates/fraktor-stream-kernel/specs/actor_ref_backpressure_source.qnt#handleOwnedOutOfType"
     ],
     "scope": "単独所有の actor メッセージを型消去した所有値として配送し、下流で Clone を持たない元の型の値を取り出せる。"
+  },
+  "message-queue": {
+    "mbt": [
+      "bounded-push-wait",
+      "control-aware-mailbox",
+      "mailbox-send-admission",
+      "priority-mailbox"
+    ],
+    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
+  },
+  "message-queue-enqueue-first-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "MessageQueue::enqueue_first puts envelopes back ahead of the queue for Mailbox::send_first. The receive-timeout-schedule MBT replay drives it, but the evidence checker misses that replay's TestRunner and run_test shape. #1247 extends the checker so it counts."
   },
   "message-shared-payload": {
     "mbt": [
@@ -1765,6 +1836,28 @@
       "crates/fraktor-actor-typed/specs/stash_buffer.qnt#enforceCapacityTest"
     ],
     "scope": "容量 3 を [1, 2, 3] で埋めると、try_stash(4) は Err(StashOverflowException) を返す。続く for_each の列は [1, 2, 3] のままで、unstash_all は 1、2、3 の順に配送して空にする。実 ActorSystem で stash_buffer_replays_overflow_and_preservation が照合する。内部の満杯判定を空き容量の計算に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
+  },
+  "std-condvar-queue-condition": {
+    "mbt": [
+      "std-condvar-queue"
+    ],
+    "scope": "CondvarQueueCondition enrolls waiters in arrival order, sends each signal to the waiter that enrolled first and a signal-all to every waiter enrolled at that moment, keeps a signal that reaches a ticket before its wait starts, and drops a timed-out waiter from the queue. The std-condvar-queue MBT replays these steps against the real condition."
+  },
+  "std-condvar-signal": {
+    "mbt": [
+      "std-boundary"
+    ],
+    "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
+  },
+  "std-condvar-thread-pool-factories-pending": {
+    "exclude": "pending-issue:#1212",
+    "reason": "No evidence profile maps to the condition and wake-signal factories, the thread-pool executor factory and its built-in dispatcher sizes, or scaled_pool_size. #1212 maps the existing dispatcher and bounded-queue replays where they drive these operations and adds PBT evidence for the pool size."
+  },
+  "std-thread-pool-executor": {
+    "mbt": [
+      "std-thread-pool"
+    ],
+    "scope": "ThreadPoolExecutor queues tasks first in first out until shutdown and then rejects them, runs the tasks already queued after shutdown or drop, and replaces a thread that a panicking task ends with the next numbered thread. The std-thread-pool MBT replays these steps against a real one-thread pool and StdThreadFactory."
   },
   "stored-value": {
     "exclude": "pure-dto-accessor",
@@ -2937,6 +3030,20 @@
     ],
     "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
   },
+  "typed-adapter-ops-pending": {
+    "exclude": "pending-issue:#1232",
+    "reason": "No MBT replay calls ClassicActorContextOps::watch_typed, unwatch_typed, or stop_typed, or TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  },
+  "typed-classic-adapter-ops": {
+    "mbt": [
+      "classic-actor-system-to-typed",
+      "message-adaption-failure",
+      "typed-children-sweep",
+      "typed-classic-adapter",
+      "typed-pipe-to-self-deferred"
+    ],
+    "scope": "Each adapter operation is called on the replay path of one of these MBT runs: typed-classic-adapter calls ClassicActorContextOps::spawn_anonymous, ClassicActorRefOps::to_typed, TypedActorContextOps::actor_of, and TypedActorRefOps::to_classic; message-adaption-failure calls ClassicActorContextOps::spawn; typed-pipe-to-self-deferred calls ClassicActorSystemOps::spawn; typed-children-sweep calls ClassicActorSystemOps::spawn_anonymous; classic-actor-system-to-typed calls TypedActorSystemOps::to_classic."
+  },
   "typed-adapter-terminate": {
     "mbt": [
       "classic-actor-system-to-typed"
@@ -3657,5 +3764,23 @@
       "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
     ],
     "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
+  },
+  "remote-watcher-runtime": {
+    "mbt": [
+      "remote-watcher"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#countsNonNegative",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#singleAddressTerminated",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#publicationSerialized",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+    ],
+    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
+  },
+  "remote-watcher-pending": {
+    "exclude": "pending-issue:#464",
+    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
   }
 }

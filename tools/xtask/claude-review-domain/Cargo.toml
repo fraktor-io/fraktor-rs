@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# Decisions of the advisory Claude review workflow: `#![no_std]` with zero dependencies.
+# `decide` is extracted to Lean (`tools/lean/targets/ClaudeReview.json`).
+
+[package]
+name = "claude-review-domain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]

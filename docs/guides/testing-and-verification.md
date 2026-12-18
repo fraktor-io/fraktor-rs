@@ -73,6 +73,9 @@ The authoritative reference for per-layer MBT definitions (Plan B), acceptance c
 - **One file per registry entry**:
   - Add new entries as one file each under `ledger/mbt-targets/<ID>.json`, `mbt-replays/<replay-ID>.json`, and `quint-verify/<spec>.json`. Monolithic files (such as `mbt-targets.json`) are deprecated (#1417); do not append to them.
   - Source: Design and implementation (2026-12-06, #1341, #1417, #1458, `docs/design/issue-1341-registry-split.md`).
+- Define one `FIXTURE` per spec in `scripts/quint_fixtures/<name>.py`. The runner discovers modules by name, so new fixtures need no registry edit.
+  Use `actor_fixture` for the default actor paths or `Fixture(spec=..., out=..., ...)` for custom paths.
+  Run `python3 scripts/quint_run_fixtures.py <name>` to generate the traces. Repeat with `--check` to compare them.
 - **Role of mutation testing (`cargo-mutants`)**:
   - Use `cargo-mutants` alongside `.qnt` mutants and hand-written mutations according to purpose. Because `cargo-mutants` is heavy, it is not a required PR gate; run diff-scoped checks on PRs and full runs manually or on schedule.
   - Source: Owner (2026-12-05, #1007, #1016).

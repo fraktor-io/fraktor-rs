@@ -16,7 +16,8 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE,
+  SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -122,18 +123,21 @@ fn digest(value: &Value) -> String {
 
 fn steps_match(job: &Value, expected: &[(&str, &str)]) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
-  steps.len() == expected.len()
-    && steps.iter().zip(expected).all(|(step, (name, hash))| {
-      let mut normalized = step.clone();
-      if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
-        normalized["uses"] = json!(action);
-      }
-      if digest(&normalized) != *hash {
-        eprintln!("expected reviewed step: {name}");
-        return false;
-      }
-      true
-    })
+  let reviewed = steps.iter().zip(expected).all(|(step, (name, hash))| {
+    let mut normalized = step.clone();
+    if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
+      normalized["uses"] = json!(action);
+    }
+    if digest(&normalized) != *hash {
+      eprintln!("expected reviewed step: {name}");
+      return false;
+    }
+    true
+  });
+  if reviewed && steps.len() != expected.len() {
+    eprintln!("expected {} reviewed steps, found {}", expected.len(), steps.len());
+  }
+  reviewed && steps.len() == expected.len()
 }
 
 fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {
@@ -286,13 +290,16 @@ fn validate(needs: Option<Value>) -> Check {
       continue;
     }
     let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
+    if name == "ignored-tests.yml" {
+      ignored_tests(&doc)?;
+    }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
   }
-  for (name, _) in EVENTS {
+  for name in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
     }
@@ -341,7 +348,22 @@ fn events(name: &str, doc: &Value) -> bool {
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
-  if expected.is_some() {
+  if name == "sonarqube-cloud.yml" {
+    let scan = &doc["jobs"]["scan"];
+    if on != &json!({"push":{"branches":["main"]},"schedule":[{"cron":"47 2 * * *"}],"workflow_dispatch":null})
+      || doc["permissions"] != json!({"contents":"read"})
+      || doc.get("env").is_some()
+      || doc.get("defaults").is_some()
+      || doc["concurrency"] != json!({"group":"sonarqube-cloud-${{ github.ref }}","cancel-in-progress":false})
+      || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
+      || !scan.as_object().is_some_and(|job| {
+        job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
+      })
+      || !steps_match(scan, SONAR)
+    {
+      return false;
+    }
+  } else if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
@@ -551,6 +573,23 @@ fn parity(ci: &Value) -> Check {
       for line in run.replace("\\\n", " ").lines() {
         compare_line(line, flags, &log, SELECTED.contains(name) || *name == "no-std-reentry")?;
       }
+    }
+  }
+  Ok(())
+}
+
+fn ignored_tests(doc: &Value) -> Check {
+  let steps = doc["jobs"]["run"]["steps"].as_array().ok_or("ignored-tests.yml: missing run steps")?;
+  for &(step, condition, command) in IGNORED_TESTS {
+    let mut named = steps.iter().filter(|s| s["name"] == step);
+    let Some(target) = named.next().filter(|s| s["run"] == command && named.next().is_none()) else {
+      return Err(format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast").into());
+    };
+    if target.get("if") != condition.map(Value::from).as_ref() {
+      return Err(format!("ignored-tests.yml: {step} has an unexpected condition").into());
+    }
+    if target.get("continue-on-error").is_some() {
+      return Err(format!("ignored-tests.yml: {step} must propagate failures").into());
     }
   }
   Ok(())

@@ -15,9 +15,14 @@ use std::{
 
 use fraktor_actor_typed::behavior::Signal;
 use fraktor_examples::typed_iot_tutorial::{
-  Device, DeviceCommand, DeviceCoordinator, DeviceGroup, DeviceGroupCommand, DeviceGroupQuery, DeviceGroupQueryCommand,
-  DeviceManagerCommand, DeviceRegistered, IotSupervisor, ReplyDeviceList, RespondAllTemperatures, RespondTemperature,
-  TemperatureReading, TemperatureRecorded,
+  device::{Device, DeviceCommand, RespondTemperature, TemperatureRecorded},
+  device_coordinator::{
+    DeviceCoordinator, DeviceManagerCommand, DeviceRegistered, ReplyDeviceList, RespondAllTemperatures,
+    TemperatureReading,
+  },
+  device_group::{DeviceGroup, DeviceGroupCommand},
+  device_group_query::{DeviceGroupQuery, DeviceGroupQueryCommand},
+  IotSupervisor,
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
