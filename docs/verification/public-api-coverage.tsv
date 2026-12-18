@@ -634,6 +634,14 @@ pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::use
 pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::with_seq(mut self, seq: u64) -> Self	remote-reliable-delivery
 pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::without_seq(mut self) -> Self	remote-reliable-delivery
 pub const fn fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::new(resend_buffer_capacity: usize, sys_resend_limit: usize) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::address(&self) -> &Address	stored-value
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::uid(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::is_publishing_address_terminated(&self) -> bool	remote-watcher-runtime
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::is_stopped(&self) -> bool	remote-watcher-runtime
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::new(failure_detector: FailureDetectorRegistry<Address, F, D>) -> Self	remote-watcher-runtime
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::counts(watching: usize, watching_nodes: usize) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching_nodes(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::new() -> Self	remote-idle-shutdown
 pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::phase(&self) -> TransportShutdownPhase	remote-idle-shutdown
 pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::streams_timeout_armed(&self) -> bool	remote-idle-shutdown
@@ -1430,6 +1438,7 @@ pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDI
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDINARY_STREAM_ID: u8	remote-flush-and-large-stream
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
+pub const fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::EMPTY: Self	data-value
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::MAX_SUPPORTED: u32	remote-heavy-hitters
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
@@ -1662,6 +1671,8 @@ pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect	remote
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError	remote-reliable-delivery
+pub enum fraktor_remote_kernel::kernel::remote_watcher::WatchCommand	remote-watcher-pending
+pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	remote-watcher-pending
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::system_message::DeliveryCallback	remote-system-message-runtime
@@ -4293,6 +4304,24 @@ pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::clear(
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::is_empty(&self) -> bool	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::handle(&mut self, event: DeliveryEvent) -> Result<Vec<DeliveryEffect>, Box<HopelessAssociationError>>	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::new(initial_uid: Option<i32>, refuse_uid: Option<i32>, config: SupervisorConfig) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>>	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::new(address: Address, path: impl Into<String>, uid: u64) -> Self	data-value
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&self) -> &str	stored-value
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::deferred_command_count(&self) -> usize	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::emitted_address_terminated_count(&self, address: &Address) -> u32	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::finish_address_terminated_publication(&mut self) -> Vec<WatchCommand>	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::node_state(&self, address: &Address) -> WatchedNodeState	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::quarantine_node(&mut self, address: &Address)	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_node_unreachable(&mut self, address: &Address, known_uid: Option<u64>) -> Option<(UnreachableDecision, Vec<WatcherEffect>)>	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_unreachable(&mut self) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::recover_reachable(&mut self, address: &Address) -> Option<RecoveryDecision>	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stats(&self) -> WatcherStats	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stop(&mut self)	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool, address_terminated: bool) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::unwatch_remote(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> (ReentrancyDecision, bool, Vec<WatcherEffect>)	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::watch_remote(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> (ReentrancyDecision, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_flush_finished(&mut self, timeout_scheduled: bool)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_stream_completed(&mut self, stream_id: u8)	remote-idle-shutdown
@@ -6935,6 +6964,16 @@ pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::resend_b
 pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::retry_gate_closed_for_ms: u64	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::sys_resend_limit: usize	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::sys_resend_timeout_ms: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Unwatch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Watch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::NotifyTerminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ReWatch { watchee: RemoteActorRefId }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpectedFirstHeartbeat { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendHeartbeat { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendUnwatch { watchee: RemoteActorRefId }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendWatch { watchee: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Active	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Removed	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::StoppedIdle	remote-idle-shutdown
@@ -7709,6 +7748,7 @@ pub mod fraktor_remote_kernel::kernel::large_message	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel::kernel::reliable_delivery	remote-reliable-delivery
+pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
@@ -8313,6 +8353,9 @@ pub struct fraktor_remote_kernel::kernel::reliable_delivery::DeliveryAck	remote-
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig	remote-reliable-delivery
+pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId	data-value
+pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher<F, D>	remote-watcher-runtime
+pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-value
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation	remote-idle-shutdown
