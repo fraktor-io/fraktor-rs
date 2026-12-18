@@ -81,18 +81,63 @@ theorem next_run_may_repair :
     pr_readiness_domain.delivery.may_send .Idle = ok true ∧
       pr_readiness_domain.delivery.must_repair .Idle = ok false := ⟨rfl, rfl⟩
 
-/-! One GitHub call. Only a read that the client stopped waiting for is repeated, at most twice,
-after 1 s and then 2 s. A status write is never repeated: a write whose response was lost stays
-`InFlight` until a reread or the next run observes it. -/
+open pr_readiness_domain.reconcile
+
+theorem fatal_reconcile_fails (scan : Scan) (fatal repair : Bool)
+    (h : scan = .Failed ∨ fatal = true) :
+    reconcile_outcome scan fatal repair = ok Reconcile.Failure := by
+  rcases h with rfl | rfl
+  · rfl
+  · cases scan <;> rfl
+
+theorem nonfatal_reconcile_never_fails (scan : Scan) (repair : Bool)
+    (h : scan ≠ .Failed) :
+    reconcile_outcome scan false repair ≠ ok Reconcile.Failure := by
+  cases scan <;> cases repair <;> simp_all [reconcile_outcome]
+
+theorem repair_warns (scan : Scan) (repair : Bool) (h : scan ≠ .Failed)
+    (pending : scan = .Deferred ∨ repair = true) :
+    reconcile_outcome scan false repair = ok Reconcile.Warning := by
+  cases scan <;> cases repair <;> simp_all [reconcile_outcome]
+
+theorem clean_reconcile_succeeds :
+    reconcile_outcome .Complete false false = ok Reconcile.Success := by rfl
+
+theorem write_refused_iff_non_2xx (status : U16) :
+    refused_status status = ok true ↔ ¬ (200#u16 ≤ status ∧ status ≤ 299#u16) := by
+  by_cases lower : 200#u16 ≤ status <;> by_cases upper : status ≤ 299#u16 <;>
+    simp [refused_status, lower, upper, bind_ok]
+
+theorem retryable_status_iff (status : U16) (secondary : Bool) :
+    retryable_status status secondary = ok true ↔
+      status = 429#u16 ∨ status = 502#u16 ∨ status = 503#u16 ∨ status = 504#u16 ∨
+        (status = 403#u16 ∧ secondary = true) := by
+  unfold retryable_status
+  repeat' split
+  all_goals simp_all
+
+theorem refused_write_outcome (current allObserved : Bool) :
+    (check_refusal current allObserved >>= refusal_fatal >>=
+      fun fatal => reconcile_outcome .Complete fatal true) =
+      ok (if current || !allObserved then Reconcile.Failure else Reconcile.Warning) := by
+  cases current <;> cases allObserved <;>
+    simp [check_refusal, refusal_fatal, reconcile_outcome, bind_ok]
+
+theorem unverified_refusal_is_fatal :
+    refusal_fatal .Unverified = ok true := by simp [refusal_fatal]
+
+/-! Timed-out reads and explicitly refused transient writes have at most three attempts.
+A timed-out write stays in flight until a reread or the next run observes it. -/
 
 theorem read_timeout_raised :
     pr_readiness_domain.retry.timeout_ms .Read = ok 12000#u64 ∧
       pr_readiness_domain.retry.timeout_ms .Write = ok 3000#u64 := ⟨rfl, rfl⟩
 
-theorem write_never_retried (failure : pr_readiness_domain.retry.Failure)
+theorem write_retry_iff (failure : pr_readiness_domain.retry.Failure)
     (attempt : pr_readiness_domain.retry.Attempt) :
-    pr_readiness_domain.retry.retry .Write failure attempt = ok none := by
-  cases failure <;> cases attempt <;> rfl
+    pr_readiness_domain.retry.retry .Write failure attempt ≠ ok none ↔
+      failure = .RetryableRefusal ∧ attempt ≠ .Third := by
+  cases failure <;> cases attempt <;> simp [pr_readiness_domain.retry.retry]
 
 theorem fatal_never_retried (call : pr_readiness_domain.retry.Call)
     (attempt : pr_readiness_domain.retry.Attempt) :
@@ -109,8 +154,7 @@ theorem third_attempt_is_last (call : pr_readiness_domain.retry.Call)
     pr_readiness_domain.retry.retry call failure .Third = ok none := by
   cases call <;> cases failure <;> rfl
 
-/-- Every retry moves to the next attempt and doubles the wait, so a call ends after at most three
-attempts and 3 s of waiting. -/
+/-- Each retry advances one attempt. The CLI may wait longer to honor Retry-After. -/
 theorem retry_schedule (call : pr_readiness_domain.retry.Call)
     (failure : pr_readiness_domain.retry.Failure) (attempt : pr_readiness_domain.retry.Attempt) :
     pr_readiness_domain.retry.retry call failure attempt = ok none ∨

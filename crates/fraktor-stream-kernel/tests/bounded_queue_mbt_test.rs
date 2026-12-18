@@ -39,7 +39,7 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{OverflowStrategy, SourceStage},
   shape::InletId,
-  stage::{AsyncFeedback, CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  stage::{callback::AsyncFeedback, CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
 };
 use serde::Deserialize;
 

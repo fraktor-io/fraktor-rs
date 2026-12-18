@@ -12,7 +12,7 @@ The upstream reference is Apache Pekko v2.0.0 commit `9fbd2283b1cf701c90a1223bf6
 
 | Design basis | Pekko v2.0.0 | Integration point in fraktor |
 | --- | --- | --- |
-| Extension lookup and `/system/IO-TCP` | [`IO.scala:24-36`][io], [`Tcp.scala:608-668`][tcp-settings] | Type-unique extension registration [`actor_system_extensions.rs:66-115`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs#L66) and [`system_actor_of`][system-actor] |
+| Extension lookup and `/system/IO-TCP` | [`IO.scala:24-36`][io], [`Tcp.scala:608-668`][tcp-settings] | Type-unique extension registration [`actor_system_extensions.rs:66-115`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs#L66) and [`system_actor_of`][system-actor] |
 | Socket registration, readiness notification, capacity | [`SelectionHandler.scala:59-81,161-197,255-279,367-384`][selection] | Port `core::net` usage example [`nameserver_address_parser.rs:66`](../../crates/fraktor-actor-port/src/dns/nameserver_address_parser.rs#L66). Kernel already has [`io.rs:1-3`](../../crates/fraktor-actor-kernel/src/kernel/io.rs#L1) |
 | Local child actors, sender, DeathWatch, timers | [`TcpManager.scala:57-69`][tcp-manager], [`TcpIncomingConnection.scala:30-45`][tcp-incoming], [`TcpOutgoingConnection.scala:52-62,108-152`][tcp-outgoing] | [`ActorContext::watch`][watch], [`Scheduler::schedule_once_message`][scheduler], [`ActorRef::tell`][tell] |
 | Read/write bytes and messages | [`TcpConnection.scala:263-306,439-504`][connection] | [`ByteString::from_array`][bytes], [`ByteString::copy_to_buffer_from`][bytes-copy], [`Message::new`][message], and [`Message::is_same_instance`][message-identity] |
@@ -414,7 +414,7 @@ Prepare each wave's replay according to its `mode` in `mbt-replays/`. For fixtur
 [connection-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala#L97-L917
 [integration-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala#L42-L227
 [listener-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala#L38-L144
-[system-actor]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_guardians.rs#L103
+[system-actor]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/guardians.rs#L103
 [watch]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L721
 [receive-timeout]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L875
 [scheduler]: ../../crates/fraktor-actor-kernel/src/kernel/actor/scheduler/scheduler_trait.rs#L73

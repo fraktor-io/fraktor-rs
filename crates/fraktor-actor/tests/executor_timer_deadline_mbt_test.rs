@@ -53,7 +53,8 @@ use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, ScheduleError};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, Fsm, FsmState, FsmView, Props, ReceiveTimeout, ReceiveTimeoutSetting, SchedulerSettings,
+  fsm::{Fsm, FsmState, FsmView},
+  Actor, ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting, SchedulerSettings,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

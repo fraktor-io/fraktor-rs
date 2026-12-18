@@ -326,30 +326,30 @@ structure extension.preparation_order.PreparationOrder (K : Type _) (S :
   Type _) where
   steps : alloc.vec.Vec (K × S)
 
-/-- [fraktor_actor_kernel_domain::fsm::fsm_stop_kind::FsmStopKind]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_stop_kind.rs', lines 24:0-31:1
+/-- [fraktor_actor_kernel_domain::fsm::stop_kind::FsmStopKind]
+    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/stop_kind.rs', lines 24:0-31:1
     Visibility: public -/
 @[discriminant isize]
-inductive fsm.fsm_stop_kind.FsmStopKind where
-| Normal : fsm.fsm_stop_kind.FsmStopKind
-| Shutdown : fsm.fsm_stop_kind.FsmStopKind
-| Failure : fsm.fsm_stop_kind.FsmStopKind
+inductive fsm.stop_kind.FsmStopKind where
+| Normal : fsm.stop_kind.FsmStopKind
+| Shutdown : fsm.stop_kind.FsmStopKind
+| Failure : fsm.stop_kind.FsmStopKind
 
-/-- [fraktor_actor_kernel_domain::fsm::fsm_machine_state::FsmMachineState]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_machine_state.rs', lines 36:0-75:1
+/-- [fraktor_actor_kernel_domain::fsm::machine_state::FsmMachineState]
+    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/machine_state.rs', lines 36:0-75:1
     Visibility: public -/
-structure fsm.fsm_machine_state.FsmMachineState where
+structure fsm.machine_state.FsmMachineState where
   state : Std.U32
   data : Std.U32
-  stop_reason : Option fsm.fsm_stop_kind.FsmStopKind
+  stop_reason : Option fsm.stop_kind.FsmStopKind
   next_state_data : Option Std.U32
   alive : Bool
   handler_calls : Std.U32
   since_clear : Std.U32
-  last_handler_reason : Option fsm.fsm_stop_kind.FsmStopKind
+  last_handler_reason : Option fsm.stop_kind.FsmStopKind
   last_handler_state : Std.U32
   last_handler_data : Std.U32
-  last_stop_arg_reason : Option fsm.fsm_stop_kind.FsmStopKind
+  last_stop_arg_reason : Option fsm.stop_kind.FsmStopKind
   last_stop_arg_state : Std.U32
   last_stop_arg_data : Std.U32
   last_from : Std.U32
@@ -359,19 +359,19 @@ structure fsm.fsm_machine_state.FsmMachineState where
   notified_on_last_step : Bool
   stayed_on_last_step : Bool
 
-/-- [fraktor_actor_kernel_domain::fsm::fsm_termination_decision::FsmTerminationDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_termination_decision.rs', lines 27:0-36:1
+/-- [fraktor_actor_kernel_domain::fsm::termination_decision::FsmTerminationDecision]
+    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/termination_decision.rs', lines 27:0-36:1
     Visibility: public -/
-structure fsm.fsm_termination_decision.FsmTerminationDecision where
+structure fsm.termination_decision.FsmTerminationDecision where
   proceed : Bool
   invoke_handler : Bool
   use_target_state : Bool
   use_new_data : Bool
 
-/-- [fraktor_actor_kernel_domain::fsm::fsm_transition_decision::FsmTransitionDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_transition_decision.rs', lines 28:0-37:1
+/-- [fraktor_actor_kernel_domain::fsm::transition_decision::FsmTransitionDecision]
+    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/transition_decision.rs', lines 28:0-37:1
     Visibility: public -/
-structure fsm.fsm_transition_decision.FsmTransitionDecision where
+structure fsm.transition_decision.FsmTransitionDecision where
   moved : Bool
   reported : Bool
   clears_stop_reason : Bool
@@ -470,35 +470,33 @@ structure pattern.reset_timeout_backoff.ResetTimeoutBackoff where
   max_reset_timeout : core.time.Duration
   current : core.time.Duration
 
-/-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_setting::ReceiveTimeoutSetting]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_setting.rs', lines 31:0-38:1
+/-- [fraktor_actor_kernel_domain::receive_timeout::setting::ReceiveTimeoutSetting]
+    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/setting.rs', lines 31:0-38:1
     Visibility: public -/
 @[discriminant isize]
-inductive receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting where
-| Undefined : receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
-| Infinite : receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
-| Finite :
-  core.time.Duration →
-  receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
+inductive receive_timeout.setting.ReceiveTimeoutSetting where
+| Undefined : receive_timeout.setting.ReceiveTimeoutSetting
+| Infinite : receive_timeout.setting.ReceiveTimeoutSetting
+| Finite : core.time.Duration → receive_timeout.setting.ReceiveTimeoutSetting
 
-/-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_task::ReceiveTimeoutTask]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_task.rs', lines 31:0-43:1
+/-- [fraktor_actor_kernel_domain::receive_timeout::task::ReceiveTimeoutTask]
+    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/task.rs', lines 31:0-43:1
     Visibility: public -/
 @[discriminant isize]
-inductive receive_timeout.receive_timeout_task.ReceiveTimeoutTask where
-| Empty : receive_timeout.receive_timeout_task.ReceiveTimeoutTask
+inductive receive_timeout.task.ReceiveTimeoutTask where
+| Empty : receive_timeout.task.ReceiveTimeoutTask
 | Scheduled :
   core.time.Duration →
   core.time.Duration →
-  receive_timeout.receive_timeout_task.ReceiveTimeoutTask
-| Fired : receive_timeout.receive_timeout_task.ReceiveTimeoutTask
+  receive_timeout.task.ReceiveTimeoutTask
+| Fired : receive_timeout.task.ReceiveTimeoutTask
 
-/-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_state::ReceiveTimeoutState]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs', lines 36:0-40:1
+/-- [fraktor_actor_kernel_domain::receive_timeout::state::ReceiveTimeoutState]
+    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/state.rs', lines 36:0-40:1
     Visibility: public -/
-structure receive_timeout.receive_timeout_state.ReceiveTimeoutState where
-  timeout : receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
-  task : receive_timeout.receive_timeout_task.ReceiveTimeoutTask
+structure receive_timeout.state.ReceiveTimeoutState where
+  timeout : receive_timeout.setting.ReceiveTimeoutSetting
+  task : receive_timeout.task.ReceiveTimeoutTask
   version : Std.U32
 
 /-- [fraktor_actor_kernel_domain::routing::consistent_hash_ring::ConsistentHashRing]

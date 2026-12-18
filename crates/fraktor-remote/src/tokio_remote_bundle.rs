@@ -21,7 +21,7 @@ use std::net::SocketAddr;
 use fraktor_remote_adaptor_tokio::{
   TokioBindConfig, TokioRemoteClock, TokioRemoteTimer, TokioTcpConnection, TokioTcpListener, TokioTransportError,
 };
-use fraktor_remote_kernel::kernel::artery::ArterySettings;
+use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
 /// Entry point wiring `fraktor-remote-adaptor-tokio` with `fraktor-remote-kernel` settings.

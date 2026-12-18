@@ -28,7 +28,9 @@ use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers};
+use crate::kernel::pattern::{
+  temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
+};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;

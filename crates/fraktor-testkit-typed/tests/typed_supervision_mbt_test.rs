@@ -64,7 +64,7 @@ use fraktor_actor_typed::context::ChildBehavior;
 use fraktor_actor_typed::context::ErasedMessageAdapter;
 use fraktor_actor_typed::context::PipeToSelfRequest;
 use fraktor_actor_typed::context::ScheduleOncePayload;
-use fraktor_actor_typed::internal::context as internal_context;
+use fraktor_actor_typed::internal::context::erased;
 use fraktor_actor_typed::internal::timer::TimerSchedulerImpl;
 use fraktor_actor_typed::logging;
 use fraktor_actor_typed::timer::TimerScheduler;
@@ -375,12 +375,12 @@ impl ActorContext<Cmd> for ReplayContext {
     self.inner.pipe_to_self_erased(request);
   }
 
-  fn as_erased_context(&mut self) -> Option<&mut dyn internal_context::ErasedActorContext> {
+  fn as_erased_context(&mut self) -> Option<&mut dyn erased::ErasedActorContext> {
     Some(self)
   }
 }
 
-impl internal_context::ErasedActorContext for ReplayContext {
+impl erased::ErasedActorContext for ReplayContext {
   fn self_ref(&self) -> ActorRef<Box<dyn any::Any + Send>> {
     ActorContext::self_ref(&self.inner).unsafe_upcast()
   }
@@ -446,7 +446,7 @@ impl internal_context::ErasedActorContext for ReplayContext {
     message: Arc<dyn any::Any + Send + Sync>,
     clone_message: fn(&(dyn any::Any + Send + Sync)) -> Box<dyn any::Any + Send>,
   ) {
-    internal_context::ErasedActorContext::set_receive_timeout_erased(&mut self.inner, timeout, message, clone_message);
+    erased::ErasedActorContext::set_receive_timeout_erased(&mut self.inner, timeout, message, clone_message);
   }
 
   fn cancel_receive_timeout(&mut self) {
@@ -465,7 +465,7 @@ impl internal_context::ErasedActorContext for ReplayContext {
     &mut self,
     clone_message: fn(&(dyn any::Any + Send + Sync)) -> Box<dyn any::Any + Send>,
   ) -> Arc<dyn TimerSchedulerImpl<Arc<dyn any::Any + Send + Sync>>> {
-    internal_context::ErasedActorContext::timer_scheduler_erased(&mut self.inner, clone_message)
+    erased::ErasedActorContext::timer_scheduler_erased(&mut self.inner, clone_message)
   }
 
   fn schedule_once_erased(
@@ -482,7 +482,7 @@ impl internal_context::ErasedActorContext for ReplayContext {
     adapt: context::ErasedMessageAdapter<Box<dyn any::Any + Send>>,
     name: Option<&str>,
   ) -> ActorRef<Box<dyn any::Any + Send>> {
-    internal_context::ErasedActorContext::spawn_message_adapter_erased(&mut self.inner, adapt, name)
+    erased::ErasedActorContext::spawn_message_adapter_erased(&mut self.inner, adapt, name)
   }
 
   fn message_adapter_erased(
@@ -491,20 +491,15 @@ impl internal_context::ErasedActorContext for ReplayContext {
     message_type_name: &'static str,
     adapt: context::ErasedMessageAdapter<Box<dyn any::Any + Send>>,
   ) -> ActorRef<Box<dyn any::Any + Send>> {
-    internal_context::ErasedActorContext::message_adapter_erased(
-      &mut self.inner,
-      message_type,
-      message_type_name,
-      adapt,
-    )
+    erased::ErasedActorContext::message_adapter_erased(&mut self.inner, message_type, message_type_name, adapt)
   }
 
   fn ask_erased(&mut self, request: context::AskRequest<Box<dyn any::Any + Send>>) {
-    internal_context::ErasedActorContext::ask_erased(&mut self.inner, request);
+    erased::ErasedActorContext::ask_erased(&mut self.inner, request);
   }
 
   fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn any::Any + Send>>) {
-    internal_context::ErasedActorContext::pipe_to_self_erased(&mut self.inner, request);
+    erased::ErasedActorContext::pipe_to_self_erased(&mut self.inner, request);
   }
 
   fn cancel_all_timers(&mut self) {
@@ -520,11 +515,11 @@ impl internal_context::ErasedActorContext for ReplayContext {
   }
 
   fn current_behavior_erased(&self) -> Option<Box<dyn any::Any>> {
-    internal_context::ErasedActorContext::current_behavior_erased(&self.inner)
+    erased::ErasedActorContext::current_behavior_erased(&self.inner)
   }
 
   fn keep_behavior_on_failure_erased(&mut self, behavior: Box<dyn any::Any>) -> bool {
-    internal_context::ErasedActorContext::keep_behavior_on_failure_erased(&mut self.inner, behavior)
+    erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self.inner, behavior)
   }
 
   fn forget_behavior_on_failure(&mut self) {
@@ -532,7 +527,7 @@ impl internal_context::ErasedActorContext for ReplayContext {
   }
 
   fn take_behavior_on_failure_erased(&mut self, expected_type: any::TypeId) -> Option<Box<dyn any::Any>> {
-    internal_context::ErasedActorContext::take_behavior_on_failure_erased(&mut self.inner, expected_type)
+    erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self.inner, expected_type)
   }
 
   fn keep_nested_behavior_on_failure_erased(
@@ -540,7 +535,7 @@ impl internal_context::ErasedActorContext for ReplayContext {
     nested_layers: Vec<(usize, Box<dyn any::Any + Send>)>,
     outer: Box<dyn any::Any + Send>,
   ) -> bool {
-    internal_context::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self.inner, nested_layers, outer)
+    erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self.inner, nested_layers, outer)
   }
 
   fn take_nested_behavior_on_failure_erased(
@@ -548,11 +543,7 @@ impl internal_context::ErasedActorContext for ReplayContext {
     expected_type: any::TypeId,
     expected_depth: usize,
   ) -> Option<Box<dyn any::Any + Send>> {
-    internal_context::ErasedActorContext::take_nested_behavior_on_failure_erased(
-      &mut self.inner,
-      expected_type,
-      expected_depth,
-    )
+    erased::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self.inner, expected_type, expected_depth)
   }
 
   fn publish_dropped(&mut self, message: Message, reason: &str) {

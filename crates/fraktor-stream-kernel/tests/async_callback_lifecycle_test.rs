@@ -37,7 +37,7 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   error::{StreamDetachedError, StreamError},
   interpreter::{Connection, GraphInterpreter},
-  stage::{AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 

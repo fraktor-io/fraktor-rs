@@ -30,7 +30,8 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, M
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
-  ClassifiedEnvelope, DispatcherConfig, DispatcherKind, Dispatchers, MessageQueue, MessageQueueFactory, UnboundedQueue,
+  message_queue::MessageQueue, ClassifiedEnvelope, DispatcherConfig, DispatcherKind, Dispatchers, MessageQueueFactory,
+  UnboundedQueue,
 };
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::sync::LockFactory;

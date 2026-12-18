@@ -18,7 +18,7 @@
 
 use crate::kernel::actor::Props;
 use crate::kernel::pattern::backoff::BackoffOptions;
-use crate::kernel::pattern::{GetCurrentChild, GetRestartCount, Reset};
+use crate::kernel::pattern::{backoff::GetCurrentChild, backoff::GetRestartCount, backoff::Reset};
 
 /// Constructs [`Props`] for backoff supervisor actors and exposes command
 /// constructors.

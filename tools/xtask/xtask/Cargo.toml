@@ -13,6 +13,7 @@ license = "Apache-2.0"
 [dependencies]
 check-domain = { path = "../check-domain" }
 claude-review-domain = { path = "../claude-review-domain" }
+trace-read-domain = { path = "../trace-read-domain" }
 crate-boundary-domain = { path = "../crate-boundary-domain" }
 shlex = "2"
 tempfile = "3"
@@ -20,6 +21,7 @@ workflows-domain = { path = "../workflows-domain" }
 coverage-domain = { path = "../coverage-domain" }
 fsm-timer-scan-domain = { path = "../fsm-timer-scan-domain" }
 md-5 = "0.10.6"
+ledger-scala-cases-domain = { path = "../ledger-scala-cases-domain" }
 md-links-domain = { path = "../md-links-domain" }
 pulldown-cmark = { version = "0.13", default-features = false }
 rustc-demangle = "0.1.28"

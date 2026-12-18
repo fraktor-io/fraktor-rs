@@ -18,61 +18,45 @@
 
 mod actor_name_arg;
 mod actor_name_arg_seal;
-#[cfg(feature = "blocking-api")]
-mod actor_system_blocking;
-mod actor_system_dispatchers;
-mod actor_system_extensions;
-#[cfg(feature = "test-support")]
-mod actor_system_fsm_timers;
-mod actor_system_guardians;
-mod actor_system_selection;
-mod actor_system_startup;
 mod actor_system_value;
 mod async_drive;
+#[cfg(feature = "blocking-api")]
+pub mod blocking;
 mod configuration;
 pub mod coordinated_shutdown;
+mod dispatchers;
 mod extension_reservation;
+mod extensions;
 mod fatal_error_settings;
+#[cfg(feature = "test-support")]
+mod fsm_timers;
+mod guardians;
 mod invalid_actor_system_name_exception;
 mod platform;
 mod rejected_execution_exception;
+mod selection;
 mod settings;
 mod shutdown_hooks_settings;
-#[cfg(feature = "blocking-api")]
-mod signal_waker;
+mod startup;
 mod system_platform;
 mod system_uid;
 mod terminate_and_run;
 mod termination_failure;
 mod termination_future;
-#[cfg(feature = "blocking-api")]
-mod termination_wait_error;
-#[cfg(feature = "blocking-api")]
-mod wait_deadline;
-#[cfg(feature = "blocking-api")]
-mod wait_drivers;
 mod weak_actor_system;
 
 pub use actor_name_arg::ActorNameArg;
-pub(crate) use actor_system_extensions::ExtensionRegistry;
 pub use actor_system_value::ActorSystem;
 pub use async_drive::DriveControl;
+pub(crate) use extensions::ExtensionRegistry;
 pub use fatal_error_settings::FatalErrorSettings;
 pub use invalid_actor_system_name_exception::InvalidActorSystemNameException;
 pub use rejected_execution_exception::RejectedExecutionException;
 pub use settings::Settings;
 pub use shutdown_hooks_settings::ShutdownHooksSettings;
-#[cfg(feature = "blocking-api")]
-pub(crate) use signal_waker::SignalWaker;
 pub(crate) use system_platform::SystemPlatform;
 pub(crate) use system_uid::SystemUid;
 pub use termination_failure::TerminationFailure;
 pub use termination_future::TerminationFuture;
 pub(crate) use termination_future::TerminationOutcome;
-#[cfg(feature = "blocking-api")]
-pub use termination_wait_error::TerminationWaitError;
-#[cfg(feature = "blocking-api")]
-pub(crate) use wait_deadline::WaitDeadline;
-#[cfg(feature = "blocking-api")]
-pub(crate) use wait_drivers::WaitDrivers;
 pub use weak_actor_system::WeakActorSystem;

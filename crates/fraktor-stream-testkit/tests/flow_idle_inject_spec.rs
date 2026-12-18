@@ -23,7 +23,7 @@ extern crate fraktor_actor;
 
 use std::time::Duration;
 
-use fraktor_stream_kernel::async_time::{KeepAliveStage, StageTimerRegistry};
+use fraktor_stream_kernel::async_time::{timers::KeepAliveStage, StageTimerRegistry};
 use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 
 fn ms(millis: u64) -> Duration {

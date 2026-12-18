@@ -14,15 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+mod reply_outcome;
+mod reply_sink;
+
 use alloc::vec::Vec;
 
 use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
 use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ReplyOutcome, ReplySink};
 use crate::kernel::sync::{LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
+
+pub(crate) use reply_outcome::ReplyOutcome;
+pub(crate) use reply_sink::ReplySink;
 
 #[cfg(test)]
 #[path = "temporary_reply_test.rs"]

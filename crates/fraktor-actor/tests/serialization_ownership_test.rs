@@ -61,7 +61,7 @@ impl Serializer for DropProbe {
     panic!("startup must reject the serializer before use");
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     _bytes: &[u8],
     _manifest: Option<&SerializableType>,

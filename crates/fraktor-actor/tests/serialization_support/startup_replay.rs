@@ -67,7 +67,7 @@ impl Serializer for Candidate {
     Ok(vec![self.value])
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     _bytes: &[u8],
     _manifest: Option<&SerializableType>,
