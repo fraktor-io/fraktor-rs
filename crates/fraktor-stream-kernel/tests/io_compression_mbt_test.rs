@@ -38,8 +38,11 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   compression::{
-    Compressor, CompressorStage, InflateDecoderStep, ZipError, ZstdCompressionSettings, ZstdCompressor,
-    ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary, ZstdError,
+    zstd::{
+      ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary,
+      ZstdError,
+    },
+    Compressor, CompressorStage, InflateDecoderStep, ZipError,
   },
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
