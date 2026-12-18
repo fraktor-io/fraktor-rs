@@ -24,7 +24,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   props::{ActorTags, DispatcherSelector, MailboxSelector, Props, PropsEntry, PropsLookup},
 };
-use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, Effect};
+use fraktor_testkit_typed::behavior_test_kit::{effect::Effect, BehaviorTestKit};
 use serde::Deserialize;
 
 type RecordedEffect = (String, String, Vec<u8>, u8);

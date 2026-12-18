@@ -163,6 +163,8 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です。`Swatinem/rust-cache@v2` の保存を `push`（`refs/heads/main`）に限定することで、PR ごとの重複アップロードによるキャッシュ追い出しを防ぎつつ、PR やマージキューから温かいベースキャッシュを参照できます（`#230`）。
 また、複数アーキテクチャやシャード間でキャッシュが混線しないよう、固定した `j5ik2o/ci/actions/quint-verify` は Apalache のキャッシュキーに `${{ runner.arch }}` を含め、`ci.yml` の Quint MBT キャッシュはシャード単位（`quint-mbt-${{ matrix.shard }}`）で分離し、`lean-verify.yml` の Aeneas・Lean Layer 1・Layer 2 キャッシュは `${{ runner.arch }}` をキーに含め、`.github/actions/quint-evaluator/action.yml` は `${{ runner.os }}-${{ runner.arch }}` ごとにキャッシュと SHA-256 ダイジェストを分離しています。
 
+`lean-verify.yml` の `Lean proofs` ジョブは `LEAN_NUM_THREADS` を cgroup の CPU 割り当ての整数部に合わせ、割り当てがなければ設定しません（#1336）。
+
 ### 6. セルフホストランナーのアーキテクチャ
 
 マージキュー専用の高速ランナーだけに `fraktor-mq` を付け、切り替え前に全台がオンラインであることを確認します。CI と Quint Verify がこのラベルを要求するのは `merge_group` のときだけです。既存の `fraktor` と `fraktor-pr` は維持するため、リベース前の PR も引き続き実行できます。

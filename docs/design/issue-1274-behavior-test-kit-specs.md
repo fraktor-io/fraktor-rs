@@ -29,7 +29,7 @@ Per operations decision (Option A), this PR adds only the test kit side and spli
 
 | Addition | Upstream |
 |:--|:--|
-| `behavior_test_kit::Effect` (currently `NoEffects` only) | `Effect` and `NoEffects` in `Effect.scala` |
+| `behavior_test_kit::effect::Effect` (currently `NoEffects` only) | `Effect` and `NoEffects` in `Effect.scala` |
 | Effect queue on `StubbedActorContext` | `EffectfulActorContext.effectQueue` |
 | `BehaviorTestKit::expect_effect` | `BehaviorTestKitImpl.expectEffect` |
 | `BehaviorTestKit::expect_effect_matching` | `BehaviorTestKitImpl.expectEffectPF` and `expectEffectType` |

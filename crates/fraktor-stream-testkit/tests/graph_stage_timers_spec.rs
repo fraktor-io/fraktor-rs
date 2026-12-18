@@ -36,7 +36,7 @@ use fraktor_stream_kernel::{
     stage::{InHandler, OutHandler, StageContext, StageLogic},
   },
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
 
 const TEST_SINGLE_TIMER: TimerKey = TimerKey::new(1);
 const TEST_SINGLE_TIMER_RESUBMIT: TimerKey = TimerKey::new(2);
