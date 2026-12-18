@@ -100,6 +100,8 @@ fn workflow_and_local_drift_are_rejected() {
     (sonar, "::notice::Skipping", "::error::Skipping", &step("Skip automatic analysis")),
     (sonar, "fetch-depth: 0", "fetch-depth: 1", &step("actions/checkout")),
     (sonar, "persist-credentials: false", "persist-credentials: true", &step("actions/checkout")),
+    (sonar, "origin refs/heads/main", "origin HEAD", &step("Read current main")),
+    (sonar, "steps.main.outputs.sha == github.sha", "true", &step("SonarSource/sonarqube-scan-action")),
     (
       sonar,
       revision,

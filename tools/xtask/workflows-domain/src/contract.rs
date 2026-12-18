@@ -197,5 +197,7 @@ pub const SONAR: &[(&str, &str)] = &[
   ("Skip automatic analysis", "263f521526380b23d2d76b1f93006b0a85b32c482e3ecea7e5a242b40d468577"),
   ("Require token for dispatch", "563b9f5f5bfa306c420f9b822358a9163d7f5ef2382614387b5823ff5b36ff28"),
   ("actions/checkout", "6d9cdb8aaf2383c0afa1d94b75b1ff53886e79df1051b6f99498d9e5eaff2752"),
-  ("SonarSource/sonarqube-scan-action", "616b8481bbe50209c0b601494d4d95b56bd2c20f582f68b0a68783481a34c7e4"),
+  ("Read current main", "600ecf662101ef657415d2a14ff654498ab7591b0b570e53aefaabb77da1577e"),
+  ("Skip stale analysis", "008aa595e5e4e45397336e52c1b7edf2b2295eb0a7904bae2c5ba3aaa4e632e4"),
+  ("SonarSource/sonarqube-scan-action", "bb29603bf39dfb0ebf0bd79c6d4f34c4303c62a21db46e98690fc15a9a927c17"),
 ];

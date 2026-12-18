@@ -33,7 +33,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - if: env.HAS_TOKEN == 'true' && github.ref == 'refs/heads/main'
+      - id: main
+        if: env.HAS_TOKEN == 'true' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: git -c credential.helper= ls-remote --exit-code origin refs/heads/main | cut -f1 | sed 's/^/sha=/' >> "$GITHUB_OUTPUT"
+      - if: steps.main.outcome == 'success' && steps.main.outputs.sha != github.sha
+        run: echo "::notice::Skipping SonarQube Cloud because main has moved since this run started."
+      - if: env.HAS_TOKEN == 'true' && github.ref == 'refs/heads/main' && steps.main.outputs.sha == github.sha
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
