@@ -14,22 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A nested flow that was never materialized (`NeverMaterializedException`,
-//! `NeverMaterializedException.scala:16-21`).
+//! A stage's inner stream or nested flow was never materialized (`NeverMaterializedException`,
+//! `NeverMaterializedException.scala`).
 
 use core::{error::Error, fmt};
 
 use super::StreamError;
 
-/// Fails the materialized value of a stage whose nested flow was never materialized, because
-/// upstream failed, downstream cancelled or the flow factory failed first.
+/// The materialized value of a lazy stage whose downstream cancelled before the stage created
+/// its inner stream, or of a `FlatMapPrefix` stage whose nested flow was never materialized
+/// because upstream failed, downstream cancelled or the flow factory failed first.
 #[derive(Debug, Clone)]
 pub struct NeverMaterializedError {
   cause: Option<StreamError>,
 }
 
 impl NeverMaterializedError {
-  /// Creates the failure caused by `cause`; `None` is a downstream cancellation without failure.
+  /// Creates the failure for a cancellation carrying `cause`.
   #[must_use]
   pub const fn new(cause: Option<StreamError>) -> Self {
     Self { cause }

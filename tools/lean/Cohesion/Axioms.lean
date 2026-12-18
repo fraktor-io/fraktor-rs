@@ -1,8 +1,19 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Cohesion
-#print axioms cohesion_domain.unlocked_overflow
-#print axioms cohesion_domain.mismatch
-#print axioms cohesion_domain.growth
+#print axioms cohesion_domain.new_row
+#print axioms cohesion_domain.raised_row
+#print axioms cohesion_domain.overflow
 #print axioms cohesion_domain.stale
-#print axioms cohesion_domain.prefix_overflow
-#print axioms cohesion_domain.exact_lock
+#print axioms cohesion_domain.closed_dir_addition
+#print axioms cohesion_domain.growth
+#print axioms cohesion_domain.tighten
+#print axioms cohesion_domain.clean_unlocked
+#print axioms cohesion_domain.clean_exact
+#print axioms cohesion_domain.clean_sound
+#print axioms cohesion_domain.clean_debt
+#print axioms cohesion_domain.clean_closed
+#print axioms cohesion_domain.leaf_plain
+#print axioms cohesion_domain.test_not_leaf
+#print axioms cohesion_domain.target_root_not_leaf
+#print axioms cohesion_domain.module_root_not_leaf
+#print axioms cohesion_domain.mod_file_not_leaf

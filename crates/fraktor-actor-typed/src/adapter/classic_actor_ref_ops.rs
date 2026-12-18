@@ -20,7 +20,7 @@ use alloc::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 
-use crate::{actor_ref::ActorRef, internal::adapter::ClassicMessageRef};
+use crate::{actor_ref::ActorRef, internal::adapter::classic::ClassicMessageRef};
 
 /// Adapts a classic reference to a typed one.
 ///

@@ -630,6 +630,7 @@ fi
 stage "[rust 3/7] crate dependencies and tools tests"
 python3 scripts/check_crate_dependencies_test.py
 python3 scripts/check_crate_dependencies.py
+cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- crate-boundary
 python3 scripts/check_execution_host_definers_test.py
 python3 scripts/check_execution_host_definers.py
 python3 scripts/check_kernel_source_tests_manifest_test.py

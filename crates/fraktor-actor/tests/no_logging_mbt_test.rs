@@ -169,7 +169,27 @@ impl Harness {
   }
 }
 
-fn replay(name: &str, steps: &[Step]) -> Result<(), String> {
+/// The first step whose observation left the Quint trace.
+struct Mismatch {
+  step: usize,
+  action: String,
+  field: &'static str,
+  detail: String,
+}
+
+fn first_difference(actual: &Observation, expected: &Observation) -> &'static str {
+  [
+    ("enabled_levels", actual.enabled_levels == expected.enabled_levels),
+    ("published_count", actual.published_count == expected.published_count),
+    ("format_evaluations", actual.format_evaluations == expected.format_evaluations),
+    ("mdc_empty", actual.mdc_empty == expected.mdc_empty),
+  ]
+  .into_iter()
+  .find_map(|(field, equal)| (!equal).then_some(field))
+  .unwrap_or("observation")
+}
+
+fn replay(name: &str, steps: &[Step]) -> Result<(), Mismatch> {
   let mut harness = Harness::new(name);
   let mut mismatch = None;
   for (index, step) in steps.iter().enumerate() {
@@ -177,15 +197,21 @@ fn replay(name: &str, steps: &[Step]) -> Result<(), String> {
     let actual = harness.observe();
     let expected = step.observation();
     if actual != expected {
-      mismatch = Some(format!("{name} step {index} ({}): model={:?}, actual={:?}", step.action, expected, actual));
+      let detail = format!("{name} step {index} ({}): model={:?}, actual={:?}", step.action, expected, actual);
+      let field = first_difference(&actual, &expected);
+      mismatch = Some(Mismatch { step: index, action: step.action.clone(), field, detail });
       break;
     }
   }
   harness.finish();
   match mismatch {
-    | Some(message) => Err(message),
+    | Some(mismatch) => Err(mismatch),
     | None => Ok(()),
   }
+}
+
+fn divergence(name: &str, steps: &[Step]) -> Option<(usize, String, &'static str)> {
+  replay(name, steps).err().map(|mismatch| (mismatch.step, mismatch.action, mismatch.field))
 }
 
 #[test]
@@ -193,20 +219,35 @@ fn no_logging_replays_the_runs() {
   let traces: Traces = from_str(include_str!("no_logging_traces.json")).expect("valid trace fixture");
   assert!(!traces.all_levels_disabled_test.is_empty());
   assert!(!traces.log_every_level_no_op_test.is_empty());
-  replay("NoLoggingAllLevelsDisabled", &traces.all_levels_disabled_test).expect("allLevelsDisabledTest matches");
-  replay("NoLoggingEveryLevelNoOp", &traces.log_every_level_no_op_test).expect("logEveryLevelNoOpTest matches");
+  for (name, steps) in [
+    ("NoLoggingAllLevelsDisabled", &traces.all_levels_disabled_test),
+    ("NoLoggingEveryLevelNoOp", &traces.log_every_level_no_op_test),
+  ] {
+    if let Err(mismatch) = replay(name, steps) {
+      panic!("positive run diverged: {}", mismatch.detail);
+    }
+  }
 }
 
 #[test]
 fn no_logging_rejects_each_mutant() {
   let enables_error: Traces =
     from_str(include_str!("no_logging_enables_error_traces.json")).expect("enables_error fixture");
-  assert!(replay("NoLoggingMutantEnablesError", &enables_error.all_levels_disabled_test).is_err());
+  assert_eq!(
+    divergence("NoLoggingMutantEnablesError", &enables_error.all_levels_disabled_test),
+    Some((1, "checkLevelsWith(\"none\")".to_owned(), "enabled_levels"))
+  );
 
   let emits_event: Traces = from_str(include_str!("no_logging_emits_event_traces.json")).expect("emits_event fixture");
-  assert!(replay("NoLoggingMutantEmitsEvent", &emits_event.log_every_level_no_op_test).is_err());
+  assert_eq!(
+    divergence("NoLoggingMutantEmitsEvent", &emits_event.log_every_level_no_op_test),
+    Some((1, "logAtWith(\"none\", 0)".to_owned(), "published_count"))
+  );
 
   let formats_args: Traces =
     from_str(include_str!("no_logging_formats_args_traces.json")).expect("formats_args fixture");
-  assert!(replay("NoLoggingMutantFormatsArgs", &formats_args.log_every_level_no_op_test).is_err());
+  assert_eq!(
+    divergence("NoLoggingMutantFormatsArgs", &formats_args.log_every_level_no_op_test),
+    Some((1, "logAtWith(\"none\", 0)".to_owned(), "format_evaluations"))
+  );
 }

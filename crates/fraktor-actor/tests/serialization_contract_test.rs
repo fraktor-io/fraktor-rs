@@ -22,9 +22,10 @@ use fraktor_actor_kernel::kernel::{
   bytes::{byte_string::ByteString, ByteBuffer},
   message::Message,
   serialization::{
+    setup::{SerializationSetup, SerializerDetails},
     DeserializeContext, NullSerializer, SerializableType, SerializableTypes, SerializationError,
-    SerializationErrorKind, SerializationExtension, SerializationSettings, SerializationSetup, Serializer,
-    SerializerDetails, SerializerId, SerializerWithStringManifest, Serializers,
+    SerializationErrorKind, SerializationExtension, SerializationSettings, Serializer, SerializerId,
+    SerializerWithStringManifest, Serializers,
   },
 };
 

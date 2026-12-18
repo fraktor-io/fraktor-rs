@@ -91,6 +91,10 @@ mod replay {
         if scenario == "abort" {
           process::abort()
         }
+        if scenario == "unmapped" {
+          eprintln!("error: failed to load coverage: '{last}': no coverage data found");
+          process::exit(1)
+        }
         if scenario == "mismatch" {
           eprintln!("warning: 13702 functions have mismatched data");
         }
@@ -177,6 +181,23 @@ mod replay {
     assert_eq!(diverged, Some(4), "an unwrapped disagreement must leave the wrapped trace at `gate`");
   }
 
+  // An in-scope object without coverage mappings must not count as an empty
+  // export. Replayed against the "clean" trace, it must first diverge at `reconcile`.
+  fn rejects_unmapped_object(root: &Path) {
+    let cases = cases();
+    let (observed, run, dir) = collect(root, "unmapped-as-clean", "unmapped");
+    let expected = cases["clean"].as_array().unwrap();
+    let diverged = observed.as_array().unwrap().iter().zip(expected).position(|(row, model)| row != model);
+    assert_eq!(diverged, Some(3), "an unmapped object must leave the clean trace at `reconcile`");
+    assert_eq!(
+      (run.status.code(), String::from_utf8_lossy(&run.stderr).as_ref()),
+      (Some(1), "coverage inputs or reports failed verification\n"),
+      "an unmapped object must fail verification, not export an empty report"
+    );
+    assert!(!dir.join("llvm.info").exists());
+    assert!(fs::read_to_string(dir.join("diagnostics/aaaa/status")).unwrap().contains("lcov exit status: 1"));
+  }
+
   pub fn run() {
     let args: Vec<_> = env::args().collect();
     let name = Path::new(&args[0]).file_name().unwrap().to_str().unwrap();
@@ -191,7 +212,7 @@ mod replay {
       symlink(env::current_exe().unwrap(), root.join(tool)).unwrap();
     }
     let cases = cases();
-    assert_eq!(cases.as_object().unwrap().len(), 10);
+    assert_eq!(cases.as_object().unwrap().len(), 11);
     for (fault, expected) in cases.as_object().unwrap() {
       let (observed, run, dir) = collect(&root, fault, fault);
       assert_eq!(&observed, expected, "{fault} {}", String::from_utf8_lossy(&run.stderr));
@@ -229,6 +250,7 @@ mod replay {
     }
     rejects_swapped_profile(&root);
     rejects_unwrapped_disagreement(&root);
+    rejects_unmapped_object(&root);
     let mut paths = Vec::new();
     for _ in 0..2 {
       let out = Command::new(cli)
@@ -273,7 +295,7 @@ mod replay {
       assert!(wf.find("cargo run").unwrap() < wf.find(artifact).unwrap());
     }
     fs::remove_dir_all(root).unwrap();
-    println!("{}", json!({"traces":10,"states":60}));
+    println!("{}", json!({"traces":11,"states":66}));
   }
 }
 fn main() {

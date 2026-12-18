@@ -83,6 +83,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
+name = "bypass-merge-domain"
+version = "0.0.0"
+
+[[package]]
 name = "cc"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -147,6 +151,10 @@ checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "crate-boundary-domain"
+version = "0.1.0"
 
 [[package]]
 name = "crypto-common"
@@ -571,6 +579,10 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "loc-badges-domain"
+version = "0.1.0"
 
 [[package]]
 name = "log"
@@ -1332,9 +1344,13 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
+ "bypass-merge-domain",
+ "crate-boundary-domain",
+ "loc-badges-domain",
  "pr-signal-yaml",
  "quint-shards-domain",
  "serde_json",
+ "tempfile",
  "workflows-domain",
 ]
 
@@ -1349,12 +1365,14 @@ dependencies = [
  "anyhow",
  "check-domain",
  "coverage-domain",
+ "crate-boundary-domain",
  "md-5",
  "pr-readiness-domain",
  "pr-signal-yaml",
  "proc-macro2",
  "quint-connect",
  "quint-shards-domain",
+ "quote",
  "rustc-demangle",
  "semver",
  "serde",

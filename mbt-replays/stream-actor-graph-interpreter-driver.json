@@ -15,7 +15,12 @@
     "stream-actor-graph-interpreter-driver-timer-budget-mutant",
     "stream-actor-graph-interpreter-driver-cancel-mutant",
     "stream-actor-graph-interpreter-driver-dropped-cancel-mutant",
-    "stream-actor-graph-interpreter-driver-lost-timer-cancel-wake-mutant"
+    "stream-actor-graph-interpreter-driver-lost-timer-cancel-wake-mutant",
+    "stream-actor-graph-interpreter-driver-early-cancel-mutant",
+    "stream-actor-graph-interpreter-driver-live-completion-mutant",
+    "stream-actor-graph-interpreter-driver-leaked-timer-mutant",
+    "stream-actor-graph-interpreter-driver-clockless-admission-mutant",
+    "stream-actor-graph-interpreter-driver-unowned-admission-mutant"
   ],
   "package": "fraktor-stream-kernel",
   "target": "actor_graph_interpreter_driver_mbt_test",

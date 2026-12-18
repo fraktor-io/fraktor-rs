@@ -41,8 +41,9 @@ scenarios:
     - gaPushSameOrOverflow
     - gaPushNewKey
     - gaComplete
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-window-limit-ops.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:798-854
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:35-191
@@ -54,8 +55,9 @@ scenarios:
     quint_actions:
     - slidingPush
     - slidingComplete
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-window-limit-ops.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946
   SCN-SWL-003:
@@ -74,8 +76,9 @@ scenarios:
     - dropPush
     - interspersePush
     - intersperseComplete
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-window-limit-ops.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-406
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-797
@@ -86,50 +89,43 @@ negative_control_runs:
     - EARS-SWL-001
     breaks:
     - configBoundsValid
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
   bugGroupedFailsToFlushAtThresholdTest:
     ears_ids:
     - EARS-SWL-002
     breaks:
     - groupedWeightedEmitsOnThreshold
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
   bugGroupedAdjacentExceedsMaxTest:
     ears_ids:
     - EARS-SWL-003
     breaks:
     - groupedAdjacentRespectsMaxWeight
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
   bugSlidingFlushesWhenStepGtNTest:
     ears_ids:
     - EARS-SWL-004
     breaks:
     - slidingFlushOnlyWhenPartial
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
   bugLimitAllowsExceedingMaxTest:
     ears_ids:
     - EARS-SWL-005
     breaks:
     - limitNegativeAlwaysFails
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
   bugTakeEmitsExtraTest:
     ears_ids:
     - EARS-SWL-006
     breaks:
     - takeNeverEmitsMoreThanN
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
   bugIntersperseDropsDelimitersTest:
     ears_ids:
     - EARS-SWL-007
     breaks:
     - intersperseExactCount
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala
   case: group evenly

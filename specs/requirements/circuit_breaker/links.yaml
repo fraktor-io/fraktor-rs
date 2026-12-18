@@ -110,7 +110,7 @@ scenarios:
     - mbt-replays/circuit-breaker-drop-reentrancy.json
     rust_tests:
     - crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_matches_quint_spec
-    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_value_test.rs::weak_upgrade_tracks_live_owners_across_drop_sequences
+    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs::weak_upgrade_tracks_live_owners_across_drop_sequences
   SCN-CBR-006:
     quint_runs:
     - circuit_breaker_drop_reentrancy::syncCancelReleasesJudgmentBeforeReturnTest
@@ -126,8 +126,8 @@ scenarios:
     - mbt-replays/circuit-breaker-drop-reentrancy.json
     rust_tests:
     - crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_matches_quint_spec
-    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_value_test.rs::sync_return_includes_reentrant_drop_when_cancellation_releases_the_task
-    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_value_test.rs::a_failure_judgment_that_calls_back_on_drop_is_dropped_outside_the_lock
+    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs::sync_return_includes_reentrant_drop_when_cancellation_releases_the_task
+    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs::a_failure_judgment_that_calls_back_on_drop_is_dropped_outside_the_lock
 negative_control_runs:
   circuit_breaker::bugDoubleSettleTest:
     ears_ids:

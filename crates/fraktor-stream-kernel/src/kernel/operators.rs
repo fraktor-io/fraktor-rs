@@ -31,6 +31,7 @@ mod flatten_stage;
 mod flow_stage;
 mod foreach_sink;
 mod iterator_expander;
+pub mod lazy_future_unfold;
 mod log_stage;
 mod log_with_marker_stage;
 mod map_error_stage;
@@ -49,6 +50,7 @@ mod sink_stage;
 mod source_stage;
 pub mod switch_map;
 mod typed_flow_stage;
+pub mod windowing;
 mod wire_tap_stage;
 
 pub use accumulate_stage::AccumulateStage;

@@ -23,33 +23,33 @@
 //! instead (see [`ExtensionStartup`]), so naming an extension that does not
 //! exist is a compile error rather than a load failure.
 
-mod extension_creation_timeout;
-mod extension_entry;
-mod extension_error;
-mod extension_id;
-mod extension_preparation;
-mod extension_registration_mode;
-mod extension_startup;
+mod creation_timeout;
+mod entry;
+mod error;
 mod extension_trait;
-mod extension_waiter;
+mod id;
 mod library_extension;
 mod pending_extension;
+mod preparation;
+mod registration_mode;
+mod startup;
+mod waiter;
 mod wasm_manifest;
 
-pub use extension_creation_timeout::ExtensionCreationTimeout;
-pub(crate) use extension_entry::ExtensionEntry;
-pub use extension_error::ExtensionError;
-pub use extension_id::ExtensionId;
-pub use extension_preparation::ExtensionPreparation;
-pub(crate) use extension_registration_mode::ExtensionRegistrationMode;
-pub use extension_startup::ExtensionStartup;
+pub use creation_timeout::ExtensionCreationTimeout;
+pub(crate) use entry::ExtensionEntry;
+pub use error::ExtensionError;
 pub use extension_trait::Extension;
-pub(crate) use extension_waiter::ExtensionWaiter;
+pub use id::ExtensionId;
 pub use library_extension::LibraryExtension;
 #[cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))]
 #[doc(hidden)]
 pub use library_extension::LIBRARY_EXTENSIONS;
 pub(crate) use pending_extension::PendingExtension;
+pub use preparation::ExtensionPreparation;
+pub(crate) use registration_mode::ExtensionRegistrationMode;
+pub use startup::ExtensionStartup;
+pub(crate) use waiter::ExtensionWaiter;
 pub use wasm_manifest::WasmManifest;
 
 #[cfg(test)]

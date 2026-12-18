@@ -1,5 +1,5 @@
-// backoff_supervisor (crates/fraktor-actor-kernel/src/kernel/pattern/backoff_on_stop_supervisor.rs,
-// crates/fraktor-actor-kernel/src/kernel/pattern/backoff_on_restart_supervisor.rs).
+// backoff_supervisor (crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_stop_supervisor.rs,
+// crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_restart_supervisor.rs).
 //
 // Models the state machine and message ordering of Pekko v2.0.0's
 // BackoffOnStopSupervisor and BackoffOnRestartSupervisor with 1:1 observable

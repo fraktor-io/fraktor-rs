@@ -94,7 +94,7 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 15, "expected 15 registered rules (14 AST/path rules + package-cohesion)");
+  assert_eq!(ids.len(), 16, "expected 16 registered rules (15 AST/path rules + package-cohesion)");
   assert_eq!(helps.len(), ids.len());
 
   for ((id, _), (help_id, help)) in ids.iter().zip(helps.iter()) {
@@ -123,7 +123,7 @@ fn bypass_guidance_detector_rejects_negative_controls() {
 #[test]
 fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   let root = sandbox("all-rules");
-  let lock = root.join("tools/syn-check/cohesion.lock");
+  let lock = root.join("cohesion.lock");
   write_file(
     &lock,
     "crates/cohesion-growth/src - 21\ncrates/cohesion-tighten/src - 23\ncrates/cohesion-stale/src - 22\n",
@@ -183,7 +183,9 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   write_file(&root.join("crates/demo/src/internal/helper.rs"), "pub fn unused_internal_helper() {}\n");
   // 14. tell-self-sender
   write_file(&root.join("crates/demo/src/self_sender.rs"), "fn send(actor: &ActorRef) { actor.tell(1, actor); }\n");
-  // 15. package-cohesion (overflow, growth, tighten, stale)
+  // 15. no-compat-shim
+  write_file(&root.join("crates/demo/src/shim.rs"), "pub type Thing = inner::Thing;\n");
+  // 16. package-cohesion (overflow, growth, tighten, stale)
   for i in 0..21 {
     write_file(&root.join(format!("crates/cohesion-overflow/src/leaf_{i}.rs")), "");
   }
@@ -196,7 +198,7 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   for i in 0..3 {
     write_file(&root.join(format!("crates/cohesion-stale/src/leaf_{i}.rs")), "");
   }
-  // 16. suppression
+  // 17. suppression
   write_file(
     &root.join("crates/demo/src/suppressed.rs"),
     "// syn-check: allow(type-per-file) -- forbidden\npub struct Suppressed;\n",

@@ -65,7 +65,7 @@ on:
         type: string
         default: ""
       runner:
-        description: Runner for quint-parts and quint (fraktor uses the shared self-hosted pool)
+        description: Runner for quint (fraktor uses the shared self-hosted pool)
         type: choice
         options: [ubuntu-latest, fraktor]
         default: ubuntu-latest
@@ -341,6 +341,7 @@ jobs:
         run: |
           python3 scripts/check_crate_dependencies_test.py
           python3 scripts/check_crate_dependencies.py
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- crate-boundary
       - name: actor source dependency directions (#930)
         id: Architecture
         run: cargo test --locked --manifest-path tools/actor-architecture/Cargo.toml
@@ -678,9 +679,9 @@ jobs:
   # cut at 20, so specs and fixtures run as shards (#2541):
   # scripts/quint-check-specs.sh and scripts/quint_fixture_checks.py split
   # the work, and every shard of a chosen part is in the matrix. Specs run as
-  # four shards with each shard checking and simulating only its own specs
-  # (#169). Fixtures run as three since the second shard reached 1161 s of its
-  # 1500 on ubuntu-latest on 2026-12-13 (#2691).
+  # two shards with each shard checking and simulating only its own specs
+  # (#169, #1066). Fixtures run as three since the second shard reached
+  # 1161 s of its 1500 on ubuntu-latest on 2026-12-13 (#2691).
   #
   # A PR to main that changes no Quint input runs only the MBT part (#1457):
   # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
@@ -696,18 +697,9 @@ jobs:
   quint-parts:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Merge groups run on `fraktor-mq`, same-repo PRs on `fraktor-pr` (#2043),
-    # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
-    # workflow_dispatch asks for `fraktor` with the runner input (#2541).
-    runs-on: >-
-      ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
-        || (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-            || 'ubuntu-latest') }}
+    # It runs only git and python3 for a few seconds, so it stays off the
+    # self-hosted pool, where it waited a median 9.2 minutes for a runner (#1066).
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read

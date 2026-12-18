@@ -1,12 +1,12 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/event_message_lending.qnt",
-  "source": "crates/fraktor-actor-typed/src/internal/adapter/event_message_lending_mbt_test.rs",
+  "source": "crates/fraktor-actor-typed/src/internal/adapter/carried/event_message_lending_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-typed/src/internal/adapter/carried_message.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/lent_message.rs"
+    "crates/fraktor-actor-typed/src/internal/adapter/carried/message.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/carried/lent_message.rs"
   ],
   "package": "fraktor-actor-typed",
   "target": "fraktor_actor_typed",
@@ -21,6 +21,6 @@
     "event-message-lending-waits-for-another-type",
     "event-message-lending-returns-one-on-compare-panic"
   ],
-  "test": "internal::adapter::carried_message::tests::event_message_lending_mbt_test::event_message_lending_replays_the_selected_runs",
+  "test": "internal::adapter::carried::message::tests::event_message_lending_mbt_test::event_message_lending_replays_the_selected_runs",
   "fixture": "crates/fraktor-actor-typed/tests/event_message_lending_traces.json"
 }

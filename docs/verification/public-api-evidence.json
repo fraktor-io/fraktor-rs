@@ -277,7 +277,7 @@
   },
   "circuit-breaker-weak-handle": {
     "pbt": [
-      "crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_value_test.rs#weak_upgrade_tracks_live_owners_across_drop_sequences"
+      "crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs#weak_upgrade_tracks_live_owners_across_drop_sequences"
     ],
     "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
@@ -485,6 +485,10 @@
     ],
     "scope": "スレッドプール dispatcher の住人の出入り、停止の予約（UNSCHEDULED・SCHEDULED・RESCHEDULED）、停止の予約の拒否、実行器の作り直し、系の終了。Rust の DispatcherLifecycle の各操作が Quint の遷移を詳細化することを Lean で証明し、本物の LazyDispatcherExecutor と scheduler で再生する。"
   },
+  "dns-settings-validation": {
+    "exclude": "pending-issue:#1127",
+    "reason": "DNS の設定値を検査し、名前サーバのアドレスを解析する操作。PBT か Lean 4 による検証を #1127 で追う。"
+  },
   "event-sink-replacement": {
     "mbt": [
       "event-sink-replacement"
@@ -634,6 +638,27 @@
       "tools/lean/FatalDelivery/Proofs.lean#request_shutdown_refines"
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
+  },
+  "fsm-handle-reentry": {
+    "mbt": [
+      "fsm-handle-reentry"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_handle_reentry.qnt#invariant"
+    ],
+    "scope": "FsmHandle snapshot and state-name operations run user Clone, PartialEq, Drop, and data-cloner callbacks outside the handle lock and publish snapshots only after user code completes."
+  },
+  "fsm-test-support-control": {
+    "mbt": [
+      "test-fsm-ref",
+      "fsm-timing-boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#invariant",
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#syncSetStateKeepsReservations",
+      "crates/fraktor-actor/specs/fsm_timing.qnt#invariant"
+    ],
+    "scope": "FsmHandle synchronous set_state, sentinel ordering, timer and state-timer mirror records, lifecycle markers, and FsmDataSlot single-use transfer exercised through TestFsmRef and FSM timing MBT replays."
   },
   "fsm-transition": {
     "lean": [
@@ -2297,6 +2322,12 @@
     ],
     "scope": "最初の shutdown か abort だけが結果を決め、登録中の流れをロックの外で完了か失敗に導き、結果が決まった後に materialize した流れは開始時に終わる。止まった流れは登録を外し、届いていない知らせは捨てる。"
   },
+  "stream-lazy-future-unfold": {
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt#invariant"
+    ],
+    "scope": "Lazy source creation on the first pull and NeverMaterializedError on an earlier cancel, and eager future sink materialization without an element."
+  },
   "stream-length-field-decision": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#length_field_too_large_precedes_negative",
@@ -2669,6 +2700,15 @@
       "crates/fraktor-stream-kernel/specs/virtual_publisher.qnt#invariant"
     ],
     "scope": "登録順による引き渡しと後続購読者の拒否を照合する。"
+  },
+  "stream-window-limit-ops": {
+    "mbt": [
+      "stream-window-limit-ops"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/window_limit_ops.qnt#invariant"
+    ],
+    "scope": "GroupedWeighted threshold flush and completion flush, GroupedAdjacentByWeighted key-change split and completion flush, Sliding windows and the partial-window flush on completion with step greater than n, and Intersperse start, inject and end delimiters, replayed step by step on the interpreter."
   },
   "stream-wire-tap-branch-decision": {
     "lean": [

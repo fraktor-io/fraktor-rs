@@ -1,0 +1,3 @@
+{
+"externalTest":[{"action":"init","edges":{"#set":[]},"violations":{"#set":[]},"passes":true},{"action":"declare({ package: \"fraktor-config-port\", dependency: EXTERNAL, kind: \"normal\", optional: false, path: false })","edges":{"#set":[{"dependency":"serde","kind":"normal","optional":false,"package":"fraktor-config-port","path":false}]},"violations":{"#set":[]},"passes":true},{"action":"declare({ package: \"fraktor-config\", dependency: EXTERNAL, kind: \"build\", optional: true, path: false })","edges":{"#set":[{"dependency":"serde","kind":"build","optional":true,"package":"fraktor-config","path":false},{"dependency":"serde","kind":"normal","optional":false,"package":"fraktor-config-port","path":false}]},"violations":{"#set":[]},"passes":true}]
+}

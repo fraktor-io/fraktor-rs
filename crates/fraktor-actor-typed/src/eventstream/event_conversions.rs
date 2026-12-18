@@ -22,7 +22,7 @@ use core::any::{Any, TypeId};
 
 use fraktor_actor_typed_domain::eventstream::SubclassLinks;
 
-use crate::internal::adapter::{CarriedMessage, LentMessage};
+use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 
 type Convert = Arc<dyn Fn(&dyn Any) -> Option<Box<dyn Any + Send>> + Send + Sync>;
 
