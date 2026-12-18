@@ -986,7 +986,7 @@ pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::snapshot_ou
 pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::active_stage(&self) -> Option<usize>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_finished(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::io::ByteReader::current_offset(&self) -> usize	stored-value
-pub const fn fraktor_stream_kernel::kernel::io::ByteReader::new(input: ByteString) -> Self	stream-io-inflate
+pub const fn fraktor_stream_kernel::kernel::io::ByteReader::new(input: ByteString) -> Self	stream-io-byte-cursor
 pub const fn fraktor_stream_kernel::kernel::io::ByteStringParserStage::with_recursion_limit(mut self, recursion_limit: u32) -> Self	stream-parser-recursion
 pub const fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::cause(&self) -> &StreamError	data-value
 pub const fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::count(&self) -> u64	data-value
@@ -5066,7 +5066,7 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_chase_
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_fuzzing_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_stage_context<R>(&mut self, stage_id: usize, action: impl FnOnce(&mut StageContext<'_>) -> R) -> Option<R>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_supervisor(mut self, supervisor: StreamSupervisor) -> Self	stream-stage-actor
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::from_start_to_here(&self) -> ByteString	stream-byte-reader
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::from_start_to_here(&self) -> ByteString	stream-io-byte-cursor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::has_remaining(&self) -> bool	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_byte(&mut self) -> Result<u8, NeedMoreData>	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_be(&mut self) -> Result<i32, NeedMoreData>	stream-byte-reader
@@ -5077,7 +5077,7 @@ pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_be(&mut self) -
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_le(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_data(&self) -> ByteString	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_size(&self) -> usize	stream-io-inflate
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip(&mut self, n: usize) -> Result<(), NeedMoreData>	stream-io-inflate
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip(&mut self, n: usize) -> Result<(), NeedMoreData>	stream-io-byte-cursor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip_zero_terminated_string(&mut self) -> Result<(), NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::take(&mut self, n: usize) -> Result<ByteString, NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::take_all(&mut self) -> ByteString	stream-byte-reader
@@ -8636,7 +8636,7 @@ pub struct fraktor_stream_kernel::kernel::hub::PartitionHubConsumer<T>	stream-hu
 pub struct fraktor_stream_kernel::kernel::interpreter::Connection	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::GraphInterpreter	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::io::ByteReader	stream-io-inflate
+pub struct fraktor_stream_kernel::kernel::io::ByteReader	stream-io-byte-cursor
 pub struct fraktor_stream_kernel::kernel::io::ByteStringParserStage<T>	stream-parser-recursion
 pub struct fraktor_stream_kernel::kernel::io::FileSinkStage	stream-file-sink
 pub struct fraktor_stream_kernel::kernel::io::FileSourceStage	stream-file-source
