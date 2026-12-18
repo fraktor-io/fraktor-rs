@@ -4097,7 +4097,7 @@ pub fn fraktor_remote_kernel::kernel::artery::SystemUid::resolve(test_only_uid: 
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
-pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	data-value
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get(&self, key: &K) -> Option<&V>	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get_or_compute(&mut self, key: K) -> V	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::new(capacity: usize, evict_age_threshold: usize, policy: P) -> Result<Self, LruBoundedCacheError>	remote-artery-lru-bounded-cache

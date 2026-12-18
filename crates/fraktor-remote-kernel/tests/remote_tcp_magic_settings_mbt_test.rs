@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 MBT replay of `crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt` against
+//! `ArterySettings::from_tcp_magic_strings`, which validates through
 //! `AdvancedSettings::from_tcp_magic_strings`.
 
 mod support {
@@ -25,7 +26,7 @@ mod support {
 
 use std::panic::catch_unwind;
 
-use fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings;
+use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
@@ -42,8 +43,9 @@ fn unit(tag: &str) -> Value {
 
 fn build(settings: &[String]) -> Value {
   let values: Vec<&str> = settings.iter().map(String::as_str).collect();
-  match catch_unwind(|| AdvancedSettings::from_tcp_magic_strings(&values)) {
-    | Ok(advanced) => {
+  match catch_unwind(|| ArterySettings::from_tcp_magic_strings(&values)) {
+    | Ok(settings) => {
+      let advanced = settings.advanced();
       let magics: Vec<String> = advanced
         .tcp_magic_values()
         .iter()
