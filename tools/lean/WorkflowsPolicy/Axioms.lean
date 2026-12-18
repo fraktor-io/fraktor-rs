@@ -17,3 +17,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.ready_same_repository_required_jobs_take_the_pools
 #print axioms workflows_domain.route_ignores_phase
 #print axioms workflows_domain.light_jobs_stay_on_github
+#print axioms workflows_domain.unpinned_rejected
+#print axioms workflows_domain.pinned_iff
+#print axioms workflows_domain.other_app_rejected
+#print axioms workflows_domain.extra_check_rejected

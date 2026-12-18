@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::routing::Job;
 
-pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
+/// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
+/// protection pins the check to it.
+pub const CI_SUCCESS_APP_ID: i64 = 6226862;
+pub const GATE: &str = "a243b3965b036ecef8dd677c8788ac177f5c2d16da787c9dc7056888af251175";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing
 /// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
@@ -28,6 +31,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "gate", Job::Gate),
   ("quint-verify.yml", "quint-time-margin", Job::Gate),
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
+  ("quint-verify.yml", "quint-verify-hourly", Job::QuintFull),
 ];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
@@ -215,7 +219,7 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "160c0e2cfa8383b44f2f2ecd4cc7adcd233c0db5893d48bbbcf8dff2a0ed28d5"),
   ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "6b0c01712b3de66378dc59d96359c14412a489c2a057fe964ff6e4ff06e903a4"),
+  ("quint-verify.yml", "c9d4b313ac4d442b4e302eb40694fa9f2d4178a3e368649c7b1b71ea1553c05d"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its job-level
 /// keys, and its reviewed steps, among them the thread cap (#1336).
@@ -387,7 +391,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "c55c4814dba3e51209bb6a309d4d99612a4003aa80638e9c6765c489844ea405"),
+  ("quint-verify.yml", "61fc50cabb0ae45d08d76da554d9c338e1853c1f2845a46f8cfc3cd6a49ffeed"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -400,3 +404,40 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
+/// ci.yml's quint-parts and quint run on every Ready pull request, where scripts/ci_quint_parts.py
+/// picks only the mbt part and Fraktor CI Gate requires quint-specs=false, and in the hourly run on
+/// main, which runs every part (owner decision of 2026-12-19).
+pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != \
+                                  'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && \
+                                  needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == \
+                                  'pull_request' && github.event.pull_request.draft) }}";
+pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
+                            'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
+                            inputs.jobs == 'quint') }}";
+/// Quint Verify's only crons: the weekly Full run and the hourly shards. It runs on main only, never on a
+/// pull_request, merge group or push (owner decision of 2026-12-19).
+pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];
+/// Every step of ci.yml's quint job, so that no step, the MBT one included, can continue on error or
+/// gain an `if` that skips it on a pull request while the part still reports quint-ran.
+pub const QUINT_STEPS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Swatinem/rust-cache", "a62e1f1e5eabea477b3a83e4e2cc98e984d75f185d1702125d43d47e16eb03d5"),
+  ("Swatinem/rust-cache", "cd1e83def4554f0cc270838d57602f58c36e3f9a23128908bc46f22bc07d4d4f"),
+  ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
+  ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
+  ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
+  ("quint typecheck, test, and a short run", "f53b09783e919be8b4815766f27c447f13b9a7986c4bf4e2cc7a528b97aaf3dc"),
+  ("quint mutants of condition_one_clones.qnt", "c85d1f78f0c299678474850e135cd301d89934ed4e283d155e31c5f48c21165c"),
+  ("quint mutants of actor_termination.qnt", "8d32345a0ad87dc6e4d9999912028fbfb7603fcf559b161cfcbd8b23ccec6b67"),
+  ("quint-connect MBT", "41a426c9cf0b75bb2ecd417af216fbb38db8fb330a8dc0caf4f523ea500cda3a"),
+  ("MBT replays are selected", "e629b183626b924ad373b4056019bb3ea89d94007d7a1c880cf4c38779f96662"),
+  ("Report candidate MBT replay selection", "02923e30b5a7ee1fc658143540940c23e2adb91aea48f50764dc3752c6f919f7"),
+  ("quint run fixtures match the specs", "4d812952f9314decf0ac7ef0de7663f580dbf6b13cfb7d088eb33e6a3bd4aac0"),
+  ("Report that the part ran", "5228c22577e89947cb003c5665a3f131b00b8869bffcaa11056f40a22208c2e8"),
+];
+/// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.
+pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Assemble the Quint verify manifest", "a208abdb33b1cf76727acd6045a242572988b0d166b913a7407fd9943730d6d1"),
+  ("j5ik2o/ci/actions/quint-verify", "4c105a53098f929d9df8508a560dbf0212698f1bf19fa80e1add9cfab018c3a2"),
+];
