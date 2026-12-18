@@ -18,9 +18,10 @@
 
 use std::sync::Arc;
 
-use fraktor_stream_port::{
-  IoErrorKind, PortIoError, ZstdCompressContextPort, ZstdCompressProgress, ZstdDictCompressPort, ZstdEndDirective,
+use fraktor_stream_port::zstd::{
+  ZstdCompressContextPort, ZstdCompressProgress, ZstdDictCompressPort, ZstdEndDirective,
 };
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use zstd::zstd_safe::{zstd_sys::ZSTD_EndDirective, CCtx, CDict, CParameter, InBuffer, OutBuffer};
 
 use crate::{closed_context_error, zstd_error, ZstdDictCompress};
