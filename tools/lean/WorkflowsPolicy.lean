@@ -54,4 +54,22 @@ theorem main_push_accepted (c : MainPushConcurrency) (h : main_push_fault c = ok
   repeat' first | contradiction | split at h
   all_goals simp_all
 
+/-- `main_cadence_fault` names the first broken part of the split between the hourly heavy checks and the push
+smoke test, and accepts only when none is broken (#1217). -/
+theorem main_cadence_fault_order (c : MainCadence) :
+    main_cadence_fault c = ok
+      (if c.heavy_on_push then some .HeavyOnPush
+       else if !c.heavy_hourly then some .NoHourlySchedule
+       else if !c.smoke_shape then some .SmokeGrown
+       else none) := by
+  obtain ⟨p, h, s⟩ := c
+  cases p <;> cases h <;> cases s <;> rfl
+
+/-- An accepted cadence keeps the heavy checks off push, on the hourly schedule, and the smoke test small. -/
+theorem main_cadence_accepted (c : MainCadence) (h : main_cadence_fault c = ok none) :
+    c.heavy_on_push = false ∧ c.heavy_hourly = true ∧ c.smoke_shape = true := by
+  unfold main_cadence_fault at h
+  repeat' first | contradiction | split at h
+  all_goals simp_all
+
 end workflows_domain

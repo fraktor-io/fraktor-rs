@@ -10,19 +10,10 @@ on:
   pull_request:
     branches-ignore: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**/*.md'
-      - 'website/**'
-      - 'tools/doc-semantic-verify/**'
-      - 'README.md'
-      - 'README.ja.md'
-      - 'AGENTS.md'
-      - 'AGENTS.ja.md'
-      - 'CLAUDE.md'
-      - 'SECURITY.md'
-      - '!**/*.qnt'
+  # The heavy checks run on main once an hour, not on every push (#1217).
+  # main-smoke.yml runs the build and the fast gates on each push to main.
+  schedule:
+    - cron: '17 * * * *'
   workflow_call:
     outputs:
       check-result:
@@ -70,19 +61,12 @@ on:
         options: [ubuntu-latest, fraktor]
         default: ubuntu-latest
 
-# A push to main runs one CI at a time, and a newer push replaces the one
-# waiting, so only the newest commit waits (#1839). The running one is not
-# cancelled: PR runs restore the Rust caches the push runs save. A replaced
-# run ends cancelled, which quint-net.yml skips; the newest run covers the
-# older commits, since a push runs every part. A re-run of a push run keeps
-# its old commit, so it takes a group of its own and never replaces the newest
-# commit's waiting run. Every other event, including a
-# call from main-pr-ci.yml (whose own group would deadlock with a shared
-# name), takes a group of its own.
+# Every run takes a group of its own and is never cancelled (#1217). A shared
+# group keeps one pending run and ends the replaced one as cancelled, and a call
+# from main-pr-ci.yml would deadlock with a shared name. The hourly run on main
+# saves the Rust caches that PR runs restore.
 concurrency:
-  group: >-
-    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && 'ci-push-main'
-      || format('ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
+  group: ${{ format('ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
   cancel-in-progress: false
 
 env:
@@ -102,13 +86,13 @@ jobs:
   check-tests:
     # A pull_request that changes only Markdown runs docs-check instead
     # (docs/design/ci-md-only-skip-design.md). An empty output, as in
-    # merge_group and push, runs the check. A Draft PR skips this job and
+    # merge_group and the hourly run, runs the check. A Draft PR skips this job and
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
-    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
+    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / schedule /
     # workflow_dispatch stay on GitHub's `ubuntu-latest`.
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -214,7 +198,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: check-tests-${{ runner.arch }}
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       # The wrapper lists the tests the command selects before it runs it,
       # for the check of the replays at the end of the job (#922).
       - name: Replay draft decisions
@@ -300,13 +284,13 @@ jobs:
   check-lints:
     # A pull_request that changes only Markdown runs docs-check instead
     # (docs/design/ci-md-only-skip-design.md). An empty output, as in
-    # merge_group and push, runs the check. A Draft PR skips this job and
+    # merge_group and the hourly run, runs the check. A Draft PR skips this job and
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
-    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
+    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / schedule /
     # workflow_dispatch stay on GitHub's `ubuntu-latest`.
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -341,7 +325,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: check-lints-${{ runner.arch }}
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
       - name: actor Cargo dependency directions (#930)
         id: Dependencies
@@ -558,7 +542,7 @@ jobs:
   # 49062708541 and 49064074029); as two jobs a group takes the longer one.
   # needs, if and runs-on are check's: a pull_request that changes only
   # Markdown runs docs-check instead, and `!cancelled()` keeps the job in
-  # merge groups and pushes, where pr-ci-jobs is skipped (#2477). Fraktor CI
+  # merge groups and hourly runs, where pr-ci-jobs is skipped (#2477). Fraktor CI
   # Gate requires the outcome of the last step, so a skipped, cancelled or
   # failed job fails the gate although ci.result counts a skipped job as a pass.
   # A Draft PR, which skips check, still runs this job, on GitHub's runner as
@@ -609,7 +593,7 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       # check runs cargo fmt; a Draft PR, which skips check, runs it here (#640).
       - name: cargo fmt
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
@@ -694,12 +678,12 @@ jobs:
   #
   # A PR to main that changes no Quint input runs only the MBT part (#1457):
   # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
-  # quint are skipped (#959) because PRs pass Quint before enqueueing and push
-  # to main runs every part.
+  # quint are skipped (#959) because PRs pass Quint before enqueueing and the
+  # hourly run on main runs every part.
   # `quint` needs quint-parts and runs when it succeeded, so the chosen parts
   # run and their result is part of the workflow's result. Its `if` holds
   # `!cancelled()`: pr-ci-jobs runs only on pull_request and merge_group, and
-  # without it the skipped pr-ci-jobs skipped every part on push to main
+  # without it the skipped pr-ci-jobs skipped every part on main
   # (#2477). Its last step reports quint-ran, which Fraktor CI Gate requires on
   # pull_request.
   # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
@@ -734,7 +718,7 @@ jobs:
     needs: quint-parts
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
     # Merge groups run on `fraktor-mq`, same-repo PRs on `fraktor-pr` (#2043),
-    # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
+    # and fork PRs / schedule / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
     # Every part (including mbt) runs on any self-hosted architecture (#598, #845).
     runs-on: >-
@@ -764,7 +748,7 @@ jobs:
         if: ${{ matrix.part == 'mbt' && matrix.shard != 2 }}
         with:
           key: quint-mbt-${{ matrix.shard }}
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: |
             .
             tools/kernel-source-tests
@@ -772,7 +756,7 @@ jobs:
         if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}
         with:
           key: quint-mbt-${{ matrix.shard }}
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -839,8 +823,6 @@ jobs:
   # Which of the six jobs below a PR to main runs (#2281), and whether a
   # pull_request or merge_group to main is docs-only (#249). A PR's test merge
   # is compared with its first parent; a merge_group compares base_sha..head_sha.
-  # push to main skips docs-only commits via on.push.paths-ignore so a docs-only
-  # push never enters ci-push-main concurrency and evicts a waiting Rust/Quint run.
   # Any unsupported event, non-main target, missing/zero base SHA, failed
   # fetch/diff, or unknown path fails closed (docs-only=false and all heavy jobs
   # true). Rules: docs/design/ci-pr-path-skip-design.md.
@@ -990,7 +972,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/no-std-reentry-verify
             tools/wasm-browser-prototype
@@ -1046,7 +1028,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
       - name: kernel unit tests without std (#964)
         run: cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
@@ -1093,7 +1075,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: scripts/issue-263/irq-model
       - name: armv5te linker and qemu-user
         run: |
@@ -1158,7 +1140,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/execution-host-link-check
             tools/execution-host-link-check/single-definer
@@ -1204,7 +1186,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: tools/embedded-link-check
       - name: embedded link check (#1013)
         run: |
@@ -1235,7 +1217,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: fsm-timer-scan-coverage
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       - name: Install LLVM coverage tools
         run: rustup component add llvm-tools
       - name: Build and check FSM timer cancellation with coverage
@@ -1274,7 +1256,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: condition-one-coverage
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       - name: Install LLVM coverage tools
         run: rustup component add llvm-tools
       - name: Build and count the clones per message with coverage
@@ -1302,7 +1284,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       - name: cargo test (host DNS configuration)
         # pwsh, the Windows default, does not stop when a command fails, so
         # only the last line would decide the step (#1034). Bash runs with -e.

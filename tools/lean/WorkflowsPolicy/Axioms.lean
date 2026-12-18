@@ -9,3 +9,5 @@ import WorkflowsPolicy
 #print axioms workflows_domain.unreadable_diff_runs
 #print axioms workflows_domain.main_push_fault_order
 #print axioms workflows_domain.main_push_accepted
+#print axioms workflows_domain.main_cadence_fault_order
+#print axioms workflows_domain.main_cadence_accepted

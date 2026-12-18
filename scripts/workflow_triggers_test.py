@@ -2011,17 +2011,18 @@ class QuintNetReport(unittest.TestCase):
         self.assertIsNone(quint_net_report.commits_between("o/r", "b" * 40, "a" * 40))
         self.assertIn("一覧は読めなかった", quint_net_report.commit_range("b" * 40, None))
 
-    def test_the_net_runs_after_the_push_run_of_ci(self):
+    def test_the_net_runs_after_the_hourly_run_of_ci(self):
         workflow = load("quint-net.yml")
         self.assertEqual(
             workflow["on"]["workflow_run"], {"workflows": ["CI"], "types": ["completed"], "branches": ["main"]}
         )
         job = workflow["jobs"]["report"]
         cases = (
-            ("push", "main", "failure", True),
-            ("push", "main", "cancelled", True),
-            ("push", "main", "success", False),
-            ("push", "other", "cancelled", False),
+            ("schedule", "main", "failure", True),
+            ("schedule", "main", "cancelled", True),
+            ("schedule", "main", "success", False),
+            ("schedule", "other", "cancelled", False),
+            ("push", "main", "failure", False),
             ("workflow_dispatch", "main", "cancelled", False),
             ("merge_group", "main", "cancelled", False),
         )
@@ -2076,46 +2077,38 @@ def ci_group(workflow: dict, context: dict) -> object:
     return evaluate(concurrency["group"], context) if concurrency else None
 
 
-def push_runs_take_turns(workflow: dict) -> bool:
-    """Two pushes to main share one group that never cancels the running one."""
-    first, second = ci_group(workflow, ci_context("push", 1)), ci_group(workflow, ci_context("push", 2))
-    return first is not None and first == second and not workflow["concurrency"].get("cancel-in-progress")
+def runs_share_a_group(workflow: dict, event: str) -> bool:
+    """Two runs of one event share a group, so GitHub replaces the pending one (#1217)."""
+    first, second = ci_group(workflow, ci_context(event, 1)), ci_group(workflow, ci_context(event, 2))
+    return first is not None and first == second
 
 
-class PushToMainRunsTheNewestCommit(unittest.TestCase):
+class MainRunsAreNeverReplaced(unittest.TestCase):
+    """ci.yml runs hourly on main and main-smoke.yml on each push; no run of either replaces another (#1217)."""
+
     def setUp(self):
         self.ci = load("ci.yml")
+        self.smoke = load("main-smoke.yml")
 
-    def test_pushes_to_main_take_turns_without_cancelling_the_running_one(self):
-        self.assertTrue(push_runs_take_turns(self.ci))
+    def test_every_ci_run_has_a_group_of_its_own(self):
+        for event in ("schedule", "pull_request", "merge_group", "workflow_dispatch"):
+            self.assertFalse(runs_share_a_group(self.ci, event), event)
+        self.assertFalse(self.ci["concurrency"]["cancel-in-progress"])
 
-    def test_before_every_push_ran(self):
-        before = dict(self.ci)
-        del before["concurrency"]
-        self.assertFalse(push_runs_take_turns(before))
+    def test_each_push_smoke_run_has_the_group_of_its_commit(self):
+        self.assertFalse(runs_share_a_group(self.smoke, "push"))
+        self.assertEqual(ci_group(self.smoke, ci_context("push", 1)), "main-smoke-" + f"{1:040x}")
+        self.assertFalse(self.smoke["concurrency"]["cancel-in-progress"])
 
-    def test_a_rerun_of_a_push_run_never_replaces_the_newest_waiting_one(self):
-        self.assertNotEqual(ci_group(self.ci, ci_context("push", 1, attempt=2)), "ci-push-main")
-        self.assertNotEqual(
-            ci_group(self.ci, ci_context("push", 1, attempt=2)), ci_group(self.ci, ci_context("push", 1, attempt=3))
-        )
-
-    def test_before_a_rerun_joined_the_push_group(self):
-        before = {
-            "concurrency": {
-                "group": self.ci["concurrency"]["group"].replace(" && github.run_attempt == '1'", ""),
-                "cancel-in-progress": False,
-            }
-        }
-        self.assertNotEqual(before["concurrency"]["group"], self.ci["concurrency"]["group"])
-        self.assertEqual(ci_group(before, ci_context("push", 1, attempt=2)), "ci-push-main")
+    def test_before_the_hourly_runs_shared_a_group(self):
+        before = {"concurrency": {"group": "${{ github.event_name == 'schedule' && 'ci-main' || github.run_id }}"}}
+        self.assertTrue(runs_share_a_group(before, "schedule"))
 
     def test_called_and_other_runs_never_share_a_group(self):
         caller = load("main-pr-ci.yml")
         for event in ("pull_request", "merge_group", "workflow_dispatch"):
-            first, second = ci_group(self.ci, ci_context(event, 1)), ci_group(self.ci, ci_context(event, 2))
-            self.assertNotEqual(first, second, event)
-            self.assertNotEqual(first, ci_group(self.ci, ci_context("push", 1)), event)
+            first = ci_group(self.ci, ci_context(event, 1))
+            self.assertNotEqual(first, ci_group(self.ci, ci_context("schedule", 2)), event)
             self.assertNotEqual(first, evaluate(caller["concurrency"]["group"], ci_context(event, 1)), event)
         rerun = ci_group(self.ci, ci_context("merge_group", 1, attempt=2))
         self.assertNotEqual(rerun, ci_group(self.ci, ci_context("merge_group", 1)))
@@ -2639,13 +2632,12 @@ class ExecutionHostLinkCheckRunners(unittest.TestCase):
 class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
     """ci.yml push paths-ignore keeps *.qnt included and docs-ci.yml runs docs-hygiene fail-closed (#249)."""
 
-    def test_ci_push_paths_ignore_keeps_quint_specs_and_pr_has_no_path_filter(self):
+    def test_ci_runs_hourly_not_on_push_and_pr_has_no_path_filter(self):
         on = load("ci.yml")["on"]
         self.assertNotIn("paths", on["pull_request"] or {})
         self.assertNotIn("paths-ignore", on["pull_request"] or {})
-        ignored = (on["push"] or {}).get("paths-ignore") or []
-        self.assertIn("!**/*.qnt", ignored)
-        self.assertEqual(ignored[-1], "!**/*.qnt")
+        self.assertNotIn("push", on)
+        self.assertEqual(on["schedule"], [{"cron": "17 * * * *"}])
 
     def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
         workflow = load("docs-ci.yml")
