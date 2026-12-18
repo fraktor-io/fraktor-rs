@@ -208,7 +208,7 @@ fn runs(json: &str) -> BTreeMap<String, Vec<Row>> {
   runs
 }
 
-fn replay(rows: &[Row]) -> Result<(), Diverged> {
+fn replay(rows: &[Row]) -> Result<(), Box<Diverged>> {
   let mut runner = Replay::new();
   for (index, row) in rows.iter().enumerate() {
     let mut actual = runner.step(&row.action);
@@ -217,7 +217,7 @@ fn replay(rows: &[Row]) -> Result<(), Diverged> {
       actual.last_name.clear();
     }
     if actual != row.state {
-      return Err(Diverged { index, action: row.action.clone(), model: row.state.clone(), actual });
+      return Err(Box::new(Diverged { index, action: row.action.clone(), model: row.state.clone(), actual }));
     }
   }
   Ok(())
@@ -240,7 +240,7 @@ fn assert_rejected(json: &str, positive: &str, steps: &[&str]) {
       panic!("{run}: the real BehaviorTestKit matched the mutant trace");
     };
     assert_eq!(
-      divergence,
+      *divergence,
       Diverged {
         index,
         action: original.action.clone(),
