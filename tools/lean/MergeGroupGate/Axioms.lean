@@ -13,7 +13,8 @@ import MergeGroupGate
 #print axioms MergeGroupGate.pr_ready_quint_skipped_fails_closed
 #print axioms MergeGroupGate.pr_ready_runs_ci_quint
 #print axioms MergeGroupGate.pr_ready_runs_quint_verify_pr
-#print axioms MergeGroupGate.push_main_runs_ci_quint
+#print axioms MergeGroupGate.push_main_runs_no_ci_quint
+#print axioms MergeGroupGate.schedule_runs_ci_quint
 #print axioms MergeGroupGate.schedule_runs_quint_verify_full
 #print axioms MergeGroupGate.merge_group_triggers_no_downstream
 #print axioms MergeGroupGate.downstream_event_isolation

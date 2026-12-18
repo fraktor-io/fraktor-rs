@@ -18,7 +18,8 @@
 //! (Pekko v2.0.0) onto `QuarantineAssociation` and `InboundQuarantineCheck`.
 
 use fraktor_remote_kernel::kernel::quarantine::{
-  InboundPacket, InboundPacketKind, QuarantineAssociation, QuarantineNotice, QuarantineSendOutcome,
+  association::{QuarantineAssociation, QuarantineNotice, QuarantineSendOutcome},
+  inbound_quarantine_check::{InboundPacket, InboundPacketKind},
 };
 use fraktor_remote_kernel_domain::framing::StreamId;
 

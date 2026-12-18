@@ -49,6 +49,7 @@ mod flow_on_error_continue_spec;
 mod flow_or_else_spec;
 mod flow_recover_spec;
 mod flow_recover_with_spec;
+mod flow_scan_async_spec;
 mod flow_section_spec;
 mod flow_supervision_spec;
 mod flow_throttle_spec;

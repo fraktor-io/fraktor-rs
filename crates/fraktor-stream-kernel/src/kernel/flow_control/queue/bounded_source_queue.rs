@@ -21,7 +21,7 @@ use alloc::collections::VecDeque;
 use super::QueueOfferResult;
 use crate::kernel::{
   error::StreamError,
-  stage::AsyncCallback,
+  stage::callback::AsyncCallback,
   sync::{Arc, LockCell},
 };
 

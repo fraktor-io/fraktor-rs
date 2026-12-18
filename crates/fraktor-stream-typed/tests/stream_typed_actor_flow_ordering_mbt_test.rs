@@ -32,7 +32,8 @@ use fraktor_stream_kernel::kernel::{
   stage::MaterializationEnv,
   stage_actor::StreamSupervisor,
 };
-use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
+use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe};
 use fraktor_stream_typed::actor_flow::ActorFlow;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;

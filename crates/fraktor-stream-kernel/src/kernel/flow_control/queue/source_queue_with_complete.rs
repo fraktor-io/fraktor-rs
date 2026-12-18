@@ -19,7 +19,7 @@
 use super::{offer_future::OfferPromise, OfferFuture};
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
-  stage::{AsyncCallback, AsyncFeedback, FeedbackPromise},
+  stage::callback::{AsyncCallback, AsyncFeedback, FeedbackPromise},
 };
 
 pub(super) struct InboxOffer<T>(Option<(T, OfferPromise)>);

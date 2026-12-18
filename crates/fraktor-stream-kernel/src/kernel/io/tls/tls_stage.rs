@@ -20,7 +20,8 @@
 use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::{PortIoError, TlsEnginePort};
+use fraktor_stream_port::tls::TlsEnginePort;
+use fraktor_stream_port::PortIoError;
 
 use super::{
   tls_stage_core::{CIPHER_IN, CIPHER_OUT, PLAIN_IN, PLAIN_OUT},
@@ -32,7 +33,7 @@ use crate::kernel::{
   graph_ops::{BidiShape, FlowShape, GraphStage, Inlet, Outlet},
   io::port_call,
   operators::SharedCore,
-  stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::Arc,
   traversal::NotUsed,
 };

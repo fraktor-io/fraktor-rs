@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::io::dns::settings::{
   CachePolicy, DnsSettings, DnsSettingsConfig, DnsSettingsError, DnsSettingsValues, NameserversSetting, NdotsSetting,
   SearchDomainsSetting, Ttl, TtlSetting,
 };
-use fraktor_actor_port::dns::{HostDnsConfiguration, NameserverAddressError, ResolvConf};
+use fraktor_actor_port::dns::{resolv_conf::ResolvConf, HostDnsConfiguration, NameserverAddressError};
 use fraktor_actor_port::id::IdGeneratorPolicy;
 
 const CASES: usize = 4096;

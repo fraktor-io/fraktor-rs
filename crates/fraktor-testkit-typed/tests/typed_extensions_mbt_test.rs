@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicAct
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::adapter::ClassicActorSystemOps;
+use fraktor_actor_typed::adapter::classic::ClassicActorSystemOps;
 use fraktor_actor_typed::behavior::Behaviors;
 use fraktor_actor_typed::context::ActorContext;
 use fraktor_actor_typed::extension::{Extension, ExtensionId, ExtensionKey, ExtensionSetup, TypedExtensionsSetup};
