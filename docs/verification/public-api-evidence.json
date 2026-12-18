@@ -2922,9 +2922,10 @@
   "stream-source-materialization": {
     "mbt": [
       "stream-io-file",
-      "stream-io-stream-converters"
+      "stream-io-stream-converters",
+      "stream-source-stage-attributes"
     ],
-    "scope": "File and input stream sources create stage logic and a materialized I/O result. The interpreter replays reads, failures and cancellation and checks the resulting completion."
+    "scope": "File and input stream replays check the materialized I/O result on reads, failure and cancellation. ActorRefSource checks cancellation strategy precedence (stage, graph, default), the graph-to-stage name suffix on the materialized actor and its downstream output."
   },
   "stream-stage-actor": {
     "lean": [
