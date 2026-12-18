@@ -18,8 +18,8 @@
 //! while it waits, and `close`.
 
 use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
+use crate::kernel::actor::actor_system::blocking::{TerminationWaitError, WaitDeadline};
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
-use crate::kernel::actor::actor_system::{TerminationWaitError, WaitDeadline};
 
 impl ActorSystem {
   /// Lets the blocking waits of the calling context drive this system.

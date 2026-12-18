@@ -23,7 +23,6 @@ use fraktor_stream_kernel::kernel::{
   stage::MaterializationEnv,
 };
 
-
 use super::{GraphInterpreterSpecKit, GraphSinkProbe, GraphTwoStreamsPublisher, InterpreterTestEvent};
 
 /// Runs two upstreams into a junction whose output goes to the `subscriber` sink probe

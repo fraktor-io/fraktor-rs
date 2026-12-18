@@ -22,7 +22,7 @@ use core::time::Duration;
 use fraktor_actor_port::{execution_host, WakeSignal};
 
 #[cfg(test)]
-#[path = "wait_deadline_test.rs"]
+#[path = "deadline_test.rs"]
 mod tests;
 
 /// How long a wait that found no work sleeps before it tries again.

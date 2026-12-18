@@ -29,7 +29,9 @@ use fraktor_stream_kernel::kernel::{
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
-use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup, GraphVecSource};
+use fraktor_stream_testkit::testkit::graph::{
+  GraphSinkProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup, GraphVecSource,
+};
 
 fn fixture(b: &mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>) {
   let merge = b.add(MergePrioritized::<i32>::new(&[2, 8], false).unwrap());
