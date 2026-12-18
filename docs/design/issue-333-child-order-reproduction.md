@@ -38,7 +38,7 @@ cargo +stable test --locked -j 2 -p fraktor-actor --lib issue333
 試験は a・b のどちらを失敗させても履歴を (a,b) の順に観測する。許可切れと明示的な Stop は全員に
 Terminate を送り、明示的な Stop は履歴を消費しない。親の通常停止、トップレベルの既存の名前順、
 公開の参照解決は対照で観測する。Rust テストは
-[executor_value_test.rs](../../crates/fraktor-actor/src/kernel/executor/executor_value_test.rs) にある。
+[executor_value_test.rs](../../crates/fraktor-actor-kernel/src/kernel/executor/executor_value_test.rs) にある。
 
 ## 監督の入口と、順序を変える箇所
 
@@ -73,7 +73,7 @@ Terminate を送り、明示的な Stop は履歴を消費しない。親の通�
 
 ## Quint で名前順と短絡を検査する
 
-[独立モデル child_order.qnt](issue-333/child_order.qnt) は通常の親、名前 a と b の 2 子、上限 1、時間窓なしに絞る。登録列は [b, a]。名前の順位を a=0、b=1 と置いて比較し、許可を求める子の列を作る。1 ステップは親の判断 1 回で、前回の子別回数を引き継ぎ、許否だけ true に戻す。fold が最初の拒否に達した後は、後続の子の履歴にアクセスせず、判断結果を引き継ぐ。拒否時に全員止まることだけを調べると、下の 3 行を区別できない。
+[独立モデル child_order.qnt](../../crates/fraktor-actor/specs/child_order.qnt) は通常の親、名前 a と b の 2 子、上限 1、時間窓なしに絞る。登録列は [b, a]。名前の順位を a=0、b=1 と置いて比較し、許可を求める子の列を作る。1 ステップは親の判断 1 回で、前回の子別回数を引き継ぎ、許否だけ true に戻す。fold が最初の拒否に達した後は、後続の子の履歴にアクセスせず、判断結果を引き継ぐ。拒否時に全員止まることだけを調べると、下の 3 行を区別できない。
 
 | Quint 0.32.0 の検査 | 1 回目の (a,b)・許否 | 2 回目の (a,b)・許否 | history の結果 |
 |---|---|---|---|
@@ -112,7 +112,7 @@ done
 
 ## Quint のトレースを Rust の実装に通す
 
-上の独立モデルが生むトレースを、quint-connect で実際の executor に流す。基点は main `4c8e13ba0625b631c77324fdf3699164218e7f48`。試験は [stage4a/child_order_mbt_test.rs](../../crates/fraktor-actor/src/kernel/executor/stage4a/child_order_mbt_test.rs) にあり、既存の #333 試験の `Siblings`（b → a の順に作る通常の親、`all_for_one(1)`、時間窓なし）と、cfg(test) で親の表から読む子別の `history.count()`、親の送信の記録をそのまま使う。製品コード、CI、quint-connect の共通の入口（`run_mbt`）は変えていない。モデルにも手を入れていない。
+上の独立モデルが生むトレースを、quint-connect で実際の executor に流す。基点は main `4c8e13ba0625b631c77324fdf3699164218e7f48`。試験は [stage4a/child_order_mbt_test.rs](../../crates/fraktor-actor-kernel/src/kernel/executor/stage4a/child_order_mbt_test.rs) にあり、既存の #333 試験の `Siblings`（b → a の順に作る通常の親、`all_for_one(1)`、時間窓なし）と、cfg(test) で親の表から読む子別の `history.count()`、親の送信の記録をそのまま使う。製品コード、CI、quint-connect の共通の入口（`run_mbt`）は変えていない。モデルにも手を入れていない。
 
 モデルの 1 ステップは、同じ子が失敗したあとの親の判断 1 回である。ドライバーは親のターンが終わった時点、子が親から送られたシステムメッセージを処理する前に、(a, b) の回数を読む。`granted` は親の送信から読む。両方に Recreate なら許可、両方に Terminate なら拒否とし、それ以外は誤りにする。`round` と初期状態の `granted = true` はドライバー側の数え方である。モデルは失敗する子を決めないので、a と b のどちらを失敗させても同じトレースに合うことを確かめる。
 

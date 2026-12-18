@@ -176,9 +176,9 @@ Draft PR はマージもキュー投入もできないので、その実行は�
 
 ## 関連ドキュメント
 
-- [`.github/` ディレクトリ構成](../index.ja.md)（[English](../index.md)）
-- [GitHub 運用ガイド](../../docs/guides/github-workflow.ja.md)（[English](../../docs/guides/github-workflow.md)）
-- [PR 前検証と強制ルール](../../docs/guides/enforcement.ja.md)（[English](../../docs/guides/enforcement.md)）
+- [`.github/` ディレクトリ構成](../index.ja.md)
+- [GitHub 運用ガイド](../../docs/guides/github-workflow.ja.md)
+- [PR 前検証と強制ルール](../../docs/guides/enforcement.ja.md)
 - [PR CI パススキップ設計](../../docs/design/ci-pr-path-skip-design.md)
 - [Markdown 専用 CI スキップ設計](../../docs/design/ci-md-only-skip-design.md)
 - [形式検証必須ゲート設計](../../docs/design/formal-verification-mandatory-gate.md)

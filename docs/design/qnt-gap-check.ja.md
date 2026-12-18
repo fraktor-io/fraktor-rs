@@ -37,7 +37,7 @@
 
 `mbt-replays.json` を追加し、`crates/*/specs/*.qnt` の Git 管理パスをキーに各仕様を 1 行登録する。Rust MBT は、Quint のトレースを実装で再生し、状態や出力を照合する試験を指す。1 行に複数の再生を登録できる。再生は安定した ID、Rust ソースのパス、package または独立 crate の manifest、テストターゲット、完全修飾されたテスト名、CI の job と実行ステップを持つ。fixture で再生する場合は生成元と fixture のパス、名前付きの `run` を使う場合は再生する `run` の名前も持つ。対象一覧は `ledger/mbt-targets.json` を候補とし、対象 ID とその根拠、期待する仕様と経路、再生 ID を持つ。
 
-登録の置き場所は、#1341 で1件1ファイル（`ledger/mbt-targets/`・`mbt-replays/`・`quint-verify/`）に変わり、#1417 でまとめたファイルを消した。この文書の `mbt-replays.json`・`ledger/mbt-targets.json`・`quint-verify.json` は、それらをまとめた形として読む。 [issue-1341-registry-split.md](issue-1341-registry-split.md)
+登録の置き場所は、#1341 で1件1ファイル（`ledger/mbt-targets/`・`mbt-replays/`・`quint-verify/`）に変わり、#1417 でまとめたファイルを消した。この文書の `mbt-replays.json`・`ledger/mbt-targets.json`・`quint-verify.json` は、それらをまとめた形として読む。 [issue-1341-registry-split.ja.md](issue-1341-registry-split.ja.md)
 
 照合結果には、欠けの起点を出す。
 
@@ -160,11 +160,11 @@ MBT Exempt #1068: stateless deadline overflow fix (category C of #877)
 
 PR の run は、全履歴を読む前に `bug_pr_mbt.py triage` で振り分ける。PR の `bug` ラベル（run の起動時ではなく今の値）、PR が閉じる issue の `bug` ラベル、本文の `MBT #` と `MBT Exempt` の行のどれも無ければ、「対象外」と書いて全履歴の checkout の前に終わる。読めないときと振り分けが落ちたときは判定する。ジョブの `if` では閉じる issue のラベルを読めないので、ジョブそのものは走る。`merge_group` の run は振り分けずに判定する（#1453）。job は報告をサマリーに書き、充足しなくても成功で終わる。判定の途中で例外が出たときも、判定不能として報告する。必須にするときは `--enforce` を付ける。未充足なら終了コード 1、判定不能なら 2 で落ちる。本文を編集したときと、issue のラベルだけを変えたときは、PR の `Bug PR MBT` の最新の実行を再実行すれば、本文とラベルを読み直す。base を変えたときは run ができない（#1411）。キューに入ると、`merge_group` の run が今の main の上で判定する。main に入る前のブランチや過去の PR は、`gh workflow run ci.yml --ref <ブランチ> -f jobs=bug-pr-mbt -f pr_numbers="820 1075"` で判定できる。`python3 scripts/bug_pr_mbt_test.py` は、一時リポジトリのコミットと GitHub の偽の応答で、別経路の変更、別の PR の変更、取得の欠けなどの対照を再現する。
 
-初期は PR の報告だけに出す。必須にする前に `merge_group` でも issue ラベルと本文を取り直し、各 PR の差分に対して同じ判定をする。現行のキューは複数 PR をまとめられるため、グループ全体の一つの差分を入力にすると、前の PR の `.qnt` 変更が別の bug PR を通してしまう。`MergeQueueEntry` の base・head とイベントの SHA を突き合わせ、グループに含まれる PR を解決できるか CI で試してから必須にする。外部 fork での読み取り権限と、本文・ラベル更新後の再評価も確認する。 [既存のキュー検査](../../.github/workflows/review-thread-resolution.yml)、[GitHub の merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+初期は PR の報告だけに出す。必須にする前に `merge_group` でも issue ラベルと本文を取り直し、各 PR の差分に対して同じ判定をする。現行のキューは複数 PR をまとめられるため、グループ全体の一つの差分を入力にすると、前の PR の `.qnt` 変更が別の bug PR を通してしまう。`MergeQueueEntry` の base・head とイベントの SHA を突き合わせ、グループに含まれる PR を解決できるか CI で試してから必須にする。外部 fork での読み取り権限と、本文・ラベル更新後の再評価も確認する。 [既存のキュー検査](../../.github/workflows/merge-line.yml)、[GitHub の merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
 
 ## (3) 台帳のケースから対象一覧へ結ぶ
 
-ノード名や `needs.testkit` はレビュー候補を探す手がかりになる。`ActorWithBoundedStashSpec`、`FSMTimingSpec`、`SupervisorSpec`、`DeadLetterListenerShutdownSpec` は名前で拾える。`ActorSystemSpec` には停止・終了 callback・dead letters の経路と名前の受理・拒否が同居する。`expect-terminated` の利用や Rust 試験ファイルの一致から、必要なモデルの単位は決まらない。原典のケースを読んで、前提と観測結果を人が指定する。 [台帳のノード](../../ledger/nodes.yaml)、[ケースのスキーマ](../decisions/ledger-schema-draft.md)
+ノード名や `needs.testkit` はレビュー候補を探す手がかりになる。`ActorWithBoundedStashSpec`、`FSMTimingSpec`、`SupervisorSpec`、`DeadLetterListenerShutdownSpec` は名前で拾える。`ActorSystemSpec` には停止・終了 callback・dead letters の経路と名前の受理・拒否が同居する。`expect-terminated` の利用や Rust 試験ファイルの一致から、必要なモデルの単位は決まらない。原典のケースを読んで、前提と観測結果を人が指定する。 [台帳のノード](../../ledger/nodes.yaml)、[ケースのスキーマ](../decisions/ledger-schema-draft.ja.md)
 
 | 置き場所 | 検査と保守 |
 |---|---|

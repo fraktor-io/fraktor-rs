@@ -2,7 +2,7 @@
 
 [English](./issue-727-coordinated-shutdown-tasks.md) | 日本語
 
-[#203](https://github.com/fraktor-io/fraktor-rs/issues/203) の子 [#727](https://github.com/fraktor-io/fraktor-rs/issues/727)。子 A（[#719](issue-719-coordinated-shutdown-phases.md)）の設定と phase の順序の上に、タスクの登録・取消と phase の実行を移し、`CoordinatedShutdownSpec` のケース 4〜14 の 11 件を `crates/fraktor-actor/tests/coordinated_shutdown_spec.rs` に足す。原典は Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の `actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala`。以下、行番号だけを書いたものはこのファイルの行である。
+[#203](https://github.com/fraktor-io/fraktor-rs/issues/203) の子 [#727](https://github.com/fraktor-io/fraktor-rs/issues/727)。子 A（[#719](issue-719-coordinated-shutdown-phases.ja.md)）の設定と phase の順序の上に、タスクの登録・取消と phase の実行を移し、`CoordinatedShutdownSpec` のケース 4〜14 の 11 件を `crates/fraktor-actor/tests/coordinated_shutdown_spec.rs` に足す。原典は Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の `actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala`。以下、行番号だけを書いたものはこのファイルの行である。
 
 ## 公開の口
 
