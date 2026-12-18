@@ -6,6 +6,16 @@ pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
       && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
       || 'ubuntu-latest') }}"#;
+/// Same-repository Ready PRs run the entry jobs that their required checks wait on in `fraktor-pr`, so the
+/// self-hosted jobs never wait for GitHub's hosted-runner limit (#1319). Fork PRs, Drafts (#640) and every
+/// other event stay hosted. The gates stay hosted for every event (#853).
+pub const PR_ROUTE: &str = r#"${{ github.event_name == 'pull_request'
+  && !github.event.pull_request.draft
+  && github.event.pull_request.head.repo.full_name == github.repository
+  && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+  || 'ubuntu-latest' }}"#;
+pub const PR_ROUTED: &[(&str, &str)] =
+  &[("ci.yml", "pr-ci-jobs"), ("lean-verify.yml", "changes"), ("quint-verify.yml", "changes")];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
 pub const CHECK_TESTS: &[(&str, &str)] = &[
