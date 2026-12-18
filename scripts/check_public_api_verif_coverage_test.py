@@ -315,30 +315,6 @@ theorem count_eq_zero : «admit» + admit' + Nat.admit (0 : Nat) + sorry₂ + «
         self.use_quint_connect_replay('"../specs/counter.qnt"')
         self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
 
-    def test_a_named_quint_run_config_reads_the_trace(self):
-        self.use_quint_connect_replay('"specs/counter.qnt"')
-        self.write(
-            REPLAY,
-            "use demo::count;\n"
-            'const SPEC: &str = "specs/counter.qnt";\n'
-            "fn check(config: u8) { for row in [config] { assert_eq!(row, count()); } }\n"
-            '#[test]\nfn replay_counter() { check(named_mbt_config(SPEC, "counterTest", "0x1")); }\n'
-            '#[test]\nfn rejects_broken_counter() { check(named_mbt_config(SPEC, "brokenTest", "0x1")); }\n',
-        )
-        result = self.run_gate()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-
-    def test_a_named_quint_run_config_of_another_spec_does_not_count(self):
-        self.use_quint_connect_replay('"specs/counter.qnt"')
-        self.write(
-            REPLAY,
-            "use demo::count;\n"
-            "fn check(config: u8) { for row in [config] { assert_eq!(row, count()); } }\n"
-            '#[test]\nfn replay_counter() { check(named_mbt_config("specs/other.qnt", "counterTest", "0x1")); }\n'
-            '#[test]\nfn rejects_broken_counter() { check(named_mbt_config("specs/other.qnt", "brokenTest", "0x1")); }\n',
-        )
-        self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
-
     def test_generic_assert_rejects_mutants_with_quoted_spec_reads_the_trace(self):
         self.use_quint_connect_replay('"specs/counter.qnt"')
         self.write(

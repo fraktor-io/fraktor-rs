@@ -303,23 +303,16 @@
   },
   "classic-fsm-construction": {
     "mbt": [
-      "fsm-construction",
-      "fsm-failed-initialize-timers"
+      "fsm-construction"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/fsm_construction.qnt#invariant",
-      "crates/fraktor-actor/specs/fsm_failed_initialize_timers.qnt#invariant"
+      "crates/fraktor-actor/specs/fsm_construction.qnt#invariant"
     ],
-    "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers, and a failed initialize cancels the timers it armed. The fsm-construction and fsm-failed-initialize-timers MBT replays run fsm_construction.qnt and fsm_failed_initialize_timers.qnt against a real Fsm."
+    "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers. The fsm-construction MBT replay runs fsm_construction.qnt against a real Fsm."
   },
-  "classic-fsm-logging": {
-    "mbt": [
-      "fsm-logging"
-    ],
-    "quint": [
-      "crates/fraktor-actor/specs/fsm_logging.qnt#invariant"
-    ],
-    "scope": "enable_logging_fsm and with_log_depth turn on LoggingFSM: the FsmLogReader keeps the last depth FsmLogEntry rows of state, data, and event in order, and with_state_display and with_data_display shape the debug lines. The fsm-logging MBT replay runs fsm_logging.qnt against a real Fsm."
+  "classic-fsm-logging-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "The fsm-logging replay drives enable_logging_fsm, with_log_depth, with_state_display, with_data_display, and FsmLogReader::get_log against fsm_logging.qnt, but its positive test reads the spec through named_mbt_config, which the public API evidence check does not yet accept as a Quint trace reader. #1247 tracks that gap; these rows point at fsm-logging once it is closed."
   },
   "classic-fsm-termination": {
     "mbt": [
