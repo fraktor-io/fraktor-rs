@@ -20,7 +20,7 @@ use workflows_domain::{
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CARGO_JOBS, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
   FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
-  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
+  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
   TESTS,
 };
 
@@ -147,7 +147,6 @@ fn steps_match(job: &Value, expected: &[(&str, &str)]) -> bool {
 fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {
   job["needs"] == "pr-ci-jobs"
     && job["if"] == SELECT
-    && job["runs-on"] == ROUTE
     && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
@@ -176,7 +175,6 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         worker(job, steps) && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
       }) && check["needs"] == json!(["check-tests", "check-lints", "pr-ci-jobs"])
         && check["if"] == SELECT
-        && check["runs-on"] == ROUTE
         && check["permissions"] == json!({"contents":"read"})
         && check["continue-on-error"].is_null()
         && check["strategy"].is_null()
@@ -247,6 +245,7 @@ fn validate(needs: Option<Value>) -> Check {
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
+  crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
   let selector = &ci["jobs"]["pr-ci-jobs"];
   let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;

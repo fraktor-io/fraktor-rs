@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 11:0-24:1
+    Source: 'workflows-domain/src/lib.rs', lines 15:0-28:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -38,7 +38,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 67:0-72:1
+    Source: 'workflows-domain/src/lib.rs', lines 71:0-76:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -47,7 +47,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 76:0-85:1
+    Source: 'workflows-domain/src/lib.rs', lines 80:0-89:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -57,7 +57,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 104:0-108:1
+    Source: 'workflows-domain/src/lib.rs', lines 108:0-112:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -65,12 +65,101 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 112:0-119:1
+    Source: 'workflows-domain/src/lib.rs', lines 116:0-123:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
 | HeavyOnPush : MainCadenceFault
 | NoHourlySchedule : MainCadenceFault
 | SmokeGrown : MainCadenceFault
+
+/-- [workflows_domain::routing::Event]
+    Source: 'workflows-domain/src/routing.rs', lines 8:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Event where
+| PullRequest : routing.Event
+| MergeGroup : routing.Event
+| Push : routing.Event
+| Schedule : routing.Event
+| Dispatch : routing.Event
+
+/-- [workflows_domain::routing::Draft]
+    Source: 'workflows-domain/src/routing.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Draft where
+| Draft : routing.Draft
+| Ready : routing.Draft
+
+/-- [workflows_domain::routing::Origin]
+    Source: 'workflows-domain/src/routing.rs', lines 25:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Origin where
+| SameRepository : routing.Origin
+| Fork : routing.Origin
+
+/-- [workflows_domain::routing::Phase]
+    Source: 'workflows-domain/src/routing.rs', lines 34:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Phase where
+| BeforeReady : routing.Phase
+| AfterReady : routing.Phase
+
+/-- [workflows_domain::routing::DispatchRunner]
+    Source: 'workflows-domain/src/routing.rs', lines 41:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.DispatchRunner where
+| Hosted : routing.DispatchRunner
+| Pool : routing.DispatchRunner
+
+/-- [workflows_domain::routing::Os]
+    Source: 'workflows-domain/src/routing.rs', lines 48:0-51:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Os where
+| Linux : routing.Os
+| Macos : routing.Os
+
+/-- [workflows_domain::routing::Run]
+    Source: 'workflows-domain/src/routing.rs', lines 54:0-61:1
+    Visibility: public -/
+structure routing.Run where
+  event : routing.Event
+  draft : routing.Draft
+  origin : routing.Origin
+  phase : routing.Phase
+  dispatch : routing.DispatchRunner
+  os : routing.Os
+
+/-- [workflows_domain::routing::Job]
+    Source: 'workflows-domain/src/routing.rs', lines 65:0-80:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Job where
+| Entry : routing.Job
+| Gate : routing.Job
+| FastGates : routing.Job
+| Heavy : routing.Job
+| Quint : routing.Job
+| HostLink : routing.Job
+| QuintFull : routing.Job
+| LeanProofs : routing.Job
+
+/-- [workflows_domain::routing::Runner]
+    Source: 'workflows-domain/src/routing.rs', lines 84:0-92:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Runner where
+| UbuntuLatest : routing.Runner
+| Ubuntu2404 : routing.Runner
+| MatrixOs : routing.Runner
+| PrPool : routing.Runner
+| QueuePool : routing.Runner
+| SharedPool : routing.Runner
+| LeanPool : routing.Runner
 
 end workflows_domain

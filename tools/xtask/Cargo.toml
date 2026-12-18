@@ -29,6 +29,10 @@ name = "md_links_mbt"
 path = "xtask/tests/md_links_mbt.rs"
 
 [[test]]
+name = "workflow_routing_mbt"
+path = "xtask/tests/workflow_routing_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 

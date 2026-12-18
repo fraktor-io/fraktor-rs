@@ -295,7 +295,7 @@ fn workflow_and_local_drift_are_rejected() {
       "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs:\n      matrix:",
       "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]\n    timeout-minutes: 5\n    permissions:\n      contents: \
        read\n    outputs:\n      matrix:",
-      "routing=false",
+      "ci.yml: job quint-parts can take a self-hosted runner without a row in the workflow routing table (#1319)",
     ),
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
     (
@@ -408,20 +408,20 @@ fn workflow_and_local_drift_are_rejected() {
       "ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)",
     ),
     (ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
-    // The hourly run on main takes the self-hosted fraktor-pr pool (#1217): check-tests pins ROUTE, the heavy jobs
-    // pin EVENTS.
+    // The hourly run on main takes the self-hosted fraktor-pr pool (#1217): the routing table renders every scheduled
+    // leg (#1319).
     (
       ci,
       "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n",
       "",
-      "layout=false",
+      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)",
     ),
     (
       ci,
       "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n        \
        || github.event_name == 'workflow_dispatch'",
       "        || github.event_name == 'workflow_dispatch'",
-      "routing=false",
+      "ci.yml: job quint runs-on is not the quint route of the workflow routing table (#1319)",
     ),
     (
       ".github/workflows/main-smoke.yml",
@@ -483,7 +483,12 @@ fn workflow_and_local_drift_are_rejected() {
       "pr-readiness.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)",
     ),
     (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
-    (quint, r#""linux", "fraktor-mq""#, r#""linux", "fraktor-pr""#, "runner or event contract changed"),
+    (
+      quint,
+      r#""linux", "fraktor-mq""#,
+      r#""linux", "fraktor-pr""#,
+      "quint-verify.yml: job quint-verify-pr runs-on is not the heavy route of the workflow routing table (#1319)",
+    ),
     (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),
     (draft, "          permission-pull-requests: write\n", "", "draft-ready.yml: app token lacks pull-requests: write"),
     (draft, "permission-contents: write", "permission-contents: read", "app token lacks contents: write"),
