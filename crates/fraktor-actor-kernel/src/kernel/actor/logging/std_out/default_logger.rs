@@ -19,7 +19,7 @@
 use crate::kernel::{
   actor::{
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
-    logging::{Debug, Error, Info, InitializeLogger, LogEvent, LoggerInitialized, StdOutLogger, Warning},
+    logging::{std_out::StdOutLogger, Debug, Error, Info, InitializeLogger, LogEvent, LoggerInitialized, Warning},
     supervision::ActorError,
     Actor, ActorContext, Props,
   },

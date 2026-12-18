@@ -65,7 +65,9 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
     dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
-    logging::{LogClass, LogLevel, LogMarker, LogMarkerAdapter, LogPublisher, LoggerSpec, LoggersSetup, Mdc, MdcValue},
+    logging::{
+      marker::LogMarkerAdapter, LogClass, LogLevel, LogMarker, LogPublisher, LoggerSpec, LoggersSetup, Mdc, MdcValue,
+    },
     setup::ActorSystemSetup,
     Actor, ActorContext, DiagnosticActorLogging, LoggingSettings, Props,
   },

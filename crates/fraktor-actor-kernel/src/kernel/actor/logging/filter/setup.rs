@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::fmt;
 
-use crate::kernel::actor::logging::logging_filter::LoggingFilter;
+use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::event::EventStream;
 use crate::kernel::sync::Arc;
@@ -31,7 +31,7 @@ type Factory = dyn Fn(&EventStream) -> Arc<dyn LoggingFilter> + Send + Sync;
 /// Mirrors the setting `pekko.logging-filter`, the class Pekko builds with the
 /// system's settings and event stream and keeps as `ActorSystem.logFilter`.
 /// The system builds the filter from its event stream when it starts. Without
-/// this setup it uses a [`DefaultLoggingFilter`](crate::kernel::actor::logging::DefaultLoggingFilter),
+/// this setup it uses a [`DefaultLoggingFilter`](crate::kernel::actor::logging::filter::DefaultLoggingFilter),
 /// as Pekko's default setting does.
 #[derive(Clone)]
 pub struct LoggingFilterSetup {

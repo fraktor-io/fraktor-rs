@@ -36,8 +36,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     logging::{
-      Error, Info, LogClass, LogLevel, LogMarker, LogMarkerAdapter, LogPublisher, LoggerInitialized, Mdc, MdcValue,
-      Warning,
+      marker::LogMarkerAdapter, Error, Info, LogClass, LogLevel, LogMarker, LogPublisher, LoggerInitialized, Mdc,
+      MdcValue, Warning,
     },
     supervision::{ActorError, FailureCause},
     Props, UnhandledMessage,

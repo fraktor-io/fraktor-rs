@@ -8,8 +8,6 @@ crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor_system 8
 crates/fraktor-actor-kernel/src/kernel/actor/actor_system/coordinated_shutdown - 22
 crates/fraktor-actor-kernel/src/kernel/actor/actor_system/coordinated_shutdown coordinated 7
 crates/fraktor-actor-kernel/src/kernel/actor/actor_system/coordinated_shutdown coordinated_shutdown 7
-crates/fraktor-actor-kernel/src/kernel/actor/logging - 27
-crates/fraktor-actor-kernel/src/kernel/actor/logging log 6
 crates/fraktor-actor-kernel/src/kernel/actor/test_support fsm 6
 crates/fraktor-actor-kernel/src/kernel/dispatch - 49
 crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6

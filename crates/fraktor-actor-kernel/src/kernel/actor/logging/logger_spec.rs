@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::kernel::actor::{logging::DefaultLogger, Actor, Props};
+use crate::kernel::actor::{logging::std_out::DefaultLogger, Actor, Props};
 
 /// One logger entry in `pekko.loggers` (`reference.conf:19`).
 ///
@@ -28,7 +28,7 @@ use crate::kernel::actor::{logging::DefaultLogger, Actor, Props};
 /// custom logger actor built from [`Props`] with a simple name used in its
 /// `/system/log<N>-<name>` path (`event/Logging.scala:222`).
 ///
-/// [`StandardOutLogger`]: crate::kernel::actor::logging::StandardOutLogger
+/// [`StandardOutLogger`]: crate::kernel::actor::logging::std_out::StandardOutLogger
 use core::any;
 #[derive(Clone)]
 pub struct LoggerSpec {
@@ -45,7 +45,7 @@ impl LoggerSpec {
   }
 
   /// Returns the entry for
-  /// [`StandardOutLogger`](crate::kernel::actor::logging::StandardOutLogger),
+  /// [`StandardOutLogger`](crate::kernel::actor::logging::std_out::StandardOutLogger),
   /// mirroring `"org.apache.pekko.event.Logging$StandardOutLogger"`
   /// (`event/Logging.scala:136,173`): no logger actor is spawned and the
   /// standard out logger stays subscribed after startup.

@@ -32,7 +32,7 @@ use std::{sync::OnceLock, thread, time::Duration};
 
 use fraktor_actor::adaptor::TracingLogger;
 use fraktor_actor_kernel::kernel::actor::{
-  logging::{LogClass, LogLevel, LogMarker, LogMarkerAdapter, LogPublisher, Mdc, MdcValue},
+  logging::{marker::LogMarkerAdapter, LogClass, LogLevel, LogMarker, LogPublisher, Mdc, MdcValue},
   Props,
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;

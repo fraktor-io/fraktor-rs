@@ -50,8 +50,10 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::WeakActorSystem,
     logging::{
-      Debug, DefaultLoggingFilter, Error, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException,
-      LoggerInitialized, LoggerSpec, LoggersSetup, LoggingFilter, LoggingFilterSetup, StandardOutLogger, Warning,
+      filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
+      std_out::StandardOutLogger,
+      Debug, Error, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException, LoggerInitialized,
+      LoggerSpec, LoggersSetup, Warning,
     },
     setup::ActorSystemSetup,
     supervision::ErrorCause,

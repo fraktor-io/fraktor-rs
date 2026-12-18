@@ -763,6 +763,10 @@
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
   },
+  "logging-filter-stdout-marker-pending": {
+    "exclude": "pending-issue:#1160",
+    "reason": "No evidence profile maps to the level and marker decisions of LoggingFilter, the factory of LoggingFilterSetup, the standard-output line format of StdOutLogger, or the marked events LogMarkerAdapter publishes. #1160 maps the existing stdout-logger and tracing-logger-marker replays where they drive these operations and adds PBT or MBT evidence for the rest."
+  },
   "message-adaption-failure": {
     "mbt": [
       "message-adaption-failure"

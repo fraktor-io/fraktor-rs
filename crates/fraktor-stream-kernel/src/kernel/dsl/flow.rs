@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, string::String};
 use core::fmt;
 
-use fraktor_actor_kernel::kernel::actor::logging::{LogMarker, LogMarkerAdapter, LogPublisher};
+use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
 
 use crate::kernel::{
   attributes::Attributes,
