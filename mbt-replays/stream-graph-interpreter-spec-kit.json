@@ -8,6 +8,7 @@
   "fixture": "crates/fraktor-stream-testkit/tests/graph_interpreter_spec_kit_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
+    "stream-graph-interpreter-spec-kit-failure-as-completion",
     "stream-graph-interpreter-spec-kit-silent-request",
     "stream-graph-interpreter-spec-kit-complete-as-error",
     "stream-graph-interpreter-spec-kit-cancel-downstream-label"

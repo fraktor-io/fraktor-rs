@@ -5615,7 +5615,7 @@ pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_cha
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_fuzzing_seed(mut self, seed: u64) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
-pub fn fraktor_stream_testkit::testkit::graph::GraphSinkProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphSinkProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphSourceProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
@@ -8814,7 +8814,7 @@ pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	str
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blueprint-test-harness
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup	stream-testkit-state-pending
