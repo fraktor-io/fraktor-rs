@@ -20,7 +20,8 @@ use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec, vec:
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::file_io::ChunkRead;
-use fraktor_stream_port::{FileChannelOpenerPort, FileChannelPort, IoErrorKind, PortIoError};
+use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 
 use crate::kernel::{
   attributes::{Attributes, InputBufferAttribute},

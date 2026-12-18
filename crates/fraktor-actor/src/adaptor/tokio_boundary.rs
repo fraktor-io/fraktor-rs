@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
-  user_name, StdProcessExit, StdThreadFactory, SystemClock, ThreadPoolExecutorFactory, UnwindCatcher,
+  thread_pool::ThreadPoolExecutorFactory, user_name, StdProcessExit, StdThreadFactory, SystemClock, UnwindCatcher,
 };
 use fraktor_actor_adaptor_tokio::{TokioChannel, TokioSignal};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;

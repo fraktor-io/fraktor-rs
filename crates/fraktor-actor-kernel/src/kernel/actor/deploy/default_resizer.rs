@@ -20,7 +20,7 @@ use fraktor_actor_kernel_domain::routing::ResizerBounds;
 
 use super::deploy_error::DeployError;
 use crate::kernel::{
-  dispatch::MailboxStatus,
+  dispatch::mailbox::MailboxStatus,
   routing::{Resizer, Routee},
 };
 

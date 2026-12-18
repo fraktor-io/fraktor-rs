@@ -26,11 +26,14 @@ use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::ActorContext,
   internal::adapter::carried::CarriedMessage,
-  pubsub::{TopicCommand, TopicCommandKind, TopicStats},
+  pubsub::{
+    topic::{TopicCommand, TopicStats},
+    TopicCommandKind,
+  },
   receptionist::{Receptionist, ReceptionistCommand, ServiceKey},
 };
 
-/// Internal behavior state of a [`Topic`](crate::pubsub::Topic) actor.
+/// Internal behavior state of a [`Topic`](crate::pubsub::topic::Topic) actor.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.internal.pubsub.TopicImpl`.
 /// Maintains the local subscriber set and the latest receptionist listing of

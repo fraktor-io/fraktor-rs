@@ -36,7 +36,7 @@ use crate::kernel::actor::setup::Setup;
 /// `LightArrayRevolverScheduler` rejects a timer whose delay does not
 /// fit in `Int.MaxValue` ticks, so the longest delay is the tick
 /// duration times `i32::MAX`. With the default tick of 10 ms the limit
-/// is [`FSM_TIMER_MAX_DELAY`](crate::kernel::actor::FSM_TIMER_MAX_DELAY).
+/// is [`FSM_TIMER_MAX_DELAY`](crate::kernel::actor::fsm::FSM_TIMER_MAX_DELAY).
 use alloc::format;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SchedulerSettings {

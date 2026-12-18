@@ -12,7 +12,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::{graceful_stop_with, AskError},
 };
-use fraktor_actor_typed::adapter::TypedActorRefOps;
+use fraktor_actor_typed::adapter::typed::TypedActorRefOps;
 use fraktor_examples::typed_graceful_stop::{coordinator, stubborn_coordinator, CoordinatorCommand, JobReply};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-use workflows_domain::{accepts_workflow, action_allowed, should_run_workflows, Policy};
+use workflows_domain::{
+  accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, MainCadence, MainCadenceFault,
+  MainPushConcurrency, MainPushFault, Policy,
+};
 
 #[test]
 fn cache_and_completion_truth_table() {
@@ -37,5 +40,66 @@ fn workflow_selection_truth_table() {
   for bits in 0..16 {
     let selected = should_run_workflows(bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
     assert_eq!(selected, matches!(bits, 0 | 2 | 3 | 8..=15), "case {bits}");
+  }
+}
+
+#[test]
+fn main_push_fault_truth_table() {
+  for bits in 0..16 {
+    let fault = main_push_fault(&MainPushConcurrency {
+      block: bits & 1 != 0,
+      group_names_sha: bits & 2 != 0,
+      cancel_reviewed: bits & 4 != 0,
+      group_reviewed: bits & 8 != 0,
+    });
+    let expected = match bits {
+      | 15 => None,
+      | b if b & 1 == 0 => Some(MainPushFault::NoConcurrency),
+      | b if b & 2 == 0 => Some(MainPushFault::GroupWithoutSha),
+      | b if b & 4 == 0 => Some(MainPushFault::CancelsMainPush),
+      | _ => Some(MainPushFault::GroupChanged),
+    };
+    assert_eq!(fault, expected, "case {bits}");
+  }
+}
+
+#[test]
+fn main_cadence_fault_truth_table() {
+  for bits in 0..8 {
+    let fault = main_cadence_fault(&MainCadence {
+      heavy_on_push: bits & 1 != 0,
+      heavy_hourly: bits & 2 != 0,
+      smoke_shape: bits & 4 != 0,
+    });
+    let expected = match bits {
+      | 6 => None,
+      | b if b & 1 != 0 => Some(MainCadenceFault::HeavyOnPush),
+      | b if b & 2 == 0 => Some(MainCadenceFault::NoHourlySchedule),
+      | _ => Some(MainCadenceFault::SmokeGrown),
+    };
+    assert_eq!(fault, expected, "case {bits}");
+  }
+}
+
+#[test]
+fn caches_are_written_only_by_main_push_or_schedule() {
+  let policy = Policy {
+    layout: true,
+    gate: true,
+    routing: true,
+    cache_write: false,
+    push: false,
+    main: false,
+    external: false,
+    revision_length: 0,
+    lower_hex: false,
+    cancelled: false,
+    tests: true,
+    lints: true,
+  };
+  for (event, allowed) in [("push", true), ("schedule", true), ("pull_request", false), ("merge_group", false)] {
+    let guard = format!("${{{{ github.event_name == '{event}' && github.ref == 'refs/heads/main' }}}}");
+    let cache = format!("Swatinem/rust-cache@{}", "a".repeat(40));
+    assert_eq!(action_allowed(&policy, &cache, Some(&guard)), allowed, "{event}");
   }
 }

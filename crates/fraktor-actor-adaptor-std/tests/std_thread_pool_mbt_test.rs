@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fraktor_actor_adaptor_std::{StdThreadFactory, ThreadPoolExecutor};
+use fraktor_actor_adaptor_std::{thread_pool::ThreadPoolExecutor, StdThreadFactory};
 use fraktor_actor_port::{DispatcherExecutor, ThreadFactory};
 use serde::Deserialize;
 

@@ -6,6 +6,11 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: >-
+    ${{ github.event_name == 'push' && format('pr-readiness-tests-push-{0}', github.sha)
+      || format('pr-readiness-tests-run-{0}', github.run_id) }}
+  cancel-in-progress: false
 jobs:
   readiness-tests:
     runs-on: ubuntu-latest
