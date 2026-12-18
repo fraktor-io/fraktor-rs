@@ -16,7 +16,7 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -344,7 +344,22 @@ fn events(name: &str, doc: &Value) -> bool {
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
-  if expected.is_some() {
+  if name == "sonarqube-cloud.yml" {
+    let scan = &doc["jobs"]["scan"];
+    if on != &json!({"push":{"branches":["main"]},"schedule":[{"cron":"47 2 * * *"}],"workflow_dispatch":null})
+      || doc["permissions"] != json!({"contents":"read"})
+      || doc.get("env").is_some()
+      || doc.get("defaults").is_some()
+      || doc["concurrency"] != json!({"group":"sonarqube-cloud-${{ github.ref }}","cancel-in-progress":false})
+      || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
+      || !scan.as_object().is_some_and(|job| {
+        job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
+      })
+      || !steps_match(scan, SONAR)
+    {
+      return false;
+    }
+  } else if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
