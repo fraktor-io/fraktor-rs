@@ -25,7 +25,9 @@ use crate::serialization_support::{serializer, start, startup_failure};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
-  serialization::{Serialization, SerializationExtension, SerializationSettings, SerializationSetup, SerializerId},
+  serialization::{
+    setup::SerializationSetup, Serialization, SerializationExtension, SerializationSettings, SerializerId,
+  },
 };
 
 const BYTE_ARRAY: &str = "org.apache.pekko.serialization.ByteArraySerializer";
