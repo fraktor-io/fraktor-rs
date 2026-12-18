@@ -32,7 +32,14 @@ from urllib.parse import quote, unquote
 ROOT = Path(__file__).resolve().parent.parent
 SWITCH_FILE = "scripts/ci_quint_parts.py"
 SWITCH = re.compile(r"^MERGE_GROUP_SELECTIVE = (True|False)$")
-NET_PARTS = ("quint (specs)", "quint (fixtures)", "quint (mutants)", "quint (mbt)", "Quint Verify (Full)")
+NET_PARTS = (
+    "quint (specs)",
+    "quint (fixtures)",
+    "quint (mutants)",
+    "quint (mbt)",
+    "Quint Verify (hourly)",
+    "Quint Verify (Full)",
+)
 LABELS = ("bug", "severity:major", "ci")
 MILESTONE = "Foundation: Crate Architecture, CI, Verification & Docs"
 TIMEOUT_ANNOTATION = re.compile(r"The job has exceeded the maximum execution time of (?:(\d+)h)?(\d+)m(\d+)s")
