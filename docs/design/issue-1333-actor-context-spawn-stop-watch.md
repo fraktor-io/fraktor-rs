@@ -124,7 +124,7 @@ fixture は、原典の `Parent.init`（`BehaviorTestKitSpec.scala:70-188`）か
 `fraktor-testkit-typed`：
 
 - `Effect` を `Effect<T>` に変え、変種 6つを足す
-- `behavior_test_kit::Spawned`・`SpawnedAnonymous`
+- `behavior_test_kit::effect::spawned::Spawned`・`SpawnedAnonymous`
 - `behavior_test_kit::ReplyInbox`（`receive_reply`・`expect_reply`・`expect_no_reply`・`has_reply`）
 - `BehaviorTestKit`：`has_effects`・`retrieve_effect`・`retrieve_all_effects`・`child_inbox`・`child_inbox_named`・`child_test_kit`・`run_ask`
 - `StubbedActorContext`：`ActorContext` の新しい口の実装、`child_inbox`・`child_inbox_named`・`child_test_kit`

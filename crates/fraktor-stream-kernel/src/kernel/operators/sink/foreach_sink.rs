@@ -19,7 +19,8 @@
 
 use alloc::boxed::Box;
 
-use super::{completion_callback::CompletionCallback, on_complete_sink::draining_logic, SinkCompletion, SinkStage};
+use super::{completion_callback::CompletionCallback, on_complete_sink::draining_logic, SinkCompletion};
+use crate::kernel::operators::SinkStage;
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,

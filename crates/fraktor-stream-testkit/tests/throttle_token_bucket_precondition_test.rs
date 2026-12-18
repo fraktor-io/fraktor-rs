@@ -33,7 +33,7 @@ use fraktor_stream_kernel::{
   },
   kernel::{error::StreamError, io::IllegalArgumentError},
 };
-use fraktor_stream_testkit::testkit::AsyncTimeProbe;
+use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
 
 #[test]
 fn a_negative_burst_in_shaping_mode_fails_the_build() {

@@ -105,15 +105,15 @@
 
 逆に、上記プリミティブを一切持たないファイル（モジュール宣言・re-export のみ、エラー型定義のみ、ステートレスな薄いファクトリ・純粋計算・OS FFI のみ）は自動的に MBT 対象外となる。
 
-### 4.2 ライブラリ `.qnt` およびツール入力 `.qnt` の機械判定
+### 4.2 ライブラリ `.qnt` の機械判定
 
 - **ライブラリ `.qnt`**:
   - 雑なファイル名除外リストではなく、次の 2 条件を **両方** 満たす `.qnt` だけをライブラリ `.qnt` と機械判定する。
     1. 他の `.qnt` ファイルから `import ... from "..."` で参照されている。
     2. 自身のファイル内に `run` 定義も `action` 定義も持たない（純粋な型・関数・定数ライブラリである）。
   - 逆に、他から `import` されていても自身に `action` や `run` を持つ `.qnt`（例: `mailbox_selection.qnt`）は実行可能仕様として扱い、登録を必須とする。
-- **ツール入力 `.qnt`**:
-  - `mbt-replays` ではなく `scripts/` の専用検証スクリプトが直接入力として読み込む `.qnt`（例: `crates/fraktor-actor/specs/condition_one_clones.qnt`、`scripts/condition_one_clones_sections.py` および `scripts/condition_one_coverage.py` が参照）は、ツール入力としての非実行根拠（参照先スクリプトの実在）を確認したうえで `mbt-replays` 未登録対象から区別する。
+- **ツール入力の除外は無い**:
+  - `scripts/` の専用スクリプトが読む `.qnt` も、`mbt-replays` と `quint-verify` への登録が要る。`scripts/condition_one_clones_sections.py` と `scripts/condition_one_coverage.py` が読む `crates/fraktor-actor/specs/condition_one_clones.qnt` には、呼び出し単位の再生がある（#1158）。手順ごとの複製数の比較は #1291 で扱う。
 
 ## 5. 厳守ゲート `scripts/check_mbt_gate.py` と違反コード一覧
 
@@ -128,7 +128,7 @@
 | 5 | `DEAD_REGISTRATION` | `mbt-replays` の `spec`/`source`/`fixture`/`fixtures`/`generator`/`test` 関数、`quint-verify` の `spec`、`ledger/mbt-targets` の `spec`/`replay`/`run` が実在しない |
 | 6 | `DUPLICATE_REPLAY_TEST` | `(package\|manifest, target, test)` の組が複数の `mbt-replays/*.json` で重複 |
 | 7 | `UNREGISTERED_MBT_FILE` | テスト関数を持つ `*mbt*.rs` / `*_replay_test.rs` が `mbt-replays/*.json` に未登録 |
-| 8 | `UNREGISTERED_QNT` | 実行可能 `.qnt`（ライブラリ `.qnt`・根拠付きツール入力 `.qnt` 除く）が `mbt-replays` または `quint-verify` に未登録 |
+| 8 | `UNREGISTERED_QNT` | 実行可能 `.qnt`（ライブラリ `.qnt` を除く）が `mbt-replays` または `quint-verify` に未登録 |
 | 9 | `STRAY_QNT_LOCATION` | `docs/` 配下など `crates/*/specs/`・`tools/*/specs/` 外に配置された `.qnt` |
 | 10 | `NO_PRODUCTION_CRATE_IMPORT` | 登録済み MBT テスト `source` が `crate::` または `fraktor_*` 本番クレートを一切 import しない |
 | 11 | `SWALLOWED_ACTION_WILDCARD` | 登録済み MBT テスト `source` 内に未知アクションを握り潰す `_ => {}` / `_ => Ok(())` / `_ => continue` がある |
