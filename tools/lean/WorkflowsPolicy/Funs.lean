@@ -133,7 +133,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::routing::ready_same_repository]:
-    Source: 'workflows-domain/src/routing.rs', lines 106:0-111:1 -/
+    Source: 'workflows-domain/src/routing.rs', lines 107:0-112:1 -/
 def routing.ready_same_repository (run : routing.Run) : Result Bool := do
   match run.event with
   | routing.Event.PullRequest =>
@@ -149,7 +149,7 @@ def routing.ready_same_repository (run : routing.Run) : Result Bool := do
   | routing.Event.Dispatch => ok false
 
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 114:0-175:1
+    Source: 'workflows-domain/src/routing.rs', lines 115:0-176:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
@@ -257,7 +257,7 @@ def routing.route
     else ok routing.Runner.LeanPool
 
 /-- [workflows_domain::routing::takes_self_hosted]:
-    Source: 'workflows-domain/src/routing.rs', lines 178:0-183:1
+    Source: 'workflows-domain/src/routing.rs', lines 179:0-184:1
     Visibility: public -/
 def routing.takes_self_hosted
   (run : routing.Run) (job : routing.Job) : Result Bool := do

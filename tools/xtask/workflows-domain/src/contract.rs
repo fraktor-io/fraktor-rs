@@ -220,7 +220,7 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "160c0e2cfa8383b44f2f2ecd4cc7adcd233c0db5893d48bbbcf8dff2a0ed28d5"),
   ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "f14b77276883de8c0f7026c300d5b1214841062a1d26d245a79c1eea386b7c40"),
+  ("quint-verify.yml", "6b0c01712b3de66378dc59d96359c14412a489c2a057fe964ff6e4ff06e903a4"),
 ];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),
