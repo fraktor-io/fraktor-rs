@@ -1077,9 +1077,15 @@
     ],
     "scope": "routee が十分に使われたときに連続区間を消し、区間が続く間は開始時刻と最大利用数を保つ。"
   },
+  "optimal-resizer-replay": {
+    "mbt": [
+      "optimal-size-exploring-resizer"
+    ],
+    "scope": "The configured resizer uses a manual clock and seeded performance samples for optimization and restores its previous record when the initial resize fails."
+  },
   "optimal-resizer-test-inputs": {
-    "exclude": "pending-issue:#2306",
-    "reason": "公開コンストラクタの設定検査と、時計・計測ログ・記録・探索停止フラグの注入経路には、ルータの状態遷移とは別に境界値の検証が要る。"
+    "exclude": "pending-issue:#1472",
+    "reason": "The replay supplies explicit settings and never toggles exploration. Constructor defaults and set_stop_exploring still need coverage."
   },
   "optimal-resizer-time": {
     "lean": [
@@ -1657,8 +1663,8 @@
     "scope": "転送の設定からレーンごとのハンドシェイクの設定を作る。生存確認の間隔は制御レーンだけに max(quarantine-idle-outbound-after / 10, handshake-retry-interval) を渡し、通常と large のレーンには渡さない。"
   },
   "remote-inbound-deserialization-pending": {
-    "exclude": "pending-issue:#179",
-    "reason": "段 1B は受信した封筒を呼び出し側へ渡す。製品経路での利用者メッセージの逆シリアル化は、受信の実システム接続で照合する。"
+    "exclude": "pending-issue:#1471",
+    "reason": "The inbound connection replay returns an envelope without calling RemoteSerializerPort::deserialize or observing delivery after decoding."
   },
   "remote-outbound-size-limit": {
     "lean": [
@@ -2217,9 +2223,15 @@
     ],
     "scope": "ゼロ容量の拒否と固定長バッファを選ぶ条件を証明する。"
   },
+  "stream-io-inflate": {
+    "mbt": [
+      "stream-io-inflate"
+    ],
+    "scope": "The gzip decoder reads header bytes, skips the fixed header tail and consumed input, retains remaining data and reads little-endian trailer words. The replay compares completion and failure for valid, corrupt and truncated input."
+  },
   "stream-byte-reader": {
-    "exclude": "pending-issue:#1900",
-    "reason": "部分入力時のカーソル移動、バイト順、バイト列の切り出しは Reader 固有の契約。既存の例示テストに加えて入力長と断片化の組み合わせを照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The inflate fixtures omit optional gzip fields. Cursor queries, slicing, zero-terminated strings and the remaining integer widths and byte orders need direct replay coverage."
   },
   "stream-compression-codec-adaptor": {
     "pbt": [
@@ -2372,9 +2384,11 @@
     ],
     "scope": "需要が正のときだけ 1 減らせることを証明する。"
   },
-  "stream-converter-flush": {
-    "exclude": "pending-issue:#1900",
-    "reason": "出力ストリームを明示的に flush したときの失敗と完了の順番を、クローズの契約に加えて照合する。"
+  "stream-converter-stop": {
+    "mbt": [
+      "stream-io-stream-converters"
+    ],
+    "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush."
   },
   "stream-converter-pull": {
     "lean": [
@@ -2448,8 +2462,8 @@
     "scope": "属性に指定した dispatcher を優先し、指定が空の場合は blocking I/O の既定値を使う。"
   },
   "stream-file-force": {
-    "exclude": "pending-issue:#1900",
-    "reason": "ファイルポートの force により書き込みを同期する。永続化の失敗と終了順序は実 I/O で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The in-memory file replay never calls FileChannelPort::force. A replay must check persistence failures and close ordering."
   },
   "stream-file-read": {
     "lean": [
@@ -2483,16 +2497,28 @@
     "scope": "ファイル source は読み取り用に開き、先読みしたデータを下流へ渡し、完了・失敗・キャンセル後に一度だけ閉じる。"
   },
   "stream-frame-prefix-encoder": {
-    "exclude": "pending-issue:#1900",
-    "reason": "長さプレフィックスを書き出すエンコーダ。フレームを受信するモデルに加え、実出力の長さ表現と最大長を送信側で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The framing replay covers receive-side parsing. The encoder still needs checks for prefix bytes and size limits."
   },
   "stream-future-test-harness": {
     "exclude": "test-harness",
     "reason": "試験の中で Future を外から完了させる、または 1 回の wake の後に完了させる道具と、probe が非同期の入力を流し切る入口。実行した stage の公開経路は個別に記録する。"
   },
+  "stream-bidi-identity": {
+    "mbt": [
+      "stream-bidi-coupled-flow"
+    ],
+    "scope": "BidiFlow::identity builds two typed identity flows. The graph connects the top and bottom ports and checks that termination of one direction leaves the other open."
+  },
+  "stream-graph-dsl-topology": {
+    "mbt": [
+      "stream-graph-dsl-topology"
+    ],
+    "scope": "GraphDsl::to selects an inlet and ReversePortOps::from wires the outlet. A second connection to the same ports is rejected."
+  },
   "stream-graph-fragment-composition": {
-    "exclude": "pending-issue:#1891",
-    "reason": "型付きの部分グラフの組み立て、逆方向の配線、BidiFlow の合成・反転・join と Framing の往復アダプターは、Pekko の移植試験だけが確かめる。合成の結合則と物化値の組み合わせの照合は段 5 で決める。"
+    "exclude": "pending-issue:#74",
+    "reason": "The topology and attribute replays omit reversed bidirectional flows, fragment naming, PortOps::via and reverse connections through flows and fan-out stages."
   },
   "stream-graph-kit-boundary-probes": {
     "mbt": [
@@ -2512,8 +2538,8 @@
     "scope": "読み書きで扱ったバイト数と終端結果を返し、I/O の結果は一度だけ確定する。"
   },
   "stream-io-std-boundary": {
-    "exclude": "pending-issue:#1900",
-    "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The file and converter replays use in-memory ports. Standard file opening, seeking, partial reads and writes and error conversion need adaptor coverage."
   },
   "stream-io-tcp": {
     "mbt": [
@@ -2549,9 +2575,11 @@
     ],
     "scope": "After a push, complete when the remaining iterator upper bound is zero. For a positive or unknown bound, await demand until a later pull establishes exhaustion."
   },
-  "stream-json-byte-classification": {
-    "exclude": "pending-issue:#1900",
-    "reason": "JSON の開始印と読み飛ばせる文字の集合を、生バイト全域と入力の境界で照合する。"
+  "stream-io-framing": {
+    "mbt": [
+      "stream-io-framing"
+    ],
+    "scope": "The JSON scanner recognizes an opening brace, emits a complete object and fails when the stream ends inside the object."
   },
   "stream-json-framing": {
     "quint": [
@@ -2891,9 +2919,12 @@
     "exclude": "test-harness",
     "reason": "ScriptedTest port: Script (inputs and expected outputs per phase) and ScriptRunner (random demand and input timing over a LinearStreamProbe operator chain), plus the non-blocking LinearStreamProbe polls they use. script_runner_test.rs covers the Script transitions, seeded runs, and negative controls for a wrong element and a premature completion (#677)."
   },
-  "stream-source-stage-contract": {
-    "exclude": "pending-issue:#1900",
-    "reason": "属性を継承して SourceStage のロジックを組み立てる契約。ファイル以外の source と属性の組み合わせも同じ入口で照合する。"
+  "stream-source-materialization": {
+    "mbt": [
+      "stream-io-file",
+      "stream-io-stream-converters"
+    ],
+    "scope": "File and input stream sources create stage logic and a materialized I/O result. The interpreter replays reads, failures and cancellation and checks the resulting completion."
   },
   "stream-stage-actor": {
     "lean": [
@@ -2920,8 +2951,8 @@
     "scope": "Subgraph attribute inheritance into wrapped GraphStage instances across GraphFragment::from_stage, GraphFragment::from_partial, nested fragments, and ClosedGraph outer attributes (#113)."
   },
   "stream-tcp-port": {
-    "exclude": "pending-issue:#1900",
-    "reason": "TCP のポート契約と通知。読み取り再開、書き込み完了、正常・異常切断の順序は段 10 の TCP 実装で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The TCP replay injects connection loss through the handle. It never queues Received, Aborted or ErrorClosed on the connection port."
   },
   "stream-cancellation-lifecycle": {
     "mbt": [
@@ -2986,8 +3017,8 @@
     "scope": "The keep-alive operator driven on the real GraphInterpreter and StageTimerRegistry: it injects an element only after its idle timeout with demand pending, and stale or cancelled timer generations never fire."
   },
   "stream-tls-port": {
-    "exclude": "pending-issue:#1900",
-    "reason": "TLS のポート契約とエンジンの結果。handshake、wrap・unwrap、入出力の終了は段 10 の TLS 実装で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The scripted engine omits overflow, underflow, NeedTask and NeedUnwrap. The replay never drives close_inbound or queries is_outbound_done."
   },
   "stream-typed-actor-flow": {
     "mbt": [
@@ -3483,8 +3514,8 @@
     "scope": "列から得た dispatcher 一覧の先頭が、先頭検索で得た dispatcher と一致する。"
   },
   "typed-props-all-mailboxes": {
-    "exclude": "pending-issue:#2306",
-    "reason": "メールボックス列の抽出では、複数のメールボックスと dispatcher が混ざった順序を独立した入力列で検証する必要がある。"
+    "exclude": "pending-issue:#1473",
+    "reason": "Spawning an actor does not check the order or multiplicity of mailbox selectors returned by Props::all_mailboxes."
   },
   "typed-props-count-kind": {
     "lean": [
