@@ -2941,27 +2941,27 @@ pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::res
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::shutdown(&self)	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::suspend(&self, _actor: &ActorRef)	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::unregister(&self, _actor: &ActorRef)	dispatcher-interceptor
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::dequeue(&self) -> Option<Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::drain(&self) -> Vec<Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::has_messages(&self) -> bool	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::number_of_messages(&self) -> usize	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::wait_for_room(&self, _spent: &mut Duration) -> bool	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::wake_waiting_senders(&self)	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueueFactory::create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::PriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, stable: bool, locks: &dyn LockFactory) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::new(throughput: Throughput) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::with_deadline(mut self, deadline: ThroughputDeadline, clock: Arc<dyn Clock>) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline::new(duration: Duration) -> Option<Self>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::UnboundedQueue::new(locks: &dyn LockFactory) -> Self	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue::new(capacity: usize, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	bounded-queue-pending
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue::new(capacity: usize, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	bounded-queue-pending
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::dequeue(&self) -> Option<Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drain(&self) -> Vec<Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>>	message-queue-enqueue-first-pending
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::has_messages(&self) -> bool	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::number_of_messages(&self) -> usize	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wait_for_room(&self, _spent: &mut Duration) -> bool	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wake_waiting_senders(&self)	message-queue
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::new<F>(system: WeakActorSystem, event_stream: EventStream, name: &str, debug: bool, classify: F) -> Self where F: Fn(&E) -> ActorRef + 'static	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::publish(&mut self, event: &E)	gap-actor-event
@@ -7673,7 +7673,7 @@ pub mod fraktor_actor_kernel::kernel::collections::recency_list	namespace
 pub mod fraktor_actor_kernel::kernel::collections::segmented_recency_list	namespace
 pub mod fraktor_actor_kernel::kernel::collections::wildcard_index	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch	namespace
-pub mod fraktor_actor_kernel::kernel::dispatch::bounded	namespace
+pub mod fraktor_actor_kernel::kernel::dispatch::message_queue	namespace
 pub mod fraktor_actor_kernel::kernel::event	namespace
 pub mod fraktor_actor_kernel::kernel::execution_context	namespace
 pub mod fraktor_actor_kernel::kernel::executor	namespace
@@ -8075,9 +8075,9 @@ pub struct fraktor_actor_kernel::kernel::dispatch::RunLimits	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::Throughput	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::UnboundedQueue	gap-actor-mailbox
-pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue	bounded-control-aware-queue
-pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedPriorityQueue	bounded-priority-queue
-pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedQueue	bounded-queue-pending
+pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue	bounded-control-aware-queue
+pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue	bounded-priority-queue
+pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue	bounded-queue-pending
 pub struct fraktor_actor_kernel::kernel::event::ActorEventBus<E: Clone + Send + Sync + 'static>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::DeadLetterListener	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventClass	gap-actor-event
@@ -8864,8 +8864,8 @@ pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Dra
 pub trait fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher<A: ?Sized>: HasherSeal<A>	gap-collections
 pub trait fraktor_actor_kernel::kernel::dispatch::ControlMessage	gap-actor-mailbox
 pub trait fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor: Send + Sync	dispatcher-interceptor
-pub trait fraktor_actor_kernel::kernel::dispatch::MessageQueue: Send + Sync	gap-actor-mailbox
 pub trait fraktor_actor_kernel::kernel::dispatch::MessageQueueFactory: Send + Sync	gap-actor-mailbox
+pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue: Send + Sync	message-queue
 pub trait fraktor_actor_kernel::kernel::executor::ShardBoundary: Send + Sync	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::routing::CustomRoutee: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer: Resizer	optimal-resizer-runtime

@@ -24,12 +24,12 @@ use fraktor_actor_port::{sync::LockFactory, QueueConditionFactory};
 
 use crate::kernel::{
   collections::bounded_blocking_queue::{BoundedBlockingQueue, PriorityBackingQueue, Tagged},
-  dispatch::{ClassifiedEnvelope, MessagePriority, MessageQueue},
+  dispatch::{message_queue::MessageQueue, ClassifiedEnvelope, MessagePriority},
   message::{Envelope, Message},
 };
 
 #[cfg(test)]
-#[path = "priority_queue_test.rs"]
+#[path = "bounded_priority_test.rs"]
 mod tests;
 
 /// The message queue of Pekko's `BoundedPriorityMailbox` and

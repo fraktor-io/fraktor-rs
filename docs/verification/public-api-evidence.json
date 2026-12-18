@@ -857,6 +857,19 @@
     ],
     "scope": "単独所有の actor メッセージを型消去した所有値として配送し、下流で Clone を持たない元の型の値を取り出せる。"
   },
+  "message-queue": {
+    "mbt": [
+      "bounded-push-wait",
+      "control-aware-mailbox",
+      "mailbox-send-admission",
+      "priority-mailbox"
+    ],
+    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
+  },
+  "message-queue-enqueue-first-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "MessageQueue::enqueue_first puts envelopes back ahead of the queue for Mailbox::send_first. The receive-timeout-schedule MBT replay drives it, but the evidence checker misses that replay's TestRunner and run_test shape. #1247 extends the checker so it counts."
+  },
   "message-shared-payload": {
     "mbt": [
       "stream-actor-ref-source",

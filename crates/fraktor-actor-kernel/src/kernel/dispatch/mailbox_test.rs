@@ -29,7 +29,7 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::MailboxCell;
-use crate::kernel::dispatch::MessageQueue;
+use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::Next;
 use crate::kernel::dispatch::RunLimits;
 use crate::kernel::dispatch::RunOutcome;
@@ -53,7 +53,7 @@ mod mailbox_send_admission_mbt_test;
 
 // A cell that keeps the numbers of the messages it handled.
 use crate::kernel::dispatch;
-use crate::kernel::dispatch::bounded::BoundedQueue;
+use crate::kernel::dispatch::message_queue::BoundedQueue;
 use crate::kernel::dispatch::MessagePriority;
 use crate::kernel::dispatch::PriorityQueue;
 use crate::kernel::sync::Weak;
@@ -872,12 +872,7 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Creates the mailbox of `cell` with a queue of its own and no way back to
   /// a dispatcher. Closing the mailbox takes what the queue still holds.
-  pub(crate) fn new(
-    cell: C,
-    queue: Arc<dyn dispatch::MessageQueue>,
-    limits: RunLimits,
-    locks: &dyn LockFactory,
-  ) -> Self {
+  pub(crate) fn new(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
       queue,
@@ -891,12 +886,7 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Creates the mailbox of `cell` for a balancing team that shares `queue`.
   /// Closing the mailbox leaves the queue to the rest of the team.
-  pub(crate) fn sharing(
-    cell: C,
-    queue: Arc<dyn dispatch::MessageQueue>,
-    limits: RunLimits,
-    locks: &dyn LockFactory,
-  ) -> Self {
+  pub(crate) fn sharing(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
       queue,

@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
   BoundedBlockingQueue, PriorityBackingQueue, Tagged,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
-  bounded::BoundedPriorityQueue, MessagePriority, MessageQueue, PriorityQueue,
+  message_queue::BoundedPriorityQueue, message_queue::MessageQueue, MessagePriority, PriorityQueue,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};

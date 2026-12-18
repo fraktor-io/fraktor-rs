@@ -39,8 +39,8 @@ use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter, Actor, ActorContext, ActorCreationError, PoolKind, Props, RouterConfig,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
-  bounded::BoundedQueue, ControlMessage, DispatcherConfig, DispatcherKind, Dispatchers, MessageQueue,
-  MessageQueueFactory, DEFAULT_DISPATCHER_ID,
+  message_queue::BoundedQueue, message_queue::MessageQueue, ControlMessage, DispatcherConfig, DispatcherKind,
+  Dispatchers, MessageQueueFactory, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

@@ -46,7 +46,9 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
-use crate::kernel::dispatch::{bounded::BoundedControlAwareQueue, ControlAwareQueue, MessageQueue};
+use crate::kernel::dispatch::{
+  message_queue::BoundedControlAwareQueue, message_queue::MessageQueue, ControlAwareQueue,
+};
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
