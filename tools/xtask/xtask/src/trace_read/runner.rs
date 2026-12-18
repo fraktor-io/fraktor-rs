@@ -109,7 +109,8 @@ impl Scan<'_> {
 
   pub(super) fn call_config(&self, call: &ExprCall) -> bool {
     let Expr::Path(path) = call.func.as_ref() else { return false };
-    let name = path.path.segments.last().unwrap().ident.to_string();
+    let Some(segment) = path.path.segments.last() else { return false };
+    let name = segment.ident.to_string();
     let local = path.path.get_ident().and_then(|_| self.binding(&name));
     let (f, mut scopes) = if let Some(i) = local {
       let Some(Some(f)) = self.locals[i].functions.get(&name) else { return false };
@@ -134,12 +135,14 @@ impl Scan<'_> {
   fn matches_config(&self, config: &ExprStruct, scopes: &[Scope]) -> bool {
     let Some(Expr::Struct(generator)) = field(config, "gen_config") else { return false };
     let Some(spec) = field(generator, "spec") else { return false };
-    let runner = match config.path.segments.last().unwrap().ident.to_string().as_str() {
+    let Some(runner) = config.path.segments.last() else { return false };
+    let Some(kind) = generator.path.segments.last() else { return false };
+    let runner = match runner.ident.to_string().as_str() {
       | "TestRunner" => ConfigKind::Test,
       | "Config" => ConfigKind::Run,
       | _ => ConfigKind::Other,
     };
-    let kind = match generator.path.segments.last().unwrap().ident.to_string().as_str() {
+    let kind = match kind.ident.to_string().as_str() {
       | "TestConfig" => ConfigKind::Test,
       | "RunConfig" => ConfigKind::Run,
       | _ => ConfigKind::Other,

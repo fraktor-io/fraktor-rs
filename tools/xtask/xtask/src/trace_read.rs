@@ -69,7 +69,7 @@ impl Entry {
   fn check(&self, root: &Path) -> Result<(), String> {
     let source = file(root, &self.source, ".rs")?;
     let spec = file(root, &self.spec, ".qnt")?;
-    let name = self.test.rsplit("::").next().unwrap();
+    let name = self.test.rsplit_once("::").map_or(self.test.as_str(), |(_, name)| name);
     let code = fs::read_to_string(&source).map_err(|e| e.to_string())?;
     let syntax = syn::parse_file(&code).map_err(|e| {
       let trace = if self.mode == "fixture" { "fixture" } else { "Quint trace" };
@@ -83,9 +83,10 @@ impl Entry {
         if fixtures.is_empty() {
           return Err("missing fixture".into());
         }
+        let base = source.parent().ok_or("missing fixture source directory")?;
         for trace in fixtures {
           let target = file(root, trace, ".json")?;
-          if !index.loaded(name, Context::Fixture, source.parent().unwrap(), &target) {
+          if !index.loaded(name, Context::Fixture, base, &target) {
             return Err(format!("`{name}` does not read fixture `{trace}`"));
           }
         }
@@ -391,7 +392,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         id.mutability.is_none() && local.init.as_ref().is_some_and(|init| self.config_matches_target(&init.expr));
       let name = id.ident.to_string();
       let source = local.init.as_ref().is_some_and(|init| self.reads_original(&init.expr));
-      self.locals.last_mut().unwrap().bind(name, matches, source);
+      if let Some(scope) = self.locals.last_mut() {
+        scope.bind(name, matches, source);
+      }
     } else {
       self.visit_pat(pat);
     }
@@ -401,7 +404,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
 
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {
     if let Expr::Path(path) = call.func.as_ref() {
-      let name = path.path.segments.last().unwrap().ident.to_string();
+      let Some(segment) = path.path.segments.last() else { return };
+      let name = segment.ident.to_string();
       if path.path.segments.len() == 1 {
         let local = self.binding(&name).is_some();
         self.follow(name.clone(), false);

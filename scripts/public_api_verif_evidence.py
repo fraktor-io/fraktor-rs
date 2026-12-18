@@ -217,8 +217,17 @@ class Evidence:
         manifest = Path(__file__).resolve().parents[1] / "tools/xtask/Cargo.toml"
         build = subprocess.run(
             [
-                "cargo", "build", "-j2", "--locked", "--manifest-path", str(manifest),
-                "-p", "xtask", "--bin", "xtask", "--message-format=json-render-diagnostics",
+                "cargo",
+                "build",
+                "-j2",
+                "--locked",
+                "--manifest-path",
+                str(manifest),
+                "-p",
+                "xtask",
+                "--bin",
+                "xtask",
+                "--message-format=json-render-diagnostics",
             ],
             capture_output=True,
             text=True,
@@ -232,9 +241,7 @@ class Evidence:
 
     def check_trace_read(self, *entries: ReplayEntry) -> None:
         result = subprocess.run(
-            [self.xtask, "trace-read", self.root, *(entry.path for entry in entries)],
-            capture_output=True,
-            text=True,
+            [self.xtask, "trace-read", self.root, *(entry.path for entry in entries)], capture_output=True, text=True
         )
         if result.returncode:
             raise EvidenceError(result.stderr.strip())
