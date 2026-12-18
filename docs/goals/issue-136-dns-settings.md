@@ -108,7 +108,7 @@ kernel の `io::dns` モジュールに足した。どれも `core` と `alloc` 
 
 ### 独立レビュー（別系統のモデル）
 
-- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、`gpt-6.2-sol`、medium）で、調整担当が手配した。実装の2工程は DGX（`dgx/deepseek-v4.1-flash`）、自己レビューとレビュー対応は Claude Opus 5.5 なので、`docs/decisions/takt-workflow-design.md` §2.6 に従って別系統のレビューを足した。
+- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、`gpt-6.2-sol`、medium）で、調整担当が手配した。実装の2工程は DGX（`dgx/deepseek-v4.1-flash`）、自己レビューとレビュー対応は Claude Opus 5.5 なので、`docs/guides/coding-rules.md` §2.6 に従って別系統のレビューを足した。
 - 対象: PR #138 の固定 HEAD `7d7f0399c0f3c919199c04e17ae1f7c731370549`。比較元は `28273d04425ae44c288d7fc2674785acff99e075`。原典は Pekko 固定 SHA `9a54d1294c3ac7821bbed3c940769c3d5027d1ff`。記録は [PR のコメント](https://github.com/fraktor-io/fraktor-rs/pull/138#issuecomment-7135422069)にある。
 - 判定: REJECT。原典13件の入力・期待値・件数と台帳は等価で、テストの弱体化はない。既出のボット指摘4件の対応は妥当とされた。新しい指摘は4件（中1、低3）。
 

@@ -3,7 +3,7 @@
 English | [日本語](g0e-become-and-supervision.ja.md)
 
 Status: Defined, not yet issued (2026-11-14). Start was decided when the owner instructed on 2026-11-14 to proceed with the original plan.
-Grounded in chapter 4 of the approved graph model proposal (`docs/decisions/fable-graph-model-proposal.md`) and the upstream protocol dependency analysis in the G0d goal document (`docs/goals/g0d-eventfilter-and-lifecycle.md`), which records `HotSwapSpec` and `SupervisorMiscSpec` as downstream of Plan A.
+Grounded in chapter 4 of the approved graph model proposal (`docs/guides/porting-rules.md`) and the upstream protocol dependency analysis in the G0d goal document (`docs/goals/g0d-eventfilter-and-lifecycle.md`), which records `HotSwapSpec` and `SupervisorMiscSpec` as downstream of Plan A.
 Builds on the G0d execution record (PR #50, merge commit `3afdfb5`).
 
 `kind: foundation` (foundation goal; run only 1 at a time)

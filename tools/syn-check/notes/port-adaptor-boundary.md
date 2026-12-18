@@ -55,7 +55,7 @@
   `fraktor_<name>::kernel::...` を core と見なした。ほかに取りうる形は次のとおり
   - 同じクレートの kernel だけを core とし、ほかのクレートの kernel への依存は別のルール（クレート間の依存方向）で扱う
   - `self::` や `super::` を含む相対パスを、ファイルの位置から解決して kernel に届くかを判定する
-  - ng のクレート名の形（`fraktor_<name>`）は `docs/decisions/crate-structure-comparison.md` の案C（`fraktor-actor` など）に合わせた仮定である。クレート名が変われば述語も変わる
+  - ng のクレート名の形（`fraktor_<name>`）は案C（`fraktor-actor` など、現行のクレート境界は `docs/guides/porting-and-design.md` を参照）に合わせた仮定である。クレート名が変われば述語も変わる
 - **ng での適用範囲（暫定形）。** `crates/<crate>/src/adaptor.rs` と `adaptor/**` だけを見る。adaptor のモジュール名を
   `adaptor` 以外（`std`、`platform` など）にする場合や、adaptor をクレートの外（別クレート）に置く段階2では、述語を足す必要がある
 - **判定の中身はそのまま保った。** 公開 struct のフィールドだけを見て、関数の引数や戻り値、`impl` の中で core の具象 API を使うことは対象にしていない（旧 lint と同じ）。
