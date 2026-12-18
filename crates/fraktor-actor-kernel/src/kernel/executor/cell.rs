@@ -14,16 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-/// Identifies the clock snapshot used to calculate an executor deadline.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct ClockGeneration(u64);
+//! The per-actor state an actor cell keeps beside its behaviour: activity,
+//! frames, and the supervision messages it sends to children.
 
-impl ClockGeneration {
-  pub(super) const fn initial() -> Self {
-    Self(0)
-  }
+mod activity;
+mod all_for_one_children;
+mod frame;
+mod supervision_sends;
 
-  pub(super) fn advance(&mut self) {
-    self.0 = self.0.wrapping_add(1);
-  }
-}
+pub(super) use activity::CellActivity;
+pub(super) use all_for_one_children::AllForOneChildren;
+pub(super) use frame::CellFrame;
+pub(super) use supervision_sends::SupervisionSends;

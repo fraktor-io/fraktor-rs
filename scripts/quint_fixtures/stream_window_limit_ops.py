@@ -1,13 +1,48 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Take completion and drop pass-through at the configured element boundary."""
+"""Grouping, sliding, limit, take, drop and intersperse state for positive and defect runs (#717)."""
 
 from quint_fixtures import Mutant, stream_fixture
 
 FIXTURE = stream_fixture(
     "window_limit_ops",
-    fields=("opMode", "limitLeft", "phase", "emittedCount", "droppedCount"),
-    runs=("takeCompletesOnNthTest", "dropTest"),
+    fields=(
+        "opMode",
+        "phase",
+        "paramN",
+        "paramStep",
+        "curWeight",
+        "bufLen",
+        "limitLeft",
+        "emittedCount",
+        "droppedCount",
+        "preCompleteBufLen",
+        "flushedOnComplete",
+        "intersperseState",
+        "intersperseInputCount",
+    ),
+    runs=(
+        "groupedWeightedAndAdjacentTest",
+        "groupedAdjacentSplitTest",
+        "slidingStepGtNTest",
+        "limitAndTakeTest",
+        "takeCompletesOnNthTest",
+        "dropTest",
+        "intersperseStartInjectEndTest",
+    ),
     mutants=(
+        Mutant(
+            name="bug_runs",
+            edits=(),
+            runs=(
+                "bugAcceptZeroConfigTest",
+                "bugGroupedFailsToFlushAtThresholdTest",
+                "bugGroupedAdjacentExceedsMaxTest",
+                "bugSlidingFlushesWhenStepGtNTest",
+                "bugLimitAllowsExceedingMaxTest",
+                "bugTakeEmitsExtraTest",
+                "bugIntersperseDropsDelimitersTest",
+            ),
+        ),
         Mutant(
             name="late_take",
             edits=(("phase' = if (limitLeft == 1) 1 else 0", "phase' = 0"),),

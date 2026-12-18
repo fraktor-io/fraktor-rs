@@ -7,6 +7,7 @@ use std::{
 };
 mod check;
 mod check_workflows;
+mod crate_boundary;
 mod envelope;
 mod md_links;
 mod mbt_negative;
@@ -112,6 +113,9 @@ fn run() -> Option<()> {
       process::exit(1);
     }
     return Some(());
+  }
+  if matches!(args.first().map(String::as_str), Some("crate-boundary")) {
+    return crate_boundary::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("mbt-negative")) {
     return mbt_negative::execute(&args).map_err(|e| eprintln!("{e}")).ok();

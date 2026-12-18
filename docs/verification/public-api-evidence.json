@@ -2686,6 +2686,15 @@
     ],
     "scope": "登録順による引き渡しと後続購読者の拒否を照合する。"
   },
+  "stream-window-limit-ops": {
+    "mbt": [
+      "stream-window-limit-ops"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/window_limit_ops.qnt#invariant"
+    ],
+    "scope": "GroupedWeighted threshold flush and completion flush, GroupedAdjacentByWeighted key-change split and completion flush, Sliding windows and the partial-window flush on completion with step greater than n, and Intersperse start, inject and end delimiters, replayed step by step on the interpreter."
+  },
   "stream-wire-tap-branch-decision": {
     "lean": [
       "tools/lean/StreamStage5/Proofs.lean#wire_tap_observer_does_not_control_upstream",

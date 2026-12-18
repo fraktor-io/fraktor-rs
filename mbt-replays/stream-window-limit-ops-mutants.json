@@ -5,11 +5,11 @@
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
   "mode": "fixture",
-  "fixture": "crates/fraktor-stream-kernel/tests/window_limit_ops_early_drop_traces.json",
+  "fixtures": ["crates/fraktor-stream-kernel/tests/window_limit_ops_bug_runs_traces.json", "crates/fraktor-stream-kernel/tests/window_limit_ops_late_take_traces.json", "crates/fraktor-stream-kernel/tests/window_limit_ops_early_drop_traces.json"],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-stream-kernel",
   "target": "window_limit_ops_mbt_test",
   "job": "check",
   "step": "cargo test",
-  "test": "window_limit_ops_rejects_early_drop"
+  "test": "window_limit_ops_rejects_broken_modes"
 }

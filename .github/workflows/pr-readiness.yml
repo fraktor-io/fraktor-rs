@@ -38,7 +38,7 @@ jobs:
         env:
           SOURCE: ${{ steps.source.outputs.main }}
           GH_TOKEN: ${{ github.token }}
-      - run: tar -xzf main.tar.gz --strip-components=1 --wildcards '*/tools/xtask/*'
+      - run: tar -xzf main.tar.gz --strip-components=1 --wildcards '*/tools/xtask/*' '*/tools/quint-shards-domain/*'
       - run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin pr-readiness
       - id: hash
         run: echo "digest=$(sha256sum tools/xtask/target/debug/pr-readiness | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

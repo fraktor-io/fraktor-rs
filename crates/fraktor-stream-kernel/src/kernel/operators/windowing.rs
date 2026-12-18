@@ -14,24 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::cell_activity::CellActivity;
+//! Operators that cut the element sequence into groups or windows, or interleave separators
+//! (`Ops.scala:757-946`, `GroupedAdjacentByWeighted.scala:35-191`).
 
-/// One frame of a message delivery of an actor, counted in its
-/// [`CellActivity`] from [`enter`](Self::enter) until the guard is dropped,
-/// unwinding included.
-pub(super) struct CellFrame<'a> {
-  activity: &'a CellActivity,
-}
+mod grouped_adjacent_by_weighted_stage;
+mod grouped_weighted_stage;
+mod intersperse_stage;
+mod sliding_stage;
 
-impl<'a> CellFrame<'a> {
-  pub(super) fn enter(activity: &'a CellActivity) -> Self {
-    activity.enter_frame();
-    Self { activity }
-  }
-}
-
-impl Drop for CellFrame<'_> {
-  fn drop(&mut self) {
-    self.activity.exit_frame();
-  }
-}
+pub use grouped_adjacent_by_weighted_stage::GroupedAdjacentByWeightedStage;
+pub use grouped_weighted_stage::GroupedWeightedStage;
+pub use intersperse_stage::IntersperseStage;
+pub use sliding_stage::SlidingStage;
