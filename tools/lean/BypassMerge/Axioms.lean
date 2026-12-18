@@ -2,11 +2,13 @@
 import BypassMerge
 #print axioms BypassMerge.first_not_green_total
 #print axioms BypassMerge.first_not_green_none_iff
+#print axioms BypassMerge.first_not_green_names_failing
 #print axioms BypassMerge.first_not_green_some
 #print axioms BypassMerge.judge_total
 #print axioms BypassMerge.admit_iff_first_not_green
 #print axioms BypassMerge.admit_iff
 #print axioms BypassMerge.merged_is_noop
+#print axioms BypassMerge.verdict_reason_sound
 #print axioms BypassMerge.reject_reason_sound
 #print axioms BypassMerge.core_reason_names_failing_check
 #print axioms BypassMerge.core_not_green_rejects

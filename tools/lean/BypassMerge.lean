@@ -35,16 +35,9 @@ def violates (f : admission.PrSnapshot) (p : admission.Policy) : admission.Rejec
   | .NotEligible => p.labelled_ci_or_bug = false ∧ p.allow_non_ci = false
 
 theorem first_not_green_total (c : admission.CoreChecks) : ∃ o, admission.first_not_green c = ok o := by
-  cases h : admission.first_not_green c with
-  | ok o => exact ⟨o, rfl⟩
-  | fail e =>
-    unfold admission.first_not_green at h
-    repeat' split at h
-    all_goals simp at h
-  | div =>
-    unfold admission.first_not_green at h
-    repeat' split at h
-    all_goals simp at h
+  unfold admission.first_not_green
+  repeat' split
+  all_goals exact ⟨_, rfl⟩
 
 theorem first_not_green_none_iff (c : admission.CoreChecks) :
     admission.first_not_green c = ok none ↔
@@ -54,25 +47,29 @@ theorem first_not_green_none_iff (c : admission.CoreChecks) :
   repeat' split
   all_goals simp_all
 
-theorem first_not_green_some (c : admission.CoreChecks) (k : admission.Core)
-    (h : admission.first_not_green c = ok (some k)) : core_field c k ≠ .Success := by
+/-- The check `first_not_green` names, if any, is not `Success`. -/
+def named_not_green (c : admission.CoreChecks) : Option admission.Core → Prop
+  | none => True
+  | some k => core_field c k ≠ .Success
+
+theorem first_not_green_names_failing (c : admission.CoreChecks) (o : Option admission.Core)
+    (h : admission.first_not_green c = ok o) : named_not_green c o := by
   unfold admission.first_not_green at h
   repeat' split at h
-  all_goals (simp at h <;> (try subst h) <;> simp_all [core_field])
+  all_goals (simp at h; subst h; simp_all [named_not_green, core_field])
+
+theorem first_not_green_some (c : admission.CoreChecks) (k : admission.Core)
+    (h : admission.first_not_green c = ok (some k)) : core_field c k ≠ .Success := by
+  have hk := first_not_green_names_failing c (some k) h
+  simp only [named_not_green] at hk
+  exact hk
 
 theorem judge_total (f : admission.PrSnapshot) (p : admission.Policy) :
     ∃ v, admission.judge f p = ok v := by
   obtain ⟨o, ho⟩ := first_not_green_total f.core
-  cases h : admission.judge f p with
-  | ok v => exact ⟨v, rfl⟩
-  | fail e =>
-    simp only [admission.judge, ho, bind_ok] at h
-    repeat' split at h
-    all_goals simp at h
-  | div =>
-    simp only [admission.judge, ho, bind_ok] at h
-    repeat' split at h
-    all_goals simp at h
+  simp only [admission.judge, ho, bind_ok]
+  repeat' split
+  all_goals exact ⟨_, rfl⟩
 
 theorem admit_iff_first_not_green (f : admission.PrSnapshot) (p : admission.Policy) :
     admission.judge f p = ok .Admit ↔
@@ -106,13 +103,25 @@ theorem merged_is_noop (f : admission.PrSnapshot) (p : admission.Policy) (h : f.
     admission.judge f p = ok .AlreadyMerged := by
   simp [admission.judge, h]
 
-/-- The printed rejection reason is always true of the snapshot. -/
-theorem reject_reason_sound (f : admission.PrSnapshot) (p : admission.Policy) (r : admission.Rejection)
-    (h : admission.judge f p = ok (.Reject r)) : violates f p r := by
+/-- What a verdict claims about the snapshot. Only a rejection claims a fact. -/
+def reason_holds (f : admission.PrSnapshot) (p : admission.Policy) : admission.Verdict → Prop
+  | .Admit => True
+  | .AlreadyMerged => True
+  | .Reject r => violates f p r
+
+theorem verdict_reason_sound (f : admission.PrSnapshot) (p : admission.Policy) (v : admission.Verdict)
+    (h : admission.judge f p = ok v) : reason_holds f p v := by
   obtain ⟨o, ho⟩ := first_not_green_total f.core
   simp only [admission.judge, ho, bind_ok] at h
   repeat' split at h
-  all_goals (simp at h <;> (try subst h) <;> simp_all [violates])
+  all_goals (simp at h; subst h; simp_all [reason_holds, violates])
+
+/-- The printed rejection reason is always true of the snapshot. -/
+theorem reject_reason_sound (f : admission.PrSnapshot) (p : admission.Policy) (r : admission.Rejection)
+    (h : admission.judge f p = ok (.Reject r)) : violates f p r := by
+  have hv := verdict_reason_sound f p (.Reject r) h
+  simp only [reason_holds] at hv
+  exact hv
 
 theorem core_reason_names_failing_check (f : admission.PrSnapshot) (p : admission.Policy) (k : admission.Core)
     (h : admission.judge f p = ok (.Reject (.CoreNotGreen k))) : core_field f.core k ≠ .Success := by
@@ -152,10 +161,6 @@ theorem guard_clear_iff (h : queue.QueueHead) (t : Std.U64) (force : Bool) :
     queue.guard h t force = ok .Clear ↔
       h = .Empty ∨ (∃ e, h = .Building e ∧ (force = true ∨ e < t)) ∨ (h = .Landing ∧ force = true) := by
   cases h <;> cases force <;> simp [queue.guard]
-  all_goals first
-    | (split <;> simp_all)
-    | simp_all
-    | scalar_tac
 
 /-- `force_reset_mq` accepts a known cost, never missing evidence. -/
 theorem unreadable_never_clear (t : Std.U64) (force : Bool) :
@@ -165,9 +170,7 @@ theorem unreadable_never_clear (t : Std.U64) (force : Bool) :
 theorem protected_head_defers (e t : Std.U64) (h : t ≤ e) :
     queue.guard (.Building e) t false = ok (.Defer .HeadInProgress) := by
   simp [queue.guard]
-  all_goals first
-    | scalar_tac
-    | (split <;> simp_all <;> scalar_tac)
+  scalar_tac
 
 /-! ## Batch -/
 
