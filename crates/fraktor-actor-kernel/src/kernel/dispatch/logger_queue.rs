@@ -21,8 +21,8 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
+use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::ClassifiedEnvelope;
-use crate::kernel::dispatch::MessageQueue;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::LockCell;

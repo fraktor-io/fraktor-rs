@@ -15,8 +15,13 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
+  accepts_workflow, action_allowed,
+  contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES},
+  main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
+  MainPushConcurrency, MainPushFault, Policy, CARGO_JOBS, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
+  FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
+  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
+  TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -243,6 +248,15 @@ fn validate(needs: Option<Value>) -> Check {
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   issue_readers(&ci, &caller)?;
+  let selector = &ci["jobs"]["pr-ci-jobs"];
+  let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
+  if selector.get("continue-on-error").is_some()
+    || selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES
+    || digest(&json!(&steps[steps.len().saturating_sub(4)..])) != DRAFT_READINESS
+  {
+    return Err("Draft routing changed in ci.yml".into());
+  }
+  main_cadence(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
     gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
@@ -286,16 +300,23 @@ fn validate(needs: Option<Value>) -> Check {
     }
     let name = path.file_name().and_then(|s| s.to_str()).ok_or("workflow name")?;
     if name == "ci.yml" {
+      main_push_concurrency(name, &ci)?;
       continue;
     }
     let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
+    if name == "ignored-tests.yml" {
+      ignored_tests(&doc)?;
+    }
+    ready_job(name, &doc)?;
+    main_push_concurrency(name, &doc)?;
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
+    draft_routing(name, &doc)?;
   }
-  for (name, _) in EVENTS {
+  for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
     }
@@ -313,6 +334,85 @@ fn validate(needs: Option<Value>) -> Check {
     }
   }
   Ok(())
+}
+
+// ci.yml runs the heavy checks on main every hour, and a push to main runs only main-smoke.yml (#1217).
+fn main_cadence(ci: &Value) -> Check {
+  let smoke: Value = fs::read(".github/workflows/main-smoke.yml")
+    .ok()
+    .and_then(|raw| pr_signal_yaml::parse(&raw).ok())
+    .unwrap_or_default();
+  let jobs = &smoke["jobs"];
+  let pooled = |job: &Value| {
+    job["runs-on"] == json!(SMOKE_RUNNER)
+      && job.as_object().is_some_and(|keys| {
+        keys.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
+      })
+  };
+  let gates = &ci["jobs"]["fast-gates"];
+  let smoke_shape = smoke["on"] == json!({ "push": { "branches": ["main"] } })
+    && smoke.get("defaults").is_none()
+    && jobs.as_object().is_some_and(|names| {
+    names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name))
+  }) && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))
+    && steps_match(&jobs["build"], SMOKE_BUILD)
+    && jobs["fast-gates"]["steps"] == gates["steps"]
+    && jobs["fast-gates"]["env"] == gates["env"];
+  let fault = main_cadence_fault(&MainCadence {
+    heavy_on_push: ci["on"].get("push").is_some(),
+    heavy_hourly: ci["on"]["schedule"] == json!([{ "cron": HEAVY_SCHEDULE }, { "cron": PLATFORM_SCHEDULE }]),
+    smoke_shape,
+  });
+  match fault {
+    | None => Ok(()),
+    | Some(MainCadenceFault::HeavyOnPush) => {
+      Err("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)".into())
+    },
+    | Some(MainCadenceFault::NoHourlySchedule) => {
+      Err("ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)".into())
+    },
+    | Some(MainCadenceFault::SmokeGrown) => {
+      Err("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)".into())
+    },
+  }
+}
+
+// A push to main must never end as cancelled: GitHub keeps one pending run per concurrency group (#1217).
+fn main_push_concurrency(name: &str, doc: &Value) -> Check {
+  let on = &doc["on"];
+  let pushes_main = match on {
+    | Value::String(event) => event == "push",
+    | Value::Array(events) => events.iter().any(|event| event == "push"),
+    | _ => on.get("push").is_some_and(|push| push["branches"].as_array().is_none_or(|b| b.iter().any(|b| b == "main"))),
+  };
+  if !pushes_main {
+    return Ok(());
+  }
+  let block = &doc["concurrency"];
+  let words = |value: &Value| match value.as_str() {
+    | Some(text) => text.split_whitespace().collect::<Vec<_>>().join(" "),
+    | None => value.to_string(),
+  };
+  let group = words(if block.is_string() { block } else { &block["group"] });
+  let cancel = words(&block["cancel-in-progress"]);
+  let fault = main_push_fault(&MainPushConcurrency {
+    block: !block.is_null(),
+    group_names_sha: group.contains("github.sha"),
+    cancel_reviewed: MAIN_PUSH_CANCEL.contains(&cancel.as_str()),
+    group_reviewed: MAIN_PUSH_GROUPS.contains(&(name, group.as_str())),
+  });
+  let reason = match fault {
+    | None => return Ok(()),
+    | Some(MainPushFault::NoConcurrency) => "a push to main starts it without a concurrency block",
+    | Some(MainPushFault::GroupWithoutSha) => {
+      "the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending run"
+    },
+    | Some(MainPushFault::CancelsMainPush) => {
+      "cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main"
+    },
+    | Some(MainPushFault::GroupChanged) => "the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
+  };
+  Err(format!("{name}: {reason} (#1217)").into())
 }
 
 // `syn-check lock-issues` fails closed when it cannot read an issue, so every job that runs it
@@ -339,8 +439,48 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
   Ok(())
 }
 
+fn ready_job(name: &str, doc: &Value) -> Check {
+  let error = || format!("Draft routing changed in {name}");
+  if let Some(expected) = READY_JOBS.iter().find(|j| j.file == name) {
+    let jobs = doc["jobs"].as_object().ok_or_else(error)?;
+    let job = jobs.get(expected.job).ok_or_else(error)?;
+    if jobs.len() != 1
+      || doc["name"] != expected.workflow
+      || job["name"].as_str().unwrap_or(expected.job) != expected.check
+      || digest(&doc["on"]) != expected.triggers
+      || job["if"] != READY_IF
+    {
+      return Err(error().into());
+    }
+  }
+  Ok(())
+}
+
+fn draft_routing(name: &str, doc: &Value) -> Check {
+  let error = || format!("Draft routing changed in {name}");
+  if let Some((_, expected)) = DRAFT_ROUTES.iter().find(|(file, _)| *file == name) {
+    let mut jobs = Map::new();
+    for (id, job) in doc["jobs"].as_object().ok_or_else(error)? {
+      let mut route = vec![&job["if"], &job["needs"], &job["outputs"]];
+      if name == "docs-ci.yml" && id == "gate" {
+        route.push(&job["steps"][0]["env"]["RUN_HYGIENE"]);
+      }
+      jobs.insert(id.clone(), json!(route));
+    }
+    let actual = digest(&json!([doc["on"], doc["run-name"], jobs]));
+    if actual != *expected {
+      return Err(error().into());
+    }
+  }
+  Ok(())
+}
+
 // Keep job selection, matrix rows and runner expressions together across the required workflows.
 fn events(name: &str, doc: &Value) -> bool {
+  // main_cadence pins main-smoke.yml's trigger, jobs, steps and its SMOKE_RUNNER pool (#1217).
+  if name == "main-smoke.yml" {
+    return true;
+  }
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
@@ -350,7 +490,7 @@ fn events(name: &str, doc: &Value) -> bool {
       || doc["permissions"] != json!({"contents":"read"})
       || doc.get("env").is_some()
       || doc.get("defaults").is_some()
-      || doc["concurrency"] != json!({"group":"sonarqube-cloud-${{ github.ref }}","cancel-in-progress":false})
+      || doc["concurrency"] != json!({"group":"${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || format('sonarqube-cloud-{0}', github.ref) }}","cancel-in-progress":false})
       || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
       || !scan.as_object().is_some_and(|job| {
         job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
@@ -364,9 +504,21 @@ fn events(name: &str, doc: &Value) -> bool {
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
       || (name != "ci.yml" && on["merge_group"]["types"] != json!(["checks_requested"]))
-      || (matches!(name, "ci.yml" | "lean-verify.yml") && on["push"]["branches"] != json!(["main"]))
-      || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml") && on.get("push").is_some())
+      || (name == "lean-verify.yml" && on["schedule"] != json!([{ "cron": LEAN_SCHEDULE }]))
+      || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml" | "lean-verify.yml") && on.get("push").is_some())
     {
+      return false;
+    }
+  }
+  let build = match name {
+    | "ci.yml" => Some("quint"),
+    | "lean-verify.yml" => Some("verify"),
+    | _ => None,
+  };
+  if let Some(job) = build {
+    let (step, hash) = CARGO_JOBS;
+    if digest(&doc["jobs"][job]["steps"][0]) != hash {
+      eprintln!("expected reviewed step: {step} in {job}");
       return false;
     }
   }
@@ -569,6 +721,23 @@ fn parity(ci: &Value) -> Check {
       for line in run.replace("\\\n", " ").lines() {
         compare_line(line, flags, &log, SELECTED.contains(name) || *name == "no-std-reentry")?;
       }
+    }
+  }
+  Ok(())
+}
+
+fn ignored_tests(doc: &Value) -> Check {
+  let steps = doc["jobs"]["run"]["steps"].as_array().ok_or("ignored-tests.yml: missing run steps")?;
+  for &(step, condition, command) in IGNORED_TESTS {
+    let mut named = steps.iter().filter(|s| s["name"] == step);
+    let Some(target) = named.next().filter(|s| s["run"] == command && named.next().is_none()) else {
+      return Err(format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast").into());
+    };
+    if target.get("if") != condition.map(Value::from).as_ref() {
+      return Err(format!("ignored-tests.yml: {step} has an unexpected condition").into());
+    }
+    if target.get("continue-on-error").is_some() {
+      return Err(format!("ignored-tests.yml: {step} must propagate failures").into());
     }
   }
   Ok(())

@@ -16,7 +16,7 @@
 
 //! Whether a run may take the next message.
 
-/// What [`MailboxCell::invoke`](super::MailboxCell::invoke) tells the run
+/// What [`MailboxCell::invoke`](super::mailbox::MailboxCell::invoke) tells the run
 /// after one normal message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Next {

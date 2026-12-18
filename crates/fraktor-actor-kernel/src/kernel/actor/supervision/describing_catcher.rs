@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
+use core::mem::ManuallyDrop;
 
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 
@@ -32,7 +33,6 @@ use crate::kernel::sync::Arc;
 /// system wraps it once, when it is installed, so every failure it reports
 /// carries what [`FailureDescriptions`] knows, as Pekko's `Error` carries
 /// `getMessage` and the class of the cause.
-use core::mem;
 pub(crate) struct DescribingCatcher {
   inner: Arc<dyn FailureCatcher>,
   descriptions: FailureDescriptions,
@@ -69,7 +69,7 @@ impl DescribingCatcher {
         | RunOutcome::Completed | RunOutcome::Failed { payload: None, .. } => return,
       }
     }
-    mem::forget(later);
+    let _leaked = ManuallyDrop::new(later);
   }
 }
 

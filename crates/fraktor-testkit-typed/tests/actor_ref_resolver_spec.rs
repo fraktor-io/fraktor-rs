@@ -24,7 +24,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_typed::{
-  actor_ref::ActorRefResolver, actor_system::ActorSystem, adapter::ClassicActorRefOps, behavior::Behaviors,
+  actor_ref::ActorRefResolver, actor_system::ActorSystem, adapter::classic::ClassicActorRefOps, behavior::Behaviors,
 };
 
 // ActorRefResolverSpec: "not allow serialization of ref originating from other system"

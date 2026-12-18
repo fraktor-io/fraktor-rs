@@ -43,7 +43,10 @@ use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, SupervisorStrategy};
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Fsm, FsmState, FsmView, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  fsm::{Fsm, FsmState, FsmView},
+  Actor, ActorContext, Props,
+};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_fsm_ref::TestFsmRef;

@@ -29,7 +29,10 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmHandle, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
-use fraktor_actor_kernel::kernel::actor::{scheduler_check_max_delay, ActorCreationError, Fsm, FsmStopReason, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  fsm::{Fsm, FsmStopReason},
+  scheduler_check_max_delay, ActorCreationError, Props,
+};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
 

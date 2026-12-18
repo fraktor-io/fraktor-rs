@@ -41,8 +41,9 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, M
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, Fsm, FsmState, FsmView, NotInfluenceReceiveTimeout, PoisonPill, Props, ReceiveTimeout,
-  ReceiveTimeoutSetting, SchedulerSettings, Terminated,
+  fsm::{Fsm, FsmState, FsmView},
+  Actor, ActorContext, NotInfluenceReceiveTimeout, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
+  SchedulerSettings, Terminated,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::scheduler::TickOutcome;
