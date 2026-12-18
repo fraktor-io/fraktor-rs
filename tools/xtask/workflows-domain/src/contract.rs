@@ -226,23 +226,28 @@ pub struct ReadyJob {
   pub workflow: &'static str,
   pub job: &'static str,
   pub check: &'static str,
+  /// Digest of the complete trigger mapping, including non-PR events and path filters.
+  pub triggers: &'static str,
 }
 
 pub const READY_JOBS: &[ReadyJob] = &[
   ReadyJob {
     file: "pr-readiness-tests.yml",
+    triggers: "806dbbe4d553185699100fc5751c58352dcabdff6388aca39b4b6ac1f0a35b37",
     workflow: "PR readiness tests",
     job: "readiness-tests",
     check: "readiness-tests",
   },
   ReadyJob {
     file: "requirements-trace.yml",
+    triggers: "9a8b673554b200406b92d0aa60778d349503a5dfda20061195c90694106c96bd",
     workflow: "Requirements trace",
     job: "trace",
     check: "Requirements trace (changed)",
   },
   ReadyJob {
     file: "ledger-domain-differential.yml",
+    triggers: "6669686c8e42be1b6c1b3eae05c3785a7896cac2c3907854145d3eecf71a55c9",
     workflow: "Ledger Domain Differential",
     job: "compare",
     check: "Ledger domain against the ledger tools",
@@ -250,11 +255,15 @@ pub const READY_JOBS: &[ReadyJob] = &[
 ];
 
 pub const READY_IF: &str = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
-pub const PR_ACTIONS: &[&str] = &["opened", "synchronize", "reopened", "ready_for_review"];
 
-// Pin both ends of workflow_run routing and the Docs selector that feeds its gate.
+// The final three pr-ci-jobs steps install Quint and run the full readiness CLI suite on Drafts.
+pub const DRAFT_READINESS: &str = "d4e136e807d1e66817cb9b1e08a7fa607ef94c1bdef64e1a6dbf15bb66388a3f";
+
+// Pin scanner guards, both ends of workflow_run routing and the Docs selector.
 // Each digest covers triggers, run-name and each job's condition, needs and outputs.
 pub const DRAFT_ROUTES: &[(&str, &str)] = &[
+  ("codeql.yml", "92b6d2ac540ae8e376945f41afb43a891830b40aebbf7bcc907368df50ee16fc"),
+  ("codspeed.yml", "af198768a132193c463991a8f6b6a1c7308019bc0eb128143e5485c95a3d389b"),
   ("security.yml", "b8cec2cc8cc57eb3dec6e53ac5f17cac4b817c72a57f70f7a0221b5b6f40e700"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
   ("quint-verify.yml", "c55c4814dba3e51209bb6a309d4d99612a4003aa80638e9c6765c489844ea405"),

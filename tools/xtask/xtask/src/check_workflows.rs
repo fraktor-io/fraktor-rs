@@ -16,7 +16,7 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed,
-  contract::{pinned_files, DRAFT_ROUTES, PR_ACTIONS, READY_IF, READY_JOBS},
+  contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS},
   should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE,
   IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
 };
@@ -245,6 +245,10 @@ fn validate(needs: Option<Value>) -> Check {
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   issue_readers(&ci, &caller)?;
+  let steps = ci["jobs"]["pr-ci-jobs"]["steps"].as_array().ok_or("missing CI selector steps")?;
+  if digest(&json!(&steps[steps.len().saturating_sub(3)..])) != DRAFT_READINESS {
+    return Err("Draft routing changed in ci.yml".into());
+  }
   let mut policy = Policy {
     layout: layout(&ci, kind),
     gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
@@ -353,7 +357,7 @@ fn draft_routing(name: &str, doc: &Value) -> Check {
     if jobs.len() != 1
       || doc["name"] != expected.workflow
       || job["name"].as_str().unwrap_or(expected.job) != expected.check
-      || doc["on"]["pull_request"]["types"] != json!(PR_ACTIONS)
+      || digest(&doc["on"]) != expected.triggers
       || job["if"] != READY_IF
     {
       return Err(error().into());

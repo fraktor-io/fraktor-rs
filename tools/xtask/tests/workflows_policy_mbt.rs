@@ -198,9 +198,15 @@ fn rejects_draft_routing_drift() {
   assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
   let marker = "endsWith(github.event.workflow_run.display_title, ' Ready')";
   for (file, from, to) in [
+    ("ci.yml", "--test pr_readiness", "--test workflows"),
+    ("pr-readiness-tests.yml", "  push:\n    branches: [main]", "  push:"),
+    ("requirements-trace.yml", "on:\n  pull_request:", "on:\n  push:\n  pull_request:"),
+    ("ledger-domain-differential.yml", "  workflow_dispatch:", "  push:\n  workflow_dispatch:"),
     ("pr-readiness-tests.yml", "github.event.pull_request.draft == false", "true"),
     ("requirements-trace.yml", ", ready_for_review", ""),
     ("ledger-domain-differential.yml", "github.event.pull_request.draft == false", "true"),
+    ("codeql.yml", "github.event.pull_request.draft == false", "true"),
+    ("codspeed.yml", "(github.event.pull_request.draft == false &&", "(true &&"),
     ("labeler.yml", marker, "true"),
     ("security.yml", "&& 'Draft'", "&& 'Ready'"),
     ("quint-verify.yml", "&& 'Draft'", "&& 'Ready'"),
