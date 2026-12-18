@@ -659,9 +659,9 @@ Column definitions:
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/acquire_cell.rs:23` | `AcquireCell` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/blocking_bounded_queue.rs:42` | `RoomSignal`, `Held`, `BlockingBoundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_control_aware_queue.rs:44` | `BoundedControlAwareQueue`, `Queues` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_priority_queue.rs:51` | `BoundedPriorityQueue`, `PrioritizedEnvelope` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_queue.rs:34` | `BoundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/message_queue/bounded_control_aware.rs:44` | `BoundedControlAwareQueue`, `Queues` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/message_queue/bounded_priority.rs:51` | `BoundedPriorityQueue`, `PrioritizedEnvelope` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/message_queue/bounded.rs:35` | `BoundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/calling_thread_lock.rs:28` | `CallingThreadLock` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/calling_thread_runner.rs:26` | `CallingThreadRunner` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/cause_origin.rs:26` | `CauseOrigin` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
@@ -687,7 +687,7 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/manual_task.rs:30` | `ManualTask` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak) |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/message_dispatcher.rs:32` | `MessageDispatcher` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/message_priority.rs:27` | `MessagePriority` | VO (no decision) | Keep in kernel | — | — | — | Integer wrapper delegating ordering to `i32`, without decision logic. Move together in the Wave that extracts the decision |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/message_queue.rs:44` | `MessageQueue` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/message_queue.rs:55` | `MessageQueue` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/message_queue_factory.rs:31` | `MessageQueueFactory` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/next.rs:22` | `Next` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/priority_queue.rs:44` | `PriorityQueue`, `Heap`, `Entry` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |

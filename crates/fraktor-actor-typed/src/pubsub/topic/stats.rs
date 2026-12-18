@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Snapshot statistics for a local [`Topic`](crate::pubsub::Topic) actor.
+//! Snapshot statistics for a local [`Topic`](crate::pubsub::topic::Topic) actor.
 
-/// Response to [`Topic::get_topic_stats`](crate::pubsub::Topic::get_topic_stats).
+/// Response to [`Topic::get_topic_stats`](crate::pubsub::topic::Topic::get_topic_stats).
 ///
 /// Mirrors `org.apache.pekko.actor.typed.pubsub.Topic.TopicStats`.
 /// This is a point-in-time snapshot and cannot be used to guarantee message

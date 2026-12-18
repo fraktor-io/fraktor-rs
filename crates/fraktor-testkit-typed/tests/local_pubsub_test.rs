@@ -19,7 +19,7 @@
 
 use fraktor_actor_typed::{
   behavior::Behaviors,
-  pubsub::{Topic, TopicStats},
+  pubsub::topic::{Topic, TopicStats},
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 

@@ -372,12 +372,12 @@ pub const fn fraktor_actor_typed::logging::TraceLogEvent::timestamp(&self) -> Op
 pub const fn fraktor_actor_typed::props::DispatcherSelector::kind_code(&self) -> u8	data-value
 pub const fn fraktor_actor_typed::props::PropsEntry::dispatcher_code(&self) -> u8	data-value
 pub const fn fraktor_actor_typed::props::PropsEntry::kind(&self) -> PropsEntryKind	data-value
-pub const fn fraktor_actor_typed::pubsub::Topic::get_topic_stats<T>(reply_to: ActorRef<TopicStats>) -> TopicCommand<T>	typed-pubsub-topic
-pub const fn fraktor_actor_typed::pubsub::Topic::publish<T>(message: T) -> TopicCommand<T>	typed-pubsub-topic
-pub const fn fraktor_actor_typed::pubsub::Topic::subscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
-pub const fn fraktor_actor_typed::pubsub::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
-pub const fn fraktor_actor_typed::pubsub::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
-pub const fn fraktor_actor_typed::pubsub::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::topic::Topic::get_topic_stats<T>(reply_to: ActorRef<TopicStats>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::topic::Topic::publish<T>(message: T) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
 pub const fn fraktor_actor_typed_domain::behavior::NextBehaviorStep::of(tag: BehaviorTag) -> Self	typed-next-behavior-step
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_pending_poll_end(self) -> (Self, PipePollEnd)	pipe-poll-state
@@ -2914,11 +2914,6 @@ pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex:
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::new() -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::dispatch::BlockingBoundedQueue::new(capacity: usize, push_time_out: Duration, locks: &dyn LockFactory) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::BlockingBoundedQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, locks: &dyn LockFactory) -> Self	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::BoundedControlAwareQueue::new(capacity: usize, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::ClassifiedEnvelope::into_envelope(self) -> Envelope	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::ClassifiedEnvelope::new(envelope: Envelope, priority: MessagePriority) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::ClassifiedEnvelope::priority(&self) -> MessagePriority	gap-actor-mailbox
@@ -2946,22 +2941,27 @@ pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::res
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::shutdown(&self)	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::suspend(&self, _actor: &ActorRef)	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::unregister(&self, _actor: &ActorRef)	dispatcher-interceptor
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::dequeue(&self) -> Option<Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::drain(&self) -> Vec<Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>>	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::has_messages(&self) -> bool	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::number_of_messages(&self) -> usize	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::wait_for_room(&self, _spent: &mut Duration) -> bool	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueue::wake_waiting_senders(&self)	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageQueueFactory::create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::PriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, stable: bool, locks: &dyn LockFactory) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::new(throughput: Throughput) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::with_deadline(mut self, deadline: ThroughputDeadline, clock: Arc<dyn Clock>) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline::new(duration: Duration) -> Option<Self>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::UnboundedQueue::new(locks: &dyn LockFactory) -> Self	gap-actor-mailbox
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue::new(capacity: usize, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	bounded-queue-pending
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::dequeue(&self) -> Option<Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drain(&self) -> Vec<Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope>	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>>	message-queue-enqueue-first-pending
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::has_messages(&self) -> bool	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::number_of_messages(&self) -> usize	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wait_for_room(&self, _spent: &mut Duration) -> bool	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wake_waiting_senders(&self)	message-queue
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::new<F>(system: WeakActorSystem, event_stream: EventStream, name: &str, debug: bool, classify: F) -> Self where F: Fn(&E) -> ActorRef + 'static	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::publish(&mut self, event: &E)	gap-actor-event
@@ -3540,23 +3540,23 @@ pub fn fraktor_actor_typed::actor_system::Settings::classic_settings(&self) -> &
 pub fn fraktor_actor_typed::actor_system::Settings::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::new(classic_settings: ClassicSettings) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::Settings::setup(&self) -> &ActorSystemSetup	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::ClassicActorSystemOps::to_typed(&self) -> Arc<ActorSystem<Infallible>>	classic-typed-adapter
 pub fn fraktor_actor_typed::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorContextOps::actor_of(&mut self, props: ClassicProps) -> Option<ClassicActorRef>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorContextOps::to_classic<R>(&mut self, use_classic: impl FnOnce(&mut ClassicActorContext<'_>) -> R) -> Option<R>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorRefOps::to_classic(&self) -> Option<ClassicActorRef>	gap-typed-runtime
-pub fn fraktor_actor_typed::adapter::TypedActorSystemOps::to_classic(&self) -> &ClassicActorSystem	gap-typed-runtime
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::to_typed(&self) -> Arc<ActorSystem<Infallible>>	classic-typed-adapter
 pub fn fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps::to_classic(&self) -> Arc<dyn ClassicScheduler>	gap-typed-runtime
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of(&mut self, props: ClassicProps) -> Option<ClassicActorRef>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::to_classic<R>(&mut self, use_classic: impl FnOnce(&mut ClassicActorContext<'_>) -> R) -> Option<R>	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::typed::TypedActorRefOps::to_classic(&self) -> Option<ClassicActorRef>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed::adapter::typed::TypedActorSystemOps::to_classic(&self) -> &ClassicActorSystem	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::as_any(&self) -> &'a dyn Any	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::downcast_ref<T: Any>(&self) -> Option<&'a T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is<T: Any>(&self) -> bool	gap-typed-runtime
@@ -3919,7 +3919,7 @@ pub fn fraktor_actor_typed::props::Props::without_tags(&self) -> Self	data-value
 pub fn fraktor_actor_typed::props::PropsLookup::count_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> usize	typed-props-count-kind
 pub fn fraktor_actor_typed::props::PropsLookup::first_index_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> Option<usize>	typed-props-scan-index
 pub fn fraktor_actor_typed::props::PropsLookup::resolve_dispatcher_code(codes: &[u8]) -> u8	typed-props-dispatcher-code
-pub fn fraktor_actor_typed::pubsub::Topic::create<T: Clone + Send + 'static>(topic_name: impl Into<String>) -> Behavior<TopicCommand<T>>	typed-pubsub-topic
+pub fn fraktor_actor_typed::pubsub::topic::Topic::create<T: Clone + Send + 'static>(topic_name: impl Into<String>) -> Behavior<TopicCommand<T>>	typed-pubsub-topic
 pub fn fraktor_actor_typed::receptionist::Deregistered::is_for_key<T>(&self, key: &ServiceKey<T>) -> bool	data-value
 pub fn fraktor_actor_typed::receptionist::Deregistered::key(&self) -> &ServiceKeyId	data-value
 pub fn fraktor_actor_typed::receptionist::Deregistered::new<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> Self	data-value
@@ -7676,6 +7676,7 @@ pub mod fraktor_actor_kernel::kernel::collections::recency_list	namespace
 pub mod fraktor_actor_kernel::kernel::collections::segmented_recency_list	namespace
 pub mod fraktor_actor_kernel::kernel::collections::wildcard_index	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch	namespace
+pub mod fraktor_actor_kernel::kernel::dispatch::message_queue	namespace
 pub mod fraktor_actor_kernel::kernel::event	namespace
 pub mod fraktor_actor_kernel::kernel::execution_context	namespace
 pub mod fraktor_actor_kernel::kernel::executor	namespace
@@ -7723,7 +7724,9 @@ pub mod fraktor_actor_port::sync	namespace
 pub mod fraktor_actor_typed::actor_ref	namespace
 pub mod fraktor_actor_typed::actor_system	namespace
 pub mod fraktor_actor_typed::adapter	namespace
+pub mod fraktor_actor_typed::adapter::classic	namespace
 pub mod fraktor_actor_typed::adapter::scheduler	namespace
+pub mod fraktor_actor_typed::adapter::typed	namespace
 pub mod fraktor_actor_typed::behavior	namespace
 pub mod fraktor_actor_typed::behavior::poison_pill	namespace
 pub mod fraktor_actor_typed::context	namespace
@@ -7741,6 +7744,7 @@ pub mod fraktor_actor_typed::logging	namespace
 pub mod fraktor_actor_typed::pattern	namespace
 pub mod fraktor_actor_typed::props	namespace
 pub mod fraktor_actor_typed::pubsub	namespace
+pub mod fraktor_actor_typed::pubsub::topic	namespace
 pub mod fraktor_actor_typed::receptionist	namespace
 pub mod fraktor_actor_typed::routing	namespace
 pub mod fraktor_actor_typed::scheduler	namespace
@@ -8065,9 +8069,6 @@ pub struct fraktor_actor_kernel::kernel::collections::recency_list::RecencyList<
 pub struct fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList<A>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex<T>	gap-collections
 pub struct fraktor_actor_kernel::kernel::dispatch::BlockingBoundedQueue	gap-actor-mailbox
-pub struct fraktor_actor_kernel::kernel::dispatch::BoundedControlAwareQueue	gap-actor-mailbox
-pub struct fraktor_actor_kernel::kernel::dispatch::BoundedPriorityQueue	gap-actor-mailbox
-pub struct fraktor_actor_kernel::kernel::dispatch::BoundedQueue	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::ClassifiedEnvelope	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::ControlAwareQueue	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatchFailureReporting	gap-actor-mailbox
@@ -8082,6 +8083,9 @@ pub struct fraktor_actor_kernel::kernel::dispatch::RunLimits	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::Throughput	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::UnboundedQueue	gap-actor-mailbox
+pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue	bounded-control-aware-queue
+pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue	bounded-priority-queue
+pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue	bounded-queue-pending
 pub struct fraktor_actor_kernel::kernel::event::ActorEventBus<E: Clone + Send + Sync + 'static>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::DeadLetterListener	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventClass	gap-actor-event
@@ -8265,9 +8269,9 @@ pub struct fraktor_actor_typed::pattern::TypedStatusAskFuture<Res>	typed-ask-pat
 pub struct fraktor_actor_typed::props::ActorTags	data-value
 pub struct fraktor_actor_typed::props::Props	gap-typed-runtime
 pub struct fraktor_actor_typed::props::PropsLookup	data-value
-pub struct fraktor_actor_typed::pubsub::Topic	typed-pubsub-topic
-pub struct fraktor_actor_typed::pubsub::TopicCommand<T>	typed-pubsub-topic
-pub struct fraktor_actor_typed::pubsub::TopicStats	typed-pubsub-topic
+pub struct fraktor_actor_typed::pubsub::topic::Topic	typed-pubsub-topic
+pub struct fraktor_actor_typed::pubsub::topic::TopicCommand<T>	typed-pubsub-topic
+pub struct fraktor_actor_typed::pubsub::topic::TopicStats	typed-pubsub-topic
 pub struct fraktor_actor_typed::receptionist::Deregistered	data-value
 pub struct fraktor_actor_typed::receptionist::Listing	data-value
 pub struct fraktor_actor_typed::receptionist::Receptionist	data-value
@@ -8868,8 +8872,8 @@ pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Dra
 pub trait fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher<A: ?Sized>: HasherSeal<A>	gap-collections
 pub trait fraktor_actor_kernel::kernel::dispatch::ControlMessage	gap-actor-mailbox
 pub trait fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor: Send + Sync	dispatcher-interceptor
-pub trait fraktor_actor_kernel::kernel::dispatch::MessageQueue: Send + Sync	gap-actor-mailbox
 pub trait fraktor_actor_kernel::kernel::dispatch::MessageQueueFactory: Send + Sync	gap-actor-mailbox
+pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue: Send + Sync	message-queue
 pub trait fraktor_actor_kernel::kernel::executor::ShardBoundary: Send + Sync	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::routing::CustomRoutee: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer: Resizer	optimal-resizer-runtime
@@ -8904,14 +8908,14 @@ pub trait fraktor_actor_port::shutdown_hook::ShutdownHooks: Send + Sync	coordina
 pub trait fraktor_actor_port::supervision::FailureCatcher: Send + Sync	gap-ports
 pub trait fraktor_actor_port::sync::LockFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_typed::actor_system::ActorSystemView	typed-system-view
-pub trait fraktor_actor_typed::adapter::ClassicActorContextOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::ClassicActorRefOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::ClassicActorSystemOps	gap-typed-runtime
 pub trait fraktor_actor_typed::adapter::ClassicSchedulerOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::TypedActorContextOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::TypedActorRefOps	gap-typed-runtime
-pub trait fraktor_actor_typed::adapter::TypedActorSystemOps	gap-typed-runtime
+pub trait fraktor_actor_typed::adapter::classic::ClassicActorContextOps	data-value
+pub trait fraktor_actor_typed::adapter::classic::ClassicActorRefOps	data-value
+pub trait fraktor_actor_typed::adapter::classic::ClassicActorSystemOps	data-value
 pub trait fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps	gap-typed-runtime
+pub trait fraktor_actor_typed::adapter::typed::TypedActorContextOps	data-value
+pub trait fraktor_actor_typed::adapter::typed::TypedActorRefOps	data-value
+pub trait fraktor_actor_typed::adapter::typed::TypedActorSystemOps	data-value
 pub trait fraktor_actor_typed::behavior::BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + Send + Sync	gap-typed-runtime
 pub trait fraktor_actor_typed::behavior::ExtensibleBehavior<T: 'static>: Send + Sync	gap-typed-runtime
 pub trait fraktor_actor_typed::behavior::IntoMessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
