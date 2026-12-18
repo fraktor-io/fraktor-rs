@@ -409,3 +409,59 @@ fn a_test_kit_dropped_with_queued_runs_of_futures_whose_drops_panic_releases_the
   assert!(unwound.is_err(), "the first panic of the drops was not raised");
   assert!(released.0.upgrade().is_none() && released.1.upgrade().is_none(), "a future was kept");
 }
+
+/// A panic payload that counts its drops.
+struct CountsItsDrop(Arc<AtomicUsize>);
+
+impl Drop for CountsItsDrop {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
+/// Stays pending with its waker kept outside, and panics with a payload that
+/// counts its drops on `drops` when dropped.
+struct PanicsWithACountedPayload {
+  waker: WakerSlot,
+  drops: Arc<AtomicUsize>,
+}
+
+impl Future for PanicsWithACountedPayload {
+  type Output = Result<u32, String>;
+
+  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+    let previous = self.waker.lock().unwrap().replace(context.waker().clone());
+    drop(previous);
+    Poll::Pending
+  }
+}
+
+impl Drop for PanicsWithACountedPayload {
+  fn drop(&mut self) {
+    panic::panic_any(CountsItsDrop(Arc::clone(&self.drops)));
+  }
+}
+
+#[test]
+fn a_test_kit_dropped_while_its_thread_unwinds_drops_the_payloads_of_the_futures_whose_drops_panic() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let slots: [WakerSlot; 2] = [Arc::new(Mutex::new(None)), Arc::new(Mutex::new(None))];
+  let (counted, kept_slots) = (Arc::clone(&drops), slots.clone());
+  let mut testkit = BehaviorTestKit::new(Behaviors::receive(move |context, _: String| {
+    for slot in &kept_slots {
+      context.pipe_to_self(
+        PanicsWithACountedPayload { waker: Arc::clone(slot), drops: Arc::clone(&counted) },
+        |result| format!("{result:?}"),
+      );
+    }
+    Behaviors::same()
+  }));
+
+  testkit.run("pipe".to_owned());
+  let unwound = panic::catch_unwind(AssertUnwindSafe(move || {
+    let _dropped_while_unwinding = testkit;
+    panic::panic_any("the test unwinds");
+  }));
+  assert!(unwound.is_err(), "the panic of the test was not raised");
+  assert_eq!(drops.load(Ordering::SeqCst), 2, "a payload of a release during unwinding was leaked, not dropped");
+}
