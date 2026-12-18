@@ -14,7 +14,7 @@ FIXTURE = Fixture(
             "accept_unused",
             ((
                 'r == "direct"',
-                'r == "direct" or Set("unused", "unusedNamed", "shadowSpec", "loopShadow", '
+                'r == "direct" or rebindings.contains(r) or Set("unused", "unusedNamed", "shadowSpec", "loopShadow", '
                 '"tupleShadow", "closureShadow").contains(r)',
             ),),
         ),

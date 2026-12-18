@@ -29,15 +29,6 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
     | "innerSpec" | "returned" | "shadowSpec" => "run_test(driver, build());",
     | "callback" => "rejected_as_named(name, driver, None, differs, play);",
     | "into" => "play(driver);",
-    | "mutant" | "unrelated" | "positiveCopy" => {
-      r#"
-      let mut source = fs::read_to_string(SPEC).expect("read");
-      let path = dir.join("copy.qnt");
-      fs::write(&path, without_expects(&source)).expect("write");
-      let config = runner::Config { gen_config: runner::TestConfig {
-        spec: path.to_str().expect("path").to_string() } };
-      runner::run_test(driver, config);"#
-    },
     | "unusedConfig" => {
       "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_string() } }; run_test(driver, other);"
     },
@@ -45,7 +36,7 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
       r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "other.qnt".to_string(), seed: SPEC.to_string() } });"#
     },
     | "wrongType" => "run_test(driver, TestRunner { gen_config: Other { spec: SPEC.to_string() } });",
-    | _ => panic!("unknown config route {route}"),
+    | _ => return (copy_source(route, spec), Context::Quint),
   };
   let (spec, shadow) = match route {
     | "shadowSpec" => (spec, r#"const SPEC: &str = "other.qnt";"#),
@@ -58,7 +49,34 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
     fn build() -> Config<RunConfig> {{ {shadow} Config {{ gen_config: RunConfig {{ spec: String::from(SPEC) }} }} }}
     #[test] fn replay() {{ {body} }}"#
   );
-  (if route == "unrelated" { code.replace("&source", "&other") } else { code }, Context::Quint)
+  (code, Context::Quint)
+}
+
+fn copy_source(route: &str, spec: &str) -> String {
+  let (before, after) = match route {
+    | "tupleSource" => ("let (source, _) = (other(), 0);", ""),
+    | "elseSource" => ("let Some(source) = other() else { panic!() };", ""),
+    | "structSource" => ("let Values { source } = other();", ""),
+    | "tuplePath" => ("", "let (path, _) = (other(), 0);"),
+    | "elsePath" => ("", "let Some(path) = other() else { panic!() };"),
+    | "structPath" => ("", "let Values { path } = other();"),
+    | "mutant" | "unrelated" | "positiveCopy" => ("", ""),
+    | _ => panic!("unknown route {route}"),
+  };
+  let input = if route == "unrelated" { "other" } else { "source" };
+  format!(
+    r#"const SPEC: &str = "{spec}";
+    #[test] fn replay() {{
+      let mut source = fs::read_to_string(SPEC).expect("read");
+      let path = dir.join("copy.qnt");
+      {before}
+      fs::write(&path, without_expects(&{input})).expect("write");
+      {after}
+      let config = runner::Config {{ gen_config: runner::TestConfig {{
+        spec: path.to_str().expect("path").to_string() }} }};
+      runner::run_test(driver, config);
+    }}"#
+  )
 }
 
 fn source(route: &str, same: bool) -> (String, Context) {
@@ -102,7 +120,14 @@ fn source(route: &str, same: bool) -> (String, Context) {
 
 fn observe(root: &Path, state: &Value) -> bool {
   let route = state["route"].as_str().unwrap();
-  let role = if matches!(route, "mutant" | "unrelated" | "callback" | "returned") { "negative" } else { "positive" };
+  let role = if route.ends_with("Path")
+    || route.ends_with("Source")
+    || matches!(route, "mutant" | "unrelated" | "callback" | "returned")
+  {
+    "negative"
+  } else {
+    "positive"
+  };
   let (code, context) = source(route, state["same"].as_bool().unwrap());
   let mode = if context == Context::Fixture { "fixture" } else { "quint-connect" };
   fs::write(root.join("tools/test.rs"), code).unwrap();
@@ -167,6 +192,12 @@ specTest[28] "inspect(\"unusedNamed\", true)" accepted=false
 specTest[29] "inspect(\"shadowSpec\", true)" accepted=false
 specTest[30] "inspect(\"loopShadow\", true)" accepted=false
 specTest[31] "inspect(\"tupleShadow\", true)" accepted=false
-specTest[32] "inspect(\"closureShadow\", true)" accepted=false"#
+specTest[32] "inspect(\"closureShadow\", true)" accepted=false
+specTest[36] "inspect(\"tuplePath\", true)" accepted=false
+specTest[37] "inspect(\"elsePath\", true)" accepted=false
+specTest[38] "inspect(\"structPath\", true)" accepted=false
+specTest[39] "inspect(\"tupleSource\", true)" accepted=false
+specTest[40] "inspect(\"elseSource\", true)" accepted=false
+specTest[41] "inspect(\"structSource\", true)" accepted=false"#
   );
 }

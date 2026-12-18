@@ -234,7 +234,7 @@ impl Scan<'_> {
 
 impl Visit<'_> for Scope {
   fn visit_pat_ident(&mut self, id: &syn::PatIdent) {
-    self.configs.insert(id.ident.to_string(), false);
+    self.bind(id.ident.to_string(), false, false);
     visit::visit_pat_ident(self, id);
   }
 
@@ -248,6 +248,16 @@ impl Visit<'_> for Scope {
 }
 
 impl Scope {
+  fn bind(&mut self, name: String, config: bool, source: bool) {
+    self.copies.remove(&name);
+    if source {
+      self.sources.insert(name.clone());
+    } else {
+      self.sources.remove(&name);
+    }
+    self.configs.insert(name, config);
+  }
+
   fn block(block: &Block) -> Self {
     let mut locals = Scope::default();
     for stmt in &block.stmts {
@@ -317,13 +327,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         id.mutability.is_none() && local.init.as_ref().is_some_and(|init| self.config_matches_target(&init.expr));
       let name = id.ident.to_string();
       let source = local.init.as_ref().is_some_and(|init| self.reads_original(&init.expr));
-      let scope = self.locals.last_mut().unwrap();
-      scope.sources.remove(&name);
-      scope.copies.remove(&name);
-      if source {
-        scope.sources.insert(name.clone());
-      }
-      scope.configs.insert(name, matches);
+      self.locals.last_mut().unwrap().bind(name, matches, source);
     } else {
       self.visit_pat(pat);
     }
