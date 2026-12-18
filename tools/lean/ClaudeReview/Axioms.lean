@@ -5,6 +5,9 @@ import ClaudeReview
 #print axioms ClaudeReview.fork_never_reviewed
 #print axioms ClaudeReview.review_iff
 #print axioms ClaudeReview.reviewed_head_skipped
+#print axioms ClaudeReview.model_named_iff_plain
+#print axioms ClaudeReview.model_default_iff_empty
+#print axioms ClaudeReview.model_rejected_iff
 #print axioms ClaudeReview.mod3_cases
 #print axioms ClaudeReview.registered_spec
 #print axioms ClaudeReview.registered_count_spec
