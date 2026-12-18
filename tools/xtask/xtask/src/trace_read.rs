@@ -7,6 +7,7 @@ use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
   path::{Path, PathBuf},
+  rc::Rc,
 };
 
 use serde::Deserialize;
@@ -154,26 +155,36 @@ const RUNNERS: [&str; 9] = [
   "assert_rejects_run_mutants",
 ];
 
-/// The body of `f`, named `name`, calls a runner other than itself.
+/// A reachable top-level statement of `f`, named `name`, calls a runner other than itself.
 fn forwards(f: &ItemFn, name: &str) -> bool {
-  struct Forward<'n> {
-    name:  &'n str,
-    found: bool,
-  }
-  impl Visit<'_> for Forward<'_> {
-    fn visit_expr_call(&mut self, call: &ExprCall) {
-      if let Expr::Path(path) = call.func.as_ref() {
-        if let Some(last) = path.path.segments.last() {
-          let runner = RUNNERS.iter().any(|r| last.ident == r);
-          self.found |= runner && (path.path.segments.len() > 1 || last.ident != self.name);
-        }
-      }
-      visit::visit_expr_call(self, call);
+  let calls_runner = |expr: &Expr| {
+    let expr = match unparen(expr) {
+      | Expr::Try(inner) => unparen(&inner.expr),
+      | other => other,
+    };
+    let Expr::Call(call) = expr else { return false };
+    let Expr::Path(path) = call.func.as_ref() else { return false };
+    path.path.segments.last().is_some_and(|last| {
+      RUNNERS.iter().any(|r| last.ident == r) && (path.path.segments.len() > 1 || last.ident != name)
+    })
+  };
+  let mut diverged = false;
+  for stmt in &f.block.stmts {
+    let cfg = reach::statement_cfg(stmt);
+    if !statement_runs(cfg, diverged) {
+      continue;
     }
+    let expr = match stmt {
+      | Stmt::Expr(expr, _) => Some(expr),
+      | Stmt::Local(local) => local.init.as_ref().map(|init| init.expr.as_ref()),
+      | _ => None,
+    };
+    if expr.is_some_and(calls_runner) {
+      return true;
+    }
+    diverged |= block_halts(cfg, reach::diverges(stmt));
   }
-  let mut forward = Forward { name, found: false };
-  forward.visit_block(&f.block);
-  forward.found
+  false
 }
 
 fn unparen(expr: &Expr) -> &Expr {
@@ -279,7 +290,7 @@ struct Scope {
   strings:   BTreeMap<String, LitStr>,
   configs:   BTreeMap<String, bool>,
   /// A `let`-bound closure with the scopes at its definition, which its captures resolve in.
-  closures:  BTreeMap<String, (ExprClosure, Vec<Scope>)>,
+  closures:  BTreeMap<String, (Rc<ExprClosure>, Rc<Vec<Scope>>)>,
 }
 
 struct Scan<'a> {
@@ -354,7 +365,7 @@ impl Scan<'_> {
       return;
     }
     let Some((closure, defined)) = self.locals[i].closures.remove(name) else { return };
-    let caller = std::mem::replace(&mut self.locals, defined);
+    let caller = std::mem::replace(&mut self.locals, defined.as_ref().clone());
     self.visit_expr_closure(&closure);
     self.locals = caller;
   }
@@ -512,7 +523,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             let defined = self.locals.clone();
             if let Some(scope) = self.locals.last_mut() {
               scope.bind(id.ident.to_string(), false, false);
-              scope.closures.insert(id.ident.to_string(), (closure.clone(), defined));
+              scope.closures.insert(id.ident.to_string(), (Rc::new(closure.clone()), Rc::new(defined)));
             }
             return;
           },
@@ -546,7 +557,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       if path.path.segments.len() == 1 {
         let local = self.binding(&name).is_some();
         self.follow(name.clone(), false);
-        if local || !runner_call(self.index.callee(&name)) {
+        let runner_name = name == "named_mbt_config" || RUNNERS.contains(&name.as_str());
+        if local || runner_name && !runner_call(self.index.callee(&name)) {
           visit::visit_expr_call(self, call);
           return;
         }

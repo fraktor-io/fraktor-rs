@@ -13,7 +13,8 @@ module trace_read {
   pure val deadCode = Set("ifFalse", "elseOfTrue", "whileFalse", "cfgAny", "cfgNotAll", "cfgMacro", "cfgHelper",
                           "cfgArm", "uncalledClosure", "statementClosure", "afterReturn", "afterPanic", "deadHelper",
                           "closureHelper", "deadRunTest", "fixtureIfFalse", "fixtureAfterReturn", "fixtureClosure",
-                          "fixtureCfg", "cfgTry", "wildClosure", "parenClosure")
+                          "fixtureCfg", "cfgTry", "wildClosure", "parenClosure",
+                          "deadWrapper")
   // A runner name the test file defines or renames itself, so the call is not the support runner (#1329).
   pure val localRunners = Set("moduleRunner", "moduleRunTest", "moduleNamed", "renamedRunner", "staticRunner",
                               "nestedOther", "stubRunTest", "callbackShadow")
@@ -21,7 +22,7 @@ module trace_read {
   pure val liveTwins = Set("calledClosure", "passedClosure", "argumentClosure", "guardedReturn", "cfgTest",
                            "cfgNotAny", "ifTrue", "importedRunner", "beforeReturn", "fixtureCalled", "closureCaptured",
                            "cfgReturn", "tailClosure", "qualifiedNamed", "macroPatternClosure", "cfgDeadReturn",
-                           "wrapperRunner")
+                           "wrapperRunner", "localRejected", "cfgAttrPanic", "manyClosures")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -130,5 +131,7 @@ module trace_read {
     .then(inspect("macroPatternClosure", true)).then(inspect("cfgDeadReturn", true))
     .then(inspect("wrapperRunner", true)).then(inspect("wrapperRunner", false))
     .then(inspect("wildClosure", true)).then(inspect("parenClosure", true))
+    .then(inspect("localRejected", true)).then(inspect("cfgAttrPanic", true)).then(inspect("manyClosures", true))
+    .then(inspect("deadWrapper", true))
     .expect(invariant and not(accepted))
 }

@@ -27,11 +27,22 @@ fn cfg_tokens(tokens: &proc_macro2::TokenStream) -> Condition {
   syn::parse2::<Meta>(quote::quote!(all(#tokens))).map_or(Condition::Unknown, |meta| predicate(&meta))
 }
 
+fn names_cfg(tokens: proc_macro2::TokenStream) -> bool {
+  tokens.into_iter().any(|token| match token {
+    | proc_macro2::TokenTree::Ident(id) => id == "cfg",
+    | proc_macro2::TokenTree::Group(group) => names_cfg(group.stream()),
+    | _ => false,
+  })
+}
+
+/// `cfg_attr` that can expand to a `cfg` makes the statement's compilation unknown.
 fn cfg(attrs: &[Attribute]) -> Condition {
-  attrs.iter().filter(|a| a.path().is_ident("cfg")).fold(Condition::Always, |acc, attr| {
+  attrs.iter().fold(Condition::Always, |acc, attr| {
     let value = match &attr.meta {
-      | Meta::List(list) => cfg_tokens(&list.tokens),
-      | _ => Condition::Unknown,
+      | Meta::List(list) if attr.path().is_ident("cfg") => cfg_tokens(&list.tokens),
+      | Meta::List(list) if attr.path().is_ident("cfg_attr") && names_cfg(list.tokens.clone()) => Condition::Unknown,
+      | _ if attr.path().is_ident("cfg") => Condition::Unknown,
+      | _ => Condition::Always,
     };
     cfg_all(acc, value)
   })

@@ -178,6 +178,19 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     | "wrapperRunner" => ("fn run_mbt(spec: &str) { support::run_mbt(spec); }".to_owned(), run, Context::Quint),
     | "wildClosure" => (String::new(), format!("let _ = || {call};"), Context::Quint),
     | "parenClosure" => (String::new(), format!("let play = (|| {call});"), Context::Quint),
+    | "localRejected" => (
+      format!(
+        r#"fn play(driver: D) {{ run_test(driver, Config {{ gen_config: RunConfig {{ spec: "{spec}".into() }} }}); }}
+        fn rejected_as_named(a: A, b: B, c: C, d: D, f: F) {{ inner(f) }}"#
+      ),
+      "rejected_as_named(name, driver, None, differs, play);".to_owned(),
+      Context::Quint,
+    ),
+    | "cfgAttrPanic" => (String::new(), format!("#[cfg_attr(all(), cfg(any()))] panic!(); {read}"), Context::Fixture),
+    | "manyClosures" => (String::new(), format!("{} {run}", "let c = || ();".repeat(40)), Context::Quint),
+    | "deadWrapper" => {
+      ("fn run_mbt(spec: &str) { if false { support::run_mbt(spec); } }".to_owned(), run, Context::Quint)
+    },
     | "fixtureCalled" => (String::new(), format!("let load = || {read} load();"), Context::Fixture),
     | "fixtureIfFalse" => (
       format!(r#"const DATA: [&str; 1] = [include_str!("{fixture}")];"#),
@@ -356,6 +369,7 @@ reachTest[44] "inspect(\"closureRebound\", true)" accepted=false
 reachTest[45] "inspect(\"cfgTry\", true)" accepted=false
 reachTest[52] "inspect(\"wildClosure\", true)" accepted=false
 reachTest[53] "inspect(\"parenClosure\", true)" accepted=false
+reachTest[57] "inspect(\"deadWrapper\", true)" accepted=false
 specTest[0] "init" accepted=false
 specTest[28] "inspect(\"unusedNamed\", true)" accepted=false
 specTest[29] "inspect(\"shadowSpec\", true)" accepted=false
