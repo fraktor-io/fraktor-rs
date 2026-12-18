@@ -81,4 +81,53 @@ theorem next_run_may_repair :
     pr_readiness_domain.delivery.may_send .Idle = ok true ∧
       pr_readiness_domain.delivery.must_repair .Idle = ok false := ⟨rfl, rfl⟩
 
+/-! One GitHub call. Only a read that the client stopped waiting for is repeated, at most twice,
+after 1 s and then 2 s. A status write is never repeated: a write whose response was lost stays
+`InFlight` until a reread or the next run observes it. -/
+
+theorem read_timeout_raised :
+    pr_readiness_domain.retry.timeout_ms .Read = ok 12000#u64 ∧
+      pr_readiness_domain.retry.timeout_ms .Write = ok 3000#u64 := ⟨rfl, rfl⟩
+
+theorem write_never_retried (failure : pr_readiness_domain.retry.Failure)
+    (attempt : pr_readiness_domain.retry.Attempt) :
+    pr_readiness_domain.retry.retry .Write failure attempt = ok none := by
+  cases failure <;> cases attempt <;> rfl
+
+theorem fatal_never_retried (call : pr_readiness_domain.retry.Call)
+    (attempt : pr_readiness_domain.retry.Attempt) :
+    pr_readiness_domain.retry.retry call .Fatal attempt = ok none := by
+  cases call <;> cases attempt <;> rfl
+
+theorem reported_transient_not_retried (call : pr_readiness_domain.retry.Call)
+    (attempt : pr_readiness_domain.retry.Attempt) :
+    pr_readiness_domain.retry.retry call .Transient attempt = ok none := by
+  cases call <;> cases attempt <;> rfl
+
+theorem third_attempt_is_last (call : pr_readiness_domain.retry.Call)
+    (failure : pr_readiness_domain.retry.Failure) :
+    pr_readiness_domain.retry.retry call failure .Third = ok none := by
+  cases call <;> cases failure <;> rfl
+
+/-- Every retry moves to the next attempt and doubles the wait, so a call ends after at most three
+attempts and 3 s of waiting. -/
+theorem retry_schedule (call : pr_readiness_domain.retry.Call)
+    (failure : pr_readiness_domain.retry.Failure) (attempt : pr_readiness_domain.retry.Attempt) :
+    pr_readiness_domain.retry.retry call failure attempt = ok none ∨
+      (attempt = .First ∧
+        pr_readiness_domain.retry.retry call failure attempt = ok (some (.Second, 1000#u64))) ∨
+      (attempt = .Second ∧
+        pr_readiness_domain.retry.retry call failure attempt = ok (some (.Third, 2000#u64))) := by
+  cases call <;> cases failure <;> cases attempt <;>
+    first
+    | exact Or.inl rfl
+    | exact Or.inr (Or.inl ⟨rfl, rfl⟩)
+    | exact Or.inr (Or.inr ⟨rfl, rfl⟩)
+
+theorem timed_out_write_needs_observation (attempt : pr_readiness_domain.retry.Attempt)
+    (state : Delivery) (clean : state = .Idle ∨ state = .Settled) :
+    pr_readiness_domain.retry.retry .Write .TimedOut attempt = ok none ∧
+      pr_readiness_domain.delivery.posted state false false = ok Delivery.InFlight := by
+  rcases clean with rfl | rfl <;> cases attempt <;> exact ⟨rfl, rfl⟩
+
 end PrReadiness
