@@ -348,6 +348,7 @@ class SelectFormalTargetsTest(unittest.TestCase):
             [(item["name"], item["rust_changed"]) for item in l_core_time],
             [
                 ("BoundedPushWait", False),
+                ("DnsTtl", False),
                 ("ReceiveTimeout", False),
                 ("RestartHistory", False),
                 ("RoundUp", False),

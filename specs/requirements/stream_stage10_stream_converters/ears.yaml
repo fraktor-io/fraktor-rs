@@ -36,7 +36,7 @@ requirements:
 - id: EARS-SSC-005
   parent: SRS-SSC-002
   pattern: ubiquitous
-  text: OutputStream の橋渡しは、常に未送出の書き込みを maxBuffer 以下に抑えて放出のたびに許可を返さなければならない。
+  text: OutputStream の橋渡しは、常に未送出の書き込みを maxBuffer 以下に抑えて放出のたびに許可を返して待っている書き手に渡さなければならない。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-63
