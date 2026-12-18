@@ -395,6 +395,19 @@ pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, pro
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
+pub const fn fraktor_persistence_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::last_delivery_id(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::new(max_unconfirmed: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::unconfirmed(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: u64, now: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_event(self, event: EffectorEvent) -> Option<Self>	persistence-effector-phase
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
@@ -1316,6 +1329,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	da
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
 pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
@@ -1514,6 +1528,10 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_persistence_domain::PersistenceMode	data-value
+pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
+pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
+pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_persistence_port::DurableStateError	data-value
@@ -6459,6 +6477,23 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value
+pub fraktor_persistence_domain::PersistenceMode::Ephemeral	data-value
+pub fraktor_persistence_domain::PersistenceMode::Persisted	data-value
+pub fraktor_persistence_domain::effector::CommandDecision::Discard	data-value
+pub fraktor_persistence_domain::effector::CommandDecision::Handle	data-value
+pub fraktor_persistence_domain::effector::CommandDecision::Overflow	data-value
+pub fraktor_persistence_domain::effector::CommandDecision::Stash	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::PersistCompleted	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::PersistStarted	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::RecoveryCompleted	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::StopRequested	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::Terminated	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Persisting { stop_requested: bool }	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Ready	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Stopped	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Stopping	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
@@ -7425,6 +7460,8 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
+pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
@@ -7944,6 +7981,8 @@ pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
+pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
 pub struct fraktor_persistence_port::DurableStateRecord	data-value

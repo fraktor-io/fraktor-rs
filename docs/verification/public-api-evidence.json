@@ -880,6 +880,17 @@
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
   },
+  "persistence-delivery-window": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#window_new_invariant",
+      "tools/lean/PersistenceDomain/Proofs.lean#deliver_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#deliver_preserves_invariant",
+      "tools/lean/PersistenceDomain/Proofs.lean#confirm_spec",
+      "tools/lean/PersistenceDomain/Proofs.lean#confirm_is_idempotent",
+      "tools/lean/PersistenceDomain/Proofs.lean#confirm_preserves_invariant"
+    ],
+    "scope": "Issue consecutive delivery ids under the unconfirmed cap and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
+  },
   "persistence-durable-state-port": {
     "exclude": "pending-issue:#943",
     "reason": "Sans-IO durable state store plugin SPI contract; optimistic revision CAS and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#943) and Plugin TCK (#944)."
@@ -892,9 +903,24 @@
     ],
     "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
   },
+  "persistence-effector-phase": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#persist_starts_only_from_ready",
+      "tools/lean/PersistenceDomain/Proofs.lean#stopped_is_terminal",
+      "tools/lean/PersistenceDomain/Proofs.lean#stop_request_is_kept",
+      "tools/lean/PersistenceDomain/Proofs.lean#command_gate_spec"
+    ],
+    "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
+  },
   "persistence-journal-port": {
     "exclude": "pending-issue:#942",
     "reason": "Sans-IO journal plugin SPI contract; atomic write, replay, deletion, and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#942) and Plugin TCK (#944)."
+  },
+  "persistence-mode": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#persistence_mode_write_spec"
+    ],
+    "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
   "persistence-plugin-registry": {
     "exclude": "pending-issue:#942",
@@ -910,6 +936,12 @@
       "tools/lean/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
     ],
     "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
+  },
+  "persistence-redelivery": {
+    "lean": [
+      "tools/lean/PersistenceDomain/Proofs.lean#redelivery_policy_spec"
+    ],
+    "scope": "Select overdue deliveries for redelivery up to the burst limit and warn at the configured attempt, in the persistence domain value object and Lean 4."
   },
   "persistence-retention": {
     "lean": [

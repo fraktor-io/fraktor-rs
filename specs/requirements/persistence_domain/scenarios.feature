@@ -37,3 +37,27 @@ Feature: Pure persistence domain values
     Given the sequence number zero and the maximum sequence number
     When their successors are computed
     Then zero advances to one and the maximum has no successor
+
+  @SCN-PDM-007 @EARS-PDM-009 @status:reverse-draft
+  Scenario: Only the persisted mode writes the journal
+    Given the persisted, ephemeral and deferred modes
+    When their journal writes and retained writes are checked
+    Then only the persisted mode writes the journal and the deferred mode retains nothing
+
+  @SCN-PDM-008 @EARS-PDM-010 @EARS-PDM-011 @EARS-PDM-012 @status:reverse-draft
+  Scenario: The delivery window issues consecutive ids under the cap
+    Given a delivery window with a cap of 2
+    When two deliveries are issued, a third is attempted, and ids are confirmed twice or unknown
+    Then the ids are 1 and 2, the third is refused, and only the first confirm of an issued id counts
+
+  @SCN-PDM-009 @EARS-PDM-013 @status:reverse-draft
+  Scenario: Redelivery selects overdue deliveries up to the burst limit
+    Given a redelivery interval of 5, a burst limit of 2 and a warning at attempt 3
+    When deliveries sent at 10 and 11 are checked at 15
+    Then only the delivery sent at 10 is overdue, a tick stops after 2, and only attempt 3 warns
+
+  @SCN-PDM-010 @EARS-PDM-014 @EARS-PDM-015 @EARS-PDM-016 @status:reverse-draft
+  Scenario: The effector gates commands by phase
+    Given an effector in each phase and a stash with capacity 2
+    When commands arrive and writes or stops are requested
+    Then only the ready phase handles commands or starts a write, in-flight phases stash up to 2, and a stop discards commands
