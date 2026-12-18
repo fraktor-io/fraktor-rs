@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef as ClassicActorRef, actor::DeadLetter as ClassicDeadLetter,
+  actor::actor_ref::ActorRef as ClassicActorRef, actor::dead_letter::DeadLetter as ClassicDeadLetter,
 };
 
 use crate::internal::adapter::{CarriedMessage, LentMessage};

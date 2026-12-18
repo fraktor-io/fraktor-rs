@@ -102,7 +102,7 @@ fn assert_ignores_adapter_failure(name: &str, behavior: Behavior<()>) {
     adapter.tell("go boom");
     behavior.clone()
   }));
-  let watched = actor_ref.clone();
+  let watched = actor_ref;
   let watcher_probe = probe.actor_ref().clone();
   kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
     ctx.watch(&watched);

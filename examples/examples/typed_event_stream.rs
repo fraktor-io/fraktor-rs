@@ -35,7 +35,8 @@
 use std::io::{self, Write};
 
 use fraktor_actor_kernel::kernel::actor::{
-  logging::LogLevel, setup::ActorSystemSetup, Dropped as ClassicDropped, LoggingSettings, SuppressedDeadLetter,
+  dead_letter::SuppressedDeadLetter, logging::LogLevel, setup::ActorSystemSetup, Dropped as ClassicDropped,
+  LoggingSettings,
 };
 use fraktor_actor_typed::{adapter::TypedActorRefOps, behavior::Behaviors};
 use fraktor_examples::{

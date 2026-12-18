@@ -50,12 +50,13 @@ pub(super) fn export(dir: &Path, object: &Path, index: &Path) -> Result<result::
   }
   let out = index.with_extension("views");
   for (name, show) in [("views", true), ("functions", false)] {
-    let mut flags = vec!["show", "--format=text", "--binary-counters"];
+    let mut flags = vec!["show", "--format=text"];
     let output = format!("--output-dir={}/{name}/text", out.display());
     flags.push(&output);
     if show {
-      flags.push("--show-instantiations=true")
+      flags.extend(["--binary-counters", "--show-instantiations=true"])
     } else {
+      // Real counts expose counters that unwinding wrapped below zero.
       flags.extend(["--show-instantiations=false", "--name-regex=.*"])
     }
     run(name, &flags)?;

@@ -25,7 +25,9 @@ use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, ActorIdentity, DeadLetter, Identify, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  dead_letter::DeadLetter, Actor, ActorContext, ActorIdentity, Identify, Props,
+};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;

@@ -36,6 +36,7 @@ mod parse_result;
 mod parse_step;
 mod port_call;
 pub mod tcp;
+pub mod tls;
 mod truncation;
 
 pub use byte_reader::ByteReader;

@@ -7,7 +7,7 @@ module coverage_pipeline {
   var published: bool
 
   action init = {
-    nondet scenario = Set("clean", "swap", "child", "missing", "mismatch", "abort", "group", "macro").oneOf()
+    nondet scenario = Set("clean", "swap", "child", "missing", "mismatch", "abort", "group", "macro", "wrapped", "disagree").oneOf()
     all { fault' = scenario, phase' = "discover", complete' = true, checked' = false, published' = false }
   }
 
@@ -20,13 +20,23 @@ module coverage_pipeline {
       all { phase == "export", phase' = "reconcile", complete' = complete,
             checked' = (fault != "mismatch" and fault != "abort"), published' = false },
       all { phase == "reconcile", phase' = "gate", complete' = complete,
-            checked' = (checked and fault != "missing" and fault != "group"), published' = false },
+            checked' = (checked and fault != "missing" and fault != "group" and fault != "disagree"),
+            published' = false },
       all { phase == "gate" or phase == "done", phase' = "done", complete' = complete,
             checked' = checked, published' = (complete and checked) }
     }
   }
 
-  val integrity = published == (phase == "done" and (fault == "clean" or fault == "macro"))
+  val integrity = published == (phase == "done" and (fault == "clean" or fault == "macro" or fault == "wrapped"))
   val failClosed = published implies (complete and checked)
   val safe = integrity and failClosed
+
+  // "wrapped": an instance count wrapped below zero hides a real hit in the file view.
+  // "disagree": the views disagree on a line with no wrapped count.
+  action replay(scenario) = all {
+    fault' = scenario, phase' = "discover", complete' = true, checked' = false, published' = false
+  }
+
+  run wrappedCountPublishesTest = replay("wrapped").then(5.reps(_ => step)).expect(safe and published)
+  run unwrappedDisagreementFailsClosedTest = replay("disagree").then(5.reps(_ => step)).expect(safe and not(published))
 }

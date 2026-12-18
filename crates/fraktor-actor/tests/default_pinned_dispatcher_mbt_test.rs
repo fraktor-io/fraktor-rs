@@ -36,12 +36,13 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},
     logging::{EventSink, LogEvent},
     scheduler::TaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::ActorError,
-    Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, PoisonPill, Props,
+    Actor, ActorContext, PoisonPill, Props,
   },
   dispatch::{
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, MessageQueue, MessageQueueFactory,

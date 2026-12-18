@@ -37,7 +37,9 @@ use spin::Mutex;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError};
-use crate::kernel::actor::{Actor, ActorContext, DeadLetter, IllegalStateException, Props, ResolveOneError};
+use crate::kernel::actor::{
+  dead_letter::DeadLetter, Actor, ActorContext, IllegalStateException, Props, ResolveOneError,
+};
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFuture};

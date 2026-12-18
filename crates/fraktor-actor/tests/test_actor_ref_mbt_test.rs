@@ -65,7 +65,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, Props, ReceiveTimeout, ReceiveTimeoutSetting, SuppressedDeadLetter, Terminated,
+  dead_letter::{DeadLetter, SuppressedDeadLetter},
+  Actor, ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting, Terminated,
 };
 use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use fraktor_actor_kernel::kernel::event::EventClass;

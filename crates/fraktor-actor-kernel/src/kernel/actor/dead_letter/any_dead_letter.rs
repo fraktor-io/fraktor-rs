@@ -17,9 +17,9 @@
 //! A view of one dead letter event, whichever of the four kinds it is.
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::DeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::Dropped;
-use crate::kernel::actor::SuppressedDeadLetter;
 use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::message::Message;
 

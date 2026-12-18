@@ -33,7 +33,7 @@ use std::vec::Vec;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
 use fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind;
-use fraktor_actor_kernel::kernel::actor::{DeadLetter, UnhandledMessage};
+use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, UnhandledMessage};
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::event_filter::CauseHierarchy;

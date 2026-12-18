@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, DeadLetter, PoolKind, Props, RouterConfig,
+  dead_letter::DeadLetter, Actor, ActorContext, ActorCreationError, PoolKind, Props, RouterConfig,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
   BoundedQueue, ControlMessage, DispatcherConfig, DispatcherKind, Dispatchers, MessageQueue, MessageQueueFactory,

@@ -58,7 +58,7 @@ pub use materialization_env::MaterializationEnv;
 pub use out_handler::OutHandler;
 pub(crate) use pending_wakers::PendingWakers;
 pub(crate) use shared_source_message::SharedSourceMessage;
-pub(crate) use stage_async::StageAsync;
+pub(crate) use stage_async::{StageAsync, SubstreamPort};
 pub use stage_context::StageContext;
 pub use stage_logic::StageLogic;
 pub(crate) use stop_leftovers::StopLeftovers;

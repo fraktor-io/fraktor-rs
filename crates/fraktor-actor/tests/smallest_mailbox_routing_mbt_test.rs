@@ -39,8 +39,8 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, DeadLetter, Kill,
-    PoolKind, Props, RouterConfig,
+    actor_ref::ActorRef, actor_system::ActorSystem, dead_letter::DeadLetter, supervision::ActorError, Actor,
+    ActorContext, Kill, PoolKind, Props, RouterConfig,
   },
   event::EventClass,
   message::Message,

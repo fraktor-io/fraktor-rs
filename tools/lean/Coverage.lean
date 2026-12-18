@@ -34,4 +34,24 @@ theorem missed_retained :
 theorem macro_site (body single closure : Bool) :
     shared_site body single closure = ok true ↔ body = true ∧ single = true ∧ closure = true := by
   cases body <;> cases single <;> cases closure <;> simp [shared_site]
+
+theorem wrapped_iff (exponent : Std.U32) : wrapped exponent = ok true ↔ 18 ≤ exponent.val := by
+  simp [wrapped] <;> scalar_tac
+
+theorem real_counts_are_not_wrapped (exponent : Std.U32) (h : exponent.val < 18) :
+    wrapped exponent = ok false := by
+  simp [wrapped] <;> scalar_tac
+
+theorem unwrapped_lines_agree_exactly (file function : Option Bool) :
+    lines_agree file function false = ok (decide (file = function)) := by
+  cases file <;> cases function <;> simp [lines_agree]
+
+theorem agreement_keeps_line_presence (file function : Option Bool) (w : Bool)
+    (h : lines_agree file function w = ok true) : file.isSome = function.isSome := by
+  cases file <;> cases function <;> cases w <;> simp_all [lines_agree]
+
+theorem wrapped_lines_relax_only_the_hit_bit (file function : Option Bool) :
+    lines_agree file function true = ok (file.isSome == function.isSome) := by
+  cases file <;> cases function <;> simp [lines_agree]
+
 end Coverage

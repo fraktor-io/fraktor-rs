@@ -14,7 +14,7 @@
 
 //! Command protocol for [`all_dead_letter_listener`](super::all_dead_letter_listener).
 
-use fraktor_actor_kernel::kernel::actor::SuppressedDeadLetter;
+use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_typed::eventstream::{DeadLetter, Dropped, UnhandledMessage};
 
 /// Events handled by the typed `AllDeadLetterListener` subscribed to `AllDeadLetters`.

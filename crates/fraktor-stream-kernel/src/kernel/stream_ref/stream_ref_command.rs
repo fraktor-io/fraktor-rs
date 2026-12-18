@@ -25,10 +25,16 @@ use super::{StreamRefMessage, StreamRefTimer};
 pub enum StreamRefCommand {
   /// Send the message to the partner (`partner ! message`).
   SendToPartner(StreamRefMessage),
+  /// Watch the partner (`self.watch(partner)`).
+  WatchPartner,
   /// Stop watching the partner (`self.unwatch(partner)`).
   UnwatchPartner,
   /// Schedule the deadline (`scheduleOnce`).
   Schedule(StreamRefTimer),
+  /// Cancel the scheduled timer (`cancelTimer`).
+  CancelTimer(StreamRefTimer),
+  /// Pull the upstream port (`pull(in)`).
+  PullUpstream,
   /// Complete the stage (`completeStage`).
   CompleteStage,
   /// Cancel the stage (`cancelStage`).
