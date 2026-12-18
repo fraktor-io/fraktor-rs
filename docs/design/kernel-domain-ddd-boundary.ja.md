@@ -659,9 +659,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/acquire_cell.rs:23` | `AcquireCell` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/blocking_bounded_queue.rs:42` | `RoomSignal`、`Held`、`BlockingBoundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_control_aware_queue.rs:44` | `BoundedControlAwareQueue`、`Queues` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_priority_queue.rs:51` | `BoundedPriorityQueue`、`PrioritizedEnvelope` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_queue.rs:34` | `BoundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded/control_aware_queue.rs:44` | `BoundedControlAwareQueue`、`Queues` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded/priority_queue.rs:51` | `BoundedPriorityQueue`、`PrioritizedEnvelope` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded/queue.rs:35` | `BoundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/calling_thread_lock.rs:28` | `CallingThreadLock` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/calling_thread_runner.rs:26` | `CallingThreadRunner` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/cause_origin.rs:26` | `CauseOrigin` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |

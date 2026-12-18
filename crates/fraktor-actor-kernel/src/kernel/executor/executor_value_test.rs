@@ -26,7 +26,7 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dispatch_settings::{MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID};
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::{Actor, FsmTimerMode, ReceiveTimeoutSetting, StashOverflowException};
-use crate::kernel::dispatch::{AcquireCell, BoundedQueue, MessageQueue};
+use crate::kernel::dispatch::{bounded::BoundedQueue, AcquireCell, MessageQueue};
 use crate::kernel::executor::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
@@ -7756,7 +7756,7 @@ mod full_bounded_mailbox {
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::dead_letter::DeadLetter;
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
-  use crate::kernel::dispatch::BoundedQueue;
+  use crate::kernel::dispatch::bounded::BoundedQueue;
   use crate::kernel::dispatch::Mailbox;
   use crate::kernel::dispatch::MessageQueue;
   use crate::kernel::dispatch::RunLimits;

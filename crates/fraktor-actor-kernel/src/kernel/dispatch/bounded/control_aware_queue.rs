@@ -39,7 +39,7 @@ const LONGEST_SLEEP: Duration = Duration::from_secs(1);
 /// reaches `capacity`, a new envelope is handed back at once so the mailbox
 /// sends it to dead letters.
 ///
-/// The predicate runs in [`classify`](super::MessageQueue::classify), outside
+/// The predicate runs in [`classify`](MessageQueue::classify), outside
 /// every lock (invariant I16).
 pub struct BoundedControlAwareQueue {
   capacity: usize,

@@ -659,9 +659,9 @@ Column definitions:
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/acquire_cell.rs:23` | `AcquireCell` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/blocking_bounded_queue.rs:42` | `RoomSignal`, `Held`, `BlockingBoundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_control_aware_queue.rs:44` | `BoundedControlAwareQueue`, `Queues` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_priority_queue.rs:51` | `BoundedPriorityQueue`, `PrioritizedEnvelope` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_queue.rs:34` | `BoundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded/control_aware_queue.rs:44` | `BoundedControlAwareQueue`, `Queues` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded/priority_queue.rs:51` | `BoundedPriorityQueue`, `PrioritizedEnvelope` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded/queue.rs:35` | `BoundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/calling_thread_lock.rs:28` | `CallingThreadLock` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/calling_thread_runner.rs:26` | `CallingThreadRunner` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/cause_origin.rs:26` | `CauseOrigin` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |

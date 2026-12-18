@@ -53,7 +53,7 @@ mod mailbox_send_admission_mbt_test;
 
 // A cell that keeps the numbers of the messages it handled.
 use crate::kernel::dispatch;
-use crate::kernel::dispatch::BoundedQueue;
+use crate::kernel::dispatch::bounded::BoundedQueue;
 use crate::kernel::dispatch::MessagePriority;
 use crate::kernel::dispatch::PriorityQueue;
 use crate::kernel::sync::Weak;
