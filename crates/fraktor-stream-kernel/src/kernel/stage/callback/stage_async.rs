@@ -22,9 +22,10 @@ use core::mem;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, FunctionRef, PoisonPill};
 
-use super::{AsyncBinding, AsyncCallback, AsyncCallbackLifecycle, CallbackHandler, CallbackShared, StopLeftovers};
+use super::{AsyncCallback, AsyncCallbackLifecycle, CallbackHandler, CallbackShared, StopLeftovers};
 use crate::kernel::{
   error::StreamError,
+  stage::AsyncBinding,
   stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
   sync::Arc,
 };

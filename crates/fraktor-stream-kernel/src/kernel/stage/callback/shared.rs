@@ -22,12 +22,10 @@ use core::mem;
 
 use fraktor_stream_kernel_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeDecision};
 
-use super::{
-  AsyncBinding, AsyncCallbackLifecycle, CallbackState, FeedbackPromise, InputAction, StageContext, StopLeftovers,
-  TrackedFeedback,
-};
+use super::{AsyncCallbackLifecycle, CallbackState, FeedbackPromise, StopLeftovers, TrackedFeedback};
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
+  stage::{AsyncBinding, InputAction, StageContext},
   sync::{Arc, LockCell, Weak},
 };
 
