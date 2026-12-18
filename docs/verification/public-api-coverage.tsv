@@ -3225,12 +3225,12 @@ pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHash
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer::new(system: &ActorSystem, serializer: S) -> Self	serialization-async-sync-call
-pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::from_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
+pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::deserialize_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::to_binary_async(&self, message: &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest::class_name(&self) -> &str	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest::identifier(&self) -> SerializerId	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest::manifest(&self, message: &Message) -> String	serialization-async-interface
-pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::from_binary_buffer(&self, buffer: &mut ByteBuffer, manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-byte-arrays
+pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::deserialize_binary_buffer(&self, buffer: &mut ByteBuffer, manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::to_binary_into(&self, message: &Message, buffer: &mut ByteBuffer) -> Result<(), SerializationError>	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::DeserializeContext::deserialize_nested(&mut self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::NullSerializer::is_null_message(message: &Message) -> bool	serialization-errors-and-null
@@ -3259,11 +3259,11 @@ pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_async(&self) 
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_byte_buffer(&self) -> Option<&dyn ByteBufferSerializer>	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::class_name(&self) -> &str	serialization-byte-arrays
-pub fn fraktor_actor_kernel::kernel::serialization::Serializer::from_binary(&self, bytes: &[u8], manifest: Option<&SerializableType>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
+pub fn fraktor_actor_kernel::kernel::serialization::Serializer::deserialize_binary(&self, bytes: &[u8], manifest: Option<&SerializableType>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::identifier(&self) -> SerializerId	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::include_manifest(&self) -> bool	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError>	serialization-message-roundtrip
-pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::from_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
+pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::deserialize_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::manifest(&self, message: &Message) -> String	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializers::manifest_for(serializer: &dyn Serializer, message: &Message, types: &SerializableTypes) -> Result<String, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::new(create: impl Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync + 'static) -> Self	serialization-extension-creation

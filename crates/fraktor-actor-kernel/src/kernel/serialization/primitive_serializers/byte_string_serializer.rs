@@ -77,7 +77,7 @@ impl Serializer for ByteStringSerializer {
     Ok(Self::payload(message)?.to_vec())
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     _manifest: Option<&SerializableType>,
@@ -103,7 +103,7 @@ impl ByteBufferSerializer for ByteStringSerializer {
     Ok(())
   }
 
-  fn from_binary_buffer(
+  fn deserialize_binary_buffer(
     &self,
     buffer: &mut ByteBuffer,
     _manifest: &str,

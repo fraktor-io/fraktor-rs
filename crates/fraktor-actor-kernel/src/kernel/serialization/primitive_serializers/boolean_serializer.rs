@@ -84,7 +84,7 @@ impl Serializer for BooleanSerializer {
     Ok(vec![Self::flag_byte(message)?])
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     _manifest: Option<&SerializableType>,
@@ -104,7 +104,7 @@ impl ByteBufferSerializer for BooleanSerializer {
     buffer.put_u8(Self::flag_byte(message)?).map_err(SerializationError::from)
   }
 
-  fn from_binary_buffer(
+  fn deserialize_binary_buffer(
     &self,
     buffer: &mut ByteBuffer,
     _manifest: &str,
