@@ -680,12 +680,11 @@ fn async_callback_map_rejects_a_decider_asked_twice_for_one_failure() {
 
 #[test]
 fn async_callback_map_rejects_an_element_emitted_before_the_zero() {
-  // Negative control (bugScanEmitBeforeZero): the mutant's scan pushes an element before it
-  // emitted its zero; the real stage emits the zero on the pull that precedes the push.
   let diff =
     first_divergence(include_str!("async_callback_map_scan_emit_before_zero_traces.json"), "bugScanEmitBeforeZeroTest");
-  assert_eq!((diff.step, diff.action, diff.actual.scan_zero_emitted), (2, Action::MapPushPartition0, true));
-  assert_eq!(diff.expected, State { scan_zero_emitted: false, ..diff.actual });
+  assert_eq!((diff.step, diff.action), (5, Action::BugScanEmitBeforeZero));
+  assert_eq!((diff.actual.scan_zero_emitted, diff.actual.scan_elem_before_zero), (true, false));
+  assert_eq!(diff.expected, State { scan_zero_emitted: false, scan_elem_before_zero: true, ..diff.actual });
 }
 
 #[test]

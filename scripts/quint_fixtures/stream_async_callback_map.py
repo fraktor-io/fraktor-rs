@@ -65,7 +65,23 @@ FIXTURE = Fixture(
             runs=("mapAsyncUnorderedAndFailFastTest",),
             violates=("deciderCalledAtMostOncePerSlot", "failSlotStop"),
         ),
-        Mutant(name="scan_emit_before_zero", edits=(), runs=("bugScanEmitBeforeZeroTest",)),
+        # ScanAsync needs a pull for zero before it accepts input. Only at head delivery
+        # does the mutant report that the first output was the element instead of zero.
+        Mutant(
+            name="scan_emit_before_zero",
+            edits=(
+                (
+                    ".then(selectScanMode)\n      .then(mapPushPartition0)",
+                    ".then(selectScanMode)\n      .then(emitScanZero)\n      .then(mapPushPartition0)",
+                ),
+                ("    not(scanZeroEmitted),\n    inFlight >= 1,", "    scanZeroEmitted,\n    inFlight >= 1,"),
+                (
+                    "    scanZeroEmitted' = scanZeroEmitted,\n    scanElemBeforeZero' = not(scanZeroEmitted),",
+                    "    scanZeroEmitted' = false,\n    scanElemBeforeZero' = true,",
+                ),
+            ),
+            runs=("bugScanEmitBeforeZeroTest",),
+        ),
     ),
     project=project_stream_value,
 )
