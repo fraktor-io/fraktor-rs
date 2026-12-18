@@ -189,3 +189,7 @@ impl ParseStep<ByteString> for InflateDecoderStep {
     self.inflater.end();
   }
 }
+
+#[cfg(test)]
+#[path = "inflate_decoder_step_test.rs"]
+mod tests;
