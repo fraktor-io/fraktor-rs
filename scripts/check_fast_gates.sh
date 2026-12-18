@@ -35,6 +35,7 @@ fi
 if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -129,6 +130,9 @@ fi
 
 # A deleted or renamed link target need not touch Markdown, so the link check runs on every diff (#1124).
 queue_task "md-links" "xtask md-links" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
+# A proof file under tools/lean-veil can lose its quint-verify entry in any diff, so the Veil
+# registration check runs on every diff; the Veil checks themselves run hourly on main (#1353).
+queue_task "veil" "xtask veil check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
 queue_task "workflows" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
 
 if selected python; then

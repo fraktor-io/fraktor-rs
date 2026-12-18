@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "veil-domain"]
 resolver = "2"
 
 [package]
@@ -31,6 +31,10 @@ path = "xtask/tests/md_links_mbt.rs"
 [[test]]
 name = "ledger_scala_cases_mbt"
 path = "xtask/tests/ledger_scala_cases_mbt.rs"
+
+[[test]]
+name = "veil_registration_mbt"
+path = "xtask/tests/veil_registration_mbt.rs"
 
 [[test]]
 name = "workflow_routing_mbt"
@@ -68,4 +72,5 @@ md-links-domain = { path = "md-links-domain" }
 lean-layer1-domain = { path = "lean-layer1-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 tempfile = "3"
+veil-domain = { path = "veil-domain" }
 workflows-domain = { path = "workflows-domain" }
