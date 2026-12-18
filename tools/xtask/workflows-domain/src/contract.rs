@@ -1,13 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::routing::Job;
+
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
-pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
-  && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-  || github.event_name == 'schedule'
-  && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-  || (github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-      || 'ubuntu-latest') }}"#;
+
+/// Every job of the contracted workflows that can take a self-hosted runner, with its routing kind.
+/// `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted job
+/// missing here.
+pub const ROUTED: &[(&str, &str, Job)] = &[
+  ("ci.yml", "pr-ci-jobs", Job::Entry),
+  ("ci.yml", "fast-gates", Job::FastGates),
+  ("ci.yml", "check-tests", Job::Heavy),
+  ("ci.yml", "check-lints", Job::Heavy),
+  ("ci.yml", "check", Job::Heavy),
+  ("ci.yml", "quint", Job::Quint),
+  ("ci.yml", "no-std-reentry", Job::Heavy),
+  ("ci.yml", "kernel-no-std", Job::Heavy),
+  ("ci.yml", "execution-host-link-check", Job::HostLink),
+  ("ci.yml", "embedded-link-check", Job::Heavy),
+  ("ci.yml", "fsm-timer-scan-coverage", Job::Heavy),
+  ("ci.yml", "condition-one-coverage", Job::Heavy),
+  ("lean-verify.yml", "changes", Job::Entry),
+  ("lean-verify.yml", "verify", Job::LeanProofs),
+  ("lean-verify.yml", "gate", Job::Gate),
+  ("quint-verify.yml", "changes", Job::Entry),
+  ("quint-verify.yml", "quint-verify-pr", Job::Heavy),
+  ("quint-verify.yml", "quint-verify-full-changed", Job::Heavy),
+  ("quint-verify.yml", "gate", Job::Gate),
+  ("quint-verify.yml", "quint-time-margin", Job::QuintFull),
+  ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
+];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
 pub const CARGO_JOBS: (&str, &str) =
@@ -196,10 +217,10 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "5680c7ab4234543012609661f2d5708709ba3b115342062c1859149cb32956d1"),
-  ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
+  ("ci.yml", "acfb3478bbba926e08ff6a216a19106a5ab34b7dc7afd5da63ae5a77cdef3ba0"),
+  ("lean-verify.yml", "6fa329ae60459133da1439c688417c57ffcc357bef619901e7416bab06baf7d6"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),
+  ("quint-verify.yml", "e5da6003a653bf39ad8060bbee390ddff3f661804cc338d131ffb6c3cfaf2183"),
 ];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),
@@ -250,7 +271,8 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
   ),
   (
     "pr-readiness.yml",
-    "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || 'pr-readiness' }}",
+    "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || \
+     format('pr-readiness-run-{0}', github.run_id) }}",
   ),
   (
     "pr-readiness-tests.yml",
@@ -286,7 +308,7 @@ pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates"];
 pub const SMOKE_BUILD: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
   ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
-  ("cargo build", "c882fac8a816fcdc0aab169868971ec5ca488756307641e41f827bc830165a6b"),
+  ("cargo test --no-run", "94cfcbbd63fcceb19cd980a567a9c33acce385fd8d377e6191e1d93c5aec8ec5"),
 ];
 
 /// Draft Ready uses the same job identities as the workflow checker.

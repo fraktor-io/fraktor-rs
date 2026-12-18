@@ -2142,9 +2142,32 @@ class WorkflowTokenPermissions(unittest.TestCase):
 
 class MergeGroupRunners(unittest.TestCase):
     def test_gates_use_ubuntu_latest_unconditionally(self):
-        for name in ("main-pr-ci.yml", "docs-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+        for name in ("main-pr-ci.yml", "docs-ci.yml"):
             with self.subTest(workflow=name):
                 self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
+
+    # The required gates leave GitHub's runners only for a Ready same-repository PR (#1319); a merge
+    # group keeps ubuntu-latest, so its gate never queues behind later groups' builds (#853).
+    def test_required_gates_take_the_pool_only_for_ready_same_repo_prs(self):
+        ready, draft = ci_context("pull_request"), ci_context("pull_request")
+        draft["github"]["event"]["pull_request"]["draft"] = True
+        ready["github"]["event"]["pull_request"]["draft"] = False
+        fork = ci_context("pull_request", head_repo="fork/fraktor-rs")
+        cases = (
+            ("ready", ready, COMMON_PR_LABELS),
+            ("merge_group", ci_context("merge_group"), "ubuntu-latest"),
+            ("draft", draft, "ubuntu-latest"),
+            ("fork", fork, "ubuntu-latest"),
+        )
+        for name in ("quint-verify.yml", "lean-verify.yml"):
+            runs_on = load(name)["jobs"]["gate"]["runs-on"]
+            for case, context, expected in cases:
+                with self.subTest(workflow=name, case=case):
+                    self.assertEqual(evaluate(runs_on, context), expected)
+
+    def test_a_gate_on_the_merge_queue_pool_is_caught(self):
+        pre_853_gate = load("quint-verify.yml")["jobs"]["quint-verify-pr"]["runs-on"]
+        self.assertEqual(evaluate(pre_853_gate, ci_context("merge_group")), MQ_LABELS)
 
     def test_quint_parts_uses_ubuntu_latest_on_every_event(self):
         self.assertEqual(load("ci.yml")["jobs"]["quint-parts"]["runs-on"], "ubuntu-latest")
@@ -2215,7 +2238,7 @@ SELF_HOSTED_RUNNERS = {
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
-    ("main-smoke.yml", "build", ""): (INDEPENDENT, "cargo build of the workspace runs on ARM64 and X64 (#845, #1217)"),
+    ("main-smoke.yml", "build", ""): (INDEPENDENT, "the workspace test build runs on ARM64 and X64 (#845, #1217, #1344)"),
     ("main-smoke.yml", "fast-gates", ""): (INDEPENDENT, "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)"),
     ("lean-verify.yml", "verify", ""): (
         INDEPENDENT,
@@ -3945,14 +3968,17 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                     self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
 
     def test_dropping_the_draft_guard_puts_a_draft_back_on_the_self_hosted_runners(self):
-        # Negative control: the guard each heavy job carries is what keeps a
-        # Draft off the self-hosted runners.
+        # Negative control: the guards each heavy job carries, its `if` and the
+        # Ready clause of its runs-on route (#1319), keep a Draft off the
+        # self-hosted runners.
         guard = "&& !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
+        route_guard = "\n        && !github.event.pull_request.draft"
         for name in HEAVY_WORKFLOWS:
             with self.subTest(workflow=name):
                 text = (WORKFLOWS / name).read_text(encoding="utf-8")
                 self.assertIn(guard, text)
-                unguarded = parse(text.replace(guard, "").replace("!github.event.pull_request.draft && ", ""))
+                self.assertIn(route_guard, text)
+                unguarded = parse(text.replace(guard, "").replace(route_guard, ""))
                 started = started_jobs(unguarded, run_context("pull_request", "opened", draft=True))
                 self.assertNotEqual(self_hosted(started), [])
 
