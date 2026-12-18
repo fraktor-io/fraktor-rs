@@ -44,6 +44,7 @@ fn only_claude_review_may_name_a_claude_api_key() {
   let named = "only claude-review.yml may reference CLAUDE_API_KEY_";
   // Reading the whole context, or by a computed name, reaches a key without naming it.
   let dynamic = "may read a secret only by a literal name";
+  let inherit = "may not pass secrets: inherit";
   let job_env = |value: &str| security.replacen("    steps:\n", &format!("    env:\n      K: {value}\n    steps:\n"), 1);
   for (name, text, reason) in [
     ("claude-review2.yml", original.clone(), named),
@@ -51,6 +52,15 @@ fn only_claude_review_may_name_a_claude_api_key() {
     ("security.yml", job_env("${{ secrets['CLAUDE_API_KEY_3'] }}"), named),
     ("security.yml", job_env("${{ secrets[format('CLAUDE_API_KEY{0}', '_1')] }}"), named),
     ("security.yml", job_env("${{ toJSON(secrets) }}"), dynamic),
+    // `secrets.*` is every secret's value, and a `}}` inside a quoted string does not end the
+    // expression for GitHub.
+    ("security.yml", job_env("${{ toJSON(secrets.*) }}"), dynamic),
+    ("security.yml", job_env("${{ format('}}{0}', toJSON(secrets)) }}"), dynamic),
+    ("security.yml", job_env("${{ format('it''s }}', toJSON(secrets)) }}"), dynamic),
+    // A reusable workflow called with `secrets: inherit` gets every secret, a key included.
+    ("caller.yml", "on: push\npermissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/security.yml\n    secrets: inherit\n".to_owned(), inherit),
+    ("caller.yml", "on: push\npermissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/security.yml\n    secrets: INHERIT\n".to_owned(), inherit),
+    ("caller.yml", "on: push\npermissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/security.yml\n    secrets:\n      K: ${{ secrets.CLAUDE_API_KEY_1 }}\n".to_owned(), named),
     ("security.yml", job_env("${{ toJson( Secrets ) }}"), dynamic),
     ("security.yml", job_env("${{ secrets[format('{0}_API_KEY_1', 'CLAUDE')] }}"), dynamic),
     ("security.yml", job_env("${{ secrets[matrix.key] }}"), dynamic),
@@ -70,7 +80,13 @@ fn only_claude_review_may_name_a_claude_api_key() {
     }
   }
   // A secret read by its literal name stays allowed, and so does text that only mentions secrets.
-  for value in ["${{ secrets.OTHER_TOKEN }}", "${{ secrets[ 'OTHER' ] }}", "${{ steps.secrets.outcome }}", "${{ 'no secrets here' }}"] {
+  for value in [
+    "${{ secrets.OTHER_TOKEN }}",
+    "${{ secrets[ 'OTHER' ] }}",
+    "${{ steps.secrets.outcome }}",
+    "${{ 'no secrets here' }}",
+    "${{ format('}}{0}', secrets.OTHER) }}",
+  ] {
     fs::write(dir.join("security.yml"), job_env(value)).unwrap();
     let output = check(root.path());
     assert!(output.status.success(), "{value}: {}", String::from_utf8_lossy(&output.stderr));

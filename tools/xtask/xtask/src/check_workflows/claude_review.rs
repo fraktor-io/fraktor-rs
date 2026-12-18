@@ -284,12 +284,16 @@ pub(super) fn check(doc: &Value) -> Check {
 
 /// The key contract covers claude-review.yml alone, so no other workflow may name a key, in any
 /// letter case as GitHub matches secret names, nor read `secrets` other than by a literal name:
-/// the whole context (`toJSON(secrets)`) or a computed index reaches a key without naming it.
+/// the whole context (`toJSON(secrets)`, `secrets.*`), a computed index, or `secrets: inherit` to a
+/// called workflow reaches a key without naming it.
 pub(super) fn other_workflow(name: &str, text: &str) -> Check {
   if text.to_ascii_lowercase().contains("claude_api_key") {
     return Err(format!("{name}: only claude-review.yml may reference CLAUDE_API_KEY_").into());
   }
   let doc: Value = pr_signal_yaml::parse(text.as_bytes())?;
+  if inherits_secrets(&doc) {
+    return Err(format!("{name}: may not pass secrets: inherit outside claude-review.yml").into());
+  }
   let mut found = vec![];
   expressions("", &doc, &mut found);
   if found.iter().any(|expression| !reads_secrets_literally(expression)) {
@@ -308,12 +312,44 @@ fn expressions<'a>(key: &str, value: &'a Value, found: &mut Vec<&'a str>) {
       let mut rest = text.as_str();
       while let Some(start) = rest.find("${{") {
         let inner = &rest[start + 3..];
-        let end = inner.find("}}").unwrap_or(inner.len());
+        let end = expression_end(inner);
         found.push(&inner[..end]);
         rest = &inner[end..];
       }
     },
     | _ => (),
+  }
+}
+
+/// Where the expression at the start of `text` ends: the first `}}` outside a quoted literal, as
+/// GitHub reads it, so `format('}}{0}', ...)` does not end it early.
+fn expression_end(text: &str) -> usize {
+  let bytes = text.as_bytes();
+  let mut i = 0;
+  while i < bytes.len() {
+    match bytes[i] {
+      | b'\'' => {
+        i += 1;
+        while i < bytes.len() && !(bytes[i] == b'\'' && bytes.get(i + 1) != Some(&b'\'')) {
+          i += if bytes[i] == b'\'' { 2 } else { 1 };
+        }
+        i += 1;
+      },
+      | b'}' if bytes.get(i + 1) == Some(&b'}') => return i,
+      | _ => i += 1,
+    }
+  }
+  bytes.len()
+}
+
+/// Whether any `secrets:` in `value` is `inherit`, which hands a called workflow every secret.
+fn inherits_secrets(value: &Value) -> bool {
+  match value {
+    | Value::Object(map) => map.iter().any(|(key, v)| {
+      (key == "secrets" && v.as_str().is_some_and(|text| text.trim().eq_ignore_ascii_case("inherit"))) || inherits_secrets(v)
+    }),
+    | Value::Array(items) => items.iter().any(inherits_secrets),
+    | _ => false,
   }
 }
 
@@ -360,7 +396,8 @@ fn reads_secrets_literally(expression: &str) -> bool {
       if previous != '.' && name.eq_ignore_ascii_case("secrets") {
         let next = skip_space(&chars, i);
         let literal = match chars.get(next) {
-          | Some('.') => true,
+          // A property name, never `*`, which selects every secret.
+          | Some('.') => chars.get(skip_space(&chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_'),
           | Some('[') => {
             let quote = skip_space(&chars, next + 1);
             chars.get(quote) == Some(&'\'') && chars.get(skip_space(&chars, skip_literal(&chars, quote))) == Some(&']')
