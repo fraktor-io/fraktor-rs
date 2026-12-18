@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Replay every Quint state through the production CLI in both roles.
 //!
-//! The base checker embeds a fixed six-leaf checkout, as CI embeds the base commit.
+//! The base role reads a fixed six-leaf checkout that matches the model.
 //! The candidate role is a checker whose lock is the candidate's own lock.
-mod cohesion_base;
 
 use std::{
   env, fs,
@@ -14,6 +13,9 @@ use std::{
 
 use serde_json::{Value, json};
 use syn_check::rule_ids;
+
+#[path = "cohesion/transition.rs"]
+mod transition;
 
 const DIR: &str = "crates/sample/src";
 const LOCK: &str = "tools/syn-check/cohesion.lock";
@@ -50,6 +52,25 @@ fn locked() -> &'static Locked {
     group: "sample".into(),
     leaves: (0..6).map(|i| format!("sample_{i}.rs")).collect(),
   })
+}
+
+fn base_lock(root: &Path) -> PathBuf {
+  let base = root.join("base");
+  let dir = base.join(&locked().dir);
+  fs::create_dir_all(&dir).unwrap();
+  for name in &locked().leaves {
+    fs::write(dir.join(name), "").unwrap();
+  }
+  fs::create_dir_all(base.join("tools/syn-check")).unwrap();
+  let path = base.join(LOCK);
+  fs::write(&path, format!("{} {} 6\n", locked().dir, locked().group)).unwrap();
+  path
+}
+
+fn base_checker(lock: &Path) -> Command {
+  let mut command = Command::new(env!("CARGO_BIN_EXE_syn-check"));
+  command.arg("--cohesion-base-lock").arg(lock);
+  command
 }
 
 /// The files of a model state: base leaves of A in order, then new files, split between A and B.
@@ -100,6 +121,26 @@ fn verdicts(locked: &Locked, output: &Output) -> Value {
   seen
 }
 
+// Read the two input directories and caps back from the candidate before comparing the CLI
+// verdicts.
+fn inputs(root: &Path, locked: &Locked) -> Value {
+  let leaves = |dir: &str| {
+    let mut base = 0;
+    let mut fresh = 0;
+    for entry in fs::read_dir(root.join(dir)).unwrap() {
+      let name = entry.unwrap().file_name().into_string().unwrap().replace("_test.rs", ".rs");
+      if locked.leaves.contains(&name) { base += 1 } else { fresh += 1 }
+    }
+    json!({"base": base, "fresh": fresh})
+  };
+  let rows = fs::read_to_string(root.join(LOCK)).unwrap();
+  let cap = |dir: &str| {
+    let prefix = format!("{dir} {} ", locked.group);
+    rows.lines().find_map(|line| line.strip_prefix(&prefix)).map_or(0, |n| n.parse::<u64>().unwrap())
+  };
+  json!({"a": leaves(&locked.dir), "b": leaves(SPLIT), "rowA": cap(&locked.dir), "rowB": cap(SPLIT)})
+}
+
 fn observe(locked: &Locked, state: &Value, as_tests: bool) -> Value {
   let root = sandbox();
   for (dir, names) in layout(locked, state, as_tests) {
@@ -121,25 +162,20 @@ fn observe(locked: &Locked, state: &Value, as_tests: bool) -> Value {
   let scan = ["--rules", "package-cohesion,no-compat-shim", &locked.dir, SPLIT, SHIM];
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), &rows).unwrap();
-  let output = Command::new(cohesion_base::binary()).current_dir(&root).args(scan).output().unwrap();
+  let mut observed = inputs(&root, locked);
+  let output = base_checker(&base_lock(&root)).current_dir(&root).args(scan).output().unwrap();
   let base = verdicts(locked, &output);
   fs::remove_dir_all(root.join("tools")).unwrap();
   fs::write(root.join("cand.lock"), &rows).unwrap();
   let candidate = verdicts(locked, &syn_check(&root, &[&["--cohesion-baseline", "cand.lock"], &scan[..]].concat()));
   fs::remove_dir_all(root).unwrap();
-  json!({
-    "verdictA": base["A"], "verdictB": base["B"],
-    "candVerdictA": candidate["A"], "candVerdictB": candidate["B"],
-    "shim": base["shim"],
-  })
-}
-
-fn expected(state: &Value) -> Value {
-  json!({
-    "verdictA": state["verdictA"], "verdictB": state["verdictB"],
-    "candVerdictA": state["candVerdictA"], "candVerdictB": state["candVerdictB"],
-    "shim": state["shim"],
-  })
+  assert_eq!(base["shim"], candidate["shim"], "shim verdict differs across checker roles");
+  observed["verdictA"] = base["A"].clone();
+  observed["verdictB"] = base["B"].clone();
+  observed["candVerdictA"] = candidate["A"].clone();
+  observed["candVerdictB"] = candidate["B"].clone();
+  observed["shim"] = base["shim"].clone();
+  observed
 }
 
 /// The first state whose observation differs. `broken` turns the observation into what a
@@ -150,11 +186,15 @@ fn replay(as_tests: bool, broken: fn(&mut Value)) -> Option<Value> {
   let locked = locked();
   for (index, trace) in traces.iter().enumerate() {
     assert!(!trace.is_empty());
+    let mut previous = None;
     for (step, state) in trace.iter().enumerate() {
       let mut observed = observe(locked, state, as_tests);
+      let current = transition::State::read(&observed);
+      observed["event"] = json!(current.event(previous));
+      previous = Some(current);
       broken(&mut observed);
-      if observed != expected(state) {
-        return Some(json!([index, step, state["event"], expected(state), observed]));
+      if &observed != state {
+        return Some(json!([index, step, state["event"], state, observed]));
       }
     }
   }
@@ -207,12 +247,61 @@ fn accepts_type_alias_shim() {
 }
 
 #[test]
+fn replay_rejects_wrong_actions_even_when_verdicts_match() {
+  let mismatch = replay(false, |v| {
+    if v["event"] == "swapLeaf" {
+      v["event"] = json!("addLeaf");
+    }
+  });
+  assert_eq!(first_divergence(mismatch), (8, 1, "swapLeaf".into()));
+}
+
+#[test]
+fn explicit_base_requires_directory_roots() {
+  let root = sandbox();
+  let lock = base_lock(&root);
+  let dir = root.join(DIR);
+  fs::create_dir_all(&dir).unwrap();
+  fs::create_dir_all(root.join("tools/syn-check")).unwrap();
+  fs::write(root.join(LOCK), "").unwrap();
+  let file = dir.join("leaf.rs");
+  fs::write(&file, "").unwrap();
+  for base in [lock, root.join("missing"), root.join(LOCK)] {
+    for roots in [vec![&file], vec![&dir, &file], vec![&file, &dir]] {
+      let output = base_checker(&base).args(&roots).output().unwrap();
+      assert_eq!(output.status.code(), Some(2), "{base:?} {roots:?}");
+      assert!(String::from_utf8_lossy(&output.stderr).contains("--cohesion-base-lock requires directory roots"));
+    }
+  }
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn base_lock_rejects_self_comparison_and_conflicting_options() {
+  let root = sandbox();
+  let lock = base_lock(&root);
+  let dir = root.join("base").join(&locked().dir);
+  let same = base_checker(&lock).arg(&dir).output().unwrap();
+  assert_eq!(same.status.code(), Some(2));
+  assert!(String::from_utf8_lossy(&same.stderr).contains("separate base checkout"));
+  for args in [["--cohesion-baseline", "--cohesion-base-lock"], ["--cohesion-base-lock", "--cohesion-baseline"]] {
+    let both = syn_check(&root, &[args[0], "a", args[1], "b", "base"]);
+    assert_eq!(both.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&both.stderr).contains("only one cohesion lock"));
+  }
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn workspace_cannot_grant_itself_a_new_lock() {
   let root = sandbox();
   fs::create_dir_all(root.join(DIR)).unwrap();
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), format!("{DIR} - 21\n")).unwrap();
   let output = syn_check(&root, &["--format", "text", DIR]);
+  let embedded = scan_tree(Command::new(env!("CARGO_BIN_EXE_syn-check")), &root.join(DIR));
+  let explicit = scan_tree(base_checker(&base_lock(&root)), &root.join(DIR));
+  assert_eq!(explicit["violations"], embedded["violations"]);
   fs::remove_dir_all(root).unwrap();
   assert_eq!(output.status.code(), Some(1));
   assert!(String::from_utf8(output.stdout).unwrap().contains("flat: 0 leaves, new lock 21 absent from the base lock"));
@@ -350,7 +439,7 @@ fn external_workspace_uses_only_its_own_locks() {
   fs::write(outside.join("Cargo.toml"), "[workspace]\n").unwrap();
   fs::write(target.join("leaf.rs"), "").unwrap();
   let run = |cwd: &PathBuf, path: &PathBuf| {
-    Command::new(cohesion_base::binary())
+    Command::new(env!("CARGO_BIN_EXE_syn-check"))
       .current_dir(cwd)
       .args(["--rules", "package-cohesion"])
       .arg(path)
@@ -371,27 +460,31 @@ fn external_workspace_uses_only_its_own_locks() {
   let overflow = run(&root, &target);
   assert_eq!(overflow.status.code(), Some(1));
   assert!(String::from_utf8_lossy(&overflow.stdout).contains("flat: 21 leaves"));
+  let fixture = sandbox();
+  let lock = base_lock(&fixture);
   for scope in [root.join("crates/sample"), root.join("crates"), root.clone()] {
-    let stale = run(&outside, &scope);
+    let stale =
+      base_checker(&lock).current_dir(&outside).args(["--rules", "package-cohesion"]).arg(scope).output().unwrap();
     assert_eq!(stale.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&stale.stdout).contains("remove stale lock"));
   }
+  fs::remove_dir_all(fixture).unwrap();
   fs::remove_dir_all(root).unwrap();
 }
 
-fn scan_tree(path: &Path) -> Value {
-  let output =
-    Command::new(cohesion_base::binary()).args(["--rules", "package-cohesion"]).arg(path).output().unwrap();
+fn scan_tree(mut command: Command, path: &Path) -> Value {
+  let output = command.args(["--rules", "package-cohesion"]).arg(path).output().unwrap();
   assert_ne!(output.status.code(), Some(2), "{}", String::from_utf8_lossy(&output.stderr));
   serde_json::from_slice(&output.stdout).unwrap()
 }
 
 // A checkout below a directory named `examples` keeps its own lock, judged against the
-// embedded row and the files of the checkout this binary was built from.
+// row and filenames of the separate base checkout.
 #[test]
 fn checkout_parent_named_examples_keeps_nested_lock() {
   let locked = locked();
   let root = sandbox();
+  let lock = base_lock(&root);
   let project = root.join("outer/examples/project");
   fs::create_dir_all(project.join("tools/syn-check")).unwrap();
   fs::write(project.join(LOCK), format!("{} {} 6\n", locked.dir, locked.group)).unwrap();
@@ -401,12 +494,12 @@ fn checkout_parent_named_examples_keeps_nested_lock() {
     fs::write(dir.join(name), "").unwrap();
   }
   for scope in [project.join("crates"), dir.clone()] {
-    let report = scan_tree(&scope);
+    let report = scan_tree(base_checker(&lock), &scope);
     assert_eq!(report["clean"], true, "{report}");
   }
   fs::write(dir.join("extra.rs"), "").unwrap();
   assert_eq!(
-    scan_tree(&dir)["violations"][0]["message"],
+    scan_tree(base_checker(&lock), &dir)["violations"][0]["message"],
     format!("prefix {}_: 6 leaves, adds extra.rs to a locked directory", locked.group)
   );
   fs::remove_dir_all(root).unwrap();
@@ -424,12 +517,12 @@ fn checkout_tree_counts_distinct_directories_separately() {
       fs::write(dir.join(format!("leaf{i}.rs")), "").unwrap();
     }
   }
-  let report = scan_tree(&root);
+  let report = scan_tree(Command::new(env!("CARGO_BIN_EXE_syn-check")), &root);
   assert_eq!(report["clean"], true, "{report}");
   for i in 11..21 {
     fs::write(nested.join(format!("leaf{i}.rs")), "").unwrap();
   }
-  let report = scan_tree(&root);
+  let report = scan_tree(Command::new(env!("CARGO_BIN_EXE_syn-check")), &root);
   assert_eq!(report["summary"]["violations"], 1);
   assert_eq!(report["violations"][0]["path"].as_str().unwrap().replace('\\', "/"), "outside/crates/sample/src");
   fs::remove_dir_all(root).unwrap();

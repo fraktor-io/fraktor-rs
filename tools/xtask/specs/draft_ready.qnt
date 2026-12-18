@@ -12,7 +12,8 @@ module draft_ready {
     complete: true, current: true, unchanged: true, act: true, readable: true, fatal: false, ambiguous: false }
   pure def permit(v: View): bool = and {
     v.open, v.draft, v.main, v.local, not(v.held), not(v.returned),
-    v.fraktor, v.quint, v.lean, v.light, v.complete, v.current,
+    // v.quint (Quint Verify Gate) is not required: Quint Verify runs hourly on main, not on a pull request.
+    v.fraktor, v.lean, v.light, v.complete, v.current,
     v.docs, v.bug, v.merge == "MERGEABLE",
     Set("ABSENT", "SKIPPED", "SUCCESS", "NEUTRAL").contains(v.optional),
     Set("ABSENT", "SUCCESS").contains(v.external),
@@ -104,10 +105,11 @@ module draft_ready {
   }
   val safe = and {
     capacitySafe, detailSafe,
-    write implies Set(5, 16, 18, 20, 23, 30, 31, 33).contains(index),
+    // Case 8 has no Quint Verify Gate check; Quint Verify runs hourly on main, not on a pull request (#1352).
+    write implies Set(5, 8, 16, 18, 20, 23, 30, 31, 33).contains(index),
     write implies (view.merge == "MERGEABLE" and view.latest and (not(view.tied) or view.prior)),
     (stopped and not(view.ambiguous)) implies not(write),
-    (not(stopped) and Set(5, 16, 18, 20, 23, 31, 33).contains(index)) implies write
+    (not(stopped) and Set(5, 8, 16, 18, 20, 23, 31, 33).contains(index)) implies write
   }
   action checkWrite(i: int, result: bool): bool = visit(i).then(all { assert(write == result), visit(0) })
   run denialTest = init.then(visit(1)).then(all {assert(detailSafe), visit(3)}).then(all {assert(detail.aborted), visit(0)})

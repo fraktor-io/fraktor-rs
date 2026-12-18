@@ -21,7 +21,8 @@ use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
 
-use super::{completion_callback::CompletionCallback, SinkStage};
+use super::completion_callback::CompletionCallback;
+use crate::kernel::operators::SinkStage;
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,

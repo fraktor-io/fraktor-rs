@@ -38,7 +38,8 @@ use fraktor_stream_kernel::{
   async_time::StageTimerRegistry,
   kernel::{error::StreamError, supervision::SupervisionDecider},
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal, DispatchedFuture, TestPromise};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::{DispatchedFuture, TestPromise};
 
 type Promises<T> = Arc<Mutex<Vec<TestPromise<T>>>>;
 type PromiseInput = Vec<Result<TestPromise<String>, StreamError>>;
