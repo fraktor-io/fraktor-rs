@@ -37,7 +37,7 @@ use crate::kernel::{
     dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
     Actor, ActorContext, Props,
   },
-  dispatch::Mailbox,
+  dispatch::mailbox::Mailbox,
   executor::ActorCell,
   message::Message,
   sync::{Arc, Weak},
