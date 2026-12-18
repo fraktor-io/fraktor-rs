@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_watcher
+domain_code: RWT
+requirements:
+- id: SRS-RWT-000
+  parent: null
+  title: Remote watching of nodes with watched actors
+  description: The remote watcher heartbeats only the remote nodes that have watched actors, reports a node that stops answering as AddressTerminated once, and delivers the resulting Terminated notifications to local watchers.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:103-173
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-218
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:227-342
+- id: SRS-RWT-001
+  parent: SRS-RWT-000
+  title: Heartbeat targets
+  description: Watching a remote actor registers its node, and only registered nodes that are reachable receive heartbeats.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:227-288
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+- id: SRS-RWT-002
+  parent: SRS-RWT-000
+  title: Unreachable detection and quarantine
+  description: A watched node that the failure detector reports unavailable is quarantined when its UID is known and announced as AddressTerminated once until it recovers. A quarantined node stays sealed.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
+- id: SRS-RWT-003
+  parent: SRS-RWT-000
+  title: Serialized publication and stop
+  description: Watch commands never change node state in the middle of an AddressTerminated publication, and a stopped watcher accepts no commands.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-161
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
+- id: SRS-RWT-004
+  parent: SRS-RWT-000
+  title: Death watch delivery for unreachable or unknown nodes
+  description: Local watchers of actors on an unreachable or unresolvable node receive Terminated, and Identify requests toward an unknown host receive an empty ActorIdentity.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:290-303
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:70-121
