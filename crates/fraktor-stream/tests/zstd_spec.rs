@@ -43,10 +43,11 @@ use fraktor_stream_kernel::kernel::{
   operators::FlowStage,
   traversal::NotUsed,
 };
-use fraktor_stream_port::{
-  IoErrorKind, PortIoError, ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress,
-  ZstdDecompressContextPort, ZstdDictCompressPort, ZstdEndDirective,
+use fraktor_stream_port::zstd::{
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress, ZstdDecompressContextPort, ZstdDictCompressPort,
+  ZstdEndDirective,
 };
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::{CoderSpecTexts, LinearStreamProbe};
 use zstd::{
   bulk::{Compressor as BulkCompressor, Decompressor},

@@ -56,10 +56,11 @@ use fraktor_stream_kernel_domain::compression::{
   CompressedOutput, Crc32, DictionaryShape, GzipFlags, GzipHeaderDecision, GzipTrailerDecision, ZstdFinishDecision,
   ZstdParameterBounds,
 };
-use fraktor_stream_port::{
-  InflateProgress, InflaterPort, IoErrorKind, PortIoError, ZstdCodecFactoryPort, ZstdCompressContextPort,
-  ZstdCompressProgress, ZstdDecompressContextPort, ZstdDecompressProgress, ZstdDictCompressPort, ZstdEndDirective,
+use fraktor_stream_port::zstd::{
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress, ZstdDecompressContextPort,
+  ZstdDecompressProgress, ZstdDictCompressPort, ZstdEndDirective,
 };
+use fraktor_stream_port::{InflateProgress, InflaterPort, IoErrorKind, PortIoError};
 use serde::Deserialize;
 
 const LIMIT: usize = 10_000;

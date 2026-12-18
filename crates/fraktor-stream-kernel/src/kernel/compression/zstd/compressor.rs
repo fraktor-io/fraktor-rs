@@ -20,7 +20,9 @@ use alloc::{boxed::Box, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::compression::{DictionaryShape, ZstdParameterBounds};
-use fraktor_stream_port::{ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDictCompressPort, ZstdEndDirective};
+use fraktor_stream_port::zstd::{
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDictCompressPort, ZstdEndDirective,
+};
 
 use crate::kernel::{
   compression::{
