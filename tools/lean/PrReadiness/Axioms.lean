@@ -16,8 +16,16 @@ import PrReadiness
 #print axioms PrReadiness.only_observation_settles_loss
 #print axioms PrReadiness.no_repair_iff_settled
 #print axioms PrReadiness.next_run_may_repair
+#print axioms PrReadiness.fatal_reconcile_fails
+#print axioms PrReadiness.nonfatal_reconcile_never_fails
+#print axioms PrReadiness.repair_warns
+#print axioms PrReadiness.clean_reconcile_succeeds
+#print axioms PrReadiness.write_refused_iff_non_2xx
+#print axioms PrReadiness.retryable_status_iff
+#print axioms PrReadiness.refused_write_outcome
+#print axioms PrReadiness.unverified_refusal_is_fatal
 #print axioms PrReadiness.read_timeout_raised
-#print axioms PrReadiness.write_never_retried
+#print axioms PrReadiness.write_retry_iff
 #print axioms PrReadiness.fatal_never_retried
 #print axioms PrReadiness.reported_transient_not_retried
 #print axioms PrReadiness.third_attempt_is_last

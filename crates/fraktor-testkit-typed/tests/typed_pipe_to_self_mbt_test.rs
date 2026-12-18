@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::{ClassicActorSystemOps, TypedActorRefOps};
+use fraktor_actor_typed::adapter::{classic::ClassicActorSystemOps, typed::TypedActorRefOps};
 use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy};
 use fraktor_actor_typed::context::ActorContext;
 use fraktor_actor_typed::props::Props;

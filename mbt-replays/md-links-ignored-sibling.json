@@ -1,8 +1,8 @@
 {
   "spec": "tools/xtask/specs/md_links.qnt",
   "source": "tools/xtask/xtask/tests/md_links_mbt.rs",
-  "layer": "runtime",
-  "target_crate": "xtask",
+  "layer": "domain",
+  "target_crate": "md-links-domain",
   "target_files": [
     "tools/xtask/md-links-domain/src/lib.rs",
     "tools/xtask/xtask/src/md_links.rs"

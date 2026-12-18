@@ -26,7 +26,10 @@ use crate::kernel::actor::{
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, ShardBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
-use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
+use crate::kernel::pattern::{
+  temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
+  temporary_reply::TemporaryReply,
+};
 use crate::kernel::routing::{AskTimeoutException, ScatterGatherRequest};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;

@@ -29,6 +29,63 @@ impl Display for Fatal {
 }
 impl Error for Fatal {}
 
+#[derive(Debug)]
+struct Refused {
+  retry_floor_ms: Option<u64>,
+}
+
+impl Refused {
+  fn new(status: u16, bytes: &[u8], diagnostic: &str) -> Self {
+    let response = String::from_utf8_lossy(bytes);
+    let retry_after = response.lines().take_while(|line| !line.is_empty()).find_map(|line| {
+      let (name, value) = line.split_once(':')?;
+      name.eq_ignore_ascii_case("retry-after").then(|| value.trim().parse::<u64>().ok()).flatten()
+    });
+    let secondary = status == 403
+      && [response.as_ref(), diagnostic].iter().any(|text| {
+        let message = text.to_ascii_lowercase();
+        message.contains("secondary rate limit") || message.contains("abuse detection")
+      });
+    let retry_floor_ms = retryable_status(status, secondary).then(|| {
+      let seconds = retry_after.unwrap_or(if status == 429 || secondary { 60 } else { 0 });
+      seconds.saturating_mul(1_000)
+    });
+    Self { retry_floor_ms }
+  }
+}
+
+impl Display for Refused {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("GitHub refused the status write")
+  }
+}
+impl Error for Refused {}
+
+fn write_body<'a>(bytes: &'a [u8], diagnostic: &str) -> Result<&'a [u8]> {
+  if bytes.starts_with(b"HTTP/") {
+    let status = bytes.split(u8::is_ascii_whitespace).nth(1).ok_or(Fatal)?;
+    let code = std::str::from_utf8(status).ok().and_then(|s| s.parse().ok()).ok_or(Fatal)?;
+    if refused_status(code) {
+      return Err(Refused::new(code, bytes, diagnostic).into());
+    }
+    let offset = bytes
+      .windows(4)
+      .position(|w| w == b"\r\n\r\n")
+      .map(|i| i + 4)
+      .or_else(|| bytes.windows(2).position(|w| w == b"\n\n").map(|i| i + 2))
+      .ok_or(Fatal)?;
+    return Ok(&bytes[offset..]);
+  }
+  // Some gh errors carry the status only in a diagnostic such as "(HTTP 409)".
+  for suffix in diagnostic.to_ascii_lowercase().split("http ").skip(1) {
+    let digits = suffix.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+    if let Some(code) = digits.parse().ok().filter(|&code| digits.len() == 3 && refused_status(code)) {
+      return Err(Refused::new(code, bytes, diagnostic).into());
+    }
+  }
+  Ok(bytes)
+}
+
 fn failure(err: &(dyn Error + 'static)) -> Input {
   if err.is::<Fatal>() {
     Input::Fatal
@@ -37,10 +94,16 @@ fn failure(err: &(dyn Error + 'static)) -> Input {
   }
 }
 #[derive(Debug)]
-struct NotSent;
+enum NotSent {
+  Budget,
+  Launch,
+}
 impl Display for NotSent {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-    f.write_str("not sent (budget or launch failure)")
+    match self {
+      | Self::Budget => f.write_str("GitHub request budget exhausted"),
+      | Self::Launch => f.write_str("could not launch gh"),
+    }
   }
 }
 impl Error for NotSent {}
@@ -63,6 +126,8 @@ struct Session {
   held: Cell<usize>,
   read_cost: Cell<usize>,
   limited: Cell<bool>,
+  fatal_request: Cell<Option<Call>>,
+  write_retries: Cell<usize>,
   retries: Cell<usize>,
   waited: Cell<u64>,
 }
@@ -75,6 +140,8 @@ impl Session {
       held: Cell::new(0),
       read_cost: Cell::new(0),
       limited: Cell::new(false),
+      fatal_request: Cell::new(None),
+      write_retries: Cell::new(0),
       retries: Cell::new(0),
       waited: Cell::new(0),
     }
@@ -88,30 +155,45 @@ impl Session {
   /// the calls reserved for corrections.
   fn gh(&self, args: &[&str], call: Call, correction: bool, reread: usize) -> Result<Value> {
     let (mut attempt, mut wait) = (Attempt::First, 0);
+    let mut refused = None;
     loop {
       let elapsed = self.started.elapsed().as_millis() as u64;
       if !admits(self.calls.get(), elapsed, slot_ms(call, wait), self.held.get(), reread, correction) {
         self.limited.set(true);
-        return Err(NotSent.into());
+        return Err(refused.unwrap_or_else(|| NotSent::Budget.into()));
       }
       if wait > 0 {
-        self.retries.set(self.retries.get() + 1);
-        self.waited.set(self.waited.get() + wait);
+        if call == Call::Write {
+          self.write_retries.set(self.write_retries.get() + 1);
+        } else {
+          self.retries.set(self.retries.get() + 1);
+          self.waited.set(self.waited.get() + wait);
+        }
         thread::sleep(Duration::from_millis(wait));
       }
       let err = match self.attempt(args, call) {
         | Ok(value) => return Ok(value),
         | Err(err) => err,
       };
-      let failure = if err.is::<TimedOut>() {
+      let floor = err.downcast_ref::<Refused>().and_then(|r| r.retry_floor_ms);
+      let failure = if floor.is_some() {
+        Failure::RetryableRefusal
+      } else if err.is::<TimedOut>() {
         Failure::TimedOut
-      } else if err.is::<Fatal>() {
+      } else if err.is::<Fatal>() || matches!(err.downcast_ref(), Some(NotSent::Launch)) {
+        self.fatal_request.set(Some(call));
         Failure::Fatal
       } else {
         Failure::Transient
       };
       match retry(call, failure, attempt) {
-        | Some((next, delay)) => (attempt, wait) = (next, delay),
+        | Some((next, delay)) => {
+          (attempt, wait) = (next, delay.max(floor.unwrap_or(0)));
+          // A budget denial on the next attempt must not erase a refusal we already received.
+          if call == Call::Write {
+            refused = Some(err);
+          }
+        },
         | None => return Err(err),
       }
     }
@@ -124,7 +206,7 @@ impl Session {
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
       .spawn()
-      .map_err(|_| NotSent)?;
+      .map_err(|_| NotSent::Launch)?;
     self.calls.set(self.calls.get() + 1);
     let mut stream = child.stdout.take().ok_or("missing gh stdout")?;
     let mut diagnostic = child.stderr.take().ok_or("missing gh stderr")?;
@@ -150,10 +232,12 @@ impl Session {
     };
     let bytes = reader.join().map_err(|_| "GitHub output unavailable")??;
     let stderr = errors.join().map_err(|_| "GitHub diagnostic unavailable")??;
-    let parsed = serde_json::from_slice::<Value>(&bytes);
+    let diagnostic = String::from_utf8_lossy(&stderr);
+    let body = if call == Call::Write { write_body(&bytes, &diagnostic)? } else { &bytes };
+    let parsed = serde_json::from_slice::<Value>(body);
     if !status.success() {
       let partial = parsed.as_ref().is_ok_and(|body| body["data"].is_object() && !body["errors"].is_null());
-      if matches!(request_failure(&String::from_utf8_lossy(&stderr), partial), Input::Fatal) {
+      if matches!(request_failure(&diagnostic, partial), Input::Fatal) {
         return Err(Fatal.into());
       }
       return Err("GitHub request interrupted or rate limited".into());
@@ -341,7 +425,7 @@ fn collect(repo: &Session) -> Result<Groups> {
     }
   }
   if repo.limited.get() {
-    return Err(NotSent.into());
+    return Err(NotSent::Budget.into());
   }
   repo.read_cost.set(repo.read_cost.get().max(repo.calls.get() - before));
   Ok(groups)
@@ -363,6 +447,7 @@ fn publish(repo: &Session, head: &str, status: &Status, correcting: bool) -> Res
       &format!("description={}", status.1),
       "-f",
       &target,
+      "--include",
     ],
     Call::Write,
     correcting,
@@ -377,6 +462,10 @@ fn send(repo: &Session, j: &mut Journal, h: &str, status: Status, correcting: bo
   let held = j.outstanding();
   repo.held.set(if correcting { held.saturating_sub(1) } else { held + 1 });
   match publish(repo, h, &status, correcting) {
+    | Err(err) if err.is::<Refused>() => {
+      j.refuse(h);
+      true
+    },
     | Err(err) if err.is::<NotSent>() => {
       j.unsent(h, &status, correcting);
       false
@@ -423,6 +512,7 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
     repo.held.set(j.outstanding());
     match collect(repo) {
       | Ok(latest) => {
+        j.verify_refusals(groups, &latest);
         *groups = latest;
         retry_uncertain(repo, j, Some(groups));
       },
@@ -442,27 +532,42 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
 fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
   writeln!(output, "## PR readiness (display only, never a required gate)")?;
-  let mut groups = collect(repo).inspect_err(|_| {
-    let _ = writeln!(output, "Listing or prior status unavailable. No writes attempted.\n{}", repo.retried());
-  })?;
   let mut j = Journal::default();
-  let result = sync(repo, &mut groups, &mut j);
+  let (groups, result) = match collect(repo) {
+    | Ok(mut groups) => {
+      let result = sync(repo, &mut groups, &mut j);
+      if result.is_err() {
+        writeln!(output, "Confirmation unavailable. Observations below may be stale.")?;
+      }
+      (groups, result)
+    },
+    | Err(err) => {
+      writeln!(output, "Listing or prior status unavailable. No writes attempted.")?;
+      (Groups::new(), Err(err))
+    },
+  };
   if groups.values().flatten().any(|row| row.status.0 == "pending") {
     writeln!(output, "Pending pull requests need fresh evidence or GitHub is recalculating mergeability.")?;
   }
-  if result.is_err() {
-    writeln!(output, "Confirmation unavailable. Observations below may be stale.")?
+  if j.has_fatal_refusal() {
+    repo.fatal_request.set(Some(Call::Write));
+  }
+  if let Some(call) = repo.fatal_request.get() {
+    writeln!(output, "Fatal GitHub request failure ({call:?}).")?;
   }
   for (head, rows) in &groups {
     for row in rows {
       writeln!(output, "- #{} {} observed {} / {}", row.number, head, row.status.0, row.status.1)?
     }
-    if !j.history.contains_key(head) {
+    if !j.history.contains_key(head) && !j.refusals.contains_key(head) {
       writeln!(output, "- {head} no write in this run")?
     }
   }
   for (head, history) in &j.history {
     writeln!(output, "- {head} {}", history.join(" → "))?
+  }
+  for (head, refusal) in &j.refusals {
+    writeln!(output, "- {head} write refused ({refusal:?})")?
   }
   for (head, delivery) in j.deliveries() {
     let repair = if must_repair(delivery) { ", the next run repairs from GitHub's latest status" } else { "" };
@@ -470,11 +575,22 @@ fn reconcile(repo: &Session) -> Result<()> {
   }
   writeln!(output, "API invocations {} (one per REST page)", repo.calls.get())?;
   writeln!(output, "{}", repo.retried())?;
-  result?;
-  if j.failed() {
-    return Err("A status was deferred, rejected or unconfirmed. See the job summary.".into());
+  if repo.write_retries.get() > 0 {
+    writeln!(output, "Status write retries after a transient refusal {}", repo.write_retries.get())?;
   }
-  Ok(())
+  let scan = match &result {
+    | Ok(()) => Scan::Complete,
+    | Err(err) if matches!(err.downcast_ref(), Some(NotSent::Budget)) => Scan::Deferred,
+    | Err(_) => Scan::Failed,
+  };
+  match reconcile_outcome(scan, repo.fatal_request.get().is_some(), j.needs_repair()) {
+    | Reconcile::Failure => result.and(Err("Fatal GitHub request failure. See the job summary.".into())),
+    | Reconcile::Warning => {
+      println!("::warning::A status was deferred, rejected or unconfirmed. See the job summary.");
+      Ok(())
+    },
+    | Reconcile::Success => Ok(()),
+  }
 }
 fn main() -> Result<()> {
   if env::args().skip(1).collect::<Vec<_>>() != ["reconcile"] {
