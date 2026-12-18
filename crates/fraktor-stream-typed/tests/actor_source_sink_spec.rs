@@ -49,7 +49,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit;
-use fraktor_stream_testkit::testkit::{GraphSeqResult, GraphSeqSink};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqResult, GraphSeqSink};
 use fraktor_stream_typed::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;

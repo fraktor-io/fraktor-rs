@@ -111,11 +111,6 @@ def build_valid_repo(root: Path) -> None:
         "  action init = { x' = zero }\n  action step = { x' = x + 1 }\n"
         "  run sampleRunTest = init.then(step)\n}\n",
     )
-    # Verified tool-input .qnt
-    write_text(root, "crates/fraktor-actor/specs/condition_one_clones.qnt", "module c1 {\n  action init = true\n}\n")
-    write_text(
-        root, "scripts/condition_one_coverage.py", 'SPEC = "crates/fraktor-actor/specs/condition_one_clones.qnt"\n'
-    )
 
     # Runtime MBT source, fixture, generator, helper with 0 tests
     write_text(root, "crates/fraktor-actor/tests/sample_mbt_test.rs", VALID_SAMPLE_MBT_RS)
