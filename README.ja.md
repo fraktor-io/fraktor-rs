@@ -4,9 +4,11 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 
 [English](README.md) | 日本語
 
-[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/badge.svg?event=merge_group)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=event%3Amerge_group)
+[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/badge.svg?branch=main)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=branch%3Amain)
 [![CodeQL](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml?query=branch%3Amain+event%3Aschedule)
 [![Trivy](https://img.shields.io/github/actions/workflow/status/fraktor-io/fraktor-rs/security.yml?branch=main&event=schedule&label=Trivy)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/security.yml?query=branch%3Amain+event%3Aschedule)
+[![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/fraktor-io/fraktor-rs?utm_source=oss&utm_medium=github&utm_campaign=fraktor-io%2Ffraktor-rs&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)](https://coderabbit.ai)
+[![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=fraktor-io_fraktor-rs&metric=alert_status)](https://sonarcloud.io/dashboard?id=fraktor-io_fraktor-rs)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE-APACHE)
 [![Rust: stable](https://img.shields.io/badge/rust-stable-orange.svg)](rust-toolchain.toml)
 [![no_std](https://img.shields.io/badge/no__std-kernel-lightgrey.svg)](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)

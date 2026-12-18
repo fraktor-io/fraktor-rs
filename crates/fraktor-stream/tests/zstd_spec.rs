@@ -35,7 +35,8 @@ use fraktor_stream::dsl::Compression;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
 use fraktor_stream_kernel::kernel::{
   compression::{
-    Compressor, ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDictionary, ZstdError,
+    zstd::{ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
+    Compressor,
   },
   error::StreamError,
   io::IllegalArgumentError,

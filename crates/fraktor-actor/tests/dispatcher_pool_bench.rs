@@ -27,7 +27,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::{scaled_pool_size, CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_adaptor_std::{
+  condvar::CondvarSignalFactory,
+  thread_pool::{scaled_pool_size, ThreadPoolExecutorFactory},
+};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};

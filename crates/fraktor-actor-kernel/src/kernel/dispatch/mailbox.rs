@@ -33,8 +33,9 @@ use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, MessageQueue, Next, Offer, PoolAttachment,
-    ReservationTracker, RunLimits, SenderAdmissions, SystemBatch, SystemMessage, Throughput, UnstartedQueue,
+    message_queue::MessageQueue,
+    AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, Next, Offer, PoolAttachment, ReservationTracker, RunLimits,
+    SenderAdmissions, SystemBatch, SystemMessage, Throughput, UnstartedQueue,
   },
   executor::{ActorCell, TerminatedNotice, WatchKey},
   message::{Envelope, Message},

@@ -59,7 +59,7 @@ mod support {
 use std::{any::type_name, fmt, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use fraktor_actor::adaptor::{ChannelBoundary, TracingLogger};
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,

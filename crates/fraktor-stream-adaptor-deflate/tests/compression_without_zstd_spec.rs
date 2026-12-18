@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_kernel::kernel::{
   compression::{
-    Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep, ZstdCompressionSettings,
+    zstd::ZstdCompressionSettings, Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep,
     BEST_COMPRESSION,
   },
   io::ByteStringParserStage,
