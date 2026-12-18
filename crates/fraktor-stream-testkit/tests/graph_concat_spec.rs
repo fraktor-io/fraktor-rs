@@ -30,7 +30,7 @@ use fraktor_stream_kernel::kernel::{
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
-use fraktor_stream_testkit::testkit::{
+use fraktor_stream_testkit::testkit::graph::{
   GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
   GraphVecSource,
 };
