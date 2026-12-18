@@ -1,0 +1,7 @@
+{
+"repeatedPollArmsOnceTest":[
+  {"action":"init","armed":[],"completed":0,"ignored":0,"token":-1,"waiting":false,"wakes":0},
+  {"action":"beginWait(limited)","armed":[],"completed":0,"ignored":0,"token":-1,"waiting":true,"wakes":0},
+  {"action":"poll","armed":[0],"completed":0,"ignored":0,"token":-1,"waiting":true,"wakes":0},
+  {"action":"poll","armed":[0,1],"completed":0,"ignored":0,"token":-1,"waiting":true,"wakes":0}]
+}
