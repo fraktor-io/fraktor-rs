@@ -458,8 +458,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-    # Runs on the self-hosted runners, as the full job does; a PR from a
-    # fork, which cannot reach them, runs on GitHub's.
+    # It only reads the job logs, so it runs on GitHub's runners and never
+    # queues behind the Quint jobs on the self-hosted pools (#1319).
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 5
