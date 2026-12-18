@@ -18,7 +18,7 @@
 
 use fraktor_stream_kernel_domain::compression::ZstdParameterBounds;
 
-use crate::kernel::compression::ZstdDictionary;
+use crate::kernel::compression::zstd::ZstdDictionary;
 
 /// Settings of the zstd compression operator; every `with_*` validates and returns a new value.
 #[derive(Debug, Clone, PartialEq, Eq)]

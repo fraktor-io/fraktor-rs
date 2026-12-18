@@ -23,7 +23,10 @@ use fraktor_stream_port::zstd::{ZstdCodecFactoryPort, ZstdDecompressContextPort}
 
 use crate::kernel::{
   attributes::Attributes,
-  compression::{codec_call, dictionary_bytes, ZstdDecompressionSettings, ZstdError},
+  compression::{
+    codec_call,
+    zstd::{dictionary_bytes, ZstdDecompressionSettings, ZstdError},
+  },
   error::StreamError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},

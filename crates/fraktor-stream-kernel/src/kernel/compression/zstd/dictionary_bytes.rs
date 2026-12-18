@@ -21,7 +21,7 @@ use alloc::{format, vec::Vec};
 
 use fraktor_stream_kernel_domain::compression::{DictionaryShape, DictionarySlice};
 
-use crate::kernel::{compression::ZstdDictionary, error::StreamError, io::IllegalArgumentError};
+use crate::kernel::{compression::zstd::ZstdDictionary, error::StreamError, io::IllegalArgumentError};
 
 /// The checked shape of `dictionary` (`ZstdCompressor.loadDictionary`).
 ///

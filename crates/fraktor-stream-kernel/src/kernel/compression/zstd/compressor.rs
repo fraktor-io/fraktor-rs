@@ -25,7 +25,11 @@ use fraktor_stream_port::zstd::{
 };
 
 use crate::kernel::{
-  compression::{codec_call, dictionary_bytes, dictionary_shape, Compressor, ZstdDictionary},
+  compression::{
+    codec_call,
+    zstd::{dictionary_bytes, dictionary_shape, ZstdDictionary},
+    Compressor,
+  },
   error::StreamError,
 };
 
