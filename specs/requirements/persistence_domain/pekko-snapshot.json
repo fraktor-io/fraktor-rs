@@ -1,11 +1,20 @@
 {
   "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
   "files": {
+    "persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala": {
+      "lines": 338
+    },
     "persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala": {
       "lines": 63
     },
     "persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala": {
       "lines": 1126
+    },
+    "persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala": {
+      "lines": 165
+    },
+    "persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala": {
+      "lines": 476
     },
     "persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala": {
       "lines": 997

@@ -43,8 +43,9 @@ use super::death_watch_executor;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
+    dead_letter::{AnyDeadLetter, DeadLetter, SuppressedDeadLetter},
     supervision::{ActorError, FailureCause, SupervisorStrategy},
-    Actor, ActorContext, AnyDeadLetter, DeadLetter, Props, SuppressedDeadLetter, Terminated,
+    Actor, ActorContext, Props, Terminated,
   },
   dispatch::{Mailbox, ManualTask, ReadyTask, SystemMessage},
   event::{EventClass, EventStreamBus},

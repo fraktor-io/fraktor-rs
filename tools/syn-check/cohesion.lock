@@ -1,5 +1,5 @@
 crates/fraktor-actor-adaptor-std/src - 21
-crates/fraktor-actor-kernel/src/kernel/actor - 81
+crates/fraktor-actor-kernel/src/kernel/actor - 73
 crates/fraktor-actor-kernel/src/kernel/actor actor 7
 crates/fraktor-actor-kernel/src/kernel/actor fsm 12
 crates/fraktor-actor-kernel/src/kernel/actor timer 6
@@ -21,12 +21,12 @@ crates/fraktor-actor-kernel/src/kernel/pattern - 40
 crates/fraktor-actor-kernel/src/kernel/pattern backoff 12
 crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker circuit 12
 crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker circuit_breaker 9
-crates/fraktor-actor-kernel/src/kernel/routing - 43
+crates/fraktor-actor-kernel/src/kernel/routing - 38
 crates/fraktor-actor-kernel/src/kernel/routing consistent 7
 crates/fraktor-actor-kernel/src/kernel/serialization - 28
 crates/fraktor-actor-kernel/src/kernel/serialization serialization 7
 crates/fraktor-actor-typed/src/behavior - 22
-crates/fraktor-actor-typed/src/internal/adapter - 30
+crates/fraktor-actor-typed/src/internal/adapter - 24
 crates/fraktor-remote-kernel/src/kernel/quarantine inbound 6
 crates/fraktor-stream-kernel/src/async_map map 6
 crates/fraktor-stream-kernel/src/async_map map_async 6

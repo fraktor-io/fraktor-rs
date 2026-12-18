@@ -34,7 +34,8 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, M
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, DeadLetterSuppression, Props, SuppressedDeadLetter,
+  dead_letter::{DeadLetter, DeadLetterSuppression, SuppressedDeadLetter},
+  Actor, ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

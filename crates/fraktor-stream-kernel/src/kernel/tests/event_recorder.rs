@@ -31,8 +31,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    dead_letter::DeadLetter,
     logging::{LogEvent, Warning},
-    DeadLetter,
   },
   event::EventClass,
 };

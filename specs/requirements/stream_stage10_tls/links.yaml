@@ -39,8 +39,9 @@ scenarios:
     - drainFinished
     - flushCloseNotify
     - completeStage
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-io-tls.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-379
   SCN-STL-002:
@@ -66,8 +67,9 @@ scenarios:
     - peerCloseNotify
     - flushCloseNotify
     - completeStage
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-io-tls.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
   SCN-STL-003:
@@ -85,8 +87,9 @@ scenarios:
     - deliverTruncation
     - cancelWhileTruncationPending
     - completeStage
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-io-tls.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:235-240
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:758-789
@@ -102,8 +105,9 @@ scenarios:
     - flushToUser
     - handshakeFinished
     - failTls
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-io-tls.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-525
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:679-680
@@ -114,8 +118,9 @@ scenarios:
     - buffersReleasedOnce
     quint_actions:
     - failTls
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-io-tls.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-107
 negative_control_runs:
@@ -124,50 +129,43 @@ negative_control_runs:
     - EARS-STL-001
     breaks:
     - acceptedPlaintextDrainedBeforeClose
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   bugIgnoreCancelClosesOutboundTest:
     ears_ids:
     - EARS-STL-001
     breaks:
     - ignoreCancelKeepsOutboundOpen
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   bugIgnoreCompleteClosesOutboundTest:
     ears_ids:
     - EARS-STL-002
     breaks:
     - ignoreCompleteKeepsOutboundOpen
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   bugTruncationBeforeHandshakeTest:
     ears_ids:
     - EARS-STL-003
     breaks:
     - truncationOnlyForEstablishedSession
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   bugCompleteWithPendingTruncationTest:
     ears_ids:
     - EARS-STL-003
     breaks:
     - noCompletionWithPendingTruncation
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   bugReleaseBuffersTwiceTest:
     ears_ids:
     - EARS-STL-004
     breaks:
     - buffersReleasedOnce
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   bugUnboundedUnwrapReentryTest:
     ears_ids:
     - EARS-STL-005
     breaks:
     - reentriesBounded
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
   case: work in mode ${commPattern.name} while sending ${scenario.name}

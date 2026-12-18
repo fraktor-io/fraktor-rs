@@ -91,6 +91,14 @@ inductive association_state.uid_registration_decision.UidRegistrationDecision
 | RejectedSelfAddress :
   association_state.uid_registration_decision.UidRegistrationDecision
 
+/-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity]
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 25:0-29:1
+    Visibility: public -/
+structure compression_table.heavy_hitter_capacity.HeavyHitterCapacity where
+  max : Std.U32
+  adjusted_max : Std.U32
+  table_capacity : Std.U32
+
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::TableVersion]
     Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 21:0-23:1
     Visibility: public -/
@@ -114,6 +122,13 @@ structure compression_table.inbound_table_versions.InboundTableVersions where
 inductive compression_table.table_slot.TableSlot where
 | Active : compression_table.table_slot.TableSlot
 | Old : Std.U8 → compression_table.table_slot.TableSlot
+
+/-- [fraktor_remote_kernel_domain::compression_table::sketch_dimensions::SketchDimensions]
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/sketch_dimensions.rs', lines 25:0-28:1
+    Visibility: public -/
+structure compression_table.sketch_dimensions.SketchDimensions where
+  depth : Std.U32
+  width : Std.U32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest]
     Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 24:0-37:1

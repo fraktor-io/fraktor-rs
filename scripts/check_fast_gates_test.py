@@ -20,9 +20,9 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
-import run_fast_gates_parallel as parallel_runner  # noqa: E402
-from select_fast_gates import GATE_INPUTS, python_tests  # noqa: E402
-from select_fast_gates_inputs import RUN_ELSEWHERE  # noqa: E402
+import run_fast_gates_parallel as parallel_runner
+from select_fast_gates import GATE_INPUTS, python_tests
+from select_fast_gates_inputs import RUN_ELSEWHERE
 
 PYTHON_TESTS = python_tests(REPO)
 SLOW_TESTS = [test for test in PYTHON_TESTS if test.inputs is not None]
@@ -390,6 +390,9 @@ class FastGatesTest(unittest.TestCase):
             "scripts/bug_pr_mbt.py": {"scripts/bug_pr_mbt_test.py", "scripts/select_fast_gates_audit_test.py"},
             "ledger/tools/pekko_baseline.py": {
                 "ledger/tools/goal_complete_gate_test.py",
+                "ledger/tools/goal_complete_gate_lineage_test.py",
+                "ledger/tools/goal_complete_gate_discovery_test.py",
+                "ledger/tools/goal_complete_gate_markdown_test.py",
                 "ledger/tools/verify_red_test.py",
                 "ledger/tools/verify_green_test.py",
                 "ledger/tools/pekko_baseline_test.py",
@@ -397,7 +400,12 @@ class FastGatesTest(unittest.TestCase):
             },
             ".github/workflows/ci.yml": {"ledger/tools/pekko_baseline_test.py"},
             "scripts/check_fast_gates_test.py": {"scripts/check_fast_gates_test.py"},
-            "docs/goals/g0a.md": {"ledger/tools/goal_complete_gate_test.py"},
+            "docs/goals/g0a.md": {
+                "ledger/tools/goal_complete_gate_test.py",
+                "ledger/tools/goal_complete_gate_lineage_test.py",
+                "ledger/tools/goal_complete_gate_discovery_test.py",
+                "ledger/tools/goal_complete_gate_markdown_test.py",
+            },
             "scripts/public_api_verif_evidence.py": {"scripts/check_public_api_verif_coverage_test.py"},
             "scripts/lean_proof_source.py": {
                 "scripts/check_public_api_verif_coverage_test.py",
@@ -673,9 +681,8 @@ class ParallelRunnerTest(unittest.TestCase):
         self.assertEqual(parallel_runner.resolve_jobs("1", cpu_count=16), 1)
         self.assertEqual(parallel_runner.resolve_jobs("6", cpu_count=16), 6)
         for bad in ("0", "-2", "abc"):
-            with self.subTest(raw=bad):
-                with self.assertRaises(ValueError):
-                    parallel_runner.resolve_jobs(bad, cpu_count=8)
+            with self.subTest(raw=bad), self.assertRaises(ValueError):
+                parallel_runner.resolve_jobs(bad, cpu_count=8)
 
     def test_order_lpt_schedules_heaviest_tests_first(self) -> None:
         manifest = "\n".join(
@@ -692,9 +699,9 @@ class ParallelRunnerTest(unittest.TestCase):
         self.assertEqual(
             ordered,
             [
-                "ledger/tools/goal_complete_gate_test.py",
                 "ledger/tools/verify_green_test.py",
                 "scripts/bug_pr_mbt_test.py",
+                "ledger/tools/goal_complete_gate_test.py",
                 "scripts/check_workflows_test.py",
                 "scripts/fast_a_test.py",
                 "scripts/fast_b_test.py",

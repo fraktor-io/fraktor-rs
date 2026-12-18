@@ -221,6 +221,66 @@ def compression_table.count_min_bucket.CountMinBucket.index
   let i1 ← lift (IScalar.hcast .U32 mixed)
   i1 % width
 
+/-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::MAX_SUPPORTED]
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 33:2-33:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.MAX_SUPPORTED
+  : Result Std.U32 :=
+  1#u32 <<< 30#i32
+
+/-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::new]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 37:2-46:3
+    Visibility: public -/
+def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new
+  (max : Std.U32) :
+  Result (Option compression_table.heavy_hitter_capacity.HeavyHitterCapacity)
+  := do
+  let i ←
+    compression_table.heavy_hitter_capacity.HeavyHitterCapacity.MAX_SUPPORTED
+  if max > i
+  then ok none
+  else
+    let adjusted_max ← if max = 0#u32
+                         then ok 1#u32
+                         else ok max
+    let i1 ← adjusted_max - 1#u32
+    let i2 ← lift (adjusted_max &&& i1)
+    if i2 != 0#u32
+    then ok none
+    else
+      let i3 ← adjusted_max * 2#u32
+      ok (some { max, adjusted_max, table_capacity := i3 })
+
+/-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::qualifies_new]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 74:2-76:3
+    Visibility: public -/
+def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.qualifies_new
+  (count : Std.I64) (lowest_hitter_weight : Std.I64) : Result Bool := do
+  ok (count > lowest_hitter_weight)
+
+/-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::hash_slot]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 80:2-82:3
+    Visibility: public -/
+def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.hash_slot
+  (self : compression_table.heavy_hitter_capacity.HeavyHitterCapacity)
+  (hash_code : Std.I32) :
+  Result Std.U32
+  := do
+  let i ← lift (IScalar.hcast .U32 hash_code)
+  i % self.table_capacity
+
+/-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::next_slot]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 86:2-88:3
+    Visibility: public -/
+def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot
+  (self : compression_table.heavy_hitter_capacity.HeavyHitterCapacity)
+  (slot : Std.U32) :
+  Result Std.U32
+  := do
+  let i ← lift (core.num.U32.wrapping_add slot 1#u32)
+  i % self.table_capacity
+
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::KEEP_OLD_TABLES]
     Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 36:2-36:36
     Visibility: public -/
@@ -511,6 +571,36 @@ def compression_table.inbound_table_versions.InboundTableVersions.resolve
       else ok (self, none)
     else ok (self, none)
   | some _ => ok (self, o)
+
+/-- [fraktor_remote_kernel_domain::compression_table::sketch_dimensions::{fraktor_remote_kernel_domain::compression_table::sketch_dimensions::SketchDimensions}::new]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/sketch_dimensions.rs', lines 33:2-38:3
+    Visibility: public -/
+def compression_table.sketch_dimensions.SketchDimensions.new
+  (depth : Std.U32) (width : Std.U32) :
+  Result (Option compression_table.sketch_dimensions.SketchDimensions)
+  := do
+  if depth = 0#u32
+  then ok none
+  else
+    if width = 0#u32
+    then ok none
+    else
+      let i ← width - 1#u32
+      let i1 ← lift (width &&& i)
+      if i1 != 0#u32
+      then ok none
+      else ok (some { depth, width })
+
+/-- [fraktor_remote_kernel_domain::compression_table::sketch_dimensions::{fraktor_remote_kernel_domain::compression_table::sketch_dimensions::SketchDimensions}::bucket_index]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/sketch_dimensions.rs', lines 54:2-56:3
+    Visibility: public -/
+def compression_table.sketch_dimensions.SketchDimensions.bucket_index
+  (self : compression_table.sketch_dimensions.SketchDimensions)
+  (hash1 : Std.I32) (hash2 : Std.I32) (row : Std.I32) :
+  Result Std.U32
+  := do
+  compression_table.count_min_bucket.CountMinBucket.index hash1 hash2 row
+    self.width
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::new]:
     Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 35:2-41:3

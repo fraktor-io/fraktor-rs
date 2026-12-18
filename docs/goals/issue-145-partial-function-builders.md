@@ -149,7 +149,7 @@ fn generic_class_with_predicate_alternative() {
 
 ## 独立レビュー（別系統のモデル）
 
-固定 HEAD `b20191f` を、Codex の GPT-6.2 Sol が読み取り専用で1回レビューした（`docs/decisions/takt-workflow-design.md` §2.6、[PR のコメント](https://github.com/fraktor-io/fraktor-rs/pull/165#issuecomment-7147906343)）。4ケースを作らないとする個別判断は妥当で、台帳の不正な記録について P2 の指摘が3件あり、差し戻しになった。設計レビューの承認で、同じ担当が1回だけ追加で直した。
+固定 HEAD `b20191f` を、Codex の GPT-6.2 Sol が読み取り専用で1回レビューした（`docs/guides/coding-rules.md` §2.6、[PR のコメント](https://github.com/fraktor-io/fraktor-rs/pull/165#issuecomment-7147906343)）。4ケースを作らないとする個別判断は妥当で、台帳の不正な記録について P2 の指摘が3件あり、差し戻しになった。設計レビューの承認で、同じ担当が1回だけ追加で直した。
 
 | 指摘 | 対応 |
 |:---|:---|

@@ -28,7 +28,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::DeadLetter as ClassicDeadLetter,
+  actor::dead_letter::DeadLetter as ClassicDeadLetter,
   event::EventClass,
   message::Message,
   pattern::{AskError, NonPositiveAskTimeoutError, StatusAskError},

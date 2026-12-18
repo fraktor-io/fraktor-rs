@@ -71,7 +71,7 @@ age を更新するのは `remove_least_frequent` と `remove_least_frequent_ski
 
 ### 独立レビュー（別系統のモデル）
 
-- 実施者: 実装者とは別の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol）。コーディネーターが実セッションの turn_context（2026-11-24T10:12:35.974Z）で `gpt-6.2-sol` を確かめた。第2工程の修正と TAKT のレビューが同じ claude-opus-5-5 だったため、`docs/decisions/takt-workflow-design.md` §2.6 に従って別系統のレビューを足した。
+- 実施者: 実装者とは別の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol）。コーディネーターが実セッションの turn_context（2026-11-24T10:12:35.974Z）で `gpt-6.2-sol` を確かめた。第2工程の修正と TAKT のレビューが同じ claude-opus-5-5 だったため、`docs/guides/coding-rules.md` §2.6 に従って別系統のレビューを足した。
 - 対象: PR #129 の固定 HEAD `cbe1edd34d116379360028973d4fc189fdad9636`。[移植テスト](https://github.com/fraktor-io/fraktor-rs/blob/cbe1edd34d116379360028973d4fc189fdad9636/crates/fraktor-actor/tests/frequency_list_spec.rs)、[移植の実装](https://github.com/fraktor-io/fraktor-rs/blob/cbe1edd34d116379360028973d4fc189fdad9636/crates/fraktor-actor/src/kernel/frequency_list/frequency_list_value.rs)。
 - 原典: Pekko 固定 SHA `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の原典テスト、`FrequencyList.scala`、`DoubleLinkedList.scala`。
 - 範囲: 原典と移植のテスト・実装の静的な照合。テストと台帳の再実行はレビュー担当の範囲外で、本書の実測を使う。全面的な API 互換性は対象外。

@@ -199,5 +199,77 @@ class AddedManifestRow(unittest.TestCase):
         self.assertIn(o.MANIFEST, merged.stdout)
 
 
+class MovedManifestRow(unittest.TestCase):
+    """#1077: a `git mv` that keeps the content renames the row; everything else is still an added row."""
+
+    HEADER = "path\t判定\t付けるSPDX\n"
+    OLD = "crates/a/src/a.rs"
+    NEW = "crates/a/src/b/a.rs"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        git(self.repo, "init", "-q")
+        (self.repo / self.OLD).parent.mkdir(parents=True)
+        (self.repo / self.OLD).write_text(apply_header("pub fn a() {}\n", "pekko"), encoding="utf-8")
+        self.manifest = self.repo / o.MANIFEST
+        self.manifest.parent.mkdir(parents=True)
+        self.write_rows((self.OLD, "Pekko 由来"))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "base")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / self.NEW).parent.mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_rows(self, *rows):
+        self.manifest.write_text(
+            self.HEADER + "".join(f"{path}\t{origin}\tApache-2.0\n" for path, origin in rows), encoding="utf-8"
+        )
+
+    def errors(self):
+        return o.added_row_errors(self.repo, self.base)
+
+    def test_a_pure_move_renames_its_row(self):
+        git(self.repo, "mv", self.OLD, self.NEW)
+        self.write_rows((self.NEW, "Pekko 由来"))
+        self.assertEqual(self.errors(), [])
+
+    def test_a_move_with_a_changed_content_fails(self):
+        git(self.repo, "mv", self.OLD, self.NEW)
+        with (self.repo / self.NEW).open("a", encoding="utf-8") as moved:
+            moved.write("pub fn b() {}\n")
+        self.write_rows((self.NEW, "Pekko 由来"))
+        self.assertEqual(len(self.errors()), 1)
+        self.assertIn(f"manifest-row-added {self.NEW}", self.errors()[0])
+
+    def test_a_pure_move_that_changes_another_column_fails(self):
+        git(self.repo, "mv", self.OLD, self.NEW)
+        self.write_rows((self.NEW, "fraktor 独自"))
+        self.assertEqual(len(self.errors()), 1)
+        self.assertIn(f"manifest-row-added {self.NEW}", self.errors()[0])
+
+    def test_a_copy_that_keeps_the_old_file_fails(self):
+        (self.repo / self.NEW).write_bytes((self.repo / self.OLD).read_bytes())
+        self.write_rows((self.NEW, "Pekko 由来"))
+        self.assertEqual(len(self.errors()), 1)
+        self.assertIn(f"manifest-row-added {self.NEW}", self.errors()[0])
+
+    def test_one_moved_file_backs_only_one_row(self):
+        twin = "crates/a/src/b/twin.rs"
+        git(self.repo, "mv", self.OLD, self.NEW)
+        (self.repo / twin).write_bytes((self.repo / self.NEW).read_bytes())
+        self.write_rows((self.NEW, "Pekko 由来"), (twin, "Pekko 由来"))
+        self.assertEqual(len(self.errors()), 1)
+        self.assertIn(f"manifest-row-added {twin}", self.errors()[0])
+
+    def test_a_new_row_beside_a_pure_move_fails(self):
+        git(self.repo, "mv", self.OLD, self.NEW)
+        self.write_rows((self.NEW, "Pekko 由来"), ("crates/a/src/c.rs", "Pekko 由来"))
+        self.assertEqual(len(self.errors()), 1)
+        self.assertIn("manifest-row-added crates/a/src/c.rs", self.errors()[0])
+
+
 if __name__ == "__main__":
     unittest.main()

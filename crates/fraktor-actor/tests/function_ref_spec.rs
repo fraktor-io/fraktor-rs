@@ -39,7 +39,7 @@ use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, FunctionRef, PoisonPill, Props, Terminated,
+  dead_letter::DeadLetter, Actor, ActorContext, FunctionRef, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

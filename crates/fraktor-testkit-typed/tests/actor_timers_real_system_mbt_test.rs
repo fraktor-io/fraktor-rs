@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
   actor::setup::ActorSystemSetup,
   actor::supervision::ActorError,
-  actor::{DeadLetter, SchedulerSettings},
+  actor::{dead_letter::DeadLetter, SchedulerSettings},
   event::EventClass,
   message::Message,
 };
