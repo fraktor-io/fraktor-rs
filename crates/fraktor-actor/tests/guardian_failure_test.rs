@@ -71,8 +71,9 @@ use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 #[cfg(feature = "test-support")]
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, ConfigurationException, DeadLetter, IllegalStateException,
-  InvalidActorNameException, Kill, PoisonPill, Props, SuppressedDeadLetter, Terminated,
+  dead_letter::{DeadLetter, SuppressedDeadLetter},
+  Actor, ActorContext, ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException,
+  Kill, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

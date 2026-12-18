@@ -24,7 +24,7 @@ use super::{
   ActorRef, ActorSystem, DispatchSettings, Executor, Mailbox, Message, Props, RunOutcome, Terminated, UnwindCatcher,
 };
 use crate::kernel::{
-  actor::{dispatch_settings::MailboxDefinition, SuppressedDeadLetter},
+  actor::{dead_letter::SuppressedDeadLetter, dispatch_settings::MailboxDefinition},
   event::EventClass,
   sync::Arc,
 };

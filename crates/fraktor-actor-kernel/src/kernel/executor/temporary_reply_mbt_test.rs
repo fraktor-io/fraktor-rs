@@ -30,8 +30,8 @@ use spin::Mutex;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::{
-  Actor, ActorContext, ActorKilledException, DeadLetter, IllegalStateException, PoolKind, Props, RouterConfig, Status,
-  Terminated,
+  dead_letter::DeadLetter, Actor, ActorContext, ActorKilledException, IllegalStateException, PoolKind, Props,
+  RouterConfig, Status, Terminated,
 };
 use crate::kernel::event::EventClass;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, SharedTables};

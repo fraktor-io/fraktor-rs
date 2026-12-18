@@ -34,7 +34,7 @@ mod support {
 use std::{any::Any, fmt, panic::catch_unwind, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, DeadLetter, Kill, PoisonPill, Status},
+  actor::{actor_ref::ActorRef, dead_letter::DeadLetter, Kill, PoisonPill, Status},
   event::EventClass,
   message::Message,
 };

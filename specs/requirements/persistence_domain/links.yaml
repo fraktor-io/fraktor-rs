@@ -45,6 +45,35 @@ scenarios:
     - crates/fraktor-persistence-domain/src/event_sourcing_test.rs::sequence_nr_successor_is_strictly_greater_until_the_maximum
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
+  SCN-PDM-007:
+    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean persistence_mode_write_spec).
+    rust_tests:
+    - crates/fraktor-persistence-domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
+    - crates/fraktor-persistence-domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
+  SCN-PDM-008:
+    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant).
+    rust_tests:
+    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
+    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
+    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
+    pekko_sources:
+    - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-319
+  SCN-PDM-009:
+    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean redelivery_policy_spec).
+    rust_tests:
+    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
+    pekko_sources:
+    - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
+  SCN-PDM-010:
+    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean persist_starts_only_from_ready, stopped_is_terminal, stop_request_is_kept, command_gate_spec).
+    rust_tests:
+    - crates/fraktor-persistence-domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
+    - crates/fraktor-persistence-domain/src/effector_test.rs::persisting_is_illegal_outside_ready
+    - crates/fraktor-persistence-domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
+    - crates/fraktor-persistence-domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
+    pekko_sources:
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:43-72
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
 gaps:
 - id: GAP-PDM-001
   kind: kernel-model
@@ -64,3 +93,21 @@ gaps:
   ears_ids:
   - EARS-PDM-007
   note: The revision check is proved in Lean 4. Negative-control Quint runs arrive with the durable-state store lifecycle of the persistence kernel.
+- id: GAP-PDM-003
+  kind: kernel-model
+  issue: '#943'
+  ears_ids:
+  - EARS-PDM-010
+  - EARS-PDM-011
+  - EARS-PDM-012
+  - EARS-PDM-013
+  note: The delivery accounting and redelivery timing are proved in Lean 4. Negative-control Quint runs arrive with the at-least-once delivery state machine of the persistence kernel.
+- id: GAP-PDM-004
+  kind: kernel-model
+  issue: '#947'
+  ears_ids:
+  - EARS-PDM-009
+  - EARS-PDM-014
+  - EARS-PDM-015
+  - EARS-PDM-016
+  note: The modes, phases and command gate are proved in Lean 4. Negative-control Quint runs arrive with the effector and its hidden store actor.

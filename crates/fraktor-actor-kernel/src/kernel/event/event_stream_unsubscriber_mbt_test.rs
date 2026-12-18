@@ -94,7 +94,10 @@ use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
   actor::setup::ActorSystemSetup,
-  actor::{DeadLetterLogLimit, DeadLetterSettings, Props},
+  actor::{
+    dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+    Props,
+  },
   event::EventClass,
   executor::ShardBoundary,
   message::{Envelope, Message},

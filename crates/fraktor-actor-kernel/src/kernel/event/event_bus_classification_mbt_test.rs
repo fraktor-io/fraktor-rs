@@ -24,7 +24,8 @@ use spin::Mutex;
 use super::super::ActorEventBus;
 use crate::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, DeadLetter, Props,
+    actor_ref::ActorRef, actor_system::ActorSystem, dead_letter::DeadLetter, supervision::ActorError, Actor,
+    ActorContext, Props,
   },
   event::{EventClass, LookupEventBus, ScanningEventBus},
   message::Message,

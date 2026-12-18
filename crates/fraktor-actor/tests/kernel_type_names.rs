@@ -24,7 +24,10 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError;
-use fraktor_actor_kernel::kernel::actor::{DeadLetterLogLimit, DeadLetterSettings, Identify, PoisonPill, Terminated};
+use fraktor_actor_kernel::kernel::actor::{
+  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+  Identify, PoisonPill, Terminated,
+};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::event_filter::EventFilter;

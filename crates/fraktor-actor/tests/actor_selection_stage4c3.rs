@@ -23,7 +23,7 @@ use std::thread;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorIdentity, DeadLetter, FunctionRef, Identify, PoisonPill, Props,
+  dead_letter::DeadLetter, Actor, ActorContext, ActorIdentity, FunctionRef, Identify, PoisonPill, Props,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

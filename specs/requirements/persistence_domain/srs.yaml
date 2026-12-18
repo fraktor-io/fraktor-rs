@@ -39,3 +39,31 @@ requirements:
   status: reverse-draft
   sources:
   - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
+- id: SRS-PDM-005
+  parent: SRS-PDM-000
+  title: Persistence modes
+  description: An effector runs the same handlers against the journal, an in-process store, or no store; only the journal mode writes the journal and the no-store mode retains nothing.
+  status: reverse-draft
+  sources: []
+- id: SRS-PDM-006
+  parent: SRS-PDM-000
+  title: At-least-once delivery accounting
+  description: At-least-once delivery issues consecutive delivery ids, refuses a delivery at the unconfirmed cap, and counts only the first confirm of an issued id.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-319
+- id: SRS-PDM-007
+  parent: SRS-PDM-000
+  title: Redelivery timing
+  description: A redelivery tick resends overdue deliveries up to the burst limit and warns once a delivery reaches the warning attempt.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
+- id: SRS-PDM-008
+  parent: SRS-PDM-000
+  title: Effector phases and command gate
+  description: An effector recovers, handles commands, waits for each write, and stops; it stashes commands while recovery or a write is in flight and discards them once a stop is requested.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:228-236
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:731-765

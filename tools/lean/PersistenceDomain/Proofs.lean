@@ -6,7 +6,9 @@ namespace PersistenceDomain.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_persistence_domain
 open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event_sourcing.recovery
-open event_sourcing.retention_criteria durable_state_revision
+open event_sourcing.retention_criteria durable_state_revision persistence_mode
+open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
+open effector.effector_phase effector.effector_event effector.command_decision
 
 private theorem u64_saturating_sub_val (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
@@ -208,5 +210,166 @@ theorem revision_next_is_accepted (current : DurableStateRevision) :
     cases hn
     refine ⟨by scalar_tac, ?_⟩
     simp [DurableStateRevision.accepts, lift, h]
+
+/- Only `Persisted` writes the journal, every journal write is retained, and `Deferred` retains nothing. -/
+theorem persistence_mode_write_spec (m : PersistenceMode) :
+    (PersistenceMode.writes_journal m = ok true ↔ m = PersistenceMode.Persisted) ∧
+    (PersistenceMode.retains_writes m = ok false ↔ m = PersistenceMode.Deferred) ∧
+    (PersistenceMode.writes_journal m = ok true → PersistenceMode.retains_writes m = ok true) := by
+  cases m <;> simp [PersistenceMode.writes_journal, PersistenceMode.retains_writes]
+
+/- The window never counts more unconfirmed deliveries than its cap or than it has issued. -/
+def WindowInvariant (w : DeliveryWindow) : Prop :=
+  w.unconfirmed.val ≤ w.max_unconfirmed.val ∧ w.unconfirmed.val ≤ w.last_delivery_id.val
+
+/- A new window has issued nothing and satisfies the invariant. -/
+theorem window_new_invariant (max : U64) :
+    DeliveryWindow.new max ⦃ w =>
+      WindowInvariant w ∧ w.last_delivery_id.val = 0 ∧ w.unconfirmed.val = 0 ⦄ := by
+  simp [DeliveryWindow.new, WindowInvariant]
+
+/- `deliver` refuses exactly at the cap or at the last id, and otherwise issues the id one above the
+last one (`AtLeastOnceDelivery.scala:263-277`). -/
+theorem deliver_spec (w : DeliveryWindow) :
+    DeliveryWindow.deliver w ⦃ r =>
+      (r = none ↔ (w.max_unconfirmed.val ≤ w.unconfirmed.val ∨ w.last_delivery_id.val = U64.max)) ∧
+      ∀ w', r = some w' → w'.last_delivery_id.val = w.last_delivery_id.val + 1 ∧
+        w'.unconfirmed.val = w.unconfirmed.val + 1 ∧ w'.max_unconfirmed = w.max_unconfirmed ⦄ := by
+  unfold DeliveryWindow.deliver
+  by_cases hcap : w.unconfirmed ≥ w.max_unconfirmed
+  · simp only [hcap, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true,
+      and_true]
+    left
+    scalar_tac
+  · simp only [hcap, ↓reduceIte, lift, bind_ok]
+    have hspec := U64.checked_add_bv_spec w.last_delivery_id 1#u64
+    cases h : U64.checked_add w.last_delivery_id 1#u64 with
+    | none =>
+      rw [h] at hspec
+      simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+      right
+      scalar_tac
+    | some next =>
+      rw [h] at hspec
+      simp only
+      step as ⟨ i, hi ⟩
+      simp only [reduceCtorEq, false_iff, Option.some.injEq]
+      refine ⟨by scalar_tac, ?_⟩
+      intro w' hw'
+      subst hw'
+      exact ⟨by scalar_tac, by scalar_tac, rfl⟩
+
+/- `deliver` keeps the window invariant. -/
+theorem deliver_preserves_invariant (w w' : DeliveryWindow) (hw : WindowInvariant w)
+    (h : DeliveryWindow.deliver w = ok (some w')) : WindowInvariant w' := by
+  have hs := deliver_spec w
+  rw [h] at hs
+  simp only [WP.spec_ok, reduceCtorEq, false_iff] at hs
+  have ⟨hl, hu, hm⟩ := hs.2 w' rfl
+  unfold WindowInvariant at *
+  rw [hm]
+  scalar_tac
+
+/- `confirm` counts a delivery as confirmed only on the first confirm of an issued id; a duplicate or
+unknown id leaves the window unchanged (`AtLeastOnceDelivery.scala:309-315`). -/
+theorem confirm_spec (w : DeliveryWindow) (id : U64) (pending : Bool) :
+    DeliveryWindow.confirm w id pending ⦃ r =>
+      (r = none ↔ (pending = false ∨ id.val = 0 ∨ w.last_delivery_id.val < id.val ∨ w.unconfirmed.val = 0)) ∧
+      ∀ w', r = some w' → w'.unconfirmed.val + 1 = w.unconfirmed.val ∧
+        w'.last_delivery_id = w.last_delivery_id ∧ w'.max_unconfirmed = w.max_unconfirmed ⦄ := by
+  unfold DeliveryWindow.confirm
+  cases pending
+  · simp
+  · by_cases h0 : id = 0#u64
+    · subst h0
+      simp
+    · by_cases hle : id ≤ w.last_delivery_id
+      · by_cases hu : w.unconfirmed = 0#u64
+        · simp only [ne_eq, h0, not_false_eq_true, bne_iff_ne, hle, ↓reduceIte, hu]
+          simp
+        · simp only [ne_eq, h0, not_false_eq_true, bne_iff_ne, hle, ↓reduceIte, hu]
+          step as ⟨ i, hi ⟩
+          simp only [reduceCtorEq, false_iff, Option.some.injEq]
+          refine ⟨by scalar_tac, ?_⟩
+          intro w' hw'
+          subst hw'
+          exact ⟨by scalar_tac, rfl, rfl⟩
+      · simp only [ne_eq, h0, not_false_eq_true, bne_iff_ne, hle, ↓reduceIte, WP.spec_ok]
+        simp only [true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+        scalar_tac
+
+/- A duplicate confirm is a no-op: once the caller's table dropped the id, confirming it again
+returns `none`. -/
+theorem confirm_is_idempotent (w : DeliveryWindow) (id : U64) :
+    DeliveryWindow.confirm w id false = ok none := by
+  simp [DeliveryWindow.confirm]
+
+/- `confirm` keeps the window invariant. -/
+theorem confirm_preserves_invariant (w w' : DeliveryWindow) (id : U64) (pending : Bool)
+    (hw : WindowInvariant w) (h : DeliveryWindow.confirm w id pending = ok (some w')) :
+    WindowInvariant w' := by
+  have hs := confirm_spec w id pending
+  rw [h] at hs
+  simp only [WP.spec_ok] at hs
+  have ⟨hu, hl, hm⟩ := hs.2 w' rfl
+  unfold WindowInvariant at *
+  rw [hl, hm]
+  scalar_tac
+
+/- A delivery is overdue exactly when its interval has passed since it was sent
+(`AtLeastOnceDelivery.scala:323-330`); a tick redelivers below the burst limit and warns at
+exactly the configured attempt (`AtLeastOnceDelivery.scala:330-336`). -/
+theorem redelivery_policy_spec (p : RedeliveryPolicy) (sent_at now n : U64) :
+    RedeliveryPolicy.is_overdue p sent_at now ⦃ b =>
+      b = true ↔ sent_at.val + p.redeliver_interval.val ≤ now.val ⦄ ∧
+    RedeliveryPolicy.within_burst p n ⦃ b => b = true ↔ n.val < p.burst_limit.val ⦄ ∧
+    RedeliveryPolicy.warns_at p n ⦃ b => b = true ↔ n = p.warn_after_attempts ⦄ := by
+  refine ⟨?_, by simp [RedeliveryPolicy.within_burst], by simp [RedeliveryPolicy.warns_at]⟩
+  unfold RedeliveryPolicy.is_overdue
+  simp only [lift, bind_ok]
+  have hspec := U64.checked_sub_bv_spec now p.redeliver_interval
+  cases h : U64.checked_sub now p.redeliver_interval with
+  | none =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+    scalar_tac
+  | some deadline =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, decide_eq_true_eq]
+    scalar_tac
+
+/- Phases where a stop was requested; once entered, no event leaves them. -/
+def StopPending : EffectorPhase → Prop
+  | .Recovering s | .Persisting s => s = true
+  | .Ready => False
+  | .Stopping | .Stopped => True
+
+/- A write starts only from `Ready`, never during recovery or after a stop request. -/
+theorem persist_starts_only_from_ready (p : EffectorPhase) :
+    EffectorPhase.on_event p EffectorEvent.PersistStarted ⦃ r =>
+      ∀ q, r = some q → p = EffectorPhase.Ready ∧ q = EffectorPhase.Persisting false ⦄ := by
+  cases p <;> simp [EffectorPhase.on_event]
+
+/- `Stopped` is terminal, and `Stopped` is reached only from `Stopping`. -/
+theorem stopped_is_terminal (p : EffectorPhase) (e : EffectorEvent) :
+    EffectorPhase.on_event EffectorPhase.Stopped e = ok none ∧
+    EffectorPhase.on_event p e ⦃ r =>
+      r = some EffectorPhase.Stopped → p = EffectorPhase.Stopping ∧ e = EffectorEvent.Terminated ⦄ := by
+  cases p <;> cases e <;> simp [EffectorPhase.on_event] <;> split_ifs <;> simp
+
+/- A requested stop is never forgotten: no event returns the effector to `Ready` or a new write. -/
+theorem stop_request_is_kept (p : EffectorPhase) (e : EffectorEvent) (hp : StopPending p) :
+    EffectorPhase.on_event p e ⦃ r => ∀ q, r = some q → StopPending q ⦄ := by
+  cases p <;> cases e <;> simp_all [StopPending, EffectorPhase.on_event]
+
+/- Only `Ready` handles commands; recovery and writes stash below the capacity and overflow at it;
+a pending stop discards (`StashManagement.scala:43-72`, `Running.scala:758-765`). -/
+theorem command_gate_spec (p : EffectorPhase) (n c : U64) :
+    EffectorPhase.on_command p n c ⦃ d =>
+      (d = CommandDecision.Handle ↔ p = EffectorPhase.Ready) ∧
+      (d = CommandDecision.Stash → n.val < c.val) ∧
+      (d = CommandDecision.Overflow → c.val ≤ n.val) ∧
+      (d = CommandDecision.Discard ↔ StopPending p) ⦄ := by
+  cases p <;> simp only [EffectorPhase.on_command, StopPending] <;> (try split_ifs) <;> simp_all
 
 end PersistenceDomain.Proofs

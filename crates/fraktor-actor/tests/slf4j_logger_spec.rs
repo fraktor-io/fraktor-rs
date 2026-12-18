@@ -64,9 +64,10 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
     logging::{LogClass, LogLevel, LogMarker, LogMarkerAdapter, LogPublisher, LoggerSpec, LoggersSetup, Mdc, MdcValue},
     setup::ActorSystemSetup,
-    Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, DiagnosticActorLogging, LoggingSettings, Props,
+    Actor, ActorContext, DiagnosticActorLogging, LoggingSettings, Props,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   event::EventStream,

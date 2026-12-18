@@ -14,12 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 Quint MBT replay and negative controls for `remote_association.qnt` (#442).
+//! 1:1 Quint MBT runtime replay and negative controls for `remote_association.qnt` (#442)
+//! driving the real `AssociationRegistry`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use fraktor_remote_kernel_domain::association_state::{
-  AssociationIncarnation, InboundDeliveryDecision, IncarnationTransition, UidQuarantineStatus, UidRegistrationDecision,
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel::kernel::{
+  association::{AssociationRegistry, DuplicateHandshakeStage, RoutedHandshakeItem},
+  control::{HandshakeReq, UniqueAddress},
+  handshake::HandshakeTransportSettings,
+};
+use fraktor_remote_kernel_domain::{
+  association_state::{InboundDeliveryDecision, IncarnationTransition, UidRegistrationDecision},
+  framing::StreamId,
 };
 use serde::Deserialize;
 
@@ -65,35 +73,31 @@ struct Snapshot {
   last_sent_quarantined: bool,
 }
 
-struct ModelHarness {
-  uid_owner: BTreeMap<u64, u32>,
-  inc: [AssociationIncarnation; 2],
-  quar: [BTreeSet<u64>; 2],
-  harmless: [BTreeSet<u64>; 2],
+struct RuntimeHarness {
+  registry: AssociationRegistry<()>,
   last_reg: &'static str,
   last_trans: &'static str,
   last_delivery: &'static str,
   last_sent_quarantined: bool,
 }
 
-impl ModelHarness {
+impl RuntimeHarness {
   fn new() -> Self {
-    Self {
-      uid_owner: BTreeMap::new(),
-      inc: [AssociationIncarnation::new(); 2],
-      quar: [BTreeSet::new(), BTreeSet::new()],
-      harmless: [BTreeSet::new(), BTreeSet::new()],
-      last_reg: "none",
-      last_trans: "none",
-      last_delivery: "none",
-      last_sent_quarantined: false,
-    }
+    let local = UniqueAddress::new(Address::with_host_port("pekko", "local", "127.0.0.1", 2550), 100);
+    let settings = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+    let mut registry = AssociationRegistry::new(local, settings);
+    let assoc1 = registry.ensure_association(Address::with_host_port("pekko", "peer1", "127.0.0.1", 2551), 0);
+    let assoc2 = registry.ensure_association(Address::with_host_port("pekko", "peer2", "127.0.0.1", 2552), 0);
+    assert_eq!((assoc1, assoc2), (1, 2));
+    Self { registry, last_reg: "none", last_trans: "none", last_delivery: "none", last_sent_quarantined: false }
   }
 
   fn snapshot(&self) -> Snapshot {
+    let a1 = self.registry.association(1).expect("association 1 exists");
+    let a2 = self.registry.association(2).expect("association 2 exists");
     Snapshot {
-      inc: [self.inc[0].incarnation(), self.inc[1].incarnation()],
-      peer: [self.inc[0].peer_uid().unwrap_or(0), self.inc[1].peer_uid().unwrap_or(0)],
+      inc: [a1.incarnation(), a2.incarnation()],
+      peer: [a1.peer_uid().unwrap_or(0), a2.peer_uid().unwrap_or(0)],
       last_reg: self.last_reg.to_owned(),
       last_trans: self.last_trans.to_owned(),
       last_delivery: self.last_delivery.to_owned(),
@@ -114,57 +118,30 @@ impl ModelHarness {
   }
 
   fn apply_complete_handshake(&mut self, assoc: u32, uid: u64) {
-    let decision = UidRegistrationDecision::evaluate(assoc == 0, assoc, self.uid_owner.get(&uid).copied());
-    self.last_reg = match decision {
+    let (completion, _) = self.registry.complete_handshake_by_id(assoc, uid, 0);
+    self.last_reg = match completion.registration() {
       | UidRegistrationDecision::Registered => "registered",
       | UidRegistrationDecision::AlreadyOwned => "already_owned",
       | UidRegistrationDecision::Collision { .. } => "collision",
       | UidRegistrationDecision::RejectedSelfAddress => "rejected_self",
     };
-    self.last_sent_quarantined = decision.sends_quarantined();
+    self.last_trans = match completion.transition() {
+      | None => "none",
+      | Some(IncarnationTransition::InitialRegistration) => "initial",
+      | Some(IncarnationTransition::Unchanged) => "unchanged",
+      | Some(IncarnationTransition::NewIncarnation { .. }) => "new_incarnation",
+    };
+    self.last_sent_quarantined = completion.sends_quarantined();
     self.last_delivery = "none";
-    if matches!(decision, UidRegistrationDecision::Registered) {
-      self.uid_owner.insert(uid, assoc);
-    }
-    if decision.permits_completion() {
-      let idx = (assoc - 1) as usize;
-      let (next, transition) = self.inc[idx].complete_handshake(uid);
-      self.inc[idx] = next;
-      self.last_trans = match transition {
-        | IncarnationTransition::InitialRegistration => "initial",
-        | IncarnationTransition::Unchanged => "unchanged",
-        | IncarnationTransition::NewIncarnation { .. } => "new_incarnation",
-      };
-    } else {
-      self.last_trans = "none";
-    }
   }
 
   fn apply_quarantine(&mut self, assoc: u32, uid: u64, harmless: bool) {
-    let idx = (assoc - 1) as usize;
-    self.quar[idx].insert(uid);
-    if harmless {
-      self.harmless[idx].insert(uid);
-    }
+    self.registry.quarantine_uid(assoc, uid, harmless);
     (self.last_reg, self.last_trans, self.last_delivery, self.last_sent_quarantined) = ("none", "none", "none", false);
   }
 
   fn apply_inbound_message(&mut self, assoc: u32, origin_uid: u64) {
-    let idx = (assoc - 1) as usize;
-    let status = if !self.quar[idx].contains(&origin_uid) {
-      UidQuarantineStatus::NotQuarantined
-    } else if self.harmless[idx].contains(&origin_uid) {
-      UidQuarantineStatus::HarmlessQuarantined
-    } else {
-      UidQuarantineStatus::Quarantined
-    };
-    let decision = InboundDeliveryDecision::evaluate(
-      origin_uid,
-      assoc,
-      self.uid_owner.get(&origin_uid).copied(),
-      self.inc[idx].peer_uid(),
-      status,
-    );
+    let decision = self.registry.evaluate_inbound(assoc, origin_uid);
     (self.last_reg, self.last_trans, self.last_sent_quarantined) = ("none", "none", false);
     self.last_delivery = match decision {
       | InboundDeliveryDecision::Deliver => "deliver",
@@ -177,7 +154,7 @@ impl ModelHarness {
 }
 
 fn replay_run(name: &str, steps: &[TraceState]) -> Result<(), String> {
-  let mut harness = ModelHarness::new();
+  let mut harness = RuntimeHarness::new();
   for (idx, step) in steps.iter().enumerate() {
     harness.apply(step);
     let actual = harness.snapshot();
@@ -202,7 +179,7 @@ fn remote_association_runs_replay() {
     serde_json::from_str(include_str!("remote_association_traces.json")).expect("valid positive trace fixture");
   assert_eq!(traces.len(), 5, "all 5 Quint positive runs must be replayed");
   for (name, steps) in &traces {
-    replay_run(name, steps).expect("positive Quint trace must match domain implementation");
+    replay_run(name, steps).expect("positive Quint trace must match runtime AssociationRegistry");
   }
 }
 
@@ -219,8 +196,47 @@ fn remote_association_rejects_mutants() {
     for (run_name, steps) in &traces {
       assert!(
         replay_run(run_name, steps).is_err(),
-        "mutant {mutant_name} ({run_name}) unexpectedly matched the real domain implementation"
+        "mutant {mutant_name} ({run_name}) unexpectedly matched the real runtime AssociationRegistry"
       );
     }
   }
+}
+
+#[test]
+fn missing_association_does_not_claim_uid_ownership() {
+  let local = UniqueAddress::new(Address::with_host_port("pekko", "sysB", "hostB", 1002), 2);
+  let mut registry: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(local, HandshakeTransportSettings::DEFAULT.lane(StreamId::Control));
+  let assoc_id = registry.ensure_association(Address::with_host_port("pekko", "sysA", "hostA", 1001), 0);
+  let (missing, _) = registry.complete_handshake_by_id(999, 42, 1);
+  assert!(missing.transition().is_none());
+  assert!(registry.association_by_uid(42).is_none());
+  let (real, _) = registry.complete_handshake_by_id(assoc_id, 42, 2);
+  assert!(real.registration().permits_completion() && real.transition().is_some());
+  assert_eq!(registry.association_by_uid(42).map(|a| a.id()), Some(assoc_id));
+}
+
+#[test]
+fn preserves_arrival_lane_on_passthrough() {
+  let addr_a = UniqueAddress::new(Address::with_host_port("pekko", "sysA", "hostA", 1001), 1);
+  let addr_b = UniqueAddress::new(Address::with_host_port("pekko", "sysB", "hostB", 1002), 2);
+  let mut registry =
+    AssociationRegistry::new(addr_b.clone(), HandshakeTransportSettings::DEFAULT.lane(StreamId::Control));
+  let assoc_id = registry.ensure_association(addr_a.address().clone(), 0);
+  let stage = DuplicateHandshakeStage::new(3);
+  let req = HandshakeReq::new(addr_a.clone(), addr_b.address().clone());
+  assert_eq!(
+    stage.route(&registry, assoc_id, 2, RoutedHandshakeItem::User("u")),
+    vec![(RoutedHandshakeItem::User("u"), 2)]
+  );
+  let (done, _) = registry.complete_handshake_by_id(assoc_id, addr_a.uid(), 1);
+  assert!(done.registration().permits_completion());
+  assert_eq!(
+    stage.route(&registry, assoc_id, 2, RoutedHandshakeItem::HandshakeReq(req.clone())),
+    vec![(RoutedHandshakeItem::HandshakeReq(req), 2)]
+  );
+  assert_eq!(
+    stage.route(&registry, assoc_id, 1, RoutedHandshakeItem::User("v")),
+    vec![(RoutedHandshakeItem::User("v"), 1)]
+  );
 }

@@ -27,7 +27,9 @@ use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, DeadLetter, PoolKind, Props, RouterConfig};
+use fraktor_actor_kernel::kernel::actor::{
+  dead_letter::DeadLetter, Actor, ActorContext, PoolKind, Props, RouterConfig,
+};
 use fraktor_actor_kernel::kernel::dispatch::{MessageQueue, MessageQueueFactory, UnboundedQueue};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

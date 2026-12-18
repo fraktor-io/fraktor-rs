@@ -51,8 +51,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, DeadLetter, Kill, NotInfluenceReceiveTimeout, PoisonPill, Props,
-  ReceiveTimeout, ReceiveTimeoutSetting,
+  dead_letter::DeadLetter, Actor, ActorContext, ActorCreationError, Kill, NotInfluenceReceiveTimeout, PoisonPill,
+  Props, ReceiveTimeout, ReceiveTimeoutSetting,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;

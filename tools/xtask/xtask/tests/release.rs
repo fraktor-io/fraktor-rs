@@ -701,7 +701,7 @@ fn independent_preflight_and_resolution() {
       .unwrap()
       .pop();
     assert_eq!(h.invoke(&changed, &["graph", sha]), "reject");
-    let mut changed = graph.clone();
+    let mut changed = graph;
     changed["workspace_members"].as_array_mut().unwrap().pop();
     assert_eq!(h.invoke(&changed, &["graph", sha]), "reject");
   }

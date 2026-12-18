@@ -99,6 +99,7 @@ impl Run {
       .env("GITHUB_STEP_SUMMARY", "summary")
       .env("GITHUB_EVENT_NAME", name)
       .env("GITHUB_EVENT_PATH", "event")
+      .stderr(fs::File::create(self.0.join("stderr")).unwrap())
       .status()
       .unwrap()
       .success()
@@ -1066,7 +1067,21 @@ fn lean_vectors() {
   for used in [104, 105, 106] {
     for ms in [100000, 100001] {
       for reserved in [83, 84] {
-        actual.push(admits(used, ms, reserved, 11, false).to_string())
+        actual.push(admits(used, ms, SLOT_MS, reserved, 11, false).to_string())
+      }
+    }
+  }
+  for slot in [slot_ms(Call::Write, 0), slot_ms(Call::Read, 0), slot_ms(Call::Read, 2_000)] {
+    for ms in [383_000, 385_000, 386_000, 388_000] {
+      for reserved in [0, 21] {
+        actual.push(admits(0, ms, slot, reserved, 0, false).to_string())
+      }
+    }
+  }
+  for call in [Call::Read, Call::Write] {
+    for failure in [Failure::TimedOut, Failure::Transient, Failure::Fatal] {
+      for attempt in [Attempt::First, Attempt::Second, Attempt::Third] {
+        actual.push(retry(call, failure, attempt).map_or("none".into(), |(next, wait)| format!("{next:?} {wait}")))
       }
     }
   }
@@ -1180,19 +1195,19 @@ fn writer_retry_uses_build_identity() {
 }
 #[test]
 fn reservation_edges() {
-  use pr_readiness_domain::admits;
+  use pr_readiness_domain::{admits, SLOT_MS};
   // 22 reads, 82 posted, then the 83rd requires a reread and 83 corrections.
-  assert!(admits(104, 0, 83, 11, false));
-  assert!(!admits(105, 0, 84, 11, false));
-  assert!(admits(105, 100_000, 83, 11, false));
-  assert!(!admits(105, 100_001, 83, 11, false));
-  assert!(admits(148, 352_000, 1, 11, false));
-  assert!(!admits(149, 352_000, 1, 11, false));
-  assert!(!admits(148, 352_001, 1, 11, false));
-  assert!(admits(199, 476_000, 0, 0, true));
-  assert!(!admits(199, 476_001, 0, 0, true));
-  assert!(!admits(199, 0, 1, 0, true));
-  assert!(!admits(0, 0, usize::MAX, usize::MAX, false));
+  assert!(admits(104, 0, SLOT_MS, 83, 11, false));
+  assert!(!admits(105, 0, SLOT_MS, 84, 11, false));
+  assert!(admits(105, 100_000, SLOT_MS, 83, 11, false));
+  assert!(!admits(105, 100_001, SLOT_MS, 83, 11, false));
+  assert!(admits(148, 352_000, SLOT_MS, 1, 11, false));
+  assert!(!admits(149, 352_000, SLOT_MS, 1, 11, false));
+  assert!(!admits(148, 352_001, SLOT_MS, 1, 11, false));
+  assert!(admits(199, 476_000, SLOT_MS, 0, 0, true));
+  assert!(!admits(199, 476_001, SLOT_MS, 0, 0, true));
+  assert!(!admits(199, 0, SLOT_MS, 1, 0, true));
+  assert!(!admits(0, 0, SLOT_MS, usize::MAX, usize::MAX, false));
 }
 #[test]
 fn expanded_reread_cannot_consume_corrections() {
@@ -1498,6 +1513,7 @@ fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
 mod support {
   mod delivery;
   mod publication;
+  mod retry;
 }
 
 #[test]

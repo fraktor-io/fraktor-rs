@@ -20,11 +20,59 @@ set_option maxRecDepth 2048
 
 namespace fraktor_persistence_domain
 
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow]
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 24:0-28:1
+    Visibility: public -/
+structure at_least_once_delivery.delivery_window.DeliveryWindow where
+  last_delivery_id : Std.U64
+  unconfirmed : Std.U64
+  max_unconfirmed : Std.U64
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy]
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 21:0-25:1
+    Visibility: public -/
+structure at_least_once_delivery.redelivery_policy.RedeliveryPolicy where
+  redeliver_interval : Std.U64
+  burst_limit : Std.U64
+  warn_after_attempts : Std.U64
+
 /-- [fraktor_persistence_domain::durable_state_revision::DurableStateRevision]
     Source: 'crates/fraktor-persistence-domain/src/durable_state_revision.rs', lines 28:0-30:1
     Visibility: public -/
 structure durable_state_revision.DurableStateRevision where
   raw : Std.U64
+
+/-- [fraktor_persistence_domain::effector::command_decision::CommandDecision]
+    Source: 'crates/fraktor-persistence-domain/src/effector/command_decision.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.command_decision.CommandDecision where
+| Handle : effector.command_decision.CommandDecision
+| Stash : effector.command_decision.CommandDecision
+| Overflow : effector.command_decision.CommandDecision
+| Discard : effector.command_decision.CommandDecision
+
+/-- [fraktor_persistence_domain::effector::effector_event::EffectorEvent]
+    Source: 'crates/fraktor-persistence-domain/src/effector/effector_event.rs', lines 21:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.effector_event.EffectorEvent where
+| RecoveryCompleted : effector.effector_event.EffectorEvent
+| PersistStarted : effector.effector_event.EffectorEvent
+| PersistCompleted : effector.effector_event.EffectorEvent
+| StopRequested : effector.effector_event.EffectorEvent
+| Terminated : effector.effector_event.EffectorEvent
+
+/-- [fraktor_persistence_domain::effector::effector_phase::EffectorPhase]
+    Source: 'crates/fraktor-persistence-domain/src/effector/effector_phase.rs', lines 24:0-41:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.effector_phase.EffectorPhase where
+| Recovering : Bool → effector.effector_phase.EffectorPhase
+| Ready : effector.effector_phase.EffectorPhase
+| Persisting : Bool → effector.effector_phase.EffectorPhase
+| Stopping : effector.effector_phase.EffectorPhase
+| Stopped : effector.effector_phase.EffectorPhase
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria]
     Source: 'crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 24:0-29:1
@@ -66,5 +114,14 @@ inductive event_sourcing.retention_criteria.RetentionCriteria where
     Visibility: public -/
 structure event_sourcing.sequence_nr.SequenceNr where
   raw : Std.U64
+
+/-- [fraktor_persistence_domain::persistence_mode::PersistenceMode]
+    Source: 'crates/fraktor-persistence-domain/src/persistence_mode.rs', lines 26:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive persistence_mode.PersistenceMode where
+| Persisted : persistence_mode.PersistenceMode
+| Ephemeral : persistence_mode.PersistenceMode
+| Deferred : persistence_mode.PersistenceMode
 
 end fraktor_persistence_domain

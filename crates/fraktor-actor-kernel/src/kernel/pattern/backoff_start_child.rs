@@ -16,7 +16,7 @@
 
 //! Internal timer message triggering child restart after backoff delay.
 
-use crate::kernel::actor::DeadLetterSuppression;
+use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 
 /// Mirrors `org.apache.pekko.pattern.BackoffSupervisor.StartChild`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

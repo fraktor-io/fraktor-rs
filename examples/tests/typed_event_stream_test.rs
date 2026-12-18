@@ -17,7 +17,7 @@
 //! Run:
 //! `cargo test -p fraktor-examples --test typed_event_stream_test`
 
-use fraktor_actor_kernel::kernel::actor::{Dropped as ClassicDropped, SuppressedDeadLetter};
+use fraktor_actor_kernel::kernel::actor::{dead_letter::SuppressedDeadLetter, Dropped as ClassicDropped};
 use fraktor_actor_typed::{adapter::TypedActorRefOps, behavior::Behaviors};
 use fraktor_examples::typed_event_stream::{
   all_dead_letter_listener, dead_letter_listener, unhandled_worker, DemoMessage,

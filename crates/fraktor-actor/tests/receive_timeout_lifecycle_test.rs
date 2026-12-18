@@ -51,8 +51,8 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, Fsm, FsmState, Kill, NotInfluenceReceiveTimeout, PoisonPill, Props, ReceiveTimeout,
-  ReceiveTimeoutSetting, StateTimeout,
+  dead_letter::DeadLetter, Actor, ActorContext, Fsm, FsmState, Kill, NotInfluenceReceiveTimeout, PoisonPill, Props,
+  ReceiveTimeout, ReceiveTimeoutSetting, StateTimeout,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

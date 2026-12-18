@@ -423,3 +423,76 @@ fn each_source_path_is_parsed_once_and_paths_stay_separate() {
   }
   assert_eq!(parses.get(), 3, "an unparseable file is also parsed once");
 }
+
+// Rows observed for `test_fsm_ref_value.rs` in the `integration` test binary.
+// A panic unwinding out of `timer_fsm`'s call to `try_spawn_test_actor` leaves
+// that instance's derived counters at -1, printed as `18.4E`. The file view adds
+// it to `failing_fsm`'s real hit on line 300 and shows 0.
+const UNWOUND_RAW: &str = "SF:test_fsm_ref_value.rs\nFN:297,start_with_timeout<failing_fsm>\n\
+  FN:297,start_with_timeout<timer_fsm>\nFN:297,start_with_timeout<sleeping_fsm>\nFNF:1\n\
+  DA:297,1\nDA:298,1\nDA:300,0\nLF:3\nLH:2\n";
+const UNWOUND_VIEW: &str = "  297|      1|          if StartWaitStep::should_sleep(system.try_run_one()) {
+  298|      1|            let remaining = deadline.saturating_duration_since(Instant::now());
+  300|      0|          }
+  | start_with_timeout<failing_fsm>:
+  | start_with_timeout<timer_fsm>:
+  | start_with_timeout<sleeping_fsm>:
+";
+
+fn unwound_functions(timer: &str) -> String {
+  [("failing_fsm", "1", "0", "1"), ("timer_fsm", timer, "0", timer), ("sleeping_fsm", "1", "1", "0")]
+    .map(|(name, guard, body, close)| {
+      format!(
+        "start_with_timeout<{name}>:\n  297|{guard:>7}|          if StartWaitStep::should_sleep(system.try_run_one()) {{\n  \
+         298|{body:>7}|            let remaining = deadline.saturating_duration_since(Instant::now());\n  \
+         300|{close:>7}|          }}\n"
+      )
+    })
+    .concat()
+}
+
+#[test]
+fn a_counter_wrapped_by_unwinding_explains_the_cancelled_file_hit() {
+  assert_eq!(verify(UNWOUND_RAW, UNWOUND_VIEW, &unwound_functions("18.4E"), (3, 2)), (3, 2));
+}
+
+#[test]
+#[should_panic(expected = "test_fsm_ref_value.rs: 300|      0|          } (function and file lines disagree)")]
+fn an_unwrapped_hit_hidden_by_the_file_view_still_fails() {
+  verify(UNWOUND_RAW, UNWOUND_VIEW, &unwound_functions("1"), (3, 2));
+}
+
+#[test]
+#[should_panic(expected = "(function and file lines disagree)")]
+fn a_wrapped_count_does_not_excuse_a_missing_file_line() {
+  let raw = UNWOUND_RAW.replace("DA:300,0\nLF:3", "LF:2");
+  let view = UNWOUND_VIEW.replace("  300|      0|          }\n", "");
+  verify(&raw, &view, &unwound_functions("18.4E"), (2, 2));
+}
+
+#[test]
+#[should_panic(expected = "(function and file lines disagree)")]
+fn a_wrapped_count_on_another_line_does_not_excuse_this_one() {
+  let functions = unwound_functions("1").replacen("297|      1", "297|  18.4E", 2);
+  verify(UNWOUND_RAW, UNWOUND_VIEW, &functions, (3, 2));
+}
+
+#[test]
+#[should_panic(expected = "DA mismatch: test_fsm_ref_value.rs:300")]
+fn a_wrapped_count_does_not_excuse_a_corrupted_da_count() {
+  verify(&UNWOUND_RAW.replace("DA:300,0", "DA:300,1"), UNWOUND_VIEW, &unwound_functions("18.4E"), (3, 2));
+}
+
+#[test]
+#[should_panic(
+  expected = "297|  18.4X|          if StartWaitStep::should_sleep(system.try_run_one()) { (invalid counter)"
+)]
+fn an_unknown_count_suffix_fails() {
+  verify(UNWOUND_RAW, UNWOUND_VIEW, &unwound_functions("18.4X"), (3, 2));
+}
+
+#[test]
+#[should_panic(expected = "300|  18.4E|          } (invalid counter)")]
+fn the_file_view_still_requires_binary_counters() {
+  verify(UNWOUND_RAW, &UNWOUND_VIEW.replace("  300|      0", "  300|  18.4E"), &unwound_functions("18.4E"), (3, 2));
+}

@@ -68,7 +68,8 @@ use fraktor_actor_kernel::kernel::actor::logging::{
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, DebugSettings, PoisonPill, Props, UnhandledMessage,
+  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+  Actor, ActorContext, DebugSettings, PoisonPill, Props, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
