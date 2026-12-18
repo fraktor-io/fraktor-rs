@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `spec-kind <root> [--list]` (#1191): every Quint spec declares its kind, and an `interface`
-//! spec is replayed only from an external test crate that names library crates under `crates/`.
+//! `spec-kind <root> [--list]` (#1191): every Quint spec declares the kind its replays prove. An
+//! `interface` spec is replayed only from an external test crate that names library crates under
+//! `crates/` and none of their hidden items, and a `boundary` or `impl` spec has no such replay.
 //! Reading the files is tested; every decision on what they yield is in `spec-kind-domain`
 //! (docs/design/spec-kind.md).
+mod source;
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -13,6 +15,7 @@ use std::{
 
 use serde::Deserialize;
 use serde_json::Value;
+use source::Reach;
 use spec_kind_domain::{
   header_verdict, hint, package_surface, replay_surface, replay_verdict, Declared, Host, Kind, Package, Remedy, Verdict,
 };
@@ -39,7 +42,7 @@ struct Target {
 struct Replay {
   id:     String,
   host:   Host,
-  /// Why the replay is in-crate, the rest of `replay <id> ...` when it is.
+  /// Why the replay is in-crate, the rest of `replay <id> ...`; empty when it is external.
   inside: String,
   /// Every package the replay names, with its class.
   named:  BTreeMap<String, Package>,
@@ -52,6 +55,15 @@ struct Workspace {
   imported:  BTreeMap<String, String>,
 }
 
+/// What the replays are judged against: the workspace, the hidden names of each library crate,
+/// and the files each package's `src/` pulls in by `#[path]`, read once per package.
+struct Reader<'a> {
+  root:      &'a Path,
+  workspace: &'a Workspace,
+  hidden:    BTreeMap<String, BTreeSet<String>>,
+  included:  BTreeMap<PathBuf, BTreeMap<String, String>>,
+}
+
 fn input(what: impl std::fmt::Display, reason: impl std::fmt::Display) -> String {
   format!("[SPEC_KIND_INPUT] {what}: {reason}")
 }
@@ -62,6 +74,7 @@ fn code(verdict: Verdict) -> &'static str {
     | Verdict::InterfaceReplayInCrate => "INTERFACE_REPLAY_IN_CRATE",
     | Verdict::InterfaceReplayOffSurface => "INTERFACE_REPLAY_OFF_SURFACE",
     | Verdict::KindUndeclared => "KIND_UNDECLARED",
+    | Verdict::KindUnderstated => "KIND_UNDERSTATED",
   }
 }
 
@@ -76,6 +89,9 @@ fn advice(remedy: Remedy) -> &'static str {
     },
     | Remedy::DeclareKind => {
       "add `// spec-kind: interface`, `boundary` or `impl` before the first `module` of the file"
+    },
+    | Remedy::DeclareInterface => {
+      "set the header to `// spec-kind: interface`: the replay drives the spec through public API only"
     },
   }
 }
@@ -209,12 +225,39 @@ fn under_src(path: &str) -> bool {
   path.split('/').rev().skip(1).any(|part| part == "src")
 }
 
-/// Whether `text` uses `name::` as a path root.
-fn mentions(text: &str, name: &str) -> bool {
-  let pattern = format!("{name}::");
-  text.match_indices(&pattern).any(|(at, _)| {
-    !text[..at].chars().next_back().is_some_and(|before| before.is_alphanumeric() || before == '_' || before == ':')
-  })
+/// The nearest directory above `source` with a `Cargo.toml`, repository-relative.
+fn package_of(root: &Path, source: &str) -> Option<PathBuf> {
+  Path::new(source).ancestors().skip(1).find(|dir| root.join(dir).join("Cargo.toml").is_file()).map(Path::to_path_buf)
+}
+
+impl Reader<'_> {
+  /// Why a replay is white-box: it runs from `src/`, compiles a file there, is pulled into the
+  /// library by `#[path]`, or names an item hidden from the public API. `None` when it is external.
+  fn inside(
+    &mut self,
+    source: &str,
+    reach: &Reach,
+    named: &BTreeMap<String, Package>,
+  ) -> Result<Option<String>, String> {
+    if let Some(file) = reach.files.iter().find(|file| under_src(file)) {
+      return Ok(Some(if file == source { format!("runs from {source}") } else { format!("compiles {file}") }));
+    }
+    if let Some(package) = package_of(self.root, source) {
+      if !self.included.contains_key(&package) {
+        let included = source::included_by_src(self.root, &package).map_err(|err| input("replay source", err))?;
+        self.included.insert(package.clone(), included);
+      }
+      if let Some(by) = self.included[&package].get(source) {
+        return Ok(Some(format!("runs from {source}, which {by} includes by `#[path]`")));
+      }
+    }
+    for package in named.keys().filter(|package| self.workspace.libraries.contains_key(*package)) {
+      if let Some(name) = self.hidden.get(package).and_then(|names| names.intersection(&reach.segments).next()) {
+        return Ok(Some(format!("uses `{name}` of {package}, hidden from rustdoc or gated by `test-support`")));
+      }
+    }
+    Ok(None)
+  }
 }
 
 fn field<'a>(entry: &'a Value, name: &str, file: &str) -> Result<&'a str, String> {
@@ -225,6 +268,8 @@ fn field<'a>(entry: &'a Value, name: &str, file: &str) -> Result<&'a str, String
 fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Replay>>, String> {
   let directory = fs::read_dir(root.join("mbt-replays")).map_err(|err| input("mbt-replays", err))?;
   let mut by_spec: BTreeMap<String, Vec<Replay>> = BTreeMap::new();
+  let hidden = source::hidden_names(root, &workspace.libraries).map_err(|err| input("library source", err))?;
+  let mut reader = Reader { root, workspace, hidden, included: BTreeMap::new() };
   for file in directory.flatten() {
     let name = file.file_name().to_string_lossy().into_owned();
     let Some(id) = name.strip_suffix(".json") else { continue };
@@ -235,10 +280,11 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
       continue;
     }
     let source = field(&entry, "source", &file)?;
-    let code = fs::read_to_string(root.join(source)).map_err(|err| input(source, err))?;
+    let reach = source::reach(root, source).map_err(|err| input("replay source", err))?;
     let mut named: BTreeSet<&str> = BTreeSet::from([field(&entry, "target_crate", &file)?]);
-    named
-      .extend(workspace.imported.iter().filter(|(lib, _)| mentions(&code, lib)).map(|(_, package)| package.as_str()));
+    named.extend(
+      workspace.imported.iter().filter(|(lib, _)| reach.roots.contains(*lib)).map(|(_, package)| package.as_str()),
+    );
     let named: BTreeMap<String, Package> = named
       .into_iter()
       .map(|package| {
@@ -246,8 +292,9 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
         (package.to_owned(), class)
       })
       .collect();
-    let host = if under_src(source) { Host::InCrate } else { Host::External };
-    let replay = Replay { id: id.to_owned(), host, inside: format!("runs from {source}"), named };
+    let why = reader.inside(source, &reach, &named)?;
+    let host = if why.is_some() { Host::InCrate } else { Host::External };
+    let replay = Replay { id: id.to_owned(), host, inside: why.unwrap_or_default(), named };
     by_spec.entry(field(&entry, "spec", &file)?.to_owned()).or_default().push(replay);
   }
   Ok(by_spec)
@@ -267,6 +314,9 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
       let detail = match verdict {
         | Verdict::Allowed => return None,
         | Verdict::InterfaceReplayInCrate => replay.inside.clone(),
+        | Verdict::KindUnderstated => {
+          "runs from an external test crate and names library crates only, with no hidden item".to_owned()
+        },
         | Verdict::InterfaceReplayOffSurface | Verdict::KindUndeclared => {
           format!("names {}", off_surface(replay).join(", "))
         },

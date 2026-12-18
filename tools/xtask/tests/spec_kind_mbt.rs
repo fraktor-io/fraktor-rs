@@ -171,12 +171,19 @@ fn undeclared_accepted() {
   assert_eq!(replay("undeclared_accepted"), Err(expected));
 }
 
+#[test]
+fn understated_accepted() {
+  let expected = divergence("understatedTest", 1, "KIND_UNDERSTATED crates/lib-a/specs/a.qnt");
+  assert_eq!(replay("understated_accepted"), Err(expected));
+}
+
 fn code(verdict: Verdict) -> Option<&'static str> {
   match verdict {
     | Verdict::Allowed => None,
     | Verdict::InterfaceReplayInCrate => Some("INTERFACE_REPLAY_IN_CRATE"),
     | Verdict::InterfaceReplayOffSurface => Some("INTERFACE_REPLAY_OFF_SURFACE"),
     | Verdict::KindUndeclared => Some("KIND_UNDECLARED"),
+    | Verdict::KindUnderstated => Some("KIND_UNDERSTATED"),
   }
 }
 
@@ -187,9 +194,13 @@ fn spec_kind_traces_cover_every_verdict() {
   let reported: BTreeSet<&str> =
     states().flat_map(|state| members(&state["violations"])).map(|finding| text(&finding["code"])).collect();
   assert!(states().any(|state| state["passes"] == true), "Allowed is never replayed");
-  for verdict in
-    [Verdict::Allowed, Verdict::InterfaceReplayInCrate, Verdict::InterfaceReplayOffSurface, Verdict::KindUndeclared]
-  {
+  for verdict in [
+    Verdict::Allowed,
+    Verdict::InterfaceReplayInCrate,
+    Verdict::InterfaceReplayOffSurface,
+    Verdict::KindUndeclared,
+    Verdict::KindUnderstated,
+  ] {
     assert!(code(verdict).is_none_or(|label| reported.contains(label)), "{verdict:?} is never replayed");
   }
 }
@@ -263,6 +274,10 @@ fn off_surface(package: &str) -> String {
   format!("[INTERFACE_REPLAY_OFF_SURFACE] {SPEC}: replay r names {package}")
 }
 
+fn in_crate(detail: &str) -> String {
+  format!("[INTERFACE_REPLAY_IN_CRATE] {SPEC}: replay r {detail}")
+}
+
 /// A crate of a `tools/` workspace is not in the root `cargo metadata`, and is still no library,
 /// under its `[lib] name` when it has one.
 #[test]
@@ -276,6 +291,187 @@ fn spec_kind_names_a_tool_outside_the_root_workspace() {
     ("crates/lib-a/tests/r.rs", "use renamed_tool::Probe;\n"),
   ];
   assert_eq!(first_finding(&files), off_surface("other-tool"));
+}
+
+/// Every way a source can root a path at a package names it.
+#[test]
+fn spec_kind_names_every_path_root_form() {
+  for body in [
+    "use ::demo_examples::Probe;\n",
+    "use demo_examples as ex;\n",
+    "extern crate demo_examples as ex;\n",
+    "fn f() { demo_examples :: Probe(); }\n",
+    "fn f() { assert!(::demo_examples::probe()); }\n",
+    "fn f() { return ::demo_examples::probe(); }\n",
+  ] {
+    assert_eq!(first_finding(&[("crates/lib-a/tests/r.rs", body)]), off_surface("demo-examples"), "{body}");
+  }
+}
+
+/// A comment, a string or a nested path segment of the same name is no use of the package.
+#[test]
+fn spec_kind_ignores_comments_strings_and_nested_segments() {
+  let body = "// demo_examples::Probe\nconst S: &str = \"demo_examples::Probe\";\nuse lib_a::demo_examples::Probe;\n";
+  let (code, stderr) = run_replay("interface", "crates/lib-a/tests/r.rs", &[("crates/lib-a/tests/r.rs", body)]);
+  assert_eq!((code, stderr.as_str()), (Some(0), ""));
+}
+
+/// A helper module of the test crate counts as part of the replay, by `mod` and by `#[path]`.
+#[test]
+fn spec_kind_reads_helper_modules() {
+  let helper = "use demo_examples::Probe;\n";
+  for (root_file, module) in [
+    ("mod common;\n", "crates/lib-a/tests/common/mod.rs"),
+    ("mod common;\n", "crates/lib-a/tests/common.rs"),
+    ("#[path = \"support/probe.rs\"] mod probe;\n", "crates/lib-a/tests/support/probe.rs"),
+    ("mod outer { mod inner; }\n", "crates/lib-a/tests/outer/inner.rs"),
+    ("mod outer { #[path = \"probe.rs\"] mod probe; }\n", "crates/lib-a/tests/outer/probe.rs"),
+  ] {
+    let files = [("crates/lib-a/tests/r.rs", root_file), (module, helper)];
+    assert_eq!(first_finding(&files), off_surface("demo-examples"), "{module}");
+  }
+  let nested = [
+    ("crates/lib-a/tests/r.rs", "mod common;\n"),
+    ("crates/lib-a/tests/common.rs", "mod inner;\n"),
+    ("crates/lib-a/tests/common/inner.rs", helper),
+  ];
+  assert_eq!(first_finding(&nested), off_surface("demo-examples"), "a module of a non-mod.rs file");
+}
+
+/// A test crate that compiles a file under `src/` is in-crate.
+#[test]
+fn spec_kind_rejects_a_path_include_of_src() {
+  let files = [
+    ("crates/lib-a/tests/r.rs", "#[path = \"../src/private.rs\"] mod private;\n"),
+    ("crates/lib-a/src/private.rs", "pub(crate) fn hidden() {}\n"),
+  ];
+  assert_eq!(first_finding(&files), in_crate("compiles crates/lib-a/src/private.rs"));
+}
+
+/// A source outside `src/` that the library pulls in by `#[path]` runs in-crate.
+#[test]
+fn spec_kind_rejects_a_source_the_library_includes() {
+  let files = [
+    ("crates/lib-a/tests/r.rs", ""),
+    ("crates/lib-a/src/lib.rs", "#[cfg(test)]\n#[path = \"../tests/r.rs\"]\nmod r;\n"),
+  ];
+  let expected = in_crate("runs from crates/lib-a/tests/r.rs, which crates/lib-a/src/lib.rs includes by `#[path]`");
+  assert_eq!(first_finding(&files), expected);
+}
+
+/// An item rustdoc hides, or one the `test-support` feature gates, is not public API.
+#[test]
+fn spec_kind_rejects_hidden_and_test_support_items() {
+  for (library, body, name) in [
+    (
+      "#[doc(hidden)]\npub mod test_support { pub struct Probe; }\n",
+      "use lib_a::test_support::Probe;\n",
+      "test_support",
+    ),
+    (
+      "#[cfg(feature = \"test-support\")]\npub mod support { pub struct Probe; }\n",
+      "use lib_a::support::Probe;\n",
+      "support",
+    ),
+    (
+      "pub mod api {\n  #[doc(hidden)]\n  pub fn backdoor() {}\n}\n",
+      "fn f() { lib_a::api::backdoor(); }\n",
+      "backdoor",
+    ),
+    ("#[doc(hidden)]\npub struct Probe;\n", "use lib_a::{Probe};\n", "Probe"),
+    ("#[cfg(any(test, feature = \"test-support\"))]\npub mod probes {}\n", "use lib_a::probes;\n", "probes"),
+    (
+      "pub struct S;\nimpl S {\n  #[doc(hidden)]\n  pub fn backdoor(&self) {}\n}\n",
+      "fn f(s: lib_a::S) { s.backdoor(); }\n",
+      "backdoor",
+    ),
+    (
+      "pub struct S;\n#[cfg(feature = \"test-support\")]\nimpl S {\n  pub fn poke() {}\n}\n",
+      "fn f() { lib_a::S::poke(); }\n",
+      "poke",
+    ),
+  ] {
+    let files = [("crates/lib-a/src/lib.rs", library), ("crates/lib-a/tests/r.rs", body)];
+    let detail = format!("uses `{name}` of lib-a, hidden from rustdoc or gated by `test-support`");
+    assert_eq!(first_finding(&files), in_crate(&detail), "{library}");
+  }
+}
+
+/// A hidden trait method stays hidden when types implement it, and a trait impl of the same
+/// name in another library is no visible definition either.
+#[test]
+fn spec_kind_rejects_a_hidden_trait_method_its_impls_do_not_shadow() {
+  let library = "pub trait Ctx {\n  #[doc(hidden)]\n  fn erased(&self);\n}\npub struct S;\nimpl Ctx for S {\n  fn \
+                 erased(&self) {}\n}\n";
+  let other =
+    "pub struct T;\npub trait Other {\n  fn other(&self);\n}\nimpl lib_a::Ctx for T {\n  fn erased(&self) {}\n}\n";
+  let files = [
+    ("crates/lib-a/src/lib.rs", library),
+    ("crates/lib-b/src/lib.rs", other),
+    ("crates/lib-a/tests/r.rs", "use lib_a::Ctx;\nfn f(s: lib_a::S) { s.erased(); }\n"),
+  ];
+  let detail = "uses `erased` of lib-a, hidden from rustdoc or gated by `test-support`";
+  assert_eq!(first_finding(&files), in_crate(detail));
+}
+
+/// A replay file that pulls in code by a form the reader does not follow is an input error, not
+/// a pass.
+#[test]
+fn spec_kind_fails_closed_on_unfollowed_includes() {
+  for (body, form) in [
+    ("include!(\"../src/private.rs\");\n", "`include!`"),
+    ("#[cfg_attr(test, path = \"../src/private.rs\")]\nmod private;\n", "`#[cfg_attr(..., path = ...)]`"),
+  ] {
+    let files = [("crates/lib-a/tests/r.rs", body), ("crates/lib-a/src/private.rs", "")];
+    let (code, stderr) = run_replay("interface", "crates/lib-a/tests/r.rs", &files);
+    let expected = format!(
+      "[SPEC_KIND_INPUT] replay source: crates/lib-a/tests/r.rs: uses {form}, which spec-kind does not follow; use `mod` \
+       or `#[path]` instead\n"
+    );
+    assert_eq!((code, stderr), (Some(1), expected), "{body}");
+  }
+}
+
+/// A method name another library defines visibly is ambiguous without types, and a cfg that
+/// excludes `test-support` hides nothing.
+#[test]
+fn spec_kind_admits_ambiguous_methods_and_negated_cfgs() {
+  let files = [
+    ("crates/lib-a/src/lib.rs", "pub struct S;\nimpl S {\n  #[doc(hidden)]\n  pub fn poke(&self) {}\n}\n"),
+    ("crates/lib-b/src/lib.rs", "pub trait Poke {\n  fn poke(&self);\n}\n"),
+    ("crates/lib-a/tests/r.rs", "fn f(s: lib_a::S) { s.poke(); }\n"),
+  ];
+  assert_eq!(run_replay("interface", "crates/lib-a/tests/r.rs", &files), (Some(0), String::new()));
+  let files = [
+    ("crates/lib-a/src/lib.rs", "pub struct S;\nimpl S {\n  #[doc(hidden)]\n  pub fn twin(&self) {}\n}\n"),
+    ("crates/lib-b/src/lib.rs", "pub trait Twin {\n  fn twin(&self);\n}\npub struct T;\n"),
+    ("crates/lib-a/tests/r.rs", "fn f(s: lib_a::S) { s.twin(); }\n"),
+  ];
+  assert_eq!(run_replay("interface", "crates/lib-a/tests/r.rs", &files), (Some(0), String::new()));
+  let files = [
+    ("crates/lib-a/src/lib.rs", "#[cfg(not(feature = \"test-support\"))]\npub mod api {}\n"),
+    ("crates/lib-a/tests/r.rs", "use lib_a::api;\n"),
+  ];
+  assert_eq!(run_replay("interface", "crates/lib-a/tests/r.rs", &files), (Some(0), String::new()));
+}
+
+/// A `boundary` or `impl` spec whose replay proves `interface` is reported, and the hint names no
+/// weaker kind.
+#[test]
+fn spec_kind_reports_an_understated_kind() {
+  for kind in ["boundary", "impl"] {
+    let (code, stderr) =
+      run_replay(kind, "crates/lib-a/tests/r.rs", &[("crates/lib-a/tests/r.rs", "use lib_b::Probe;\n")]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+      stderr,
+      format!(
+        "[KIND_UNDERSTATED] {SPEC}: replay r runs from an external test crate and names library crates only, with no \
+         hidden item\n  fix: set the header to `// spec-kind: interface`: the replay drives the spec through public API \
+         only\n"
+      )
+    );
+  }
 }
 
 /// No `fix:` line offers a weaker kind as a way out.
