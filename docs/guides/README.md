@@ -27,7 +27,7 @@ Replace outdated descriptions with current rules. Check Git history for path mov
 - Authoritative gate and rule mapping: [Rule-to-Enforcement Mapping in AGENTS.md](../../AGENTS.md#rule-to-enforcement-mapping)
 - Rust structural rules and checker definitions: [tools/syn-check/README.md](../../tools/syn-check/README.md), [coding-rules.md](coding-rules.md) ([日本語](coding-rules.ja.md))
 - Porting rules summary: [porting-rules.md](porting-rules.md) ([日本語](porting-rules.ja.md))
-- Design decision records: [docs/decisions/pekko-semantics-first.md](../decisions/pekko-semantics-first.md), [docs/decisions/scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md)
+- Porting, design, and type mapping: [porting-and-design.md](porting-and-design.md) ([日本語](porting-and-design.ja.md))
 - Known differences from Apache Pekko v2.0.0: [docs/pekko-differences/README.md](../pekko-differences/README.md)
 - Bug shift-left taxonomy and checks: [docs/design/bug-shift-left.md](../design/bug-shift-left.md)
 - Formal verification catch metrics (N/M): [docs/design/formal-verification-catches.md](../design/formal-verification-catches.md)
