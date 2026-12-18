@@ -172,6 +172,14 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "behavior-test-kit-effect-equality": {
+    "pbt": [
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#scheduled_is_equal_exactly_when_delay_target_and_message_are_equal",
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#watched_with_is_equal_exactly_when_target_and_message_are_equal",
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#ask_initiated_is_equal_exactly_when_target_timeout_and_response_type_are_equal"
+    ],
+    "scope": "On random pairs drawn from small domains, Scheduled, WatchedWithErased, and AskInitiated built with expected compare equal exactly when the fields of Pekko's first parameter list are equal (delay, target, and message; target and message; target, response timeout, and response type), and their getters return the values they were built with."
+  },
   "behavior-test-kit-effects-pending": {
     "exclude": "pending-issue:#1301",
     "reason": "No MBT, PBT, or Lean evidence checks the effects that the typed behavior test kit records (Effect and its payloads, including the Spawned effects) or the StubbedActorContext that records them. #1301 adds an MBT replay with negative controls and a PBT of the payload equality, and moves these rows to evidence."
