@@ -16,9 +16,7 @@
 
 //! Stream testkit probe types mirroring Pekko `org.apache.pekko.stream.testkit`.
 
-mod async_time_chain;
-mod async_time_probe;
-mod async_time_signal;
+pub mod async_time;
 mod coder_spec_texts;
 mod dispatched_future;
 pub mod graph;
@@ -37,9 +35,6 @@ mod test_subscriber;
 mod time_factor;
 mod upstream_signal;
 
-pub use async_time_chain::AsyncTimeChain;
-pub use async_time_probe::AsyncTimeProbe;
-pub use async_time_signal::AsyncTimeSignal;
 pub use coder_spec_texts::CoderSpecTexts;
 pub use dispatched_future::DispatchedFuture;
 pub use linear_stream_probe::LinearStreamProbe;

@@ -37,7 +37,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   io::{FileSourceStage, IllegalArgumentError, IoOperationIncompleteError, IoResultFuture},
-  operators::{FlowStage, ForeachSink, MapStage},
+  operators::{sink::ForeachSink, FlowStage, MapStage},
   traversal::NotUsed,
 };
 use fraktor_stream_port::{IoErrorKind, PortIoError};

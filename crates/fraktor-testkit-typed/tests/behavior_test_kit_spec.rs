@@ -38,8 +38,9 @@ use fraktor_actor_typed::{
   timer::{TimerKey, TimerMode},
 };
 use fraktor_testkit_typed::behavior_test_kit::{
-  AskInitiated, BehaviorTestKit, CapturedLogEvent, Effect, Scheduled, Spawned, SpawnedAdapter, SpawnedAnonymous,
-  SpawnedAnonymousAdapter, TestInbox,
+  effect::spawned::{Spawned, SpawnedAdapter, SpawnedAnonymous, SpawnedAnonymousAdapter},
+  effect::{AskInitiated, Effect, Scheduled},
+  BehaviorTestKit, CapturedLogEvent, TestInbox,
 };
 
 use std::any::Any;

@@ -5,8 +5,8 @@
 //! `gate` also writes which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
 //! 60 seconds, and `next` decides after each attempt whether to try the next key.
 use claude_review_domain::{
-  classify, comment, decide, in_scope, is_key_error, is_sha, marks, next_step, try_order, Association, Decision,
-  KeyChoice, KeyOrder, Request, Step, Tried, Trigger,
+  classify, comment, decide, in_scope, is_key_error, is_sha, marks, model, next_step, try_order, Decision,
+  KeyChoice, KeyOrder, Request, Step, Tried,
 };
 use serde_json::{Deserializer, Value};
 use std::{
@@ -42,20 +42,13 @@ fn items(pages: Vec<Value>) -> Vec<Value> {
   pages.into_iter().flat_map(|page| page.as_array().cloned().unwrap_or_default()).collect()
 }
 
-fn association(event: &Value) -> Association {
-  match event["comment"]["author_association"].as_str() {
-    | Some("OWNER") => Association::Owner,
-    | Some("MEMBER") => Association::Member,
-    | Some("COLLABORATOR") => Association::Collaborator,
-    | _ => Association::Other,
-  }
-}
-
-fn trigger(name: &str, event: &Value) -> Result<Trigger, Box<dyn Error>> {
+/// The workflow starts only on `pull_request` `opened` and `ready_for_review`; anything else is a
+/// misconfiguration, not a reason to review.
+fn pull_request_number(name: &str, event: &Value) -> Result<u64, Box<dyn Error>> {
   match (name, event["action"].as_str()) {
-    | ("pull_request", Some("opened")) => Ok(Trigger::Opened),
-    | ("pull_request", Some("ready_for_review")) => Ok(Trigger::ReadyForReview),
-    | ("issue_comment", Some("created")) => Ok(Trigger::Comment),
+    | ("pull_request", Some("opened" | "ready_for_review")) => {
+      Ok(event["pull_request"]["number"].as_u64().ok_or("no pull request number")?)
+    },
     | _ => Err(format!("unsupported event {name}").into()),
   }
 }
@@ -88,41 +81,31 @@ fn gate() -> Outcome {
   let name = env::var("GITHUB_EVENT_NAME")?;
   let event: Value = serde_json::from_slice(&fs::read(env::var("GITHUB_EVENT_PATH")?)?)?;
   let repository = env::var("GITHUB_REPOSITORY")?;
-  let trigger = trigger(&name, &event)?;
-  let number = event["pull_request"]["number"].as_u64().or(event["issue"]["number"].as_u64()).ok_or("no number")?;
-  let on_pull_request = trigger != Trigger::Comment || event["issue"]["pull_request"].is_object();
+  let number = pull_request_number(&name, &event)?;
   let order = order_from_env()?;
-  let mut request = Request {
-    trigger,
-    association: association(&event),
+  let var = env::var("MODEL").unwrap_or_default();
+  let model = model(&var)
+    .ok_or("CLAUDE_REVIEW_MODEL must be a model name of letters, digits, '.', '-', '_' and ':'")?
+    .to_owned();
+  let pull = head(&repository, number)?;
+  let files = items(api(&format!("repos/{repository}/pulls/{number}/files"))?);
+  let comments = items(api(&format!("repos/{repository}/issues/{number}/comments"))?);
+  let request = Request {
     key_present: order.first != KeyChoice::NoKey,
-    on_pull_request,
-    mentioned: event["comment"]["body"].as_str().is_some_and(|body| body.contains("@claude")),
-    same_repository: false,
-    in_scope: false,
-    reviewed: false,
-  };
-  let mut found = None;
-  if on_pull_request {
-    let pull = head(&repository, number)?;
-    let files = items(api(&format!("repos/{repository}/pulls/{number}/files"))?);
-    let comments = items(api(&format!("repos/{repository}/issues/{number}/comments"))?);
-    request.same_repository = pull.same_repository;
+    same_repository: pull.same_repository,
     // A rename reports its old path in `previous_filename`; moving a reviewed file out still counts.
-    request.in_scope = files.iter().any(|file| {
+    in_scope: files.iter().any(|file| {
       ["filename", "previous_filename"].iter().any(|key| file[*key].as_str().is_some_and(in_scope))
-    });
-    request.reviewed = comments.iter().any(|c| {
+    }),
+    reviewed: comments.iter().any(|c| {
       marks(c["user"]["login"].as_str().unwrap_or_default(), c["body"].as_str().unwrap_or_default(), &pull.sha)
-    });
-    found = Some(pull);
-  }
+    }),
+  };
   let decision = decide(request);
   if decision != Decision::Review {
     println!("::notice title=Claude Review::{}", decision.notice());
     return output(&[("run", "false".into()), ("reason", decision.code().into())]);
   }
-  let pull = found.ok_or("review without a pull request")?;
   let mut lines = vec![
     ("run", "true".into()),
     ("reason", decision.code().into()),
@@ -131,6 +114,7 @@ fn gate() -> Outcome {
     ("base", pull.base),
   ];
   lines.extend(order_lines(order));
+  lines.push(("model", model));
   output(&lines)
 }
 

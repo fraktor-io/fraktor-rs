@@ -25,7 +25,7 @@ use fraktor_stream_kernel::{
   async_time::{FlowWithContext, StageTimerRegistry},
   kernel::error::StreamError,
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 
 fn stage<I: Send + 'static, O: Send + 'static, C: Send + 'static>(
   flow: FlowWithContext<I, O, C>,
