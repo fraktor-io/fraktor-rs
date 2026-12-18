@@ -5,14 +5,17 @@
 //! does not expand macros, and does not resolve names.
 
 use std::{
+  io,
   path::{Path, PathBuf},
   time::Instant,
 };
 
 pub mod ast;
+mod base_files;
 mod cargo_targets;
 pub mod check_context;
 mod cohesion;
+pub mod cohesion_lock;
 pub mod layout;
 pub mod lock_issues;
 pub mod metrics;
@@ -36,6 +39,7 @@ pub mod workspace;
 pub use time_factor_helpers::non_wall_clock_call_sites;
 
 use check_context::CheckContext;
+use cohesion_lock::CohesionLock;
 use options::Options;
 use parse_failure::ParseFailure;
 use remediation::Remediation;
@@ -64,6 +68,12 @@ pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
 
 /// Check a separate source tree with its own cohesion locks, or use the workspace ratchet.
 pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<&Path>) -> Result<Report, RunError> {
+  let lock = baseline.map_or(CohesionLock::Embedded, |path| CohesionLock::External(path.into()));
+  run_with_cohesion(roots, options, &lock)
+}
+
+/// Run the checker with an explicit source for the package-cohesion lock.
+pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLock) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
   let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID]).collect();
@@ -79,6 +89,14 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
     })
     .collect();
 
+  if matches!(lock, CohesionLock::Base(_))
+    && let Some(file) = roots.iter().find(|root| !root.is_dir())
+  {
+    return Err(RunError::Io(
+      file.clone(),
+      io::Error::new(io::ErrorKind::InvalidInput, "--cohesion-base-lock requires directory roots"),
+    ));
+  }
   let files = Workspace::discover(roots)?;
   let workspace = Workspace::new();
   let cx = CheckContext { layout: options.layout, workspace: &workspace };
@@ -93,7 +111,7 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
 
   if options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == cohesion::ID)) {
     report.rules.push(cohesion::ID);
-    report.violations = cohesion::check(roots, &files, baseline)?;
+    report.violations = cohesion::check(roots, &files, lock)?;
   }
 
   for path in files {

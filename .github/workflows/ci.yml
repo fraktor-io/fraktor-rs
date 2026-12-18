@@ -522,17 +522,8 @@ jobs:
   check:
     needs: [check-tests, check-lints, pr-ci-jobs]
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -698,10 +689,14 @@ jobs:
   # (#169, #1066). Fixtures run as three since the second shard reached
   # 1161 s of its 1500 on ubuntu-latest on 2026-12-13 (#2691).
   #
-  # A PR to main that changes no Quint input runs only the MBT part (#1457):
+  # A pull request runs only the MBT part, whatever it changes, and Fraktor CI
+  # Gate requires quint-specs=false there: the spec, fixture and mutant parts
+  # check the specs themselves and run in the hourly run on main, where Quint
+  # Net opens a bug issue for a failure (owner decision of 2026-12-19; on that
+  # day the four parts took about 75 self-hosted runner-minutes per PR).
   # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
-  # quint are skipped (#959) because PRs pass Quint before enqueueing and the
-  # hourly run on main runs every part.
+  # quint are skipped (#959) because PRs pass the MBT part before enqueueing and
+  # the hourly run on main runs every part.
   # `quint` needs quint-parts and runs when it succeeded, so the chosen parts
   # run and their result is part of the workflow's result. Its `if` holds
   # `!cancelled()`: pr-ci-jobs runs only on pull_request and merge_group, and
@@ -857,12 +852,7 @@ jobs:
   pr-ci-jobs:
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read

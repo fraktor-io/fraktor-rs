@@ -27,7 +27,7 @@ use fraktor_actor_typed::{
 
 use crate::behavior_test_kit::test_inbox::{next_uid, TestInbox};
 
-/// Default name used by [`StubbedActorContext`](crate::behavior_test_kit::StubbedActorContext)
+/// Default name used by [`StubbedActorContext`](crate::behavior_test_kit::stubbed::StubbedActorContext)
 /// for its stubbed system.
 pub(crate) const DEFAULT_STUB_SYSTEM_NAME: &str = "StubbedActorContext";
 
