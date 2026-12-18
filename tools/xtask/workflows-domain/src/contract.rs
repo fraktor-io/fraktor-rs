@@ -262,6 +262,7 @@ pub const SELECTOR_TIMEOUT_MINUTES: u64 = 10;
 
 // Pin scanner guards, both ends of workflow_run routing and the Docs selector.
 // Each digest covers triggers, run-name and each job's condition, needs and outputs.
+// Docs CI also pins the gate's hygiene requirement for partial reruns.
 pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codeql.yml", "92b6d2ac540ae8e376945f41afb43a891830b40aebbf7bcc907368df50ee16fc"),
   ("codspeed.yml", "af198768a132193c463991a8f6b6a1c7308019bc0eb128143e5485c95a3d389b"),
@@ -269,7 +270,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
   ("quint-verify.yml", "c55c4814dba3e51209bb6a309d4d99612a4003aa80638e9c6765c489844ea405"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
-  ("docs-ci.yml", "2774c25716770ec99470740d51dddceaba89a77d5a4f5b6e3d44c4144c5fb419"),
+  ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
 
 pub fn pinned_files() -> impl Iterator<Item = &'static str> {

@@ -2659,7 +2659,11 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         gate = jobs["gate"]
         self.assertIn("docs-hygiene", gate["needs"])
         env = gate["steps"][0]["env"]
-        self.assertEqual(env["RUN_HYGIENE"], "${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}")
+        self.assertEqual(
+            env["RUN_HYGIENE"],
+            "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1' "
+            "&& 'false' || needs.detect-doc-changes.outputs.run_docs_hygiene }}",
+        )
         self.assertEqual(env["HYGIENE_RESULT"], "${{ needs.docs-hygiene.result }}")
 
 

@@ -217,7 +217,8 @@ fn rejects_draft_routing_drift() {
     ("security.yml", "&& 'Draft'", "&& 'Ready'"),
     ("quint-verify.yml", "&& 'Draft'", "&& 'Ready'"),
     ("quint-result-record.yml", marker, "true"),
-    ("docs-ci.yml", "&& 'false' || steps.detect", "&& 'true' || steps.detect"),
+    ("docs-ci.yml", " && github.run_attempt == '1') }}", ") }}"),
+    ("docs-ci.yml", " && github.run_attempt == '1'\n            && 'false'", "\n            && 'false'"),
   ] {
     let path = workflows.join(file);
     let original = fs::read_to_string(&path).unwrap();

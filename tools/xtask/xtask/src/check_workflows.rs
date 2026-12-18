@@ -370,7 +370,11 @@ fn draft_routing(name: &str, doc: &Value) -> Check {
   if let Some((_, expected)) = DRAFT_ROUTES.iter().find(|(file, _)| *file == name) {
     let mut jobs = Map::new();
     for (id, job) in doc["jobs"].as_object().ok_or_else(error)? {
-      jobs.insert(id.clone(), json!([job["if"], job["needs"], job["outputs"]]));
+      let mut route = vec![&job["if"], &job["needs"], &job["outputs"]];
+      if name == "docs-ci.yml" && id == "gate" {
+        route.push(&job["steps"][0]["env"]["RUN_HYGIENE"]);
+      }
+      jobs.insert(id.clone(), json!(route));
     }
     let actual = digest(&json!([doc["on"], doc["run-name"], jobs]));
     if actual != *expected {
