@@ -854,7 +854,7 @@
   },
   "metrics-kit-file-descriptor-pending": {
     "exclude": "pending-issue:#1265",
-    "reason": "No PBT, MBT, or Lean evidence checks FileDescriptorGauge::value or FileDescriptorMetricSet::gauges against Pekko FileDescriptorMetricSet. #1265 adds a PBT with negative controls and moves these rows to evidence."
+    "reason": "No PBT, MBT, or Lean evidence checks the FileDescriptorGauge and FileDescriptorMetricSet types, FileDescriptorMetricSet::new, FileDescriptorGauge::value, or FileDescriptorMetricSet::gauges against Pekko FileDescriptorMetricSet. #1265 adds a PBT with negative controls and moves these rows to evidence."
   },
   "named-execution-context": {
     "lean": [

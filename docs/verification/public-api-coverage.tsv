@@ -5748,7 +5748,7 @@ pub fn fraktor_testkit::metrics_kit::MetricsKit::timed_with_known_ops<T>(&self, 
 pub fn fraktor_testkit::metrics_kit::MetricsKit::with_output(settings: MetricsKitSettings, output: Box<dyn Write + Send>) -> Self	gap-testkit-state
 pub fn fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorGauge::value(&self) -> Result<FileDescriptorValue>	metrics-kit-file-descriptor-pending
 pub fn fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet::gauges(&self) -> [(&'static str, FileDescriptorGauge); 3]	metrics-kit-file-descriptor-pending
-pub fn fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet::new() -> Self	data-value
+pub fn fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet::new() -> Self	metrics-kit-file-descriptor-pending
 pub fn fraktor_testkit::test_actor_ref::TestActorRef::actor_ref(&self) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_actor_ref::TestActorRef::dispatcher_kind(&self) -> Option<DispatcherKind>	gap-testkit-state
 pub fn fraktor_testkit::test_actor_ref::TestActorRef::from_props<S>(system: S, props: Props) -> Self where S: StartSystem	gap-testkit-state
@@ -8793,8 +8793,8 @@ pub struct fraktor_testkit::metrics_kit::KnownOpsInTimespanTimer	gap-testkit-sta
 pub struct fraktor_testkit::metrics_kit::MetricKey	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::MetricsKit	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::MetricsKitSettings	gap-testkit-state
-pub struct fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorGauge	data-value
-pub struct fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet	data-value
+pub struct fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorGauge	metrics-kit-file-descriptor-pending
+pub struct fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet	metrics-kit-file-descriptor-pending
 pub struct fraktor_testkit::test_actor_ref::TestActorRef	gap-testkit-state
 pub struct fraktor_testkit::test_actors::EchoActor	gap-testkit-state
 pub struct fraktor_testkit::test_actors::ForwardActor	gap-testkit-state
