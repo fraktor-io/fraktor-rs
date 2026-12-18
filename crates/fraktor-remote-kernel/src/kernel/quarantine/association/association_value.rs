@@ -22,9 +22,10 @@ use alloc::collections::BTreeSet;
 
 use fraktor_remote_kernel_domain::quarantine::QuarantineStreamState;
 
-use super::{
+use super::{QuarantineNotice, QuarantineSendOutcome};
+use crate::kernel::quarantine::inbound_quarantine_check::{
   InboundEnvelopeOrigin, InboundPacket, InboundQuarantineCheck, InboundQuarantineDecision, InboundQuarantineEnvelope,
-  QuarantineNotice, QuarantineOriginPolicy, QuarantineSendOutcome,
+  QuarantineOriginPolicy,
 };
 
 /// Sans-IO quarantine state machine for one remote address association.
