@@ -884,6 +884,8 @@ pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capa
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::new(cause: Option<StreamError>) -> Self	stream-lazy-future-unfold
 pub const fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::target(&self) -> &ActorRef	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single<T: Send + 'static>() -> UniqueKillSwitchFlow<T>	stream-blueprint-reuse
+pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::MonitorFlow::new() -> Self	stream-monitor-watch-termination
+pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFlow::new() -> Self	stream-monitor-watch-termination
 pub const fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::can_complete(&self) -> bool	stream-json-framing
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::aborted_shell_count(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::batch_demand(&self) -> usize	gap-stream-runtime
@@ -1670,6 +1672,7 @@ pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
 pub enum fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::compression::InflatePhase	stream-compression-stage
+pub enum fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState<T>	stream-monitor-watch-termination
 pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult	stream-bounded-queue
 pub enum fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::hub::HubPeerStatus	stream-hub
@@ -4744,6 +4747,8 @@ pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::outcome(&
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::state(&self) -> TerminationState	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::try_complete(&self, outcome: KillSwitchOutcome) -> bool	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch::termination_signal(&self) -> &TerminationSignal	stream-kill-switch
+pub fn fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitor::state(&self) -> FlowMonitorState<T>	stream-monitor-watch-termination
+pub fn fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFuture::value(&self) -> Option<Result<(), StreamError>>	stream-monitor-watch-termination
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage::new(buffer_size: usize) -> Self	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::complete(&self) -> Result<(), StreamError>	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue::fail(&self, error: StreamError) -> Result<(), StreamError>	stream-bounded-queue
@@ -7021,6 +7026,10 @@ pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Warn	gap
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::Inflating	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadHeaders	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadTrailer	data-value
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Failed(StreamError)	stream-monitor-watch-termination
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Finished	stream-monitor-watch-termination
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Initialized	stream-monitor-watch-termination
+pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Received(T)	stream-monitor-watch-termination
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Dropped	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Enqueued	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Failure(StreamError)	stream-bounded-queue
@@ -7681,6 +7690,7 @@ pub mod fraktor_stream_kernel::kernel::compression	namespace
 pub mod fraktor_stream_kernel::kernel::dsl	namespace
 pub mod fraktor_stream_kernel::kernel::error	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control	namespace
+pub mod fraktor_stream_kernel::kernel::flow_control::monitor	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control::queue	namespace
 pub mod fraktor_stream_kernel::kernel::framing	namespace
 pub mod fraktor_stream_kernel::kernel::fusing	namespace
@@ -8401,6 +8411,10 @@ pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitchFlow<T>	
 pub struct fraktor_stream_kernel::kernel::flow_control::TerminationSignal	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitchFlow<T>	stream-map-async
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitor<T>	stream-monitor-watch-termination
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::MonitorFlow<T>	stream-monitor-watch-termination
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFlow<T>	stream-monitor-watch-termination
+pub struct fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFuture	stream-monitor-watch-termination
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedQueueStage<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::BoundedSourceQueue<T>	stream-bounded-queue
 pub struct fraktor_stream_kernel::kernel::flow_control::queue::OfferFuture	stream-bounded-queue

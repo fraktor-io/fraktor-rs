@@ -2504,6 +2504,15 @@
     ],
     "scope": "Sink.queue pull delivery, too-many-pulls rejection, upstream finish and failure answers, cancellation and abrupt stop of waiting and queued pulls, and re-entrant pull queueing."
   },
+  "stream-monitor-watch-termination": {
+    "mbt": [
+      "stream-monitor-watch-termination"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/monitor_watch_termination.qnt#invariant"
+    ],
+    "scope": "Flow.monitor and Flow.watchTermination: received elements, upstream finish and failure, normal and failing downstream cancellation causes, abrupt stop, postStop leaving results unchanged, and wakes only after the termination result is stored."
+  },
   "stream-hub": {
     "mbt": [
       "stream-hub"
