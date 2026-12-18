@@ -1282,6 +1282,101 @@ fn both_events_select_complete_suite() {
   assert!(tests.lines().any(|line| line.ends_with(" -p xtask --test pr_readiness")));
 }
 
+mod trusted_build_extract {
+  use std::{
+    collections::BTreeSet,
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+  };
+
+  fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
+  }
+
+  // Each trusted-build `tar` pattern must be `*/<dir>/*`, which extracts `<dir>/` once the tarball's
+  // top directory is stripped.
+  fn workflow_dirs() -> Vec<String> {
+    let yaml = include_str!("../../../../.github/workflows/pr-readiness.yml");
+    let line = yaml.lines().find_map(|line| line.trim().strip_prefix("- run: tar ")).unwrap();
+    let words = shlex::split(line).unwrap();
+    let (flags, patterns) = words.split_at(4);
+    assert_eq!(flags, ["-xzf", "main.tar.gz", "--strip-components=1", "--wildcards"]);
+    let dir = |p: &String| Some(p.strip_prefix("*/")?.strip_suffix("*")?.to_owned());
+    let plain = |d: &String| d.ends_with('/') && !d.contains(['*', '?', '[', '\\']);
+    let dirs: Vec<_> = patterns.iter().filter_map(dir).filter(plain).collect();
+    assert_eq!(dirs.len(), patterns.len(), "{patterns:?}");
+    dirs
+  }
+
+  fn path_deps(manifest: &toml::Table) -> Vec<String> {
+    let mut tables: Vec<&toml::Table> = vec![manifest];
+    tables.extend(manifest.get("workspace").and_then(|w| w.as_table()));
+    let targets = manifest.get("target").and_then(|t| t.as_table());
+    tables.extend(targets.into_iter().flat_map(|t| t.values()).filter_map(|t| t.as_table()));
+    let kinds = ["dependencies", "dev-dependencies", "build-dependencies"];
+    let deps = tables.into_iter().flat_map(|t| kinds.iter().filter_map(|k| t.get(*k)?.as_table()));
+    deps.flat_map(|d| d.values()).filter_map(|d| Some(d.get("path")?.as_str()?.to_owned())).collect()
+  }
+
+  fn reached_dirs() -> BTreeSet<PathBuf> {
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![repo().join("tools/xtask")];
+    while let Some(dir) = queue.pop() {
+      let dir = dir.canonicalize().unwrap();
+      if !seen.insert(dir.clone()) {
+        continue;
+      }
+      let manifest: toml::Table = fs::read_to_string(dir.join("Cargo.toml")).unwrap().parse().unwrap();
+      let members = manifest.get("workspace").and_then(|w| w.get("members")).and_then(|m| m.as_array());
+      queue.extend(members.into_iter().flatten().map(|m| dir.join(m.as_str().unwrap())));
+      queue.extend(path_deps(&manifest).into_iter().map(|p| dir.join(p)));
+    }
+    seen
+  }
+
+  fn extracted(dirs: &[String]) -> Vec<String> {
+    let out = Command::new("git").args(["ls-files", "-z"]).current_dir(repo()).output().unwrap();
+    assert!(out.status.success());
+    let files = String::from_utf8(out.stdout).unwrap();
+    let keep = |f: &&str| dirs.iter().any(|d| f.starts_with(d.as_str()));
+    files.split('\0').filter(|f| !f.is_empty()).filter(keep).map(str::to_owned).collect()
+  }
+
+  fn metadata_in_extract(dirs: &[String]) -> std::process::Output {
+    let root = tempfile::tempdir().unwrap();
+    for file in extracted(dirs) {
+      let to = root.path().join(&file);
+      fs::create_dir_all(to.parent().unwrap()).unwrap();
+      fs::copy(repo().join(&file), to).unwrap();
+    }
+    Command::new(env::var("CARGO").unwrap())
+      .args(["metadata", "--locked", "--offline", "--no-deps", "--format-version", "1", "--manifest-path"])
+      .arg(root.path().join("tools/xtask/Cargo.toml"))
+      .output()
+      .unwrap()
+  }
+
+  #[test]
+  fn extract_covers_every_local_dependency_directory() {
+    let (repo, dirs) = (repo(), workflow_dirs());
+    let extracted: BTreeSet<_> = extracted(&dirs).into_iter().collect();
+    for dir in reached_dirs() {
+      let manifest = dir.join("Cargo.toml").strip_prefix(&repo).unwrap().to_str().unwrap().to_owned();
+      assert!(extracted.contains(&manifest), "pr-readiness.yml tar extracts only {dirs:?} and misses {manifest}");
+    }
+  }
+
+  #[test]
+  fn extract_loads_the_xtask_workspace() {
+    let legacy = metadata_in_extract(&["tools/xtask/".to_owned()]);
+    assert!(!legacy.status.success());
+    assert!(String::from_utf8_lossy(&legacy.stderr).contains("tools/quint-shards-domain/Cargo.toml"));
+    let fixed = metadata_in_extract(&workflow_dirs());
+    assert!(fixed.status.success(), "{}", String::from_utf8_lossy(&fixed.stderr));
+  }
+}
+
 mod budget_trace {
   use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
   use quint_connect::*;
