@@ -289,14 +289,19 @@ EXTRA_TESTS = (
 # 10 s to 2 min each, 366 s of 397 s in all) run only when a path they read
 # changes. Their inputs are the repo files each one was seen to open or import
 # under an audit hook, widened to directories.
+_GOAL_COMPLETE_GATE_TEST_INPUTS = (
+    "ledger/tools/*",
+    "docs/goals/*",
+    "ledger/nodes.yaml",
+    "tools/pekko-source/*",
+    "scripts/local_rust_pause_guard.py",
+)
+
 SLOW_TEST_INPUTS = {
-    "ledger/tools/goal_complete_gate_test.py": (
-        "ledger/tools/*",
-        "docs/goals/*",
-        "ledger/nodes.yaml",
-        "tools/pekko-source/*",
-        "scripts/local_rust_pause_guard.py",
-    ),
+    "ledger/tools/goal_complete_gate_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
+    "ledger/tools/goal_complete_gate_lineage_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
+    "ledger/tools/goal_complete_gate_discovery_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
+    "ledger/tools/goal_complete_gate_markdown_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
     # verify_green.py runs the real tools/syn-check through cargo, which the audit hook does not see.
     "ledger/tools/verify_red_test.py": (
         "ledger/tools/*",
