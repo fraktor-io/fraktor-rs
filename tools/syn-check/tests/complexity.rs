@@ -476,3 +476,20 @@ fn findings_judged_against_a_baseline_name_that_lock() {
   assert_eq!(finding["message"], "deep cyclomatic: 17, lower lock 18");
   assert_eq!(finding["help"], "Lower this row's cap to 17 in `own.lock` so the complexity ratchet stays tight.");
 }
+
+// A root holding `crates` below a nested `tools/syn-check` must not be judged by the nested lock.
+#[test]
+fn a_crates_holding_root_below_a_nested_checkout_is_refused() {
+  let file = "tools/zz/crates/kernel/src/lib.rs";
+  let root = fixture("", &[(file, &format!("fn deep(x: Option<u32>) -> Option<u32> {{ {}x }}\n", questions(16)))]);
+  fs::create_dir_all(root.join("tools/zz/crates/kernel/crates/x")).unwrap();
+  for dir in ["tools/syn-check", "tools/zz/tools/syn-check"] {
+    fs::create_dir_all(root.join(dir)).unwrap();
+    fs::write(root.join(dir).join("complexity.lock"), "").unwrap();
+  }
+  let output = syn_check(&root, &["--format", "text", "tools/zz/crates/kernel"]);
+  fs::remove_dir_all(root).unwrap();
+  assert_eq!(output.status.code(), Some(2));
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(stderr.contains("tools/zz has its own tools/syn-check inside the checkout"), "{stderr}");
+}

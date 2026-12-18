@@ -138,13 +138,14 @@ fn measure(checkout: &Path, files: &[(PathBuf, PathBuf)], workspace: &Workspace)
 
 // Rows are keyed by paths relative to the checkout, so a `tools/syn-check` inside another
 // checkout would let its own lock repeat rows of the real one under a mirrored path. A
-// directory taken as a checkout only because it holds `crates` belongs to the outer checkout.
+// directory taken as a checkout only because it holds `crates` belongs to the outer checkout,
+// which must be unique in turn.
 fn unique_checkout(checkout: PathBuf) -> Result<PathBuf, RunError> {
   let Some(outer) = checkout.ancestors().skip(1).find(|dir| dir.join("tools/syn-check").is_dir()) else {
     return Ok(checkout);
   };
   if !checkout.join("tools/syn-check").is_dir() {
-    return Ok(outer.to_path_buf());
+    return unique_checkout(outer.to_path_buf());
   }
   let message = format!(
     "{} has its own tools/syn-check inside the checkout {}; a checkout holds one complexity lock, so delete the nested tools/syn-check",
