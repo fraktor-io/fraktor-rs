@@ -35,6 +35,8 @@
 
 Apache Pekko v2.0.0 との差異は、リポジトリ内の [`docs/pekko-differences/`](https://github.com/fraktor-io/fraktor-rs/tree/main/docs/pekko-differences) に 1 件 1 ファイルの YAML として記録しています。
 
+各機能の実装範囲は[クレート一覧](overview.ja.md)で確認できます。たとえば、永続化クレートは判定ロジックとプラグイン契約を定義していますが、ストレージの実装は含みません。
+
 各ファイルには次の 7 つの項目を書きます。
 
 | 項目 | 内容 |

@@ -64,6 +64,10 @@ cargo test -p fraktor-examples
 | `typed_receptionist` | Register services and subscribe to listings | Applied |
 | `typed_routers` | Route messages through pools and groups | Applied |
 | `typed_iot_tutorial` | Multi-level IoT hierarchy (`IotSupervisor`, `Device`, `DeviceGroup`, `DeviceManager`, `DeviceGroupQuery`) | Applied |
+| `typed_scheduler` | Schedule a message with `ActorContext::schedule_once` | Applied |
+| `typed_receive_timeout` | Set and cancel a receive timeout | Applied |
+| `typed_graceful_stop` | Wait for a worker to terminate before stopping its parent | Applied |
+| `typed_coordinated_shutdown` | Register cancellable shutdown tasks | Applied |
 
 ## Classic actor examples
 
@@ -92,6 +96,16 @@ cargo test -p fraktor-examples
 | `classic_fault_handling_sample` | End-to-end fault-handling sample (`Listener`, `Worker`, `CounterService`, `Counter`, `Storage`) | Practical |
 | `classic_mini_rate_limiter` | Rate limiter actor with token replenishment and rejection | Applied |
 | `classic_custom_routing_logic` | Custom `RoutingLogic` (`RedundancyRoutingLogic`) | Advanced |
+| `classic_dispatcher_selection` | Select a dispatcher with `Props::with_dispatcher` | Applied |
+| `classic_mailbox_selection` | Select a mailbox with `Props::with_mailbox` | Applied |
+| `classic_logging` | Check log events with `EventFilter` | Applied |
+| `classic_aggregator` | Collect hotel quotes until a timeout | Applied |
+| `classic_per_session_child` | Create a child for each session | Applied |
+| `classic_pipe_to` | Send storage replies with `AskFuture::pipe_to` | Applied |
+| `classic_tail_chopping` | Try a backup replica when the primary is slow | Applied |
+| `classic_iot_tutorial` | Manage devices in groups | Applied |
+| `classic_mini_bank_account` | Keep an account balance in memory | Applied |
+| `classic_mini_chatroom` | Handle chat sessions | Applied |
 
 ## Stream examples
 

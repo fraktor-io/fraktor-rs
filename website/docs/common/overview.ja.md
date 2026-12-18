@@ -2,9 +2,11 @@
 
 [English](overview.md) | 日本語
 
-`fraktor-rs` は [Apache Pekko](https://pekko.apache.org/) v2.0.0 のクリーンルーム Rust 移植です。`no_std` 対応のカーネルを土台に、型付きアクターランタイム、リアクティブストリームエンジン、sans-IO のリモートプロトコルカーネルを備えています。
+`fraktor-rs` は [Apache Pekko](https://pekko.apache.org/) v2.0.0 のクリーンルーム Rust 移植です。`no_std` のコアはクラシックアクターと型付きアクター、リアクティブストリーム、Artery プロトコル、永続化の判定ロジックとプラグイン契約を扱います。
 
 > **開発状況:** `fraktor-rs` は開発中です。ワークスペースの各クレートは現在 `publish = false` であり、crates.io には公開していません。
+
+ワークスペースは 28 個のライブラリクレートと `fraktor-examples` で構成されています。設定機能は計画段階で、`fraktor-config-*` クレートはまだ含まれていません。
 
 ## 主な目標
 
@@ -61,6 +63,16 @@
 | `fraktor-remote-port` | 依存を持たない sans-IO リモート境界トレイト | `no_std` |
 | `fraktor-remote-kernel-domain` | Lean 4 検証向けの純粋なリモートプロトコルモデルと判定ロジック | `no_std` |
 | `fraktor-remote-kernel` | Artery 方式のリモートプロトコルカーネル | `no_std` + `alloc` |
+| `fraktor-remote-adaptor-std` | TCP、時計、タイマー、フライトレコーダー | `std` |
+| `fraktor-remote-adaptor-tokio` | 非同期 TCP、時計、タイマー | `std` + Tokio |
+| `fraktor-remote` | 既定で `StdRemoteBundle`、`tokio` で `TokioRemoteBundle` も提供 | `std` / Tokio |
+
+### 永続化
+
+| クレート | 役割 | 実行環境 |
+|:---|:---|:---|
+| `fraktor-persistence-domain` | イベントソーシング、少なくとも 1 回の配信、`DurableStateRevision` | `no_std` |
+| `fraktor-persistence-port` | ジャーナル、スナップショット、永続状態、クエリのプラグイン契約 | `no_std` + `alloc` |
 
 ### テストキット
 
@@ -69,9 +81,10 @@
 | `fraktor-testkit` | クラシックアクターカーネル向けのテストアクターとプローブ | `std` |
 | `fraktor-testkit-typed` | `BehaviorTestKit`、`ActorTestKit`、`TestProbe`、`LoggingTestKit` | `std` |
 | `fraktor-stream-testkit` | `TestSubscriber`、`TestPublisher`、`TestSink` のストリームプローブ | `std` |
+| `fraktor-remote-testkit` | `FakeClock`、`FakeTimer`、`FakeTransport` | `std` |
 
 ## 関連ページ
 
 - [アーキテクチャ](architecture.ja.md) — 層別クレート設計、依存方向、`no_std` 境界。
 - [Pekko との違い](pekko-differences.ja.md) — 互換性の方針、Rust 向けの適応、差異の管理方法。
-- [用語集](glossary.ja.md) — アクター・ストリーム・リモート共通の基本用語。
+- [用語集](glossary.ja.md) — アクター・ストリーム・リモート・永続化に関する基本用語。

@@ -64,6 +64,10 @@ cargo test -p fraktor-examples
 | `typed_receptionist` | サービスの登録と一覧の購読 | 応用 |
 | `typed_routers` | プールとグループによるルーティング | 応用 |
 | `typed_iot_tutorial` | 多段 IoT 階層（`IotSupervisor`、`Device`、`DeviceGroup`、`DeviceManager`、`DeviceGroupQuery`） | 応用 |
+| `typed_scheduler` | `ActorContext::schedule_once` でメッセージ送信を予約する | 応用 |
+| `typed_receive_timeout` | 受信タイムアウトを設定・解除する | 応用 |
+| `typed_graceful_stop` | ワーカーの終了を待って親を停止する | 応用 |
+| `typed_coordinated_shutdown` | キャンセル可能な終了タスクを登録する | 応用 |
 
 ## クラシックアクターのサンプル
 
@@ -92,6 +96,16 @@ cargo test -p fraktor-examples
 | `classic_fault_handling_sample` | エンドツーエンド障害回復アプリ（`Listener`、`Worker`、`CounterService`、`Counter`、`Storage`） | 実践 |
 | `classic_mini_rate_limiter` | トークン補充と超過拒否を行うレートリミッター | 応用 |
 | `classic_custom_routing_logic` | 独自の `RoutingLogic`（`RedundancyRoutingLogic`） | 上級 |
+| `classic_dispatcher_selection` | `Props::with_dispatcher` でディスパッチャーを選ぶ | 応用 |
+| `classic_mailbox_selection` | `Props::with_mailbox` でメールボックスを選ぶ | 応用 |
+| `classic_logging` | `EventFilter` でログイベントを確認する | 応用 |
+| `classic_aggregator` | タイムアウトまでホテルの見積もりを集める | 応用 |
+| `classic_per_session_child` | セッションごとに子を作る | 応用 |
+| `classic_pipe_to` | `AskFuture::pipe_to` でストレージの応答を送る | 応用 |
+| `classic_tail_chopping` | 応答が遅いときに予備のレプリカへ問い合わせる | 応用 |
+| `classic_iot_tutorial` | デバイスをグループ単位で管理する | 応用 |
+| `classic_mini_bank_account` | 口座残高をメモリ上で管理する | 応用 |
+| `classic_mini_chatroom` | チャットセッションを処理する | 応用 |
 
 ## ストリームのサンプル
 

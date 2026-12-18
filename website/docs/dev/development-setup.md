@@ -36,7 +36,7 @@ bash tools/pekko-source/prepare_pekko_source.sh
 
 ## Working on Lean targets
 
-Regenerating extracted code requires Lean 4, Charon and Aeneas. Use `tools/lean/scripts/build.sh` to run these tools in a Lean slot managed by `heavy-queue`. See `docs/guides/lean-aeneas.md` in the repository for instructions.
+Use `tools/lean/scripts/build.sh` for Charon and Aeneas extraction. The script holds a machine-wide lock so only one extraction runs at a time. Leave proof builds and the axiom audit to Lean Verify in CI. See the [Lean guide](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/guides/lean-aeneas.md).
 
 ## Related guides
 

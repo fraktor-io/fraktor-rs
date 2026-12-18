@@ -2,9 +2,11 @@
 
 English | [日本語](overview.ja.md)
 
-`fraktor-rs` is a clean-room Rust port of [Apache Pekko](https://pekko.apache.org/) v2.0.0. It provides a typed-first actor runtime, a reactive stream engine, and a sans-IO remote protocol kernel built on a `no_std` core.
+`fraktor-rs` is a clean-room Rust port of [Apache Pekko](https://pekko.apache.org/) v2.0.0. Its `no_std` core covers classic and typed actors, reactive streams, the Artery protocol, and persistence decisions and plugin contracts.
 
 > **Status:** `fraktor-rs` is under active development. Workspace crates currently set `publish = false` and are not yet published to crates.io.
+
+The workspace contains 28 library crates and `fraktor-examples`. The planned configuration subsystem has no `fraktor-config-*` workspace crates yet.
 
 ## Core goals
 
@@ -61,6 +63,16 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-remote-port` | Zero-dependency sans-IO boundary traits for remoting | `no_std` |
 | `fraktor-remote-kernel-domain` | Pure remote protocol models and decision logic for Lean 4 verification | `no_std` |
 | `fraktor-remote-kernel` | Artery-style remote protocol kernel | `no_std` + `alloc` |
+| `fraktor-remote-adaptor-std` | TCP, clocks, timers, and flight recorders | `std` |
+| `fraktor-remote-adaptor-tokio` | Async TCP, clocks, and timers | `std` + Tokio |
+| `fraktor-remote` | `StdRemoteBundle` by default, `TokioRemoteBundle` with `tokio` | `std` / Tokio |
+
+### Persistence
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-persistence-domain` | Event sourcing, at-least-once delivery, and `DurableStateRevision` | `no_std` |
+| `fraktor-persistence-port` | Plugin contracts for journals, snapshots, durable state, and queries | `no_std` + `alloc` |
 
 ### Testkits
 
@@ -69,9 +81,10 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-testkit` | Test actors and probes for the classic actor kernel | `std` |
 | `fraktor-testkit-typed` | `BehaviorTestKit`, `ActorTestKit`, `TestProbe`, and `LoggingTestKit` | `std` |
 | `fraktor-stream-testkit` | `TestSubscriber`, `TestPublisher`, and `TestSink` stream probes | `std` |
+| `fraktor-remote-testkit` | `FakeClock`, `FakeTimer`, and `FakeTransport` | `std` |
 
 ## Related pages
 
 - [Architecture](architecture.md) — Layered crate design, dependency direction, and `no_std` boundaries.
 - [Pekko Differences](pekko-differences.md) — Compatibility policy, Rust adaptations, and difference tracking.
-- [Glossary](glossary.md) — Core terms used across actor, stream, and remote documentation.
+- [Glossary](glossary.md) — Core terms used across actor, stream, remote, and persistence documentation.
