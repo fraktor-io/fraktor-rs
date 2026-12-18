@@ -1,0 +1,24 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/pipe_poller.qnt",
+  "source": "crates/fraktor-actor-typed/src/internal/context/pipe_poller_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-typed/src/internal/context/pipe_poller.rs",
+    "crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs"
+  ],
+  "package": "fraktor-actor-typed",
+  "target": "fraktor_actor_typed",
+  "test": "internal::context::pipe_poller::tests::pipe_poller_rejects_each_broken_poller",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-actor-typed/tests/pipe_poller_BugWakeHandsOverTwice_traces.json",
+    "crates/fraktor-actor-typed/tests/pipe_poller_BugLoseWakeDuringPoll_traces.json",
+    "crates/fraktor-actor-typed/tests/pipe_poller_BugStopKeepsIdleFuture_traces.json",
+    "crates/fraktor-actor-typed/tests/pipe_poller_BugDoneRunPolls_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

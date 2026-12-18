@@ -17,7 +17,7 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala`
 //! (Pekko v2.0.0) onto `ArterySettings`.
 
-use fraktor_remote_kernel::kernel::artery::ArterySettings;
+use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
 use fraktor_remote_kernel_domain::framing::TcpMagic;
 
 fn magic(value: &str) -> TcpMagic {
