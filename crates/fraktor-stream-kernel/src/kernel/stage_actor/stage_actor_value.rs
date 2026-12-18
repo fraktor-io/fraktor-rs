@@ -25,7 +25,7 @@ use fraktor_stream_kernel_domain::actor_interop::TerminatedRouting;
 use super::{StageActorInput, StageActorMailbox, StageActorReceive, StreamSupervisor};
 use crate::kernel::{
   error::StreamError,
-  stage::{AsyncBinding, AsyncCallback},
+  stage::{callback::AsyncCallback, AsyncBinding},
   sync::Arc,
 };
 

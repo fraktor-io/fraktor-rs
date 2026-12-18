@@ -47,7 +47,7 @@ use fraktor_stream_kernel::{
     error::{StreamDetachedError, StreamError},
     interpreter::{Connection, GraphInterpreter},
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,
   },
 };

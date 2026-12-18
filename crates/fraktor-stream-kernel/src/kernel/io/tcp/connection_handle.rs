@@ -23,7 +23,7 @@ use fraktor_stream_port::{PortIoError, TcpConnectionPort};
 use super::TcpStageSignal;
 use crate::kernel::{
   error::StreamError,
-  stage::AsyncCallback,
+  stage::callback::AsyncCallback,
   sync::{Arc, LockCell},
 };
 

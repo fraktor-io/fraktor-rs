@@ -20,8 +20,11 @@ use core::task::Waker;
 
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
-use super::{AsyncFeedback, CallbackShared, CallbackWaker, FeedbackPromise, WakeGate};
-use crate::kernel::sync::{Arc, Weak};
+use super::{AsyncFeedback, CallbackShared, CallbackWaker, FeedbackPromise};
+use crate::kernel::{
+  stage::WakeGate,
+  sync::{Arc, Weak},
+};
 
 /// Runs a handler in its stage, safely from any thread (`getAsyncCallback(handler)`).
 ///

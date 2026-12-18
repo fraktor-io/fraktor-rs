@@ -5217,11 +5217,6 @@ pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::push
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::new(min_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::SlidingStage::new(n: usize, step: usize) -> Self	stream-window-limit-ops
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::invoke(&self, event: T)	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::invoke_with_feedback(&self, event: T) -> AsyncFeedback	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::phase(&self) -> AsyncCallbackPhase	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncCallback::queued_before_start(&self) -> usize	stream-async-callback
-pub fn fraktor_stream_kernel::kernel::stage::AsyncFeedback::value(&self) -> Option<Result<(), StreamError>>	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::AsyncInputQueue::is_empty(&self) -> bool	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::AsyncInputQueue::len(&self) -> usize	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::InHandler::on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError>	gap-stream-runtime
@@ -5280,6 +5275,11 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_pre_start(&mut self
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_stage_actor_name(&mut self, name: impl Into<String>)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_supervision_decider(&mut self, decider: SupervisionDecider)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::supervision_decider(&self) -> &SupervisionDecider	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::invoke(&self, event: T)	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::invoke_with_feedback(&self, event: T) -> AsyncFeedback	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::phase(&self) -> AsyncCallbackPhase	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncCallback::queued_before_start(&self) -> usize	stream-async-callback
+pub fn fraktor_stream_kernel::kernel::stage::callback::AsyncFeedback::value(&self) -> Option<Result<(), StreamError>>	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::actor_ref(&self) -> ActorRef	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::unwatch(&self, target: &ActorRef)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage_actor::StageActor::watch(&self, target: &ActorRef)	stream-stage-actor
@@ -7810,6 +7810,7 @@ pub mod fraktor_stream_kernel::kernel::operators::switch_map	namespace
 pub mod fraktor_stream_kernel::kernel::operators::windowing	namespace
 pub mod fraktor_stream_kernel::kernel::shape	namespace
 pub mod fraktor_stream_kernel::kernel::stage	namespace
+pub mod fraktor_stream_kernel::kernel::stage::callback	namespace
 pub mod fraktor_stream_kernel::kernel::stage_actor	namespace
 pub mod fraktor_stream_kernel::kernel::stream_ref	namespace
 pub mod fraktor_stream_kernel::kernel::substream	stream-substream-groupby-split
@@ -8643,13 +8644,13 @@ pub struct fraktor_stream_kernel::kernel::shape::InletId	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::OutletId	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::SinkShape	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::shape::SourceShape	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::stage::AsyncCallback<T>	stream-async-callback
-pub struct fraktor_stream_kernel::kernel::stage::AsyncFeedback	stream-async-callback
 pub struct fraktor_stream_kernel::kernel::stage::AsyncInputQueue	stream-async-callback
 pub struct fraktor_stream_kernel::kernel::stage::CreateContext<'a>	stream-map-async
 pub struct fraktor_stream_kernel::kernel::stage::MaterializationEnv	stream-map-async
 pub struct fraktor_stream_kernel::kernel::stage::StageContext<'a>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::stage::StageLogic	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::stage::callback::AsyncCallback<T>	stream-async-callback
+pub struct fraktor_stream_kernel::kernel::stage::callback::AsyncFeedback	stream-async-callback
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActor	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StageActorReceive	stream-stage-actor
 pub struct fraktor_stream_kernel::kernel::stage_actor::StreamSupervisor	stream-stage-actor

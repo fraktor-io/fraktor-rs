@@ -35,7 +35,7 @@ use crate::{
     error::StreamError,
     operators::{FlowStage, TypedFlowStage},
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
+    stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
     supervision::SupervisionDecider,
     sync::{Arc, LockCell},
     traversal::NotUsed,

@@ -21,7 +21,7 @@ use fraktor_stream_kernel_domain::termination_signal::TerminationState;
 
 use super::{signal_core::SignalCore, termination_listener::TerminationListener, KillSwitchOutcome};
 use crate::kernel::{
-  stage::AsyncCallback,
+  stage::callback::AsyncCallback,
   sync::{Arc, LockCell},
 };
 

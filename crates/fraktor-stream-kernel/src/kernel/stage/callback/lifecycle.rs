@@ -17,7 +17,8 @@
 //! The start and the stop of one async callback, whatever its event type
 //! (`ConcurrentAsyncCallback.onStart`, `GraphStageLogic.afterPostStop`).
 
-use super::{AsyncBinding, StopLeftovers};
+use super::StopLeftovers;
+use crate::kernel::stage::AsyncBinding;
 
 /// What the stage does with each of its async callbacks when it starts and when it stops.
 pub(crate) trait AsyncCallbackLifecycle: Send {
