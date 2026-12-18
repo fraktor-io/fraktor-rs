@@ -44,8 +44,9 @@ use crate::kernel::{
   actor::actor_ref::next_actor_ref,
   actor::scheduler::WeakScheduler,
   dispatch::{
-    DispatcherPool, LazyDispatcherExecutor, Mailbox, MailboxCell, MailboxRun, ManualExecutor, ManualTask, Next,
-    ReadyTask, RunLimits, SystemMessage, Throughput, UnboundedQueue, DEFAULT_SHUTDOWN_TIMEOUT,
+    calling_thread::{ManualExecutor, ManualTask, ReadyTask},
+    DispatcherPool, LazyDispatcherExecutor, Mailbox, MailboxCell, MailboxRun, Next, RunLimits, SystemMessage,
+    Throughput, UnboundedQueue, DEFAULT_SHUTDOWN_TIMEOUT,
   },
   executor::NoOpBoundary,
   message::Envelope,
@@ -436,7 +437,7 @@ fn replay(fixture: &str) -> Vec<(&'static str, Vec<String>)> {
 
 #[test]
 fn dispatcher_tickets_replay() {
-  for (run, differences) in replay(include_str!("../../../../fraktor-actor/tests/dispatcher_tickets_traces.json")) {
+  for (run, differences) in replay(include_str!("../../../../../fraktor-actor/tests/dispatcher_tickets_traces.json")) {
     assert!(differences.is_empty(), "{run}: {differences:?}");
   }
 }
@@ -449,7 +450,7 @@ fn dispatcher_tickets_replay() {
 #[test]
 fn dispatcher_tickets_replay_rejects_the_takes_by_mailbox_mutant() {
   let differences =
-    replay(include_str!("../../../../fraktor-actor/tests/dispatcher_tickets_takes_by_mailbox_traces.json"));
+    replay(include_str!("../../../../../fraktor-actor/tests/dispatcher_tickets_takes_by_mailbox_traces.json"));
   for (run, differences) in differences {
     assert!(differences.first().is_some_and(|text| text.starts_with("after refuseA")), "{run}: {differences:?}");
   }
@@ -457,8 +458,9 @@ fn dispatcher_tickets_replay_rejects_the_takes_by_mailbox_mutant() {
 
 #[test]
 fn dispatcher_tickets_replay_rejects_the_takes_back_while_terminating_mutant() {
-  let differences =
-    replay(include_str!("../../../../fraktor-actor/tests/dispatcher_tickets_takes_back_while_terminating_traces.json"));
+  let differences = replay(include_str!(
+    "../../../../../fraktor-actor/tests/dispatcher_tickets_takes_back_while_terminating_traces.json"
+  ));
   for (run, differences) in differences {
     assert!(differences.first().is_some_and(|text| text.starts_with("after refuseA")), "{run}: {differences:?}");
   }

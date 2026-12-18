@@ -2425,7 +2425,7 @@ mod stage3 {
   use crate::kernel::actor::Kill;
   use crate::kernel::actor::PoisonPill;
   use crate::kernel::actor::Props;
-  use crate::kernel::dispatch::ManualTask;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::event::EventClass;
   use crate::kernel::executor::Executor;
   use crate::kernel::message::Message;
@@ -7018,9 +7018,9 @@ mod closed_mailbox_system_messages {
   use crate::kernel::actor::ActorContext;
   use crate::kernel::actor::Props;
   use crate::kernel::actor::Terminated;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::dispatch::Failure;
   use crate::kernel::dispatch::Mailbox;
-  use crate::kernel::dispatch::ManualTask;
   use crate::kernel::dispatch::RestartCause;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::DeadLetterListener;
@@ -8829,7 +8829,7 @@ mod issue_444_stop_closed_child {
   use crate::kernel::actor::Actor;
   use crate::kernel::actor::ActorContext;
   use crate::kernel::actor::Props;
-  use crate::kernel::dispatch::ManualTask;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::EventClass;
   use crate::kernel::executor::Executor;

@@ -70,7 +70,7 @@ use crate::kernel::{
     dispatch_settings::{DispatchSettings, MailboxDefinition},
     Actor, ActorContext, Props,
   },
-  dispatch::{Mailbox, ManualTask, SystemMessage},
+  dispatch::{calling_thread::ManualTask, Mailbox, SystemMessage},
   event::EventClass,
   executor::Executor,
   message::Message,

@@ -116,10 +116,10 @@ use crate::kernel::{
     TerminationHookDone, TimerSchedulerImpl, UnhandledMessage, UnsupportedOperationException, WatchNotice,
   },
   dispatch::{
-    ActorInitializationException, CallingThreadRunner, CauseOrigin, DispatchFailureReporting, DispatcherKind,
-    Dispatchers, Failure, InitializationWrapper, LoggerQueue, Mailbox, MailboxCell, MailboxRun, ManualExecutor,
-    ManualTask, Next, ReadyTask, ReservationTracker, RestartCause, RunOutcome as MailboxOutcome, SystemMessage,
-    Throughput, UserTurn, DEFAULT_DISPATCHER_ID,
+    calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
+    ActorInitializationException, CauseOrigin, DispatchFailureReporting, DispatcherKind, Dispatchers, Failure,
+    InitializationWrapper, LoggerQueue, Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RestartCause,
+    RunOutcome as MailboxOutcome, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   event::{DeadLetterListener, EventStream, EventStreamBus, EventStreamBusWeak},
   executor::{
