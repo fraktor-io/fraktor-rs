@@ -60,8 +60,37 @@ def judge (facts : DirFacts) : Result Verdict := do
               then ok Verdict.Tighten
               else ok Verdict.Clean
 
+/-- [cohesion_domain::FIRST_BURN_DOWN]
+    Source: 'cohesion-domain/src/lib.rs', lines 72:0-72:38
+    Visibility: public -/
+@[global_simps, irreducible] def FIRST_BURN_DOWN : Std.U32 := 1081#u32
+
+/-- [cohesion_domain::LAST_BURN_DOWN]
+    Source: 'cohesion-domain/src/lib.rs', lines 73:0-73:37
+    Visibility: public -/
+@[global_simps, irreducible] def LAST_BURN_DOWN : Std.U32 := 1084#u32
+
+/-- [cohesion_domain::track]:
+    Source: 'cohesion-domain/src/lib.rs', lines 86:0-99:1
+    Visibility: public -/
+def track
+  (issue : Option Std.U32) (first : Std.U32) (last : Std.U32) (closed : Bool) :
+  Result Tracking
+  := do
+  match issue with
+  | none => ok Tracking.Missing
+  | some id =>
+    if id < first
+    then ok Tracking.Outside
+    else
+      if id > last
+      then ok Tracking.Outside
+      else if closed
+           then ok Tracking.Closed
+           else ok Tracking.Open
+
 /-- [cohesion_domain::is_leaf]:
-    Source: 'cohesion-domain/src/lib.rs', lines 73:0-75:1
+    Source: 'cohesion-domain/src/lib.rs', lines 103:0-105:1
     Visibility: public -/
 def is_leaf
   (test_or_output : Bool) (target_root : Bool) (module_root : Bool)

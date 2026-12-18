@@ -484,12 +484,18 @@ jobs:
           driver="$RUNNER_TEMP/syn_check_at_base.sh"
           git show "${base}:scripts/syn_check_at_base.sh" > "$driver"
           bash "$driver" "$base"
+      # Every cohesion.lock row names an open burn-down issue; `gh` reads the
+      # issue states once, and a state it cannot read fails the step (#1172).
       - name: syn checker
         id: Syn
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           for dir in crates/*/ examples; do
             cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}"
           done
+          cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- lock-issues .
       # Lists the `pub` items this PR adds, in the job summary, so that the
       # items of PRs merged in parallel can be checked for overlap (#279).
       # It only reports: it never fails the job. The checkout is the test

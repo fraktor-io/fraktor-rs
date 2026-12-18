@@ -291,6 +291,10 @@ mat.shutdown();
 
 Run `cargo run -p fraktor-examples --example stream_quickstart_sample` to see the full example. It requests two more elements and prints `items=[10, 20, 30, 40] completed=true`.
 
+## Choose a remote transport
+
+Use `fraktor_remote::StdRemoteBundle` for synchronous TCP. For asynchronous TCP, enable `tokio` on `fraktor-remote` and use `fraktor_remote::TokioRemoteBundle`. The `tokio` feature on `fraktor-actor` controls actor execution separately. For tests without sockets, use `fraktor_remote_testkit::FakeTransport`.
+
 ## Verify `no_std` embedded compatibility
 
 These commands check the sample library for the embedded target and run its test on the host.

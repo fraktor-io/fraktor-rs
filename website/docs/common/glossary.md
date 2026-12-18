@@ -22,7 +22,7 @@ The root container and runtime coordinator that owns the actor hierarchy, dispat
 
 ## Artery / Remote
 
-The Pekko v2.0.0 remoting protocol for sending actor messages across network boundaries. In `fraktor-rs`, `fraktor-remote-port`, `fraktor-remote-kernel-domain`, and `fraktor-remote-kernel` implement the remote protocol state machine (framing, handshakes, quarantine, and failure detection) in a `no_std` sans-IO core.
+Artery is Pekko’s remoting protocol. `fraktor-remote-kernel` handles framing and handshakes without opening sockets. The `fraktor-remote` bundle supplies TCP, clocks, and timers through the standard library or Tokio.
 
 ## Backpressure
 
@@ -51,6 +51,10 @@ The per-actor message queue that buffers incoming user messages and high-priorit
 ## Materializer
 
 The runtime engine that turns a declarative stream `Graph` (`Source`, `Flow`, and `Sink` blueprints) into a live, running stream execution backed by actors and returns the graph's materialized values.
+
+## Persistence plugin
+
+An implementation of a storage contract in `fraktor-persistence-port`. For example, a journal stores events and a snapshot store saves a point-in-time view of state.
 
 ## Port / Adaptor
 
