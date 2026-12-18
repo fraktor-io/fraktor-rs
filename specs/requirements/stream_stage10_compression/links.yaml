@@ -594,4 +594,4 @@ gaps:
 - id: GAP-SCO-003
   kind: pending-in-pekko
   issue: '#79'
-  note: '原典 v2.0.0 の CoderSpec.scala:93-96 は pending（FIXME）。Rust でも #1900 の URL を指定して #[ignore] とし、台帳は CoderSpec 17/18（運用判断、案 (a)）'
+  note: '原典 v2.0.0 の CoderSpec.scala:93-96 は pending（FIXME）で写さず、台帳は CoderSpec 17/18。代わりに原典の実装の振る舞い（復号済みの要素を出してから失敗する）を自前の試験 emits_decoded_prefix_then_fails_on_corrupt_subsequent_block で確かめる（#1228、#[ignore] なし）'

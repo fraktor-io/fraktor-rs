@@ -18,7 +18,8 @@
 
 use alloc::boxed::Box;
 
-use fraktor_stream_port::{PortIoError, TcpConnectionPort};
+use fraktor_stream_port::tcp::TcpConnectionPort;
+use fraktor_stream_port::PortIoError;
 
 use super::TcpStageSignal;
 use crate::kernel::{

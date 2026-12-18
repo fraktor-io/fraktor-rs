@@ -14,19 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Result of one wrap or unwrap (`SSLEngineResult`, `io_tls.qnt`).
+//! Partitioned `mapAsync` (`mapAsyncPartitioned`): the stage and its output-order policy.
 
-use crate::{TlsEngineStatus, TlsHandshakeStatus};
+mod partition_order;
+mod stage;
 
-/// Bytes consumed and produced by one engine operation, with the engine's status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TlsEngineResult {
-  /// The outcome class.
-  pub status: TlsEngineStatus,
-  /// The handshake status after the operation.
-  pub handshake_status: TlsHandshakeStatus,
-  /// Source bytes consumed.
-  pub bytes_consumed: usize,
-  /// Destination bytes produced.
-  pub bytes_produced: usize,
-}
+pub use partition_order::PartitionOrder;
+pub use stage::MapAsyncPartitionedStage;
