@@ -472,6 +472,10 @@
     ],
     "scope": "スレッドプール dispatcher の住人の出入り、停止の予約（UNSCHEDULED・SCHEDULED・RESCHEDULED）、停止の予約の拒否、実行器の作り直し、系の終了。Rust の DispatcherLifecycle の各操作が Quint の遷移を詳細化することを Lean で証明し、本物の LazyDispatcherExecutor と scheduler で再生する。"
   },
+  "dns-settings-validation": {
+    "exclude": "pending-issue:#1127",
+    "reason": "DNS の設定値を検査し、名前サーバのアドレスを解析する操作。PBT か Lean 4 による検証を #1127 で追う。"
+  },
   "event-sink-replacement": {
     "mbt": [
       "event-sink-replacement"
