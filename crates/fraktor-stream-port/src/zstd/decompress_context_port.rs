@@ -16,7 +16,8 @@
 
 //! A zstd decompression context (`ZstdDecompressCtx`).
 
-use crate::{PortIoError, ZstdDecompressProgress};
+use super::ZstdDecompressProgress;
+use crate::PortIoError;
 
 /// One zstd decompression context.
 pub trait ZstdDecompressContextPort: Send {

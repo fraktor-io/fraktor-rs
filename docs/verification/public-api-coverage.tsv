@@ -1802,7 +1802,7 @@ pub enum fraktor_stream_port::TcpCloseCommand	stream-tcp-port
 pub enum fraktor_stream_port::TcpConnectionEvent	stream-tcp-port
 pub enum fraktor_stream_port::TlsEngineStatus	stream-tls-port
 pub enum fraktor_stream_port::TlsHandshakeStatus	stream-tls-port
-pub enum fraktor_stream_port::ZstdEndDirective	stream-compression-port
+pub enum fraktor_stream_port::zstd::ZstdEndDirective	stream-compression-port
 pub enum fraktor_stream_testkit::testkit::AsyncTimeSignal<T>	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::GraphTwoStreamsPublisher	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::InterpreterTestEvent	gap-testkit-state
@@ -3030,7 +3030,7 @@ pub fn fraktor_actor_kernel::kernel::io::dns::Message::questions(&self) -> &[Que
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordType::from_code(code: u16) -> Option<Self>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::record_type(self) -> Option<RecordType>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::data(&self) -> &[u8]	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-nameserver-address
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::id_generator_policy(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::nameservers(&self) -> &NameserversSetting	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::ndots(&self) -> NdotsSetting	stored-value
@@ -3048,11 +3048,11 @@ pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::id_ge
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::name_servers(&self) -> &[SocketAddr]	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::ndots(&self) -> i32	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::negative_cache_policy(&self) -> CachePolicy	stored-value
-pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::new<H: HostDnsConfiguration + ?Sized>(config: &DnsSettingsConfig, host: &H) -> Result<Self, DnsSettingsError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::new<H: HostDnsConfiguration + ?Sized>(config: &DnsSettingsConfig, host: &H) -> Result<Self, DnsSettingsError>	dns-settings-values
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::positive_cache_policy(&self) -> CachePolicy	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::resolve_timeout(&self) -> Duration	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::search_domains(&self) -> &[String]	stored-value
-pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	dns-ttl
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::value(&self) -> Duration	stored-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
@@ -5456,21 +5456,21 @@ pub fn fraktor_stream_port::TlsEnginePort::is_inbound_done(&self) -> bool	stream
 pub fn fraktor_stream_port::TlsEnginePort::is_outbound_done(&self) -> bool	stream-tls-port
 pub fn fraktor_stream_port::TlsEnginePort::unwrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError>	stream-tls-port
 pub fn fraktor_stream_port::TlsEnginePort::wrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError>	stream-tls-port
-pub fn fraktor_stream_port::ZstdCodecFactoryPort::new_compress_context(&self) -> Box<dyn ZstdCompressContextPort>	stream-compression-port
-pub fn fraktor_stream_port::ZstdCodecFactoryPort::new_decompress_context(&self) -> Box<dyn ZstdDecompressContextPort>	stream-compression-port
-pub fn fraktor_stream_port::ZstdCodecFactoryPort::new_dict_compress(&self, dictionary: &[u8], level: i32) -> Result<Box<dyn ZstdDictCompressPort>, PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdCompressContextPort::close(&mut self)	stream-compression-port
-pub fn fraktor_stream_port::ZstdCompressContextPort::compress_stream(&mut self, input: &[u8], output: &mut [u8], directive: ZstdEndDirective) -> Result<ZstdCompressProgress, PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdCompressContextPort::load_dict_compress(&mut self, dictionary: &dyn ZstdDictCompressPort) -> Result<(), PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdCompressContextPort::load_dictionary(&mut self, dictionary: &[u8]) -> Result<(), PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdCompressContextPort::set_level(&mut self, level: i32) -> Result<(), PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdCompressContextPort::set_window_log(&mut self, window_log: i32) -> Result<(), PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdDecompressContextPort::close(&mut self)	stream-compression-port
-pub fn fraktor_stream_port::ZstdDecompressContextPort::decompress_stream(&mut self, input: &[u8], output: &mut [u8]) -> Result<ZstdDecompressProgress, PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdDecompressContextPort::load_dictionary(&mut self, dictionary: &[u8]) -> Result<(), PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdDecompressContextPort::set_window_log_max(&mut self, window_log_max: i32) -> Result<(), PortIoError>	stream-compression-port
-pub fn fraktor_stream_port::ZstdDictCompressPort::as_any(&self) -> &dyn Any	stream-compression-port
-pub fn fraktor_stream_port::ZstdDictCompressPort::close(&mut self)	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCodecFactoryPort::new_compress_context(&self) -> Box<dyn ZstdCompressContextPort>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCodecFactoryPort::new_decompress_context(&self) -> Box<dyn ZstdDecompressContextPort>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCodecFactoryPort::new_dict_compress(&self, dictionary: &[u8], level: i32) -> Result<Box<dyn ZstdDictCompressPort>, PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCompressContextPort::close(&mut self)	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCompressContextPort::compress_stream(&mut self, input: &[u8], output: &mut [u8], directive: ZstdEndDirective) -> Result<ZstdCompressProgress, PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCompressContextPort::load_dict_compress(&mut self, dictionary: &dyn ZstdDictCompressPort) -> Result<(), PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCompressContextPort::load_dictionary(&mut self, dictionary: &[u8]) -> Result<(), PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCompressContextPort::set_level(&mut self, level: i32) -> Result<(), PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdCompressContextPort::set_window_log(&mut self, window_log: i32) -> Result<(), PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdDecompressContextPort::close(&mut self)	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdDecompressContextPort::decompress_stream(&mut self, input: &[u8], output: &mut [u8]) -> Result<ZstdDecompressProgress, PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdDecompressContextPort::load_dictionary(&mut self, dictionary: &[u8]) -> Result<(), PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdDecompressContextPort::set_window_log_max(&mut self, window_log_max: i32) -> Result<(), PortIoError>	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdDictCompressPort::as_any(&self) -> &dyn Any	stream-compression-port
+pub fn fraktor_stream_port::zstd::ZstdDictCompressPort::close(&mut self)	stream-compression-port
 pub fn fraktor_stream_testkit::testkit::AsyncTimeChain::current_conn(&self) -> usize	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::AsyncTimeChain::next_stage_id(&self) -> usize	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::AsyncTimeChain::via(mut self, build: impl FnOnce(usize, usize, usize, &StageTimerRegistry) -> StageLogic) -> Self	gap-testkit-state
@@ -7556,15 +7556,15 @@ pub fraktor_stream_port::TlsHandshakeStatus::NeedTask	stream-tls-port
 pub fraktor_stream_port::TlsHandshakeStatus::NeedUnwrap	stream-tls-port
 pub fraktor_stream_port::TlsHandshakeStatus::NeedWrap	stream-tls-port
 pub fraktor_stream_port::TlsHandshakeStatus::NotHandshaking	stream-tls-port
-pub fraktor_stream_port::ZstdCompressProgress::consumed: usize	data-value
-pub fraktor_stream_port::ZstdCompressProgress::flushed: bool	data-value
-pub fraktor_stream_port::ZstdCompressProgress::produced: usize	data-value
-pub fraktor_stream_port::ZstdDecompressProgress::consumed: usize	data-value
-pub fraktor_stream_port::ZstdDecompressProgress::frame_complete: bool	data-value
-pub fraktor_stream_port::ZstdDecompressProgress::produced: usize	data-value
-pub fraktor_stream_port::ZstdEndDirective::Continue	data-value
-pub fraktor_stream_port::ZstdEndDirective::End	data-value
-pub fraktor_stream_port::ZstdEndDirective::Flush	data-value
+pub fraktor_stream_port::zstd::ZstdCompressProgress::consumed: usize	data-value
+pub fraktor_stream_port::zstd::ZstdCompressProgress::flushed: bool	data-value
+pub fraktor_stream_port::zstd::ZstdCompressProgress::produced: usize	data-value
+pub fraktor_stream_port::zstd::ZstdDecompressProgress::consumed: usize	data-value
+pub fraktor_stream_port::zstd::ZstdDecompressProgress::frame_complete: bool	data-value
+pub fraktor_stream_port::zstd::ZstdDecompressProgress::produced: usize	data-value
+pub fraktor_stream_port::zstd::ZstdEndDirective::Continue	data-value
+pub fraktor_stream_port::zstd::ZstdEndDirective::End	data-value
+pub fraktor_stream_port::zstd::ZstdEndDirective::Flush	data-value
 pub fraktor_stream_testkit::testkit::AsyncTimeSignal::Complete	gap-testkit-state
 pub fraktor_stream_testkit::testkit::AsyncTimeSignal::Error(StreamError)	gap-testkit-state
 pub fraktor_stream_testkit::testkit::AsyncTimeSignal::Next(T)	gap-testkit-state
@@ -7838,6 +7838,7 @@ pub mod fraktor_stream_kernel_domain::port	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
+pub mod fraktor_stream_port::zstd	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
 pub mod fraktor_stream_typed::actor_flow	stream-typed-actor-flow-ordering
 pub mod fraktor_stream_typed::actor_sink	stream-typed-actor-source-sink
@@ -8742,8 +8743,8 @@ pub struct fraktor_stream_port::FileWriteOptions	data-value
 pub struct fraktor_stream_port::InflateProgress	stream-compression-port
 pub struct fraktor_stream_port::PortIoError	data-value
 pub struct fraktor_stream_port::TlsEngineResult	stream-tls-port
-pub struct fraktor_stream_port::ZstdCompressProgress	stream-compression-port
-pub struct fraktor_stream_port::ZstdDecompressProgress	stream-compression-port
+pub struct fraktor_stream_port::zstd::ZstdCompressProgress	stream-compression-port
+pub struct fraktor_stream_port::zstd::ZstdDecompressProgress	stream-compression-port
 pub struct fraktor_stream_testkit::testkit::AsyncTimeChain	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::AsyncTimeProbe<S, T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::CoderSpecTexts	data-value
@@ -8958,10 +8959,10 @@ pub trait fraktor_stream_port::FileChannelPort: Send	stream-file-channel
 pub trait fraktor_stream_port::InflaterPort: Send	stream-compression-port
 pub trait fraktor_stream_port::TcpConnectionPort: Send	stream-tcp-port
 pub trait fraktor_stream_port::TlsEnginePort: Send	stream-tls-port
-pub trait fraktor_stream_port::ZstdCodecFactoryPort: Send + Sync	stream-compression-port
-pub trait fraktor_stream_port::ZstdCompressContextPort: Send	stream-compression-port
-pub trait fraktor_stream_port::ZstdDecompressContextPort: Send	stream-compression-port
-pub trait fraktor_stream_port::ZstdDictCompressPort: Send	stream-compression-port
+pub trait fraktor_stream_port::zstd::ZstdCodecFactoryPort: Send + Sync	stream-compression-port
+pub trait fraktor_stream_port::zstd::ZstdCompressContextPort: Send	stream-compression-port
+pub trait fraktor_stream_port::zstd::ZstdDecompressContextPort: Send	stream-compression-port
+pub trait fraktor_stream_port::zstd::ZstdDictCompressPort: Send	stream-compression-port
 pub trait fraktor_testkit::fraktorspec::FraktorSpecHooks	gap-testkit-state
 pub trait fraktor_testkit::test_kit::AutoPilot: Send	gap-testkit-state
 pub type fraktor_actor_kernel::kernel::actor::extension::ExtensionId::Ext	gap-actor-executor
