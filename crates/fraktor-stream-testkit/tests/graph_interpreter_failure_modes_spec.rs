@@ -29,7 +29,7 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_testkit::testkit::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
 struct FailingIn {
   fail_next: Arc<AtomicBool>,
