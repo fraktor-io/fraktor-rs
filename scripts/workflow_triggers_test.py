@@ -2050,7 +2050,8 @@ class QuintNetReport(unittest.TestCase):
     def test_the_net_runs_after_the_hourly_run_of_ci(self):
         workflow = load("quint-net.yml")
         self.assertEqual(
-            workflow["on"]["workflow_run"], {"workflows": ["CI", "Quint Verify"], "types": ["completed"], "branches": ["main"]}
+            workflow["on"]["workflow_run"],
+            {"workflows": ["CI", "Quint Verify"], "types": ["completed"], "branches": ["main"]},
         )
         job = workflow["jobs"]["report"]
         cases = (
@@ -2078,6 +2079,30 @@ class QuintNetReport(unittest.TestCase):
         self.assertNotIn(
             "issues", {k for k, v in load("ci.yml")["jobs"].get("quint", {}).get("permissions", {}).items()}
         )
+
+    def test_the_net_also_reports_a_manual_run_on_main(self):
+        # Until the schedules on main fire again (#1349), Marshal starts the runs by workflow_dispatch.
+        workflow = load("quint-net.yml")
+        report, dispatched = workflow["jobs"]["report"], workflow["jobs"]["report-dispatched"]
+        cases = (
+            ("workflow_dispatch", "main", "failure", True),
+            ("workflow_dispatch", "main", "cancelled", True),
+            ("workflow_dispatch", "main", "success", False),
+            ("workflow_dispatch", "topic", "failure", False),
+            ("schedule", "main", "failure", False),
+            ("pull_request", "main", "failure", False),
+        )
+        for event, branch, conclusion, runs in cases:
+            with self.subTest(event=event, branch=branch, conclusion=conclusion):
+                run = {"event": event, "head_branch": branch, "conclusion": conclusion}
+                self.assertEqual(evaluate(dispatched["if"], {"github": {"event": {"workflow_run": run}}}), runs)
+        for key in ("permissions", "concurrency", "runs-on", "steps"):
+            with self.subTest(key=key):
+                if key == "steps":
+                    self.assertEqual(dispatched[key][-1]["run"], report[key][-1]["run"])
+                    self.assertEqual(dispatched[key][-1]["env"], report[key][-1]["env"])
+                else:
+                    self.assertEqual(dispatched[key], report[key])
 
 
 ARM64_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
