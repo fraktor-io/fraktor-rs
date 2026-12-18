@@ -45,7 +45,7 @@ use fraktor_actor_port::ThreadFactory;
 use crate::{
   actor_ref::ActorRef,
   actor_system::{ActorSystemView, Settings},
-  adapter::{ClassicActorSystemOps, ClassicSchedulerOps, PropsAdapter},
+  adapter::{classic::ClassicActorSystemOps, ClassicSchedulerOps, PropsAdapter},
   behavior::Behavior,
   eventstream::{EventStream, EventStreamCommand},
   extension::{ExtensionId, TypedExtensionRegistry, TypedExtensionsSetup},

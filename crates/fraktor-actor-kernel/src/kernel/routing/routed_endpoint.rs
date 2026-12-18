@@ -26,7 +26,7 @@ use crate::kernel::actor::Identify;
 use crate::kernel::actor::Kill;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Terminated;
-use crate::kernel::dispatch::Mailbox;
+use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;

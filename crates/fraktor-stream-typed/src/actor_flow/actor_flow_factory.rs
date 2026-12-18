@@ -17,7 +17,7 @@
 use alloc::string::ToString;
 
 use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutException, timing::timeout::Timeout};
-use fraktor_actor_typed::{actor_ref::ActorRef, adapter::ClassicActorRefOps, pattern::StatusReply};
+use fraktor_actor_typed::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, pattern::StatusReply};
 use fraktor_stream_kernel::{
   async_map::map_async::MapAsyncStage,
   kernel::{

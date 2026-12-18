@@ -22,9 +22,9 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::cmp::Reverse;
 
+use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::ClassifiedEnvelope;
 use crate::kernel::dispatch::MessagePriority;
-use crate::kernel::dispatch::MessageQueue;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::LockCell;
@@ -40,7 +40,7 @@ use fraktor_actor_port::sync::LockFactory;
 ///
 /// The function must be a pure function of the message, as a Pekko
 /// `PriorityGenerator` is. The queue calls it in
-/// [`classify`](super::MessageQueue::classify), outside every lock.
+/// [`classify`](super::message_queue::MessageQueue::classify), outside every lock.
 pub struct PriorityQueue {
   priority: Box<dyn Fn(&Message) -> MessagePriority + Send + Sync>,
   stable: bool,

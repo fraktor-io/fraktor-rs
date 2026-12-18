@@ -30,7 +30,7 @@ use crate::{
   behavior::Behavior,
   internal::{
     adapter::{actor::ActorAdapter, carried::CarriedMessage},
-    context::{ErasedActorContext, ErasedContextView},
+    context::erased::{ErasedActorContext, ErasedContextView},
   },
   props::Props as TypedProps,
 };

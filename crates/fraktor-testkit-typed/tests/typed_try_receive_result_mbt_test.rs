@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_typed::{
-  adapter::ClassicActorContextOps,
+  adapter::classic::ClassicActorContextOps,
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget},
   context::ActorContext,
   props::Props,
