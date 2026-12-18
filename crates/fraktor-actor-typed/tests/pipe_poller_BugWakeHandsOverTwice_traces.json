@@ -1,0 +1,3 @@
+{
+"wakeHandsOverOneRunTest":[{"action":"init","st":"Scheduled","runs":1,"polls":0,"released":false,"sent":0},{"action":"runPending","st":"Idle","runs":0,"polls":1,"released":false,"sent":0},{"action":"wake","st":"Scheduled","runs":1,"polls":1,"released":false,"sent":0},{"action":"wake","st":"Scheduled","runs":2,"polls":1,"released":false,"sent":0},{"action":"runReady","st":"Done","runs":1,"polls":2,"released":true,"sent":1}]
+}
