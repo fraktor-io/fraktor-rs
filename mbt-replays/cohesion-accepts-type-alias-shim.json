@@ -11,6 +11,5 @@
   "generator": "tools/syn-check/examples/cohesion_traces.rs",
   "role": "negative",
   "test": "accepts_type_alias_shim",
-  "fixture": "tools/syn-check/tests/cohesion_traces.json",
-  "selection_tracking_issue": 916
+  "fixture": "tools/syn-check/tests/cohesion_traces.json"
 }

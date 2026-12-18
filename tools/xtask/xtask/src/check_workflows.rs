@@ -122,18 +122,21 @@ fn digest(value: &Value) -> String {
 
 fn steps_match(job: &Value, expected: &[(&str, &str)]) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
-  steps.len() == expected.len()
-    && steps.iter().zip(expected).all(|(step, (name, hash))| {
-      let mut normalized = step.clone();
-      if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
-        normalized["uses"] = json!(action);
-      }
-      if digest(&normalized) != *hash {
-        eprintln!("expected reviewed step: {name}");
-        return false;
-      }
-      true
-    })
+  let reviewed = steps.iter().zip(expected).all(|(step, (name, hash))| {
+    let mut normalized = step.clone();
+    if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
+      normalized["uses"] = json!(action);
+    }
+    if digest(&normalized) != *hash {
+      eprintln!("expected reviewed step: {name}");
+      return false;
+    }
+    true
+  });
+  if reviewed && steps.len() != expected.len() {
+    eprintln!("expected {} reviewed steps, found {}", expected.len(), steps.len());
+  }
+  reviewed && steps.len() == expected.len()
 }
 
 fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {

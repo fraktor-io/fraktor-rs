@@ -12,6 +12,7 @@ impl CheckPlan {
       | Obligation::Draft
       | Obligation::Workflow
       | Obligation::Shards
+      | Obligation::SynTests
       | Obligation::Replays => LaneAssignment::Tests,
       | Obligation::Docs
       | Obligation::Clippy
@@ -25,7 +26,6 @@ impl CheckPlan {
       | Obligation::Architecture
       | Obligation::Hosts
       | Obligation::Manifest
-      | Obligation::SynTests
       | Obligation::Suppression
       | Obligation::BaseSyn
       | Obligation::Syn => LaneAssignment::Lints,
@@ -39,6 +39,7 @@ impl CheckPlan {
     Obligation::Draft,
     Obligation::Workflow,
     Obligation::Shards,
+    Obligation::SynTests,
     Obligation::Replays,
     Obligation::Docs,
     Obligation::Clippy,
@@ -52,7 +53,6 @@ impl CheckPlan {
     Obligation::Architecture,
     Obligation::Hosts,
     Obligation::Manifest,
-    Obligation::SynTests,
     Obligation::Suppression,
     Obligation::BaseSyn,
     Obligation::Syn,
