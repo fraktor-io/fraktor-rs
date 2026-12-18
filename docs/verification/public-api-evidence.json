@@ -2559,6 +2559,10 @@
     ],
     "scope": "MergeHub admission, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
   },
+  "stream-testkit-state-pending": {
+    "exclude": "pending-issue:#1267",
+    "reason": "Stateful stream test APIs (graph kit, async_time probes, TestPublisher, TestSubscriber) hold their own receive queues, clock, terminal signals and event logs. No replaying evidence covers them yet; #1267 adds MBT evidence for queue order, clock advance, terminal signals and recording."
+  },
   "stream-zip-unzip-alignment": {
     "mbt": [
       "stream-zip-unzip-alignment"

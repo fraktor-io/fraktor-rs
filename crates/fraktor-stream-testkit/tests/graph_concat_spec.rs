@@ -29,9 +29,10 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{Concat, GraphDsl, Inlet, Outlet},
   stage::MaterializationEnv,
 };
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 use fraktor_stream_testkit::testkit::{
-  GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher,
-  GraphTwoStreamsSetup as Setup, GraphVecSource, InterpreterTestEvent,
+  GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
+  GraphVecSource,
 };
 
 const LIMIT: usize = 10_000;

@@ -38,7 +38,7 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_testkit::testkit::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
 #[derive(Debug)]
 struct TestException(&'static str);

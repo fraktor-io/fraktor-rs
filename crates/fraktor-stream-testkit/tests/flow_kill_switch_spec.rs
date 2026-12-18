@@ -42,7 +42,8 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, InterpreterTestEvent, LinearStreamProbe};
+use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
+use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, LinearStreamProbe};
 
 const LIMIT: usize = 10_000;
 

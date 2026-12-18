@@ -32,9 +32,10 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 use fraktor_stream_testkit::testkit::{
-  GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher,
-  GraphTwoStreamsSetup as Setup, GraphVecSource, InterpreterTestEvent,
+  GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
+  GraphVecSource,
 };
 
 const LIMIT: usize = 10_000;
