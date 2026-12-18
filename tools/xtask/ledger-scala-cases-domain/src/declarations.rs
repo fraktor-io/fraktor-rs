@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Counting the ScalaTest declarations on one line, with the number of characters examined.
 
+use alloc::{vec, vec::Vec};
+
 use crate::{
   bound::within_bound,
   chars::{is_space, is_word},
@@ -20,8 +22,8 @@ pub enum LineDeclarations {
 /// `in`, `ignore`, a heading keyword with its brace, `taggedAs ... in`, the dot syntax
 /// (`"..".can {`), or a single-line concatenation (`"a" + name in ...`).
 pub fn count_declarations(line: &str) -> LineDeclarations {
-  let chars: alloc::vec::Vec<char> = line.chars().collect();
-  let mut scan = Scan { s: &chars, steps: 0, exceeded: false };
+  let chars: Vec<char> = line.chars().collect();
+  let mut scan = Scan::new(&chars);
   let count = scan.declarations();
   if scan.exceeded {
     LineDeclarations::Exceeded
@@ -34,13 +36,43 @@ const ATOM_STOP: &str = ";{},()+.";
 const PAREN_STOP: &str = ";{}()";
 const AFTER_SPACE_STOP: &str = "+;{},)]";
 
-struct Scan<'a> {
-  s:        &'a [char],
-  steps:    usize,
-  exceeded: bool,
+/// A result for each position of the line, computed at most once. Every sub-result the scan asks
+/// for again is a function of its start position alone, so remembering it keeps the scan
+/// linear: a line of string literals each followed by `taggedAs` used to walk to the end of the
+/// line once per literal.
+struct Memo<T>(Vec<Option<T>>);
+
+impl<T: Copy> Memo<T> {
+  fn new(len: usize) -> Self {
+    Memo(vec![None; len + 2])
+  }
+
+  fn get(&self, i: usize) -> Option<T> {
+    self.0.get(i).copied().flatten()
+  }
+
+  fn set(&mut self, i: usize, value: T) {
+    if let Some(slot) = self.0.get_mut(i) {
+      *slot = Some(value);
+    }
+  }
 }
 
-impl Scan<'_> {
+struct Scan<'a> {
+  s:         &'a [char],
+  steps:     usize,
+  exceeded:  bool,
+  space_end: Memo<usize>,
+  keyword:   Memo<Option<usize>>,
+  tagged:    Memo<Option<usize>>,
+}
+
+impl<'a> Scan<'a> {
+  fn new(s: &'a [char]) -> Self {
+    let len = s.len();
+    Scan { s, steps: 0, exceeded: false, space_end: Memo::new(len), keyword: Memo::new(len), tagged: Memo::new(len) }
+  }
+
   /// The character at `i`, counted as one examination. Past the bound every examination
   /// reads as the end of the line, so every loop of the scan ends.
   fn at(&mut self, i: usize) -> Option<char> {
@@ -63,11 +95,21 @@ impl Scan<'_> {
     lit.chars().enumerate().all(|(k, c)| self.is(i + k, c))
   }
 
-  fn skip_space(&mut self, mut i: usize) -> usize {
-    while self.at(i).is_some_and(is_space) {
+  fn skip_space(&mut self, start: usize) -> usize {
+    let mut i = start;
+    let end = loop {
+      if let Some(end) = self.space_end.get(i) {
+        break end;
+      }
+      if !self.at(i).is_some_and(is_space) {
+        break i;
+      }
       i += 1;
+    };
+    for k in start..=i {
+      self.space_end.set(k, end);
     }
-    i
+    end
   }
 
   fn word(&mut self, i: usize, word: &str) -> Option<usize> {
@@ -181,7 +223,12 @@ impl Scan<'_> {
 
   /// `(in|ignore)\b` or a heading keyword with its brace.
   fn keyword(&mut self, i: usize) -> Option<usize> {
-    ["in", "ignore"].iter().find_map(|w| self.word(i, w)).or_else(|| self.heading_block(i))
+    if let Some(end) = self.keyword.get(i) {
+      return end;
+    }
+    let end = ["in", "ignore"].iter().find_map(|w| self.word(i, w)).or_else(|| self.heading_block(i));
+    self.keyword.set(i, end);
+    end
   }
 
   /// `[[.]taggedAs ... (\s+|.\s*)]keyword` at `i`.
@@ -195,17 +242,27 @@ impl Scan<'_> {
     dotted.or_else(|| self.tagged(i)).or_else(|| self.keyword(i))
   }
 
+  /// `taggedAs\b[^{;]*?(\s+|\.\s*)keyword` at `i`: the first keyword after the tag, before a
+  /// brace or a semicolon.
   fn tagged(&mut self, i: usize) -> Option<usize> {
-    let mut k = self.word(i, "taggedAs")?;
-    loop {
+    let start = self.word(i, "taggedAs")?;
+    let mut k = start;
+    let end = loop {
+      if let Some(end) = self.tagged.get(k) {
+        break end;
+      }
       if let Some(end) = self.separated_keyword(k) {
-        return Some(end);
+        break Some(end);
       }
       match self.at(k) {
         | Some(c) if c != '{' && c != ';' => k += 1,
-        | _ => return None,
+        | _ => break None,
       }
+    };
+    for p in start..=k {
+      self.tagged.set(p, end);
     }
+    end
   }
 
   fn separated_keyword(&mut self, k: usize) -> Option<usize> {
