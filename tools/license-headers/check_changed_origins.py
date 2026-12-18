@@ -12,7 +12,8 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
 
 - 一覧そのもの：base の一覧に無い path の行を足さない（manifest-row-added）。新しいファイルは上の
   確かめで足りるので、一覧に行は要らない。行を足すと、並行の PR が同じ一覧の同じあたりを書き換えて
-  競合する（#1416）。
+  競合する（#1416）。ただし、中身を変えずに `git mv` したファイルの行は、path だけを新しい path に
+  書き換えてよい（他の列はそのまま。#1077）。
 
 帰属の判定の規則は分類スクリプト（案 B の引き継ぎ）と同じものを使う。例外の仕組みは無い。
 落ちたら直すか、表示を替える正当な理由があるならレビュー担当経由でオーナーに上げて決めてもらう。
@@ -33,8 +34,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from header_check import _check_c6
-from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from baseline_renames import pure_renames  # noqa: E402
+from header_check import _check_c6  # noqa: E402
+from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header  # noqa: E402
 
 ZERO_SHA = "0" * 40
 MANIFEST = "docs/design/issue-206-file-origin.tsv"
@@ -127,21 +131,26 @@ def lost_notice_errors(repo, base, changes):
     return errors
 
 
-def manifest_paths(text):
+def manifest_rows(text):
     rows = csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE)
-    return {row["path"] for row in rows if row.get("path")}
+    return {row["path"]: row for row in rows if row.get("path")}
 
 
 def added_row_errors(repo, base):
-    """base の一覧に無い path の行を、今の一覧に足していないか（#1416）。"""
+    """base の一覧に無い path の行を、今の一覧に足していないか（#1416）。中身を変えない `git mv` の行の付け替えは許す（#1077）。"""
     current = repo / MANIFEST
     shown = git(repo, "show", f"{base}:{MANIFEST}", check=False)
     if not current.is_file() or shown.returncode != 0:
         return []
-    added = manifest_paths(current.read_text(encoding="utf-8")) - manifest_paths(shown.stdout)
+    now = manifest_rows(current.read_text(encoding="utf-8"))
+    before = manifest_rows(shown.stdout)
+    added = now.keys() - before.keys()
+    moves = pure_renames(repo, base, added, before.keys() - now.keys())
     return [
-        f"manifest-row-added {path}: {MANIFEST} に行を足さない（新しいファイルはヘッダーと上の確かめで足りる。#1416）"
+        f"manifest-row-added {path}: {MANIFEST} に行を足さない（新しいファイルはヘッダーと上の確かめで足りる。#1416。"
+        "中身を変えずに git mv したファイルなら、元の行の path だけを書き換える。#1077）"
         for path in sorted(added)
+        if path not in moves or {**now[path], "path": moves[path]} != before[moves[path]]
     ]
 
 

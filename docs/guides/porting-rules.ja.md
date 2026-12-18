@@ -27,6 +27,7 @@ Pekko v2.0.0 のテストを正とする規約の要約です。決定文書（`
 ## クレート構成と所有権モデル
 
 - ライブラリ本体の Pekko モジュールは `crates/` のクレートに対応させる。crate の構成（#931）、Port & Adaptor、製品コードと試験の決まりは [coding-rules.ja.md](coding-rules.ja.md) に従う。ルールの正はチェッカー側。
+- **Pekko のソースファイルごとのモジュール（#1077）**：Pekko の 1 つのソースファイルから 2 つ以上の公開型を移植するときは、それらの型を、そのファイル名を snake case にしたサブモジュールの末端に置く（例：`FSM.scala` の型は `fsm.rs` を入口にした `fsm/` の下に置く）。公開型を 1 つだけ移植するソースファイルは、パッケージのモジュールの末端に置く。置き方はそのファイルの最初の型を移植するときに決める。これで、パッケージは `tools/syn-check` の `package-cohesion` の上限に収まる（[tools/syn-check/README.md](../../tools/syn-check/README.md#package-cohesion-と-cohesionlock)）。
 - **所有権モデル（accepted）**：
   - 既定は executor の単独所有＋ハンドル型。`ActorRef` の等しさとハッシュは id と世代で決まる。複数スレッドの dispatcher では送り先に `Arc<Mailbox>` を持ってよい（`docs/decisions/ownership-model-arc-overhead.md`）。`Context` は保持させず処理時に `&mut` で貸し出す。
   - `Arc` / `Rc` は共有せざるを得ない場所（制御プレーン、スレッド境界の送信端、`Weak` 戻り辺）に限る。`Rc` はシャード内のみ。

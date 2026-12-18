@@ -27,6 +27,7 @@ Summary of porting rules grounded in Apache Pekko v2.0.0 test specs. When a summ
 ## Crate Layout and Ownership Model
 
 - Map upstream Pekko library modules to crates under `crates/`. Follow [coding-rules.md](coding-rules.md) for crate boundaries, Port & Adaptor separation, and `tools/syn-check` rules.
+- **Module per Pekko source file (#1077)**: When more than one public type is ported from one Pekko source file, those types become leaves of a submodule named after that file in snake case (for example, the types of `FSM.scala` go under `fsm/`, with `fsm.rs` as its entry point). A Pekko source file from which only one public type is ported becomes a leaf of the package module. Decide the placement when the first type of the file is ported. This keeps a package within the `package-cohesion` limits of `tools/syn-check` (see [tools/syn-check/README.md](../../tools/syn-check/README.md#package-cohesion-と-cohesionlock)).
 - **Ownership model (accepted)**:
   - Default to single ownership in the executor plus handle types. `ActorRef` equality and hashing are defined by ID and incarnation/generation. Multi-threaded dispatchers may hold `Arc<Mailbox>` on the sender side (`docs/decisions/ownership-model-arc-overhead.md`). Never store `Context`; borrow it as `&mut` during message handling.
   - Restrict `Arc` / `Rc` to unavoidable sharing boundaries (control plane, cross-thread sender handles, `Weak` back-edges). Use `Rc` only within a single shard.
