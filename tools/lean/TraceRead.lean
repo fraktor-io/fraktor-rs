@@ -3,6 +3,7 @@ import TraceRead.Funs
 
 open Aeneas Aeneas.Std Result
 open trace_read_domain trace_read_domain.context trace_read_domain.observation
+open trace_read_domain.condition trace_read_domain.closure_site trace_read_domain.callee
 
 namespace TraceRead
 
@@ -33,5 +34,40 @@ theorem driver_read_iff (c : Context) (d p : Bool) :
 theorem mutant_read_iff (c : Context) (n d : Bool) :
     mutant_read c n d = ok true ↔ c ≠ .Fixture ∧ n = true ∧ d = true := by
   cases c <;> cases n <;> cases d <;> simp [mutant_read]
+
+-- `all()` starts from `Always` and `any()` from `Never`: each is the identity of its fold.
+theorem cfg_fold_identity (c : Condition) :
+    cfg_all .Always c = ok c ∧ cfg_any .Never c = ok c := by
+  cases c <;> exact ⟨rfl, rfl⟩
+
+theorem cfg_all_never_iff (a b : Condition) :
+    cfg_all a b = ok .Never ↔ a = .Never ∨ b = .Never := by
+  cases a <;> cases b <;> simp [cfg_all]
+
+theorem cfg_any_never_iff (a b : Condition) :
+    cfg_any a b = ok .Never ↔ a = .Never ∧ b = .Never := by
+  cases a <;> cases b <;> simp [cfg_any]
+
+theorem cfg_not_never_iff (c : Condition) :
+    cfg_not c = ok .Never ↔ c = .Always := by
+  cases c <;> simp [cfg_not]
+
+-- A statement is skipped exactly when its cfg is known false or an earlier statement diverged.
+theorem statement_runs_iff (c : Condition) (diverged : Bool) :
+    statement_runs c diverged = ok true ↔ c ≠ .Never ∧ diverged = false := by
+  cases c <;> cases diverged <;> simp [statement_runs]
+
+theorem branch_runs_iff (c : Condition) (then_branch : Bool) :
+    branch_runs c then_branch = ok true ↔
+      c = .Unknown ∨ (c = .Always ∧ then_branch = true) ∨ (c = .Never ∧ then_branch = false) := by
+  cases c <;> cases then_branch <;> simp [branch_runs]
+
+theorem closure_runs_iff (s : ClosureSite) (mentioned : Bool) :
+    closure_runs s mentioned = ok true ↔ s = .Operand ∨ (s = .Bound ∧ mentioned = true) := by
+  cases s <;> cases mentioned <;> simp [closure_runs]
+
+theorem runner_call_iff (c : Callee) :
+    runner_call c = ok true ↔ c = .Support := by
+  cases c <;> simp [runner_call]
 
 end TraceRead

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve the second argument of run_test without treating unrelated fields as paths.
 use syn::{visit::Visit, Expr, ExprCall, ExprLit, ExprStruct, ItemConst, Lit, LitStr, Member, Stmt, Type};
-use trace_read_domain::{configured_read, mutant_read, resolve, ConfigKind, SpecSource};
+use trace_read_domain::{configured_read, mutant_read, resolve, runner_call, ConfigKind, SpecSource};
 
 use super::{Scan, Scope};
 
@@ -115,7 +115,7 @@ impl Scan<'_> {
     let (f, mut scopes) = if let Some(i) = local {
       let Some(Some(f)) = self.locals[i].functions.get(&name) else { return false };
       (f, self.locals[..=i].to_vec())
-    } else if name == "named_mbt_config" {
+    } else if name == "named_mbt_config" && runner_call(self.index.callee(&name)) {
       return call.args.len() == 3 && self.spec_matches(&call.args[0]);
     } else {
       let Some(id) = path.path.get_ident() else { return false };

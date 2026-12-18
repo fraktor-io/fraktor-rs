@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Read what the syntax alone says about whether code runs: `cfg` predicates, literal
+//! conditions and statements after a diverging one (#1329).
+use syn::{punctuated::Punctuated, Attribute, Expr, ExprLit, Item, Lit, Macro, Meta, Stmt, Token};
+use trace_read_domain::{cfg_all, cfg_any, cfg_not, statement_runs, Condition};
+
+const DIVERGING_MACROS: [&str; 4] = ["panic", "unreachable", "todo", "unimplemented"];
+
+fn predicate(meta: &Meta) -> Condition {
+  let Meta::List(list) = meta else { return Condition::Unknown };
+  let Ok(args) = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) else {
+    return Condition::Unknown;
+  };
+  if list.path.is_ident("all") {
+    args.iter().fold(Condition::Always, |acc, arg| cfg_all(acc, predicate(arg)))
+  } else if list.path.is_ident("any") {
+    args.iter().fold(Condition::Never, |acc, arg| cfg_any(acc, predicate(arg)))
+  } else if list.path.is_ident("not") && args.len() == 1 {
+    cfg_not(predicate(&args[0]))
+  } else {
+    Condition::Unknown
+  }
+}
+
+/// `cfg!(..)` and `#[cfg(..)]` take the same predicate; wrap it to reuse `all`.
+fn cfg_tokens(tokens: &proc_macro2::TokenStream) -> Condition {
+  syn::parse2::<Meta>(quote::quote!(all(#tokens))).map_or(Condition::Unknown, |meta| predicate(&meta))
+}
+
+fn cfg(attrs: &[Attribute]) -> Condition {
+  attrs.iter().filter(|a| a.path().is_ident("cfg")).fold(Condition::Always, |acc, attr| {
+    let value = match &attr.meta {
+      | Meta::List(list) => cfg_tokens(&list.tokens),
+      | _ => Condition::Unknown,
+    };
+    cfg_all(acc, value)
+  })
+}
+
+pub(super) fn compiled(attrs: &[Attribute]) -> bool {
+  statement_runs(cfg(attrs), false)
+}
+
+pub(super) fn item_attrs(item: &Item) -> &[Attribute] {
+  match item {
+    | Item::Fn(f) => &f.attrs,
+    | Item::Const(c) => &c.attrs,
+    | Item::Static(s) => &s.attrs,
+    | Item::Mod(m) => &m.attrs,
+    | Item::Use(u) => &u.attrs,
+    | Item::Macro(m) => &m.attrs,
+    | _ => &[],
+  }
+}
+
+fn expr_attrs(expr: &Expr) -> &[Attribute] {
+  match expr {
+    | Expr::Call(e) => &e.attrs,
+    | Expr::MethodCall(e) => &e.attrs,
+    | Expr::Macro(e) => &e.attrs,
+    | Expr::Block(e) => &e.attrs,
+    | Expr::If(e) => &e.attrs,
+    | Expr::ForLoop(e) => &e.attrs,
+    | Expr::While(e) => &e.attrs,
+    | Expr::Loop(e) => &e.attrs,
+    | Expr::Match(e) => &e.attrs,
+    | Expr::Closure(e) => &e.attrs,
+    | Expr::Assign(e) => &e.attrs,
+    | Expr::Unsafe(e) => &e.attrs,
+    | Expr::Path(e) => &e.attrs,
+    | _ => &[],
+  }
+}
+
+/// The `cfg` that decides whether the statement is compiled at all.
+pub(super) fn statement_cfg(stmt: &Stmt) -> Condition {
+  match stmt {
+    | Stmt::Local(local) => cfg(&local.attrs),
+    | Stmt::Item(item) => cfg(item_attrs(item)),
+    | Stmt::Expr(expr, _) => cfg(expr_attrs(expr)),
+    | Stmt::Macro(mac) => cfg(&mac.attrs),
+  }
+}
+
+fn diverging_macro(mac: &Macro) -> bool {
+  mac.path.segments.last().is_some_and(|s| DIVERGING_MACROS.iter().any(|name| s.ident == name))
+}
+
+/// A statement that never completes, so its block's later statements never run.
+pub(super) fn diverges(stmt: &Stmt) -> bool {
+  match stmt {
+    | Stmt::Expr(Expr::Return(_) | Expr::Break(_) | Expr::Continue(_), _) => true,
+    | Stmt::Expr(Expr::Macro(mac), _) => diverging_macro(&mac.mac),
+    | Stmt::Macro(mac) => diverging_macro(&mac.mac),
+    | _ => false,
+  }
+}
+
+/// A literal `true` or `false`, or `cfg!(..)`, decides an `if` or `while` before it runs.
+pub(super) fn condition(expr: &Expr) -> Condition {
+  match expr {
+    | Expr::Lit(ExprLit { lit: Lit::Bool(value), .. }) => {
+      if value.value {
+        Condition::Always
+      } else {
+        Condition::Never
+      }
+    },
+    | Expr::Macro(mac) if mac.mac.path.is_ident("cfg") => cfg_tokens(&mac.mac.tokens),
+    | Expr::Paren(inner) => condition(&inner.expr),
+    | _ => Condition::Unknown,
+  }
+}

@@ -16,7 +16,7 @@ FIXTURE = Fixture(
                 (
                     'r == "direct"',
                     'r == "direct" or rebindings.contains(r) or shadowed.contains(r) or deadCode.contains(r) or '
-                    'localRunners.contains(r) or '
+                    "localRunners.contains(r) or "
                     'Set("unused", "unusedNamed", "shadowSpec", "loopShadow", '
                     '"tupleShadow", "closureShadow").contains(r)',
                 ),

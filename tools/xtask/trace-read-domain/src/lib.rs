@@ -2,10 +2,16 @@
 //! Trace evidence available from a replay test and its reachable expressions.
 #![no_std]
 
+mod callee;
+mod closure_site;
+mod condition;
 mod config_kind;
 mod context;
 mod observation;
 mod spec_source;
+pub use callee::Callee;
+pub use closure_site::ClosureSite;
+pub use condition::Condition;
 pub use config_kind::ConfigKind;
 pub use context::Context;
 pub use observation::Observation;
@@ -59,5 +65,68 @@ pub fn mutant_read(ctx: Context, negative: bool, derived: bool) -> bool {
   match ctx {
     | Context::Fixture => false,
     | _ => negative && derived,
+  }
+}
+
+/// `cfg(all(..))` folds its predicates from `Always`: one `Never` makes it `Never`.
+pub fn cfg_all(acc: Condition, next: Condition) -> Condition {
+  match (acc, next) {
+    | (Condition::Never, _) | (_, Condition::Never) => Condition::Never,
+    | (Condition::Always, Condition::Always) => Condition::Always,
+    | _ => Condition::Unknown,
+  }
+}
+
+/// `cfg(any(..))` folds its predicates from `Never`: one `Always` makes it `Always`.
+pub fn cfg_any(acc: Condition, next: Condition) -> Condition {
+  match (acc, next) {
+    | (Condition::Always, _) | (_, Condition::Always) => Condition::Always,
+    | (Condition::Never, Condition::Never) => Condition::Never,
+    | _ => Condition::Unknown,
+  }
+}
+
+/// `cfg(not(..))` swaps a known predicate and keeps an unknown one.
+pub fn cfg_not(value: Condition) -> Condition {
+  match value {
+    | Condition::Always => Condition::Never,
+    | Condition::Never => Condition::Always,
+    | Condition::Unknown => Condition::Unknown,
+  }
+}
+
+/// A statement runs when its `cfg` is not known false and no earlier statement of its block
+/// diverged.
+pub fn statement_runs(cfg: Condition, diverged: bool) -> bool {
+  match cfg {
+    | Condition::Never => false,
+    | _ => !diverged,
+  }
+}
+
+/// A branch runs unless its condition is known to select the other branch.
+pub fn branch_runs(known: Condition, then_branch: bool) -> bool {
+  match known {
+    | Condition::Always => then_branch,
+    | Condition::Never => !then_branch,
+    | Condition::Unknown => true,
+  }
+}
+
+/// A closure operand is taken as called. A `let`-bound closure runs only once its name is
+/// mentioned again, and a closure statement is dropped without a call.
+pub fn closure_runs(site: ClosureSite, mentioned: bool) -> bool {
+  match site {
+    | ClosureSite::Operand => true,
+    | ClosureSite::Bound => mentioned,
+    | ClosureSite::Statement => false,
+  }
+}
+
+/// A runner name reads a trace only when it names the support runner, not a file-local definition.
+pub fn runner_call(resolved: Callee) -> bool {
+  match resolved {
+    | Callee::Support => true,
+    | Callee::FileLocal => false,
   }
 }
