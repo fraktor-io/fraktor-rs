@@ -35,7 +35,7 @@ fn main() {
   let itf = dir.join("trace.itf.json");
   let status = Command::new("quint")
     .current_dir(root)
-    .args(["run", "specs/loc_badges.qnt", "--max-samples=1", "--n-traces=1", "--max-steps=16"])
+    .args(["run", "specs/loc_badges.qnt", "--max-samples=1", "--n-traces=1", "--max-steps=18"])
     .args(["--seed=0x937", "--invariant=safe", "--out-itf"])
     .arg(&itf)
     .status()
@@ -44,7 +44,7 @@ fn main() {
   let trace: Value = serde_json::from_slice(&fs::read(&itf).unwrap()).unwrap();
   fs::remove_dir_all(dir).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 17, "one initial state and one state per report");
+  assert_eq!(states.len(), 19, "one initial state and one state per report");
   let rows: Vec<_> = states
     .iter()
     .map(|state| {

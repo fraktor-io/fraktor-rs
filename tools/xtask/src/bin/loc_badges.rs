@@ -28,7 +28,9 @@ fn segment(name: &str) -> Segment {
     | "benches" | "benchmarks" => Segment::Benches,
     | "tools" => Segment::Tools,
     | _ if name.contains("-testkit") => Segment::Testkit,
-    | _ if name == "tests.rs" || ["_test.rs", "_spec.rs", "_test"].iter().any(|end| name.ends_with(end)) => {
+    | _ if name == "tests.rs"
+      || ["_test.rs", "_tests.rs", "_spec.rs", "_test", "_tests"].iter().any(|end| name.ends_with(end)) =>
+    {
       Segment::TestModule
     },
     | _ => Segment::Other,

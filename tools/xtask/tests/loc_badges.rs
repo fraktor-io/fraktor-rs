@@ -62,6 +62,33 @@ fn writes_total_and_rust_product_badges_byte_for_byte() {
   assert!(summary.contains("| Excluded: testkit crates | 1 | 11 |"), "{summary}");
 }
 
+/// The summary row that counts `path` when it is the only report.
+fn row_of(path: &str) -> String {
+  let dir = tempfile::tempdir().unwrap();
+  let output = run(dir.path(), tokei(json!(5), json!(5), json!([report(path, 5)])).to_string().as_bytes());
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let summary = String::from_utf8(output.stdout).unwrap();
+  let rows: Vec<_> =
+    summary.lines().filter(|line| line.ends_with("| 1 | 5 |") && !line.starts_with("| Rust (all files)")).collect();
+  assert_eq!(rows.len(), 1, "{summary}");
+  rows[0].split('|').nth(1).unwrap().trim().to_owned()
+}
+
+#[test]
+fn plural_test_modules_and_their_children_are_tests() {
+  let kernel = "./crates/fraktor-actor-kernel/src/kernel/actor/actor_system";
+  for name in [
+    "stage4b_tests.rs",
+    "pre_restart_exception_tests.rs",
+    "logging_filter_start_tests.rs",
+    "stage4b_tests/recreate_test.rs",
+    "stage4b_tests/support.rs",
+  ] {
+    assert_eq!(row_of(&format!("{kernel}/{name}")), "Excluded: tests", "{name}");
+  }
+  assert_eq!(row_of(&format!("{kernel}/actor_system_tests_support.rs")), "Rust product code (badge)");
+}
+
 #[test]
 fn rejects_malformed_input_before_writing_any_badge() {
   let ok = |total: Value, rust: Value| tokei(total, rust, json!([report("./crates/a/src/lib.rs", 5)]));

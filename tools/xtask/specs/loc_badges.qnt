@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `loc-badges` reads one tokei Rust report per step (#937). `segments` is the
 // lexed path: "testkit" is a name containing `-testkit`, and "test_module" is
-// `tests.rs` or a name ending in `_test.rs`, `_spec.rs` or `_test`.
+// `tests.rs` or a name ending in `_test.rs`, `_tests.rs`, `_spec.rs`, `_test` or `_tests`.
 module loc_badges {
   type File = { path: str, segments: List[str], code: int }
   type Rounded = { whole: int, tenth: int, scale: str }
@@ -33,6 +33,10 @@ module loc_badges {
     { path: "./tools/xtask/xtask/src/main.rs", segments: ["tools", "other", "other", "src", "other"], code: 90 },
     { path: "./crates/fraktor-actor/build.rs", segments: ["crates", "other", "other"], code: 5 },
     { path: "./fuzz/fuzz_targets/stream_inflate.rs", segments: ["other", "other", "other"], code: 6 },
+    { path: "./crates/fraktor-actor-kernel/src/kernel/actor/actor_system/stage4b_tests.rs",
+      segments: ["crates", "other", "src", "other", "other", "other", "test_module"], code: 805 },
+    { path: "./crates/fraktor-actor-kernel/src/kernel/actor/actor_system/stage4b_tests/support.rs",
+      segments: ["crates", "other", "src", "other", "other", "other", "test_module", "other"], code: 7 },
   ]
 
   pure def advance(scope: str, segment: str): str =

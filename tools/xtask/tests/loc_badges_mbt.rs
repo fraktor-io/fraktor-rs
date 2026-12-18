@@ -94,7 +94,7 @@ fn divergence(rename: (&str, &str)) -> Option<(usize, Vec<String>)> {
 
 #[test]
 fn replays_every_quint_step() {
-  assert_eq!(trace().len(), 17);
+  assert_eq!(trace().len(), 19);
   assert_eq!(divergence(("", "")), None);
 }
 

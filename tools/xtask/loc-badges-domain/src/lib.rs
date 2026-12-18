@@ -15,7 +15,7 @@ pub enum Segment {
   Tools,
   /// A name containing `-testkit`.
   Testkit,
-  /// `tests.rs`, or a name ending in `_test.rs`, `_spec.rs` or `_test`.
+  /// `tests.rs`, or a name ending in `_test.rs`, `_tests.rs`, `_spec.rs`, `_test` or `_tests`.
   TestModule,
   Other,
 }
