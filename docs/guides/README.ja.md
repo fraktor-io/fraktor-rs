@@ -28,7 +28,7 @@
 - Rust 構造規約・チェッカー定義の正本：[tools/syn-check/README.md](../../tools/syn-check/README.md)・[coding-rules.ja.md](coding-rules.ja.md)
 - 移植規約の要約：[porting-rules.ja.md](porting-rules.ja.md)
 - 移植・設計・型の写し方：[porting-and-design.ja.md](porting-and-design.ja.md)
-- Pekko v2.0.0 との差の一覧：[docs/pekko-differences/README.md](../pekko-differences/README.md)
+- Pekko v2.0.0 との差の一覧：[docs/pekko-differences/README.ja.md](../pekko-differences/README.ja.md)
 - バグのシフトレフト分類と検査：[docs/design/bug-shift-left.md](../design/bug-shift-left.md)
 - 形式検証の未然防止件数（N/M）仕様：[docs/design/formal-verification-catches.md](../design/formal-verification-catches.md)
 - Lean 検証の試行と構成：[docs/design/lean-pilot.ja.md](../design/lean-pilot.ja.md)
