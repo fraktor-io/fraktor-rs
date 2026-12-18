@@ -12,10 +12,12 @@ FIXTURE = Fixture(
     mutants=(
         Mutant(
             "BugWakeCompletes",
-            ((
-                "notified' = true, terminalCount' = terminalCount,",
-                "notified' = true, terminalCount' = 1 + terminalCount,",
-            ),),
+            (
+                (
+                    "notified' = true, terminalCount' = terminalCount,",
+                    "notified' = true, terminalCount' = 1 + terminalCount,",
+                ),
+            ),
             ("wakeBeforeWaitTest",),
             violates=("onlyTerminalCompletes", "wake"),
         ),
@@ -27,10 +29,12 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "BugStickyWake",
-            ((
-                "notified' = false, terminalCount' = terminalCount,",
-                "notified' = true, terminalCount' = terminalCount,",
-            ),),
+            (
+                (
+                    "notified' = false, terminalCount' = terminalCount,",
+                    "notified' = true, terminalCount' = terminalCount,",
+                ),
+            ),
             ("wakeBeforeWaitTest",),
             violates=("resumeConsumesWake", "resume"),
         ),
