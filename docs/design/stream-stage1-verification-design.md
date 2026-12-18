@@ -120,7 +120,7 @@ The table below defines the pure decision functions and theorem statements place
 
 Under the owner's strict 4-category policy (1: interior mutability, locks, threads, concurrency, scheduler-driven logic; 2: I/O, FFI, external environment adaptors; 3: CI, scripts, documentation, test harnesses only; 4: thin delegation and type wiring), only items from the 4 `.qnt` specs that cannot be extracted into pure decisions are marked out of Lean scope.
 
-| `.qnt` | `Lean legacy-1884 (extracted to `fraktor-stream-kernel-domain` and proved in Lean 4 in stage 1B) | Out of Lean scope (strict 4-category rationale + alternative verification) |
+| `.qnt` | `Lean` legacy-1884 (extracted to `fraktor-stream-kernel-domain` and proved in Lean 4 in stage 1B) | Out of Lean scope (strict 4-category rationale + alternative verification) |
 |---|---|---|
 | `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle` (Category 4: terminal model stutter helper; verified by Quint/Apalache) |
 | `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle` (Category 1: stage lifetime and mutable handler-table ordering inside `GraphInterpreter`; verified by Quint/Apalache + stage 1B MBT) |

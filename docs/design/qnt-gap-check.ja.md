@@ -2,7 +2,7 @@
 
 [English](./qnt-gap-check.md) | 日本語
 
-> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査の全件は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。ただし platform のジョブ（Windows、`id-allocator`、link check の macOS の行）は 03:17 UTC の run でだけ流れる。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
 >
 > **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
 
@@ -97,7 +97,7 @@ bug PR は自分の CI の run の URL を本文や台帳に書けない。push 
 4. 種類ごとに上の表のキーで記録を書き、`url` に `https://github.com/fraktor-io/fraktor-rs/actions/runs/<run>/job/<job>` を入れて、`pending` の同じ種類を消す。`detail` には、手元の結果ではなく、その job で通った試験と観測した差を書く。`before_fix` には、落ちた試験の名前と観測した差を書く。負の対照で示すときは、同じ対象の `rust` と同じ `replay`（固定トレースなら `fixture_key` も）を書き、`detail` にその変異が表す修正前の振る舞いと、退けた段と差を書く。
 5. Quint の証跡は、名前付き `run` か乱択の再現条件（`seed`・`samples`・`steps`）で、CI が不変条件の破れを示したときに入れる。変異を fixture やトレースとしてだけ持ち、CI のどの job も Quint で流していないなら、証跡にならない。その .qnt に修正前を表す action（`step` には入れない）と、`expect(not(<不変条件>))` で終わる `run` を足して仕様の run にする。fixture の変異が置き換える文字列は仕様に1度だけ現れる必要があるので、足す action では同じ文字列を書かない。修正前の実装を流した run が無いときも、RED の probe ブランチは作らず（2026-12-05 のオーナーの決まり）、修正前を表す負の対照で示す。どちらの形でも示せないもの（待ったまま進めないバグなど）だけを、`pending` に理由を残して対象行の `tracking_issue` で追う。 legacy-1353
 
-   新しい `run` の URL は、標準ではマージ後の merge group の run で埋める。例外として、新しい `run` と同じ PR で pending を外す必要があるときだけ、PR を作る前にブランチを push して `gh workflow run ci.yml --ref <ブランチ> -f jobs=quint` を1回流し、その `quint (specs)` の job の URL を使う（legacy-1353 で使った）。Actions の待ちが詰まりやすいので、これを毎回の手順にはしない。
+   新しい `run` の URL は、標準ではマージ後の `main` の run で埋める。1 時間ごとの schedule の `ci.yml` の run か、schedule がまばらな間は `main` への `workflow_dispatch` の run を使う（#1349）。merge queue は無効で（#1244）、`ci.yml` に `push` の trigger は無い。例外として、新しい `run` と同じ PR で pending を外す必要があるときだけ、PR を作る前にブランチを push して `gh workflow run ci.yml --ref <ブランチ> -f jobs=quint` を1回流し、その `quint (specs)` の job の URL を使う（legacy-1353 で使った）。Actions の待ちが詰まりやすいので、これを毎回の手順にはしない。
 6. `python3 scripts/report_qnt_gaps.py --base origin/main` で、埋めた種類が「記録あり」になったことを確かめる。
 
 ### 必須化の候補は新規・変更の対象から判定する

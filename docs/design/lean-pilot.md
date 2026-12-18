@@ -2,7 +2,7 @@
 
 English | [日本語](./lean-pilot.ja.md)
 
-> **Current mechanisms (`main`, 2026-12-19).** The merge queue for `main` is disabled (#1244). A pull request lands by auto-merge (`gh pr merge --auto --squash`) once its required checks are green and every conversation is resolved, so the `merge_group` runs this document describes no longer happen. Which runner each job uses for each event is rendered from the routing table by `xtask workflow-route render` (#1319). The full heavy checks run on `main` once an hour (the `ci.yml` and `lean-verify.yml` schedules); while GitHub delivers those schedules sparsely, an hourly `workflow_dispatch` run on `main` stands in (#1349). Lean Verify reads one file per target, `tools/lean/targets/<Name>.json`.
+> **Current mechanisms (`main`, 2026-12-19).** The merge queue for `main` is disabled (#1244). A pull request lands by auto-merge (`gh pr merge --auto --squash`) once its required checks are green and every conversation is resolved, so the `merge_group` runs this document describes no longer happen. Which runner each job uses for each event is rendered from the routing table by `xtask workflow-route render` (#1319). The heavy checks run on `main` once an hour (the `ci.yml` and `lean-verify.yml` schedules), and the platform jobs (Windows, `id-allocator`, and the macOS row of the link check) run only in the 03:17 UTC run; while GitHub delivers those schedules sparsely, an hourly `workflow_dispatch` run on `main` stands in (#1349). Lean Verify reads one file per target, `tools/lean/targets/<Name>.json`.
 >
 > **Issue numbers.** References written `legacy-N` are issue or pull request numbers from the tracker used before this repository was re-created on 2026-12-14. They do not resolve here and are kept only as labels.
 

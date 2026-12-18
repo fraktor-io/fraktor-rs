@@ -120,7 +120,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 
 オーナー方針（厳格 4 類：①内部可変性・ロック・スレッド・並行・スケジューラ駆動、②I/O・FFI・外部環境アダプタ、③CI・スクリプト・文書・テストハーネスのみ、④薄い委譲・型配線）に従い、4 つの `.qnt` の項目のうち純粋判定へ切り出せないもののみを `Lean 対象外` とする。
 
-| `.qnt` | `Lean legacy-1884（Stage 1B で `fraktor-stream-kernel-domain` へ切り出し Lean 4 証明） | `Lean 対象外`（厳格 4 類根拠＋代替検証） |
+| `.qnt` | `Lean` legacy-1884（Stage 1B で `fraktor-stream-kernel-domain` へ切り出し Lean 4 証明） | `Lean 対象外`（厳格 4 類根拠＋代替検証） |
 |---|---|---|
 | `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle`（④モデル終端の stutter 補助。Quint/Apalache が検証） |
 | `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle`（①GraphInterpreter 内のステージ寿命・可変ハンドラ表駆動の順序性質。Quint/Apalache＋Stage 1B MBT が検証） |

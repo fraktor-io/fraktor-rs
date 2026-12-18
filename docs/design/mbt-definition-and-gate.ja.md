@@ -159,7 +159,7 @@
 | `SPEC_WITHOUT_NEGATIVE_CONTROL` | 負でない再生を持つ `spec` に、`role: "negative"` の再生が無い。`negative_controls` に名指されるだけでは数えない（正の再生が自分や別の正の再生を名指して通るのを防ぐ） |
 | `INVALID_TRACE_BASELINE` | ベースラインの行に既知の `code`・`path`・`#N` 形式の `issue` が無い、導入時に無かった issue を書いた、行数が上限（`BASELINE_CEILING`）を超えた、または base のコミットのベースラインに無い `(code, path)` の行を足した |
 
-既知の違反は `scripts/mbt-trace-gate-baseline.json` に 1 違反 1 行で置き、各行に解消する issue（段 4〜11 の #73・#74・#75・#76・#77・#78・#79・#80、旧スキーマの legacy-2175）を書く。ベースラインに無い違反は失敗し、違反でなくなった行は `[STALE_TRACE_BASELINE]` として名指しする（失敗にはしない。別の PR が既知の違反を直して先にマージされても main を壊さないため）。ベースラインは縮むだけで、base のコミットのベースラインに無い行は足せない（行を1つ消して別の違反を1つ足す入れ替えも落ちる）。行数の上限（`BASELINE_CEILING`）と使える issue（`BASELINE_ISSUES`）を `scripts/check_mbt_gate_traces.py` に固定した。上限や issue を広げることは除外の追加にあたり、人間の判断を要する。
+既知の違反は `scripts/mbt-trace-gate-baseline.json` に 1 違反 1 行で置き、各行に解消する issue を、`BASELINE_ISSUES` が受け付ける作り直し前の番号で書く（段 4〜11 は `#1889`・`#1891`・`#1893`・`#1895`・`#1896`・`#1898`・`#1900`・`#1901`、旧スキーマは `#2175`）。段は今 #73〜#80 で追い、旧スキーマの番号に当たる今の issue は無い。ベースラインに無い違反は失敗し、違反でなくなった行は `[STALE_TRACE_BASELINE]` として名指しする（失敗にはしない。別の PR が既知の違反を直して先にマージされても main を壊さないため）。ベースラインは縮むだけで、base のコミットのベースラインに無い行は足せない（行を1つ消して別の違反を1つ足す入れ替えも落ちる）。行数の上限（`BASELINE_CEILING`）と使える issue（`BASELINE_ISSUES`）を `scripts/check_mbt_gate_traces.py` に固定した。上限や issue を広げることは除外の追加にあたり、人間の判断を要する。
 
 負の対照が正の再生と同じ fixture を読むことは違反にしない。壊した実装で正のトレースを再生して食い違いを確かめる形（例：`tokio-*-controls`）は正当な負の対照である。
 
