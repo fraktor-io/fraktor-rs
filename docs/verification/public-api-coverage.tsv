@@ -1704,7 +1704,7 @@ pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remot
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
-pub enum fraktor_stream_kernel::async_map::PartitionOrder	stream-map-async-partitioned
+pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
 pub enum fraktor_stream_kernel::async_time::StreamTimeoutKind	gap-stream-runtime
 pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
@@ -4461,24 +4461,24 @@ pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read 
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
-pub fn fraktor_stream_kernel::async_map::MapAsyncPartitionedStage::new<F: Future<Output = Result<Option<O>, StreamError>> + Send + 'static>(parallelism: i32, order: PartitionOrder, partition: impl Fn(&I) -> Result<K, StreamError> + Send + Sync + 'static, map: impl Fn(I, K) -> Result<F, StreamError> + Send + Sync + 'static) -> Self	stream-map-async-partitioned
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncStatus)	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStatus::held(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStatus::slots(&self) -> Vec<HeadSlot>	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncUnorderedStatus)	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncStatus)	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStatus::held(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStatus::slots(&self) -> Vec<HeadSlot>	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage::new<F: Future<Output = Result<Option<O>, StreamError>> + Send + 'static>(parallelism: i32, order: PartitionOrder, partition: impl Fn(&I) -> Result<K, StreamError> + Send + Sync + 'static, map: impl Fn(I, K) -> Result<F, StreamError> + Send + Sync + 'static) -> Self	stream-map-async-partitioned
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncUnorderedStatus)	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow_with_context<U: 'static>(flow: impl Fn(U) -> V + Send + Sync + 'static, collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static, extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -7105,8 +7105,8 @@ pub fraktor_remote_port::TimerKey::HandshakeRetry	data-value
 pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
 pub fraktor_remote_port::TimerKey::InjectHandshake	data-value
 pub fraktor_remote_port::TimerKey::LivenessProbe	data-value
-pub fraktor_stream_kernel::async_map::PartitionOrder::Ordered	stream-map-async-partitioned
-pub fraktor_stream_kernel::async_map::PartitionOrder::Unordered	stream-map-async-partitioned
+pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
+pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Backpressure	gap-stream-runtime
 pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Completion	gap-stream-runtime
 pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Idle	gap-stream-runtime
@@ -7782,6 +7782,9 @@ pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
+pub mod fraktor_stream_kernel::async_map::map_async	namespace
+pub mod fraktor_stream_kernel::async_map::map_async_partitioned	namespace
+pub mod fraktor_stream_kernel::async_map::map_async_unordered	namespace
 pub mod fraktor_stream_kernel::async_time	namespace
 pub mod fraktor_stream_kernel::kernel	namespace
 pub mod fraktor_stream_kernel::kernel::actor_interop	namespace
@@ -8435,11 +8438,11 @@ pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-code
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDictCompress	stream-compression-codec-adaptor
-pub struct fraktor_stream_kernel::async_map::MapAsyncPartitionedStage<I, K, O>	stream-map-async-partitioned
-pub struct fraktor_stream_kernel::async_map::MapAsyncStage<In, Out>	stream-map-async
-pub struct fraktor_stream_kernel::async_map::MapAsyncStatus	stream-map-async
-pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStage<In, Out>	stream-map-async
-pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStage<In, Out>	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStatus	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage<I, K, O>	stream-map-async-partitioned
+pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage<In, Out>	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus	stream-map-async
 pub struct fraktor_stream_kernel::async_time::BackpressureTimeoutStage	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::CompletionTimeoutStage	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::FlowWithContext<I, Out, Ctx>	gap-stream-runtime
