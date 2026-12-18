@@ -613,7 +613,7 @@
   },
   "erased-actor-context-pending": {
     "exclude": "pending-issue:#1242",
-    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
   },
   "erased-actor-context-replayed": {
     "mbt": [
@@ -1009,6 +1009,12 @@
   "namespace-type": {
     "exclude": "pure-dto-accessor",
     "reason": "DSL の関連関数をまとめる単位構造体。関数が組み立てるステージは各操作の台帳行で扱う。"
+  },
+  "nested-failure": {
+    "mbt": [
+      "nested-failure"
+    ],
+    "scope": "ErasedActorContext::take_nested_behavior_on_failure_erased on a live typed actor matches depth and runtime type. A miss preserves both layers and the outer behavior. A hit returns the matching layer once and clears all three slots."
   },
   "optimal-resizer-action": {
     "lean": [
