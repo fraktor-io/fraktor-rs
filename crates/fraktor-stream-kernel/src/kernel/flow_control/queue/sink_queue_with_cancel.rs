@@ -19,7 +19,7 @@
 use super::{pull_future::PullPromise, PullFuture};
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
-  stage::AsyncCallback,
+  stage::callback::AsyncCallback,
 };
 
 /// A pull waiting in the stage's callback inbox; dropping it unprocessed fails the pull as detached.

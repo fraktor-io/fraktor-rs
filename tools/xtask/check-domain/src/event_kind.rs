@@ -5,4 +5,6 @@ pub enum EventKind {
   MergeGroup,
   Push,
   Dispatch,
+  /// ci.yml's hourly run of the heavy checks on main (#1217).
+  Schedule,
 }

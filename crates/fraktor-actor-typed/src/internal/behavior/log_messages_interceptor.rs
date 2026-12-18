@@ -30,7 +30,7 @@ use crate::{
     AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive, ReceiveTarget, Signal, SignalTarget,
   },
   context::ActorContext,
-  internal::context::{ErasedContextView, RewrapBehaviorFn},
+  internal::context::erased::{ErasedContextView, RewrapBehaviorFn},
   logging::LogOptions,
 };
 

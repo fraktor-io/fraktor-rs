@@ -45,8 +45,11 @@ use crate::kernel::{
   actor::scheduler::WeakScheduler,
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask, ReadyTask},
-    DispatcherPool, LazyDispatcherExecutor, Mailbox, MailboxCell, MailboxRun, Next, RunLimits, SystemMessage,
-    Throughput, UnboundedQueue, DEFAULT_SHUTDOWN_TIMEOUT,
+    mailbox::Mailbox,
+    mailbox::MailboxCell,
+    mailbox::MailboxRun,
+    DispatcherPool, LazyDispatcherExecutor, Next, RunLimits, SystemMessage, Throughput, UnboundedQueue,
+    DEFAULT_SHUTDOWN_TIMEOUT,
   },
   executor::NoOpBoundary,
   message::Envelope,

@@ -6,6 +6,7 @@ use std::{
   sync::OnceLock,
 };
 
+use md_links_domain::{verdict, Lang, Link, Target};
 use serde_json::Value;
 
 // The CI workflow replay package and xtask both run this test.
@@ -57,6 +58,32 @@ fn git(root: &Path, args: &[&str]) {
   assert!(status.success(), "git {args:?}");
 }
 
+fn lang(code: &str) -> Lang {
+  match code {
+    | "en" => Lang::En,
+    | "ja" => Lang::Ja,
+    | other => panic!("unknown language {other}"),
+  }
+}
+
+/// The domain verdict for the link of one trace state.
+fn decide(state: &Value) -> &'static str {
+  let link = &state["current"];
+  let flag = |name: &str| link[name].as_bool().unwrap();
+  let target = match link["target"].as_str().unwrap() {
+    | "other" => Target::Other,
+    | code => Target::Markdown(lang(code)),
+  };
+  verdict(Link {
+    source: lang(link["source"].as_str().unwrap()),
+    target,
+    tracked: flag("tracked"),
+    ja_sibling: flag("sibling"),
+    counterpart: flag("switcher"),
+  })
+  .code()
+}
+
 /// Builds a tree holding the link of one trace state and returns the CLI verdict code.
 fn observe(state: &Value, mutant: Mutant, root: &Path) -> String {
   let link = &state["current"];
@@ -103,13 +130,23 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 12);
   for (step, state) in states.iter().enumerate() {
+    let action = if step == 0 { "init" } else { "step" };
+    let expected = state["result"].as_str().unwrap();
+    let domain = decide(state);
+    if domain != expected {
+      return Err(Divergence {
+        step,
+        action,
+        field: "domain",
+        expected: expected.to_string(),
+        actual: domain.to_string(),
+      });
+    }
     let root = env::temp_dir().join(format!("md-links-{}-{}-{step}", id(), mutant as u8));
     fs::create_dir(&root).unwrap();
     let actual = observe(state, mutant, &root);
     fs::remove_dir_all(&root).unwrap();
-    let expected = state["result"].as_str().unwrap();
     if actual != expected {
-      let action = if step == 0 { "init" } else { "step" };
       return Err(Divergence { step, action, field: "result", expected: expected.to_string(), actual });
     }
   }

@@ -34,7 +34,7 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory, UnwindCatcher};
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory, UnwindCatcher};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -45,7 +45,8 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, ActorCreationError, ConfigurationException, Kill, PoolKind, Props, RouterConfig, Terminated,
   },
   dispatch::{
-    DispatcherPrerequisites, Dispatchers, MessageQueue, MessageQueueFactory, Throughput, DEFAULT_DISPATCHER_ID,
+    message_queue::MessageQueue, DispatcherPrerequisites, Dispatchers, MessageQueueFactory, Throughput,
+    DEFAULT_DISPATCHER_ID,
   },
   message::Message,
 };

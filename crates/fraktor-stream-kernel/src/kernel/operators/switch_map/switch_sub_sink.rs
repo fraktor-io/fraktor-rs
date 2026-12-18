@@ -24,7 +24,7 @@ use core::{
 
 use crate::kernel::{
   error::StreamError,
-  stage::AsyncCallback,
+  stage::callback::AsyncCallback,
   substream::SubstreamEvent,
   sync::{LockCell, Weak},
 };

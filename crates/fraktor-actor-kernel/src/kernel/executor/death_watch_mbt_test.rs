@@ -49,7 +49,8 @@ use crate::kernel::{
   },
   dispatch::{
     calling_thread::{ManualTask, ReadyTask},
-    Mailbox, SystemMessage,
+    mailbox::Mailbox,
+    SystemMessage,
   },
   event::{EventClass, EventStreamBus},
   executor::{actor_cell::WatchKey, ActorCell, Executor},
