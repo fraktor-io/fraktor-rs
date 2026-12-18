@@ -149,7 +149,7 @@ def routing.ready_same_repository (run : routing.Run) : Result Bool := do
   | routing.Event.Dispatch => ok false
 
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 114:0-180:1
+    Source: 'workflows-domain/src/routing.rs', lines 114:0-175:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
@@ -176,14 +176,8 @@ def routing.route
     | routing.Event.Schedule => ok false
     | routing.Event.Dispatch => ok false
   match job with
-  | routing.Job.Entry =>
-    if ready
-    then ok routing.Runner.PrPool
-    else ok routing.Runner.UbuntuLatest
-  | routing.Job.Gate =>
-    if ready
-    then ok routing.Runner.PrPool
-    else ok routing.Runner.UbuntuLatest
+  | routing.Job.Entry => ok routing.Runner.UbuntuLatest
+  | routing.Job.Gate => ok routing.Runner.UbuntuLatest
   | routing.Job.FastGates =>
     if merge_group
     then ok routing.Runner.QueuePool
@@ -263,7 +257,7 @@ def routing.route
     else ok routing.Runner.LeanPool
 
 /-- [workflows_domain::routing::takes_self_hosted]:
-    Source: 'workflows-domain/src/routing.rs', lines 183:0-188:1
+    Source: 'workflows-domain/src/routing.rs', lines 178:0-183:1
     Visibility: public -/
 def routing.takes_self_hosted
   (run : routing.Run) (job : routing.Job) : Result Bool := do

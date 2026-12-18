@@ -118,13 +118,8 @@ pub fn route(run: Run, job: Job) -> Runner {
   let schedule = matches!(run.event, Event::Schedule);
   let pull_request = matches!(run.event, Event::PullRequest);
   match job {
-    | Job::Entry | Job::Gate => {
-      if ready {
-        Runner::PrPool
-      } else {
-        Runner::UbuntuLatest
-      }
-    },
+    // Light jobs stay on GitHub's runners, so they never queue behind heavy jobs on a busy pool.
+    | Job::Entry | Job::Gate => Runner::UbuntuLatest,
     | Job::FastGates | Job::Heavy => {
       if merge_group {
         Runner::QueuePool
@@ -190,7 +185,7 @@ pub fn takes_self_hosted(run: Run, job: Job) -> bool {
 /// `route` as first-match rules, the form `check-workflows` renders into `runs-on`.
 pub fn rules(job: Job) -> &'static [(When, Runner)] {
   match job {
-    | Job::Entry | Job::Gate => &[(When::ReadySameRepository, Runner::PrPool), (When::Otherwise, Runner::UbuntuLatest)],
+    | Job::Entry | Job::Gate => &[(When::Otherwise, Runner::UbuntuLatest)],
     | Job::FastGates | Job::Heavy => &[
       (When::MergeGroup, Runner::QueuePool),
       (When::Schedule, Runner::PrPool),

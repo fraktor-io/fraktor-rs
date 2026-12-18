@@ -3,9 +3,9 @@ use crate::routing::Job;
 
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
 
-/// Every job of the contracted workflows that can take a self-hosted runner, with its routing kind.
-/// `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted job
-/// missing here.
+/// Every job of the contracted workflows whose runner the routing table decides, with its routing
+/// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
+/// job missing here.
 pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "pr-ci-jobs", Job::Entry),
   ("ci.yml", "fast-gates", Job::FastGates),
@@ -217,10 +217,10 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "acfb3478bbba926e08ff6a216a19106a5ab34b7dc7afd5da63ae5a77cdef3ba0"),
-  ("lean-verify.yml", "6fa329ae60459133da1439c688417c57ffcc357bef619901e7416bab06baf7d6"),
+  ("ci.yml", "160c0e2cfa8383b44f2f2ecd4cc7adcd233c0db5893d48bbbcf8dff2a0ed28d5"),
+  ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "e5da6003a653bf39ad8060bbee390ddff3f661804cc338d131ffb6c3cfaf2183"),
+  ("quint-verify.yml", "f14b77276883de8c0f7026c300d5b1214841062a1d26d245a79c1eea386b7c40"),
 ];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),
