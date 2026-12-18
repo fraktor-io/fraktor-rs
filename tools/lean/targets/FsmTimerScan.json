@@ -1,0 +1,22 @@
+{
+  "rust_paths": [
+    "tools/xtask/fsm-timer-scan-domain/src/*"
+  ],
+  "lean_paths": [
+    "tools/lean/FsmTimerScan.lean",
+    "tools/lean/FsmTimerScan/*"
+  ],
+  "axioms_file": "FsmTimerScan/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/fsm-timer-scan-domain",
+    "start_from": "crate::expected_rows,crate::extra,crate::scan,crate::entered,crate::scanned,crate::compare,crate::grown",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "FsmTimerScan.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/FsmTimerScan/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/FsmTimerScan/Funs.lean"}
+    ]
+  }
+}

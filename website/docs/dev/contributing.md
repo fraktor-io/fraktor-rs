@@ -26,7 +26,7 @@ Keep pull requests small and vertically sliced. If a task spans more than 8 stor
 
 Enforce strict boundaries between crate layers:
 
-- `kernel-domain` crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-remote-kernel-domain`, `fraktor-stream-kernel-domain`) stay `no_std` and hold pure domain logic. `fraktor-actor-kernel-domain` has zero crate dependencies.
+- `*-domain` crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-remote-kernel-domain`, `fraktor-stream-kernel-domain`, `fraktor-persistence-domain`) stay `no_std` and hold pure domain logic. `fraktor-actor-kernel-domain` has zero crate dependencies.
 - `port` crates define runtime abstractions and stay `no_std`.
 - `kernel` crates depend on `port` and `kernel-domain`, stay `no_std`, and never reference `adaptor` crates or `std` in non-test code. Use `crate::kernel::sync::{Arc, Weak}` instead of `alloc::sync::{Arc, Weak}`.
 - `adaptor` crates depend on `port` and provide `std`, Tokio, or compression integrations. Never add `parking_lot`.
@@ -35,6 +35,7 @@ Enforce strict boundaries between crate layers:
 
 - `type-per-file`: Define at most one public `struct`, `enum`, or `trait` per source file.
 - `mod-file`: Never create `mod.rs`. Use `foo.rs` with a `foo/` directory.
+- `package-cohesion` limits a directory to 20 leaf modules and five leaves with the same filename prefix. Reduce the corresponding entry in `tools/syn-check/cohesion.lock` when an existing excess shrinks. Never add or raise a limit.
 - `module-wiring`: Re-export only from a direct parent module to a leaf child (`mod x; pub use x::X;`). Import workspace types from their defining crate path.
 - `use-placement`: Place all `use` statements and bodyless `mod` declarations at the top of the file or module.
 - `tests-location`: Place unit tests in a sibling `<module>_test.rs` wired via `#[cfg(test)] #[path = "<module>_test.rs"] mod tests;`. Never add test-only logic, features, or public APIs to production crates.
@@ -51,7 +52,7 @@ Write every commit message, pull request title, description, comment, and review
 - Format commits with Conventional Commits (`type(scope): subject`, such as `feat(actor): ...` or `docs(website): ...`).
 - Do not include AI signatures or `Co-Authored-By` trailers.
 - Use `Closes #<N>` in the pull request body when the change completes the issue. Use `Part of #<N>` for partial work.
-- Open pull requests only for work intended to merge. Keep unfinished work in draft state.
+- Open a Draft PR. Draft Ready (`draft-ready.yml`) checks whether drafts can advance to review. Merge Line skips drafts and PRs with conflicts, unresolved threads, failed or pending required checks, or the `merge-hold` label.
 - Run local gates before pushing. See [Testing and verification](testing-and-verification.md) for the required commands.
 
 ## Handling code reviews

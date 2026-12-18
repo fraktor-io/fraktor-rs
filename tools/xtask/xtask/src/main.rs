@@ -9,6 +9,7 @@ mod check;
 mod check_workflows;
 mod crate_boundary;
 mod envelope;
+mod fsm_timer_scan;
 mod md_links;
 mod mbt_negative;
 mod merge_group_gate;
@@ -158,6 +159,10 @@ fn run() -> Option<()> {
 }
 
 fn main() -> ExitCode {
+  let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
+    return fsm_timer_scan::main(&args[1..]);
+  }
   if run().is_some() {
     ExitCode::SUCCESS
   } else {

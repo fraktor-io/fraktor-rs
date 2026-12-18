@@ -461,7 +461,7 @@ if in_job condition-one-coverage; then
 fi
 if in_job fsm-timer-scan-coverage; then
   stage "[jobs] fsm-timer-scan-coverage"
-  python3 scripts/fsm_timer_scan_coverage.py --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
+  cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
 fi
 
 if in_job id-allocator; then
@@ -517,6 +517,7 @@ syn_check_stages=(
   "[rust 6/7] syn-check tests"
   "[rust 6/7] syn checker at the base"
   "[rust 7/7] syn checker"
+  "[rust 6/7] cohesion.lock issues"
 )
 
 # Quint Verify and Lean Verify run after the Rust gates, whichever scope ends the run.
@@ -543,6 +544,13 @@ syn_checker() {
   done
 }
 
+# Every cohesion.lock row names an open burn-down issue, read with gh (#1172). Without network,
+# run `lock-issues --offline` by hand: it skips only the closed-issue check.
+lock_issues() {
+  stage "[rust 6/7] cohesion.lock issues"
+  cargo run -j "$jobs" --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- lock-issues .
+}
+
 # The checker of main's tip judges the crates, as merge_group's
 # `syn checker at the base` does with the group's base (#1044). Its worktree lives in a temporary
 # directory and is removed on the way out, failed or not.
@@ -567,6 +575,7 @@ if [ "$scope" = syn-check ]; then
   cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
   syn_checker
+  lock_issues
   all_pass "ALL PASS (scope: syn-check)"
 fi
 
@@ -621,6 +630,9 @@ cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --all-ta
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+# The package-cohesion replays run by manifest too, so every scope runs and checks them (#1171).
+stage "[rust 6/7] syn-check tests"
+mbt_run check "syn-check tests" cargo test -j "$jobs" --locked --manifest-path tools/syn-check/Cargo.toml
 # A scoped run checks the replays of the packages it tested.
 if [ "$scope" = all ]; then
   mbt_check check
@@ -708,12 +720,11 @@ else
 fi
 
 if [ "$scope" = all ]; then
-  stage "[rust 6/7] syn-check tests"
-  cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
+  lock_issues
 else
-  skip "${syn_check_stages[0]}" "tools/syn-check did not change"
   skip "${syn_check_stages[1]}" "tools/syn-check did not change"
+  skip "${syn_check_stages[3]}" "tools/syn-check did not change"
 fi
 
 syn_checker
