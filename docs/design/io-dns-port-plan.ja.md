@@ -12,7 +12,7 @@
 
 | 配置と現行コード | そのまま使う責務 | 後続で実装する部分 |
 |---|---|---|
-| `crates/fraktor-actor-port/src/dns/host_dns_configuration.rs:43–54`、`resolv_conf_parser.rs:38–104`、`nameserver_address_parser.rs:66–73` | `HostDnsConfiguration` の `name_servers`・`resolv_conf`、`ResolvConf`、数値アドレスとポートの解析 | #1756・#1757 の TCP・UDP の port を利用する。DNS 用のソケット port の追加は 0 件。 |
+| `crates/fraktor-actor-port/src/dns/host_dns_configuration.rs:43–54`、`resolv_conf/parser.rs:38–104`、`nameserver_address_parser.rs:66–73` | `HostDnsConfiguration` の `name_servers`・`resolv_conf`、`ResolvConf`、数値アドレスとポートの解析 | #1756・#1757 の TCP・UDP の port を利用する。DNS 用のソケット port の追加は 0 件。 |
 | `crates/fraktor-actor-port/src/time.rs:31–34`、`id/id_generator.rs:32–35`、`id/id_generator_policy.rs:31–45` | `Clock::monotonic`、`IdGenerator::next_id`、3 種の ID ポリシー | 署名付き `i16` とワイヤ上の `u16` は同じ 16 ビットとして境界で変換する。ID の予約と解放はリゾルバが担当する。 |
 | `crates/fraktor-actor-kernel/src/kernel/io/dns/dns_settings_values.rs:51–104`、`dns_settings_config.rs:49–77`、`cache_policy.rs:19–33`、`ttl.rs:27–53` | フィールドなしの `DnsSettings` はアドレス解析のまま使う。`DnsSettingsValues` は型付き設定とホスト情報を解決し、`CachePolicy`・`Ttl` は設定値として使う。 | 拡張のディスパッチャー、プロバイダー選択、cleanup 間隔、デプロイ設定を `DnsExt` 側の設定に持つ。TTL の順序と期限判定をドメインに置く。 |
 | `crates/fraktor-actor-kernel/src/kernel/io/dns/message.rs:31–99`、`message_flags.rs:40–89`、`question.rs:30–65`、`domain_name.rs:46–123`、`resource_record.rs:32–105` | `Message::parse`、TC フラグ、名前圧縮の読取り、`RecordType`・`RecordClass` とその数値コード、TTL、RDATA のバイト列 | 問い合わせの書込み、質問の照合、応答コードの判定、A・AAAA・CNAME・SRV の RDATA の型付けが要る。既存の raw `Message`・`ResourceRecord` の公開メソッドと試験を維持する。 |

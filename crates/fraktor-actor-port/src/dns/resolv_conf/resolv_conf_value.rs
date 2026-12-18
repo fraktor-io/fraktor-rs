@@ -19,7 +19,7 @@
 use alloc::{string::String, vec::Vec};
 
 #[cfg(test)]
-#[path = "resolv_conf_test.rs"]
+#[path = "resolv_conf_value_test.rs"]
 mod tests;
 
 /// The search list and `ndots` a `resolv.conf` holds.

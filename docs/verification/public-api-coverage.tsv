@@ -1601,7 +1601,7 @@ pub enum fraktor_actor_kernel_domain::routing::TailChoppingStep	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::serialization::SerializerIdVerdict	serialization-id-claim
 pub enum fraktor_actor_kernel_domain::supervision::HookOutcomeResolution	gap-actor-domain
 pub enum fraktor_actor_port::dns::NameserverAddressError	gap-ports
-pub enum fraktor_actor_port::dns::ResolvConfParseError	gap-ports
+pub enum fraktor_actor_port::dns::resolv_conf::ResolvConfParseError	data-value
 pub enum fraktor_actor_port::executor::ExecutorKind	data-value
 pub enum fraktor_actor_port::id::IdGenerationError	gap-ports
 pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
@@ -3464,11 +3464,11 @@ pub fn fraktor_actor_port::WakeSignalFactory::new_signal(&self) -> Box<dyn WakeS
 pub fn fraktor_actor_port::deadline_timer() -> &'static dyn DeadlineTimer	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::name_servers(&self) -> Option<Vec<SocketAddr>>	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::resolv_conf(&self) -> Option<ResolvConf>	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConf::ndots(&self) -> i32	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConf::new(search: Vec<String>, ndots: i32) -> Self	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConf::search(&self) -> &[String]	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	gap-ports
 pub fn fraktor_actor_port::dns::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	gap-ports
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::ndots(&self) -> i32	stored-value
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::new(search: Vec<String>, ndots: i32) -> Self	data-value
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::search(&self) -> &[String]	stored-value
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	resolv-conf-parse-lines-pending
 pub fn fraktor_actor_port::execution_context_id() -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::execution_host() -> &'static dyn ExecutionHost	gap-ports
 pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_threads(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize>	data-value
@@ -6592,7 +6592,7 @@ pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::Panic	gap-a
 pub fraktor_actor_port::dns::NameserverAddressError::InvalidPort	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::Unparseable	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::UnsupportedHost	gap-ports
-pub fraktor_actor_port::dns::ResolvConfParseError::InvalidNdots	gap-ports
+pub fraktor_actor_port::dns::resolv_conf::ResolvConfParseError::InvalidNdots	data-value
 pub fraktor_actor_port::executor::ExecutorKind::Default	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ForkJoin	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ThreadPool	data-value
@@ -7711,6 +7711,7 @@ pub mod fraktor_actor_kernel_domain::routing	namespace
 pub mod fraktor_actor_kernel_domain::serialization	namespace
 pub mod fraktor_actor_kernel_domain::supervision	namespace
 pub mod fraktor_actor_port::dns	namespace
+pub mod fraktor_actor_port::dns::resolv_conf	namespace
 pub mod fraktor_actor_port::executor	namespace
 pub mod fraktor_actor_port::id	namespace
 pub mod fraktor_actor_port::scheduler	namespace
@@ -8199,8 +8200,8 @@ pub struct fraktor_actor_kernel_domain::supervision::RestartHistory	gap-actor-do
 pub struct fraktor_actor_kernel_domain::supervision::RetryLimit	gap-actor-domain
 pub struct fraktor_actor_port::ConditionTicket	gap-ports
 pub struct fraktor_actor_port::RejectedExecution	gap-ports
-pub struct fraktor_actor_port::dns::ResolvConf	gap-ports
-pub struct fraktor_actor_port::dns::ResolvConfParser	gap-ports
+pub struct fraktor_actor_port::dns::resolv_conf::ResolvConf	data-value
+pub struct fraktor_actor_port::dns::resolv_conf::ResolvConfParser	data-value
 pub struct fraktor_actor_port::executor::ExecutorSettings	data-value
 pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdown-hooks
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime

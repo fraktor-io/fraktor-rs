@@ -1571,6 +1571,10 @@
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
   },
+  "resolv-conf-parse-lines-pending": {
+    "exclude": "pending-issue:#1261",
+    "reason": "No PBT, MBT, or Lean evidence checks ResolvConfParser::parse_lines against Pekko ResolvConfParser.parseLines. #1261 adds a PBT with negative controls and moves this row to evidence."
+  },
   "restart-permission": {
     "lean": [
       "tools/lean/RestartHistory/Proofs.lean#request_permission_refines"
