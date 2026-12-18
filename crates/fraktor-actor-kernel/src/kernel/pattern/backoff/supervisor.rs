@@ -17,7 +17,8 @@
 //! Entry point for creating a backoff supervisor actor.
 
 use crate::kernel::actor::Props;
-use crate::kernel::pattern::{BackoffOptions, GetCurrentChild, GetRestartCount, Reset};
+use crate::kernel::pattern::backoff::BackoffOptions;
+use crate::kernel::pattern::{GetCurrentChild, GetRestartCount, Reset};
 
 /// Constructs [`Props`] for backoff supervisor actors and exposes command
 /// constructors.

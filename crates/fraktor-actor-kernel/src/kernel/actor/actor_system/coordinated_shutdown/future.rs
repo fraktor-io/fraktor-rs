@@ -27,7 +27,7 @@ use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
-#[path = "coordinated_shutdown_future_test.rs"]
+#[path = "future_test.rs"]
 mod tests;
 
 /// The result of a coordinated shutdown run: success, or the failure that
