@@ -40,7 +40,7 @@ use crate::{
   context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
   internal::{
     adapter::ErasedWatchMessage,
-    context::{ErasedActorContext, ErasedTimerSchedulerView},
+    context::erased::{ErasedActorContext, ErasedTimerSchedulerView},
   },
   logging::ActorLogger,
   props::Props,
