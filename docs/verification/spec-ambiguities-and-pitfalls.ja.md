@@ -47,7 +47,7 @@ Pekko の `TestAppender` はロガーごとに、登録が新しいフィルタ�
 
 ## 繰り返しタイマーの再 arm での期限の下限の引き下げは、外しても試験では見分けられない
 
-実行器は期限の下限を、索引へタイマーを入れるたびに下げる。繰り返しの FSM タイマーの再 arm は `fire_due_timers` の遅い道の中でしか起きない。そこでは下限が `now` 以下で、次の期限は `now` より後にある。そのため、再 arm で下限を下げなくても、下限はすでに次の期限より前にある。この引き下げは、索引へ入れるたびに下げるという規則を構造として保つために残している（#2322）。 [`fsm_timers.rs:399`](../../crates/fraktor-actor-kernel/src/kernel/executor/timing/fsm_timers.rs#L399) [`executor_value.rs:2515`](../../crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs#L2515)
+実行器は期限の下限を、索引へタイマーを入れるたびに下げる。繰り返しの FSM タイマーの再 arm は `fire_due_timers` の遅い道の中でしか起きない。そこでは下限が `now` 以下で、次の期限は `now` より後にある。そのため、再 arm で下限を下げなくても、下限はすでに次の期限より前にある。この引き下げは、索引へ入れるたびに下げるという規則を構造として保つために残している（#2322）。 [`fsm_timers.rs:399`](../../crates/fraktor-actor-kernel/src/kernel/executor/fsm_timers.rs#L399) [`executor_value.rs:2515`](../../crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs#L2515)
 
 ## 監督は型の違うメッセージも受ける
 
@@ -95,6 +95,6 @@ Quint は `x' = a or b` を `(x' = a) or b` と解釈する。右辺で計算し
 
 ## CircuitBreaker の許可例外とリスナー通知
 
-許可例外を返す本体を呼ぶと、既定の失敗判定は成功と数え、呼び出し元は元の例外を受け取る。独自の失敗判定が失敗と答えれば回路は開くが、許可例外の失敗通知は抑える。呼び出しタイムアウトをゼロにすると、本体の失敗をすべて数えて通知する。Rust では `exceptionAllowlistTest` が [`Attempt::complete`](../../crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_call.rs#L208) を通る 3 経路を照合する。 [Pekko v2.0.0 の CircuitBreaker.scala:747–757, 810–851](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala#L747-L851)
+許可例外を返す本体を呼ぶと、既定の失敗判定は成功と数え、呼び出し元は元の例外を受け取る。独自の失敗判定が失敗と答えれば回路は開くが、許可例外の失敗通知は抑える。呼び出しタイムアウトをゼロにすると、本体の失敗をすべて数えて通知する。Rust では `exceptionAllowlistTest` が [`Attempt::complete`](../../crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/call.rs#L208) を通る 3 経路を照合する。 [Pekko v2.0.0 の CircuitBreaker.scala:747–757, 810–851](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala#L747-L851)
 
 Pekko の回路遮断器自身のタイムアウトは `TimeoutException` の匿名サブクラスを使う。許可リストは具体型を比べるため、Rust でも回路遮断器自身の期限切れには `CircuitBreakerException::TIMEOUT_CLASS`、本体が返したエラーには本体の具体型名を使う。`droppedCallStillTimesOutTest` が両方を照合する。 [Pekko v2.0.0 の CircuitBreaker.scala:727, 747–752](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala#L727-L752)

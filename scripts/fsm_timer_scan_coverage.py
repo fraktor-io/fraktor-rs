@@ -19,7 +19,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent.parent / "crates/fraktor-actor-kernel/src/kernel/executor/timing/fsm_timers.rs"
+SOURCE = Path(__file__).resolve().parent.parent / "crates/fraktor-actor-kernel/src/kernel/executor/fsm_timers.rs"
 TEST_MODULE = "kernel_crate::kernel::executor::executor_value::tests::"
 TESTS = {
     "cancelling_an_absent_state_timer_needs_no_scan": 0,

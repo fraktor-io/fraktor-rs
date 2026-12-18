@@ -58,6 +58,7 @@ use super::{
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
+  fsm_timers::{FsmScheduledTimer, FsmTimerSlot},
   guardian::{
     Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
     UserGuardianWatchDelivery,
@@ -66,10 +67,7 @@ use super::{
   routing::DeferredPool,
   settle_attention::SettleAttention,
   timer_floor::TimerFloor,
-  timing::{
-    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
-    ScatterGatherTimeout,
-  },
+  timing::{ClockGeneration, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed, ScatterGatherTimeout},
 };
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::WaitDrivers;

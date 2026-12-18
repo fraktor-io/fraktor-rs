@@ -60,8 +60,8 @@ use core::fmt;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_path;
 use crate::kernel::actor::logging::LogLevel;
-use crate::kernel::executor::timing::FsmClockSource;
-use crate::kernel::executor::timing::FsmTimerRequest;
+use crate::kernel::executor::FsmClockSource;
+use crate::kernel::executor::FsmTimerRequest;
 /// What an actor may do while it handles a message: address itself, name its
 /// sender, send messages, start children, swap behaviour, and stop itself after
 /// a reply.
