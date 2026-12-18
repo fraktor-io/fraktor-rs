@@ -3,6 +3,10 @@
 // port protocol including Stage 2 event chasing (Pekko v2.0.0,
 // commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
+// PortPhase (crates/fraktor-stream-kernel-domain/src/port/port_phase.rs)
+// is encoded by exactly one of inReady, pulling, pushing and outReady.
+// port_protocol_mbt_test.rs compares it with GraphInterpreter::port_state.
+//
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58,646-728,870-935
 //   - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752,872-893

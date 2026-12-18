@@ -3,6 +3,10 @@
 // allocation (~> / <~), partial-graph closure validation, and SourceSink subscription
 // timeout (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
+// buildStatus encodes GraphBuildStatus (crates/fraktor-stream-kernel-domain/src/graph_ops/graph_build_status.rs).
+// graph_dsl_topology_mbt_test.rs reads status() during wiring and infers
+// Built or Rejected from build_partial() once it consumes the builder.
+//
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1683-1980
 //   - stream/src/main/scala/org/apache/pekko/stream/Shape.scala:83-390

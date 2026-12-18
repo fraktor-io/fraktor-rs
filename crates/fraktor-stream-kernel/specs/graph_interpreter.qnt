@@ -1921,6 +1921,8 @@ module graph_interpreter {
 
 // The replay takes snapshots only when a public call returns. The module
 // above still checks the queue, chase slots, and lifecycle microsteps.
+// connection_snapshot.qnt checks ConnectionSnapshotState before and after
+// each delivery on a single connection via GraphInterpreter::to_snapshot.
 module graph_interpreter_replay {
   type Snapshot = {
     lifecycle: List[str],
