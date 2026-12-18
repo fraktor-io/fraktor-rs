@@ -23,7 +23,7 @@
 
 - **プロセス単位の `ExecutionHost` リンク規約**: `fraktor-actor-port` は `ExecutionHost`（`crates/fraktor-actor-port/src/host.rs:49-133`）と `define_execution_host!`（`crates/fraktor-actor-port/src/host.rs:335-364`）を定義し、最終バイナリに 1 つだけリンクする。
   - `fraktor-actor-kernel` を `blocking-api` 無効でビルドする場合は `define_execution_host!(Host)` だけでリンクできる（`crates/fraktor-actor-port/src/host.rs:200-202`）。
-  - `blocking-api` 有効時は `ActorSystem::try_start` が `#[cfg(feature = "blocking-api")]` 下で無条件に `deadline_timer()` を呼ぶため `define_execution_host!(Host, deadlines)` が必須になる（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_startup.rs:181-182`）。
+  - `blocking-api` 有効時は `ActorSystem::try_start` が `#[cfg(feature = "blocking-api")]` 下で無条件に `deadline_timer()` を呼ぶため `define_execution_host!(Host, deadlines)` が必須になる（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:181-182`）。
   - すべての `ActorSystem` 起動は `execution_host::random_u64()` から UID を生成する（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/system_uid.rs:38`、`crates/fraktor-actor-kernel/src/kernel/execution_host.rs:75-77`）。
   - `receive` からの再入判定は `execution_host::context_id().or_else(|| self.boundary_reentry_context_id())` で行う（`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:6130`、`crates/fraktor-actor-kernel/src/kernel/event/event_stream.rs:861`）。
 - **既存の `fraktor-actor` の `no_std` ホストは Wasm では使えない**: `std` 無効の `fraktor-actor` がリンクする `NoopExecutionHost`（`crates/fraktor-actor/src/lib.rs:43-84`）は以下の制約を持つ。
@@ -31,7 +31,7 @@
   - `context_id()` が `None` を返す（`crates/fraktor-actor/src/lib.rs:68-70`）ため、`ShardBoundary::reentry_context_id()` が `Some(...)` を返さない限り再入が拒否される。
   - `crates/fraktor-actor/Cargo.toml:22` が `links = "fraktor_actor_execution_host"` を宣言しているため、独自の Wasm ホストを定義するバイナリは `fraktor-actor` バンドルではなく `fraktor-actor-kernel`（`default-features = false`）と `fraktor-actor-port` に直接依存する必要がある。
 - **システム単位の `ShardBoundary`**: `ShardBoundary`（`crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228`）はスレッド・OS 系フックをすべて既定で `None` にしている。
-  - `thread_factory`（`shard_boundary.rs:86-88`）が `None` のとき、`LightArrayRevolverScheduler::start_background` はスレッドを起動しない（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_startup.rs:309-312`）。
+  - `thread_factory`（`shard_boundary.rs:86-88`）が `None` のとき、`LightArrayRevolverScheduler::start_background` はスレッドを起動しない（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:309-312`）。
   - `default_dispatcher_executor_factory`、`internal_dispatcher_executor_factory`、`blocking_io_dispatcher_executor_factory`（`shard_boundary.rs:98-112`）が `None` のとき、すべてのメールボックス実行はシングルスレッドの手動ディスパッチャ（`ManualExecutor`）上に留まる。
   - `reentry_context_id`（`shard_boundary.rs:188-190`）で `Some(1)` を返せば、単一スレッドの `receive` からの再入が許可される。
   - `wake_signal`（`shard_boundary.rs:208-210`）は、`ManualExecutor` が実行可能状態へ遷移したとき（`crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`）とタイマー登録時（`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`）に通知される。

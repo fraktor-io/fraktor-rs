@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from quint_fixtures import ROOT
 from quint_fixtures.extension_registry import FIXTURE
 
-REGISTRY = Path("crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs")
+REGISTRY = Path("crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs")
 PROPERTY = "mixed_requests_create_at_most_once_and_agree"
 STARTUP_PROPERTY = "startup_columns_deduplicate_and_stop_at_first_failure"
 REGISTER = "    let (existing, displaced) = self.entries.with(|entries| match entries.entry(key) {"

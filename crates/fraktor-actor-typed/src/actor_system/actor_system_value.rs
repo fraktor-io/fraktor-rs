@@ -22,7 +22,7 @@ use alloc::{boxed::Box, sync::Arc, vec};
 use core::{any::Any, convert::Infallible};
 
 #[cfg(feature = "blocking-api")]
-use fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError;
+use fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,

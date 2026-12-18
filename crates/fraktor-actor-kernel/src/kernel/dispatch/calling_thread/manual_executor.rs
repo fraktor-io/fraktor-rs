@@ -23,7 +23,7 @@ use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::DispatcherPool;

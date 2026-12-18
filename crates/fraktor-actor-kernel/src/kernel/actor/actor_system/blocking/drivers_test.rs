@@ -21,7 +21,7 @@ use core::time::Duration;
 use portable_atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_system::{ActorSystem, WaitDeadline};
+use crate::kernel::actor::actor_system::{blocking::WaitDeadline, ActorSystem};
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;

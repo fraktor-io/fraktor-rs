@@ -30,7 +30,7 @@ use spin::Once;
 
 use super::weak_actor_ref::WeakActorRef;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::executor::ActorTree;
 #[cfg(not(target_has_atomic = "64"))]
