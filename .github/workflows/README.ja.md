@@ -32,19 +32,16 @@ flowchart TD
         MG_Event["merge_group checks_requested"]
         MG_Main["main-pr-ci.yml が ci.yml を呼ぶ (base_sha..head_sha から選んだジョブ)"]
         MG_Docs["docs-ci.yml (base_sha..head_sha から選んだドキュメント検査)"]
-        MG_Quint["quint-verify.yml (変更スペックとそれを import するスペックの PR シャードとフル予算)"]
         MG_Lean["lean-verify.yml (変更ターゲットの Lean 証明)"]
         MG_Other["bug-pr-mbt.yml, requirements-trace.yml, merge-group-sweep.yml"]
-        MG_Gates["必須ゲート: Fraktor CI Gate, Quint Verify Gate, Lean Verify Gate"]
+        MG_Gates["必須ゲート: Fraktor CI Gate, Lean Verify Gate"]
 
         MG_Event --> MG_Main
         MG_Event --> MG_Docs
-        MG_Event --> MG_Quint
         MG_Event --> MG_Lean
         MG_Event --> MG_Other
         MG_Main --> MG_Gates
         MG_Docs --> MG_DocsGate["Docs CI Gate (必須チェック対象外)"]
-        MG_Quint --> MG_Gates
         MG_Lean --> MG_Gates
         MG_Other --> MG_Gates
     end
@@ -73,11 +70,11 @@ flowchart TD
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
 | [`main-pr-ci.yml`](main-pr-ci.yml) (`Main PR CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`） | 両イベントで `gate` は `ubuntu-latest`、`ci` は `ci.yml` を呼び出す | `main` 向け PR とマージキューの主ワークフロー。PR の変更、または `merge_group` の `base_sha..head_sha` に対して選んだ `ci.yml` のジョブを実行する | `Fraktor CI Gate` |
-| [`ci.yml`](ci.yml) (`CI`) | `pull_request`（`branches-ignore: [main]`。`opened`, `synchronize`, `reopened`, `ready_for_review`）、`schedule`（`17 0-2,4-23 * * *` と `17 3 * * *`、`main` で毎時）、`workflow_call`、`workflow_dispatch` | 同一リポジトリ `pull_request` のセルフホスト Linux ジョブは `[self-hosted, linux, fraktor, fraktor-pr]`（Ready PR では `pr-ci-jobs` も、#1319）、`merge_group` では `[self-hosted, linux, fraktor-mq]`。`main` の毎時の実行でも、それらのジョブは `[self-hosted, linux, fraktor, fraktor-pr]` を使う（#1217）。フォーク PR は `ubuntu-latest` へフォールバック。`id-allocator` と `quint-parts` は `ubuntu-latest` のまま。`windows` は `windows-latest`。セルフホストの Windows・macOS ランナーがないため、`main` では `windows`、`id-allocator`（qemu-user 上の armv5te）、`execution-host-link-check` の macOS 行を 03:17 UTC の日次実行（`PLATFORM_SCHEDULE`）だけで動かす、`execution-host-link-check` は Linux・macOS | Rust 本体、fast-gates、Quint/MBT リプレイ、`no_std`、カバレッジ、Windows、`docs-check` を実行する再利用ワークフロー。`main` の毎時の実行で `Swatinem/rust-cache@v2` を保存する。`main` への push では重い検査を走らせない（#1217） | 直接はなし（`main-pr-ci.yml` の `Fraktor CI Gate` が集約） |
+| [`ci.yml`](ci.yml) (`CI`) | `pull_request`（`branches-ignore: [main]`。`opened`, `synchronize`, `reopened`, `ready_for_review`）、`schedule`（`17 0-2,4-23 * * *` と `17 3 * * *`、`main` で毎時）、`workflow_call`、`workflow_dispatch` | 同一リポジトリ `pull_request` のセルフホスト Linux ジョブは `[self-hosted, linux, fraktor, fraktor-pr]`、`merge_group` では `[self-hosted, linux, fraktor-mq]`。`main` の毎時の実行でも、それらのジョブは `[self-hosted, linux, fraktor, fraktor-pr]` を使う（#1217）。フォーク PR は `ubuntu-latest` へフォールバック。`id-allocator` と `quint-parts` は `ubuntu-latest` のまま。`windows` は `windows-latest`。セルフホストの Windows・macOS ランナーがないため、`main` では `windows`、`id-allocator`（qemu-user 上の armv5te）、`execution-host-link-check` の macOS 行を 03:17 UTC の日次実行（`PLATFORM_SCHEDULE`）だけで動かす、`execution-host-link-check` は Linux・macOS | Rust 本体、fast-gates、Quint/MBT リプレイ、`no_std`、カバレッジ、Windows、`docs-check` を実行する再利用ワークフロー。`main` の毎時の実行で `Swatinem/rust-cache@v2` を保存する。`main` への push では重い検査を走らせない（#1217）。PR では `quint` のうち `quint (mbt n/3)` だけを流し、specs・fixtures・mutants は `main` の毎時の実行で流す | 直接はなし（`main-pr-ci.yml` の `Fraktor CI Gate` が集約） |
 | [`docs-ci.yml`](docs-ci.yml) (`Docs CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch` | 全ジョブ `ubuntu-latest` | ドキュメントの公開衛生検査、Web サイトのビルドと検証、ドキュメント意味検証を、`pull_request` と `merge_group` では変更に応じて選んで独立実行する | `Docs CI Gate` |
-| [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知とゲートは同一リポジトリの Ready PR で `[self-hosted, linux, fraktor, fraktor-pr]`、それ以外は `merge_group` も含めて `ubuntu-latest`（#1319、#853）。シャード、変更スペックのフル検証、時間余裕の確認は `merge_group` で `[self-hosted, linux, fraktor-mq]`、同一リポジトリ PR で `[self-hosted, linux, fraktor, fraktor-pr]`、フォーク PR で `ubuntu-latest`。定期・手動のフル実行は `[self-hosted, linux, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で、`pull_request` と `merge_group` の両方で実行する | `Quint Verify Gate` |
+| [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `schedule`（`23 * * * *` 毎時、`0 18 * * 6` 週次）、`workflow_dispatch` | 変更検知とゲートは、セルフホストのプールで重いジョブの後ろに並ばないよう、どのイベントでも `ubuntu-latest`（#1319、#853）。シャード、変更スペックのフル検証、時間余裕の確認は `merge_group` で `[self-hosted, linux, fraktor-mq]`、同一リポジトリ PR で `[self-hosted, linux, fraktor, fraktor-pr]`、フォーク PR で `ubuntu-latest`。定期・手動のフル実行は `[self-hosted, linux, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を `main` でだけ行う。毎時（と `spec` なしの手動実行）は全スペックを PR 予算の 7 シャードで、週次（と `spec` または `all` を指定した手動実行）はフル予算で検査する。2026-12-19 のオーナー判断で `pull_request` と `merge_group` では流さず、PR 用のジョブは起動しない | なし（`Quint Verify Gate` はもう出ない） |
 | [`quint-result-record.yml`](quint-result-record.yml) (`Quint Result Record`) | `workflow_run`（`Quint Verify`、`completed`、Ready の PR のみ） | `ubuntu-latest` | 同一リポジトリの PR で Quint Verify が通した spec を、`refs/heads/main` スコープの Actions キャッシュに記録する（`scripts/quint_result_record.py`）。同じ入力の後続実行はその spec を飛ばす（#597） | なし（実行後の記録係） |
-| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`workflow_dispatch`、`schedule`（`17 * * * *`、`main` で毎時、全ターゲット。`main` への push では証明しない、#1217） | 変更検知とゲートは同一リポジトリの Ready PR で `[self-hosted, linux, fraktor, fraktor-pr]`、それ以外は `merge_group` も含めて `ubuntu-latest`（#1319、#853）。`verify` は同一リポジトリ PR・`merge_group`・定期実行で `[self-hosted, linux, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
+| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`（`opened`, `synchronize`, `reopened`, `ready_for_review`）、`merge_group`（`checks_requested`）、`workflow_dispatch`、`schedule`（`17 * * * *`、`main` で毎時、全ターゲット。`main` への push では証明しない、#1217） | 変更検知とゲートは、セルフホストのプールで重いジョブの後ろに並ばないよう、どのイベントでも `ubuntu-latest`（#1319、#853）。`verify` は同一リポジトリ PR・`merge_group`・定期実行で `[self-hosted, linux, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
 | [`bug-pr-mbt.yml`](bug-pr-mbt.yml) (`Bug PR MBT`) | `pull_request`（`main`: `opened`, `reopened`, `synchronize`）、`merge_group`（`checks_requested`） | `ubuntu-latest` | `bug` Issue を閉じる PR を判定し、MBT 証跡を報告（`scripts/bug_pr_mbt.py`）するとともに、シフトレフト記述を強制検証（`scripts/bug_pr_shift_left.py --enforce`）する | `Bug PR MBT evidence` |
 | [`requirements-trace.yml`](requirements-trace.yml) (`Requirements trace`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`, `ready_for_review`、Ready のみ、要件・crate・ledger・replay・検証ツールにパス限定）、`merge_group`（`checks_requested`） | `ubuntu-latest` | 今回の変更が要件トレーサビリティの新たな切れ目を増やしていないかを差分で検査する | なし（`Requirements trace (changed)`、非必須） |
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |
@@ -93,7 +90,7 @@ flowchart TD
 | [`bench-actor-compare.yml`](bench-actor-compare.yml) (`Actor Compare Benchmarks`) | `schedule`（`19 18 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | `benchmarks/actor-compare` を `--locked -- --test` で実行してコンパイルや実行時の劣化を検知し、`benchmarks/actor-compare/Cargo.lock` を `cargo deny` と `deny.toml` で検査する | なし（定期スモーク検査） |
 | [`codeql.yml`](codeql.yml) (`CodeQL`) | `main` への `pull_request`（`opened`、`synchronize`、`reopened`、`ready_for_review`）、週次と日次の `schedule`（`29 5 * * 1`、`11 6 * * *`。`main` への push では解析しない、#1217）、`workflow_dispatch` | `ubuntu-latest` | 対象パスに変更がない PR ではワークフローも言語選択ジョブも起動しない。Draft PR では全ジョブをスキップし、対象パスを変更したレビュー可能な PR では `dorny/paths-filter` で変更対象の言語を選ぶ。CodeQL 設定変更時と PR 以外では Rust、Python、Actions、JavaScript/TypeScript の全 4 言語を解析する。 | なし（セキュリティ検査） |
 | [`main-smoke.yml`](main-smoke.yml) (`Main Smoke`) | `push`（`main`） | `[self-hosted, linux, fraktor, fraktor-pr]`（`SMOKE_RUNNER`） | `main` への push ごとの軽い検査（#1217）。`build` は PR CI の check-inventory と同じテストのビルド `cargo test --locked --workspace --no-run` を（`cargo build --all-targets` は `test = false` のライブラリもベンチとしてビルドしてリンクに失敗する、#1344）、`fast-gates` は `ci.yml` の `fast-gates` と同じ手順を実行する。push ごとに `main-smoke-<sha>` のグループに入り、キャンセルされない。`check-workflows` がこの 2 ジョブと `fraktor-pr` プールを固定し、ホステッドランナーを許さない | なし |
-| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run`（`CI`、`completed`、`main`） | `ubuntu-latest` | `main` の毎時の `CI` 実行で Quint の spec または fixture パートが失敗・キャンセルされた場合、追跡 Issue を自動起票・更新する（`scripts/quint_net_report.py`） | なし（マージ後安全網） |
+| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run`（`CI`、`completed`、`main`） | `ubuntu-latest` | `main` の定期の `CI` 実行で `quint` のパート（specs・fixtures・mutants・mbt）が失敗または時間切れになった場合と、毎週の `Quint Verify (Full)` が失敗した場合、追跡 Issue を自動起票・更新する（`scripts/quint_net_report.py`） | なし（マージ後安全網） |
 | [`requirements-trace-daily.yml`](requirements-trace-daily.yml) (`Requirements trace daily`) | `schedule`（`0 1 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | 固定した Apache Pekko 原典ベースラインに対してリポジトリ全体の要件トレーサビリティを日次検査し（`tools/requirements-trace/trace_daily.py`）、単一の追跡 Issue と集計表を更新する | なし（日次監査） |
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request`（Ready のみ、`ready_for_review` を含む、`tools/ledger-domain/**`、`ledger/tools/**`、本ファイルにパス限定）、`workflow_dispatch` | `ubuntu-24.04` | Rust 版台帳ドメインモデルと Python 版台帳ツールの出力を 3 シード（各 20,000 ノード）で差分テストし、乖離を防ぐ | なし（パス限定検査） |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule`（`0 0 * * 1`、週次）、`workflow_dispatch` | `ubuntu-latest` | 読み取り専用の `render` ジョブで `docs/baseline/v2.0.0-spec-port-gaps.md` を再生成し、`contents: write` を分離した `publish` ジョブで `chore/spec-port-gaps-refresh-<run-id>-<attempt>` ブランチを push する | なし（週次更新ブランチ生成） |
@@ -118,7 +115,7 @@ flowchart TD
 各ワークフローの `Verify merge group parents` は、チェックアウトした `HEAD` が `merge_group.head_sha` と一致し、第 1 親をたどって `merge_group.base_sha` に到達できることを確認します。検証に失敗すると、そのジョブも失敗します。CI と Quint Verify はマージグループのセルフホストジョブに `fraktor-mq` を使います（[セルフホストランナーのアーキテクチャ](#6-セルフホストランナーのアーキテクチャ)を参照）。
 
 - **Main PR CI** の `pr-ci-jobs` は親の検証より先に検査対象を選びます。ベースがない場合や取得または差分の読み取りに失敗した場合は、`docs-only=false` として重いジョブを 6 つとも有効にします。その後、`check` または `docs-check` が親を検証します。
-- **Quint Verify** と **Lean Verify** は `changes` で先に親を検証します。ベースの取得や差分の読み取りに失敗すると、`changes` と対応する `Quint Verify Gate` または `Lean Verify Gate` が失敗します。Lean の `base_commit` は、ベースが空の場合や取得に失敗した場合に処理を打ち切ります。
+- **Lean Verify** は `changes` で先に親を検証します。ベースの取得や差分の読み取りに失敗すると、`changes` と `Lean Verify Gate` が失敗します。Quint Verify は `main` でだけ流し、merge group では流しません。Lean の `base_commit` は、ベースが空の場合や取得に失敗した場合に処理を打ち切ります。
 - **Docs CI** は `detect-doc-changes` で先に親を検証します。検証後に差分を読めない場合は、公開衛生検査を有効にし、Web サイト検査と意味検証はそれぞれのスクリプトがある場合に有効にします。
 
 ### 2. Docs CI と Rust/Quint CI の相互分離
@@ -161,6 +158,8 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 **キャッシュ保存方針とアーキテクチャ分離**:
 GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です。`Swatinem/rust-cache@v2` の保存を `push`（`refs/heads/main`）に限定することで、PR ごとの重複アップロードによるキャッシュ追い出しを防ぎつつ、PR やマージキューから温かいベースキャッシュを参照できます（`#230`）。
 また、複数アーキテクチャやシャード間でキャッシュが混線しないよう、固定した `j5ik2o/ci/actions/quint-verify` は Apalache のキャッシュキーに `${{ runner.arch }}` を含め、`ci.yml` の Quint MBT キャッシュはシャード単位（`quint-mbt-${{ matrix.shard }}`）で分離し、`lean-verify.yml` の Aeneas・Lean Layer 1・Layer 2 キャッシュは `${{ runner.arch }}` をキーに含め、`.github/actions/quint-evaluator/action.yml` は `${{ runner.os }}-${{ runner.arch }}` ごとにキャッシュと SHA-256 ダイジェストを分離しています。
+
+`lean-verify.yml` の `Lean proofs` ジョブは `LEAN_NUM_THREADS` を cgroup の CPU 割り当ての整数部に合わせ、割り当てがなければ設定しません（#1336）。
 
 ### 6. セルフホストランナーのアーキテクチャ
 

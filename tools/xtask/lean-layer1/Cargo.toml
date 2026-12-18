@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Lean proofs job's reader of the cgroup CPU quota (#1336).
+# Kept apart from `xtask` so the job compiles only this and its domain crate.
+[package]
+name = "lean-layer1"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+lean-layer1-domain = { path = "../lean-layer1-domain" }

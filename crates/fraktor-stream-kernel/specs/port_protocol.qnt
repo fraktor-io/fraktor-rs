@@ -11,6 +11,7 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58,646-728,870-935
 //   - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752,872-893
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-129
+// spec-kind: interface
 module port_protocol {
   var inReady: bool
   var pulling: bool

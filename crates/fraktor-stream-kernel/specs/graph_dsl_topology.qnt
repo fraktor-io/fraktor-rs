@@ -12,6 +12,7 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/Shape.scala:83-390
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:514,784
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/SourceSink.scala:38-118
+// spec-kind: interface
 module graph_dsl_topology {
   // 2 internal/exposed inlets (in0, in1) and 2 outlets (out0, out1)
   var in0Wired: bool

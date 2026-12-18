@@ -10,6 +10,7 @@
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:25-124
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:31-194
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:31-169
+// spec-kind: interface
 module graph_interpreter {
   pure val EVENT_LIMIT: int = 3
   pure val CHASE_LIMIT: int = 2

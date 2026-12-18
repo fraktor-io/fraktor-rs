@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/claude_review_model.qnt",
+  "source": "tools/xtask/tests/claude_review_gate_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "workflow-verify",
+  "target_files": [
+    "tools/xtask/claude-review-domain/src/lib.rs",
+    "tools/xtask/xtask/src/claude_review.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "workflow-claude-review-model-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "claude_review_gate_mbt",
+  "test": "claude_review_model_replays",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/claude_review_model.json",
+  "generator": "tools/xtask/examples/claude_review_model_trace.rs"
+}

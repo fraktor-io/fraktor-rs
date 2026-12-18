@@ -27,6 +27,7 @@
 // which `port_protocol.qnt` models with its delivery and chasing. This spec
 // keeps one connection, its phase and its closed sides, and the snapshot of
 // it after every call of the port API.
+// spec-kind: interface
 module connection_snapshot {
   // "Fixed", or the name of a broken snapshot: "BugClosedShowsPhase",
   // "BugPushingShouldPush" or "BugPullingShouldPull". A misspelt name breaks
