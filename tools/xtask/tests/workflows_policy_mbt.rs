@@ -212,6 +212,8 @@ fn rejects_draft_routing_drift() {
     ("codeql.yml", "github.event.pull_request.draft == false", "true"),
     ("codspeed.yml", "(github.event.pull_request.draft == false &&", "(true &&"),
     ("labeler.yml", marker, "true"),
+    ("security.yml", "PR #{0} {1}", "PR #{0} [{1}]"),
+    ("quint-verify.yml", "PR #{0} {1}", "PR #{0} [{1}]"),
     ("security.yml", "&& 'Draft'", "&& 'Ready'"),
     ("quint-verify.yml", "&& 'Draft'", "&& 'Ready'"),
     ("quint-result-record.yml", marker, "true"),
