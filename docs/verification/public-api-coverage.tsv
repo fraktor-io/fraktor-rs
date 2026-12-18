@@ -5453,7 +5453,7 @@ pub fn fraktor_stream_port::tcp::TcpConnectionPort::poll_event(&mut self) -> Opt
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::resume_reading(&mut self)	stream-io-tcp
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::write(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-io-tcp
 pub fn fraktor_stream_port::tls::TlsEnginePort::begin_handshake(&mut self) -> Result<(), PortIoError>	stream-io-tls
-pub fn fraktor_stream_port::tls::TlsEnginePort::close_inbound(&mut self) -> Result<(), PortIoError>	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::close_inbound(&mut self) -> Result<(), PortIoError>	stream-io-tls
 pub fn fraktor_stream_port::tls::TlsEnginePort::close_outbound(&mut self)	stream-io-tls
 pub fn fraktor_stream_port::tls::TlsEnginePort::handshake_status(&self) -> TlsHandshakeStatus	stream-io-tls
 pub fn fraktor_stream_port::tls::TlsEnginePort::is_inbound_done(&self) -> bool	stream-io-tls

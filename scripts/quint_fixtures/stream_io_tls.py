@@ -9,6 +9,9 @@ FIXTURE = stream_fixture(
     runs=(
         "eagerCloseDrainsAcceptedPlaintextTest",
         "ignoreCancelKeepsSendingTest",
+        "transportEofFirstTest",
+        "transportEofAfterLocalCloseTest",
+        "transportEofAfterPeerCloseTest",
         "userFinishClosesOutboundTest",
         "ignoreCompleteKeepsOutboundTest",
         "ignoreCompletePeerCloseAfterUserFinishTest",
@@ -27,6 +30,8 @@ FIXTURE = stream_fixture(
             name="bug_runs",
             edits=(),
             runs=(
+                "bugCompleteBeforeFlushTest",
+                "bugCloseAfterPeerNotifyTest",
                 "bugCloseOutboundDroppingAcceptedTest",
                 "bugIgnoreCancelClosesOutboundTest",
                 "bugIgnoreCompleteClosesOutboundTest",
