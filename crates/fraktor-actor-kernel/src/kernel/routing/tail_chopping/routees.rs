@@ -22,12 +22,13 @@ use core::time::Duration;
 use fraktor_actor_kernel_domain::routing::{TailChoppingSchedule, TailChoppingStep};
 use portable_atomic::{AtomicU64, Ordering};
 
+use super::{TailChoppingReply, TailChoppingRequest};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::{IllegalStateException, Status};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
-use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee, TailChoppingReply, TailChoppingRequest};
+use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee};
 use crate::kernel::sync::{Arc, Weak};
 
 const SPLITMIX_INCREMENT: u64 = 0x9E37_79B9_7F4A_7C15;

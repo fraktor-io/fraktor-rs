@@ -1,0 +1,3 @@
+{
+"weightDecreaseBubblesUpTest":[{"action":"initWith(2)","lowestWeight":{"#bigint":"0"},"lastAdmitted":false,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}},{"action":"update(1, 10)","lowestWeight":{"#bigint":"0"},"lastAdmitted":true,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}},{"action":"update(2, 20)","lowestWeight":{"#bigint":"10"},"lastAdmitted":true,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}},{"action":"update(2, 5)","lowestWeight":{"#bigint":"10"},"lastAdmitted":false,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}},{"action":"update(3, 8)","lowestWeight":{"#bigint":"5"},"lastAdmitted":false,"sketchSize":{"#bigint":"0"},"lastEstimate":{"#bigint":"0"}}]
+}

@@ -7,7 +7,7 @@
 baseline の値と食い違う点も、ここに書くだけで、元のファイルは直さない。
 
 - 作成日は 2026-11-11 である
-- 根拠は `docs/decisions/fable-graph-model-proposal.md` の承認論点 18 である
+- 根拠は `docs/guides/porting-rules.md` の承認論点 18 である
 - この補遺は元の配布物（`fable-input-fraktor-restart.zip`）に含まれない。`PROVENANCE.md` の
   ファイル対応表の対象外であり、来歴はこのファイルの「来歴」の節が持つ
 

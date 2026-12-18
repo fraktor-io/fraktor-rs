@@ -2,7 +2,7 @@
 
 English | [日本語](g0b-testkit-seed.ja.md)
 
-Status: Defined, not yet issued (2026-11-12). Grounded in chapters 3 and 4 of the approved graph model proposal (`docs/decisions/fable-graph-model-proposal.md`) and issues 12, 14, and 19.
+Status: Defined, not yet issued (2026-11-12). Grounded in chapters 3 and 4 of the approved graph model proposal (`docs/guides/porting-rules.md`) and issues 12, 14, and 19.
 Decisions A through E were approved as recommended by the project owner on 2026-11-12 (see "Approved decisions" below).
 
 `kind: foundation` (foundation goal; run only 1 at a time)

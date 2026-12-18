@@ -49,7 +49,7 @@
 | guardian（ケース3の既定の supervisor） | ある。`ActorSystem::resolve_actor_ref` で `/user` のパスを解決できる |
 | テストの土台（`within`、`awaitCond`） | ある。`FraktorSpec::within`、`within_range`、`await_cond`（台帳の `needs` の `within` と `await-cond` は充足済み） |
 
-所有権モデルとの関係が、本件の設計の中心である。決定文書 `docs/decisions/fable-graph-model-proposal.md` の項目10が記録するとおり、executor がアクター本体を単独所有する決定の下で、`underlyingActor` が本体そのものを返す Pekko の API をどう表すかは未決である。したがって本件は、本体への `&mut` を返す形は採らない。代わりに、状態の複製を持つ共有ハンドルと、本体への制御メッセージで表す（§3）。この形は #194 で入った `FsmView` の形（状態関数へは読み取り専用の面だけを渡す）とも重ならない。`FsmView` はイベント処理の最中に状態関数へ渡す面であり、本件のハンドルはテスト側がイベント処理の外から読む面で、役割が違う。
+所有権モデルとの関係が、本件の設計の中心である。決定文書 `docs/guides/porting-rules.md` の項目10が記録するとおり、executor がアクター本体を単独所有する決定の下で、`underlyingActor` が本体そのものを返す Pekko の API をどう表すかは未決である。したがって本件は、本体への `&mut` を返す形は採らない。代わりに、状態の複製を持つ共有ハンドルと、本体への制御メッセージで表す（§3）。この形は #194 で入った `FsmView` の形（状態関数へは読み取り専用の面だけを渡す）とも重ならない。`FsmView` はイベント処理の最中に状態関数へ渡す面であり、本件のハンドルはテスト側がイベント処理の外から読む面で、役割が違う。
 
 ## 3. 新しく足すものと、公開 API の形
 
