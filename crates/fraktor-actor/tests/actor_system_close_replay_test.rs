@@ -40,7 +40,8 @@ use fraktor_actor_kernel::kernel::actor::actor_system::{blocking::TerminationWai
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, Props, RegisterTerminationHook, TerminationHook, TerminationHookDone,
+  system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
+  Actor, ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use serde::Deserialize;
