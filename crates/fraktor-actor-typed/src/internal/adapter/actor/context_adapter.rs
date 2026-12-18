@@ -60,7 +60,10 @@ use crate::{
     },
     context::{ErasedActorContext, ErasedTimerSchedulerView},
     supervision::SupervisorSignal,
-    timer::{ActorTimers, ActorTimersHandle, ErasedTimerAdapter, ErasedTimerPayload, TimerSchedulerImpl},
+    timer::{
+      actor::{ActorTimers, ActorTimersHandle},
+      ErasedTimerAdapter, ErasedTimerPayload, TimerSchedulerImpl,
+    },
   },
   logging::ActorLogger,
   props::Props,
