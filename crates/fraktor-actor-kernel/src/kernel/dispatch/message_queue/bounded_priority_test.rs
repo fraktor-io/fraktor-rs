@@ -23,7 +23,7 @@ use super::BoundedPriorityQueue;
 use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::next_actor_ref,
-  dispatch::{MessagePriority, MessageQueue},
+  dispatch::{message_queue::MessageQueue, MessagePriority},
   executor::NoOpBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
