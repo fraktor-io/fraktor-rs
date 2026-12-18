@@ -34858,7 +34858,7 @@ nodes:
     module: stream-tests
     class: InputStreamSinkSpec
     test_cases_approx: 20
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -34869,14 +34869,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 20
+    ported: 20
+    passing: 20
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream
+    test_file: crates/fraktor-stream/tests/input_stream_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/io/InputStreamSinkTest.java
   name: stream-tests:InputStreamSinkTest
   kind: test

@@ -22,6 +22,9 @@ extern crate fraktor_actor;
 mod support {
   #[macro_use]
   mod coder_spec_cases;
+  mod test_time;
+
+  pub(super) use test_time::TestTime;
 }
 
 mod byte_string_parser_spec;
@@ -31,6 +34,8 @@ mod file_sink_spec;
 mod file_source_spec;
 mod framing_spec;
 mod gzip_spec;
+mod input_stream_read_timeout_test;
+mod input_stream_sink_spec;
 mod input_stream_source_spec;
 mod json_framing_spec;
 mod output_stream_sink_spec;

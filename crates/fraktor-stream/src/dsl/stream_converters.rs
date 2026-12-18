@@ -16,7 +16,10 @@
 
 //! `scaladsl.StreamConverters` (`StreamConverters.scala`): `std::io` streams as stream ends.
 
-use std::io::{self, Read, Write};
+use std::{
+  io::{self, Read, Write},
+  time::Duration,
+};
 
 use fraktor_stream_adaptor_std::{StdBlockingByteSink, StdBlockingByteSource};
 use fraktor_stream_kernel::kernel::{
@@ -25,7 +28,10 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_port::{BlockingByteSinkPort, BlockingByteSourcePort};
 
+use crate::dsl::InputStreamSink;
+
 const DEFAULT_CHUNK_SIZE: usize = 8192;
+const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Factories that bridge blocking `std::io` streams and streams of bytes.
 pub struct StreamConverters;
@@ -69,5 +75,19 @@ impl StreamConverters {
       },
       auto_flush,
     )
+  }
+
+  /// A sink whose materialized [`InputStream`](crate::dsl::InputStream) reads the bytes it receives,
+  /// waiting at most 5 seconds per read (`asInputStream()`).
+  #[must_use]
+  pub fn as_input_stream() -> InputStreamSink {
+    Self::as_input_stream_with(DEFAULT_READ_TIMEOUT)
+  }
+
+  /// A sink whose materialized [`InputStream`](crate::dsl::InputStream) reads the bytes it receives,
+  /// waiting at most `read_timeout` per read (`asInputStream(readTimeout)`).
+  #[must_use]
+  pub fn as_input_stream_with(read_timeout: Duration) -> InputStreamSink {
+    InputStreamSink::new(read_timeout)
   }
 }
