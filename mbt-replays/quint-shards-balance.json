@@ -1,0 +1,24 @@
+{
+  "spec": "tools/xtask/specs/quint_shards_balance.qnt",
+  "source": "tools/xtask/xtask/tests/quint_shards_balance_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-shards-domain",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_shards_balance_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "quint_shards_balance_replay",
+  "negative_controls": [
+    "quint-shards-balance-outlier-at-budget",
+    "quint-shards-balance-k-eff-ignores-workers",
+    "quint-shards-balance-over-sharded-at-k-eff"
+  ],
+  "fixture": "tools/xtask/xtask/tests/data/quint_shards_balance_traces.json",
+  "target_files": [
+    "tools/quint-shards-domain/src/domain/shard_balance.rs",
+    "tools/xtask/xtask/src/quint_shards.rs"
+  ]
+}

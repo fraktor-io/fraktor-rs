@@ -31,8 +31,9 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, DeadLetter, GroupRouterConfig, PoisonPill, PoolKind, Props, RouterConfig,
-  SchedulerSettings, SuppressedDeadLetter, Terminated, UnhandledMessage,
+  dead_letter::{DeadLetter, SuppressedDeadLetter},
+  Actor, ActorContext, ActorCreationError, GroupRouterConfig, PoisonPill, PoolKind, Props, RouterConfig,
+  SchedulerSettings, Terminated, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;

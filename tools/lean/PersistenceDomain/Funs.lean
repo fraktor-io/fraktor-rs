@@ -21,6 +21,116 @@ set_option maxRecDepth 2048
 
 namespace fraktor_persistence_domain
 
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::new]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 33:2-35:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.new
+  (max_unconfirmed : Std.U64) :
+  Result at_least_once_delivery.delivery_window.DeliveryWindow
+  := do
+  ok { last_delivery_id := 0#u64, unconfirmed := 0#u64, max_unconfirmed }
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::last_delivery_id]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 39:2-41:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.impl.last_delivery_id
+  (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
+  Result Std.U64
+  := do
+  ok self.last_delivery_id
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::unconfirmed]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 45:2-47:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.impl.unconfirmed
+  (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
+  Result Std.U64
+  := do
+  ok self.unconfirmed
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::deliver]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 54:2-64:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
+  (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
+  Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
+  := do
+  if self.unconfirmed >= self.max_unconfirmed
+  then ok none
+  else
+    let o ← lift (U64.checked_add self.last_delivery_id 1#u64)
+    match o with
+    | none => ok none
+    | some last_delivery_id =>
+      let i ← self.unconfirmed + 1#u64
+      ok (some { self with last_delivery_id, unconfirmed := i })
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::confirm]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 71:2-77:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.confirm
+  (self : at_least_once_delivery.delivery_window.DeliveryWindow)
+  (delivery_id : Std.U64) (is_unconfirmed : Bool) :
+  Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
+  := do
+  if is_unconfirmed
+  then
+    if delivery_id != 0#u64
+    then
+      if delivery_id <= self.last_delivery_id
+      then
+        if self.unconfirmed != 0#u64
+        then
+          let i ← self.unconfirmed - 1#u64
+          ok (some { self with unconfirmed := i })
+        else ok none
+      else ok none
+    else ok none
+  else ok none
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::new]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 31:2-33:3
+    Visibility: public -/
+def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.new
+  (redeliver_interval : Std.U64) (burst_limit : Std.U64)
+  (warn_after_attempts : Std.U64) :
+  Result at_least_once_delivery.redelivery_policy.RedeliveryPolicy
+  := do
+  ok { redeliver_interval, burst_limit, warn_after_attempts }
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::is_overdue]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 38:2-43:3
+    Visibility: public -/
+def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.is_overdue
+  (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
+  (sent_at : Std.U64) (now : Std.U64) :
+  Result Bool
+  := do
+  let o ← lift (U64.checked_sub now self.redeliver_interval)
+  match o with
+  | none => ok false
+  | some deadline => ok (sent_at <= deadline)
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::within_burst]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 48:2-50:3
+    Visibility: public -/
+def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.within_burst
+  (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
+  (redelivered : Std.U64) :
+  Result Bool
+  := do
+  ok (redelivered < self.burst_limit)
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::warns_at]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 55:2-57:3
+    Visibility: public -/
+def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.warns_at
+  (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
+  (attempt : Std.U64) :
+  Result Bool
+  := do
+  ok (attempt = self.warn_after_attempts)
+
 /-- [fraktor_persistence_domain::durable_state_revision::{fraktor_persistence_domain::durable_state_revision::DurableStateRevision}::ZERO]
     Source: 'crates/fraktor-persistence-domain/src/durable_state_revision.rs', lines 34:2-34:41
     Visibility: public -/
@@ -67,6 +177,101 @@ def durable_state_revision.DurableStateRevision.accepts
   match o with
   | none => ok false
   | some expected => ok (proposed.raw = expected)
+
+/-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::INITIAL]
+    Source: 'crates/fraktor-persistence-domain/src/effector/effector_phase.rs', lines 45:2-45:71
+    Visibility: public -/
+@[global_simps, irreducible]
+def effector.effector_phase.EffectorPhase.INITIAL
+  : effector.effector_phase.EffectorPhase :=
+  effector.effector_phase.EffectorPhase.Recovering false
+
+/-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_event]:
+    Source: 'crates/fraktor-persistence-domain/src/effector/effector_phase.rs', lines 49:2-62:3
+    Visibility: public -/
+def effector.effector_phase.EffectorPhase.on_event
+  (self : effector.effector_phase.EffectorPhase)
+  (event : effector.effector_event.EffectorEvent) :
+  Result (Option effector.effector_phase.EffectorPhase)
+  := do
+  match self with
+  | effector.effector_phase.EffectorPhase.Recovering stop_requested =>
+    match event with
+    | effector.effector_event.EffectorEvent.RecoveryCompleted =>
+      if stop_requested
+      then ok (some effector.effector_phase.EffectorPhase.Stopping)
+      else ok (some effector.effector_phase.EffectorPhase.Ready)
+    | effector.effector_event.EffectorEvent.PersistStarted => ok none
+    | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.StopRequested =>
+      ok (some (effector.effector_phase.EffectorPhase.Recovering true))
+    | effector.effector_event.EffectorEvent.Terminated => ok none
+  | effector.effector_phase.EffectorPhase.Ready =>
+    match event with
+    | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
+    | effector.effector_event.EffectorEvent.PersistStarted =>
+      ok (some (effector.effector_phase.EffectorPhase.Persisting false))
+    | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.StopRequested =>
+      ok (some effector.effector_phase.EffectorPhase.Stopping)
+    | effector.effector_event.EffectorEvent.Terminated => ok none
+  | effector.effector_phase.EffectorPhase.Persisting stop_requested =>
+    match event with
+    | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
+    | effector.effector_event.EffectorEvent.PersistStarted => ok none
+    | effector.effector_event.EffectorEvent.PersistCompleted =>
+      if stop_requested
+      then ok (some effector.effector_phase.EffectorPhase.Stopping)
+      else ok (some effector.effector_phase.EffectorPhase.Ready)
+    | effector.effector_event.EffectorEvent.StopRequested =>
+      ok (some (effector.effector_phase.EffectorPhase.Persisting true))
+    | effector.effector_event.EffectorEvent.Terminated => ok none
+  | effector.effector_phase.EffectorPhase.Stopping =>
+    match event with
+    | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
+    | effector.effector_event.EffectorEvent.PersistStarted => ok none
+    | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.StopRequested =>
+      ok (some effector.effector_phase.EffectorPhase.Stopping)
+    | effector.effector_event.EffectorEvent.Terminated =>
+      ok (some effector.effector_phase.EffectorPhase.Stopped)
+  | effector.effector_phase.EffectorPhase.Stopped =>
+    match event with
+    | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
+    | effector.effector_event.EffectorEvent.PersistStarted => ok none
+    | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.StopRequested => ok none
+    | effector.effector_event.EffectorEvent.Terminated => ok none
+
+/-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_command]:
+    Source: 'crates/fraktor-persistence-domain/src/effector/effector_phase.rs', lines 67:2-79:3
+    Visibility: public -/
+def effector.effector_phase.EffectorPhase.on_command
+  (self : effector.effector_phase.EffectorPhase) (stashed : Std.U64)
+  (stash_capacity : Std.U64) :
+  Result effector.command_decision.CommandDecision
+  := do
+  match self with
+  | effector.effector_phase.EffectorPhase.Recovering b =>
+    if b
+    then ok effector.command_decision.CommandDecision.Discard
+    else
+      if stashed < stash_capacity
+      then ok effector.command_decision.CommandDecision.Stash
+      else ok effector.command_decision.CommandDecision.Overflow
+  | effector.effector_phase.EffectorPhase.Ready =>
+    ok effector.command_decision.CommandDecision.Handle
+  | effector.effector_phase.EffectorPhase.Persisting b =>
+    if b
+    then ok effector.command_decision.CommandDecision.Discard
+    else
+      if stashed < stash_capacity
+      then ok effector.command_decision.CommandDecision.Stash
+      else ok effector.command_decision.CommandDecision.Overflow
+  | effector.effector_phase.EffectorPhase.Stopping =>
+    ok effector.command_decision.CommandDecision.Discard
+  | effector.effector_phase.EffectorPhase.Stopped =>
+    ok effector.command_decision.CommandDecision.Discard
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::new]:
     Source: 'crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 39:2-41:3
@@ -288,5 +493,25 @@ def
       else ok false
     else ok false
   else ok false
+
+/-- [fraktor_persistence_domain::persistence_mode::{fraktor_persistence_domain::persistence_mode::PersistenceMode}::writes_journal]:
+    Source: 'crates/fraktor-persistence-domain/src/persistence_mode.rs', lines 38:2-40:3
+    Visibility: public -/
+def persistence_mode.PersistenceMode.writes_journal
+  (self : persistence_mode.PersistenceMode) : Result Bool := do
+  match self with
+  | persistence_mode.PersistenceMode.Persisted => ok true
+  | persistence_mode.PersistenceMode.Ephemeral => ok false
+  | persistence_mode.PersistenceMode.Deferred => ok false
+
+/-- [fraktor_persistence_domain::persistence_mode::{fraktor_persistence_domain::persistence_mode::PersistenceMode}::retains_writes]:
+    Source: 'crates/fraktor-persistence-domain/src/persistence_mode.rs', lines 45:2-47:3
+    Visibility: public -/
+def persistence_mode.PersistenceMode.retains_writes
+  (self : persistence_mode.PersistenceMode) : Result Bool := do
+  match self with
+  | persistence_mode.PersistenceMode.Persisted => ok true
+  | persistence_mode.PersistenceMode.Ephemeral => ok true
+  | persistence_mode.PersistenceMode.Deferred => ok false
 
 end fraktor_persistence_domain

@@ -30,6 +30,8 @@ use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, DeathPactException, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
+use crate::kernel::actor::timer::TimerScheduler;
+use crate::kernel::actor::timer::TimerSchedulerImpl;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorCreationError;
 use crate::kernel::actor::ActorSelection;
@@ -42,8 +44,6 @@ use crate::kernel::actor::ReceiveTimeoutSetting;
 use crate::kernel::actor::Running;
 use crate::kernel::actor::StashOverflowException;
 use crate::kernel::actor::Terminated;
-use crate::kernel::actor::TimerScheduler;
-use crate::kernel::actor::TimerSchedulerImpl;
 use crate::kernel::actor::WatchNotice;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventStream;

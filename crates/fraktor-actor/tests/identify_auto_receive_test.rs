@@ -34,8 +34,9 @@ use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorIdentity, DeadLetter, Identify, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
-  SuppressedDeadLetter, Terminated, UnhandledMessage,
+  dead_letter::{DeadLetter, SuppressedDeadLetter},
+  Actor, ActorContext, ActorIdentity, Identify, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting, Terminated,
+  UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

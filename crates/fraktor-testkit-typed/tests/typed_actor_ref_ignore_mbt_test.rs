@@ -26,7 +26,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef as ClassicActorRef, DeadLetter as ClassicDeadLetter},
+  actor::{actor_ref::ActorRef as ClassicActorRef, dead_letter::DeadLetter as ClassicDeadLetter},
   event::EventClass,
   message::Message,
   pattern::AskError,

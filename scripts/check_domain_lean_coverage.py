@@ -7,7 +7,8 @@ Each implementation file under `crates/*-domain/src` must be listed by its exact
 but do not count as registration here. The target's `tools/lean/<Name>/Proofs.lean` (or split
 proof modules under `tools/lean/<Name>/`) must exist, state at least one theorem, and contain
 no `sorry`, `sorryAx`, `admit` or `axiom`. Pre-existing uncovered domain files are capped in
-`scripts/domain-lean-coverage-baseline.json` (strictly non-increasing). A file whose only items
+`scripts/domain-lean-coverage-baseline.json` (strictly non-increasing; a pure `git mv` of a
+listed file may rename its entry, see `scripts/baseline_renames.py`, #1077). A file whose only items
 are `mod x;` and `use ...;` is module wiring and is not checked. Test files (`tests.rs`,
 `*_test.rs`, `*_tests.rs`, `tests/`) are not checked.
 """
@@ -25,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import lean_verify_ci  # noqa: E402
+from baseline_renames import pure_renames  # noqa: E402
 from check_direct_spin_mutex import detect_base_ref  # noqa: E402
 from check_mbt_gate_scan import lex_rust  # noqa: E402
 from lean_proof_source import AMBIGUOUS_INTERPOLATION, mask_lean_source, read_lean_proofs  # noqa: E402
@@ -276,13 +278,16 @@ def _check_baseline_growth(
                 f"  fix: ensure git can read {baseline_rel} at {resolved_base!r}"
             ]
         base_baseline = parse_baseline(show.stdout, f"{resolved_base}:{baseline_rel}")
+    added = baseline - base_baseline
+    moves = pure_renames(root, resolved_base, added, base_baseline - baseline)
     growth_errors = [
         f"{baseline_rel}: added baseline entry {path}; baseline is strictly non-increasing\n"
         f'  fix: register "{path}" in rust_paths of {lean_verify_ci.target_file("<Name>")} '
-        f"with Lean proofs instead of adding it to the baseline"
-        for path in sorted(baseline - base_baseline)
+        f"with Lean proofs instead of adding it to the baseline, or rename only the entry of a file "
+        f"moved by `git mv` without a content change"
+        for path in sorted(added - moves.keys())
     ]
-    return baseline & base_baseline, growth_errors
+    return (baseline & base_baseline) | moves.keys(), growth_errors
 
 
 def check_all(root: Path, baseline_path: Path | None = None, base_ref: str | None = None) -> list[str]:

@@ -46,8 +46,8 @@ use crate::kernel::{
 };
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, DeadLetter, Kill,
-    PoisonPill, Props, Terminated,
+    actor_ref::ActorRef, actor_system::ActorSystem, dead_letter::DeadLetter, supervision::ActorError, Actor,
+    ActorContext, Kill, PoisonPill, Props, Terminated,
   },
   event::EventClass,
   message::Message,

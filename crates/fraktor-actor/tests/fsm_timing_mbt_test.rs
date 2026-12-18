@@ -90,8 +90,8 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::test_support::FsmHandle;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, Fsm, FsmState, FsmTimeout, FsmView, PoisonPill, Props, SchedulerSettings,
-  StateTimeout, SubscribeTransitionCallBack, Transition,
+  dead_letter::DeadLetter, Actor, ActorContext, Fsm, FsmState, FsmTimeout, FsmView, PoisonPill, Props,
+  SchedulerSettings, StateTimeout, SubscribeTransitionCallBack, Transition,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;

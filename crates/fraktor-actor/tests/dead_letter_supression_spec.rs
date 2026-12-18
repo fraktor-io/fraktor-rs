@@ -33,7 +33,8 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{
-  DeadLetter, DeadLetterSuppression, PoisonPill, SuppressedDeadLetter, Terminated,
+  dead_letter::{DeadLetter, DeadLetterSuppression, SuppressedDeadLetter},
+  PoisonPill, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_testkit::fraktorspec::FraktorSpec;
@@ -41,7 +42,7 @@ use fraktor_testkit::test_actors::echo_actor_props;
 use fraktor_testkit::test_kit::TestProbe;
 
 // Original: `case object NormalMsg`
-use fraktor_actor_kernel::kernel::actor::AllDeadLetters;
+use fraktor_actor_kernel::kernel::actor::dead_letter::AllDeadLetters;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NormalMsg;
 

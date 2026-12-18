@@ -25603,7 +25603,7 @@ nodes:
     module: remote
     class: DuplicateHandshakeSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25614,14 +25614,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/duplicate_handshake_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/EndpointRegistrySpec.scala
   name: remote:EndpointRegistrySpec
   kind: test
@@ -25769,7 +25770,7 @@ nodes:
     module: remote
     class: HandshakeDenySpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25780,14 +25781,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/handshake_deny_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeFailureSpec.scala
   name: remote:HandshakeFailureSpec
   kind: test
@@ -25795,7 +25797,7 @@ nodes:
     module: remote
     class: HandshakeFailureSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25806,14 +25808,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/handshake_failure_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeRetrySpec.scala
   name: remote:HandshakeRetrySpec
   kind: test
@@ -25821,7 +25824,7 @@ nodes:
     module: remote
     class: HandshakeRetrySpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25832,14 +25835,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/handshake_retry_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala
   name: remote:HandshakeShouldDropCompressionTableSpec
   kind: test
@@ -25900,9 +25904,9 @@ nodes:
     module: remote
     class: HeavyHittersSpec
     test_cases_approx: 13
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: []
@@ -25911,14 +25915,25 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 13
+    ported: 13
+    passing: 13
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/heavy_hitters_spec.rs
+    tests_not_counted:
+    - test: count_min_sketch_validates_and_estimates_monotonically
+      kind: auxiliary
+      reason: 'CountMinSketch validation and monotonicity property check (#451).'
+    - test: remote_heavy_hitters_replay
+      kind: auxiliary
+      reason: 'Quint MBT positive trace replay against HeavyHitters and CountMinSketch (#451).'
+    - test: remote_heavy_hitters_rejects_mutants
+      kind: auxiliary
+      reason: 'Quint MBT negative control mutant divergence assertions (#451).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ImmutableLongMapSpec.scala
   name: remote:ImmutableLongMapSpec
   kind: test
@@ -26073,7 +26088,7 @@ nodes:
     module: remote
     class: LateConnectSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -26084,14 +26099,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/late_connect_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/LogSourceSpec.scala
   name: remote:LogSourceSpec
   kind: test
@@ -26422,7 +26438,7 @@ nodes:
     module: remote
     class: OutboundIdleShutdownSpec
     test_cases_approx: 8
-  status: unported
+  status: red
   triage:
     kind: pending
     reason: null
@@ -26433,13 +26449,26 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs
+    tests_not_counted:
+    - test: eliminate_quarantined_association_when_not_used_echo_test
+      kind: auxiliary
+      reason: 'Checks the local Quarantined reply only; remote ThisActorSystemQuarantinedEvent publishing is tracked in #1053.'
+    - test: eliminate_quarantined_association_when_not_used_echo_test_harmless_true
+      kind: auxiliary
+      reason: 'Checks the local Quarantined reply only; remote ThisActorSystemQuarantinedEvent publishing is tracked in #1053.'
+    - test: remote_idle_shutdown_replay
+      kind: auxiliary
+      reason: 'Quint MBT positive trace replay against OutboundIdleAssociation and ArteryTransportShutdown (#443).'
+    - test: remote_idle_shutdown_rejects_mutants
+      kind: auxiliary
+      reason: 'Quint MBT negative control mutant divergence assertions against OutboundIdleAssociation and ArteryTransportShutdown (#443).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/PeerSubjectVerifierSpec.scala
   name: remote:PeerSubjectVerifierSpec
@@ -27547,7 +27576,7 @@ nodes:
     module: remote
     class: SystemMessageAckerSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -27558,14 +27587,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala
   name: remote:SystemMessageDeliverySpec
   kind: test
@@ -27573,7 +27603,7 @@ nodes:
     module: remote
     class: SystemMessageDeliverySpec
     test_cases_approx: 10
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -27584,14 +27614,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/SystemMessageDeliveryStressTest.scala
   name: remote:SystemMessageDeliveryStressTest
   kind: test
@@ -28193,7 +28224,7 @@ nodes:
     module: remote
     class: ArteryTransportShutdownSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -28204,14 +28235,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/artery_transport_shutdown_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/SystemUidSpec.scala
   name: remote:SystemUidSpec
   kind: test

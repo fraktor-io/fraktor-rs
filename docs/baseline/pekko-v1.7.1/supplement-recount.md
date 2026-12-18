@@ -6,7 +6,7 @@ This supplement adds measurements absent from the frozen snapshot. None of the f
 Discrepancies with baseline values are documented here without altering the original files.
 
 - Created: 2026-11-11
-- Basis: approval item 18 in `docs/decisions/fable-graph-model-proposal.md`
+- Basis: approval item 18 in `docs/guides/porting-rules.md`
 - This supplement is not part of the original archive (`fable-input-fraktor-restart.zip`). It is outside the file mapping table in `PROVENANCE.md`; its origin is recorded in the Provenance section below.
 
 ## Values in this supplement are approximations

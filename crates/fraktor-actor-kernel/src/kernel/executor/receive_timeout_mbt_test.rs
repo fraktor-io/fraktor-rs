@@ -39,9 +39,11 @@ use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::supervision::SupervisorStrategy,
   actor::{
+    dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
-    Actor, ActorContext, DeadLetter, Fsm, FsmState, Identify, NotInfluenceReceiveTimeoutTimerMsg, PoisonPill, Props,
-    ReceiveTimeout, ReceiveTimeoutSetting, StateTimeout,
+    timer::NotInfluenceReceiveTimeoutTimerMsg,
+    Actor, ActorContext, Fsm, FsmState, Identify, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
+    StateTimeout,
   },
   dispatch::{ClassifiedEnvelope, Mailbox, MessageQueue, MessageQueueFactory, UnboundedQueue},
   event::{EventClass, EventStreamBus},

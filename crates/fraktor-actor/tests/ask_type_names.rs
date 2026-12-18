@@ -103,7 +103,10 @@ fn a_status_reply_payload_is_reported_under_its_definition() {
 fn a_dead_letter_names_a_status_reply_under_its_definition() {
   use core::num::NonZeroU32;
 
-  use fraktor_actor_kernel::kernel::actor::{DeadLetterLogLimit, DeadLetterSettings, PoisonPill, Terminated};
+  use fraktor_actor_kernel::kernel::actor::{
+    dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+    PoisonPill, Terminated,
+  };
   use fraktor_testkit::event_filter::EventFilter;
   use fraktor_testkit::fraktorspec::FraktorSpec;
   use fraktor_testkit::test_actors::echo_actor_props;

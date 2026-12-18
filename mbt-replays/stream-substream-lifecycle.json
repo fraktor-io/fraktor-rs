@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/substream_lifecycle.qnt",
+  "source": "crates/fraktor-stream-kernel/src/kernel/substream/substream_lifecycle_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/substream_lifecycle_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-substream-lifecycle-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "fraktor_stream_kernel",
+  "job": "check",
+  "step": "cargo test",
+  "test": "kernel::substream::substream_lifecycle_test::replays_substream_lifecycle"
+}

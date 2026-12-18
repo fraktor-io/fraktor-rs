@@ -371,10 +371,10 @@ mod unwind {
   use crate::kernel::actor::actor_path::ActorPath;
   use crate::kernel::actor::actor_path::RootActorPath;
   use crate::kernel::actor::actor_ref::next_actor_ref;
+  use crate::kernel::dispatch::calling_thread::ManualExecutor;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::dispatch::Mailbox;
   use crate::kernel::dispatch::MailboxCell;
-  use crate::kernel::dispatch::ManualExecutor;
-  use crate::kernel::dispatch::ManualTask;
   use crate::kernel::dispatch::Next;
   use crate::kernel::dispatch::RestartCause;
   use crate::kernel::dispatch::RunLimits;
@@ -613,7 +613,7 @@ mod single_system {
   use std::panic;
 
   use super::*;
-  use crate::kernel::dispatch::{ManualExecutor, ManualTask};
+  use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
 
   #[derive(Clone, Copy)]
   enum DuringInvoke {
@@ -965,7 +965,7 @@ mod close_cell_race {
   use std::vec::Vec;
 
   use super::*;
-  use crate::kernel::dispatch::{ManualExecutor, UnboundedQueue};
+  use crate::kernel::dispatch::{calling_thread::ManualExecutor, UnboundedQueue};
   use crate::kernel::sync::SpinLockFactory;
   use fraktor_actor_port::sync::{LockFactory, RawLock};
   use std::thread;

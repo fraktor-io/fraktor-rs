@@ -13,7 +13,7 @@
   "axioms_file": "QuintShards/Axioms.lean",
   "extract": {
     "crate_dir": "tools/quint-shards-domain",
-    "start_from": "crate::domain::change_facts::ChangeFacts::checks_all,crate::domain::shard_plan::agrees,crate::domain::empty_shards::empty_shards",
+    "start_from": "crate::domain::change_facts::ChangeFacts::checks_all,crate::domain::shard_plan::agrees,crate::domain::empty_shards::empty_shards,crate::domain::shard_balance::wall_floor,crate::domain::shard_balance::outlier_count,crate::domain::shard_balance::over_sharded",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "QuintShards.llbc",

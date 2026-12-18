@@ -187,7 +187,7 @@ impl GraphStage for TimedSourceStage {
         reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
       }
     }
-    let reg_for_start = timers.clone();
+    let reg_for_start = timers;
     let schedule_on_create = self.schedule_on_create;
     logic.set_pre_start(move |scx| {
       scx.set_keep_going(true);
@@ -707,7 +707,7 @@ fn multi_island_partial_spawn_failure_rolls_back_previous_islands_and_timers() {
   let sink = TimedSinkStage {
     registry_slot: reg_2.clone(),
     timer_fired: Arc::new(AtomicBool::new(false)),
-    stopped: i2_stopped.clone(),
+    stopped: i2_stopped,
     received: Arc::new(Mutex::new(Vec::new())),
     keep_going: true,
   };

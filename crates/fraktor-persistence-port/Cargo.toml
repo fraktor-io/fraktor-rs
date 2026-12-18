@@ -1,0 +1,20 @@
+[package]
+name = "fraktor-persistence-port"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "no_std sans-IO plugin SPI traits and plugin registry contracts for fraktor-rs persistence"
+keywords = ["actor", "persistence", "ports", "sans-io", "no-std"]
+categories = ["concurrency", "no-std"]
+publish = false
+exclude = ["**/*.qnt"]
+
+# No dependencies: the sans-IO boundary of persistence builds without `std`
+# and without other workspace or external crates (#886, #941).
+
+[lints]
+workspace = true

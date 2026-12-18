@@ -8,9 +8,9 @@
 
 最初の群である群1は、ほかの群に依存しない。既存の `ByteString`（`crates/fraktor-actor/src/kernel/byte_string/byte_string_value.rs`）の内部表現をオフセット付きチャンク列（`ByteChunk { bytes: Arc<[u8]>, start, len }`）へ拡張したうえで、呼び出し側の配列をコピーせずに包む生成（`from_shared` / `from_shared_range`、原典の `fromArrayUnsafe`）・長さ・要素取得・ゼロコピー切り出し（`take`、`drop`、`slice`、`split_at` など）・同じ配列で隣り合う断片を1つに戻す連結（`concat`）・`is_compact`・`compact`・3引数 `copy_to_array`・UTF-8 と RFC 4648 Base64 変換（`encode_base64` / `decode_base64`）・空の振る舞いを分けた2系統のスライス取得（`as_byte_slices` / `as_non_empty_byte_slices`）・原典準拠の `Display` を足す設計を §4 に書く。足す本体はすべて `core` と `alloc` だけで書けるため、kernel の no_std 性質は変わらない。
 
-後続へ分けるものと適応の扱いは §5 にまとめた。群7の Java 直列化テスト **全7件**（原典2461–2527行）は、`fraktor-rs` の現行コードベースに直列化の枠組み（`SerializationExtension` や `serde` 等）が存在しない。そのため #190 では移植せず、除外にもせず、どの区分にも数えずに後続の issue へ分ける（2026-11-27 のオーナー決定。§5.1）。7件はすべて群7に属するので、群1の第2段はこの扱いに左右されない。同一性検査（`eq` / `theSameInstanceAs`）については、空の実体の一致を確かめるケース（群3の507行・532行、群7の2830–2832行）は空の値等価＋`is_empty()`＋`is_compact()`＋非空断片数0へ適応し、**非空の `eq` / `theSameInstanceAs`**（群1の2231行・2254/2257行・2301行、群7の2534行・2796行・2807行）は値等価へ弱めずバッキング配列のポインタ共有で検証する（§5.2）。それ以外の JVM と Scala の癖（`ByteBuffer`、Base64、負の添字、見つからない場合の `-1` など）は、`docs/decisions/scala-java-to-rust-correspondence.md`、`docs/decisions/pekko-semantics-first.md`、および `docs/goals/issue-130-byte-reading.md` の前例に従い、Rust で同じ振る舞いを作れるものは伺わずに写す。
+後続へ分けるものと適応の扱いは §5 にまとめた。群7の Java 直列化テスト **全7件**（原典2461–2527行）は、`fraktor-rs` の現行コードベースに直列化の枠組み（`SerializationExtension` や `serde` 等）が存在しない。そのため #190 では移植せず、除外にもせず、どの区分にも数えずに後続の issue へ分ける（2026-11-27 のオーナー決定。§5.1）。7件はすべて群7に属するので、群1の第2段はこの扱いに左右されない。同一性検査（`eq` / `theSameInstanceAs`）については、空の実体の一致を確かめるケース（群3の507行・532行、群7の2830–2832行）は空の値等価＋`is_empty()`＋`is_compact()`＋非空断片数0へ適応し、**非空の `eq` / `theSameInstanceAs`**（群1の2231行・2254/2257行・2301行、群7の2534行・2796行・2807行）は値等価へ弱めずバッキング配列のポインタ共有で検証する（§5.2）。それ以外の JVM と Scala の癖（`ByteBuffer`、Base64、負の添字、見つからない場合の `-1` など）は、`docs/guides/porting-and-design.md`、`docs/guides/porting-rules.md`、および `docs/goals/issue-130-byte-reading.md` の前例に従い、Rust で同じ振る舞いを作れるものは伺わずに写す。
 
-作業の基点は、最新の `origin/main`（`68a48a7`、[PR #306](https://github.com/fraktor-io/fraktor-rs/pull/306) のマージ）を取り込んだ状態である。`docs/decisions/scala-java-to-rust-correspondence.md` は `origin/main` に取り込み済みであり、この文書はその最新版を参照している。
+作業の基点は、最新の `origin/main`（`68a48a7`、[PR #306](https://github.com/fraktor-io/fraktor-rs/pull/306) のマージ）を取り込んだ状態である。`docs/guides/porting-and-design.md` は `origin/main` に取り込み済みであり、この文書はその最新版を参照している。
 
 ## 1. 件数の数え直し
 
@@ -565,7 +565,7 @@ pub(crate) struct ByteChunk {
 **現行 `fraktor-rs` の調査結果（`origin/main` `68a48a7` 時点で再確認）**：
 
 - ワークスペースの2クレート（`crates/fraktor-actor`、`crates/fraktor-testkit`）を全検索した結果、`serde` の依存も、`SerializationExtension` / `Serializer` 等の直列化モジュール・拡張も **一切存在しない**（`crates/` 内に現れる `Serializer` 語は `kernel/io/dns/` の DNS ワイヤ形式パーサのコメント参照のみ）。
-- `docs/goals/issue-192-specs.md:32`（`FunctionRefSpec` の E3）でも「fraktor にはメッセージの直列化が無い」ことが確認されている。また `docs/decisions/crate-structure-comparison.md:58` でも直列化バインディングは後段の任意クレートとして位置づけられている。
+- `docs/goals/issue-192-specs.md:32`（`FunctionRefSpec` の E3）でも「fraktor にはメッセージの直列化が無い」ことが確認されている。また `docs/guides/porting-and-design.md:58` でも直列化バインディングは後段の任意クレートとして位置づけられている。
 
 **`not_built` に入れない理由**（決定の背景）：
 

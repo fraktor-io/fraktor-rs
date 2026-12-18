@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{env, fs, io::Write, path::Path, process, thread};
+use std::{env, fs, io::Write, path::Path, process, thread, time::Duration};
 fn main() {
   let args: Vec<_> = env::args().skip(1).collect();
   assert_eq!(args[0], "api");
@@ -35,6 +35,9 @@ fn main() {
     args.join(" ").replace('\n', " ")
   )
   .unwrap();
+  if let Ok(ms) = fs::read_to_string(format!("slow-{kind}{count}")) {
+    thread::sleep(Duration::from_millis(ms.trim().parse().unwrap()));
+  }
   let response = fs::read_to_string(format!("{kind}{count}"))
     .or_else(|_| fs::read_to_string(format!("{kind}-default")))
     .expect("unexpected request");

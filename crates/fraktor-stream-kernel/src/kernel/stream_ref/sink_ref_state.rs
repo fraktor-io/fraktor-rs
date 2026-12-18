@@ -15,11 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The termination exchange of the `SinkRef` stage after its partner is known
-//! (`SinkRefImpl.scala:166-217,255-297`).
+//! (`SinkRefImpl.scala:166-227,255-303`).
 
 use alloc::{vec, vec::Vec};
 
-use super::{StreamRefCommand, StreamRefMessage, StreamRefTimer};
+use super::{StreamRefCommand, StreamRefMessage, StreamRefTimer, UpstreamFinish};
 
 /// Where the `SinkRef` stage stands with its `SourceRef` partner.
 ///
@@ -30,9 +30,9 @@ use super::{StreamRefCommand, StreamRefMessage, StreamRefTimer};
 pub enum SinkRefState {
   /// Sending elements to the partner, watching it.
   Running,
-  /// Upstream completed and the partner was told; its `Terminated` is the
+  /// Upstream finished and the partner was told; its `Terminated` is the
   /// acknowledgement (`finishedWithAwaitingPartnerTermination`).
-  AwaitingPartnerTermination,
+  AwaitingPartnerTermination(UpstreamFinish),
   /// The partner terminated before its final signal arrived; the
   /// termination deadline runs.
   WaitingForFinalSignal,
@@ -41,20 +41,25 @@ pub enum SinkRefState {
 }
 
 impl SinkRefState {
-  /// Upstream finished (`onUpstreamFinish`) after `seq_nr` elements went to the
-  /// partner.
-  pub fn on_upstream_finish(&mut self, seq_nr: u64) -> Vec<StreamRefCommand> {
+  /// Upstream finished (`onUpstreamFinish` or `onUpstreamFailure`) after
+  /// `seq_nr` elements went to the partner.
+  pub fn on_upstream_finish(&mut self, seq_nr: u64, finish: UpstreamFinish) -> Vec<StreamRefCommand> {
     match self {
       | Self::Running | Self::WaitingForFinalSignal => {
-        *self = Self::AwaitingPartnerTermination;
-        vec![StreamRefCommand::SendToPartner(StreamRefMessage::RemoteStreamCompleted { seq_nr })]
+        *self = Self::AwaitingPartnerTermination(finish);
+        let message = match finish {
+          | UpstreamFinish::Completed => StreamRefMessage::RemoteStreamCompleted { seq_nr },
+          | UpstreamFinish::Failed => StreamRefMessage::RemoteStreamFailure,
+        };
+        vec![StreamRefCommand::SendToPartner(message)]
       },
-      | Self::AwaitingPartnerTermination | Self::Stopped => Vec::new(),
+      | Self::AwaitingPartnerTermination(_) | Self::Stopped => Vec::new(),
     }
   }
 
-  /// The partner cancelled with `RemoteStreamCompleted`. A stage that already
-  /// completed towards the partner ignores it and waits for `Terminated`.
+  /// The partner cancelled with `RemoteStreamCompleted` or
+  /// `RemoteStreamFailure`. A stage that already finished towards the partner
+  /// ignores it and waits for `Terminated`.
   pub fn on_remote_stream_completed(&mut self) -> Vec<StreamRefCommand> {
     match self {
       | Self::Running | Self::WaitingForFinalSignal => {
@@ -65,16 +70,20 @@ impl SinkRefState {
           StreamRefCommand::SendToPartner(StreamRefMessage::Ack),
         ]
       },
-      | Self::AwaitingPartnerTermination | Self::Stopped => Vec::new(),
+      | Self::AwaitingPartnerTermination(_) | Self::Stopped => Vec::new(),
     }
   }
 
   /// The watched partner terminated (`Terminated(partner)`).
   pub fn on_partner_terminated(&mut self) -> Vec<StreamRefCommand> {
     match self {
-      | Self::AwaitingPartnerTermination => {
+      | Self::AwaitingPartnerTermination(finish) => {
+        let command = match finish {
+          | UpstreamFinish::Completed => StreamRefCommand::CompleteStage,
+          | UpstreamFinish::Failed => StreamRefCommand::FailStage,
+        };
         *self = Self::Stopped;
-        vec![StreamRefCommand::CompleteStage]
+        vec![command]
       },
       // Terminated can overtake the partner's final signal, so wait for it
       // until the deadline.
