@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+use sha2::{Digest, Sha256};
 use std::{
   env, fs,
   process::{id, Command},
 };
 use std::{os::unix::fs::symlink, path::Path};
-use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
 
@@ -99,19 +99,22 @@ fn only_xtask_checkers_run_as_cargo() {
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
-  assert_eq!(calls, [
-    invocation,
-    links,
-    &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
-    &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
-  ]);
+  assert_eq!(
+    calls,
+    [
+      invocation,
+      links,
+      &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
+      &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
+    ]
+  );
 }
 
 const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
-                               cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
+                               cargo test -j4 --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
 /// Shared steps have the same digest after removing the split job's `id`.
 #[test]
@@ -215,6 +218,18 @@ fn workflow_and_local_drift_are_rejected() {
       "python3 scripts/condition_one_coverage.py",
       "python3 scripts/condition_one_coverage.py && python3 scripts/check_workflows.py",
       "missing local script scripts/check_workflows.py",
+    ),
+    (
+      ".github/workflows/lean-verify.yml",
+      "CARGO_BUILD_JOBS=4",
+      "CARGO_BUILD_JOBS=2",
+      "expected reviewed step: Set Cargo parallelism in verify",
+    ),
+    (
+      ci,
+      "      - *cargo_jobs\n      - uses: actions/checkout",
+      "      - uses: actions/checkout",
+      "expected reviewed step: Set Cargo parallelism in quint",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
     (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),

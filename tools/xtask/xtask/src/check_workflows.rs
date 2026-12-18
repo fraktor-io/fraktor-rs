@@ -15,9 +15,9 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE,
-  SONAR, TESTS,
+  accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CARGO_JOBS, CHECK, CHECK_LINTS, CHECK_TESTS,
+  CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED,
+  SINGLE, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -371,6 +371,18 @@ fn events(name: &str, doc: &Value) -> bool {
       || (matches!(name, "ci.yml" | "lean-verify.yml") && on["push"]["branches"] != json!(["main"]))
       || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml") && on.get("push").is_some())
     {
+      return false;
+    }
+  }
+  let build = match name {
+    | "ci.yml" => Some("quint"),
+    | "lean-verify.yml" => Some("verify"),
+    | _ => None,
+  };
+  if let Some(job) = build {
+    let (step, hash) = CARGO_JOBS;
+    if digest(&doc["jobs"][job]["steps"][0]) != hash {
+      eprintln!("expected reviewed step: {step} in {job}");
       return false;
     }
   }

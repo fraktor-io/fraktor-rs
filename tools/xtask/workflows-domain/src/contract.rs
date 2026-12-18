@@ -8,7 +8,10 @@ pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
       || 'ubuntu-latest') }}"#;
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
+pub const CARGO_JOBS: (&str, &str) =
+  ("Set Cargo parallelism", "6c5dee664285cfb9ff8f7547b05bfb21129e35183d194c13dbc521cf80c28863");
 pub const CHECK_TESTS: &[(&str, &str)] = &[
+  CARGO_JOBS,
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
@@ -20,22 +23,23 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("Report Quint and MBT gaps", "14ff6ff4d49fdff7d2c7334b7714427c695495a830a7c25b6885d063c0dc49f7"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
   ("Swatinem/rust-cache", "4f4e6e9e2e5715203f6cc1cc82ca6cdde34cc8808d2a04c9319c3d821f68ac28"),
-  ("Replay draft decisions", "c880465e4cd2028dd77e9be920f0f8ea2be363fe0be026e9b0ac326ce2ac3e53"),
+  ("Replay draft decisions", "73ad247b732393eebad3a3b6c6de6a38ef4ad8bc39120832719fd450ad96cbbe"),
   ("Download nextest archive", "64f99bdd89a93f4b3997eff8fa65b71ec9edf519bedc47c325f299cc6f750bd5"),
   ("install-nextest", "7850101a3bb817db087405b33fd8b60f0b5ea888737944f3050b0e66532d0aaf"),
   ("check-inventory", "b72574950bb387d4fd82f63905340c2950fe335bcea132a9b82585a0660af1d3"),
   ("check-run", "27e54e5946e2f88346c5a07da6135143a1aab0dc07ccfcf6d911487d00a83823"),
   ("cargo test (port contracts with tokio)", "4094b01a09e6942550aa4b3a2a8a271a9894b42c6a44c058e4c5274de917e60a"),
   ("cargo test (tracing logger)", "e7cef846be1f886095de5ea461cc24d69ed61957c86edc5ebfb04f1ec4a0efdd"),
-  ("Workflow replays", "3092dc54a65233b876fa3eb4d562d0edb7700e5c99ed9eada6f68d12f44544e0"),
-  ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
-  ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
+  ("Workflow replays", "65768df489496e06e1cbaefb7c1a654c662dc974be1339cec8ede300dfb51f70"),
+  ("quint shards domain (#2620)", "5efaee970e97a4bac74aa859fa7976077f1a90bd482960db747a6958750c257e"),
+  ("syn-check tests", "769b662d4955197ea83e373a74d71047d413c340c87c98039abd00ad6b961da8"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
   ("Record tests evidence", "572506b19386be15875a7def5e3172e72bd5cbf4795a63bff4123684d2eb16e2"),
 ];
 pub const CHECK_LINTS: &[(&str, &str)] = &[
+  CARGO_JOBS,
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
@@ -54,8 +58,8 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
     "cargo check (no_std, thumbv7em, blocking waits)",
     "64f6325806a79cf805621ab8a85b7b42164ba5abfcdde5c7fbd3859927b52d14",
   ),
-  ("no-test-support verify (#440)", "bb53c2c7657eea1c24c09fc872fb28dbb49930e3e13d3032dba1fc9a26e194fc"),
-  ("lock discipline trial (#1286,", "8ab0f5724f58896d4718b9901188f2268c207e03315b77d3af5e31d0b98bf413"),
+  ("no-test-support verify (#440)", "e8e9c54b9ea5504bd16c35f816fd15c0092bfb45e6ef57b4926b66f87aeadade"),
+  ("lock discipline trial (#1286,", "cc2732689c4fc7fd8faea0485abf4c613b75c173b6b2c1afec9212f6541b6db2"),
   ("Workspace doctests", "449131704699117eac995dce55c41d9871fbee2388d77c3780e085d80f3ea9b5"),
   ("No syn-check suppression comments", "1e87700701c8362c355d686b7e03a47d96304f2c3077e966804df51e61700cda"),
   ("syn checker at the base", "2c85f3742ece21449b87cd46ba588d354748d63f486da99e3b651b1bcb4e9d66"),
@@ -122,6 +126,7 @@ pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentr
 pub const CI_ONLY: &[&str] =
   &["pr-ci-jobs", "quint-parts", "quint", "windows", "cargo-mutants", "bug-pr-mbt", "ignored-tests"];
 pub const SINGLE: &[(&str, &str)] = &[
+  CARGO_JOBS,
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
@@ -137,7 +142,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("actor source dependency directions (#930)", "7e8a2cecd50e2cd40a5a59f203a4209d2fe8055f5f242e7db2b09bf632782a54"),
   ("execution host definers carry links (#999)", "9d08b230011f060f873f5802f794f0836aac3f5cf7a80becfaedfdea210cbdc4"),
   ("kernel source tests manifest (#1021)", "806a806215c62976128ed333e442685cf0e5e965efc74c70210d9230e3323905"),
-  ("Replay draft decisions", "e48e1ecb83726ee0a7685b4541e587b83ca383d109809c5c70004a4424772481"),
+  ("Replay draft decisions", "c3b89249512dddb897d6ecb57260eb0fb82f60147e3433151abff2581807dee3"),
   ("cargo test", "57064581951f5def1e3dceffc4466db9d123859a9fb8f323215e6692688a0fc3"),
   ("cargo test (port contracts with tokio)", "c0986ae357910a9d6fec2e70439a3b50c77f65a60133b5a8b1097dffda5e3a17"),
   ("cargo test (tracing logger)", "11b3ec851e60717efe442fb0f3885928878a3f05d872a8f1dc5016b500fdcc60"),
@@ -149,11 +154,11 @@ pub const SINGLE: &[(&str, &str)] = &[
     "cargo check (no_std, thumbv7em, blocking waits)",
     "d6615711ba6d9e76d28339381988aaecc1dee2188ceadee4ba9ec2528f2b54c0",
   ),
-  ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
-  ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
-  ("Workflow replays", "7886db8c03de6a7eecb78dec6e585015656e6e38d833af78b05020c077167468"),
-  ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
-  ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
+  ("no-test-support verify (#440)", "d45e8936290b5c8f34dc1808f293647577e8723773713fe01cca1cb1dd6a2695"),
+  ("lock discipline trial (#1286,", "5466180b3933a973bac158114a274586d8ccb912a6451d3fa7d84b9c34e39645"),
+  ("Workflow replays", "38cc68e9f1a81c8a55cce0d9d856ebd4858c4cf32dc4ef3bdd48079e9e828c30"),
+  ("quint shards domain (#2620)", "f0229d9fd07453c17879e1076085f2946a499808d4197cc2a46bed535c133aff"),
+  ("syn-check tests", "a3a5b71b3a9836d5245fdfd13985a1b01a9aca1aecd8f1849e175a4db6149994"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
   ("syn checker at the base", "10dcb29d94fde2dfe0b359f907ffdcf8c517dbff62d9227a3372ea205ca2ee68"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
