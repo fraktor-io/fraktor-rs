@@ -9,17 +9,73 @@ pub const FLAT_LIMIT: u32 = 20;
 /// Six or more leaves with a common prefix require a lock.
 pub const PREFIX_LIMIT: u32 = 5;
 
-/// A lock must track the exact excess. Shrinking requires tightening or deleting it.
-pub fn rejects(count: u32, limit: u32, locked: Option<u32>) -> bool {
-  match locked {
-    | None => count > limit,
-    | Some(cap) => count <= limit || count != cap,
+/// Everything the ratchet needs to know about one metric of one directory.
+///
+/// `base_cap` is the row in the lock the checker was built with, `cand_cap` the
+/// row in the lock of the scanned checkout. `added_leaf` says whether the scanned
+/// directory holds a leaf that the directory of the base checkout did not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirFacts {
+  pub count: u32,
+  pub limit: u32,
+  pub base_cap: Option<u32>,
+  pub cand_cap: Option<u32>,
+  pub added_leaf: bool,
+}
+
+/// The one judgement of a metric. Every variant except `Clean` is a violation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+  Clean,
+  Overflow,
+  Stale,
+  Tighten,
+  Growth,
+  NewRow,
+  RaisedRow,
+  ClosedDirAddition,
+}
+
+/// Rows can only shrink against the base. A row must track the exact excess,
+/// and a locked directory accepts no leaf the base directory did not have.
+pub fn judge(facts: DirFacts) -> Verdict {
+  match facts.cand_cap {
+    | None => {
+      if facts.count > facts.limit {
+        Verdict::Overflow
+      } else {
+        Verdict::Clean
+      }
+    },
+    | Some(cap) => match facts.base_cap {
+      | None => Verdict::NewRow,
+      | Some(base) => {
+        if cap > base {
+          Verdict::RaisedRow
+        } else if facts.count <= facts.limit {
+          Verdict::Stale
+        } else if facts.added_leaf {
+          Verdict::ClosedDirAddition
+        } else if facts.count > cap {
+          Verdict::Growth
+        } else if facts.count < cap {
+          Verdict::Tighten
+        } else {
+          Verdict::Clean
+        }
+      },
+    },
   }
 }
 
-/// Metric keys contributed by one direct Rust file. The dash denotes the whole directory.
-pub fn contributions(stem: &str, test_or_output: bool, module_root: bool) -> impl Iterator<Item = &str> {
-  let leaf = !test_or_output && !module_root && stem != "mod";
+/// Whether a direct Rust file counts. Tests, build output, Cargo target roots,
+/// module roots with a sibling directory, and `mod.rs` do not.
+pub fn is_leaf(test_or_output: bool, target_root: bool, module_root: bool, mod_file: bool) -> bool {
+  !test_or_output && !target_root && !module_root && !mod_file
+}
+
+/// Metric keys contributed by one leaf. The dash denotes the whole directory.
+pub fn contributions(stem: &str, leaf: bool) -> impl Iterator<Item = &str> {
   let prefixes = stem.match_indices('_').filter(|(end, _)| *end > 0).map(|(end, _)| &stem[..end]);
   iter::once("-").chain(prefixes).filter(move |_| leaf)
 }

@@ -11,10 +11,11 @@
   "generator": "tools/syn-check/examples/cohesion_traces.rs",
   "role": "positive",
   "negative_controls": [
-    "cohesion-flat",
-    "cohesion-prefix",
-    "cohesion-growth",
-    "cohesion-error"
+    "cohesion-accepts-new-row",
+    "cohesion-accepts-raised-row",
+    "cohesion-accepts-swap",
+    "cohesion-absolute-path",
+    "cohesion-accepts-type-alias-shim"
   ],
   "test": "replay_cohesion",
   "fixture": "tools/syn-check/tests/cohesion_traces.json",
