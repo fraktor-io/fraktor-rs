@@ -2963,9 +2963,21 @@
     ],
     "scope": "The throttle operator in shaping and enforcing modes, driven on the real GraphInterpreter with a resuming supervision decider: the token bucket stays within its burst, an enforcing throttle fails on a deficit instead of delaying, upstream completion waits for the delayed element, and resuming a failed cost function keeps the bucket."
   },
+  "stream-timeout-error": {
+    "mbt": [
+      "stream-timeout-error"
+    ],
+    "pbt": [
+      "crates/fraktor-stream-kernel/tests/stream_timeout_error_mbt_test.rs#timeout_text_at_unit_boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timeout_error.qnt#invariant"
+    ],
+    "scope": "StreamTimeoutError::new preserves the operator kind and renders the timeout in the coarsest exact unit. The replay checks the message and Display for all four operators."
+  },
   "stream-timers-timeout-pending": {
     "exclude": "pending-issue:#1272",
-    "reason": "No replay, PBT or proof drives the initial, completion, idle and backpressure timeout stages or the initial delay stage, the StreamTimeoutException messages that StreamTimeoutError::new renders from the coarsest unit of the timeout, or the idle-timeout check interval of IdleTimeoutStage::check_interval. Only the ported Pekko example specs in fraktor-stream-testkit cover them. #1272 adds MBT for the stages and PBT or Lean evidence for the message and the interval against Pekko's Timers.scala."
+    "reason": "No replay, PBT or proof drives the initial, completion, idle and backpressure timeout stages or the initial delay stage or the idle-timeout check interval of IdleTimeoutStage::check_interval. Only the ported Pekko example specs in fraktor-stream-testkit cover them. #1272 adds MBT for the stages and PBT or Lean evidence for the interval against Pekko's Timers.scala."
   },
   "stream-timers-keep-alive": {
     "mbt": [
