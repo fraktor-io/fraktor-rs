@@ -19,7 +19,6 @@ STUBBED_SCRIPTS = (
     "scripts/check_kernel_source_tests_manifest_test.py",
     "scripts/check_kernel_source_tests_manifest.py",
     "scripts/condition_one_coverage.py",
-    "scripts/fsm_timer_scan_coverage.py",
     "tools/execution-host-link-check/check_test.py",
     "tools/execution-host-link-check/check.py",
     "tools/embedded-link-check/check_test.py",
