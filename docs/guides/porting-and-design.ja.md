@@ -58,6 +58,8 @@
 - **無制限な期間（`Duration.Inf`・`MinusInf`・`Undefined`）**：汎用の無限期間代数型は作らず、文脈ごとの型（`Option<Duration>` や `AskDeadline`・`PrettyDurationInput` のような専用 enum）で表す。
 - **名前渡しとリフレクション**：名前渡し引数は遅延評価の `FnOnce() -> A` クロージャに写す。`classOf[...]` やリフレクションによる生成・拡張検索は型付きクロージャ（`Props::new`）や `TypeId` キーに写し、JVM クラス名（`getClass` / `Class.toString`）は `"class "` に `core::any::type_name::<T>()` を続けて整形する。
 - **番兵戻り値とオブジェクト同一性**：見つからないことを表す `-1` は `Option::None` に、`AtomicBoolean` とモニターロックは `core::sync::atomic::AtomicBool` と `spin::Mutex<()>` に、`Throwable` の同一性（`assertSame`）は `Arc<dyn Any + Send + Sync>` 上の `Arc::ptr_eq` に写す。
+- Pekko の監督用の部分関数を移植するときは、どのパターンにも一致しない失敗原因に対して `Directive::Escalate` を返す。
+  Rust の `Decider` はすべての `FailureCause` に対して指示を返す必要がある。
 
 ## 4. Java・Scala 固有ケースの除外基準
 

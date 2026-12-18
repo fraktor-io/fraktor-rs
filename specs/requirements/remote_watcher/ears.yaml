@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_watcher
+domain_code: RWT
+requirements:
+- id: EARS-RWT-001
+  parent: SRS-RWT-001
+  pattern: state_driven
+  text: While a remote node has no watched actors, the remote watcher shall send that node no heartbeat.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:284-288
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-318
+- id: EARS-RWT-002
+  parent: SRS-RWT-002
+  pattern: event_driven
+  text: When the failure detector reports a watched node unavailable, the remote watcher shall publish AddressTerminated for that node at most once until the node recovers and shall request quarantine when the node UID is known.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
+- id: EARS-RWT-003
+  parent: SRS-RWT-002
+  pattern: unwanted
+  text: If a quarantined node is reported reachable again, then the remote watcher shall keep the node quarantined and send it no heartbeat.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
+- id: EARS-RWT-004
+  parent: SRS-RWT-003
+  pattern: state_driven
+  text: While AddressTerminated is being published, the remote watcher shall defer watch and unwatch commands instead of applying them.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:152-161
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
+- id: EARS-RWT-005
+  parent: SRS-RWT-003
+  pattern: state_driven
+  text: While the remote watcher is stopped, the remote watcher shall reject watch and unwatch commands.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-150
+- id: EARS-RWT-006
+  parent: SRS-RWT-004
+  pattern: event_driven
+  text: When a watched remote node is reaped as unreachable or its host cannot be resolved, the remote death watch shall deliver Terminated with address termination to every local watcher of actors on that node.
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:290-303
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:70-110
+- id: EARS-RWT-007
+  parent: SRS-RWT-004
+  pattern: event_driven
+  text: When an Identify request targets a host that cannot be resolved, the remote death watch shall reply with an ActorIdentity that carries no actor reference.
+  status: reverse-draft
+  sources:
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:112-121
