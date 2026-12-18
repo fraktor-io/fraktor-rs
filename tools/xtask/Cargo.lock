@@ -1388,6 +1388,7 @@ dependencies = [
  "fsm-timer-scan-domain",
  "ledger-scala-cases-domain",
  "loc-badges-domain",
+ "md-links-domain",
  "pr-signal-yaml",
  "quint-shards-domain",
  "serde_json",

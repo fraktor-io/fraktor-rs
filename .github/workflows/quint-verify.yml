@@ -1,4 +1,6 @@
 name: Quint Verify
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('Quint Verify PR #{0} {1}', github.event.pull_request.number, github.event.pull_request.draft && 'Draft' || 'Ready') || '' }}
 
 on:
   pull_request:
@@ -44,7 +46,13 @@ jobs:
   changes:
     name: Detect Quint Changes
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     # actions: read lists the recorded passes (#597).
     permissions:
@@ -223,7 +231,17 @@ jobs:
     # groups use fraktor-mq, same-repo PRs use fraktor-pr, and
     # fork PRs fall back to ubuntu-latest. A merge group checks the specs its
     # own change touches (#576).
-    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor-mq"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -298,7 +316,17 @@ jobs:
     # A merge group and a PR from a branch of this repository, whose author
     # can already push here, run on the self-hosted runners; a PR from a fork
     # runs on GitHub's.
-    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor-mq"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON(needs.changes.outputs.full_minutes) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -343,7 +371,13 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions:
       pull-requests: read
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       # A pull_request requires the selected Quint Verify jobs to pass. A
@@ -436,11 +470,16 @@ jobs:
       actions: read
     # Runs on the self-hosted runners, as the full job does; a PR from a
     # fork, which cannot reach them, runs on GitHub's.
+    # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
     runs-on: >-
-      ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "fraktor"]')
-        || github.event.pull_request.head.repo.full_name == github.repository
-           && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name != 'pull_request'
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
@@ -477,7 +516,17 @@ jobs:
   quint-verify-full:
     name: Quint Verify (Full)
     needs: quint-full-specs
-    runs-on: [self-hosted, linux, fraktor]
+    # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name != 'pull_request'
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       max-parallel: 3

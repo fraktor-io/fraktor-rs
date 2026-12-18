@@ -33,6 +33,10 @@ name = "ledger_scala_cases_mbt"
 path = "xtask/tests/ledger_scala_cases_mbt.rs"
 
 [[test]]
+name = "workflow_routing_mbt"
+path = "xtask/tests/workflow_routing_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -51,6 +55,7 @@ claude-review-domain = { path = "claude-review-domain" }
 crate-boundary-domain = { path = "crate-boundary-domain" }
 ledger-scala-cases-domain = { path = "ledger-scala-cases-domain" }
 fsm-timer-scan-domain = { path = "fsm-timer-scan-domain" }
+md-links-domain = { path = "md-links-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 tempfile = "3"
 workflows-domain = { path = "workflows-domain" }

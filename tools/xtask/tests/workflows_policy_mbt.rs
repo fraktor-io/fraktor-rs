@@ -8,10 +8,13 @@ use std::{
   process::{id, Command},
   sync::OnceLock,
 };
-use workflows_domain::{EVENTS, LINTS, TESTS};
+use workflows_domain::{contract::pinned_files, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
+// A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
+const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
+const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
 
 fn cli(root: &Path) -> Command {
   static BINARY: OnceLock<PathBuf> = OnceLock::new();
@@ -68,6 +71,8 @@ fn mutate(s: &mut String, from: &str, to: &str) {
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
+  let mut readiness = READINESS.to_owned();
+  let mut smoke = SMOKE.to_owned();
   let mut cmd = cli(root);
   match case {
     | "valid" => (),
@@ -87,6 +92,30 @@ fn replay(root: &Path, case: &str) -> bool {
       "      - name: cargo fmt\n        run: cargo fmt --check\n      - name: cargo fmt",
     ),
     | "skip" => mutate(&mut ci, "      - name: cargo clippy\n", "      - name: cargo clippy\n        if: false\n"),
+    | "unguarded" => mutate(&mut readiness, "\nconcurrency:\n", "\nx-concurrency:\n"),
+    | "unsharded" => mutate(
+      &mut readiness,
+      "format('pr-readiness-tests-push-{0}', github.sha)",
+      "'pr-readiness-tests-push'",
+    ),
+    | "cancelling" => mutate(&mut readiness, "cancel-in-progress: false", "cancel-in-progress: true"),
+    | "regrouped" => mutate(
+      &mut readiness,
+      "format('pr-readiness-tests-push-{0}', github.sha)",
+      "format('pr-readiness-tests-main-{0}', github.sha)",
+    ),
+    | "heavy-push" => mutate(
+      &mut ci,
+      "  schedule:\n    - cron: '17 0-2,4-23 * * *'",
+      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0-2,4-23 * * *'",
+    ),
+    | "unscheduled" => mutate(&mut ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'"),
+    | "bloated" => mutate(
+      &mut smoke,
+      "        run: cargo build --locked --workspace --all-targets\n",
+      "        run: cargo build --locked --workspace --all-targets\n      - run: cargo test --locked --workspace\n",
+    ),
+    | "smoke-unsharded" => mutate(&mut smoke, "format('main-smoke-{0}', github.sha)", "'main-smoke'"),
     | "cancelled" | "late" | "lost" | "failed" | "reentrant" | "complete" => {
       let tests = producer(root, "tests");
       let lints = producer(root, "lints");
@@ -106,7 +135,7 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
-  for file in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
+  for file in pinned_files() {
     if matches!(file, "ci.yml" | "main-pr-ci.yml") {
       continue;
     }
@@ -116,6 +145,8 @@ fn replay(root: &Path, case: &str) -> bool {
     )
     .unwrap();
   }
+  fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
+  fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
   #[cfg(unix)]
   symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"), root.join("scripts")).unwrap();
   let result = cmd.output().unwrap();
@@ -123,13 +154,38 @@ fn replay(root: &Path, case: &str) -> bool {
     eprintln!("{case}: {}", String::from_utf8_lossy(&result.stderr))
   }
   assert!(matches!(result.status.code(), Some(0 | 1)));
+  let diagnostic = match case {
+    | "unguarded" => Some("pr-readiness-tests.yml: a push to main starts it without a concurrency block (#1217)"),
+    | "unsharded" => Some(
+      "pr-readiness-tests.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
+       run (#1217)",
+    ),
+    | "cancelling" => {
+      Some("pr-readiness-tests.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)")
+    },
+    | "regrouped" => {
+      Some("pr-readiness-tests.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)")
+    },
+    | "heavy-push" => Some("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)"),
+    | "unscheduled" => Some("ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
+    | "bloated" => Some("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
+    | "smoke-unsharded" => Some(
+      "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
+       run (#1217)",
+    ),
+    | _ => None,
+  };
+  if let Some(diagnostic) = diagnostic {
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.lines().any(|line| line == diagnostic), "{case} names its fault {diagnostic:?}: {stderr}");
+  }
   result.status.success()
 }
 
 fn compare(lose_cancel: bool) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 19);
+  assert_eq!(states.len(), 27);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = env::temp_dir().join(format!("workflow-{}-{index}-{lose_cancel}", id()));
@@ -185,6 +241,54 @@ fn rejects_ignored_test_fail_fast() {
         (Some(1), Some(reason.as_str())),
       );
     }
+  }
+}
+
+#[test]
+fn rejects_draft_routing_drift() {
+  let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
+  let valid = &trace["states"][0];
+  let root = tempfile::tempdir().unwrap();
+  let workflows = root.path().join(".github/workflows");
+  fs::create_dir_all(&workflows).unwrap();
+  assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
+  let timeout = "timeout-minutes: 10\n    permissions:\n      contents: read\n    outputs:\n      no-std-reentry:";
+  let marker = "endsWith(github.event.workflow_run.display_title, ' Ready')";
+  for (file, from, to) in [
+    ("ci.yml", "  pr-ci-jobs:\n", "  pr-ci-jobs:\n    continue-on-error: true\n"),
+    ("ci.yml", timeout, &timeout.replacen("10", "5", 1)),
+    ("ci.yml", "-p pr-readiness-domain -p xtask-domain", "-p xtask-domain"),
+    ("ci.yml", "--test pr_readiness", "--test workflows"),
+    ("pr-readiness-tests.yml", "  push:\n    branches: [main]", "  push:"),
+    ("requirements-trace.yml", "on:\n  pull_request:", "on:\n  push:\n  pull_request:"),
+    ("ledger-domain-differential.yml", "  workflow_dispatch:", "  push:\n  workflow_dispatch:"),
+    ("pr-readiness-tests.yml", "github.event.pull_request.draft == false", "true"),
+    ("requirements-trace.yml", ", ready_for_review", ""),
+    ("ledger-domain-differential.yml", "github.event.pull_request.draft == false", "true"),
+    ("codeql.yml", "github.event.pull_request.draft == false", "true"),
+    ("codspeed.yml", "(github.event.pull_request.draft == false &&", "(true &&"),
+    ("labeler.yml", marker, "true"),
+    ("security.yml", "PR #{0} {1}", "PR #{0} [{1}]"),
+    ("quint-verify.yml", "PR #{0} {1}", "PR #{0} [{1}]"),
+    ("security.yml", "&& 'Draft'", "&& 'Ready'"),
+    ("quint-verify.yml", "&& 'Draft'", "&& 'Ready'"),
+    ("quint-result-record.yml", marker, "true"),
+    ("docs-ci.yml", " && github.run_attempt == '1') }}", ") }}"),
+    ("docs-ci.yml", " && github.run_attempt == '1'\n            && 'false'", "\n            && 'false'"),
+  ] {
+    let path = workflows.join(file);
+    let original = fs::read_to_string(&path).unwrap();
+    let mut changed = original.clone();
+    mutate(&mut changed, from, to);
+    fs::write(&path, changed).unwrap();
+    let output = cli(root.path()).output().unwrap();
+    let reason = format!("Draft routing changed in {file}");
+    assert_eq!(
+      (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
+      (Some(1), Some(reason.as_str())),
+      "{file} accepted {to} in place of {from}"
+    );
+    fs::write(path, original).unwrap();
   }
 }
 
