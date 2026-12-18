@@ -21,7 +21,7 @@ use std::net::{SocketAddr, TcpListener};
 
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
-use crate::{StdTcpConnection, TcpBindConfig, TcpTransportError};
+use crate::tcp::{StdTcpConnection, TcpBindConfig, TcpTransportError};
 
 /// Bound standard-library TCP listener for Artery connections.
 #[derive(Debug)]
