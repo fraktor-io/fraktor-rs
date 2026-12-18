@@ -226,6 +226,16 @@ theorem cancelled_run_fails (draft : Bool) (core : pr_readiness_domain.ci.Core) 
       pr_readiness_domain.ci.merge_run .Cancelled other = ok pr_readiness_domain.ci.Run.Cancelled := by
   cases draft <;> cases core <;> cases other <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.merge_run]
 
+/-- A cancelled run does not leave a head stuck: its failure is not retained once the review read is
+clear, a rerun or a push gives pending, and passing Ready-time runs give success. -/
+theorem cancelled_run_recovers (blocked : Bool) :
+    pr_readiness_domain.ci.gate true .Cancelled .Failed = ok pr_readiness_domain.ci.Gate.Failed ∧
+      pr_readiness_domain.decision.retains blocked true = ok false ∧
+      pr_readiness_domain.ci.gate true .Running .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
+      pr_readiness_domain.ci.gate false .Missing .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
+      pr_readiness_domain.ci.gate false .Succeeded .Passed = ok pr_readiness_domain.ci.Gate.Ready :=
+  ⟨rfl, by cases blocked <;> simp [pr_readiness_domain.decision.retains], rfl, rfl, rfl⟩
+
 theorem ci_success_iff_ready (gate : pr_readiness_domain.ci.Gate) :
     pr_readiness_domain.ci.verdict gate = ok Verdict.Success ↔ gate = .Ready := by
   cases gate <;> simp [pr_readiness_domain.ci.verdict]
@@ -233,5 +243,23 @@ theorem ci_success_iff_ready (gate : pr_readiness_domain.ci.Gate) :
 theorem ci_failure_iff_broken (gate : pr_readiness_domain.ci.Gate) :
     pr_readiness_domain.ci.verdict gate = ok Verdict.Failure ↔ gate = .Failed ∨ gate = .Skipped := by
   cases gate <;> simp [pr_readiness_domain.ci.verdict]
+
+/-! Recovery. A pending result keeps a published failure only while the review evidence is
+incomplete. A cleared head with no failed or cancelled run and no failed or wrongly skipped core
+job publishes pending or success, so it is never stuck at failure. -/
+
+theorem unknown_evidence_keeps_blocker :
+    pr_readiness_domain.decision.retains true false = ok true := by
+  simp [pr_readiness_domain.decision.retains]
+
+theorem cleared_head_never_stuck_at_failure (blocked draft : Bool) (runs : pr_readiness_domain.ci.Run)
+    (core : pr_readiness_domain.ci.Core)
+    (ran : runs ≠ .Failed ∧ runs ≠ .Cancelled ∧ core ≠ .Failed ∧ core ≠ .Skipped) :
+    pr_readiness_domain.decision.retains blocked true = ok false ∧
+      (pr_readiness_domain.ci.gate draft runs core >>= pr_readiness_domain.ci.verdict) ≠ ok Verdict.Failure := by
+  obtain ⟨r1, r2, c1, c2⟩ := ran
+  refine ⟨by cases blocked <;> simp [pr_readiness_domain.decision.retains], ?_⟩
+  cases draft <;> cases runs <;> cases core <;>
+    simp_all [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished, pr_readiness_domain.ci.verdict, bind_ok]
 
 end PrReadiness

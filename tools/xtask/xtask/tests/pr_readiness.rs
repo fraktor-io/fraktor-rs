@@ -607,7 +607,7 @@ fn recalculating_shared_head() {
   let states = ["error", "failure", "pending", "success"];
   for (i, a) in states.iter().enumerate() {
     for (k, b) in states.iter().enumerate() {
-      let row = |number, state| Row { number, base: sha(9), status: Status(state, "detail".into()), previous: None };
+      let row = |number, state| Row { number, base: sha(9), status: Status(state, "detail".into()), previous: None, cleared: false };
       assert_eq!(aggregate(&[row(1, a), row(2, b)], |_| unreachable!()).0, states[i.min(k)]);
     }
   }
@@ -625,7 +625,7 @@ fn recalculating_correction() {
   journal.record("p", pending.clone(), true, false);
   assert_eq!(compensate(&journal.acknowledged), Written::from([("h".into(), unknown())]));
   journal.record("h", pending.clone(), false, false);
-  let row = |status| Row { number: 1, base: sha(9), status, previous: None };
+  let row = |status| Row { number: 1, base: sha(9), status, previous: None, cleared: false };
   assert_eq!(journal.correction("h", Some(&[row(success)]), |_| unreachable!()), Some(unknown()));
   let correction = journal.correction("h", Some(&[row(pending)]), |_| unreachable!()).unwrap();
   assert_eq!(correction.0, "pending");
@@ -1088,6 +1088,7 @@ fn lean_vectors() {
         base: sha(9),
         status: Status(state, "detail".into()),
         previous: echo.then(|| (state.to_owned(), "#1 detail".into())),
+        cleared: false,
       };
       let mut j = Journal::default();
       j.record("h", Status(state, "#1 detail".into()), false, false);
