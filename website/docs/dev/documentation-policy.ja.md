@@ -10,7 +10,7 @@
 
 `website/docs/` のうち、トップページ、`common/`（共通）、`user/`（ユーザー向け）、`dev/`（開発者向け）、`assets/` だけを `website/scripts/build_site.py` がビルド用にコピーします。リポジトリ直下の `docs/` はサイトの対象外です。
 
-開発規約、検証の基準データ、機械検査する互換性の記録はリポジトリで管理します。詳しい手順が必要な箇所から該当ガイドにリンクします。
+[規約や検証記録の保存先](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/README.ja.md)は、リポジトリの `docs/` で確認できます。詳しい手順が必要な箇所から該当ガイドにリンクします。
 
 議論中のメモは `website/docs/wip/` に置き、内容を仕様書やガイドに反映したら削除します。メモはコピー対象外で、`website/zensical.toml` でも `exclude_docs = "wip/**"` を指定します。
 

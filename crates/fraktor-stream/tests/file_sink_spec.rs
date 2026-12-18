@@ -42,7 +42,8 @@ use fraktor_stream_kernel::kernel::{
   operators::{FlowStage, MapStage},
   traversal::NotUsed,
 };
-use fraktor_stream_port::{FileWriteOptions, IoErrorKind, PortIoError};
+use fraktor_stream_port::file::FileWriteOptions;
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 /// A directory created exclusively for one test, removed with everything in it when dropped.

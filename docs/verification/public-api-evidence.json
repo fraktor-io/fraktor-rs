@@ -492,9 +492,51 @@
     ],
     "scope": "スレッドプール dispatcher の住人の出入り、停止の予約（UNSCHEDULED・SCHEDULED・RESCHEDULED）、停止の予約の拒否、実行器の作り直し、系の終了。Rust の DispatcherLifecycle の各操作が Quint の遷移を詳細化することを Lean で証明し、本物の LazyDispatcherExecutor と scheduler で再生する。"
   },
-  "dns-settings-validation": {
-    "exclude": "pending-issue:#1127",
-    "reason": "DNS の設定値を検査し、名前サーバのアドレスを解析する操作。PBT か Lean 4 による検証を #1127 で追う。"
+  "dns-nameserver-address": {
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#rendered_numeric_addresses_parse_to_the_rendered_host_and_port",
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#random_address_texts_match_the_pekko_regex_model",
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#a_bare_ipv6_address_ending_in_decimal_digits_splits_at_its_last_colon"
+    ],
+    "scope": "DnsSettings::parse_nameserver_address on seeded random inputs: rendered IPv4 (zero-padded), bracketed IPv6 and IPv4-mapped addresses with and without a port parse to the rendered host and port (53 by default), and random token texts and bare IPv6 texts match a model of Pekko's lazy regex split (DnsSettings.scala:173) with the InvalidPort, UnsupportedHost and Unparseable rejections."
+  },
+  "dns-settings-values": {
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#dns_settings_values_match_the_pekko_field_order_model",
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#each_mutated_model_is_rejected_on_the_first_failure_it_changes"
+    ],
+    "scope": "DnsSettingsValues::new on seeded random configurations and hosts matches a model of Pekko's class DnsSettings field order (DnsSettings.scala:61-157): Ok with every resolved field exactly when each setting is valid, otherwise the DnsSettingsError of the first invalid setting, with the host name servers read only for nameservers = default and resolv.conf read at most once. Seven mutated models, at least one per DnsSettingsError variant plus one that reorders the checks, are each rejected on a named case."
+  },
+  "dns-ttl": {
+    "lean": [
+      "tools/lean/DnsTtl/Proofs.lean#from_positive_rejects_zero",
+      "tools/lean/DnsTtl/Proofs.lean#from_positive_keeps_positive",
+      "tools/lean/DnsTtl/Proofs.lean#cache_policy_rejects_zero",
+      "tools/lean/DnsTtl/Proofs.lean#cache_policy_keeps_positive"
+    ],
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_settings_property_test.rs#ttl_from_positive_accepts_exactly_the_non_zero_durations_unchanged"
+    ],
+    "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
+  },
+  "erased-actor-context-pending": {
+    "exclude": "pending-issue:#1242",
+    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+  },
+  "erased-actor-context-replayed": {
+    "mbt": [
+      "actor-context-adapter-ask",
+      "actor-context-adapter-real-system",
+      "actor-context-log-real-system",
+      "actor-context-timers",
+      "actor-timers-real-system",
+      "stash-unstash-failure",
+      "typed-classic-adapter",
+      "typed-context-delegate-resolver",
+      "typed-pool-router",
+      "typed-watch-lifecycle"
+    ],
+    "scope": "Each ErasedActorContext method is reached on the real replay path of one of these MBT runs: actor-context-adapter-ask reaches ask_erased, message_adapter_erased, and spawn_message_adapter_erased; actor-context-timers reaches schedule_once_erased and timer_scheduler_erased; actor-context-log-real-system reaches log and set_logger_name; typed-watch-lifecycle reaches watch_ref, unwatch_ref, and watch_ref_with; actor-context-adapter-real-system reaches stop_child; typed-context-delegate-resolver reaches on_unhandled; typed-classic-adapter reaches classic_actor_of and self_ref; typed-pool-router reaches children; stash-unstash-failure reaches forget_behavior_on_failure; actor-timers-real-system restarts an actor and reaches cancel_all_timers, now_monotonic, and restart_stash_capacity."
   },
   "event-sink-replacement": {
     "mbt": [

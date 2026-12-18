@@ -18,7 +18,7 @@
 
 use std::{any::Any, sync::Arc};
 
-use fraktor_stream_port::ZstdDictCompressPort;
+use fraktor_stream_port::zstd::ZstdDictCompressPort;
 use zstd::zstd_safe::{create_cdict, CDict};
 
 /// A dictionary digested at its level. A context that references it shares the native dictionary,

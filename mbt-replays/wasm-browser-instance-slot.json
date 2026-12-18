@@ -1,0 +1,22 @@
+{
+  "spec": "tools/wasm-browser-prototype/specs/wasm_instance_slot.qnt",
+  "source": "tools/wasm-browser-prototype/tests/instance_slot_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "wasm-browser-prototype",
+  "target_files": [
+    "tools/wasm-browser-prototype/src/instance_slot.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "wasm-browser-instance-slot-accepts-stale-callback",
+    "wasm-browser-instance-slot-reuses-generation"
+  ],
+  "manifest": "tools/wasm-browser-prototype/Cargo.toml",
+  "target": "instance_slot_mbt",
+  "job": "no-std-reentry",
+  "step": "wasm browser host verify (#765)",
+  "generator": "tools/wasm-browser-prototype/examples/quint_trace.rs",
+  "test": "replays_every_instance_slot_run",
+  "fixture": "tools/wasm-browser-prototype/tests/instance_slot_traces.json"
+}

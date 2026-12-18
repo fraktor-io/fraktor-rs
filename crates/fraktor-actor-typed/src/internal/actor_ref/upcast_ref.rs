@@ -21,7 +21,7 @@ use core::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::{actor_ref::ActorRefImpl, context::ErasedContextView};
+use crate::internal::{actor_ref::ActorRefImpl, context::erased::ErasedContextView};
 
 /// Wraps an [`ActorRefImpl<T>`] to accept messages of type `U` and deliver
 /// them through [`ActorRefImpl::tell_any`].

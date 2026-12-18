@@ -35,7 +35,7 @@ use crate::kernel::{
   actor::actor_path::RootActorPath,
   actor::actor_system::WeakActorSystem,
   actor::dispatch_settings::{DispatchSettings, MailboxDefinition},
-  dispatch::Mailbox,
+  dispatch::mailbox::Mailbox,
   executor::{ActorCell, SharedTables},
   sync::{LockCell, Weak},
   tests::finishes_within,

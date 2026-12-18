@@ -4,7 +4,7 @@ English | [日本語](known-gaps.ja.md)
 
 This ledger tracks medium- and minor-severity gaps as single-line entries without opening separate issues. Two rules apply to this file:
 
-- Do not record behavioral differences from Apache Pekko here (those belong in `docs/pekko-differences/`).
+- Do not record behavioral differences from Apache Pekko here (those belong in [docs/pekko-differences/](pekko-differences/README.md)).
 - Fix each entry in the next PR that touches the affected area.
 
 ## Entries
