@@ -18,10 +18,10 @@
 
 use alloc::boxed::Box;
 
+use crate::kernel::actor::fsm::FsmStopReason;
+use crate::kernel::actor::fsm::FsmTimeout;
+use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::FsmStopReason;
-use crate::kernel::actor::FsmTimeout;
-use crate::kernel::actor::FsmView;
 use crate::kernel::message::Message;
 
 /// A state function, as a `whenUnhandled` replacement carried by a state.
@@ -45,7 +45,7 @@ pub(crate) enum UnhandledChange<S, D> {
   Clear,
 }
 
-/// What a state function of an [`Fsm`](crate::kernel::actor::Fsm) answers for
+/// What a state function of an [`Fsm`](crate::kernel::actor::fsm::Fsm) answers for
 /// one event: the state to move to, whether the move is reported to the
 /// transition handlers, and the data to keep.
 ///

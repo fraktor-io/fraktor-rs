@@ -40,7 +40,10 @@ use crate::kernel::{
   actor::scheduler::{
     fixed_rate_next_deadline, wheel_deadline_rounded, Cancellable, RepeatControl, Scheduler, SchedulerTask,
   },
-  actor::{FsmTimerMark, FsmTimerMode, Identify, Kill, PoisonPill, StateTimeout},
+  actor::{
+    fsm::{FsmTimerMark, FsmTimerMode, StateTimeout},
+    Identify, Kill, PoisonPill,
+  },
   message::Message,
   sync::{Arc, Weak},
 };

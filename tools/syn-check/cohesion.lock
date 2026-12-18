@@ -1,6 +1,5 @@
-crates/fraktor-actor-kernel/src/kernel/actor - 65 #1082
+crates/fraktor-actor-kernel/src/kernel/actor - 47 #1082
 crates/fraktor-actor-kernel/src/kernel/actor actor 7 #1082
-crates/fraktor-actor-kernel/src/kernel/actor fsm 12 #1082
 crates/fraktor-actor-kernel/src/kernel/actor/actor_system - 29 #1082
 crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor 10 #1082
 crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor_system 8 #1082

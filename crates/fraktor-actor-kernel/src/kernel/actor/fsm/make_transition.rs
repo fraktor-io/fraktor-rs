@@ -26,13 +26,13 @@ use alloc::vec::Vec;
 use fraktor_actor_kernel_domain::fsm::FsmTerminationDecision;
 use fraktor_actor_kernel_domain::fsm::FsmTransitionDecision;
 
-use super::fsm::Fsm;
-use super::fsm::TransitionHandler;
+use super::fsm_value::Fsm;
+use super::fsm_value::TransitionHandler;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::fsm::FsmStopReason;
+use crate::kernel::actor::fsm::FsmView;
+use crate::kernel::actor::fsm::Transition;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::FsmStopReason;
-use crate::kernel::actor::FsmView;
-use crate::kernel::actor::Transition;
 use crate::kernel::message::Message;
 
 /// A termination handler: hears why the machine stopped, with the state

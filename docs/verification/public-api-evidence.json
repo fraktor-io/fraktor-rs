@@ -317,6 +317,66 @@
     ],
     "scope": "型付きアダプタを再生成しないことを変換の公開経路で確認する。"
   },
+  "classic-fsm-construction": {
+    "mbt": [
+      "fsm-construction"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_construction.qnt#invariant"
+    ],
+    "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers. The fsm-construction MBT replay runs fsm_construction.qnt against a real Fsm."
+  },
+  "classic-fsm-logging-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "The fsm-logging replay drives enable_logging_fsm, with_log_depth, with_state_display, with_data_display, and FsmLogReader::get_log against fsm_logging.qnt, but its positive test reads the spec through named_mbt_config, which the public API evidence check does not yet accept as a Quint trace reader. #1247 tracks that gap; these rows point at fsm-logging once it is closed."
+  },
+  "classic-fsm-termination": {
+    "mbt": [
+      "fsm-termination"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_termination.qnt#invariant"
+    ],
+    "scope": "FsmState::stop, stop_with_reason, and stop_with_reason_and_data end a classic FSM, and its on_termination handler hears the requested FsmStopReason (Normal, Shutdown, or Failure built by FsmStopReason::failure) with the stopping state and data. The fsm-termination MBT replay runs fsm_termination.qnt against a real Fsm."
+  },
+  "classic-fsm-timing": {
+    "mbt": [
+      "fsm-timing-boundaries",
+      "fsm-timer-boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_timing.qnt#invariant",
+      "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt#invariant"
+    ],
+    "scope": "Named FSM timers started through Fsm or FsmView (single, fixed delay, fixed rate), cancel_timer and is_timer_active, the per-state timeout from when_with_state_timeout and FsmState::for_max with FsmTimeout that delivers StateTimeout, on_transition_with_view, and the per-transition unhandled handlers of with_unhandled and clear_unhandled. The fsm-timing-boundaries and fsm-timer-boundaries MBT replays run fsm_timing.qnt and fsm_timer_boundaries.qnt against a real actor system."
+  },
+  "classic-fsm-transform": {
+    "mbt": [
+      "fsm-transform"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_transform.qnt#invariant"
+    ],
+    "scope": "Fsm::transform and FsmTransformHelper::using compose a post-processing step onto a state function, applied only when the state function handles the event. The fsm-transform MBT replay runs fsm_transform.qnt against a real Fsm."
+  },
+  "classic-fsm-transition": {
+    "mbt": [
+      "fsm-transition"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_transition.qnt#invariant"
+    ],
+    "scope": "FsmState goto, stay, using, and replying decide the next state of a classic FSM. goto notifies on_transition and on_transition_with_data handlers and the SubscribeTransitionCallBack listeners with Transition even for the same state, stay does not, a new subscriber gets CurrentState, and UnsubscribeTransitionCallBack removes it. The fsm-transition MBT replay runs fsm_transition.qnt against a real Fsm."
+  },
+  "classic-fsm-unhandled": {
+    "mbt": [
+      "test-fsm-ref"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#invariant"
+    ],
+    "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
+  },
   "classic-typed-adapter": {
     "mbt": [
       "classic-actor-system-to-typed"
