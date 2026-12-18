@@ -2456,31 +2456,31 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::with_marker(mut se
 pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::without_message(mut self) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::empty_mdc() -> Mdc	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::DefaultLoggingFilter::new(event_stream: &EventStream) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::create(&self, event_stream: &EventStream) -> Arc<dyn LoggingFilter>	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::create(&self, event_stream: &EventStream) -> Arc<dyn LoggingFilter>	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::new<F>(factory: F) -> Self where F: Fn(&EventStream) -> Arc<dyn LoggingFilter> + Send + Sync + 'static	data-value
-pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error<C>(&self, marker: LogMarker, cause: C, message: &str) where C: fmt::Debug + fmt::Display	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error<C>(&self, marker: LogMarker, cause: C, message: &str) where C: fmt::Debug + fmt::Display	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error_with_cause<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	stream-log
-pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info(&self, marker: LogMarker, message: &str)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info_with_args<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A])	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info(&self, marker: LogMarker, message: &str)	log-marker-adapter-info
+pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info_with_args<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A])	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::log_with_marker<A: fmt::Display>(&self, marker: LogMarker, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::new(event_stream: EventStream, log_source: &str, log_class: LogClass) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::DefaultLogger::props() -> Props	data-value
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::debug(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::error(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::info(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::print(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::println(&self, line: &str)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::timestamp(&self, event: &dyn LogEvent) -> String	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::warning(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::debug(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::error(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::info(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::print(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::println(&self, line: &str)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::timestamp(&self, event: &dyn LogEvent) -> String	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::warning(&self, event: &dyn LogEvent)	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::AtomicCancellable::new(initial: Arc<dyn Cancellable>) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::AtomicCancellable::swap(&self, next: Arc<dyn Cancellable>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Cancellable::cancel(&self) -> bool	gap-actor-time
@@ -8823,8 +8823,8 @@ pub trait fraktor_actor_kernel::kernel::actor::extension::Extension: Any + Send 
 pub trait fraktor_actor_kernel::kernel::actor::extension::ExtensionId: Any + Send + Sync	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::logging::EventSink: Send + Sync	gap-actor-event
 pub trait fraktor_actor_kernel::kernel::actor::logging::LogEvent	gap-actor-event
-pub trait fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter: Send + Sync	logging-filter-stdout-marker-pending
-pub trait fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger	logging-filter-stdout-marker-pending
+pub trait fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter: Send + Sync	logging-filter-marker
+pub trait fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger	std-out-logger-format
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::Cancellable: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::Scheduler: Any + Send + Sync	scheduler-setup-injection
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask: Send + Sync	gap-actor-time

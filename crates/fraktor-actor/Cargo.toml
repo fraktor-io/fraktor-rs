@@ -295,6 +295,10 @@ name = "hot_swap_mbt_test"
 path = "tests/hot_swap_mbt_test.rs"
 
 [[test]]
+name = "logging_filter_marker_mbt_test"
+path = "tests/logging_filter_marker_mbt_test.rs"
+
+[[test]]
 name = "mailbox_dead_letter_replay_test"
 path = "tests/mailbox_dead_letter_replay_test.rs"
 
