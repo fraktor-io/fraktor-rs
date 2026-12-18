@@ -14,19 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Result of one wrap or unwrap (`SSLEngineResult`, `io_tls.qnt`).
+//! TLS engine port driven by the TLS stage (`TLSActor.scala`): the engine, the result and status
+//! of its `wrap` and `unwrap` calls, and the handshake status it reports.
 
-use crate::{TlsEngineStatus, TlsHandshakeStatus};
+mod handshake_status;
+mod port;
+mod result;
+mod status;
 
-/// Bytes consumed and produced by one engine operation, with the engine's status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TlsEngineResult {
-  /// The outcome class.
-  pub status: TlsEngineStatus,
-  /// The handshake status after the operation.
-  pub handshake_status: TlsHandshakeStatus,
-  /// Source bytes consumed.
-  pub bytes_consumed: usize,
-  /// Destination bytes produced.
-  pub bytes_produced: usize,
-}
+pub use handshake_status::TlsHandshakeStatus;
+pub use port::TlsEnginePort;
+pub use result::TlsEngineResult;
+pub use status::TlsEngineStatus;
