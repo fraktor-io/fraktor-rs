@@ -63,7 +63,9 @@ use std::{
 
 use fraktor_stream_kernel::{
   async_map::{
-    MapAsyncStage, MapAsyncStatus, MapAsyncUnorderedStage, MapAsyncUnorderedStatus, ScanAsyncStage, StageFuture,
+    map_async::{MapAsyncStage, MapAsyncStatus},
+    map_async_unordered::{MapAsyncUnorderedStage, MapAsyncUnorderedStatus},
+    ScanAsyncStage, StageFuture,
   },
   kernel::{
     error::{StreamDetachedError, StreamError},

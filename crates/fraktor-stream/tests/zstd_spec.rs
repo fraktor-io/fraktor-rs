@@ -35,7 +35,8 @@ use fraktor_stream::dsl::Compression;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
 use fraktor_stream_kernel::kernel::{
   compression::{
-    Compressor, ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDictionary, ZstdError,
+    zstd::{ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
+    Compressor,
   },
   error::StreamError,
   io::IllegalArgumentError,
@@ -83,6 +84,15 @@ impl<const AUTO_FLUSH: bool> ZstdCodec<AUTO_FLUSH> {
 
   fn is_corrupt_input(error: &StreamError) -> bool {
     error.downcast_ref::<ZstdError>().is_some()
+  }
+
+  // Pekko v2.0.0 `ZstdDecompressor.scala:122-133` pushes each decoded frame, and the corrupt frame
+  // throws out of `decompressByteBufferStream`, failing the stage.
+  const CORRUPT_SUBSEQUENT_BLOCK_MESSAGE: &'static str = "Data corruption detected";
+  const DECODED_BEFORE_CORRUPT_SUBSEQUENT_BLOCK: &'static [&'static str] = &["Hello,", " dear "];
+
+  fn corrupt_subsequent_block_failure(error: &StreamError) -> Option<String> {
+    error.downcast_ref::<ZstdError>().map(ToString::to_string)
   }
 
   const fn auto_flush() -> bool {

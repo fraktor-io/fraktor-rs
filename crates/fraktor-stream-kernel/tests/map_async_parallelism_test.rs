@@ -22,7 +22,7 @@ extern crate fraktor_actor;
 
 use std::future::ready;
 
-use fraktor_stream_kernel::async_map::{MapAsyncStage, MapAsyncUnorderedStage};
+use fraktor_stream_kernel::async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage};
 
 #[test]
 #[should_panic(expected = "parallelism must be at least 1")]

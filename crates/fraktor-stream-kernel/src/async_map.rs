@@ -22,13 +22,9 @@
 //! (`future.onComplete(holder)`).
 
 mod failure_log;
-mod map_async_holder;
-mod map_async_partitioned_stage;
-mod map_async_stage;
-mod map_async_status;
-mod map_async_unordered_stage;
-mod map_async_unordered_status;
-mod partition_order;
+pub mod map_async;
+pub mod map_async_partitioned;
+pub mod map_async_unordered;
 mod scan_async_stage;
 mod stage_future;
 
@@ -36,13 +32,6 @@ mod stage_future;
 #[path = "async_map_test.rs"]
 mod tests;
 
-pub(crate) use failure_log::FailureLog;
-pub(crate) use map_async_holder::MapAsyncHolder;
-pub use map_async_partitioned_stage::MapAsyncPartitionedStage;
-pub use map_async_stage::MapAsyncStage;
-pub use map_async_status::MapAsyncStatus;
-pub use map_async_unordered_stage::MapAsyncUnorderedStage;
-pub use map_async_unordered_status::MapAsyncUnorderedStatus;
-pub use partition_order::PartitionOrder;
+use failure_log::FailureLog;
 pub use scan_async_stage::ScanAsyncStage;
 pub use stage_future::StageFuture;

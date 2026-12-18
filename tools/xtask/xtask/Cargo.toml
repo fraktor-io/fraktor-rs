@@ -12,6 +12,7 @@ license = "Apache-2.0"
 
 [dependencies]
 check-domain = { path = "../check-domain" }
+claude-review-domain = { path = "../claude-review-domain" }
 crate-boundary-domain = { path = "../crate-boundary-domain" }
 shlex = "2"
 tempfile = "3"

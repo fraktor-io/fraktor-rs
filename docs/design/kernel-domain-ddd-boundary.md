@@ -680,9 +680,9 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/initialization_wrapper.rs:27` | `InitializationWrapper` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/logger_queue.rs:38` | `LoggerQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs:47` | `CellSlot`, `Offer`, `MailboxGate`, `Mailbox`, `SystemBatchGuard`, `ProcessingGuard`, `WatchingEntry` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_cell.rs:36` | `MailboxCell` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_run.rs:41` | `MailboxRun`, `RunGuard` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
-| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_status.rs:46` | `MailboxStatus` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/cell.rs:36` | `MailboxCell` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/run.rs:42` | `MailboxRun`, `RunGuard` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/status.rs:46` | `MailboxStatus` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:51` | `ManualExecutor`, `ManualQueue`, `ReadyTask`, `UserTurn` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/manual_task.rs:30` | `ManualTask` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak) |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch/message_dispatcher.rs:32` | `MessageDispatcher` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |

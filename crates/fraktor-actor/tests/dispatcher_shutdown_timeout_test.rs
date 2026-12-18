@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use crate::support::{JoinedThreadsFactory, THREADS};
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::CondvarSignalFactory;
+use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;

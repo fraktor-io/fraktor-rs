@@ -424,7 +424,7 @@ mod bounded_blocking_queue {
   use std::time;
   use std::time::Duration;
 
-  use fraktor_actor_adaptor_std::{CondvarQueueCondition, CondvarQueueConditionFactory};
+  use fraktor_actor_adaptor_std::condvar::{CondvarQueueCondition, CondvarQueueConditionFactory};
   use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
     BackingQueue, BoundedBlockingQueue, DrainTarget, Tagged,
   };

@@ -9,7 +9,7 @@
     "std-completion-signal-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/condvar_completion_signal.rs"
+    "crates/fraktor-actor-adaptor-std/src/condvar/completion_signal.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_completion_signal_mbt_test",
