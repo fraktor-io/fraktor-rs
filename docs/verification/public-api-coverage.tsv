@@ -5781,16 +5781,16 @@ pub fn fraktor_testkit::test_actors::forward_actor_props(target: ActorRef) -> Pr
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::actor_ref(&self) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::cancel_timer(&self, name: &str)	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::is_state_timer_active(&self) -> bool	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::is_timer_active(&self, name: &str) -> bool	gap-testkit-state
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::is_timer_active(&self, name: &str) -> bool	fsm-timer-cadence
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::name(&self) -> &str	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::new<F>(system: &mut ActorSystem, factory: F) -> Self where F: Fn() -> Fsm<S, D> + Send + Sync + 'static	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::processed_sequence(&self) -> u64	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::send_sentinel(&self) -> u64	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::set_state(&self, state_name: Option<S>, state_data: Option<D>, timeout: Option<Duration>)	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::set_state_with_stop_reason(&self, state_name: Option<S>, state_data: Option<D>, timeout: Option<Duration>, stop_reason: Option<FsmStopReason>)	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::start_single_timer(&self, name: &str, message: Message, delay: Duration)	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration)	gap-testkit-state
-pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration)	gap-testkit-state
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::start_single_timer(&self, name: &str, message: Message, delay: Duration)	fsm-timer-cadence
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration)	fsm-timer-cadence
+pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration)	fsm-timer-cadence
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::state_data(&self) -> D	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::state_name(&self) -> S	gap-testkit-state
 pub fn fraktor_testkit::test_fsm_ref::TestFsmRef::supervisor(&self) -> ActorRef	gap-testkit-state
