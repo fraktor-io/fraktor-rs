@@ -19,7 +19,8 @@
 
 use alloc::vec::Vec;
 
-use crate::{PortIoError, TlsEngineResult, TlsHandshakeStatus};
+use super::{TlsEngineResult, TlsHandshakeStatus};
+use crate::PortIoError;
 
 /// Sans-IO TLS: the stage moves bytes between the user and transport sides with wrap and unwrap.
 pub trait TlsEnginePort: Send {

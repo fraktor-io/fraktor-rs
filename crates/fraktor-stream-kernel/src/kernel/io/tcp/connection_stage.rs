@@ -21,7 +21,7 @@ use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::lifecycle::CancelCauseKind;
-use fraktor_stream_port::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
+use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
 
 use super::{
   connection_handle::{complete_outcome_once, ConnectOutcomeSlot},
