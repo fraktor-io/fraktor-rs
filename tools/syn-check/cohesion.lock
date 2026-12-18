@@ -10,8 +10,6 @@ crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6 #1082
 crates/fraktor-actor-kernel/src/kernel/executor - 21 #1081
 crates/fraktor-actor-kernel/src/kernel/pattern - 28 #1082
 crates/fraktor-actor-kernel/src/kernel/routing - 32 #1082
-crates/fraktor-stream-kernel/src/async_map map 6 #1083
-crates/fraktor-stream-kernel/src/async_map map_async 6 #1083
 crates/fraktor-stream-kernel/src/async_time - 30 #1083
 crates/fraktor-stream-kernel/src/kernel/compression zstd 6 #1083
 crates/fraktor-stream-kernel/src/kernel/graph_ops - 41 #1083
