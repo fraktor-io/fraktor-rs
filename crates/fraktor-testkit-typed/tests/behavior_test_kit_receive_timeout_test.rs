@@ -26,7 +26,10 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };
-use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, Effect, ReceiveTimeoutSet, TestInbox};
+use fraktor_testkit_typed::behavior_test_kit::{
+  effect::{Effect, ReceiveTimeoutSet},
+  BehaviorTestKit, TestInbox,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Command {

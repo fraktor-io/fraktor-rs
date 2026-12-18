@@ -470,10 +470,11 @@ jobs:
     runs-on: ubuntu-latest
     steps: []
 """
-# Required checks of main (branch protection) and where each is produced.
+# Required checks of main (branch protection) and where each is produced. Quint
+# Verify runs hourly on main, not on a pull request or merge group, so its gate
+# is not one of them.
 REQUIRED_CHECKS = {
     "Fraktor CI Gate": ("main-pr-ci.yml", "gate"),
-    "Quint Verify Gate": ("quint-verify.yml", "gate"),
     "Lean Verify Gate": ("lean-verify.yml", "gate"),
 }
 MERGE_GROUP = {"github": {"event_name": "merge_group", "event": {"merge_group": {"head_sha": "abc"}}}, "inputs": {}}
@@ -526,7 +527,6 @@ def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
 # The job of each required workflow that checks the merge group's checkout and
 # base before its checks run on the group's tree (#576).
 PARENTS_CHECKED_JOBS = (
-    ("quint-verify.yml", "changes"),
     ("lean-verify.yml", "changes"),
     ("docs-ci.yml", "detect-doc-changes"),
 )
@@ -588,11 +588,15 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
         )
 
     def test_skipping_the_gate_on_merge_group_is_caught(self):
-        self.workflows["quint-verify.yml"]["jobs"]["gate"]["if"] = "${{ github.event_name == 'pull_request' }}"
-        self.assertEqual(merge_group_gaps(self.workflows), ["Quint Verify Gate: job gate is skipped on merge_group"])
+        self.workflows["lean-verify.yml"]["jobs"]["gate"]["if"] = "${{ github.event_name == 'pull_request' }}"
+        self.assertEqual(merge_group_gaps(self.workflows), ["Lean Verify Gate: job gate is skipped on merge_group"])
 
-    def test_dropping_the_parents_check_from_quint_or_lean_is_caught(self):
-        for name in ("quint-verify.yml", "lean-verify.yml"):
+    def test_quint_verify_runs_on_neither_a_pull_request_nor_a_merge_group(self):
+        on = self.workflows["quint-verify.yml"]["on"]
+        self.assertEqual(sorted(on), ["schedule", "workflow_dispatch"])
+
+    def test_dropping_the_parents_check_from_lean_is_caught(self):
+        for name in ("lean-verify.yml",):
             with self.subTest(workflow=name):
                 workflows = all_workflows()
                 job = workflows[name]["jobs"]["changes"]
@@ -920,11 +924,18 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
     def test_a_pr_to_main_without_quint_inputs_runs_only_the_mbt_part(self):
         self.assertEqual(parts("pull_request", "main", OTHER_PATHS), ["mbt"])
 
-    def test_every_kind_of_quint_input_runs_every_part(self):
-        for event, base_ref in (("pull_request", "main"), ("merge_group", "")):
-            with self.subTest(event=event):
-                missed = [path for path in SPEC_INPUT_PATHS if parts(event, base_ref, [path]) != ALL_PARTS]
-                self.assertEqual(missed, [])
+    def test_every_kind_of_quint_input_runs_every_part_in_a_merge_group(self):
+        missed = [path for path in SPEC_INPUT_PATHS if parts("merge_group", "", [path]) != ALL_PARTS]
+        self.assertEqual(missed, [])
+
+    def test_a_pull_request_runs_only_the_mbt_part_whatever_it_changes(self):
+        # The spec, fixture and mutant parts check the specs themselves and run hourly on main;
+        # mbt replays the Rust code and gates every PR.
+        for base_ref in ("main", "j5ik2o/stack"):
+            for paths in ([], OTHER_PATHS, *([path] for path in SPEC_INPUT_PATHS)):
+                with self.subTest(base_ref=base_ref, paths=paths[:1]):
+                    self.assertEqual(parts("pull_request", base_ref, paths), ["mbt"])
+        self.assertEqual(specs_output("pull_request", choose("pull_request", "main", SPEC_INPUT_PATHS)), "false")
 
     def test_a_merge_group_without_quint_inputs_runs_only_the_mbt_part(self):
         self.assertEqual(parts("merge_group", "", OTHER_PATHS), ["mbt"])
@@ -938,7 +949,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(parts("pull_request", "main", OTHER_PATHS), ["mbt"])
 
     def test_other_events_run_every_part_whatever_changed(self):
-        for event, base_ref in (("push", ""), ("workflow_dispatch", ""), ("pull_request", "j5ik2o/stack")):
+        for event, base_ref in (("schedule", ""), ("push", ""), ("workflow_dispatch", "")):
             with self.subTest(event=event, base_ref=base_ref):
                 self.assertEqual(parts(event, base_ref, []), ALL_PARTS)
 
@@ -1110,7 +1121,14 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
                     [sys.executable, script, *args], cwd=repo, env=env, check=True, capture_output=True, text=True
                 ).stdout
 
-            self.assertIn("specs=true", run("--event", "pull_request", "--base-ref", "main"))
+            def first_parent() -> str:
+                return subprocess.run(
+                    ["git", "rev-parse", "HEAD^1"], cwd=repo, check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            # A pull request runs only the mbt part, even when it changes a spec; the spec parts run hourly on main.
+            self.assertIn("specs=false", run("--event", "pull_request", "--base-ref", "main"))
+            self.assertIn("specs=true", run("--event", "merge_group", "--merge-group-base", first_parent()))
             git("checkout", "-q", "-b", "plain", "main~1")
             Path(repo, "lib.rs").write_text("fn f() {}\n")
             git("add", ".")
@@ -1130,7 +1148,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
                 text=True,
             ).stdout
             self.assertTrue(quoted.strip().endswith('.qnt"'), quoted)
-            self.assertIn("specs=true", run("--event", "pull_request", "--base-ref", "main"))
+            self.assertIn("specs=true", run("--event", "merge_group", "--merge-group-base", first_parent()))
             git("checkout", "-q", "plain")
             # Without the group's base the merge group runs every part.
             self.assertIn("specs=true", run("--event", "merge_group"))
@@ -1205,9 +1223,14 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def setUp(self):
         self.script = gate_script(load("main-pr-ci.yml"))
 
-    def test_a_pr_passes_with_full_check_and_quint_parts(self):
+    def test_a_pr_passes_with_full_check_and_only_the_mbt_part(self):
         self.assertTrue(gate_passes(self.script, "pull_request", "false", full_check="true"))
-        self.assertTrue(gate_passes(self.script, "pull_request", "true", full_check="true"))
+
+    def test_a_pr_fails_when_the_spec_parts_ran_on_it(self):
+        # Negative control: the gate before the spec parts left the PRs passed specs=true;
+        # they run hourly on main now, so a PR that reports them fails.
+        self.assertTrue(gate_passes(GATE_WITH_SPECS_ON_PRS, "pull_request", "true", full_check="true"))
+        self.assertFalse(gate_passes(self.script, "pull_request", "true", full_check="true"))
 
     def test_a_pr_fails_when_full_check_is_not_true(self):
         # Negative control 1 (#2043): #1778's gate allowed FULL_CHECK=false on pull_request;
@@ -1250,6 +1273,12 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def test_the_gate_before_let_a_merge_group_run_through_without_them(self):
         self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "false", full_check="false"))
         self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "", full_check=""))
+
+
+# The pull_request check of the gate while the spec parts ran on PRs: it took true or false.
+GATE_WITH_SPECS_ON_PRS = r"""if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
+  exit 1
+fi"""
 
 
 # The gate of origin/main before #2704, which read no output of the fast-gates job.
@@ -1883,14 +1912,26 @@ class QuintNetReport(unittest.TestCase):
         self.assertEqual(issue.get("comments", []), [])
 
     def test_only_failures_of_the_net_parts_are_reported(self):
+        # mbt and Quint Verify's weekly Full run are reported like the spec parts.
         jobs = [
             {"name": "quint (specs)", "conclusion": "failure"},
             {"name": "quint (fixtures)", "conclusion": "success"},
-            {"name": "quint (mbt)", "conclusion": "failure"},
+            {"name": "quint (mbt 2/3)", "conclusion": "failure"},
+            {"name": "Quint Verify (Full) (crates/a/specs/x.qnt)", "conclusion": "failure"},
+            {"name": "Quint Verify Gate", "conclusion": "failure"},
             {"name": "check", "conclusion": "failure"},
         ]
-        self.assertEqual(quint_net_report.failed_parts(jobs), ["quint (specs)"])
-        self.assertEqual(quint_net_report.failed_parts(jobs[1:]), [])
+        self.assertEqual(
+            quint_net_report.failed_parts(jobs),
+            ["Quint Verify (Full) (crates/a/specs/x.qnt)", "quint (mbt 2/3)", "quint (specs)"],
+        )
+        self.assertEqual(quint_net_report.failed_parts(jobs[4:]), [])
+        self.assertEqual(quint_net_report.quint_part(jobs[3]["name"]), "Quint Verify (Full)")
+        hourly = [{"name": "Quint Verify (hourly 3/7)", "conclusion": "failure"}]
+        self.assertEqual(quint_net_report.failed_parts(hourly), ["Quint Verify (hourly 3/7)"])
+        self.assertEqual(quint_net_report.quint_part(hourly[0]["name"]), "Quint Verify (hourly)")
+        job_name = load("quint-verify.yml")["jobs"]["quint-verify-hourly"]["name"]
+        self.assertEqual(job_name, "Quint Verify (hourly ${{ matrix.shard }}/7)")
 
     def test_failures_of_the_shards_of_a_net_part_are_reported(self):
         # specs and fixtures run as shards since #2541; the names before it matched only by suffix.
@@ -1898,9 +1939,12 @@ class QuintNetReport(unittest.TestCase):
             {"name": "Run CI / quint (specs 3/3)", "conclusion": "failure"},
             {"name": "quint (fixtures 2/2)", "conclusion": "failure"},
             {"name": "quint (specs 2/3)", "conclusion": "success"},
-            {"name": "quint (mbt)", "conclusion": "failure"},
+            {"name": "quint (mbt 1/3)", "conclusion": "failure"},
         ]
-        self.assertEqual(quint_net_report.failed_parts(jobs), ["Run CI / quint (specs 3/3)", "quint (fixtures 2/2)"])
+        self.assertEqual(
+            quint_net_report.failed_parts(jobs),
+            ["Run CI / quint (specs 3/3)", "quint (fixtures 2/2)", "quint (mbt 1/3)"],
+        )
         before = [
             job["name"]
             for job in jobs
@@ -1948,6 +1992,41 @@ class QuintNetReport(unittest.TestCase):
     def test_the_pr_comes_from_the_squash_title(self):
         self.assertEqual(quint_net_report.pr_number("ci: x (#1786) (#1790)\n\nbody (#1)"), "1790")
         self.assertIsNone(quint_net_report.pr_number("no number"))
+
+    def test_only_a_spec_part_failure_names_the_merge_group_switch(self):
+        # The switch and SPEC_INPUTS decide only which spec parts a merge group runs; an mbt or
+        # Quint Verify failure needs a fix of its own cause.
+        for part in ("quint (mbt)", "Quint Verify (hourly)", "Quint Verify (Full)", "Quint Full specs"):
+            with self.subTest(part=part):
+                issue = quint_net_report.body("a" * 40, "https://run", (part, "failure"), "1790", 5, "")
+                self.assertNotIn("MERGE_GROUP_SELECTIVE", issue)
+                self.assertNotIn("SPEC_INPUTS", issue)
+                self.assertIn("落ちた原因を直す。", issue)
+        for part in ("quint (specs)", "quint (fixtures)", "quint (mutants)"):
+            with self.subTest(part=part):
+                issue = quint_net_report.body("a" * 40, "https://run", (part, "failure"), "1790", 5, "")
+                self.assertIn("MERGE_GROUP_SELECTIVE = False", issue)
+
+    def test_a_failed_part_choice_and_a_failed_full_shard_are_reported(self):
+        # quint-parts failing leaves every quint part skipped; a Full shard is named like `Quint Verify (Full 3/32)`.
+        jobs = [
+            {"name": "quint-parts", "conclusion": "failure"},
+            {"name": "quint (${{ matrix.label }})", "conclusion": "skipped"},
+            {"name": "Quint Verify (Full 3/32)", "conclusion": "failure"},
+        ]
+        self.assertEqual(quint_net_report.failed_parts(jobs), ["Quint Verify (Full 3/32)", "quint-parts"])
+        self.assertEqual(quint_net_report.quint_part("Quint Verify (Full 3/32)"), "Quint Verify (Full)")
+        self.assertEqual(quint_net_report.quint_part("Run CI / quint-parts"), "quint-parts")
+        name = load("quint-verify.yml")["jobs"]["quint-verify-full"]["name"]
+        self.assertEqual(name, "Quint Verify (Full ${{ matrix.label }})")
+
+    def test_a_failed_full_spec_listing_is_reported(self):
+        # When Quint Full specs fails, the Full matrix is skipped, so the listing job itself is the failure.
+        jobs = [
+            {"name": "Quint Full specs", "conclusion": "failure"},
+            {"name": "Quint Verify (Full)", "conclusion": "skipped"},
+        ]
+        self.assertEqual(quint_net_report.failed_parts(jobs), ["Quint Full specs"])
 
     def test_the_issue_names_the_switch_line(self):
         text = (ROOT / quint_net_report.SWITCH_FILE).read_text(encoding="utf-8")
@@ -2015,7 +2094,8 @@ class QuintNetReport(unittest.TestCase):
     def test_the_net_runs_after_the_hourly_run_of_ci(self):
         workflow = load("quint-net.yml")
         self.assertEqual(
-            workflow["on"]["workflow_run"], {"workflows": ["CI"], "types": ["completed"], "branches": ["main"]}
+            workflow["on"]["workflow_run"],
+            {"workflows": ["CI", "Quint Verify"], "types": ["completed"], "branches": ["main"]},
         )
         job = workflow["jobs"]["report"]
         cases = (
@@ -2043,6 +2123,30 @@ class QuintNetReport(unittest.TestCase):
         self.assertNotIn(
             "issues", {k for k, v in load("ci.yml")["jobs"].get("quint", {}).get("permissions", {}).items()}
         )
+
+    def test_the_net_also_reports_a_manual_run_on_main(self):
+        # Until the schedules on main fire again (#1349), Marshal starts the runs by workflow_dispatch.
+        workflow = load("quint-net.yml")
+        report, dispatched = workflow["jobs"]["report"], workflow["jobs"]["report-dispatched"]
+        cases = (
+            ("workflow_dispatch", "main", "failure", True),
+            ("workflow_dispatch", "main", "cancelled", True),
+            ("workflow_dispatch", "main", "success", False),
+            ("workflow_dispatch", "topic", "failure", False),
+            ("schedule", "main", "failure", False),
+            ("pull_request", "main", "failure", False),
+        )
+        for event, branch, conclusion, runs in cases:
+            with self.subTest(event=event, branch=branch, conclusion=conclusion):
+                run = {"event": event, "head_branch": branch, "conclusion": conclusion}
+                self.assertEqual(evaluate(dispatched["if"], {"github": {"event": {"workflow_run": run}}}), runs)
+        for key in ("permissions", "concurrency", "runs-on", "steps"):
+            with self.subTest(key=key):
+                if key == "steps":
+                    self.assertEqual(dispatched[key][-1]["run"], report[key][-1]["run"])
+                    self.assertEqual(dispatched[key][-1]["env"], report[key][-1]["env"])
+                else:
+                    self.assertEqual(dispatched[key], report[key])
 
 
 ARM64_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
@@ -3363,7 +3467,7 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertTrue(_paths_triggered(paths, ["README.md", "website/docs/assets/lang-switch.js"]))
 
     def test_merge_line_accepts_missing_or_neutral_codeql_with_green_required_gates(self):
-        required = frozenset({"Fraktor CI Gate", "Quint Verify Gate", "Lean Verify Gate"})
+        required = frozenset({"Fraktor CI Gate", "Lean Verify Gate", "PR readiness"})
         green = [
             {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": "SUCCESS"}
             for name in required
@@ -3536,8 +3640,8 @@ class ScorecardWorkflowTests(unittest.TestCase):
 
 # A Draft PR runs only the jobs on GitHub's runners; marking it ready runs the
 # heavy jobs on the self-hosted runners (#640).
-PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "quint-verify.yml", "lean-verify.yml")
-HEAVY_WORKFLOWS = ("ci.yml", "quint-verify.yml", "lean-verify.yml")
+PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "lean-verify.yml")
+HEAVY_WORKFLOWS = ("ci.yml", "lean-verify.yml")
 # Needs outputs of a change that touches every input: every heavy job is chosen.
 EVERY_INPUT_CHANGED = {
     "pr-ci-jobs": {"docs-only": "false", **{job: "true" for job in HEAVY_SELECTED_CI_JOBS}},
@@ -3870,7 +3974,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 self.assertFalse(evaluate(str(concurrency["cancel-in-progress"]), ready))
 
     def test_each_gate_passes_a_draft_and_says_why_the_heavy_checks_were_skipped(self):
-        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+        for name in ("main-pr-ci.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 result = run_gate(
                     self.workflows[name], run_context("pull_request", "opened", draft=True), draft_needs(name)
@@ -3883,13 +3987,13 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
         ctx = run_context("pull_request", "opened", draft=True, attempt="2")
         for response in ("false", "", "true"):
             with patch.dict(os.environ, {"BASH_FUNC_gh%%": "() { echo '" + response + "'; }"}):
-                for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+                for name in ("main-pr-ci.yml", "lean-verify.yml"):
                     with self.subTest(name=name, response=response):
                         result = run_gate(self.workflows[name], ctx, draft_needs(name))
                         self.assertEqual(result.returncode == 0, response == "true", result.stderr)
 
     def test_a_draft_gate_still_fails_a_failed_light_job(self):
-        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+        for name in ("main-pr-ci.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 ctx = run_context("pull_request", "opened", draft=True)
                 self.assertNotEqual(
@@ -3907,7 +4011,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
 
     def test_a_draft_gate_fails_a_heavy_job_that_ran(self):
         ctx = run_context("pull_request", "opened", draft=True)
-        for name in ("quint-verify.yml", "lean-verify.yml"):
+        for name in ("lean-verify.yml",):
             for heavy in ("success", "failure", "cancelled"):
                 with self.subTest(workflow=name, heavy=heavy):
                     result = run_gate(self.workflows[name], ctx, draft_needs(name, heavy=heavy))
@@ -3915,7 +4019,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
 
     def test_a_draft_with_no_heavy_job_due_passes_without_the_draft_notice(self):
         ctx = run_context("pull_request", "opened", draft=True)
-        for name in ("quint-verify.yml", "lean-verify.yml"):
+        for name in ("lean-verify.yml",):
             with self.subTest(workflow=name):
                 result = run_gate(self.workflows[name], ctx, draft_needs(name, due=False))
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -3937,7 +4041,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 self.assertFalse(evaluate(fmt["if"], run_context(event)))
 
     def test_a_ready_pr_does_not_pass_with_the_heavy_jobs_skipped(self):
-        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+        for name in ("main-pr-ci.yml", "lean-verify.yml"):
             for action in ("ready_for_review", "synchronize"):
                 with self.subTest(workflow=name, action=action):
                     ctx = run_context("pull_request", action, draft=False)

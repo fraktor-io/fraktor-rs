@@ -39,7 +39,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::{AbruptTerminationError, StreamError},
   io::{InputStreamSourceStage, IoOperationIncompleteError, IoResultFuture},
-  operators::ForeachSink,
+  operators::sink::ForeachSink,
 };
 use fraktor_stream_port::{BlockingByteSourcePort, IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;

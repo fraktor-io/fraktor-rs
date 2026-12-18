@@ -77,7 +77,7 @@ For local verification of review replies, see the [Rule-to-Enforcement Mapping](
 ## 4. CI, Branch CI, Probe Branches, and API Rate Limits
 
 - **Respond immediately to required check failures**:
-  - When a required check (`Fraktor CI Gate`, `Quint Verify Gate`, or `Lean Verify Gate`) fails, inspect the failing job log and fix it.
+  - When a required check (`Fraktor CI Gate`, `Lean Verify Gate`, the `Run CI` jobs, or `PR readiness`) fails, inspect the failing job log and fix it.
   - Source: Owner (2026-11-26, PR #222).
 - **Probe branches and branch CI**:
   - Do not create `probe/*` branches solely to confirm pre-fix RED failures (owner directive, 2026-12-05). Fixes touching state transitions, ordering, locking, reentrancy, or concurrency must include a Rust MBT replay and negative control (rejecting a mutated/pre-fix version) in the same PR ([docs/guides/testing-and-verification.md](testing-and-verification.md) §3). Stateless fixes use regular regression tests (see [docs/design/ci-branch-run.md](../design/ci-branch-run.md)).
