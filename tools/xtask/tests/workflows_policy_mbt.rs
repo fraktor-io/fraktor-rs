@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::{json, Value};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::{
@@ -8,7 +7,9 @@ use std::{
   process::{id, Command},
   sync::OnceLock,
 };
-use workflows_domain::{EVENTS, LINTS, PR_ROUTE, PR_ROUTED, TESTS};
+
+use serde_json::{json, Value};
+use workflows_domain::{EVENTS, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -185,36 +186,5 @@ fn rejects_ignored_test_fail_fast() {
         (Some(1), Some(reason.as_str())),
       );
     }
-  }
-}
-
-#[test]
-fn rejects_hosted_ready_pr_jobs() {
-  let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
-  let valid = &trace["states"][0];
-  let root = tempfile::tempdir().unwrap();
-  fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
-  assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
-  let route = format!(
-    "    runs-on: >-\n{}\n",
-    PR_ROUTE.lines().map(|line| format!("      {line}")).collect::<Vec<_>>().join("\n")
-  );
-  let guard = "\n        && github.event.pull_request.head.repo.full_name == github.repository";
-  for (file, job) in PR_ROUTED {
-    let path = root.path().join(".github/workflows").join(file);
-    let original = fs::read_to_string(&path).unwrap();
-    let marker = format!("\n  {job}:\n");
-    let (before, after) = original.split_once(&marker).unwrap();
-    let (head, tail) = after.split_once(&route).unwrap_or_else(|| panic!("{file}: job {job} lacks the PR route"));
-    for changed in ["    runs-on: ubuntu-latest\n".to_owned(), route.replacen(guard, "", 1)] {
-      fs::write(&path, format!("{before}{marker}{head}{changed}{tail}")).unwrap();
-      let output = cli(root.path()).output().unwrap();
-      let reason = format!("{file}: job {job} must run on fraktor-pr for same-repository Ready PRs (#1319)");
-      assert_eq!(
-        (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
-        (Some(1), Some(reason.as_str())),
-      );
-    }
-    fs::write(&path, original).unwrap();
   }
 }

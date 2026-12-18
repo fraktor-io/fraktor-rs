@@ -1,25 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::routing::Job;
+
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
-pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
-  && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-  || (github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-      || 'ubuntu-latest') }}"#;
-/// Same-repository Ready PRs run the hosted jobs on the path to their required checks in `fraktor-pr`, so
-/// they never wait for GitHub's hosted-runner limit (#1319). Fork PRs, Drafts (#640) and every other event,
-/// merge groups included (#853), stay hosted.
-pub const PR_ROUTE: &str = r#"${{ github.event_name == 'pull_request'
-  && !github.event.pull_request.draft
-  && github.event.pull_request.head.repo.full_name == github.repository
-  && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-  || 'ubuntu-latest' }}"#;
-pub const PR_ROUTED: &[(&str, &str)] = &[
-  ("ci.yml", "pr-ci-jobs"),
-  ("lean-verify.yml", "changes"),
-  ("lean-verify.yml", "gate"),
-  ("quint-verify.yml", "changes"),
-  ("quint-verify.yml", "gate"),
+
+/// Every job of the contracted workflows that can take a self-hosted runner, with its routing kind.
+/// `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted job missing here.
+pub const ROUTED: &[(&str, &str, Job)] = &[
+  ("ci.yml", "pr-ci-jobs", Job::Entry),
+  ("ci.yml", "fast-gates", Job::FastGates),
+  ("ci.yml", "check-tests", Job::Heavy),
+  ("ci.yml", "check-lints", Job::Heavy),
+  ("ci.yml", "check", Job::Heavy),
+  ("ci.yml", "quint", Job::Quint),
+  ("ci.yml", "no-std-reentry", Job::Heavy),
+  ("ci.yml", "kernel-no-std", Job::Heavy),
+  ("ci.yml", "execution-host-link-check", Job::HostLink),
+  ("ci.yml", "embedded-link-check", Job::Heavy),
+  ("ci.yml", "fsm-timer-scan-coverage", Job::Heavy),
+  ("ci.yml", "condition-one-coverage", Job::Heavy),
+  ("lean-verify.yml", "changes", Job::Entry),
+  ("lean-verify.yml", "verify", Job::LeanProofs),
+  ("lean-verify.yml", "gate", Job::Gate),
+  ("quint-verify.yml", "changes", Job::Entry),
+  ("quint-verify.yml", "quint-verify-pr", Job::Heavy),
+  ("quint-verify.yml", "quint-verify-full-changed", Job::Heavy),
+  ("quint-verify.yml", "gate", Job::Gate),
+  ("quint-verify.yml", "quint-time-margin", Job::QuintFull),
+  ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
 ];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.

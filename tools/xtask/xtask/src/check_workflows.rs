@@ -16,8 +16,8 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, PR_ROUTE, PR_ROUTED, ROUTE, SELECT,
-  SELECTED, SINGLE, SONAR, TESTS,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, SELECT, SELECTED, SINGLE, SONAR,
+  TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -143,7 +143,6 @@ fn steps_match(job: &Value, expected: &[(&str, &str)]) -> bool {
 fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {
   job["needs"] == "pr-ci-jobs"
     && job["if"] == SELECT
-    && job["runs-on"] == ROUTE
     && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
@@ -172,7 +171,6 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         worker(job, steps) && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
       }) && check["needs"] == json!(["check-tests", "check-lints", "pr-ci-jobs"])
         && check["if"] == SELECT
-        && check["runs-on"] == ROUTE
         && check["permissions"] == json!({"contents":"read"})
         && check["continue-on-error"].is_null()
         && check["strategy"].is_null()
@@ -243,7 +241,7 @@ fn validate(needs: Option<Value>) -> Check {
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
-  pr_routes()?;
+  crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
@@ -315,17 +313,6 @@ fn validate(needs: Option<Value>) -> Check {
       }
       let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
       OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
-    }
-  }
-  Ok(())
-}
-
-// A hosted runner for one of these jobs makes every Ready PR wait for GitHub's runner limit (#1319).
-fn pr_routes() -> Check {
-  for (file, job) in PR_ROUTED {
-    let doc: Value = pr_signal_yaml::parse(&fs::read(Path::new(".github/workflows").join(file))?)?;
-    if doc["jobs"][*job]["runs-on"] != PR_ROUTE {
-      return Err(format!("{file}: job {job} must run on fraktor-pr for same-repository Ready PRs (#1319)").into());
     }
   }
   Ok(())
