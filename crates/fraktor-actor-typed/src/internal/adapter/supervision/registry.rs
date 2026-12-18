@@ -21,7 +21,7 @@ use alloc::{sync::Arc, vec::Vec};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use spin::Mutex;
 
-use crate::internal::adapter::SupervisionRecords;
+use crate::internal::adapter::supervision::SupervisionRecords;
 
 /// The [`SupervisionRecords`] of each actor a recipe starts, by the actor's
 /// reference.
