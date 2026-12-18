@@ -21,7 +21,7 @@ use alloc::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{actor::scheduler::Cancellable, actor::FunctionRef};
 
-use crate::internal::adapter::AskCompletion;
+use crate::internal::adapter::ask::AskCompletion;
 
 /// Tracks whether an `ask` has completed and holds its timeout cancellable
 /// until either the reply or the timeout claims completion.

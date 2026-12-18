@@ -26,11 +26,7 @@ mod actor_context_adapter;
 mod adapt_message;
 mod adapt_with_registered_message_adapter;
 #[cfg(not(feature = "blocking-api"))]
-mod ask_completion;
-#[cfg(not(feature = "blocking-api"))]
-mod ask_slot;
-#[cfg(not(feature = "blocking-api"))]
-mod ask_timeout_task;
+pub(crate) mod ask;
 mod carried_message;
 mod carried_slot;
 mod classic_message_ref;
@@ -59,12 +55,6 @@ pub(crate) use actor_adapter_state::ActorAdapterState;
 pub(crate) use actor_context_adapter::ActorContextAdapter;
 pub(crate) use adapt_message::AdaptMessage;
 pub(crate) use adapt_with_registered_message_adapter::AdaptWithRegisteredMessageAdapter;
-#[cfg(not(feature = "blocking-api"))]
-pub(crate) use ask_completion::AskCompletion;
-#[cfg(not(feature = "blocking-api"))]
-pub(crate) use ask_slot::AskSlot;
-#[cfg(not(feature = "blocking-api"))]
-pub(crate) use ask_timeout_task::AskTimeoutTask;
 pub(crate) use carried_message::CarriedMessage;
 pub(crate) use carried_slot::CarriedSlot;
 pub(crate) use classic_message_ref::ClassicMessageRef;
