@@ -42,6 +42,9 @@ module ledger_scala_cases_read {
     // Two blocks with the same heading text that declare the same case: the case is declared
     // twice, as the Python scanner, which compared heading texts, found it.
     "same-heading-twice" -> reason("declared-twice"),
+    // Under `--require-heading`, a case outside a heading on line 3 and a line the reader does not
+    // read on line 4: the fold reports the first line it cannot account for, not the stop after it.
+    "outside-before-unread" -> reason("outside-heading"),
   )
 
   // `unread-line-N`: line N declares something the reader does not read. The heading, when there
@@ -78,6 +81,7 @@ module ledger_scala_cases_read {
     scenario("triple-binding"),
     scenario("long-heading-many-cases"),
     scenario("same-heading-twice"),
+    { ...scenario("outside-before-unread"), requireHeading: true },
   ]
 
   var index: int

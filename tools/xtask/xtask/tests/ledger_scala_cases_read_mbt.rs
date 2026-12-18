@@ -135,6 +135,9 @@ fn scenario(name: &str, mutant: Mutant) -> Vec<String> {
       "    \"x\" in {}".into(),
       "  }".into(),
     ],
+    | "outside-before-unread" => {
+      vec!["  val y = 1".into(), "  \"x\" in {}".into(), "  \"A\" when {".into(), "  }".into()]
+    },
     | other => panic!("unknown scenario {other}"),
   };
   let mut file = vec!["class S {".to_owned()];
@@ -198,7 +201,7 @@ fn expected(state: &Value, lines: &[String]) -> Value {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_read.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 17);
+  assert_eq!(states.len(), 18);
   for (step, state) in states.iter().enumerate() {
     let lines = render(state, mutant);
     let file = env::temp_dir().join(format!("ledger-scala-cases-read-{}-{}-{step}.scala", id(), mutant as u8));

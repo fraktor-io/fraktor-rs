@@ -16,7 +16,7 @@ fn main() {
       "run",
       "specs/ledger_scala_cases_read.qnt",
       "--max-samples=1",
-      "--max-steps=16",
+      "--max-steps=17",
       "--invariant=safe",
       "--out-itf",
     ])
