@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! A single-use slot carrying replacement state data in an
-//! [`FsmControl::SetState`](crate::kernel::actor::test_support::FsmControl::SetState)
+//! [`FsmControl::SetState`](crate::kernel::actor::test_support::fsm::FsmControl::SetState)
 //! control message.
 
 use fraktor_actor_port::sync::LockFactory;
@@ -23,11 +23,11 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::sync::{LockCell, SpinLockFactory};
 
 #[cfg(test)]
-#[path = "fsm_data_slot_test.rs"]
+#[path = "data_slot_test.rs"]
 mod tests;
 
 /// A single-use slot carrying replacement data for
-/// [`FsmControl::SetState`](crate::kernel::actor::test_support::FsmControl::SetState).
+/// [`FsmControl::SetState`](crate::kernel::actor::test_support::fsm::FsmControl::SetState).
 ///
 /// Messages are read through a shared reference while the state machine needs
 /// ownership of the replacement data without requiring `D: Clone` or `D: Sync`.

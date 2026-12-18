@@ -26,19 +26,19 @@ use portable_atomic::AtomicBool;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
-use crate::kernel::actor::test_support::FsmControl;
-use crate::kernel::actor::test_support::FsmStateTimerRecord;
-use crate::kernel::actor::test_support::FsmSyncProbe;
-use crate::kernel::actor::test_support::FsmTimerRecord;
-use crate::kernel::actor::test_support::SyncSetState;
-use crate::kernel::actor::test_support::SyncSetStateReply;
+use crate::kernel::actor::test_support::fsm::FsmControl;
+use crate::kernel::actor::test_support::fsm::FsmStateTimerRecord;
+use crate::kernel::actor::test_support::fsm::FsmSyncProbe;
+use crate::kernel::actor::test_support::fsm::FsmTimerRecord;
+use crate::kernel::actor::test_support::fsm::SyncSetState;
+use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 use crate::kernel::actor::FsmStopReason;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
-#[path = "fsm_handle_test.rs"]
+#[path = "handle_test.rs"]
 mod tests;
 
 /// How a snapshot copies the machine's data, set up by the machine when

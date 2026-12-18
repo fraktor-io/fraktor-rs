@@ -44,7 +44,7 @@ use crate::kernel::actor::{
 use crate::kernel::actor::{
   fsm_view::FsmTimerOp,
   scheduler_settings::check_max_delay,
-  test_support::{
+  test_support::fsm::{
     FsmControl, FsmDataSlot, FsmHandle, FsmStateTimerRecord, FsmSyncProbe, FsmTimerKind, SyncSetState,
     SyncSetStateReply,
   },
@@ -64,7 +64,7 @@ use crate::kernel::actor::fsm_logging::LogRecorder;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::fsm_view;
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::test_support::FsmDataCloner;
+use crate::kernel::actor::test_support::fsm::FsmDataCloner;
 use crate::kernel::actor::FsmTimerMode;
 #[cfg(feature = "test-support")]
 use crate::kernel::sync;

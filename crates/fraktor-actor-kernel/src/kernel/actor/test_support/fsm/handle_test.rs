@@ -33,7 +33,7 @@ use super::FsmDataCloner;
 use super::FsmHandle;
 use crate::kernel::sync::{Arc, Weak};
 
-mod fsm_handle_mbt_test;
+mod handle_mbt_test;
 
 const RETURN_TIMEOUT: Duration = Duration::from_secs(5);
 

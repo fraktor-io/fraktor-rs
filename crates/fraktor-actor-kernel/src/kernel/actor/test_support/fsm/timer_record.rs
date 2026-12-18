@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use crate::kernel::actor::test_support::FsmTimerKind;
+use crate::kernel::actor::test_support::fsm::FsmTimerKind;
 
 /// What the firing side needs to know about one named timer: the
 /// generation it was started with, how it repeats, and how long it waits
