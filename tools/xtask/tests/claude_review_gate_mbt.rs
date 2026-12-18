@@ -76,15 +76,12 @@ fn world(dir: &Path, r: &Value, mutant: Option<Mutant>) -> (String, Value) {
   (format!("pull_request\n{key}"), event)
 }
 
-fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
-  let dir = scratch();
-  let root = dir.as_path();
-  stub(root);
-  let (name_key, event) = world(root, r, mutant);
-  let (name, key) = name_key.split_once('\n').unwrap();
+/// Runs the gate on an event in `root`, as the gate step does, with `vars.CLAUDE_REVIEW_MODEL`
+/// set to `model`.
+fn run_gate(root: &Path, name: &str, event: &Value, key: &str, model: &str) -> std::process::Output {
   fs::write(root.join("event.json"), event.to_string()).unwrap();
   fs::write(root.join("output"), "").unwrap();
-  let out = xtask_cli()
+  xtask_cli()
     .args(["claude-review", "gate"])
     .env_clear()
     .env("PATH", format!("{}:/usr/bin:/bin", root.join("bin").display()))
@@ -97,8 +94,18 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
     .env("KEY_2_SET", "false")
     .env("KEY_3_SET", "false")
     .env("UNIX_SECONDS", "0")
+    .env("MODEL", model)
     .output()
-    .unwrap();
+    .unwrap()
+}
+
+fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
+  let dir = scratch();
+  let root = dir.as_path();
+  stub(root);
+  let (name_key, event) = world(root, r, mutant);
+  let (name, key) = name_key.split_once('\n').unwrap();
+  let out = run_gate(root, name, &event, key, "");
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
   let output = fs::read_to_string(root.join("output")).unwrap();
   let get = |key: &str| output.lines().find_map(|l| l.strip_prefix(&format!("{key}="))).unwrap_or_default().to_owned();
@@ -107,6 +114,7 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
     // Only key 1 is registered here, so it leads at every time and the other places are empty.
     let order = (get("order"), get("key_1"), get("key_2"), get("key_3"));
     assert_eq!(order, ("1,none,none".into(), "1".into(), "none".into(), "none".into()), "the gate's try order");
+    assert_eq!(get("model"), "claude-opus-5-5", "an unset variable selects the default model");
   } else {
     assert_eq!(get("sha"), "", "a skipped run must not hand a head to the review job");
   }
@@ -165,6 +173,74 @@ fn rejects_claude_review_gate_mutants() {
 fn renamed_scoped_file_keeps_its_review() {
   // Step 0 reviews a scoped change; the same change reported as a rename out of scope must too.
   assert_eq!(replay(Some((0, Mutant::RenameOut))), Ok(()));
+}
+
+/// A reviewable world: a same-repository head, a scoped change and no review yet.
+fn reviewable(root: &Path) {
+  stub(root);
+  let request = json!({"trigger": "opened", "keyPresent": true, "sameRepository": true, "inScope": true, "reviewed": false});
+  world(root, &request, None);
+}
+
+#[test]
+fn gate_refuses_every_event_but_an_opened_or_ready_pull_request() {
+  // Each event carries a pull request number the gate could act on; only the trigger must differ.
+  for (name, action) in [
+    ("pull_request", "synchronize"),
+    ("pull_request", "reopened"),
+    ("pull_request_target", "opened"),
+    ("pull_request_target", "ready_for_review"),
+    ("issue_comment", "created"),
+    ("workflow_run", "completed"),
+  ] {
+    let dir = scratch();
+    let root = dir.as_path();
+    reviewable(root);
+    let event = json!({"action": action, "pull_request": {"number": 42}, "issue": {"number": 42, "pull_request": {}}});
+    let out = run_gate(root, name, &event, "true", "");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{name} {action} passed the gate");
+    assert!(stderr.contains(&format!("unsupported event {name} {action}")), "{name} {action}: {stderr}");
+    assert_eq!(fs::read_to_string(root.join("output")).unwrap(), "", "{name} {action} wrote gate outputs");
+    assert!(!root.join("calls").exists(), "{name} {action} queried the pull request");
+    fs::remove_dir_all(root).unwrap();
+  }
+}
+
+#[test]
+fn gate_passes_only_a_plain_model_name_to_the_review() {
+  let decide = |model: &str| {
+    let dir = scratch();
+    let root = dir.as_path();
+    reviewable(root);
+    let out = run_gate(root, "pull_request", &json!({"action": "opened", "pull_request": {"number": 42}}), "true", model);
+    let output = fs::read_to_string(root.join("output")).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    (out.status.success(), output, String::from_utf8_lossy(&out.stderr).into_owned())
+  };
+  for (model, expected) in [("", "claude-opus-5-5"), ("claude-sonnet-5-5", "claude-sonnet-5-5"), ("us.anthropic.claude-opus-5-5:0", "us.anthropic.claude-opus-5-5:0")] {
+    let (ok, output, stderr) = decide(model);
+    assert!(ok, "{model}: {stderr}");
+    assert!(output.lines().any(|line| line == format!("model={expected}")), "{model}: {output}");
+  }
+  // A value that would add a flag or a second argument to `claude_args` stops the run.
+  for model in ["claude-opus-5-5 --dangerously-skip-permissions", "--add-dir", "x\n--add-dir /", "a'b", "a\"b", "a$b"] {
+    let (ok, output, stderr) = decide(model);
+    assert!(!ok && stderr.contains("CLAUDE_REVIEW_MODEL"), "{model:?}: {stderr}");
+    assert!(!output.contains("run=true"), "{model:?}: {output}");
+  }
+}
+
+#[test]
+fn gate_never_echoes_a_misplaced_key() {
+  let dir = scratch();
+  let root = dir.as_path();
+  reviewable(root);
+  let out = run_gate(root, "pull_request", &json!({"action": "opened", "pull_request": {"number": 42}}), "sk-ant-api03-LEAK", "");
+  let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+  assert!(!out.status.success() && stderr.contains("KEY_1_SET must be true or false"), "{stderr}");
+  assert!(!stdout.contains("LEAK") && !stderr.contains("LEAK"), "{stdout}{stderr}");
+  fs::remove_dir_all(root).unwrap();
 }
 
 fn post(summary: &str) -> (String, Option<String>) {

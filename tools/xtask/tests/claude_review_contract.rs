@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Each row widens one line of .github/workflows/claude-review.yml and must fail
 // `xtask check-workflows` with its own diagnostic.
-use std::{fs, os::unix::fs::symlink, path::Path};
-use tempfile::tempdir;
+use std::{
+  fs,
+  os::unix::fs::symlink,
+  path::{Path, PathBuf},
+  process::Output,
+};
+use tempfile::{tempdir, TempDir};
 use workflow_verify::xtask_cli;
 
-#[test]
-fn claude_review_contract_rejects_each_widening() {
+/// A copy of the repository's workflows that `xtask check-workflows` accepts.
+fn workflows() -> (TempDir, PathBuf) {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let root = tempdir().unwrap();
   let dir = root.path().join(".github/workflows");
@@ -20,10 +25,45 @@ fn claude_review_contract_rejects_each_widening() {
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
   fs::copy(repo.join("scripts/check_pr.sh"), root.path().join("scripts/check_pr.sh")).unwrap();
-  let run =
-    || xtask_cli().current_dir(root.path()).arg("check-workflows").output().unwrap();
-  let baseline = run();
+  let baseline = check(root.path());
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+  (root, dir)
+}
+
+fn check(root: &Path) -> Output {
+  xtask_cli().current_dir(root).arg("check-workflows").output().unwrap()
+}
+
+#[test]
+fn only_claude_review_may_name_a_claude_api_key() {
+  let (root, dir) = workflows();
+  let original = fs::read_to_string(dir.join("claude-review.yml")).unwrap();
+  let security = fs::read_to_string(dir.join("security.yml")).unwrap();
+  // A renamed copy escapes the per-file contract, and any other workflow could spend a key on a
+  // pull request's code; GitHub matches secret names without regard to case.
+  for (name, text) in [
+    ("claude-review2.yml", original.clone()),
+    ("security.yml", security.replacen("    steps:\n", "    env:\n      K: ${{ secrets.claude_api_key_2 }}\n    steps:\n", 1)),
+    ("security.yml", security.replacen("    steps:\n", "    env:\n      K: ${{ secrets['CLAUDE_API_KEY_3'] }}\n    steps:\n", 1)),
+  ] {
+    let path = dir.join(name);
+    let before = fs::read_to_string(&path).ok();
+    fs::write(&path, &text).unwrap();
+    let output = check(root.path());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains(&format!("{name}: only claude-review.yml may reference CLAUDE_API_KEY_")), "{name}: {error}");
+    match before {
+      | Some(before) => fs::write(&path, before).unwrap(),
+      | None => fs::remove_file(&path).unwrap(),
+    }
+  }
+  assert!(check(root.path()).status.success());
+}
+
+#[test]
+fn claude_review_contract_rejects_each_widening() {
+  let (root, dir) = workflows();
+  let run = || check(root.path());
   let target = dir.join("claude-review.yml");
   let original = fs::read_to_string(&target).unwrap();
   let key_check = "KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 != '' }}";
@@ -69,11 +109,15 @@ fn claude_review_contract_rejects_each_widening() {
     ("'*/tools/xtask/*' '*/tools/quint-shards-domain/*'", "'*'", "jobs.gate.steps[2].run differs"),
     // The review job: token, checkout (M1, M9) and timeouts.
     (review_perms, "    permissions:\n      contents: read\n      pull-requests: write\n    concurrency:", "jobs.review.permissions.pull-requests differs"),
-    ("          merge-multiple: true\n", "", "jobs.review.steps[2].with.merge-multiple differs"),
+    ("          merge-multiple: true\n", "", "jobs.review.steps[1].with.merge-multiple differs"),
     ("ref: ${{ needs.gate.outputs.sha }}", "ref: refs/pull/${{ needs.gate.outputs.number }}/head", "jobs.review.steps[0].with.ref differs"),
     ("ref: ${{ needs.gate.outputs.sha }}", "ref: ${{ github.event.pull_request.head.sha }}", "jobs.review.steps[0].with.ref differs"),
     ("persist-credentials: false", "persist-credentials: true", "jobs.review.steps[0].with.persist-credentials differs"),
-    ("if: needs.gate.outputs.run == 'true' && steps.diff.outcome", "if: steps.diff.outcome", "jobs.review.steps[4].if differs"),
+    ("if: needs.gate.outputs.run == 'true' && steps.prepare.outcome", "if: steps.prepare.outcome", "jobs.review.steps[4].if differs"),
+    // The diff is written only by the trusted xtask, which first removes every symlink in the
+    // checkout (F1): a shell redirect into the checkout follows a symlink the pull request tracks.
+    ("run: '\"$RUNNER_TEMP/claude-review-bin/xtask\" claude-review prepare'", "run: 'gh api -H \"Accept: application/vnd.github.diff\" \"repos/$GITHUB_REPOSITORY/compare/$BASE...$SHA\" > claude-review.diff'", "jobs.review.steps[3].run differs"),
+    ("&& steps.checkout.outcome == 'success' && steps.verify.outcome == 'success'", "&& steps.checkout.outcome == 'success'", "jobs.review.steps[3].if differs"),
     ("allow_fork_prs: \"false\"", "allow_fork_prs: \"true\"", "jobs.review.steps[4].with.allow_fork_prs differs"),
     ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          track_progress: \"true\"\n", "jobs.review.steps[4].with.track_progress differs"),
     ("cancel-in-progress: true", "cancel-in-progress: false", "jobs.review.concurrency.cancel-in-progress differs"),
@@ -94,6 +138,9 @@ fn claude_review_contract_rejects_each_widening() {
     ("--disallowedTools \"Bash,", "--disallowedTools \"", "claude_args --disallowedTools changed"),
     ("Read(./.git/**),", "", "claude_args --disallowedTools changed"),
     ("--max-turns 8", "--max-turns 40", "claude_args --max-turns changed"),
+    // The model name reaches the action's argument parser only after the gate validated it (F5).
+    ("--model ${{ needs.gate.outputs.model }}", "--model ${{ vars.CLAUDE_REVIEW_MODEL }}", "claude_args --model changed"),
+    ("MODEL: ${{ vars.CLAUDE_REVIEW_MODEL }}", "MODEL: ${{ github.event.pull_request.title }}", "jobs.gate.steps[5].env.MODEL differs"),
     ("--max-turns 8\n", "--max-turns 8\n            --max-turns 8\n", "duplicate claude_args flag --max-turns"),
     ("--max-budget-usd 5", "--max-budget-usd 5000", "claude_args --max-budget-usd changed"),
     ("--setting-sources user", "--setting-sources user,project", "claude_args --setting-sources changed"),
@@ -101,7 +148,7 @@ fn claude_review_contract_rejects_each_widening() {
     ("            --json-schema '{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"}},\"required\":[\"summary\"]}'\n", "", "missing claude_args flag --json-schema"),
     // The post job (M8) and the binary.
     ("run: ./xtask claude-review post", "run: ./xtask claude-review post && gh pr review \"$PR_NUMBER\" --approve", "jobs.post.steps[2].run differs"),
-    ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.review.steps[3].run differs"),
+    ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.review.steps[2].run differs"),
     // Each key reaches only its own attempt step, by the place the gate gave it.
     ("          TRIED: \"1\"\n", "          TRIED: \"1\"\n          LEAK: ${{ secrets.CLAUDE_API_KEY_1 }}\n", "the API key is referenced outside the gate presence tests and the attempt steps"),
     ("needs.gate.outputs.key_2)", "steps.next1.outputs.key)", "jobs.review.steps[6].with.anthropic_api_key differs"),

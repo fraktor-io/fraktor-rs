@@ -42,6 +42,7 @@ jobs:
       key_1: ${{ steps.gate.outputs.key_1 }}
       key_2: ${{ steps.gate.outputs.key_2 }}
       key_3: ${{ steps.gate.outputs.key_3 }}
+      model: ${{ steps.gate.outputs.model }}
       artifact: ${{ steps.package.outputs.artifact-id }}
       digest: ${{ steps.hash.outputs.digest }}
     steps:
@@ -76,6 +77,7 @@ jobs:
           KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 != '' }}
           KEY_2_SET: ${{ secrets.CLAUDE_API_KEY_2 != '' }}
           KEY_3_SET: ${{ secrets.CLAUDE_API_KEY_3 != '' }}
+          MODEL: ${{ vars.CLAUDE_REVIEW_MODEL }}
       - id: package
         if: steps.gate.outputs.run == 'true'
         continue-on-error: true
@@ -113,15 +115,6 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 1
           persist-credentials: false
-      - id: diff
-        if: needs.gate.outputs.run == 'true' && steps.checkout.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 1
-        run: 'gh api -H "Accept: application/vnd.github.diff" "repos/$GITHUB_REPOSITORY/compare/$BASE...$SHA" > claude-review.diff'
-        env:
-          BASE: ${{ needs.gate.outputs.base }}
-          SHA: ${{ needs.gate.outputs.sha }}
-          GH_TOKEN: ${{ github.token }}
       - if: needs.gate.outputs.run == 'true'
         continue-on-error: true
         timeout-minutes: 2
@@ -138,8 +131,19 @@ jobs:
         run: echo "$DIGEST  xtask" | sha256sum --check --strict - && chmod +x xtask
         env:
           DIGEST: ${{ needs.gate.outputs.digest }}
+      # The pull request controls the checkout, symlinks included, so the trusted xtask removes
+      # every symlink there and writes the diff; a shell redirect would follow a tracked symlink.
+      - id: prepare
+        if: needs.gate.outputs.run == 'true' && steps.checkout.outcome == 'success' && steps.verify.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: '"$RUNNER_TEMP/claude-review-bin/xtask" claude-review prepare'
+        env:
+          BASE: ${{ needs.gate.outputs.base }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
       - id: attempt1
-        if: needs.gate.outputs.run == 'true' && steps.diff.outcome == 'success'
+        if: needs.gate.outputs.run == 'true' && steps.prepare.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 10
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
@@ -168,7 +172,7 @@ jobs:
             evidence. If you find no concrete defect, say "No blocking defects found." in one
             sentence. Put the whole review in the `summary` field as Markdown.
           claude_args: |
-            --model ${{ vars.CLAUDE_REVIEW_MODEL || 'claude-opus-5-5' }}
+            --model ${{ needs.gate.outputs.model }}
             --max-turns 8
             --max-budget-usd 5
             --permission-mode default
@@ -215,7 +219,7 @@ jobs:
             evidence. If you find no concrete defect, say "No blocking defects found." in one
             sentence. Put the whole review in the `summary` field as Markdown.
           claude_args: |
-            --model ${{ vars.CLAUDE_REVIEW_MODEL || 'claude-opus-5-5' }}
+            --model ${{ needs.gate.outputs.model }}
             --max-turns 8
             --max-budget-usd 5
             --permission-mode default
@@ -262,7 +266,7 @@ jobs:
             evidence. If you find no concrete defect, say "No blocking defects found." in one
             sentence. Put the whole review in the `summary` field as Markdown.
           claude_args: |
-            --model ${{ vars.CLAUDE_REVIEW_MODEL || 'claude-opus-5-5' }}
+            --model ${{ needs.gate.outputs.model }}
             --max-turns 8
             --max-budget-usd 5
             --permission-mode default

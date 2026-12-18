@@ -301,11 +301,17 @@ fn validate(needs: Option<Value>) -> Check {
       continue;
     }
     let name = path.file_name().and_then(|s| s.to_str()).ok_or("workflow name")?;
+    // The key contract covers claude-review.yml alone, so no other file may name a key. GitHub
+    // matches secret names without regard to case.
+    let text = fs::read_to_string(&path)?;
+    if name != "claude-review.yml" && text.to_ascii_lowercase().contains("claude_api_key_") {
+      return Err(format!("{name}: only claude-review.yml may reference CLAUDE_API_KEY_").into());
+    }
     if name == "ci.yml" {
       main_push_concurrency(name, &ci)?;
       continue;
     }
-    let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
+    let doc: Value = pr_signal_yaml::parse(text.as_bytes())?;
     if name == "ignored-tests.yml" {
       ignored_tests(&doc)?;
     }

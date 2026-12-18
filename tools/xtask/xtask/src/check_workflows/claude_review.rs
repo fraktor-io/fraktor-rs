@@ -29,7 +29,7 @@ const SHA: &str = "${{ needs.gate.outputs.sha }}";
 /// The only flags the model session gets, in order. No flag may use the `--flag=value` form,
 /// which the action also accepts.
 const ARGS: [(&str, &str); 7] = [
-  ("--model", "${{ vars.CLAUDE_REVIEW_MODEL || 'claude-opus-5-5' }}"),
+  ("--model", "${{ needs.gate.outputs.model }}"),
   ("--max-turns", "8"),
   ("--max-budget-usd", "5"),
   ("--permission-mode", "default"),
@@ -87,7 +87,7 @@ fn step(timeout: u64, body: Value) -> Value {
 fn gate() -> Value {
   let outputs = ["run", "number", "sha", "base"].map(|key| (key, format!("${{{{ steps.gate.outputs.{key} }}}}")));
   let mut outputs: serde_json::Map<String, Value> = outputs.into_iter().map(|(k, v)| (k.to_owned(), json!(v))).collect();
-  for key in ["order", "key_1", "key_2", "key_3"] {
+  for key in ["order", "key_1", "key_2", "key_3", "model"] {
     outputs.insert(key.into(), json!(format!("${{{{ steps.gate.outputs.{key} }}}}")));
   }
   outputs.insert("artifact".into(), json!("${{ steps.package.outputs.artifact-id }}"));
@@ -107,7 +107,8 @@ fn gate() -> Value {
       step(1, json!({"id": "hash",
         "run": "echo \"digest=$(sha256sum tools/xtask/target/debug/xtask | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\""})),
       step(2, json!({"id": "gate", "run": "UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate",
-        "env": {"GH_TOKEN": TOKEN, "KEY_1_SET": registered(1), "KEY_2_SET": registered(2), "KEY_3_SET": registered(3)}})),
+        "env": {"GH_TOKEN": TOKEN, "KEY_1_SET": registered(1), "KEY_2_SET": registered(2), "KEY_3_SET": registered(3),
+          "MODEL": "${{ vars.CLAUDE_REVIEW_MODEL }}"}})),
       step(2, json!({"id": "package", "if": "steps.gate.outputs.run == 'true'",
         "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
         "with": {"name": "claude-review-xtask-${{ github.run_id }}-${{ github.run_attempt }}",
@@ -148,16 +149,18 @@ fn review(actual: &Value) -> Value {
       step(3, json!({"id": "checkout", "if": RUN,
         "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
         "with": {"ref": SHA, "fetch-depth": 1, "persist-credentials": false}})),
-      step(1, json!({"id": "diff", "if": format!("{RUN} && steps.checkout.outcome == 'success'"),
-        "run": "gh api -H \"Accept: application/vnd.github.diff\" \"repos/$GITHUB_REPOSITORY/compare/$BASE...$SHA\" > claude-review.diff",
-        "env": {"BASE": "${{ needs.gate.outputs.base }}", "SHA": SHA, "GH_TOKEN": TOKEN}})),
       step(2, json!({"if": RUN, "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
         "with": {"artifact-ids": "${{ needs.gate.outputs.artifact }}", "path": "${{ runner.temp }}/claude-review-bin",
           "merge-multiple": true}})),
       step(1, json!({"id": "verify", "if": RUN, "working-directory": "${{ runner.temp }}/claude-review-bin",
         "run": "echo \"$DIGEST  xtask\" | sha256sum --check --strict - && chmod +x xtask",
         "env": {"DIGEST": "${{ needs.gate.outputs.digest }}"}})),
-      attempt(1, format!("{RUN} && steps.diff.outcome == 'success'"), with),
+      // The trusted xtask, not a shell redirect, writes into the checkout the pull request controls.
+      step(1, json!({"id": "prepare",
+        "if": format!("{RUN} && steps.checkout.outcome == 'success' && steps.verify.outcome == 'success'"),
+        "run": "\"$RUNNER_TEMP/claude-review-bin/xtask\" claude-review prepare",
+        "env": {"BASE": "${{ needs.gate.outputs.base }}", "SHA": SHA, "GH_TOKEN": TOKEN}})),
+      attempt(1, format!("{RUN} && steps.prepare.outcome == 'success'"), with),
       next(1),
       attempt(2, "steps.next1.outputs.go == 'true'".into(), with),
       next(2),
