@@ -1816,7 +1816,7 @@ pub enum fraktor_testkit::metrics_kit::MetricsError	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::MetricsReporterKind	gap-testkit-state
 pub enum fraktor_testkit::test_kit::AutoPilotControl	gap-testkit-state
 pub enum fraktor_testkit_typed::FishingOutcome	gap-testkit-state
-pub enum fraktor_testkit_typed::behavior_test_kit::Effect<T: 'static>	gap-testkit-state
+pub enum fraktor_testkit_typed::behavior_test_kit::effect::Effect<T: 'static>	behavior-test-kit-effects-pending
 pub fn fraktor_actor::adaptor::ChannelBoundary::new() -> Self	gap-host-sync
 pub fn fraktor_actor::adaptor::SpawnedActorSystem::when_terminated(&self) -> TerminationFuture	gap-host-sync
 pub fn fraktor_actor::adaptor::TracingLogger::new() -> Self	gap-host-sync
@@ -5916,19 +5916,6 @@ pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::receptionist(&
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::receptionist_inbox(&self) -> &TestInbox<ReceptionistCommand>	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::root_path(&self) -> &RootActorPath	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::terminate(&self)	typed-stub-system-lifecycle
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::adapt_response<Res: Send + 'static>(&self, response: Res) -> T	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::adapt_response_erased<Res: Send + 'static>(&self, response: Res) -> Box<dyn Any + Send>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::adapt_timeout(&self) -> T	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::adapt_timeout_with_message(&self, msg: &str) -> T	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::adapt_timeout_with_message_erased(&self, msg: &str) -> Box<dyn Any + Send>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::ask_message_cloned<Req: Clone + 'static>(&self) -> Option<Req>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::expected<Req: 'static, Res: 'static>(target: &ActorRef<Req>, response_timeout: Duration) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::respond_with<Res: Send + 'static>(&self, testkit: &mut BehaviorTestKit<T>, response: Res) where T: Send	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::response_timeout(&self) -> Duration	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::response_type_id(&self) -> TypeId	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::target(&self) -> &ActorRef<Infallible>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::timeout(&self, testkit: &mut BehaviorTestKit<T>) where T: Send	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::AskInitiated::with_ask_message<Req: 'static, R>(&self, f: impl FnOnce(&Req) -> R) -> Option<R>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_inbox<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &TestInbox<U>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_inbox_named<U: Send + 'static>(&mut self, name: &str) -> &TestInbox<U>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_test_kit<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &mut BehaviorTestKit<U>	gap-testkit-state
@@ -5960,53 +5947,10 @@ pub fn fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent::marker(&self)
 pub fn fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent::message(&self) -> &str	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent::new(level: LogLevel, message: impl Into<String>) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent::with_details(level: LogLevel, message: impl Into<String>, cause: Option<FailureCause>, marker: Option<String>) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::MessageAdapter::adapt<U: Send + 'static>(&self, message: U) -> T	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::MessageAdapter::adapt_erased<U: Send + 'static>(&self, message: U) -> Box<dyn Any + Send>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::MessageAdapter::is_for<U: 'static>(&self) -> bool	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::MessageAdapter::message_type_id(&self) -> TypeId	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::MessageAdapter::message_type_name(&self) -> &'static str	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::ReceiveTimeoutSet::duration(&self) -> Duration	typed-receive-timeout-effect-test-harness
-pub fn fraktor_testkit_typed::behavior_test_kit::ReceiveTimeoutSet::matches<U: PartialEq + 'static>(&self, duration: Duration, message: &U) -> bool	typed-receive-timeout-effect-test-harness
-pub fn fraktor_testkit_typed::behavior_test_kit::ReceiveTimeoutSet::message(&self) -> &T	typed-receive-timeout-effect-test-harness
-pub fn fraktor_testkit_typed::behavior_test_kit::ReceiveTimeoutSet::message_as<U: 'static>(&self) -> Option<&U>	typed-receive-timeout-effect-test-harness
-pub fn fraktor_testkit_typed::behavior_test_kit::ReceiveTimeoutSet::new(duration: Duration, message: T) -> Self	typed-receive-timeout-effect-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ReplyInbox::expect_no_reply(&mut self) -> &mut Self where R: Debug	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::ReplyInbox::expect_reply(&mut self, expected: R) where R: PartialEq + Debug	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::ReplyInbox::has_reply(&self) -> bool	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::ReplyInbox::receive_reply(&mut self) -> R	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Scheduled::delay(&self) -> Duration	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Scheduled::expected<U: PartialEq + Send + Sync + 'static>(delay: Duration, target: &ActorRef<U>, message: U) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Scheduled::message_ref<U: 'static>(&self) -> Option<&U>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Scheduled::target(&self) -> &ActorRef<Infallible>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Spawned::behavior(&self) -> &ChildBehavior	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Spawned::child_name(&self) -> &str	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Spawned::child_ref(&self) -> Option<&ActorRef<Infallible>>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Spawned::new<U: Send + 'static>(behavior: Behavior<U>, child_name: &str) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::Spawned::props(&self) -> &Props	typed-spawn-props
-pub fn fraktor_testkit_typed::behavior_test_kit::Spawned::with_props<U: Send + 'static>(behavior: Behavior<U>, child_name: &str, props: impl Into<Props>) -> Self	typed-spawn-test-constructor
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAdapter::adapter_ref(&self) -> Option<&ActorRef<Infallible>>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAdapter::name(&self) -> &str	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAdapter::new(name: &str) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymous::behavior(&self) -> &ChildBehavior	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymous::child_ref(&self) -> Option<&ActorRef<Infallible>>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymous::new<U: Send + 'static>(behavior: Behavior<U>) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymous::props(&self) -> &Props	typed-spawn-props
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymous::with_props<U: Send + 'static>(behavior: Behavior<U>, props: impl Into<Props>) -> Self	typed-spawn-test-constructor
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymousAdapter::adapter_ref(&self) -> Option<&ActorRef<Infallible>>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymousAdapter::new() -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::advance_time(&mut self, delta: Duration)	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::child_inbox<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &TestInbox<U>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::child_inbox_named<U: Send + 'static>(&mut self, name: &str) -> Option<&TestInbox<U>>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::child_test_kit<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &mut BehaviorTestKit<U>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::clear_log(&self)	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::clear_unhandled(&mut self)	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::consumed_unhandled_count(&self) -> usize	typed-consumed-unhandled-test-harness
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::dead_letters(&self) -> &TestInbox<T>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::log_entries(&self) -> Vec<CapturedLogEvent>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::new(name: &str) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::self_inbox(&self) -> &TestInbox<T>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::system(&self) -> &ActorSystemStub	typed-system-view
-pub fn fraktor_testkit_typed::behavior_test_kit::StubbedActorContext::unhandled_messages(&self) -> &[T]	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::TestInbox::actor_ref(&self) -> &ActorRef<T>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::TestInbox::expect_message(&self, expected: T) -> &Self where T: PartialEq + Debug	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::TestInbox::has_messages(&self) -> bool	gap-testkit-state
@@ -6014,16 +5958,72 @@ pub fn fraktor_testkit_typed::behavior_test_kit::TestInbox::named(name: &str) ->
 pub fn fraktor_testkit_typed::behavior_test_kit::TestInbox::new() -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::TestInbox::receive_all(&self) -> Vec<T>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::TestInbox::receive_message(&self) -> T	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::TimerScheduled::delay(&self) -> Duration	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::TimerScheduled::key(&self) -> &TimerKey	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::TimerScheduled::mode(&self) -> TimerMode	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::TimerScheduled::msg(&self) -> &T	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::TimerScheduled::msg_as<U: 'static>(&self) -> Option<&U>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::TimerScheduled::overriding(&self) -> bool	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::TimerScheduled::send(&self)	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::WatchedWithErased::expected<U: PartialEq + Send + 'static>(target: &ActorRef<Infallible>, message: U) -> Self	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::WatchedWithErased::target(&self) -> &ActorRef<Infallible>	gap-testkit-state
-pub fn fraktor_testkit_typed::behavior_test_kit::WatchedWithErased::with_message<U: 'static, R>(&self, f: impl FnOnce(&U) -> R) -> Option<R>	gap-testkit-state
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::adapt_response<Res: Send + 'static>(&self, response: Res) -> T	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::adapt_response_erased<Res: Send + 'static>(&self, response: Res) -> Box<dyn Any + Send>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::adapt_timeout(&self) -> T	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::adapt_timeout_with_message(&self, msg: &str) -> T	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::adapt_timeout_with_message_erased(&self, msg: &str) -> Box<dyn Any + Send>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::ask_message_cloned<Req: Clone + 'static>(&self) -> Option<Req>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::expected<Req: 'static, Res: 'static>(target: &ActorRef<Req>, response_timeout: Duration) -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::respond_with<Res: Send + 'static>(&self, testkit: &mut BehaviorTestKit<T>, response: Res) where T: Send	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::response_timeout(&self) -> Duration	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::response_type_id(&self) -> TypeId	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::target(&self) -> &ActorRef<Infallible>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::timeout(&self, testkit: &mut BehaviorTestKit<T>) where T: Send	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated::with_ask_message<Req: 'static, R>(&self, f: impl FnOnce(&Req) -> R) -> Option<R>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::MessageAdapter::adapt<U: Send + 'static>(&self, message: U) -> T	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::MessageAdapter::adapt_erased<U: Send + 'static>(&self, message: U) -> Box<dyn Any + Send>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::MessageAdapter::is_for<U: 'static>(&self) -> bool	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::MessageAdapter::message_type_id(&self) -> TypeId	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::MessageAdapter::message_type_name(&self) -> &'static str	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::ReceiveTimeoutSet::duration(&self) -> Duration	typed-receive-timeout-effect-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::ReceiveTimeoutSet::matches<U: PartialEq + 'static>(&self, duration: Duration, message: &U) -> bool	typed-receive-timeout-effect-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::ReceiveTimeoutSet::message(&self) -> &T	typed-receive-timeout-effect-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::ReceiveTimeoutSet::message_as<U: 'static>(&self) -> Option<&U>	typed-receive-timeout-effect-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::ReceiveTimeoutSet::new(duration: Duration, message: T) -> Self	typed-receive-timeout-effect-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::Scheduled::delay(&self) -> Duration	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::Scheduled::expected<U: PartialEq + Send + Sync + 'static>(delay: Duration, target: &ActorRef<U>, message: U) -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::Scheduled::message_ref<U: 'static>(&self) -> Option<&U>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::Scheduled::target(&self) -> &ActorRef<Infallible>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::delay(&self) -> Duration	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::key(&self) -> &TimerKey	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::mode(&self) -> TimerMode	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::msg(&self) -> &T	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::msg_as<U: 'static>(&self) -> Option<&U>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::overriding(&self) -> bool	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::send(&self)	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased::expected<U: PartialEq + Send + 'static>(target: &ActorRef<Infallible>, message: U) -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased::target(&self) -> &ActorRef<Infallible>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased::with_message<U: 'static, R>(&self, f: impl FnOnce(&U) -> R) -> Option<R>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::behavior(&self) -> &ChildBehavior	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::child_name(&self) -> &str	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::child_ref(&self) -> Option<&ActorRef<Infallible>>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::new<U: Send + 'static>(behavior: Behavior<U>, child_name: &str) -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::props(&self) -> &Props	typed-spawn-props
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::with_props<U: Send + 'static>(behavior: Behavior<U>, child_name: &str, props: impl Into<Props>) -> Self	typed-spawn-test-constructor
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAdapter::adapter_ref(&self) -> Option<&ActorRef<Infallible>>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAdapter::name(&self) -> &str	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAdapter::new(name: &str) -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymous::behavior(&self) -> &ChildBehavior	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymous::child_ref(&self) -> Option<&ActorRef<Infallible>>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymous::new<U: Send + 'static>(behavior: Behavior<U>) -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymous::props(&self) -> &Props	typed-spawn-props
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymous::with_props<U: Send + 'static>(behavior: Behavior<U>, props: impl Into<Props>) -> Self	typed-spawn-test-constructor
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymousAdapter::adapter_ref(&self) -> Option<&ActorRef<Infallible>>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymousAdapter::new() -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::advance_time(&mut self, delta: Duration)	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::child_inbox<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &TestInbox<U>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::child_inbox_named<U: Send + 'static>(&mut self, name: &str) -> Option<&TestInbox<U>>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::child_test_kit<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &mut BehaviorTestKit<U>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::clear_log(&self)	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::clear_unhandled(&mut self)	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::consumed_unhandled_count(&self) -> usize	typed-consumed-unhandled-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::dead_letters(&self) -> &TestInbox<T>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::log_entries(&self) -> Vec<CapturedLogEvent>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::new(name: &str) -> Self	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::self_inbox(&self) -> &TestInbox<T>	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::system(&self) -> &ActorSystemStub	typed-system-view
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::unhandled_messages(&self) -> &[T]	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::cause_name(&self) -> Option<&str>	gap-testkit-state
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::from_log_event(event: &dyn LogEvent) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::from_trace_log_event(event: &TraceLogEvent) -> Self	gap-testkit-state
@@ -7613,23 +7613,23 @@ pub fraktor_testkit_typed::FishingOutcome::Complete	gap-testkit-state
 pub fraktor_testkit_typed::FishingOutcome::Continue	gap-testkit-state
 pub fraktor_testkit_typed::FishingOutcome::ContinueAndIgnore	gap-testkit-state
 pub fraktor_testkit_typed::FishingOutcome::Fail(String)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::AskInitiated(AskInitiated<T>)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::MessageAdapter(MessageAdapter<T>)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::NoEffects	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::ReceiveTimeoutCancelled	typed-receive-timeout-effect-test-harness
-pub fraktor_testkit_typed::behavior_test_kit::Effect::ReceiveTimeoutSet(ReceiveTimeoutSet<T>)	typed-receive-timeout-effect-test-harness
-pub fraktor_testkit_typed::behavior_test_kit::Effect::Scheduled(Scheduled)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::Spawned(Spawned)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::SpawnedAdapter(SpawnedAdapter)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::SpawnedAnonymous(SpawnedAnonymous)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::SpawnedAnonymousAdapter(SpawnedAnonymousAdapter)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::Stopped(String)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::TimerCancelled(TimerKey)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::TimerScheduled(TimerScheduled<T>)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::Unwatched(ActorRef<Infallible>)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::Watched(ActorRef<Infallible>)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::WatchedWith(ActorRef<Infallible>, T)	gap-testkit-state
-pub fraktor_testkit_typed::behavior_test_kit::Effect::WatchedWithErased(WatchedWithErased)	gap-testkit-state
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::AskInitiated(AskInitiated<T>)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::MessageAdapter(MessageAdapter<T>)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::NoEffects	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::ReceiveTimeoutCancelled	typed-receive-timeout-effect-test-harness
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::ReceiveTimeoutSet(ReceiveTimeoutSet<T>)	typed-receive-timeout-effect-test-harness
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Scheduled(Scheduled)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Spawned(Spawned)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::SpawnedAdapter(SpawnedAdapter)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::SpawnedAnonymous(SpawnedAnonymous)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::SpawnedAnonymousAdapter(SpawnedAnonymousAdapter)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Stopped(String)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::TimerCancelled(TimerKey)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::TimerScheduled(TimerScheduled<T>)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Unwatched(ActorRef<Infallible>)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Watched(ActorRef<Infallible>)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::WatchedWith(ActorRef<Infallible>, T)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::WatchedWithErased(WatchedWithErased)	behavior-test-kit-effects-pending
 pub macro fraktor_actor_kernel::library_extension!	gap-data-types
 pub macro fraktor_actor_kernel::wasm_library_extensions!	extension-linked-startup
 pub macro fraktor_actor_port::define_execution_host!	gap-ports
@@ -7859,6 +7859,9 @@ pub mod fraktor_testkit::test_kit::expected_messages	namespace
 pub mod fraktor_testkit::test_kit_extension	namespace
 pub mod fraktor_testkit_typed::actor_test_kit	namespace
 pub mod fraktor_testkit_typed::behavior_test_kit	namespace
+pub mod fraktor_testkit_typed::behavior_test_kit::effect	namespace
+pub mod fraktor_testkit_typed::behavior_test_kit::effect::spawned	namespace
+pub mod fraktor_testkit_typed::behavior_test_kit::stubbed	namespace
 pub mod fraktor_testkit_typed::logging_test_kit	namespace
 pub mod fraktor_testkit_typed::test_probe	namespace
 pub struct fraktor_actor::adaptor::ChannelBoundary	gap-host-sync
@@ -8812,21 +8815,21 @@ pub struct fraktor_testkit_typed::TestKitSettings	gap-testkit-state
 pub struct fraktor_testkit_typed::actor_test_kit::ActorTestKit	gap-testkit-state
 pub struct fraktor_testkit_typed::actor_test_kit::TestKitCommand	gap-testkit-state
 pub struct fraktor_testkit_typed::behavior_test_kit::ActorSystemStub	typed-system-test-harness
-pub struct fraktor_testkit_typed::behavior_test_kit::AskInitiated<T: 'static>	gap-testkit-state
 pub struct fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit<T: 'static>	gap-testkit-state
 pub struct fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::MessageAdapter<T: 'static>	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::ReceiveTimeoutSet<T: 'static>	typed-receive-timeout-effect-test-harness
 pub struct fraktor_testkit_typed::behavior_test_kit::ReplyInbox<R>	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::Scheduled	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::Spawned	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::SpawnedAdapter	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymous	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::SpawnedAnonymousAdapter	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::StubbedActorContext<T: 'static>	gap-testkit-state
 pub struct fraktor_testkit_typed::behavior_test_kit::TestInbox<T>	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::TimerScheduled<T: 'static>	gap-testkit-state
-pub struct fraktor_testkit_typed::behavior_test_kit::WatchedWithErased	gap-testkit-state
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated<T: 'static>	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::MessageAdapter<T: 'static>	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::ReceiveTimeoutSet<T: 'static>	typed-receive-timeout-effect-test-harness
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::Scheduled	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled<T: 'static>	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAdapter	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymous	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymousAdapter	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext<T: 'static>	behavior-test-kit-effects-pending
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingEvent	gap-testkit-state
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingTestKit	gap-testkit-state
 pub struct fraktor_testkit_typed::test_probe::TestProbe<M: 'static>	gap-testkit-state

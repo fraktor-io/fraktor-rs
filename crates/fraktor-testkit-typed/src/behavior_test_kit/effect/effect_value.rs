@@ -21,10 +21,9 @@ use std::convert::Infallible;
 use fraktor_actor_typed::{actor_ref::ActorRef, timer::TimerKey};
 
 use crate::behavior_test_kit::{
-  ask_initiated::AskInitiated, message_adapter::MessageAdapter, receive_timeout_set::ReceiveTimeoutSet,
-  scheduled::Scheduled, spawned::Spawned, spawned_adapter::SpawnedAdapter, spawned_anonymous::SpawnedAnonymous,
-  spawned_anonymous_adapter::SpawnedAnonymousAdapter, timer_scheduled::TimerScheduled,
-  watched_with_erased::WatchedWithErased,
+  effect::spawned::Spawned, effect::spawned::SpawnedAdapter, effect::spawned::SpawnedAnonymous,
+  effect::spawned::SpawnedAnonymousAdapter, effect::AskInitiated, effect::MessageAdapter, effect::ReceiveTimeoutSet,
+  effect::Scheduled, effect::TimerScheduled, effect::WatchedWithErased,
 };
 
 /// Something observable a behavior did through its context, which a

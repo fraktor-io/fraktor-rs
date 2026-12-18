@@ -53,7 +53,7 @@ use fraktor_actor_typed::{
   props::Props,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, behavior_test_kit::StubbedActorContext, logging_test_kit::LoggingTestKit,
+  actor_test_kit::ActorTestKit, behavior_test_kit::stubbed::StubbedActorContext, logging_test_kit::LoggingTestKit,
   TestKitSettings,
 };
 use serde::Deserialize;

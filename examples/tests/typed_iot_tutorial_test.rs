@@ -21,7 +21,7 @@ use fraktor_examples::typed_iot_tutorial::{
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
-  behavior_test_kit::{BehaviorTestKit, Effect, TestInbox},
+  behavior_test_kit::{effect::Effect, BehaviorTestKit, TestInbox},
 };
 
 #[test]

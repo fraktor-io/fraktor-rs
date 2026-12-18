@@ -24,7 +24,9 @@ use fraktor_actor_typed::{
   logging::LogLevel,
 };
 use fraktor_testkit_typed::behavior_test_kit::{
-  BehaviorTestKit, CapturedLogEvent, Effect, Spawned, SpawnedAnonymous, TestInbox,
+  effect::spawned::{Spawned, SpawnedAnonymous},
+  effect::Effect,
+  BehaviorTestKit, CapturedLogEvent, TestInbox,
 };
 
 fn child_actor() -> Behavior<String> {
