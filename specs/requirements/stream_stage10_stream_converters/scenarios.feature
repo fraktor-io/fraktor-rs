@@ -9,17 +9,17 @@
     もし 要素が届き、読み手がチャンクを途中まで読んでから読み切り、上流が完了する
     ならば 読み切ったときにだけ知らせて pull を重ねず、残りの後に -1 を返す
 
-  @SCN-SSC-002 @EARS-SSC-003 @status:reverse-draft
+  @SCN-SSC-002 @EARS-SSC-002 @EARS-SSC-003 @status:reverse-draft
   シナリオ: asInputStream のステージが止まると読み手は失敗で起こされる
     前提 asInputStream の読み手がデータを待っている
     もし ステージが合図なしに止まるか、読み手が close する
-    ならば 読み手は IOException で起こされ、close はステージを完了させる
+    ならば 読み手は IOException で起こされ、close はステージを完了させて途中まで読んだチャンクを知らせずに捨てる
 
   @SCN-SSC-003 @EARS-SSC-005 @EARS-SSC-006 @status:reverse-draft
   シナリオ: asOutputStream は許可で書き込みを抑え停止で書き手を起こす
     前提 asOutputStream の書き手は maxBuffer 個の許可を持つ
     もし 許可を使い切って書き手が待ち、ステージが放出するか止まる
-    ならば 放出のたびに許可が返り、ステージが止まると待っている書き手は IOException で起こされる
+    ならば 放出のたびに許可が返って待っている書き手が起こされ、ステージが止まると待っている書き手は IOException で起こされる
 
   @SCN-SSC-004 @EARS-SSC-007 @EARS-SSC-008 @status:reverse-draft
   シナリオ: fromInputStream と fromOutputStream は資源を1回閉じ先の IOResult を保つ
