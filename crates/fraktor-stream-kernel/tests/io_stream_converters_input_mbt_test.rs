@@ -71,7 +71,7 @@ impl Adapter {
     let attrs = Attributes::input_buffer(2, 2).unwrap();
     let env = MaterializationEnv::empty();
     let cx = CreateContext::new(&attrs, &env);
-    let (sink, reader) = InputStreamSinkStage::new().create_logic_and_materialized_value(0, &cx).unwrap();
+    let (sink, reader) = InputStreamSinkStage::default().create_logic_and_materialized_value(0, &cx).unwrap();
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(Upstream));
     let mut interpreter =
