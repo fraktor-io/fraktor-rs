@@ -66,6 +66,7 @@ JSON の出力は次の形である。
 | `inline-qualified-path` | なし（#2265） | `use`・`extern crate`・属性・可視性制限・マクロ本体の外に書かれたインライン完全修飾パス（先頭 `::`、`core::*` / `alloc::*` / `std::*` / `crate::*` / `fraktor_*::*`、2 段以上のモジュール階層を直接たどる 3 セグメント以上のパス）。`tests/`・`examples/`・`benches/` を含む全ファイルが対象 | 変わらない | [notes/inline-qualified-path.md](notes/inline-qualified-path.md) |
 | `tell-self-sender` | なし（#1845） | `tell`・`send_message` の送り手に宛先自身（同じ式、`.clone()`・`&` つき、同じ関数で束ねた別名）を渡すこと。直し方は `recipient.no_sender()` か原典の送り手。宛先が dead letters のときと、試験、ベンチ、example のファイルは対象外 | 変わらない | [notes/tell-self-sender.md](notes/tell-self-sender.md) |
 | `package-cohesion` | なし（#920） | ディレクトリの直下に 21 個以上の末端モジュールを置くことと、同じディレクトリで同じファイル名の接頭辞（いずれかの `_` より前の部分。`coordinated_shutdown_x` は `coordinated` と `coordinated_shutdown` の両方に数える）を持つ末端モジュールを 6 個以上置くこと。上限を超えたまま残す行は `tools/syn-check/cohesion.lock` に固定する。試験と、同名のディレクトリを持つモジュールのルートと `mod.rs` は数えない | 変わらない | 下の「package-cohesion と cohesion.lock」 |
+| `no-compat-shim` | なし（#1078） | `#[deprecated]`、移した型と同じ名前で生成引数の無い `pub type A = <path>::A;`、glob の `pub use`。全ファイルが対象 | 変わらない | [notes/no-compat-shim.md](notes/no-compat-shim.md) |
 
 `lock-callback` は #1287 から既定で有効で、違反は既定の `syn checker` の段で落ちる。経緯は [notes/lock-callback.md](notes/lock-callback.md) にある。
 
@@ -75,12 +76,15 @@ JSON の出力は次の形である。
 
 ## package-cohesion と cohesion.lock
 
-`package-cohesion` は、1 つのディレクトリに末端モジュールが平たく積み上がるのを止める（#920）。数えるのは、直下の `.rs` のうち、試験、同名のディレクトリを持つモジュールのルート、`mod.rs` を除いたものである。直下が 20 個（`FLAT_LIMIT`）を超えるか、ファイル名の同じ接頭辞（いずれかの `_` より前の部分）を持つものが 5 個（`PREFIX_LIMIT`）を超えると違反になる。
+`package-cohesion` は、1 つのディレクトリに末端モジュールが平たく積み上がるのを止める（#920）。数えるのは、直下の `.rs` のうち、試験、同名のディレクトリを持つモジュールのルート、`mod.rs`、Cargo のターゲットの置き場（パッケージ直下の `examples/`・`benches/` と `src/bin/` の下）を除いたものである（#1078）。試験かどうかはリポジトリからの相対パスで判定するので、`tests` や `target` という名前のディレクトリの下に置いたチェックアウトでも数える。ターゲットの置き場の行は読み飛ばす。直下が 20 個（`FLAT_LIMIT`）を超えるか、ファイル名の同じ接頭辞（いずれかの `_` より前の部分）を持つものが 5 個（`PREFIX_LIMIT`）を超えると違反になる。
 
-上限を超えたまま `main` に入っている行は `tools/syn-check/cohesion.lock` に 1 行ずつ固定する。書式は `<ディレクトリ> <グループ> <上限>` で、グループの `-` はディレクトリ全体、それ以外はファイル名の接頭辞を表す。固定した値は今の数とちょうど一致しなければならず、減らせるだけで増やせない。
+上限を超えたまま `main` に入っている行は `tools/syn-check/cohesion.lock` に 1 行ずつ固定する。書式は `<ディレクトリ> <グループ> <上限> [#<issue>]` で、4 つ目の任意の欄は行を減らしていく issue を指し、違反のメッセージに添える。グループの `-` はディレクトリ全体、それ以外はファイル名の接頭辞を表す。固定した値は今の数とちょうど一致しなければならず、減らせるだけで増やせない。
 
 - 数が減ったら、同じ変更で行の値を下げるか、上限内に戻ったら行を消す。
-- 行を足す、値を上げる変更は、base のチェッカーが落とす。base のバイナリは自分の版の `cohesion.lock` を埋め込んでいて、候補の `cohesion.lock` がそれより広いと読み込みで失敗する。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る（#1077）。
+- 行を足す、値を上げる変更は、base のチェッカーが落とす。base のバイナリは自分の版の `cohesion.lock` を埋め込んでいて、候補の行が base に無いか base より大きいと、その行を違反にする（#1078）。
+- 行のあるディレクトリは閉じている。base のバイナリは、ビルドした版の固定されたディレクトリのファイル名を埋め込んでいて、候補のディレクトリに base に無い末端モジュールがあると違反にする。入れ替えも名前の変更も同じである。許されるのはファイルを消すことと外へ移すことだけで、新しいファイルはサブモジュールに置く。
+- 判定は `cohesion-domain` の `judge` が一手に行い、Lean 4（`tools/lean/Cohesion.lean`）で証明し、`specs/cohesion.qnt` の 2 つのチェックアウトのモデルを `tests/cohesion.rs` が本物のバイナリで両方の役割について再生する。
+- `--cohesion-baseline` は外部のソースツリー用である。`tools/syn-check/cohesion.lock` を持つチェックアウトの中を走査するときは、終了コード 2 で拒む。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る（#1077）。
 - 直し方は、関係するファイルを `<name>.rs` を入口にした `<name>/` のサブモジュールにまとめ、呼び出し側を直接移し、互換のための再エクスポートを残さないことである。Pekko の 1 つのソースファイルから複数の公開型を移植したときの置き方は [移植ルール](../../docs/guides/porting-rules.md) にある。
 
 ## 抑制コメントは使えない（#1044）

@@ -42,8 +42,9 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
   serialization::{
-    AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest, Serialization, SerializationError,
-    SerializationErrorKind, SerializationExtension, SerializationSettings, SerializationSetup, SerializerId,
+    setup::SerializationSetup, AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest,
+    Serialization, SerializationError, SerializationErrorKind, SerializationExtension, SerializationSettings,
+    SerializerId,
   },
 };
 use no_std_reentry_verify::LocalBoundary;

@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::{AskError, AskFuture, ErrorMessage},
 };
 
-use crate::internal::adapter::{CarriedMessage, LentMessage};
+use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 
 /// The typed outcome of a standalone [`AskPattern::ask`](super::AskPattern::ask).
 ///

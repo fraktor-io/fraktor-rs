@@ -21,8 +21,8 @@ use alloc::{string::String, vec::Vec};
 use crate::kernel::actor::setup::Setup;
 
 use super::{
-  boolean_serializer::BooleanSerializer, byte_string_serializer::ByteStringSerializer, int_serializer::IntSerializer,
-  long_serializer::LongSerializer, string_serializer::StringSerializer, ByteArraySerializer, SerializerId,
+  primitive_serializers::{BooleanSerializer, ByteStringSerializer, IntSerializer, LongSerializer, StringSerializer},
+  ByteArraySerializer, SerializerId,
 };
 
 // The `serializers` section of Pekko's `reference.conf` without the Java

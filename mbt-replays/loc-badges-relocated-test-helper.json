@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/loc_badges.qnt",
+  "source": "tools/xtask/tests/loc_badges_mbt.rs",
+  "layer": "domain",
+  "target_crate": "loc-badges-domain",
+  "target_files": [
+    "tools/xtask/loc-badges-domain/src/lib.rs",
+    "tools/xtask/src/bin/loc_badges.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "loc_badges_mbt",
+  "test": "relocated_test_helper_diverges_at_its_step",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/loc_badges.json",
+  "generator": "tools/xtask/examples/loc_badges_trace.rs"
+}

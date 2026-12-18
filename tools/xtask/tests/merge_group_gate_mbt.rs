@@ -315,12 +315,12 @@ fn rejects_merge_group_gate_mutants() {
   let main_pr = wf.join("main-pr-ci.yml");
   let orig = fs::read_to_string(&main_pr).unwrap();
   fs::write(&main_pr, orig.replace("if [[ \"$QUINT_RAN\" != true ]]; then", "if false; then")).unwrap();
-  assert!(!cli()
-    .args(["merge-group-gate", "audit-workflows", dir.to_str().unwrap()])
-    .output()
-    .unwrap()
-    .status
-    .success());
+  let audit = cli().args(["merge-group-gate", "audit-workflows", dir.to_str().unwrap()]).output().unwrap();
+  assert_eq!(
+    (audit.status.code(), String::from_utf8_lossy(&audit.stderr).lines().next()),
+    (Some(1), Some("workflow contract mismatch (main-pr-ci.yml): missing `if [[ \"$QUINT_RAN\" != true ]]; then`")),
+    "the audit must reject the mutant for the removed QUINT_RAN guard"
+  );
   fs::remove_dir_all(&dir).unwrap();
 }
 

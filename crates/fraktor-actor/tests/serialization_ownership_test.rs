@@ -27,8 +27,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
   serialization::{
-    DeserializeContext, SerializableType, SerializationError, SerializationExtension, SerializationSetup, Serializer,
-    SerializerDetails, SerializerId,
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationExtension, Serializer, SerializerId,
   },
 };
 

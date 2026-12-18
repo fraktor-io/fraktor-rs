@@ -25,7 +25,7 @@ use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::ActorContext,
-  internal::adapter::CarriedMessage,
+  internal::adapter::carried::CarriedMessage,
   pubsub::{TopicCommand, TopicCommandKind, TopicStats},
   receptionist::{Receptionist, ReceptionistCommand, ServiceKey},
 };

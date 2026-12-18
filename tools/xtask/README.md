@@ -10,6 +10,7 @@ This workspace does not modify `.github/workflows/` and does not switch live CI 
 
 - `xtask-domain`: `#![no_std]` library with zero external dependencies. Owns the Shared selector core (`selection`, `graph`, `derive`, `evidence` identity binding).
 - `xtask`: read-only CLI (`inventory`, `shadow`, `trees`, `compare`) and source/manifest scanners (`syntax`, `augment`). Depends on `xtask-domain`, never the reverse.
+- `bypass-merge-domain`: `#![no_std]` library with zero dependencies and no I/O. Owns the pure decisions of the safe bypass merge (#1074): admission (`judge`), the merge queue guard (`guard`), batch aggregation (`tally`, `plan`), the target lifecycle (`next`), and the non-empty, unique, bounded `Batch`. The shell reads GitHub, builds these facts, and acts on the returned values. The domain never depends on the shell. `tools/lean/BypassMerge.lean` proves the decisions on the Aeneas extraction, and `tools/xtask/tests/bypass_merge_domain.rs` tests them.
 
 ### Mandatory Architectural Invariant
 

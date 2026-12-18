@@ -1,322 +1,616 @@
 [
   [
     {
-      "event": "init",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 22,
-        "prefixCap": 0
+      "a": {
+        "base": 6,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "init",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     },
     {
-      "event": "corrupt",
-      "layout": {
-        "broken": true,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 22,
-        "prefixCap": 0
+      "a": {
+        "base": 6,
+        "fresh": 1
       },
-      "verdict": {
-        "flat": "error",
-        "prefix": "error"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "growth",
+      "candVerdictB": "clean",
+      "event": "addLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "closedDirAddition",
+      "verdictB": "clean"
     }
   ],
   [
     {
-      "event": "init",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 22,
-        "prefixCap": 0
+      "a": {
+        "base": 6,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "init",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     },
     {
-      "event": "grow",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 23,
-        "prefixCap": 0
+      "a": {
+        "base": 5,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "growth",
-        "prefix": "clean"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "stale",
+      "candVerdictB": "clean",
+      "event": "removeLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "stale",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 5,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "deleteRow",
+      "rowA": 0,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "overflow",
+      "candVerdictB": "clean",
+      "event": "addLeaf",
+      "rowA": 0,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "overflow",
+      "verdictB": "clean"
     }
   ],
   [
     {
-      "event": "locked",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 7,
-        "leaves": 22,
-        "prefixCap": 7
+      "a": {
+        "base": 6,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "init",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     },
     {
-      "event": "expand",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 8,
-        "leaves": 22,
-        "prefixCap": 7
+      "a": {
+        "base": 6,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "growth"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 1
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "addLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     },
     {
-      "event": "cluster",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 6,
-        "leaves": 22,
-        "prefixCap": 7
+      "a": {
+        "base": 6,
+        "fresh": 1
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "tighten"
-      }
-    },
-    {
-      "event": "lower",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 6,
-        "leaves": 22,
-        "prefixCap": 6
+      "b": {
+        "base": 0,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
-    },
-    {
-      "event": "split",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 4,
-        "leaves": 22,
-        "prefixCap": 6
-      },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "stale"
-      }
-    },
-    {
-      "event": "drop",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 4,
-        "leaves": 22,
-        "prefixCap": 0
-      },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "candVerdictA": "growth",
+      "candVerdictB": "clean",
+      "event": "moveCluster",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "closedDirAddition",
+      "verdictB": "clean"
     }
   ],
   [
     {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
       "event": "init",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 22,
-        "prefixCap": 0
-      },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     },
     {
-      "event": "cluster",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 6,
-        "leaves": 22,
-        "prefixCap": 0
+      "a": {
+        "base": 0,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "overflow"
-      }
+      "b": {
+        "base": 6,
+        "fresh": 0
+      },
+      "candVerdictA": "stale",
+      "candVerdictB": "overflow",
+      "event": "moveCluster",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "stale",
+      "verdictB": "overflow"
     },
     {
-      "event": "split",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 4,
-        "leaves": 22,
-        "prefixCap": 0
+      "a": {
+        "base": 0,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "b": {
+        "base": 6,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "overflow",
+      "event": "deleteRow",
+      "rowA": 0,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "overflow"
+    },
+    {
+      "a": {
+        "base": 0,
+        "fresh": 0
+      },
+      "b": {
+        "base": 6,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "addRow",
+      "rowA": 0,
+      "rowB": 6,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "newRow"
     }
   ],
   [
     {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
       "event": "init",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 22,
-        "prefixCap": 0
-      },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     },
     {
-      "event": "extract",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 21,
-        "prefixCap": 0
+      "a": {
+        "base": 6,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "tighten",
-        "prefix": "clean"
-      }
-    },
-    {
-      "event": "tighten",
-      "layout": {
-        "broken": false,
-        "cap": 21,
-        "grouped": 5,
-        "leaves": 21,
-        "prefixCap": 0
+      "b": {
+        "base": 0,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
-    },
-    {
-      "event": "extract",
-      "layout": {
-        "broken": false,
-        "cap": 21,
-        "grouped": 5,
-        "leaves": 20,
-        "prefixCap": 0
-      },
-      "verdict": {
-        "flat": "stale",
-        "prefix": "clean"
-      }
-    },
-    {
-      "event": "remove",
-      "layout": {
-        "broken": false,
-        "cap": 0,
-        "grouped": 5,
-        "leaves": 20,
-        "prefixCap": 0
-      },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
-    },
-    {
-      "event": "grow",
-      "layout": {
-        "broken": false,
-        "cap": 0,
-        "grouped": 5,
-        "leaves": 21,
-        "prefixCap": 0
-      },
-      "verdict": {
-        "flat": "overflow",
-        "prefix": "clean"
-      }
+      "candVerdictA": "tighten",
+      "candVerdictB": "clean",
+      "event": "raiseRow",
+      "rowA": 7,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "raisedRow",
+      "verdictB": "clean"
     }
   ],
   [
     {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
       "event": "init",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 5,
-        "leaves": 22,
-        "prefixCap": 0
-      },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "clean"
-      }
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     },
     {
-      "event": "cluster",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 6,
-        "leaves": 22,
-        "prefixCap": 0
+      "a": {
+        "base": 6,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "clean",
-        "prefix": "overflow"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "overflow",
+      "candVerdictB": "clean",
+      "event": "deleteRow",
+      "rowA": 0,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "overflow",
+      "verdictB": "clean"
     },
     {
-      "event": "extract",
-      "layout": {
-        "broken": false,
-        "cap": 22,
-        "grouped": 6,
-        "leaves": 21,
-        "prefixCap": 0
+      "a": {
+        "base": 6,
+        "fresh": 0
       },
-      "verdict": {
-        "flat": "tighten",
-        "prefix": "overflow"
-      }
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "addRow",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    }
+  ],
+  [
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "init",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 1
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "addLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 2
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "addLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 5,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 2
+      },
+      "candVerdictA": "stale",
+      "candVerdictB": "clean",
+      "event": "removeLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "stale",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 5,
+        "fresh": 0
+      },
+      "b": {
+        "base": 1,
+        "fresh": 2
+      },
+      "candVerdictA": "stale",
+      "candVerdictB": "clean",
+      "event": "addLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "stale",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 5,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 2
+      },
+      "candVerdictA": "stale",
+      "candVerdictB": "clean",
+      "event": "removeLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "stale",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 2
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "addLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    }
+  ],
+  [
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "init",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "addShim",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": true,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "removeShim",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    }
+  ],
+  [
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "init",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 5,
+        "fresh": 1
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "swapLeaf",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "closedDirAddition",
+      "verdictB": "clean"
+    }
+  ],
+  [
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "init",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "tighten",
+      "candVerdictB": "clean",
+      "event": "raiseRow",
+      "rowA": 7,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "raisedRow",
+      "verdictB": "clean"
+    },
+    {
+      "a": {
+        "base": 6,
+        "fresh": 0
+      },
+      "b": {
+        "base": 0,
+        "fresh": 0
+      },
+      "candVerdictA": "clean",
+      "candVerdictB": "clean",
+      "event": "lowerRow",
+      "rowA": 6,
+      "rowB": 0,
+      "shim": false,
+      "verdictA": "clean",
+      "verdictB": "clean"
     }
   ]
 ]

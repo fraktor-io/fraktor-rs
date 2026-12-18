@@ -41,8 +41,8 @@ use crate::{
   },
   internal::{
     adapter::{
-      supervision::SupervisionRegistry, ActorAdapterState, ActorContextAdapter, AdaptMessage,
-      AdaptWithRegisteredMessageAdapter, CarriedMessage, ClassicRef, ErasedWatchMessage, KernelActorLogger,
+      carried::CarriedMessage, classic::ClassicRef, logger::KernelActorLogger, supervision::SupervisionRegistry,
+      ActorAdapterState, ActorContextAdapter, AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
     },
     behavior::PartialAnyReceive,
     supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},

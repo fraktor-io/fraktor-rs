@@ -32,9 +32,9 @@ use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegi
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::test_support::ActorHandle;
+use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::test_support::SyncSetStateReply;
+use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::ActorCreationError;
 use crate::kernel::actor::FunctionRef;
 use crate::kernel::actor::Props;

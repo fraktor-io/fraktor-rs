@@ -10,6 +10,7 @@
 
 - `xtask-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。Shared セレクタコア（`selection` / `graph` / `derive` / `evidence` の識別子束縛）を保持します。
 - `xtask`: 読み取り専用 CLI（`inventory` / `shadow` / `trees` / `compare`）とソース・マニフェスト走査（`syntax` / `augment`）。`xtask-domain` にのみ依存し、逆方向の依存は持ちません。
+- `bypass-merge-domain`: 依存ゼロ・I/O なしの `#![no_std]` ライブラリ。safe bypass merge（#1074）の純粋な判定を保持します。対象は受け入れ判定（`judge`）、マージキューのガード（`guard`）、バッチ集約（`tally` / `plan`）、対象 PR のライフサイクル（`next`）、空でなく重複がなく上限付きの `Batch` です。シェル側が GitHub を読んで事実を組み立て、返された値に従って動きます。ドメインはシェルに依存しません。判定は `tools/lean/BypassMerge.lean` が Aeneas 抽出結果の上で証明し、`tools/xtask/tests/bypass_merge_domain.rs` がテストします。
 
 ### 必須アーキテクチャ不変条件
 
