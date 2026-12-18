@@ -27,6 +27,29 @@ theorem reviewed_head_skipped :
     claude_review_domain.decide ⟨true, true, true, true⟩ = ok Decision.Reviewed := by
   simp [claude_review_domain.decide]
 
+/-! ## The model variable `vars.CLAUDE_REVIEW_MODEL`
+
+The action splits `claude_args` like a shell, so only a plain name may reach it. These mirror the
+invariant `safe` of `tools/xtask/specs/claude_review_model.qnt`. -/
+
+/-- A name is used exactly when the variable is set and has no leading `-`, no character outside
+letters, digits, `.`, `-`, `_` and `:`, and is not too long. -/
+theorem model_named_iff_plain (e d s l : Bool) :
+    claude_review_domain.choose_model ⟨e, d, s, l⟩ = ok ModelChoice.Named ↔
+      e = false ∧ d = false ∧ s = false ∧ l = false := by
+  cases e <;> cases d <;> cases s <;> cases l <;> simp [claude_review_domain.choose_model]
+
+/-- The default model is used exactly when the variable is empty. -/
+theorem model_default_iff_empty (e d s l : Bool) :
+    claude_review_domain.choose_model ⟨e, d, s, l⟩ = ok ModelChoice.Default ↔ e = true := by
+  cases e <;> cases d <;> cases s <;> cases l <;> simp [claude_review_domain.choose_model]
+
+/-- A set variable with any reason to reject stops the run. -/
+theorem model_rejected_iff (e d s l : Bool) :
+    claude_review_domain.choose_model ⟨e, d, s, l⟩ = ok ModelChoice.Rejected ↔
+      e = false ∧ (d = true ∨ s = true ∨ l = true) := by
+  cases e <;> cases d <;> cases s <;> cases l <;> simp [claude_review_domain.choose_model]
+
 /-! ## Rotation and fallback over the secrets `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` -/
 
 deriving instance DecidableEq for KeyChoice

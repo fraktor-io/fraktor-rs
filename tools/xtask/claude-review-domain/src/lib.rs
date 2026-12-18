@@ -372,17 +372,43 @@ pub enum ModelChoice {
   Rejected,
 }
 
-/// Only letters, digits, `.`, `-`, `_` and `:`, at most `MODEL_LIMIT` of them, not starting
-/// with `-`. None of these splits or quotes a shell word.
-pub fn model_choice(var: &str) -> ModelChoice {
+/// What the gate observes about `vars.CLAUDE_REVIEW_MODEL`: the spec's `Value`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ModelValue {
+  pub empty: bool,
+  /// Starts with `-`, so it would read as a flag.
+  pub leading_dash: bool,
+  /// Holds a character other than letters, digits, `.`, `-`, `_` and `:`. Only those never split
+  /// or quote a shell word.
+  pub separator: bool,
+  /// Longer than `MODEL_LIMIT`.
+  pub too_long: bool,
+}
+
+pub fn observe_model(var: &str) -> ModelValue {
   let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
-  if var.is_empty() {
+  ModelValue {
+    empty: var.is_empty(),
+    leading_dash: var.starts_with('-'),
+    separator: !var.chars().all(plain),
+    too_long: var.len() > MODEL_LIMIT,
+  }
+}
+
+/// The choice for an observed value, proved in Lean (`tools/lean/ClaudeReview.lean`): a name is
+/// used only when it is plain, and the default only when the variable is empty.
+pub fn choose_model(value: ModelValue) -> ModelChoice {
+  if value.empty {
     ModelChoice::Default
-  } else if var.len() > MODEL_LIMIT || var.starts_with('-') || !var.chars().all(plain) {
+  } else if value.leading_dash || value.separator || value.too_long {
     ModelChoice::Rejected
   } else {
     ModelChoice::Named
   }
+}
+
+pub fn model_choice(var: &str) -> ModelChoice {
+  choose_model(observe_model(var))
 }
 
 /// The model name the attempts use, or `None` when the run must stop.

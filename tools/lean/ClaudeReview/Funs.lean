@@ -235,4 +235,21 @@ def next_step
     | Outcome.KeyFailure => ok Step.Exhausted
     | Outcome.OtherFailure => ok Step.Stopped
 
+/-- [claude_review_domain::choose_model]:
+    Source: 'claude-review-domain/src/lib.rs', lines 400:0-408:1
+    Visibility: public -/
+def choose_model (value : ModelValue) : Result ModelChoice := do
+  if value.empty
+  then ok ModelChoice.Default
+  else
+    if value.leading_dash
+    then ok ModelChoice.Rejected
+    else
+      if value.separator
+      then ok ModelChoice.Rejected
+      else
+        if value.too_long
+        then ok ModelChoice.Rejected
+        else ok ModelChoice.Named
+
 end claude_review_domain

@@ -97,4 +97,22 @@ inductive Step where
 | Exhausted : Step
 | Unconfigured : Step
 
+/-- [claude_review_domain::ModelChoice]
+    Source: 'claude-review-domain/src/lib.rs', lines 365:0-373:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ModelChoice where
+| Default : ModelChoice
+| Named : ModelChoice
+| Rejected : ModelChoice
+
+/-- [claude_review_domain::ModelValue]
+    Source: 'claude-review-domain/src/lib.rs', lines 377:0-386:1
+    Visibility: public -/
+structure ModelValue where
+  empty : Bool
+  leading_dash : Bool
+  separator : Bool
+  too_long : Bool
+
 end claude_review_domain
