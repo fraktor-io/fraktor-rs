@@ -25,6 +25,7 @@ mod failure_log;
 pub mod map_async;
 pub mod map_async_partitioned;
 pub mod map_async_unordered;
+mod scan_async_stage;
 mod stage_future;
 
 #[cfg(test)]
@@ -32,4 +33,5 @@ mod stage_future;
 mod tests;
 
 use failure_log::FailureLog;
+pub use scan_async_stage::ScanAsyncStage;
 pub use stage_future::StageFuture;

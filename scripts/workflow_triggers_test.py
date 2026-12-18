@@ -2238,7 +2238,7 @@ SELF_HOSTED_RUNNERS = {
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
-    ("main-smoke.yml", "build", ""): (INDEPENDENT, "cargo build of the workspace runs on ARM64 and X64 (#845, #1217)"),
+    ("main-smoke.yml", "build", ""): (INDEPENDENT, "the workspace test build runs on ARM64 and X64 (#845, #1217, #1344)"),
     ("main-smoke.yml", "fast-gates", ""): (INDEPENDENT, "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)"),
     ("lean-verify.yml", "verify", ""): (
         INDEPENDENT,

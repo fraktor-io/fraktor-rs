@@ -69,7 +69,7 @@ use fraktor_actor_kernel::kernel::io::dns::settings::{
   CachePolicy, DnsSettingsConfig, DnsSettingsValues, NameserversSetting, NdotsSetting, SearchDomainsSetting, Ttl,
   TtlSetting,
 };
-use fraktor_actor_port::dns::{HostDnsConfiguration, ResolvConf};
+use fraktor_actor_port::dns::{resolv_conf::ResolvConf, HostDnsConfiguration};
 use fraktor_actor_port::id::IdGeneratorPolicy;
 
 fn default_config() -> DnsSettingsConfig {

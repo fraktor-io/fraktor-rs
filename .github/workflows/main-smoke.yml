@@ -32,8 +32,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - name: cargo build
-        run: cargo build --locked --workspace --all-targets
+      # The test build of PR CI's check-inventory (tools/xtask/xtask/src/check/inventory.rs). Not
+      # cargo build --all-targets: its --benches builds a lib with test = false, such as the
+      # kernel's, with the test harness and no execution host, and the link fails (#1344).
+      - name: cargo test --no-run
+        run: cargo test --locked --workspace --no-run
 
   # The steps are ci.yml's fast-gates steps; check-workflows keeps them equal.
   fast-gates:
