@@ -12,7 +12,8 @@ module draft_ready {
     complete: true, current: true, unchanged: true, act: true, readable: true, fatal: false, ambiguous: false }
   pure def permit(v: View): bool = and {
     v.open, v.draft, v.main, v.local, not(v.held), not(v.returned),
-    v.fraktor, v.quint, v.lean, v.light, v.complete, v.current,
+    // v.quint (Quint Verify Gate) is not required: Quint Verify runs hourly on main, not on a pull request.
+    v.fraktor, v.lean, v.light, v.complete, v.current,
     v.docs, v.bug, v.merge == "MERGEABLE",
     Set("ABSENT", "SKIPPED", "SUCCESS", "NEUTRAL").contains(v.optional),
     Set("ABSENT", "SUCCESS").contains(v.external),

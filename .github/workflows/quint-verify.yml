@@ -2,18 +2,24 @@ name: Quint Verify
 run-name: >-
   ${{ github.event_name == 'pull_request' && format('Quint Verify PR #{0} {1}', github.event.pull_request.number, github.event.pull_request.draft && 'Draft' || 'Ready') || '' }}
 
+# Quint Verify checks the specs themselves, so it runs on main only, never on
+# a pull request or merge group (owner decision of 2026-12-19): every
+# registered spec in seven PR-budget shards once an hour, and every spec with
+# its full budget once a week. Until the schedules on main fire again (#1349),
+# Marshal starts the hourly shards by workflow_dispatch. Quint Net opens a bug
+# issue for a failed run. The PR jobs below (changes, quint-verify-pr,
+# quint-verify-full-changed, gate) no longer start; they stay until the
+# MergeGroupGate model, which describes them, is regenerated without them.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  merge_group:
-    types: [checks_requested]
   schedule:
-    # Weekly Sunday 03:00 JST (Saturday 18:00 UTC).
+    # Weekly Sunday 03:00 JST (Saturday 18:00 UTC): the Full run.
     - cron: "0 18 * * 6"
+    # Hourly: the seven PR-budget shards over every spec.
+    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       spec:
-        description: "Run the full verification of this spec only (the `spec` of a file in quint-verify/); empty runs every spec."
+        description: "Empty runs the seven hourly shards over every spec; `all` runs the full verification of every spec; a `spec` of a file in quint-verify/ runs the full verification of that spec only."
         required: false
         default: ""
 
@@ -26,21 +32,15 @@ env:
   QUINT_VERSION: "0.35.0"
   APALACHE_VERSION: "0.62.4"
 
-# One run per PR. A push cancels the run for the older head; the cancelled
-# suite stays on that older head (#1249). Only a push cancels, so a reopen on
-# the same head waits instead. A re-run keeps the head of its first attempt,
-# so it takes a group of its own and neither cancels nor replaces the current
-# head's run. Merge group runs each get a group of their own and are never
-# cancelled. Schedule and manual runs share one group, so a second Full run
-# waits instead of taking three more self-hosted runners from the merge queue
-# (#1477); only a third one waiting replaces the second.
+# Full runs share one group, so a second Full run waits instead of taking more
+# self-hosted runners (#1477); only a third one waiting replaces the second.
+# Each hourly run takes a group of its own and is never cancelled.
 concurrency:
   group: >-
-    ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
-      && format('quint-verify-pr-{0}', github.event.pull_request.number)
-      || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'quint-verify-full'
+    ${{ (github.event_name == 'schedule' && github.event.schedule == '0 18 * * 6'
+        || github.event_name == 'workflow_dispatch' && inputs.spec != '') && 'quint-verify-full'
       || format('quint-verify-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+  cancel-in-progress: false
 
 jobs:
   changes:
@@ -471,9 +471,51 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/quint_time_margin.py
 
+  # Every registered spec in seven PR-budget shards: the hourly cron, and a
+  # manual run without a spec, which Marshal starts every hour until the
+  # schedules on main fire again (#1349). Each spec stops at its cutoff, 120
+  # seconds or its registered timeout_sec if longer (#1936).
+  quint-verify-hourly:
+    name: Quint Verify (hourly ${{ matrix.shard }}/7)
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '23 * * * *'
+      || github.event_name == 'workflow_dispatch' && inputs.spec == ''
+    # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name != 'pull_request'
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Assemble the Quint verify manifest
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120
+      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
+        with:
+          manifest: ${{ runner.temp }}/quint-verify.json
+          mode: pr
+          quint-version: ${{ env.QUINT_VERSION }}
+          apalache-version: ${{ env.APALACHE_VERSION }}
+          working-directory: .
+
+  # The full budget: the weekly cron, or a manual run naming a spec or `all`.
   quint-full-specs:
     name: Quint Full specs
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '0 18 * * 6'
+      || github.event_name == 'workflow_dispatch' && inputs.spec != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -485,7 +527,11 @@ jobs:
         env:
           SPEC: ${{ inputs.spec }}
         run: |
-          python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" ${SPEC:+--spec "$SPEC"}
+          only=()
+          if [[ -n "$SPEC" && "$SPEC" != all ]]; then
+            only=(--spec "$SPEC")
+          fi
+          python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" "${only[@]}"
           python3 -c 'import json, sys; print("specs=" + json.dumps([s["spec"] for s in json.load(open(sys.argv[1]))["specs"]]))' \
             "$RUNNER_TEMP/quint-verify.json" >> "$GITHUB_OUTPUT"
 

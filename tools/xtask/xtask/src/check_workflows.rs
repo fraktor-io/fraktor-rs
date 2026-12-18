@@ -17,8 +17,8 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, READY_IF, READY_JOBS,
-    SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_SCHEDULE, READY_IF,
+    READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
@@ -515,6 +515,16 @@ fn events(name: &str, doc: &Value) -> bool {
         job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
       })
       || !steps_match(scan, SONAR)
+    {
+      return false;
+    }
+  } else if name == "quint-verify.yml" {
+    // Quint Verify runs on main only: its two crons and a manual run (owner decision of 2026-12-19).
+    if on.get("pull_request").is_some()
+      || on.get("merge_group").is_some()
+      || on.get("push").is_some()
+      || on["schedule"] != json!(QUINT_VERIFY_SCHEDULE.map(|cron| json!({ "cron": cron })))
+      || on.get("workflow_dispatch").is_none()
     {
       return false;
     }

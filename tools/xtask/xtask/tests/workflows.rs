@@ -254,6 +254,20 @@ fn workflow_and_local_drift_are_rejected() {
       "v9",
       "sonarqube-cloud.yml: invalid pin or cache policy for SonarSource/sonarqube-scan-action@v9",
     ),
+    // Quint Verify back on a pull request or merge group, or off its hourly cron.
+    (
+      quint,
+      "on:\n  schedule:\n",
+      "on:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n  schedule:\n",
+      "runner or event contract changed in quint-verify.yml",
+    ),
+    (
+      quint,
+      "on:\n  schedule:\n",
+      "on:\n  merge_group:\n    types: [checks_requested]\n  schedule:\n",
+      "runner or event contract changed in quint-verify.yml",
+    ),
+    (quint, "    - cron: \"23 * * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
     // The mbt part off a pull_request, the spec parts accepted on one again, or quint made optional.
     (
       ci,
@@ -507,7 +521,6 @@ fn workflow_and_local_drift_are_rejected() {
       "  cancel-in-progress: true",
       "pr-readiness.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)",
     ),
-    (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
     (
       quint,
       r#""linux", "fraktor-mq""#,

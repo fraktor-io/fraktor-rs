@@ -28,6 +28,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "gate", Job::Gate),
   ("quint-verify.yml", "quint-time-margin", Job::Gate),
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
+  ("quint-verify.yml", "quint-verify-hourly", Job::QuintFull),
 ];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
@@ -354,7 +355,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "c55c4814dba3e51209bb6a309d4d99612a4003aa80638e9c6765c489844ea405"),
+  ("quint-verify.yml", "8dd036e8fb50c6250781f40cdb423aa721cdc679682169de0040f75389275ca3"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -377,3 +378,6 @@ pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merg
 pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
                             'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
                             inputs.jobs == 'quint') }}";
+/// Quint Verify's only crons: the weekly Full run and the hourly shards. It runs on main only, never on a
+/// pull_request, merge group or push (owner decision of 2026-12-19).
+pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];

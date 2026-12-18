@@ -470,10 +470,11 @@ jobs:
     runs-on: ubuntu-latest
     steps: []
 """
-# Required checks of main (branch protection) and where each is produced.
+# Required checks of main (branch protection) and where each is produced. Quint
+# Verify runs hourly on main, not on a pull request or merge group, so its gate
+# is not one of them.
 REQUIRED_CHECKS = {
     "Fraktor CI Gate": ("main-pr-ci.yml", "gate"),
-    "Quint Verify Gate": ("quint-verify.yml", "gate"),
     "Lean Verify Gate": ("lean-verify.yml", "gate"),
 }
 MERGE_GROUP = {"github": {"event_name": "merge_group", "event": {"merge_group": {"head_sha": "abc"}}}, "inputs": {}}
@@ -526,7 +527,6 @@ def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
 # The job of each required workflow that checks the merge group's checkout and
 # base before its checks run on the group's tree (#576).
 PARENTS_CHECKED_JOBS = (
-    ("quint-verify.yml", "changes"),
     ("lean-verify.yml", "changes"),
     ("docs-ci.yml", "detect-doc-changes"),
 )
@@ -588,11 +588,15 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
         )
 
     def test_skipping_the_gate_on_merge_group_is_caught(self):
-        self.workflows["quint-verify.yml"]["jobs"]["gate"]["if"] = "${{ github.event_name == 'pull_request' }}"
-        self.assertEqual(merge_group_gaps(self.workflows), ["Quint Verify Gate: job gate is skipped on merge_group"])
+        self.workflows["lean-verify.yml"]["jobs"]["gate"]["if"] = "${{ github.event_name == 'pull_request' }}"
+        self.assertEqual(merge_group_gaps(self.workflows), ["Lean Verify Gate: job gate is skipped on merge_group"])
 
-    def test_dropping_the_parents_check_from_quint_or_lean_is_caught(self):
-        for name in ("quint-verify.yml", "lean-verify.yml"):
+    def test_quint_verify_runs_on_neither_a_pull_request_nor_a_merge_group(self):
+        on = self.workflows["quint-verify.yml"]["on"]
+        self.assertEqual(sorted(on), ["schedule", "workflow_dispatch"])
+
+    def test_dropping_the_parents_check_from_lean_is_caught(self):
+        for name in ("lean-verify.yml",):
             with self.subTest(workflow=name):
                 workflows = all_workflows()
                 job = workflows[name]["jobs"]["changes"]
@@ -3596,8 +3600,8 @@ class ScorecardWorkflowTests(unittest.TestCase):
 
 # A Draft PR runs only the jobs on GitHub's runners; marking it ready runs the
 # heavy jobs on the self-hosted runners (#640).
-PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "quint-verify.yml", "lean-verify.yml")
-HEAVY_WORKFLOWS = ("ci.yml", "quint-verify.yml", "lean-verify.yml")
+PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "lean-verify.yml")
+HEAVY_WORKFLOWS = ("ci.yml", "lean-verify.yml")
 # Needs outputs of a change that touches every input: every heavy job is chosen.
 EVERY_INPUT_CHANGED = {
     "pr-ci-jobs": {"docs-only": "false", **{job: "true" for job in HEAVY_SELECTED_CI_JOBS}},
@@ -3930,7 +3934,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 self.assertFalse(evaluate(str(concurrency["cancel-in-progress"]), ready))
 
     def test_each_gate_passes_a_draft_and_says_why_the_heavy_checks_were_skipped(self):
-        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+        for name in ("main-pr-ci.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 result = run_gate(
                     self.workflows[name], run_context("pull_request", "opened", draft=True), draft_needs(name)
@@ -3943,13 +3947,13 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
         ctx = run_context("pull_request", "opened", draft=True, attempt="2")
         for response in ("false", "", "true"):
             with patch.dict(os.environ, {"BASH_FUNC_gh%%": "() { echo '" + response + "'; }"}):
-                for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+                for name in ("main-pr-ci.yml", "lean-verify.yml"):
                     with self.subTest(name=name, response=response):
                         result = run_gate(self.workflows[name], ctx, draft_needs(name))
                         self.assertEqual(result.returncode == 0, response == "true", result.stderr)
 
     def test_a_draft_gate_still_fails_a_failed_light_job(self):
-        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+        for name in ("main-pr-ci.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 ctx = run_context("pull_request", "opened", draft=True)
                 self.assertNotEqual(
@@ -3967,7 +3971,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
 
     def test_a_draft_gate_fails_a_heavy_job_that_ran(self):
         ctx = run_context("pull_request", "opened", draft=True)
-        for name in ("quint-verify.yml", "lean-verify.yml"):
+        for name in ("lean-verify.yml",):
             for heavy in ("success", "failure", "cancelled"):
                 with self.subTest(workflow=name, heavy=heavy):
                     result = run_gate(self.workflows[name], ctx, draft_needs(name, heavy=heavy))
@@ -3975,7 +3979,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
 
     def test_a_draft_with_no_heavy_job_due_passes_without_the_draft_notice(self):
         ctx = run_context("pull_request", "opened", draft=True)
-        for name in ("quint-verify.yml", "lean-verify.yml"):
+        for name in ("lean-verify.yml",):
             with self.subTest(workflow=name):
                 result = run_gate(self.workflows[name], ctx, draft_needs(name, due=False))
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -3997,7 +4001,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 self.assertFalse(evaluate(fmt["if"], run_context(event)))
 
     def test_a_ready_pr_does_not_pass_with_the_heavy_jobs_skipped(self):
-        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+        for name in ("main-pr-ci.yml", "lean-verify.yml"):
             for action in ("ready_for_review", "synchronize"):
                 with self.subTest(workflow=name, action=action):
                     ctx = run_context("pull_request", action, draft=False)
