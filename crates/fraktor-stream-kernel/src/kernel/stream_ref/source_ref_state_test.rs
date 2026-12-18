@@ -16,7 +16,7 @@
 
 //! Transitions that no `stream_ref_pairing.qnt` run reaches.
 
-use crate::kernel::stream_ref::{SourceRefState, StreamRefCommand, StreamRefMessage, StreamRefTimer};
+use crate::kernel::stream_ref::{DownstreamFinish, SourceRefState, StreamRefCommand, StreamRefMessage, StreamRefTimer};
 
 #[test]
 fn terminated_partner_arms_the_termination_deadline_then_fails() {
@@ -34,7 +34,7 @@ fn completion_with_buffered_elements_completes_on_downstream_cancel() {
   let mut state = SourceRefState::Running;
   assert_eq!(state.on_remote_stream_completed(2), [StreamRefCommand::UnwatchPartner]);
   assert_eq!(state, SourceRefState::UpstreamCompleted);
-  assert_eq!(state.on_downstream_cancel(5, 2), [StreamRefCommand::CompleteStage]);
+  assert_eq!(state.on_downstream_finish(5, 2, DownstreamFinish::Cancelled), [StreamRefCommand::CompleteStage]);
   assert_eq!(state, SourceRefState::Stopped);
 }
 
@@ -42,9 +42,9 @@ fn completion_with_buffered_elements_completes_on_downstream_cancel() {
 fn downstream_cancel_after_partner_terminated_drains_the_buffer_first() {
   // SourceRefImpl.scala:452-458
   let mut state = SourceRefState::UpstreamTerminated;
-  assert_eq!(state.on_downstream_cancel(0, 1), []);
+  assert_eq!(state.on_downstream_finish(0, 1, DownstreamFinish::Cancelled), []);
   assert_eq!(state, SourceRefState::UpstreamTerminated);
-  assert_eq!(state.on_downstream_cancel(0, 0), [StreamRefCommand::FailStage]);
+  assert_eq!(state.on_downstream_finish(0, 0, DownstreamFinish::Cancelled), [StreamRefCommand::FailStage]);
 }
 
 #[test]
@@ -54,14 +54,30 @@ fn protocol_violations_fail_the_stage() {
   assert_eq!(ack_while_running.on_ack(), [StreamRefCommand::FailStage]);
   let mut cancel_twice = SourceRefState::Running;
   assert_eq!(
-    cancel_twice.on_downstream_cancel(3, 0),
+    cancel_twice.on_downstream_finish(3, 0, DownstreamFinish::Cancelled),
     [
       StreamRefCommand::UnwatchPartner,
       StreamRefCommand::SendToPartner(StreamRefMessage::RemoteStreamCompleted { seq_nr: 3 }),
       StreamRefCommand::Schedule(StreamRefTimer::CancellationDeadline),
     ]
   );
-  assert_eq!(cancel_twice.on_downstream_cancel(3, 0), [StreamRefCommand::FailStage]);
+  assert_eq!(cancel_twice.on_downstream_finish(3, 0, DownstreamFinish::Cancelled), [StreamRefCommand::FailStage]);
   let mut stopped = SourceRefState::Stopped;
   assert_eq!(stopped.on_ack(), []);
+}
+
+#[test]
+fn a_downstream_failure_is_sent_as_a_failure_and_fails_a_completed_stage() {
+  // SourceRefImpl.scala:435-445 and 461-470
+  let mut running = SourceRefState::Running;
+  assert_eq!(
+    running.on_downstream_finish(4, 0, DownstreamFinish::Failed),
+    [
+      StreamRefCommand::UnwatchPartner,
+      StreamRefCommand::SendToPartner(StreamRefMessage::RemoteStreamFailure),
+      StreamRefCommand::Schedule(StreamRefTimer::CancellationDeadline),
+    ]
+  );
+  let mut completed = SourceRefState::UpstreamCompleted;
+  assert_eq!(completed.on_downstream_finish(4, 1, DownstreamFinish::Failed), [StreamRefCommand::FailStage]);
 }

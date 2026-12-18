@@ -18,8 +18,6 @@
 
 use fraktor_actor_port::Clock;
 
-use super::TokenBucketError;
-
 #[cfg(test)]
 #[path = "token_bucket_value_test.rs"]
 mod tests;
@@ -53,19 +51,15 @@ impl<C: Clock> TokenBucket<C> {
   /// token every `nanos_between_tokens` nanoseconds, reading the time from
   /// `clock`.
   ///
-  /// # Errors
+  /// # Panics
   ///
-  /// Returns [`TokenBucketError::NegativeCapacity`] when `capacity` is
-  /// negative, and [`TokenBucketError::NonPositivePeriod`] when
-  /// `nanos_between_tokens` is zero or negative, in that order.
-  pub fn new(capacity: i64, nanos_between_tokens: i64, clock: C) -> Result<Self, TokenBucketError> {
-    if capacity < 0 {
-      return Err(TokenBucketError::NegativeCapacity { capacity });
-    }
-    if nanos_between_tokens <= 0 {
-      return Err(TokenBucketError::NonPositivePeriod { nanos_between_tokens });
-    }
-    Ok(Self { capacity, nanos_between_tokens, available_tokens: 0, last_update: 0, clock })
+  /// Panics when `capacity` is negative, and when `nanos_between_tokens` is
+  /// zero or negative, in that order, as the original's `require` checks
+  /// throw.
+  pub fn new(capacity: i64, nanos_between_tokens: i64, clock: C) -> Self {
+    assert!(capacity >= 0, "requirement failed: Capacity must be non-negative.");
+    assert!(nanos_between_tokens > 0, "requirement failed: Time between tokens must be larger than zero nanoseconds.");
+    Self { capacity, nanos_between_tokens, available_tokens: 0, last_update: 0, clock }
   }
 
   /// Fills the bucket and anchors the token arrival grid at the current
@@ -93,14 +87,12 @@ impl<C: Clock> TokenBucket<C> {
   /// longer than what can be represented as a positive `i64`, a wrapped
   /// value is returned, as in the original.
   ///
-  /// # Errors
+  /// # Panics
   ///
-  /// Returns [`TokenBucketError::NegativeCost`] when `cost` is negative.
-  /// The bucket's state is not changed in that case.
-  pub fn offer(&mut self, cost: i64) -> Result<i64, TokenBucketError> {
-    if cost < 0 {
-      return Err(TokenBucketError::NegativeCost { cost });
-    }
+  /// Panics when `cost` is negative, as the original throws, before the
+  /// bucket's state is read or changed.
+  pub fn offer(&mut self, cost: i64) -> i64 {
+    assert!(cost >= 0, "Cost must be non-negative");
 
     let now = self.current_time();
     let time_elapsed = now.wrapping_sub(self.last_update);
@@ -129,7 +121,7 @@ impl<C: Clock> TokenBucket<C> {
 
     if cost <= self.available_tokens {
       self.available_tokens -= cost;
-      Ok(0)
+      0
     } else {
       let remaining_cost = cost - self.available_tokens;
       // Tokens always arrive at exact multiples of the token generation
@@ -139,7 +131,7 @@ impl<C: Clock> TokenBucket<C> {
       let delay = remaining_cost.wrapping_mul(self.nanos_between_tokens).wrapping_sub(time_since_token_arrival);
       self.available_tokens = 0;
       self.last_update = now.wrapping_add(delay);
-      Ok(delay)
+      delay
     }
   }
 

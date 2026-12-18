@@ -35,9 +35,9 @@ For the full 25-workflow catalog, architecture diagram, and design rationale, re
 
 ## Related documentation and verification scripts
 
-- [GitHub Actions workflow architecture](workflows/README.md) ([日本語版](workflows/README.ja.md)): 3-layer execution model, 25-workflow reference table, and design deep-dives.
-- [GitHub workflow guide](../docs/guides/github-workflow.md) ([日本語版](../docs/guides/github-workflow.ja.md)): repository rules for issues, pull requests, review threads, and the merge queue.
-- [Pre-PR verification and enforcement](../docs/guides/enforcement.md) ([日本語版](../docs/guides/enforcement.ja.md)): local commands that mirror CI fast gates and full PR checks.
+- [GitHub Actions workflow architecture](workflows/README.md): 3-layer execution model, 25-workflow reference table, and design deep-dives.
+- [GitHub workflow guide](../docs/guides/github-workflow.md): repository rules for issues, pull requests, review threads, and the merge queue.
+- [Pre-PR verification and enforcement](../docs/guides/enforcement.md): local commands that mirror CI fast gates and full PR checks.
 - [`scripts/check_workflows.py`](../scripts/check_workflows.py): static linter enforcing workflow trigger, concurrency, Windows shell, `needs` skip propagation, `rust-cache` save policy, `check_pr.sh` parity, and no-checkout-on-`pull_request_target` rules.
 - [`scripts/detect_docs_ci_changes.py`](../scripts/detect_docs_ci_changes.py) selects Docs CI jobs by changed path.
 - [`scripts/check_fast_gates.sh`](../scripts/check_fast_gates.sh) and [`scripts/check_pr.sh`](../scripts/check_pr.sh): local entry points matching CI verification gates.

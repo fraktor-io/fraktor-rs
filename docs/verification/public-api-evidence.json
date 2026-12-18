@@ -313,6 +313,15 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "consistent-hashing-routing": {
+    "mbt": [
+      "consistent-hashing-router"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/consistent_hashing_router.qnt#invariant"
+    ],
+    "scope": "ConsistentHashingRoutingLogic resolves a virtual nodes factor of 0 to the default, takes the hash key from the hash mapping, then a ConsistentHashableEnvelope, then a ConsistentHashable message, routes keyless messages and empty rings to dead letters, and the router strips the envelope before delivery; pool and group fallback keep the hash mapping. The router MBT replays this against the consistent-hashing router model."
+  },
   "coordinated-shutdown-hook-policy": {
     "lean": [
       "tools/lean/ShutdownHookPolicy/Proofs.lean#should_register_system_hook_refines",
@@ -781,6 +790,10 @@
       "crates/fraktor-testkit-typed/specs/watch_with_failure_text.qnt#noEnvelope"
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
+  },
+  "logging-filter-stdout-marker-pending": {
+    "exclude": "pending-issue:#1160",
+    "reason": "No evidence profile maps to the level and marker decisions of LoggingFilter, the factory of LoggingFilterSetup, the standard-output line format of StdOutLogger, or the marked events LogMarkerAdapter publishes. #1160 maps the existing stdout-logger and tracing-logger-marker replays where they drive these operations and adds PBT or MBT evidence for the rest."
   },
   "message-adaption-failure": {
     "mbt": [
@@ -2320,6 +2333,12 @@
     ],
     "scope": "最初の shutdown か abort だけが結果を決め、登録中の流れをロックの外で完了か失敗に導き、結果が決まった後に materialize した流れは開始時に終わる。止まった流れは登録を外し、届いていない知らせは捨てる。"
   },
+  "stream-lazy-future-unfold": {
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt#invariant"
+    ],
+    "scope": "Lazy source creation on the first pull and NeverMaterializedError on an earlier cancel, and eager future sink materialization without an element."
+  },
   "stream-length-field-decision": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#length_field_too_large_precedes_negative",
@@ -2496,6 +2515,15 @@
     ],
     "scope": "Sink.queue pull delivery, too-many-pulls rejection, upstream finish and failure answers, cancellation and abrupt stop of waiting and queued pulls, and re-entrant pull queueing."
   },
+  "stream-monitor-watch-termination": {
+    "mbt": [
+      "stream-monitor-watch-termination"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/monitor_watch_termination.qnt#invariant"
+    ],
+    "scope": "Flow.monitor and Flow.watchTermination: received elements, upstream finish and failure, normal and failing downstream cancellation causes, abrupt stop, postStop leaving results unchanged, and wakes only after the termination result is stored."
+  },
   "stream-hub": {
     "mbt": [
       "stream-hub"
@@ -2541,6 +2569,15 @@
     ],
     "scope": "SubSource and SubSink materialized at most once, SubSink commands scheduled before materialization with cancel overriding a pending pull, SubSource subscription timeout and late materialization, outlet commands dropped after close including re-entrant close, and parent stop closing open substream ports."
   },
+  "stream-substream-prefix-tail": {
+    "mbt": [
+      "stream-substream-prefix-tail"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/substream_prefix_tail.qnt#invariant"
+    ],
+    "scope": "PrefixAndTail prefix countdown, tail SubSource handoff with keepGoing and the subscription timer, CancelTermination subscription timeout, FlatMapPrefix nested flow materialized once with deferred or eager early downstream cancellation, nested input and output closed independently, and the materialized value completed or failed with NeverMaterializedError or AbruptStageTerminationError."
+  },
   "stream-switch-map": {
     "mbt": [
       "stream-switch-map"
@@ -2577,9 +2614,14 @@
     ],
     "scope": "SinkRef stage decisions from preStart to stop: partner discovery with the subscription timeout, cumulative demand that never decreases, sequence numbers that advance before the send and the re-entrant pull, completion or failure before the partner connected, partner cancellation with its Ack, the termination deadline, and late messages dropped after stop. A zero CumulativeDemand is unrepresentable because demand is a NonZeroU64."
   },
-  "stream-ref-pairing-pending": {
-    "exclude": "pending-issue:#707",
-    "reason": "No stream_ref_pairing.qnt run delivers Terminated(partner) to a running SourceRef stage or leaves elements buffered, so the UpstreamTerminated and UpstreamCompleted transitions are not replayed here. Unit tests cover them against SourceRefImpl.scala, and #707 replays them through the SourceRef stage."
+  "stream-ref-source-stage": {
+    "mbt": [
+      "stream-ref-source-stage"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_ref_source_stage.qnt#invariant"
+    ],
+    "scope": "SourceRef stage decisions from preStart to stop: the origin and remote roles with the subscription timeout that fails only an unsubscribed stage, sequence validation before the state, the receive buffer with watermark demand and its redelivery, completion that drains the buffer, the cancellation exchange with its Ack and deadline, partner termination with its deadline, remote failure, an unexpected sender, and late messages dropped after stop."
   },
   "stream-request": {
     "lean": [
@@ -3590,5 +3632,27 @@
       "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
+  },
+  "remote-watcher-domain": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_unreachable_emits_once",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_recovery_clears_unreachable_unless_quarantined",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_register_and_unregister_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#watched_node_quarantine_blocks_heartbeat_and_recovery",
+      "tools/lean/RemoteDomain/Proofs.lean#reentrancy_decision_spec"
+    ],
+    "mbt": [
+      "remote-watcher"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#countsNonNegative",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#singleAddressTerminated",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#publicationSerialized",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+    ],
+    "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
   }
 }

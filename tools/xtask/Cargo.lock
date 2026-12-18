@@ -140,6 +140,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "coverage-badge-domain"
+version = "0.1.0"
+
+[[package]]
 name = "coverage-domain"
 version = "0.1.0"
 
@@ -151,6 +155,10 @@ checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "crate-boundary-domain"
+version = "0.1.0"
 
 [[package]]
 name = "crypto-common"
@@ -597,6 +605,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "md-links-domain"
+version = "0.1.0"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -701,6 +713,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags",
+ "memchr",
+ "unicase",
 ]
 
 [[package]]
@@ -1173,6 +1196,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1341,6 +1370,8 @@ name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
  "bypass-merge-domain",
+ "coverage-badge-domain",
+ "crate-boundary-domain",
  "loc-badges-domain",
  "pr-signal-yaml",
  "quint-shards-domain",
@@ -1360,10 +1391,13 @@ dependencies = [
  "anyhow",
  "check-domain",
  "coverage-domain",
+ "crate-boundary-domain",
  "md-5",
+ "md-links-domain",
  "pr-readiness-domain",
  "pr-signal-yaml",
  "proc-macro2",
+ "pulldown-cmark",
  "quint-connect",
  "quint-shards-domain",
  "quote",

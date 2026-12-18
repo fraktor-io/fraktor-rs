@@ -5,11 +5,6 @@ pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT,
   SELECTED, SINGLE, TESTS,
 };
-mod pr_agent;
-pub use pr_agent::{
-  after_attempt, classify_probe, exit_code, fails_closed, preflight, run_outcome, Attempt, Diagnostic, Outcome,
-  MAX_ATTEMPTS,
-};
 
 /// One action and one event valuation, checked universally by the workflow reader.
 pub struct Policy {

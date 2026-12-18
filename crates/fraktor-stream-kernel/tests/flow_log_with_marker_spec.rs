@@ -38,7 +38,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::ActorSystem,
-  logging::{LogClass, LogLevel, LogMarker, LogMarkerAdapter},
+  logging::{marker::LogMarkerAdapter, LogClass, LogLevel, LogMarker},
 };
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, LogLevelsAttribute},

@@ -157,7 +157,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | W5 | `CapacityLimit`・`Throughput`・`ThroughputDeadline`・`Scope` | 核の切り出し | 新規 DispatchSettings・Deploy | 28／10／20 | なし |
 | W1b | `PushWaitDecision` | 丸ごと | BoundedPushWait を抽出に切り替え | 5／1／0 | 6.2 の承認 |
 | W2 | `ActorUid`・`UidSelector`・`ParentCell`・`SingleChild` | 丸ごと | ChildSelection（抽出元を domain へ） | 10／3／0 | 6.2 の承認 |
-| W6 | `TokenBucket`・`TokenBucketError` | 核の切り出し | TokenBucket（抽出元を domain へ） | 5／8／2 | 判断 D |
+| W6 | `TokenBucket` | 核の切り出し | TokenBucket（抽出元を domain へ） | 5／8／2 | 判断 D |
 
 オーナーの承認なしに着手できるのは W1・W3・W4・W5 の 11 ファイル（VO 10、エンティティ 1）である。
 
@@ -187,7 +187,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
   - `mark_told_returns_previous`：`mark_told` は前の値を返し、2回目は `true` を返す。
   - `begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request`。
   - `advanced_generation_does_not_match`：`u64::MAX` 未満の世代で、`advance` の後は元の世代と一致しない。
-- `executor/clock_generation.rs` と `scatter_gather_timeout_key.rs` は判定を持たないので移さない。
+- `executor/timing/clock_generation.rs` と `scatter_gather_timeout_key.rs` は判定を持たないので移さない。
 
 ### W5：ディスパッチと配置の設定の VO
 
@@ -502,8 +502,8 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/actor_log_class.rs:25` | `ActorLogClass` | ランタイム機構 | kernel 残置 | — | — | — | `TypeId` と型名で Rust の実行時の型を名指しする |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/debug.rs:37` | `Debug` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`log_event` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/default_logger.rs:38` | `DefaultLogger` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/default_logging_filter.rs:27` | `LevelSource`、`DefaultLoggingFilter` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out/default_logger.rs:38` | `DefaultLogger` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/default_logging_filter.rs:27` | `LevelSource`、`DefaultLoggingFilter` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/error.rs:44` | `Error` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/event_origin.rs:30` | `EventOrigin` | VO 候補（port） | 要オーナー判断 D | — | — | — | `fraktor-actor-port` の型に依存。domain は依存を持てない |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/event_sink.rs:34` | `EventSink` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
@@ -513,18 +513,18 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_event.rs:32` | `LogEvent` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_level.rs:29` | `LogLevel` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`debug`、`error`、`info`。順序の判定は純粋だが、`event_class` が `TypeId` でログの型を名指しする |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_marker.rs:50` | `LogMarker` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_marker_adapter.rs:38` | `LogMarkerAdapter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`default_logging_filter`、`error`、`event_stream`、`info`ほか |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/marker/adapter.rs:38` | `LogMarkerAdapter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`default_logging_filter`、`error`、`event_stream`、`info`ほか |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_publisher.rs:64` | `LogPublisher` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialization_exception.rs:31` | `LoggerInitializationException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_trait`、`default_logger`、`props` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`logger_spec`、`setup_trait` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logging_filter.rs:34` | `LoggingFilter` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logging_filter_setup.rs:27` | `Factory`、`LoggingFilterSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/logging_filter.rs:34` | `LoggingFilter` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/setup.rs:27` | `Factory`、`LoggingFilterSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logging_receive.rs:48` | `LoggingReceive` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/mdc_value.rs:26` | `Value`、`Comparison`、`MdcValue` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/standard_out_logger.rs:43` | `StandardOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out_logger.rs:45` | `StdOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out/standard_out_logger.rs:43` | `StandardOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out/logger.rs:45` | `StdOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/warning.rs:40` | `Warning` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`failure_cause`、`log_event`、`log_level` |
 
 ### 8.11 `kernel/actor/scheduler`（16 ファイル）
@@ -721,11 +721,11 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel/executor/actor_cell.rs:46` | `DeferredReply`、`CellLocalState`、`WatchKey`、`TerminatedNotice`、`DeathWatch`、`ActorCell` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/executor/all_for_one_children.rs:33` | `AllForOneChildren` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`system_message` |
+| `crates/fraktor-actor-kernel/src/kernel/executor/cell/all_for_one_children.rs:33` | `AllForOneChildren` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`system_message` |
 | `crates/fraktor-actor-kernel/src/kernel/executor/arrival_notice.rs:32` | `ArrivalNotice` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/executor/boundary_gate.rs:39` | `BoundaryGate` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/executor/child_names.rs:35` | `ChildNames` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。無名の子の名前の連番を持つエンティティ候補。判断 B が通れば候補（定理案：`next_name_strictly_increases`） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/clock_generation.rs:19` | `ClockGeneration` | VO（判定なし） | kernel 残置 | — | — | — | 世代の数を進めるだけで比較の判定を持たない。判定を切り出す Wave で一緒に移す |
+| `crates/fraktor-actor-kernel/src/kernel/executor/timing/clock_generation.rs:19` | `ClockGeneration` | VO（判定なし） | kernel 残置 | — | — | — | 世代の数を進めるだけで比較の判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_execution_context.rs:50` | `BoundaryExecutorState`、`ResolvedExecutor`、`LookupState`、`DispatcherExecutionContext` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox.rs:58` | `SelectedMailbox`、`DispatcherLookup`、`BuiltMailbox`、`DefaultExecutorFallback`、`MadePool`、`PoolPlace` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_task_executor.rs:44` | `DispatcherTaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
@@ -739,13 +739,13 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/executor/internal_task_executor.rs:47` | `ExecuteGuard`、`InternalTaskState`、`InFlightGuard`、`DeferredCompletionGuard`、`InternalTaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/executor/live_actors.rs:46` | `ChildKind`、`TreeChild`、`KindIndex`、`ChildList`、`ActorTreeState`、`ActorTree` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/executor/noop_boundary.rs:29` | `NoOpBoundary` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`shard_boundary` |
-| `crates/fraktor-actor-kernel/src/kernel/executor/receive_timeout.rs:40` | `ReceiveTimeoutIndex`、`ReceiveTimeoutIndexed` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/fraktor-actor-kernel/src/kernel/executor/reply_address.rs:45` | `ScatterGatherTimeout` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/executor/timing/receive_timeout.rs:40` | `ReceiveTimeoutIndex`、`ReceiveTimeoutIndexed` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/executor/timing/reply_address.rs:45` | `ScatterGatherTimeout` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/executor/routing.rs:53` | `RouterHeadMode`、`PoolRoutees`、`DeferredPool`、`PoolPlan`、`PreparedRoutee`、`RouterHeadActor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/executor/scatter_gather_timeout_key.rs:19` | `ScatterGatherTimeoutKey` | VO（判定なし） | kernel 残置 | — | — | — | 連番の包みで判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:35` | `ShardBoundary` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/supervision_sends.rs:31` | `SupervisionSends` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`system_message` |
-| `crates/fraktor-actor-kernel/src/kernel/executor/system_bound_deadline.rs:26` | `SystemBoundDeadline` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/executor/cell/supervision_sends.rs:31` | `SupervisionSends` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`system_message` |
+| `crates/fraktor-actor-kernel/src/kernel/executor/timing/system_bound_deadline.rs:26` | `SystemBoundDeadline` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/executor/guardian/system_lifecycle.rs:23` | `Guardian`、`SystemGuardianPhase`、`EndProgress`、`TerminationOrder`、`SystemLifecycle` | エンティティ | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::system_lifecycle` | fraktor-actor-kernel | 新規 SystemLifecycle：`mark_told_returns_previous`・`begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request` | 丸ごと（crate 内） |
 | `crates/fraktor-actor-kernel/src/kernel/executor/guardian/temp_actor_registration.rs:37` | `TempActorRegistration` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/fraktor-actor-kernel/src/kernel/executor/guardian/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | 新規 SystemLifecycle：`advanced_generation_does_not_match`（`u64::MAX` 未満の世代について） | 丸ごと（crate 内） |
@@ -885,7 +885,6 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の包みで判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_error.rs:28` | `TokenBucketError` | VO | 要オーナー判断 D（W6） | `fraktor_actor_kernel_domain::timing::token_bucket_error` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket：`new_rejects_negative_capacity`・`new_rejects_non_positive_period` | 核の切り出し（公開型） |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | エンティティ | 要オーナー判断 D（W6） | `fraktor_actor_kernel_domain::timing::token_bucket` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket（抽出元を kernel-domain へ）：`offer_negative`・`offer_keeps_state`・`offer_step`・`offer_qnt_invariants`。`Clock` トレイト（port）を外し、`now: i64` を引数で受ける形に直す | 核の切り出し（公開型） |
 
 ## 9. この文書の範囲外

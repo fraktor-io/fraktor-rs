@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "xtask-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain"]
 resolver = "2"
 
 [package]
@@ -25,23 +25,25 @@ name = "signal_policy_mbt"
 path = "xtask/tests/signal_policy_mbt.rs"
 
 [[test]]
-name = "quint_shards_balance_mbt"
-path = "xtask/tests/quint_shards_balance_mbt.rs"
+name = "md_links_mbt"
+path = "xtask/tests/md_links_mbt.rs"
 
 [[test]]
-name = "pr_agent_lifecycle_mbt"
-path = "xtask/tests/pr_agent_lifecycle_mbt.rs"
+name = "quint_shards_balance_mbt"
+path = "xtask/tests/quint_shards_balance_mbt.rs"
 
 [[bin]]
 name = "loc-badges"
 path = "src/bin/loc_badges.rs"
 
 [dependencies]
+coverage-badge-domain = { path = "coverage-badge-domain" }
 loc-badges-domain = { path = "loc-badges-domain" }
 serde_json = "1"
 
 [dev-dependencies]
 bypass-merge-domain = { path = "bypass-merge-domain" }
+crate-boundary-domain = { path = "crate-boundary-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 tempfile = "3"
 workflows-domain = { path = "workflows-domain" }

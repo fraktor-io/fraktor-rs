@@ -24,8 +24,8 @@ use fraktor_actor_kernel::kernel::actor::{actor_path::RootActorPath, address::Ad
 use serde::Deserialize;
 
 use crate::kernel::stream_ref::{
-  MaterializationClaim, SinkRefState, SourceRefState, StreamRefCommand, StreamRefMessage, StreamRefResolver,
-  StreamRefTimer, UpstreamFinish,
+  DownstreamFinish, MaterializationClaim, SinkRefState, SourceRefState, StreamRefCommand, StreamRefMessage,
+  StreamRefResolver, StreamRefTimer, UpstreamFinish,
 };
 
 // The spec's addresses: LOCAL (no host), DEFAULT_ADDRESS and a foreign one.
@@ -78,6 +78,7 @@ fn carry_out(commands: Vec<StreamRefCommand>, own: &mut Endpoint, partner: &mut 
       | StreamRefCommand::UnwatchPartner => own.unwatched_partner = true,
       | StreamRefCommand::Schedule(StreamRefTimer::CancellationDeadline) => own.cancel_deadline = true,
       | StreamRefCommand::Schedule(StreamRefTimer::TerminationDeadline) => own.termination_deadline = true,
+      | StreamRefCommand::CancelTimer(StreamRefTimer::CancellationDeadline) => own.cancel_deadline = false,
       | StreamRefCommand::CompleteStage | StreamRefCommand::CancelStage | StreamRefCommand::FailStage => {
         own.cancel_deadline = false;
         own.termination_deadline = false;
@@ -86,7 +87,9 @@ fn carry_out(commands: Vec<StreamRefCommand>, own: &mut Endpoint, partner: &mut 
       | other @ (StreamRefCommand::WatchPartner
       | StreamRefCommand::CancelTimer(_)
       | StreamRefCommand::PullUpstream
-      | StreamRefCommand::Schedule(StreamRefTimer::SubscriptionTimeout)) => {
+      | StreamRefCommand::BufferElement
+      | StreamRefCommand::PushDownstream
+      | StreamRefCommand::Schedule(StreamRefTimer::SubscriptionTimeout | StreamRefTimer::DemandRedelivery)) => {
         panic!("the termination exchange never issues {other:?}")
       },
     }
@@ -147,7 +150,7 @@ impl Probe {
       | "materialize" | "bugRematerialize" | "bugCheckThenSetRead" | "bugCheckThenSetWrite" => self.materialize(),
       | "resolveRef" | "bugResolveWithoutAddress" => self.resolve(args[0], args[1], args[2]),
       | "srcDownstreamCancel" | "bugCancelWithoutDeadline" => {
-        carry_out(self.source.on_downstream_cancel(0, 0), &mut self.src, &mut self.snk)
+        carry_out(self.source.on_downstream_finish(0, 0, DownstreamFinish::Cancelled), &mut self.src, &mut self.snk)
       },
       | "snkUpstreamComplete" => {
         carry_out(self.sink.on_upstream_finish(0, UpstreamFinish::Completed), &mut self.snk, &mut self.src)
@@ -226,7 +229,10 @@ impl Probe {
         | SourceRefState::Running => 0,
         | SourceRefState::WaitingForCancelAck => 1,
         | SourceRefState::Stopped => 2,
-        | state @ (SourceRefState::UpstreamCompleted | SourceRefState::UpstreamTerminated) => {
+        | state @ (SourceRefState::AwaitingPartner
+        | SourceRefState::AwaitingSubscription
+        | SourceRefState::UpstreamCompleted
+        | SourceRefState::UpstreamTerminated) => {
           panic!("the spec has no source state for {state:?}")
         },
       },

@@ -102,7 +102,7 @@ fn random_parameters_match_the_ideal_bucket() {
     );
 
     let clock = ManualClock::new(start_time);
-    let mut bucket = TokenBucket::new(capacity, period, clock.clone()).expect("the drawn parameters are valid");
+    let mut bucket = TokenBucket::new(capacity, period, clock.clone());
     bucket.init();
 
     let mut ideal_bucket = capacity;
@@ -127,7 +127,7 @@ fn random_parameters_match_the_ideal_bucket() {
         let cost = random.below(max_cost + 1);
         ideal_bucket -= cost;
         clock.set(start_time.wrapping_add(time));
-        let delay = bucket.offer(cost).expect("the drawn costs are valid");
+        let delay = bucket.offer(cost);
         next_emit = time + delay;
         if delay == 0 {
           assert!(ideal_bucket >= 0, "{context}");

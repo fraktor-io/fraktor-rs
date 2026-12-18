@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The termination exchange of the `SourceRef` stage after its partner is known
-//! (`SourceRefImpl.scala:284-348,396-481`).
+//! The states of the `SourceRef` stage and its termination exchange with the
+//! `SinkRef` partner (`SourceRefImpl.scala:87-103,284-481`).
 
 #[cfg(test)]
 #[path = "source_ref_state_test.rs"]
@@ -23,7 +23,7 @@ mod tests;
 
 use alloc::{vec, vec::Vec};
 
-use super::{StreamRefCommand, StreamRefMessage, StreamRefTimer};
+use super::{DownstreamFinish, StreamRefCommand, StreamRefMessage, StreamRefTimer};
 
 /// Where the `SourceRef` stage stands with its `SinkRef` partner.
 ///
@@ -32,6 +32,11 @@ use super::{StreamRefCommand, StreamRefMessage, StreamRefTimer};
 /// returns no command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceRefState {
+  /// The origin side: the partner is not known until its handshake.
+  AwaitingPartner,
+  /// The remote side: the partner is known and watched, its first message
+  /// is awaited.
+  AwaitingSubscription,
   /// Subscribed and receiving elements, watching the partner.
   Running,
   /// The partner completed; the buffered elements still go downstream.
@@ -46,20 +51,35 @@ pub enum SourceRefState {
 }
 
 impl SourceRefState {
-  /// Downstream cancelled without failure (`onDownstreamFinish`).
-  /// `expecting_seq_nr` goes into the `RemoteStreamCompleted` of the
-  /// cancellation exchange; `buffered` counts the elements not yet pushed.
-  pub fn on_downstream_cancel(&mut self, expecting_seq_nr: u64, buffered: usize) -> Vec<StreamRefCommand> {
+  /// Downstream finished (`onDownstreamFinish`). `expecting_seq_nr` goes into
+  /// the `RemoteStreamCompleted` of the cancellation exchange; `buffered`
+  /// counts the elements not yet pushed.
+  pub fn on_downstream_finish(
+    &mut self,
+    expecting_seq_nr: u64,
+    buffered: usize,
+    finish: DownstreamFinish,
+  ) -> Vec<StreamRefCommand> {
     match self {
-      | Self::Running => {
+      | Self::Running | Self::AwaitingSubscription => {
         *self = Self::WaitingForCancelAck;
+        let message = match finish {
+          | DownstreamFinish::Cancelled => StreamRefMessage::RemoteStreamCompleted { seq_nr: expecting_seq_nr },
+          | DownstreamFinish::Failed => StreamRefMessage::RemoteStreamFailure,
+        };
         vec![
           StreamRefCommand::UnwatchPartner,
-          StreamRefCommand::SendToPartner(StreamRefMessage::RemoteStreamCompleted { seq_nr: expecting_seq_nr }),
+          StreamRefCommand::SendToPartner(message),
           StreamRefCommand::Schedule(StreamRefTimer::CancellationDeadline),
         ]
       },
-      | Self::UpstreamCompleted => self.stop(StreamRefCommand::CompleteStage),
+      // Without setKeepGoing the interpreter finalizes the stage as soon as its
+      // only outlet closes (GraphInterpreter.scala:663-673).
+      | Self::AwaitingPartner => self.stop(StreamRefCommand::CancelStage),
+      | Self::UpstreamCompleted => self.stop(match finish {
+        | DownstreamFinish::Cancelled => StreamRefCommand::CompleteStage,
+        | DownstreamFinish::Failed => StreamRefCommand::FailStage,
+      }),
       | Self::UpstreamTerminated if buffered > 0 => Vec::new(),
       | Self::UpstreamTerminated | Self::WaitingForCancelAck => self.stop(StreamRefCommand::FailStage),
       | Self::Stopped => Vec::new(),
@@ -81,14 +101,19 @@ impl SourceRefState {
       // The partner completed while the cancellation crossed it on the wire:
       // only the Ack or the cancellation deadline moves the stage on.
       | Self::WaitingForCancelAck | Self::Stopped => Vec::new(),
-      | Self::UpstreamCompleted | Self::UpstreamTerminated => self.stop(StreamRefCommand::FailStage),
+      | Self::AwaitingPartner | Self::AwaitingSubscription | Self::UpstreamCompleted | Self::UpstreamTerminated => {
+        self.stop(StreamRefCommand::FailStage)
+      },
     }
   }
 
   /// The partner acknowledged the cancellation.
   pub fn on_ack(&mut self) -> Vec<StreamRefCommand> {
     match self {
-      | Self::WaitingForCancelAck => self.stop(StreamRefCommand::CancelStage),
+      | Self::WaitingForCancelAck => {
+        *self = Self::Stopped;
+        vec![StreamRefCommand::CancelTimer(StreamRefTimer::CancellationDeadline), StreamRefCommand::CancelStage]
+      },
       | Self::Stopped => Vec::new(),
       | _ => self.stop(StreamRefCommand::FailStage),
     }
@@ -97,26 +122,49 @@ impl SourceRefState {
   /// The watched partner terminated (`Terminated(partner)`).
   pub fn on_partner_terminated(&mut self) -> Vec<StreamRefCommand> {
     match self {
-      | Self::Running | Self::UpstreamCompleted | Self::WaitingForCancelAck => {
+      | Self::AwaitingSubscription | Self::Running | Self::UpstreamCompleted | Self::WaitingForCancelAck => {
         *self = Self::UpstreamTerminated;
         vec![StreamRefCommand::Schedule(StreamRefTimer::TerminationDeadline)]
       },
-      | Self::UpstreamTerminated => self.stop(StreamRefCommand::FailStage),
+      | Self::AwaitingPartner | Self::UpstreamTerminated => self.stop(StreamRefCommand::FailStage),
       | Self::Stopped => Vec::new(),
     }
   }
 
-  /// A scheduled deadline fired.
+  /// A scheduled timer fired. The subscription timeout fails only a stage
+  /// that is not yet subscribed; the demand redelivery is the stage's own.
   pub fn on_timer(&mut self, timer: StreamRefTimer) -> Vec<StreamRefCommand> {
     match (*self, timer) {
+      | (Self::Stopped, _) | (_, StreamRefTimer::DemandRedelivery) => Vec::new(),
+      | (Self::AwaitingPartner | Self::AwaitingSubscription, StreamRefTimer::SubscriptionTimeout) => {
+        *self = Self::Stopped;
+        vec![StreamRefCommand::FailStage]
+      },
+      | (_, StreamRefTimer::SubscriptionTimeout) => Vec::new(),
       | (Self::WaitingForCancelAck, StreamRefTimer::CancellationDeadline) => self.stop(StreamRefCommand::CancelStage),
-      | (Self::Stopped, _) => Vec::new(),
       | _ => self.stop(StreamRefCommand::FailStage),
     }
   }
 
+  /// The partner failed (`RemoteStreamFailure`), or a message broke the
+  /// protocol: a sequence gap, an unexpected sender or a message the state
+  /// does not allow.
+  pub fn fail(&mut self) -> Vec<StreamRefCommand> {
+    match self {
+      | Self::Stopped => Vec::new(),
+      | _ => self.stop(StreamRefCommand::FailStage),
+    }
+  }
+
+  // A stage that stops before it is subscribed no longer waits for the
+  // subscription timeout.
   fn stop(&mut self, command: StreamRefCommand) -> Vec<StreamRefCommand> {
+    let subscribed = !matches!(self, Self::AwaitingPartner | Self::AwaitingSubscription);
     *self = Self::Stopped;
-    vec![command]
+    if subscribed {
+      vec![command]
+    } else {
+      vec![StreamRefCommand::CancelTimer(StreamRefTimer::SubscriptionTimeout), command]
+    }
   }
 }

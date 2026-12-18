@@ -29,12 +29,18 @@ fn publish_requires_both_success_and_evidence() {
 }
 
 #[test]
-fn only_workflow_checker_runs_as_cargo() {
+fn only_xtask_checkers_run_as_cargo() {
   let script = include_str!("../../../../scripts/check_fast_gates.sh");
   let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
+  let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
-  assert_eq!(calls, [invocation, &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#)]);
+  assert_eq!(calls, [
+    invocation,
+    links,
+    &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
+    &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
+  ]);
 }
 
 #[test]
@@ -54,8 +60,7 @@ fn workflow_and_local_drift_are_rejected() {
   let script = "scripts/check_pr.sh";
   let ci = ".github/workflows/ci.yml";
   let draft = ".github/workflows/draft-ready.yml";
-  let agent = ".github/workflows/pr-agent.yml";
-  let signal = ".github/workflows/pr-agent-signal.yml";
+  let quint = ".github/workflows/quint-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
@@ -81,47 +86,8 @@ fn workflow_and_local_drift_are_rejected() {
       "routing=false",
     ),
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
-    (".github/workflows/pr-agent.yml", "fraktor-pr-agent", "fraktor-pr", "runner or event contract changed"),
-    (".github/workflows/pr-agent.yml", "needs: authorize", "needs: []", "runner or event contract changed"),
-    (signal, "[opened, reopened]", "[opened, reopened, ready_for_review]", "runner or event contract changed"),
-    (signal, "[opened, reopened]", "[opened, reopened, synchronize]", "runner or event contract changed"),
-    (agent, ".state == \"open\" and .base", ".base", "PR authorization changed"),
-    (agent, " and .base.ref == \"main\")", ")", "PR authorization changed"),
-    (agent, "\"$head_repo\" == \"$GITHUB_REPOSITORY\"", "-n \"$head_repo\"", "PR authorization changed"),
-    (agent, "\"open\" and .base", "\"open\" and .draft == false and .base", "PR authorization changed"),
-    (agent, "--connect-timeout 3 --max-time 5 ", "", "missing preflight or isolation"),
-    (agent, "exec >/dev/null 2>&1\n", "", "missing preflight or isolation"),
-    (agent, "for attempt in 1 2; do", "for attempt in 1 2 3; do", "missing preflight or isolation"),
-    (agent, "-o pipefail {0}", "-eo pipefail {0}", "without errexit"),
-    (
-      agent,
-      "diagnose warning \"$reason\"\n            exit 0",
-      "diagnose warning \"$reason\"\n            exit 1",
-      "missing preflight or isolation",
-    ),
-    (
-      agent,
-      "failed command=$command\"\n",
-      "failed command=$command\"\n                exit 1\n",
-      "advisory failure can fail main",
-    ),
-    (
-      agent,
-      "*) exit 0 ;;\n          esac\n          python3",
-      "*) exit 1 ;;\n          esac\n          python3",
-      "advisory failure can fail main",
-    ),
-    (agent, "reason=endpoint_timeout ;;", "reason=timeout ;;", "diagnostic endpoint_timeout is not emitted"),
-    (agent, "/models\" 3>&-)", "/models\")", "missing preflight or isolation"),
-    (agent, "sleep 10 3>&-", "sleep 10", "client keeps fd 3"),
-    (agent, "curl_exit=0 reason=\n", "curl_exit=0 reason=\n          probe=\"$(python3 -V)\"\n", "client keeps fd 3"),
-    (agent, "\"$command\" 3>&-; then", "\"$command\"; then", "client keeps fd 3"),
-    (
-      agent,
-      "exec >/dev/null 2>&1\n",
-      "exec >/dev/null 2>&1\n          echo \"$endpoint\" >&3\n",
-      "unreviewed runner output",
-    ),
+    (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
+    (quint, r#""linux", "fraktor-mq""#, r#""linux", "fraktor-pr""#, "runner or event contract changed"),
     (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),
     (draft, "          permission-pull-requests: write\n", "", "draft-ready.yml: app token lacks pull-requests: write"),
     (draft, "permission-contents: write", "permission-contents: read", "app token lacks contents: write"),

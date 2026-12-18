@@ -216,7 +216,7 @@ CI はアーカイブを展開する前に、対象アーキテクチャの2フ�
 
 Spark のイメージにバイナリと依存パッケージがそろい、Aeneas のタグと Lean のツールチェーンが設定と一致するときは、その環境を再利用する。タグやツールチェーンが変わると、対応するイメージが用意されるまでアーカイブで検証する。
 
-ローカルで検証するときは、実行するマシン向けの Aeneas を `tools/lean/.aeneas` に用意する。Charon、Aeneas、Lake は `tools/lean/scripts/build.sh` を通して実行する。リポジトリのルートで `bash tools/lean/scripts/build.sh lake build` を実行すると証明をビルドできる。 [Lean のローカル実行時の計算資源保護](../guides/lean-aeneas.md#6-ローカル実行時の計算資源保護)
+ローカルで検証するときは、実行するマシン向けの Aeneas を `tools/lean/.aeneas` に用意する。Charon、Aeneas、Lake は `tools/lean/scripts/build.sh` を通して実行する。リポジトリのルートで `bash tools/lean/scripts/build.sh lake build` を実行すると証明をビルドできる。 [Lean のローカル実行時の計算資源保護](../guides/lean-aeneas.ja.md#6-ローカル実行時の計算資源保護)
 
 ## `TokenBucket::offer` の試行
 
@@ -224,7 +224,7 @@ Spark のイメージにバイナリと依存パッケージがそろい、Aenea
 
 ### Aeneas が扱えたもの
 
-- **`&mut self`**：Aeneas は `offer` を、元の `self` を受け取り、戻り値と更新後の `self` の組を返す純粋な関数に訳した（`offer : Clock C → TokenBucket C → I64 → Result (Result I64 TokenBucketError × TokenBucket C)`）。手で書き足したものはない。
+- **`&mut self`**：Aeneas は `offer` を、元の `self` を受け取り、戻り値と更新後の `self` の組を返す純粋な関数に訳した（`offer : Clock C → TokenBucket C → I64 → Result (I64 × TokenBucket C)`）。手で書き足したものはない。#50 以降、負のコストの `assert!` は `massert (cost >= 0#i64)` に訳される。
 - **時計の trait `Clock`（`Send + Sync` を親に持つ）**：`monotonic` を持つ構造体 `Clock C` になり、`offer` の引数として明示的に渡される。`Send` と `Sync` は消えた。`C` は型の引数になった。証明は、時計の実装を問わず、任意の `Clock C` について成り立つ。
 - **外部の模型**：`axiom` は `Duration` と `Duration::as_nanos` の2件だけだった。`round_up` の模型を `CoreTime.lean` に切り出し、両方で使う。新しく書いた模型はない。
 
@@ -234,7 +234,7 @@ Spark のイメージにバイナリと依存パッケージがそろい、Aenea
 
 | 定理 | 示すこと | `token_bucket.qnt` の対応 |
 |---|---|---|
-| `offer_negative` | `cost < 0` なら、状態を変えずに `NegativeCost` を返す | （仕様の外。Rust の単体試験の範囲） |
+| `offer_negative` | `cost < 0` なら、時計を読む前に `assertionFailure` で失敗する（Rust の panic、#50） | （仕様の外。Rust の単体試験の範囲） |
 | `offer_keeps_state` | `0 < period`、`0 ≤ available ≤ capacity`、`0 ≤ cost` のとき、時計がどんな値を返しても（時刻の差が `i64` で一回りしても）、`offer` は panic せず、後でも `0 ≤ available ≤ capacity` が成り立つ。`capacity` と `period` は変わらない | `availableWithinCapacity` |
 | `offer_step` | 一回りがないとき（呼び出し側が `last_update` より前に offer しない、経過時間・`2 * period`・`cost * period`・`now + cost * period` が `i64` に収まる）、`offer` は `offerWith("none", cost)` の遷移そのものになる。経過時間を `e`、到着後の数を `A = min(available + e / period, capacity)` とすると、`cost ≤ A` なら delay 0・`available = A - cost`・`last_update = last_update + (e / period) * period`。そうでなければ delay `(cost - A) * period - e % period`・`available = 0`・`last_update = last_update + (e / period + cost - A) * period` | `offerWith("none", cost)` |
 | `offer_qnt_invariants` | `offer_step` から、`lastRemaining = cost - A` として4つの不変条件を導く | `availableWithinCapacity`、`lastUpdateOnGrid`、`delayNonNegative`、`delayIsEarliest` |

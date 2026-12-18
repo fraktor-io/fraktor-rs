@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/coverage_badge.qnt",
+  "main": "coverage_badge",
+  "invariant": "safe",
+  "max_steps": 6,
+  "timeout_sec": 30,
+  "full_max_steps": 12,
+  "full_timeout_sec": 90
+}

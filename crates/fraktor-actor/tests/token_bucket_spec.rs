@@ -32,9 +32,9 @@
 // original sets them, and the time arithmetic in the test wraps, as the
 // original's `Long` arithmetic does.
 //
-// The original's `require` and cost check throw `IllegalArgumentException`.
-// The port's constructor and `offer` return `Err(TokenBucketError::..)`
-// instead; no case here passes an invalid input, so the cases unwrap.
+// The original's `require` and cost check throw `IllegalArgumentException`;
+// the port's constructor and `offer` panic with the same messages. No case
+// here passes an invalid input.
 
 use std::{
   sync::{
@@ -78,7 +78,7 @@ struct TestBucket {
 impl TestBucket {
   fn new(capacity: i64, period: i64) -> Self {
     let clock = ManualClock::new(0);
-    let bucket = TokenBucket::new(capacity, period, clock.clone()).expect("the case's parameters are valid");
+    let bucket = TokenBucket::new(capacity, period, clock.clone());
     Self { clock, bucket }
   }
 
@@ -87,7 +87,7 @@ impl TestBucket {
   }
 
   fn offer(&mut self, cost: i64) -> i64 {
-    self.bucket.offer(cost).expect("the case's costs are valid")
+    self.bucket.offer(cost)
   }
 
   fn set_time(&self, time: i64) {

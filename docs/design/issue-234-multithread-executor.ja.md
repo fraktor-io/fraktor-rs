@@ -433,7 +433,7 @@ kernel と adaptor の境目は、次の 2 つだけである（§3.8 の工夫 
 | Pinned | 専用のスレッド 1 本 | 専用の常駐のタスク 1 本（止まって待つアクターなら `spawn_blocking` の上のスレッド） | 専用の静的なタスク 1 本 |
 | 止まって待つアクター | Pinned か、別の dispatcher に置く | `spawn_blocking` で回す dispatcher に置く（Pekko の blocking 用の dispatcher と同じ考え） | 置かない（待つときは `.await` を使うアクターにする話で、この設計の範囲の外） |
 | `LockFactory` | std の `Mutex` か `parking_lot` | std と同じ | `CriticalSectionRawMutex`、`ThreadModeRawMutex` に、再入を断る印を足したもの（§11.10 の `RawLock`） |
-| 原子操作、Arc | core（`portable-atomic` はそのまま core の命令になる） | 同じ | 段 0 の thumbv7em では、`portable-atomic` の 64 ビット更新用スピンロックに割り込みから再入すると止まる問題があった（[Issue #263](https://github.com/fraktor-io/fraktor-rs/issues/263)）。64 ビットの原子操作がない target では、C1 の 3 用途のカウンターを critical section 内で更新する。アプリケーションは HAL や `cortex-m` などの排他実装を最終バイナリに組み込む。単一コア Cortex-M では、区間に入るときに採番を呼びうる通常割り込みをマスクし、区間を出るときに元のマスク状態に戻す。割り込み入力は [#263 の設計](issue-263-id-allocation.md) §4 の順序で検証する。Cortex-M 実機での進行と割り込みの保留時間は未確認。CAS の無い target（thumbv6m、RP2040）は段 0b（#243）のあとで、`portable-atomic` の critical-section と `portable_atomic_util::Arc` |
+| 原子操作、Arc | core（`portable-atomic` はそのまま core の命令になる） | 同じ | 段 0 の thumbv7em では、`portable-atomic` の 64 ビット更新用スピンロックに割り込みから再入すると止まる問題があった（[Issue #263](https://github.com/fraktor-io/fraktor-rs/issues/263)）。64 ビットの原子操作がない target では、C1 の 3 用途のカウンターを critical section 内で更新する。アプリケーションは HAL や `cortex-m` などの排他実装を最終バイナリに組み込む。単一コア Cortex-M では、区間に入るときに採番を呼びうる通常割り込みをマスクし、区間を出るときに元のマスク状態に戻す。割り込み入力は [#263 の設計](issue-263-id-allocation.ja.md) §4 の順序で検証する。Cortex-M 実機での進行と割り込みの保留時間は未確認。CAS の無い target（thumbv6m、RP2040）は段 0b（#243）のあとで、`portable-atomic` の critical-section と `portable_atomic_util::Arc` |
 | `MessageQueueFactory` | kernel の既定の列。段 5 でロックを使わない列に替えられる（§3.8 の工夫 3） | 同じ | 固定長の列（`heapless` の類。満杯は push の待ち時間 0 の bounded と同じく dead letters） |
 | `Clock` | `SystemClock`（今のもの） | `tokio::time::Instant` | `embassy_time::Instant` |
 | `Scheduler` | タイマーのスレッド | `tokio::time::sleep` を待つタスク | タイマーの列を持つ静的なタスクが `embassy_time::Timer` で待つ |
@@ -1173,7 +1173,7 @@ bot の記録 `pr236-design-rereview3.md` にある。M1 と M2 はオーナー�
 再レビュー 5：固定 `b6d15d9`、2026-11-26、判定は承認。レポートは bot の記録 `pr236-design-rereview5.md` にある。低の 3 件は、次のとおり段の issue を切るときに直す（L1 の backend は、§10 の 17 にも書き添えた）。
 
 - L1：仕様を深く流す手順に、`--backend=typescript` を書く（既定の rust の backend は、この仕様で 25 手を超えると quint の実行時エラーで落ちることがある。CI の 20 手には当たらない）。段 2 の issue を切るときに直す
-- L2：満杯の待ちから起きた送り手は、門の中で「閉じたか」に加えて「まだ空きがあるか」も見直し、空きが無ければ残りの待ち時間でもう一度待つ。閉じる側は、閉じたときに待っている送り手を起こす。段 5 の issue を切るときに直す。段 5b（#1223）の形は [`issue-1223-blocking-bounded-queue.md`](issue-1223-blocking-bounded-queue.md)
+- L2：満杯の待ちから起きた送り手は、門の中で「閉じたか」に加えて「まだ空きがあるか」も見直し、空きが無ければ残りの待ち時間でもう一度待つ。閉じる側は、閉じたときに待っている送り手を起こす。段 5 の issue を切るときに直す。段 5b（#1223）の形は [`issue-1223-blocking-bounded-queue.ja.md`](issue-1223-blocking-bounded-queue.ja.md)
 - L3：`Again` の積み直しで `execute` が `Rejected` を返したときも、§3.5 の扱い（1 回だけ試し直し、だめなら bit を下ろしてエラー）にそろえると、`MailboxRun` の行に書く。段 2 の issue を切るときに直す
 
 ### 11.9 段 0 のあとの直し
@@ -4640,7 +4640,7 @@ PR の本文に入れる文：
 への応答も実装済みである。
 [戦略の初期化](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs#L155-L163)
 [失敗の判断](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/crates/fraktor-actor/src/kernel/executor/executor_value.rs#L6857-L6926)
-[通常の終了処理](issue-271-terminate-hooks.md)
+[通常の終了処理](issue-271-terminate-hooks.ja.md)
 [監督と Identify の差異表](https://github.com/fraktor-io/fraktor-rs/blob/74ebe2fcdfbeb4aea26ae11e8ef54a4eb09512a4/docs/pekko-differences.md#L81-L85)
 
 ##### #417 の試験が確かめた範囲

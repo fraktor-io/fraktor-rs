@@ -14,6 +14,7 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 [![Dependabot Alerts](https://img.shields.io/badge/dependabot-alerts-025e8c.svg)](https://github.com/fraktor-io/fraktor-rs/security/dependabot)
 [![Lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
 [![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/coverage.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
 
 > **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクター・ストリーム・リモート・永続化の各カーネルとドメイン crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.md) で管理しています。
@@ -170,14 +171,14 @@ fn main() {
 
 - ドキュメントサイト: [docs.fraktor.io](https://docs.fraktor.io/)（ソースは [website/docs/index.ja.md](website/docs/index.ja.md)）
 - リリースノート: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
-- 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)（[English](docs/guides/README.md)）
-- 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)（[English](examples/README.md)）
+- 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)
+- 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)
 - Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.md)
 - 構造チェッカー（`syn-check`）: [tools/syn-check/README.md](tools/syn-check/README.md)
-- ファジング対象一覧: [fuzz/README.ja.md](fuzz/README.ja.md)（[English](fuzz/README.md)）
+- ファジング対象一覧: [fuzz/README.ja.md](fuzz/README.ja.md)
 - サブシステム設計計画: [actor-typed](docs/design/actor-typed-plan.ja.md)、[stream](docs/design/stream-port-plan.ja.md)、[remote](docs/design/remote-port-plan.md)
 - 進捗台帳: [ledger/README.md](ledger/README.md)
-- ビルドと検査の規約: [AGENTS.ja.md](AGENTS.ja.md)（[English](AGENTS.md)）
+- ビルドと検査の規約: [AGENTS.ja.md](AGENTS.ja.md)
 
 ## 困ったときは
 
@@ -186,7 +187,7 @@ fn main() {
 
 ## 参加する
 
-[AGENTS.ja.md](AGENTS.ja.md)（[English](AGENTS.md)）に変更が従う規約をまとめています。規約ごとに、それを確かめるローカルのコマンドを表で対応づけています。Pekko v2.0.0 の意味論を基準とし、各ケースは実装の前にテストを書きます。
+[AGENTS.ja.md](AGENTS.ja.md)に変更が従う規約をまとめています。規約ごとに、それを確かめるローカルのコマンドを表で対応づけています。Pekko v2.0.0 の意味論を基準とし、各ケースは実装の前にテストを書きます。
 
 ## 謝辞
 

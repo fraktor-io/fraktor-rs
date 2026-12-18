@@ -35,9 +35,9 @@
 
 ## 関連ドキュメントと検証スクリプト
 
-- [GitHub Actions ワークフロー設計](workflows/README.ja.md)（[English](workflows/README.md)）: 3 層の実行モデル、25 ワークフロー一覧表、5 つの設計解説。
-- [GitHub 運用ガイド](../docs/guides/github-workflow.ja.md)（[English](../docs/guides/github-workflow.md)）: Issue、PR、レビュースレッド、マージキューの共通ルール。
-- [PR 前検証と強制ルール](../docs/guides/enforcement.ja.md)（[English](../docs/guides/enforcement.md)）: CI の fast gates と同等のローカル検証手順。
+- [GitHub Actions ワークフロー設計](workflows/README.ja.md): 3 層の実行モデル、25 ワークフロー一覧表、5 つの設計解説。
+- [GitHub 運用ガイド](../docs/guides/github-workflow.ja.md): Issue、PR、レビュースレッド、マージキューの共通ルール。
+- [PR 前検証と強制ルール](../docs/guides/enforcement.ja.md): CI の fast gates と同等のローカル検証手順。
 - [`scripts/check_workflows.py`](../scripts/check_workflows.py): トリガー、並列実行制御、Windows シェル指定、`needs` のスキップ伝播、`rust-cache` 保存方針、`check_pr.sh` との整合を検査する静的リンター。
 - [`scripts/detect_docs_ci_changes.py`](../scripts/detect_docs_ci_changes.py) は変更ファイルに応じて Docs CI のジョブを選びます。
 - [`scripts/check_fast_gates.sh`](../scripts/check_fast_gates.sh) と [`scripts/check_pr.sh`](../scripts/check_pr.sh): CI ゲートに対応するローカル検証スクリプト。
