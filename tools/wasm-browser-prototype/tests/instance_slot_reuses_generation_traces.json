@@ -1,0 +1,10 @@
+{
+"refusesBusyAndOldCreatesTest":[
+  {"action":"init","active":0,"generation":0,"phase":"empty","refused":0,"stale":0,"terminated":0},
+  {"action":"create","active":1,"generation":1,"phase":"running","refused":0,"stale":0,"terminated":0},
+  {"action":"create","active":1,"generation":2,"phase":"running","refused":1,"stale":0,"terminated":0},
+  {"action":"requestStop","active":1,"generation":1,"phase":"stopping","refused":1,"stale":0,"terminated":0},
+  {"action":"pump","active":0,"generation":1,"phase":"empty","refused":1,"stale":0,"terminated":1},
+  {"action":"create","active":1,"generation":1,"phase":"running","refused":1,"stale":0,"terminated":1},
+  {"action":"create","active":1,"generation":3,"phase":"running","refused":2,"stale":0,"terminated":1}]
+}

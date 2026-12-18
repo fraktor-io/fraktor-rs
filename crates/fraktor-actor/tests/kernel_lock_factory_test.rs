@@ -27,7 +27,9 @@ use std::{
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, StdLockFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_adaptor_std::{
+  condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory, StdLockFactory,
+};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},

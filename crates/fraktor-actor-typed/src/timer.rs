@@ -16,10 +16,10 @@
 
 //! Timer scheduling surface for typed actors (`Behaviors::with_timers`).
 
-mod timer_key;
-mod timer_mode;
-mod timer_scheduler;
+mod key;
+mod mode;
+mod scheduler;
 
-pub use timer_key::TimerKey;
-pub use timer_mode::TimerMode;
-pub use timer_scheduler::TimerScheduler;
+pub use key::TimerKey;
+pub use mode::TimerMode;
+pub use scheduler::TimerScheduler;

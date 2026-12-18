@@ -31,7 +31,7 @@ use jiff::{tz::TimeZone, Timestamp};
 
 use fraktor_actor_port::{CompletionSignal, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal};
 
-use crate::{condvar_completion_signal::CondvarCompletionSignal, CondvarSignal};
+use crate::condvar::{CondvarCompletionSignal, CondvarSignal};
 
 #[cfg(test)]
 #[path = "host_test.rs"]
