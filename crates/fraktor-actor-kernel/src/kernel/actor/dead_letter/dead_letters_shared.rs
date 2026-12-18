@@ -40,7 +40,7 @@ use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventStreamBusWeak;
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ResetRestartCount, StartChild};
+use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::DeadLetterTrampoline;

@@ -19,7 +19,7 @@
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
 use crate::kernel::actor::{Actor, ActorContext, Terminated};
 use crate::kernel::message::Message;
-use crate::kernel::pattern::BackoffCore;
+use crate::kernel::pattern::backoff::BackoffCore;
 use crate::kernel::sync::Arc;
 
 pub(crate) type FinalStopPredicate = dyn Fn(&Message) -> bool + Send + Sync;
