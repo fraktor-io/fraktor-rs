@@ -194,10 +194,13 @@ if [ -s "$task_manifest" ]; then
     fi
     export UV_OFFLINE=1
   fi
-  # The ledger tools read Scala originals through the xtask binary at the fixed path
-  # ledger/tools/ledger_scala_cases.py runs (#1183), so build it before the parallel phase.
+  # The ledger tools read Scala originals through the xtask binary that
+  # ledger/tools/ledger_scala_cases.py runs (#1183). Gate tasks in the parallel phase run cargo on
+  # the same target directory and rewrite target/debug/xtask, so install a copy here under a root
+  # no other cargo command writes; cargo install replaces it in one step under a running caller.
   if selected python || selected ledger; then
-    cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --target-dir tools/xtask/target
+    cargo install --locked --debug --path tools/xtask/xtask --bin xtask \
+      --root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target
   fi
   if [ -f "$repo_root/scripts/run_fast_gates_parallel.py" ]; then
     python3 "$repo_root/scripts/run_fast_gates_parallel.py" < "$task_manifest"

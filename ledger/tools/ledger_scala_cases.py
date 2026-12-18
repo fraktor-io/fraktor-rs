@@ -1,8 +1,8 @@
 """Scala original case reading for the ledger checks (issue #225, #1846, #1183).
 
 The reader is ``xtask ledger-scala-cases read`` (tools/xtask/ledger-scala-cases-domain). The serial
-warm-up of scripts/check_fast_gates.sh builds the binary; this module only runs it, and #1226
-removes it when the callers move to Rust.
+warm-up of scripts/check_fast_gates.sh installs the binary under a root no other cargo command
+writes; this module only runs it, and #1226 removes it when the callers move to Rust.
 """
 
 import json
@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-_XTASK = Path(__file__).resolve().parents[2] / "tools/xtask/target/debug/xtask"
+_XTASK = Path(__file__).resolve().parents[2] / "tools/xtask/target/ledger-scala-cases/bin/xtask"
 
 
 class ScalaCases(NamedTuple):
@@ -26,5 +26,5 @@ class ScalaCases(NamedTuple):
 def read_scala_cases(path, *, require_heading=False):
     """Run ``xtask ledger-scala-cases read`` on path; removed by #1226."""
     args = [str(_XTASK), "ledger-scala-cases", "read", str(path)] + ["--require-heading"] * require_heading
-    out = json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
+    out = json.loads(subprocess.run(args, check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     return ScalaCases(None if out["cases"] is None else {tuple(case) for case in out["cases"]}, out["unreadable"])

@@ -17,9 +17,12 @@ fn problems(script: &str, python: &str) -> Vec<String> {
     problems.push(format!("{exec} is a path cargo writes, so a parallel gate task can replace it under a caller"));
   }
   let parallel = script.find("run_fast_gates_parallel.py").unwrap_or(script.len());
-  let installs = script[..parallel].lines().any(|l| l.trim_start().starts_with("mv ") && l.trim_end().ends_with(exec));
+  let serial = script[..parallel].replace("\\\n", " ");
+  let installs = exec.strip_suffix("/bin/xtask").is_some_and(|root| {
+    serial.lines().any(|l| l.trim_start().starts_with("cargo install ") && l.contains(&format!("--root {root} ")))
+  });
   if !installs {
-    problems.push(format!("check_fast_gates.sh does not move the binary into {exec} before the parallel phase"));
+    problems.push(format!("check_fast_gates.sh does not install the binary at {exec} before the parallel phase"));
   }
   problems
 }
@@ -41,6 +44,6 @@ fn running_the_binary_cargo_builds_is_rejected() {
                 scripts/run_fast_gates_parallel.py\n";
   assert_eq!(problems(script, &python), vec![
     "tools/xtask/target/debug/xtask is a path cargo writes, so a parallel gate task can replace it under a caller",
-    "check_fast_gates.sh does not move the binary into tools/xtask/target/debug/xtask before the parallel phase",
+    "check_fast_gates.sh does not install the binary at tools/xtask/target/debug/xtask before the parallel phase",
   ]);
 }
