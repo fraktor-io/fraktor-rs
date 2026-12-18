@@ -3657,5 +3657,23 @@
       "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
     ],
     "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
+  },
+  "remote-watcher-runtime": {
+    "mbt": [
+      "remote-watcher"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#countsNonNegative",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#zeroWatchedExcludedFromHeartbeats",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#singleAddressTerminated",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#quarantineBlocksRecovery",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#publicationSerialized",
+      "crates/fraktor-remote-kernel/specs/remote_watcher.qnt#stoppedRejectsCommands"
+    ],
+    "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
+  },
+  "remote-watcher-pending": {
+    "exclude": "pending-issue:#464",
+    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics are covered by the RemoteWatcherSpec port and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
   }
 }
