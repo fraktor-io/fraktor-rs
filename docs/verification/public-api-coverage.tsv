@@ -16,9 +16,9 @@ pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::read_frames_into(
 pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
-pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-condvar-thread-pool-factories-pending
-pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-condvar-thread-pool-factories-pending
-pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-condvar-thread-pool-factories-pending
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::autoreceive(&self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::defaults() -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::event_stream(&self) -> bool	gap-actor-executor
@@ -1840,9 +1840,9 @@ pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::policy(&self) -> IdGene
 pub fn fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError::policy(&self) -> IdGeneratorPolicy	gap-host-sync
 pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> Arc<dyn ShutdownHooks>	coordinated-shutdown-hooks
 pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-thread-pool-executor
-pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_dispatcher() -> Self	std-condvar-thread-pool-factories-pending
-pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::internal_dispatcher() -> Self	std-condvar-thread-pool-factories-pending
-pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-condvar-thread-pool-factories-pending
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_dispatcher() -> Self	std-scaled-dispatcher-factories
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::internal_dispatcher() -> Self	std-scaled-dispatcher-factories
+pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-scaled-pool-size
 pub fn fraktor_actor_adaptor_std::user_name() -> Option<String>	gap-host-sync
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::new() -> Self	tokio-channel
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::signal(&self) -> Arc<TokioSignal>	tokio-channel
@@ -7875,16 +7875,16 @@ pub struct fraktor_actor_adaptor_std::StdThreadFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SystemClock	gap-host-sync
 pub struct fraktor_actor_adaptor_std::UnwindCatcher	gap-host-sync
 pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueCondition	std-condvar-queue-condition
-pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory	std-condvar-thread-pool-factories-pending
+pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory	std-condvar-factories
 pub struct fraktor_actor_adaptor_std::condvar::CondvarSignal	std-condvar-signal
-pub struct fraktor_actor_adaptor_std::condvar::CondvarSignalFactory	std-condvar-thread-pool-factories-pending
+pub struct fraktor_actor_adaptor_std::condvar::CondvarSignalFactory	std-condvar-factories
 pub struct fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration	gap-host-sync
 pub struct fraktor_actor_adaptor_std::dns::UnsupportedHostDnsPlatformError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::RandomIdGenerator	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor	std-thread-pool-executor
-pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-condvar-thread-pool-factories-pending
+pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-thread-pool-factory
 pub struct fraktor_actor_adaptor_tokio::TokioChannel<E>	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioClock	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSignal	gap-host-sync
