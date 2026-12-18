@@ -6,7 +6,7 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope, sync::Arc};
 use fraktor_actor_port::{Transport, WakeSignal};
 
-use super::{no_std_transport::NoStdTransport, no_std_wake_signal::NoStdWakeSignal};
+use super::{NoStdTransport, NoStdWakeSignal};
 
 /// Single-context `ShardBoundary` for `no_std` targets.
 pub struct NoStdBoundary {
