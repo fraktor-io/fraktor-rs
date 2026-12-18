@@ -23,8 +23,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_remote_adaptor_std::{
-  RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer, StdTcpConnection, StdTcpListener, TcpBindConfig,
-  TcpTransportError, TracingFlightRecorder,
+  tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
+  RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer, TracingFlightRecorder,
 };
 use fraktor_remote_port::{
   FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,

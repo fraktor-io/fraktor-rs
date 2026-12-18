@@ -10,14 +10,6 @@ from pathlib import Path
 
 EXCLUDED_DIRS = frozenset({".git", "node_modules", "target", "pekko", ".aeneas"})
 
-# `.qnt` files that Apalache does not check, by a recorded decision: spec path -> the
-# design document that names the spec and says why (#1743). The exemption holds only
-# while that document names the spec.
-APALACHE_EXEMPT_QNT_SPECS = {
-    "crates/fraktor-actor/specs/actor_termination.qnt": "docs/design/issue-1743-actor-termination-apalache.md",
-    "crates/fraktor-actor/specs/actor_termination_tests.qnt": "docs/design/issue-1743-actor-termination-apalache.md",
-}
-
 SPEC_LOCATION_RE = re.compile(r"^(?:crates|tools)/[^/]+/specs/.+\.qnt$")
 QNT_IMPORT_RE = re.compile(r'\bimport\b[^\n]*\bfrom\s+"([^"]+)"')
 QNT_ACTION_OR_RUN_RE = re.compile(r"\b(?:action|run)\s+[A-Za-z_][A-Za-z0-9_]*\b")
@@ -216,15 +208,6 @@ def qnt_has_run(root: Path, spec_path: Path, run_name: str) -> bool:
     return False
 
 
-def is_documented_apalache_exemption(root: Path, rel_path: str) -> bool:
-    """Return True iff `rel_path` is exempt from `quint-verify/` and its document still names it."""
-    doc_rel = APALACHE_EXEMPT_QNT_SPECS.get(rel_path)
-    if not doc_rel:
-        return False
-    doc_path = root / doc_rel
-    return doc_path.is_file() and rel_path in doc_path.read_text(encoding="utf-8")
-
-
 def check_qnt_files(
     root: Path,
     replay_specs: set[str],
@@ -256,8 +239,6 @@ def check_qnt_files(
         missing = [
             name for name, reg in (("mbt-replays", replay_specs), ("quint-verify", quint_specs)) if rel not in reg
         ]
-        if is_documented_apalache_exemption(root, rel):
-            missing = [name for name in missing if name != "quint-verify"]
         if missing:
             fail(violations, "UNREGISTERED_QNT", rel, f"executable `.qnt` is missing from {', '.join(missing)}")
 

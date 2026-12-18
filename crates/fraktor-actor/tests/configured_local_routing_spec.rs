@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::{DispatcherConfig, DispatcherKind, Dispatchers},
   message::Message,
-  routing::{CustomRoutee, GetRoutees, Routee, Routees, Router, RoutingLogic},
+  routing::{management::GetRoutees, management::Routees, CustomRoutee, Routee, Router, RoutingLogic},
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

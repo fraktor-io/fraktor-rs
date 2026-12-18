@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0 Timers.scala, timeout exception subclasses and FiniteDuration text.
 module stream_timeout_error {
   var nanos: int

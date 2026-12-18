@@ -37,6 +37,10 @@ name = "workflow_routing_mbt"
 path = "xtask/tests/workflow_routing_mbt.rs"
 
 [[test]]
+name = "ledger_scala_cases_lines_mbt"
+path = "xtask/tests/ledger_scala_cases_lines_mbt.rs"
+
+[[test]]
 name = "lean_layer1_mbt"
 path = "xtask/tests/lean_layer1_mbt.rs"
 
