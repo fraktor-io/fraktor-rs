@@ -937,7 +937,7 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	g
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::inlet(&self) -> Inlet<In>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::new(inlet: Inlet<In>, outlet: Outlet<Out>) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::outlet(&self) -> Outlet<Out>	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	stream-graph-build-status
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::id(self) -> InletId	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::new(stage: usize, port: usize) -> Self	gap-stream-runtime
@@ -1715,7 +1715,7 @@ pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult	st
 pub enum fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::hub::HubPeerStatus	stream-hub
 pub enum fraktor_stream_kernel::kernel::hub::HubPoll<T>	stream-hub
-pub enum fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState	stream-connection-snapshot
 pub enum fraktor_stream_kernel::kernel::io::NextParseStep<T>	data-value
 pub enum fraktor_stream_kernel::kernel::io::ParseError	data-value
 pub enum fraktor_stream_kernel::kernel::io::Truncation	stream-compression-stage
@@ -1773,7 +1773,7 @@ pub enum fraktor_stream_kernel_domain::file_io::DispatcherSelection	data-value
 pub enum fraktor_stream_kernel_domain::framing::LengthFieldDecision	data-value
 pub enum fraktor_stream_kernel_domain::framing::OuterByteClass	data-value
 pub enum fraktor_stream_kernel_domain::graph_ops::BidiTermination	stream-bidi-termination-decision
-pub enum fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus	stream-graph-build-status
 pub enum fraktor_stream_kernel_domain::graph_ops::GraphWiringError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::InterleaveConfigError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::OrElseInput	stream-or-else-input-decision
@@ -1785,7 +1785,7 @@ pub enum fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind	gap-s
 pub enum fraktor_stream_kernel_domain::lifecycle::IteratorCompletion	stream-iterator-completion
 pub enum fraktor_stream_kernel_domain::lifecycle::StageOutcome	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::port::PortEvent	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::port::PortPhase	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::port::PortPhase	stream-port-protocol
 pub enum fraktor_stream_kernel_domain::port::PortProtocolError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::RecoverBudgetError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::SupervisionDirective	gap-stream-domain
@@ -5057,11 +5057,11 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_complete
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_suspended(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::new(stages: Vec<StageLogic>, connections: Vec<Connection>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::pending_cancellation_timers(&self) -> Vec<(usize, InletId)>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::port_state(&self, conn_id: usize) -> PortState	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::port_state(&self, conn_id: usize) -> PortState	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::run_async_inputs(&mut self, input_limit: usize, event_limit: usize) -> usize	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::set_push_instrumentation_hook(&mut self, hook: impl FnMut(usize) + Send + 'static)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::stage(&self, stage_id: usize) -> &StageLogic	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::to_snapshot(&self) -> RunningInterpreterSnapshot	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::to_snapshot(&self) -> RunningInterpreterSnapshot	stream-connection-snapshot
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::try_abort(&mut self, error: StreamError)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_chase_limit(mut self, limit: u32) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_fuzzing_seed(mut self, seed: u64) -> Self	gap-stream-runtime
@@ -7151,10 +7151,10 @@ pub fraktor_stream_kernel::kernel::hub::HubPoll::Completed	stream-hub
 pub fraktor_stream_kernel::kernel::hub::HubPoll::Element(T)	stream-hub
 pub fraktor_stream_kernel::kernel::hub::HubPoll::Empty	stream-hub
 pub fraktor_stream_kernel::kernel::hub::HubPoll::Failed(StreamError)	stream-hub
-pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::Closed	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPull	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPush	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::connections: Vec<(String, String, ConnectionSnapshotState)>	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::Closed	stream-connection-snapshot
+pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPull	stream-connection-snapshot
+pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPush	stream-connection-snapshot
+pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::connections: Vec<(String, String, ConnectionSnapshotState)>	stream-connection-snapshot
 pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::is_suspended: bool	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::running_stages: usize	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::stage_labels: Vec<String>	gap-stream-runtime
@@ -7409,9 +7409,9 @@ pub fraktor_stream_kernel_domain::graph_ops::ConcatCursor::active: u32	gap-strea
 pub fraktor_stream_kernel_domain::graph_ops::ConcatCursor::input_ports: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::eager_complete: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::running: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Building	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Built	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Rejected	gap-stream-domain
+pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Building	stream-graph-build-status
+pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Built	stream-graph-build-status
+pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Rejected	stream-graph-build-status
 pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::AlreadyWired	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::BuilderRejected	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::ForeignMatValue	stream-actor-ref-backpressure-source
@@ -7474,10 +7474,10 @@ pub fraktor_stream_kernel_domain::port::PortEvent::NoEvent	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Pull	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Push	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::PushThenClose	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::InReady	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::OutReady	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::Pulling	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::Pushing	gap-stream-domain
+pub fraktor_stream_kernel_domain::port::PortPhase::InReady	stream-port-protocol
+pub fraktor_stream_kernel_domain::port::PortPhase::OutReady	stream-port-protocol
+pub fraktor_stream_kernel_domain::port::PortPhase::Pulling	stream-port-protocol
+pub fraktor_stream_kernel_domain::port::PortPhase::Pushing	stream-port-protocol
 pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPullClosedPort	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPullTwice	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPushClosedPort	gap-stream-domain
@@ -7485,7 +7485,7 @@ pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPushWithoutPull
 pub fraktor_stream_kernel_domain::port::PortState::in_closed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::in_failed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::out_closed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	gap-stream-domain
+pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	stream-port-protocol
 pub fraktor_stream_kernel_domain::port::PortTransition::closed_port: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortTransition::enqueue: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortTransition::state: PortState	gap-stream-domain
