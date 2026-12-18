@@ -65,6 +65,7 @@
 // system must reject each at the step where the mode changes what the actor
 // shows, with the field, the value the run expects, and the value it shows.
 
+use core::fmt::Debug;
 use core::time::Duration;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -462,7 +463,7 @@ struct Mismatch {
 }
 
 impl Mismatch {
-  fn new(field: &'static str, expected: impl core::fmt::Debug, actual: impl core::fmt::Debug) -> Self {
+  fn new(field: &'static str, expected: impl Debug, actual: impl Debug) -> Self {
     Self { field, expected: format!("{expected:?}"), actual: format!("{actual:?}") }
   }
 }
