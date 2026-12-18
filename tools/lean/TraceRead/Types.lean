@@ -20,15 +20,6 @@ set_option maxRecDepth 2048
 
 namespace trace_read_domain
 
-/-- [trace_read_domain::call::Call]
-    Source: 'trace-read-domain/src/call.rs', lines 4:0-8:1
-    Visibility: public -/
-@[discriminant isize]
-inductive call.Call where
-| Other : call.Call
-| Runner : call.Call
-| NamedConfig : call.Call
-
 /-- [trace_read_domain::config_kind::ConfigKind]
     Source: 'trace-read-domain/src/config_kind.rs', lines 4:0-8:1
     Visibility: public -/
@@ -39,23 +30,22 @@ inductive config_kind.ConfigKind where
 | Other : config_kind.ConfigKind
 
 /-- [trace_read_domain::context::Context]
-    Source: 'trace-read-domain/src/context.rs', lines 4:0-8:1
+    Source: 'trace-read-domain/src/context.rs', lines 4:0-7:1
     Visibility: public -/
 @[discriminant isize]
 inductive context.Context where
 | Fixture : context.Context
 | Quint : context.Context
-| Argument : context.Context
 
 /-- [trace_read_domain::observation::Observation]
     Source: 'trace-read-domain/src/observation.rs', lines 4:0-9:1
     Visibility: public -/
 @[discriminant isize]
 inductive observation.Observation where
-| Helper : observation.Observation
-| Binding : observation.Observation
 | Include : observation.Observation
-| Literal : observation.Observation
+| Runner : observation.Observation
+| NamedConfig : observation.Observation
+| RunTest : observation.Observation
 
 /-- [trace_read_domain::spec_source::SpecSource]
     Source: 'trace-read-domain/src/spec_source.rs', lines 4:0-8:1

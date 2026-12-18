@@ -4,5 +4,4 @@
 pub enum Context {
   Fixture,
   Quint,
-  Argument,
 }

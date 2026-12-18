@@ -6,7 +6,7 @@ module trace_read {
 
   pure def reachable(r: str): bool =
     r == "direct" or r == "helper" or r == "constant" or r == "static" or
-    r == "config" or r == "quoted" or r == "returned" or
+    r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
     r == "named" or r == "local" or r == "runner" or r == "argument"
 
@@ -21,12 +21,14 @@ module trace_read {
     nondet r = Set("direct", "helper", "constant", "static", "unused", "ambiguous",
                    "attribute", "mutant", "callback", "into", "fixtureHelper", "unrelated", "positiveCopy", "notDriver",
                    "config", "quoted", "returned", "unusedConfig", "wrongField", "nonConst", "wrongType",
-                   "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").oneOf()
+                   "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
+                   "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
 
   val invariant = accepted == (same and not(Set(
+    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
     "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver").contains(route)))
 
@@ -71,6 +73,13 @@ module trace_read {
     .then(inspect("unrelated", true))
     .then(inspect("positiveCopy", true))
     .then(inspect("notDriver", true))
+    .then(inspect("unusedNamed", true))
+    .then(inspect("shadowSpec", true))
+    .then(inspect("loopShadow", true))
+    .then(inspect("tupleShadow", true))
+    .then(inspect("closureShadow", true))
+    .then(inspect("restored", true))
+    .then(inspect("innerSpec", true))
     .then(inspect("outside", true))
     .expect(invariant and not(accepted))
 }

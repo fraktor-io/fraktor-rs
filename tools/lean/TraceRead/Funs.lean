@@ -21,88 +21,38 @@ set_option maxRecDepth 2048
 
 namespace trace_read_domain
 
-/-- [trace_read_domain::follow]:
-    Source: 'trace-read-domain/src/lib.rs', lines 17:0-27:1
+/-- [trace_read_domain::resolve]:
+    Source: 'trace-read-domain/src/lib.rs', lines 15:0-20:1
     Visibility: public -/
-def follow
-  (context : context.Context) (observation : observation.Observation)
-  (unique : Bool) :
-  Result (Option context.Context)
-  := do
-  if unique
-  then
-    match context with
-    | context.Context.Fixture =>
-      match observation with
-      | observation.Observation.Helper => ok (some context.Context.Fixture)
-      | observation.Observation.Binding => ok (some context.Context.Fixture)
-      | observation.Observation.Include => ok none
-      | observation.Observation.Literal => ok none
-    | context.Context.Quint =>
-      match observation with
-      | observation.Observation.Helper => ok (some context.Context.Quint)
-      | observation.Observation.Binding => ok none
-      | observation.Observation.Include => ok none
-      | observation.Observation.Literal => ok none
-    | context.Context.Argument =>
-      match observation with
-      | observation.Observation.Helper => ok (some context.Context.Quint)
-      | observation.Observation.Binding => ok (some context.Context.Argument)
-      | observation.Observation.Include => ok none
-      | observation.Observation.Literal => ok none
-  else ok none
+def resolve (outer : Bool) (binding : Option Bool) : Result Bool := do
+  match binding with
+  | none => ok outer
+  | some inner => ok inner
 
 /-- [trace_read_domain::reads]:
-    Source: 'trace-read-domain/src/lib.rs', lines 30:0-35:1
+    Source: 'trace-read-domain/src/lib.rs', lines 23:0-30:1
     Visibility: public -/
 def reads
   (context : context.Context) (observation : observation.Observation)
-  (same_path : Bool) :
+  (matching : Bool) :
   Result Bool
   := do
   match context with
   | context.Context.Fixture =>
     match observation with
-    | observation.Observation.Helper => ok false
-    | observation.Observation.Binding => ok false
-    | observation.Observation.Include => ok same_path
-    | observation.Observation.Literal => ok false
-  | context.Context.Quint => ok false
-  | context.Context.Argument =>
-    match observation with
-    | observation.Observation.Helper => ok false
-    | observation.Observation.Binding => ok false
-    | observation.Observation.Include => ok false
-    | observation.Observation.Literal => ok same_path
-
-/-- [trace_read_domain::argument]:
-    Source: 'trace-read-domain/src/lib.rs', lines 38:0-45:1
-    Visibility: public -/
-def argument
-  (context : context.Context) (call : call.Call) (first : Bool) :
-  Result context.Context
-  := do
-  match context with
-  | context.Context.Fixture => ok context.Context.Fixture
+    | observation.Observation.Include => ok matching
+    | observation.Observation.Runner => ok false
+    | observation.Observation.NamedConfig => ok false
+    | observation.Observation.RunTest => ok false
   | context.Context.Quint =>
-    match call with
-    | call.Call.Other => ok context
-    | call.Call.Runner => ok context.Context.Argument
-    | call.Call.NamedConfig =>
-      if first
-      then ok context.Context.Argument
-      else ok context.Context.Quint
-  | context.Context.Argument =>
-    match call with
-    | call.Call.Other => ok context
-    | call.Call.Runner => ok context.Context.Argument
-    | call.Call.NamedConfig =>
-      if first
-      then ok context.Context.Argument
-      else ok context.Context.Quint
+    match observation with
+    | observation.Observation.Include => ok false
+    | observation.Observation.Runner => ok matching
+    | observation.Observation.NamedConfig => ok false
+    | observation.Observation.RunTest => ok matching
 
 /-- [trace_read_domain::configured_read]:
-    Source: 'trace-read-domain/src/lib.rs', lines 48:0-62:1
+    Source: 'trace-read-domain/src/lib.rs', lines 33:0-47:1
     Visibility: public -/
 def configured_read
   (context : context.Context) (runner : config_kind.ConfigKind)
@@ -121,11 +71,6 @@ def configured_read
         | spec_source.SpecSource.Literal => ok same_path
         | spec_source.SpecSource.ConstStr => ok same_path
         | spec_source.SpecSource.Other => ok false
-      | context.Context.Argument =>
-        match source with
-        | spec_source.SpecSource.Literal => ok same_path
-        | spec_source.SpecSource.ConstStr => ok same_path
-        | spec_source.SpecSource.Other => ok false
     | config_kind.ConfigKind.Run => ok false
     | config_kind.ConfigKind.Other => ok false
   | config_kind.ConfigKind.Run =>
@@ -139,16 +84,11 @@ def configured_read
         | spec_source.SpecSource.Literal => ok same_path
         | spec_source.SpecSource.ConstStr => ok same_path
         | spec_source.SpecSource.Other => ok false
-      | context.Context.Argument =>
-        match source with
-        | spec_source.SpecSource.Literal => ok same_path
-        | spec_source.SpecSource.ConstStr => ok same_path
-        | spec_source.SpecSource.Other => ok false
     | config_kind.ConfigKind.Other => ok false
   | config_kind.ConfigKind.Other => ok false
 
 /-- [trace_read_domain::driver_read]:
-    Source: 'trace-read-domain/src/lib.rs', lines 65:0-70:1
+    Source: 'trace-read-domain/src/lib.rs', lines 50:0-55:1
     Visibility: public -/
 def driver_read
   (context : context.Context) (driver : Bool) (same_path : Bool) :
@@ -159,10 +99,9 @@ def driver_read
   | context.Context.Quint => if driver
                              then ok same_path
                              else ok false
-  | context.Context.Argument => ok false
 
 /-- [trace_read_domain::mutant_read]:
-    Source: 'trace-read-domain/src/lib.rs', lines 73:0-78:1
+    Source: 'trace-read-domain/src/lib.rs', lines 58:0-63:1
     Visibility: public -/
 def mutant_read
   (context : context.Context) (negative : Bool) (derived : Bool) :
@@ -173,8 +112,5 @@ def mutant_read
   | context.Context.Quint => if negative
                              then ok derived
                              else ok false
-  | context.Context.Argument => if negative
-                                then ok derived
-                                else ok false
 
 end trace_read_domain

@@ -21,7 +21,12 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
       "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_string() } }; run_test(driver, config);"
     },
     | "quoted" => r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "trace.qnt".to_string() } });"#,
-    | "returned" => "run_test(driver, build());",
+    | "unusedNamed" => "let config = named_mbt_config(SPEC, run, seed);",
+    | "loopShadow" => "let config = build(); for config in [other()] { run_test(driver, config); }",
+    | "tupleShadow" => "let config = build(); let (config, _) = (other(), 0); run_test(driver, config);",
+    | "closureShadow" => "let config = build(); [other()].map(|config| run_test(driver, config));",
+    | "restored" => "let config = build(); { let (config, _) = (other(), 0); } run_test(driver, config);",
+    | "innerSpec" | "returned" | "shadowSpec" => "run_test(driver, build());",
     | "callback" => "rejected_as_named(name, driver, None, differs, play);",
     | "into" => "play(driver);",
     | "mutant" | "unrelated" | "positiveCopy" => {
@@ -42,10 +47,15 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
     | "wrongType" => "run_test(driver, TestRunner { gen_config: Other { spec: SPEC.to_string() } });",
     | _ => panic!("unknown config route {route}"),
   };
+  let (spec, shadow) = match route {
+    | "shadowSpec" => (spec, r#"const SPEC: &str = "other.qnt";"#),
+    | "innerSpec" => ("other.qnt", r#"const SPEC: &str = "trace.qnt";"#),
+    | _ => (spec, ""),
+  };
   let code = format!(
     r#"{declaration} SPEC: &str = "{spec}";
     fn play(driver: D) {{ run_test(driver, Config {{ gen_config: RunConfig {{ spec: "{spec}".into() }} }}); }}
-    fn build() -> Config<RunConfig> {{ Config {{ gen_config: RunConfig {{ spec: String::from(SPEC) }} }} }}
+    fn build() -> Config<RunConfig> {{ {shadow} Config {{ gen_config: RunConfig {{ spec: String::from(SPEC) }} }} }}
     #[test] fn replay() {{ {body} }}"#
   );
   (if route == "unrelated" { code.replace("&source", "&other") } else { code }, Context::Quint)
@@ -81,7 +91,7 @@ fn source(route: &str, same: bool) -> (String, Context) {
     | "stringify" => (array, "check(stringify!(DATA));", Context::Fixture),
     | "text" => (array, r#"check("DATA"); /* DATA */"#, Context::Fixture),
     | "runner" => ("", r#"run_mbt("trace.qnt");"#, Context::Quint),
-    | "named" => ("", r#"named_mbt_config("trace.qnt", "run", "seed");"#, Context::Quint),
+    | "named" => ("", r#"run_test(driver, named_mbt_config("trace.qnt", "run", "seed"));"#, Context::Quint),
     | "argument" => (spec, "assert_rejects_mutants::<Driver<Vec<u8>>>(SPEC);", Context::Quint),
     | "outside" => (spec, r#"check(SPEC); run_mbt("other.qnt");"#, Context::Quint),
     | _ => return runner_source(route, same),
@@ -118,15 +128,20 @@ fn replay(traces: &str) -> Result<(), String> {
     fs::write(root.join("tools").join(file), "").unwrap();
   }
   let runs: BTreeMap<String, Vec<Value>> = serde_json::from_str(traces).unwrap();
+  let mut failures = Vec::new();
   for (run, states) in runs {
     for (step, state) in states.iter().enumerate() {
       let accepted = observe(root, state);
       if state["accepted"] != accepted {
-        return Err(format!("{run}[{step}] {} accepted={accepted}", state["action"]));
+        failures.push(format!("{run}[{step}] {} accepted={accepted}", state["action"]));
       }
     }
   }
-  Ok(())
+  if failures.is_empty() {
+    Ok(())
+  } else {
+    Err(failures.join("\n"))
+  }
 }
 
 #[test]
@@ -146,6 +161,12 @@ fn rejects_ignored_const() {
 fn rejects_unused_binding() {
   assert_eq!(
     replay(include_str!("trace_read_accept_unused_traces.json")).unwrap_err(),
-    r#"fixtureTest[0] "init" accepted=false"#
+    r#"fixtureTest[0] "init" accepted=false
+specTest[0] "init" accepted=false
+specTest[28] "inspect(\"unusedNamed\", true)" accepted=false
+specTest[29] "inspect(\"shadowSpec\", true)" accepted=false
+specTest[30] "inspect(\"loopShadow\", true)" accepted=false
+specTest[31] "inspect(\"tupleShadow\", true)" accepted=false
+specTest[32] "inspect(\"closureShadow\", true)" accepted=false"#
   );
 }

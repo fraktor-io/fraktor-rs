@@ -2,45 +2,30 @@
 //! Trace evidence available from a replay test and its reachable expressions.
 #![no_std]
 
-mod call;
 mod config_kind;
 mod context;
 mod observation;
 mod spec_source;
-pub use call::Call;
 pub use config_kind::ConfigKind;
 pub use context::Context;
 pub use observation::Observation;
 pub use spec_source::SpecSource;
 
-/// A helper starts its own body. A binding inherits its reference's context.
-pub fn follow(context: Context, observation: Observation, unique: bool) -> Option<Context> {
-  if !unique {
-    return None;
-  }
-  match (context, observation) {
-    | (Context::Fixture, Observation::Helper | Observation::Binding) => Some(Context::Fixture),
-    | (Context::Quint | Context::Argument, Observation::Helper) => Some(Context::Quint),
-    | (Context::Argument, Observation::Binding) => Some(Context::Argument),
-    | _ => None,
+/// A binding in a narrower scope replaces the previous match, even when unknown.
+pub fn resolve(outer: bool, binding: Option<bool>) -> bool {
+  match binding {
+    | Some(inner) => inner,
+    | None => outer,
   }
 }
 
-/// An include reads a fixture. A spec string counts only inside a runner argument.
-pub fn reads(context: Context, observation: Observation, same_path: bool) -> bool {
+/// Constructing a config is not a replay. Only its use by run_test consumes it.
+pub fn reads(context: Context, observation: Observation, matching: bool) -> bool {
   match (context, observation) {
-    | (Context::Fixture, Observation::Include) | (Context::Argument, Observation::Literal) => same_path,
+    | (Context::Fixture, Observation::Include) | (Context::Quint, Observation::Runner | Observation::RunTest) => {
+      matching
+    },
     | _ => false,
-  }
-}
-
-/// The run name and seed of a named config are never specification paths.
-pub fn argument(context: Context, call: Call, first: bool) -> Context {
-  match (context, call) {
-    | (Context::Fixture, _) => Context::Fixture,
-    | (_, Call::NamedConfig) if !first => Context::Quint,
-    | (_, Call::Runner | Call::NamedConfig) => Context::Argument,
-    | (_, Call::Other) => context,
   }
 }
 

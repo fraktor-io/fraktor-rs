@@ -10,6 +10,13 @@ FIXTURE = Fixture(
     fields=("route", "same", "accepted"),
     mutants=(
         Mutant("ignore_const", (('r == "constant"', 'false'),), runs=("fixtureTest",)),
-        Mutant("accept_unused", (('r == "direct"', 'r == "direct" or r == "unused"'),), runs=("fixtureTest",)),
+        Mutant(
+            "accept_unused",
+            ((
+                'r == "direct"',
+                'r == "direct" or Set("unused", "unusedNamed", "shadowSpec", "loopShadow", '
+                '"tupleShadow", "closureShadow").contains(r)',
+            ),),
+        ),
     ),
 )

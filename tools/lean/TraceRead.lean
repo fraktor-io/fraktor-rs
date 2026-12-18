@@ -6,31 +6,18 @@ open trace_read_domain trace_read_domain.context trace_read_domain.observation
 
 namespace TraceRead
 
-theorem ambiguous_stops (c : Context) (o : Observation) :
-    follow c o false = ok none := by rfl
-
-theorem fixture_reachability :
-    follow .Fixture .Helper true = ok (some .Fixture) ∧
-    follow .Fixture .Binding true = ok (some .Fixture) ∧
-    reads .Fixture .Include true = ok true := by
-  exact ⟨rfl, rfl, rfl⟩
-
-theorem argument_scope :
-    follow .Argument .Binding true = ok (some .Argument) ∧
-    follow .Argument .Helper true = ok (some .Quint) ∧
-    follow .Quint .Binding true = ok none := by
-  exact ⟨rfl, rfl, rfl⟩
+theorem binding_wins (outer inner : Bool) :
+    resolve outer (some inner) = ok inner ∧ resolve outer none = ok outer := by
+  exact ⟨rfl, rfl⟩
 
 theorem exact_read (c : Context) (o : Observation) (same : Bool) :
     reads c o same = ok true ↔ same = true ∧
-      ((c = .Fixture ∧ o = .Include) ∨ (c = .Argument ∧ o = .Literal)) := by
+      ((c = .Fixture ∧ o = .Include) ∨ (c = .Quint ∧ (o = .Runner ∨ o = .RunTest))) := by
   cases c <;> cases o <;> cases same <;> simp [reads]
 
-theorem named_config_first_only :
-    argument .Quint .NamedConfig true = ok .Argument ∧
-    argument .Quint .NamedConfig false = ok .Quint ∧
-    argument .Argument .NamedConfig false = ok .Quint := by
-  exact ⟨rfl, rfl, rfl⟩
+theorem named_requires_run (matching : Bool) :
+    reads .Quint .NamedConfig matching = ok false ∧ reads .Quint .RunTest matching = ok matching := by
+  exact ⟨rfl, rfl⟩
 
 theorem configured_read_iff (c : Context) (r g : config_kind.ConfigKind)
     (s : spec_source.SpecSource) (same : Bool) :
