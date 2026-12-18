@@ -29,7 +29,7 @@ use fraktor_actor_typed::{
   timer::{TimerKey, TimerMode},
 };
 
-use crate::behavior_test_kit::{effect::Effect, effect_queue::EffectQueue, timer_scheduled::TimerScheduled};
+use crate::behavior_test_kit::{effect::Effect, effect::TimerScheduled, effect_queue::EffectQueue};
 
 /// An active timer: its key, how to send its message to the actor, and its
 /// mode.

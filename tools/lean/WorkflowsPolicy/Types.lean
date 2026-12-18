@@ -38,7 +38,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 71:0-76:1
+    Source: 'workflows-domain/src/lib.rs', lines 80:0-85:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -47,7 +47,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 80:0-89:1
+    Source: 'workflows-domain/src/lib.rs', lines 89:0-98:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -57,7 +57,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 108:0-112:1
+    Source: 'workflows-domain/src/lib.rs', lines 117:0-121:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -65,7 +65,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 116:0-123:1
+    Source: 'workflows-domain/src/lib.rs', lines 125:0-132:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where

@@ -21,7 +21,7 @@
     "crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs",
     "crates/fraktor-remote-kernel-domain/src/system_message/reply_kind.rs",
     "crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs",
-    "crates/fraktor-remote-kernel/src/kernel/handshake/handshake_transport_settings.rs"
+    "crates/fraktor-remote-kernel/src/kernel/handshake/transport_settings.rs"
   ],
   "lean_paths": [
     "tools/lean/RemoteDomain.lean",

@@ -35,7 +35,10 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   io::InputStreamSourceStage,
-  operators::{FlowStage, RecoverSource, RecoverWithStage, SourceStage},
+  operators::{
+    recover::{RecoverSource, RecoverWithStage},
+    FlowStage, SourceStage,
+  },
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,

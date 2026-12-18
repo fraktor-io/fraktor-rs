@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Decisions of the advisory Claude review workflow (`claude-review.yml`, added by a follow-up).
+//! Decisions of the advisory Claude review workflow (`.github/workflows/claude-review.yml`).
 //!
 //! `decide` holds every reason the workflow may skip a review and is proved in Lean
 //! (`tools/lean/ClaudeReview.lean`). The string helpers bind the path scope, the head marker and
@@ -9,110 +9,48 @@ extern crate alloc;
 
 use alloc::{format, string::String};
 
-/// The event that started the run.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Trigger {
-  Opened,
-  ReadyForReview,
-  Comment,
-}
-
-/// `author_association` of the comment that asked for a review.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Association {
-  Owner,
-  Member,
-  Collaborator,
-  Other,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Decision {
   Review,
   NoKey,
-  NotPullRequest,
-  NotRequested,
-  Unauthorized,
   Fork,
   OutOfScope,
   Reviewed,
 }
 
-/// Everything the gate observes. `in_scope` and `reviewed` are read from the pull request that
-/// `same_repository` was read from.
+/// Everything the gate observes about a `pull_request` run (`opened` or `ready_for_review`).
+/// `in_scope` and `reviewed` are read from the pull request that `same_repository` was read from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Request {
-  pub trigger: Trigger,
-  pub association: Association,
   pub key_present: bool,
-  pub on_pull_request: bool,
-  pub mentioned: bool,
   pub same_repository: bool,
   pub in_scope: bool,
   pub reviewed: bool,
 }
 
-/// Repository owners, members and collaborators may ask for a review. The action itself then
-/// refuses an actor without write access.
-pub fn writer(association: Association) -> bool {
-  matches!(association, Association::Owner | Association::Member | Association::Collaborator)
-}
-
-/// Reviews only a same-repository pull request while the API key is configured. An explicit
-/// request needs a writer's `@claude` comment. An automatic run needs a scoped change and a head
-/// that has no summary yet.
+/// Reviews only a same-repository pull request while a key is registered, whose change touches a
+/// reviewed path and whose head has no summary yet.
 pub fn decide(request: Request) -> Decision {
   if !request.key_present {
     Decision::NoKey
-  } else if !request.on_pull_request {
-    Decision::NotPullRequest
+  } else if !request.same_repository {
+    Decision::Fork
+  } else if !request.in_scope {
+    Decision::OutOfScope
+  } else if request.reviewed {
+    Decision::Reviewed
   } else {
-    match request.trigger {
-      | Trigger::Comment => {
-        if !request.mentioned {
-          Decision::NotRequested
-        } else if !writer(request.association) {
-          Decision::Unauthorized
-        } else if !request.same_repository {
-          Decision::Fork
-        } else {
-          Decision::Review
-        }
-      },
-      | Trigger::Opened | Trigger::ReadyForReview => {
-        if !request.same_repository {
-          Decision::Fork
-        } else if !request.in_scope {
-          Decision::OutOfScope
-        } else if request.reviewed {
-          Decision::Reviewed
-        } else {
-          Decision::Review
-        }
-      },
-    }
+    Decision::Review
   }
 }
 
 impl Decision {
-  pub const ALL: [Self; 8] = [
-    Self::Review,
-    Self::NoKey,
-    Self::NotPullRequest,
-    Self::NotRequested,
-    Self::Unauthorized,
-    Self::Fork,
-    Self::OutOfScope,
-    Self::Reviewed,
-  ];
+  pub const ALL: [Self; 5] = [Self::Review, Self::NoKey, Self::Fork, Self::OutOfScope, Self::Reviewed];
 
   pub const fn code(self) -> &'static str {
     match self {
       | Self::Review => "review",
       | Self::NoKey => "no_key",
-      | Self::NotPullRequest => "not_pull_request",
-      | Self::NotRequested => "not_requested",
-      | Self::Unauthorized => "unauthorized",
       | Self::Fork => "fork",
       | Self::OutOfScope => "out_of_scope",
       | Self::Reviewed => "reviewed",
@@ -124,9 +62,6 @@ impl Decision {
     match self {
       | Self::Review => "the advisory review runs",
       | Self::NoKey => "no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered, so the review is skipped",
-      | Self::NotPullRequest => "the comment is not on a pull request",
-      | Self::NotRequested => "the comment does not mention @claude",
-      | Self::Unauthorized => "only an owner, member or collaborator may request a review",
       | Self::Fork => "fork pull requests are not reviewed",
       | Self::OutOfScope => "the pull request changes no reviewed path",
       | Self::Reviewed => "this head was already reviewed",
@@ -416,6 +351,82 @@ impl Step {
       | Self::Stopped => "stopped: the review failed for a reason other than its key",
       | Self::Exhausted => "skipped: every registered key failed (authentication, rate limit, or credit)",
       | Self::Unconfigured => "skipped: no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered",
+    }
+  }
+}
+
+/// The model the review attempts use when `vars.CLAUDE_REVIEW_MODEL` is empty.
+pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
+/// The longest model name the gate passes on.
+pub const MODEL_LIMIT: usize = 100;
+
+/// What the gate does with `vars.CLAUDE_REVIEW_MODEL` (`tools/xtask/specs/claude_review_model.qnt`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ModelChoice {
+  /// The variable is empty, so the attempts use `DEFAULT_MODEL`.
+  Default,
+  /// A plain name, which the attempts use as it is.
+  Named,
+  /// The action splits `claude_args` like a shell, so a value with a separator, a quote or a
+  /// leading `-` could add a flag the contract never reviewed. The run stops instead.
+  Rejected,
+}
+
+/// What the gate observes about `vars.CLAUDE_REVIEW_MODEL`: the spec's `Value`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ModelValue {
+  pub empty: bool,
+  /// Starts with `-`, so it would read as a flag.
+  pub leading_dash: bool,
+  /// Holds a character other than letters, digits, `.`, `-`, `_` and `:`. Only those never split
+  /// or quote a shell word.
+  pub separator: bool,
+  /// Longer than `MODEL_LIMIT`.
+  pub too_long: bool,
+}
+
+pub fn observe_model(var: &str) -> ModelValue {
+  let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
+  ModelValue {
+    empty: var.is_empty(),
+    leading_dash: var.starts_with('-'),
+    separator: !var.chars().all(plain),
+    too_long: var.len() > MODEL_LIMIT,
+  }
+}
+
+/// The choice for an observed value, proved in Lean (`tools/lean/ClaudeReview.lean`): a name is
+/// used only when it is plain, and the default only when the variable is empty.
+pub fn choose_model(value: ModelValue) -> ModelChoice {
+  if value.empty {
+    ModelChoice::Default
+  } else if value.leading_dash || value.separator || value.too_long {
+    ModelChoice::Rejected
+  } else {
+    ModelChoice::Named
+  }
+}
+
+pub fn model_choice(var: &str) -> ModelChoice {
+  choose_model(observe_model(var))
+}
+
+/// The model name the attempts use, or `None` when the run must stop.
+pub fn model(var: &str) -> Option<&str> {
+  match model_choice(var) {
+    | ModelChoice::Default => Some(DEFAULT_MODEL),
+    | ModelChoice::Named => Some(var),
+    | ModelChoice::Rejected => None,
+  }
+}
+
+impl ModelChoice {
+  /// The spec's name for the choice.
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Default => "default",
+      | Self::Named => "named",
+      | Self::Rejected => "rejected",
     }
   }
 }
