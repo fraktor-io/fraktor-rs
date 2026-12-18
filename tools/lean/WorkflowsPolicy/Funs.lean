@@ -132,143 +132,97 @@ def main_cadence_fault
       else ok (some MainCadenceFault.SmokeGrown)
     else ok (some MainCadenceFault.NoHourlySchedule)
 
-/-- [workflows_domain::routing::ready_same_repository]:
-    Source: 'workflows-domain/src/routing.rs', lines 107:0-112:1 -/
-def routing.ready_same_repository (run : routing.Run) : Result Bool := do
-  match run.event with
-  | routing.Event.PullRequest =>
-    match run.draft with
-    | routing.Draft.Draft => ok false
-    | routing.Draft.Ready =>
-      match run.origin with
-      | routing.Origin.SameRepository => ok true
-      | routing.Origin.Fork => ok false
-  | routing.Event.MergeGroup => ok false
-  | routing.Event.Push => ok false
-  | routing.Event.Schedule => ok false
-  | routing.Event.Dispatch => ok false
-
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 115:0-176:1
+    Source: 'workflows-domain/src/routing.rs', lines 133:0-170:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
-  let ready ← routing.ready_same_repository run
-  let (e, merge_group) ←
-    match run.event with
-    | routing.Event.PullRequest => ok (routing.Event.PullRequest, false)
-    | routing.Event.MergeGroup => ok (routing.Event.MergeGroup, true)
-    | routing.Event.Push => ok (routing.Event.Push, false)
-    | routing.Event.Schedule => ok (routing.Event.Schedule, false)
-    | routing.Event.Dispatch => ok (routing.Event.Dispatch, false)
-  let schedule ←
-    match e with
-    | routing.Event.PullRequest => ok false
-    | routing.Event.MergeGroup => ok false
-    | routing.Event.Push => ok false
-    | routing.Event.Schedule => ok true
-    | routing.Event.Dispatch => ok false
-  let pull_request ←
-    match e with
-    | routing.Event.PullRequest => ok true
-    | routing.Event.MergeGroup => ok false
-    | routing.Event.Push => ok false
-    | routing.Event.Schedule => ok false
-    | routing.Event.Dispatch => ok false
   match job with
   | routing.Job.Entry => ok routing.Runner.UbuntuLatest
   | routing.Job.Gate => ok routing.Runner.UbuntuLatest
   | routing.Job.FastGates =>
-    if merge_group
-    then ok routing.Runner.QueuePool
-    else
-      if schedule
-      then ok routing.Runner.PrPool
-      else
-        if ready
-        then ok routing.Runner.PrPool
-        else ok routing.Runner.UbuntuLatest
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
   | routing.Job.Heavy =>
-    if merge_group
-    then ok routing.Runner.QueuePool
-    else
-      if schedule
-      then ok routing.Runner.PrPool
-      else
-        if ready
-        then ok routing.Runner.PrPool
-        else ok routing.Runner.UbuntuLatest
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
   | routing.Job.Quint =>
-    if merge_group
-    then ok routing.Runner.QueuePool
-    else
-      if schedule
-      then ok routing.Runner.PrPool
-      else
-        let b ←
-          match e with
-          | routing.Event.PullRequest => ok false
-          | routing.Event.MergeGroup => ok false
-          | routing.Event.Push => ok false
-          | routing.Event.Schedule => ok false
-          | routing.Event.Dispatch =>
-            match run.dispatch with
-            | routing.DispatchRunner.Hosted => ok false
-            | routing.DispatchRunner.Pool => ok true
-        if b
-        then ok routing.Runner.SharedPool
-        else
-          if ready
-          then ok routing.Runner.PrPool
-          else ok routing.Runner.UbuntuLatest
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch =>
+      match run.dispatch with
+      | routing.DispatchRunner.Hosted => ok routing.Runner.UbuntuLatest
+      | routing.DispatchRunner.Pool => ok routing.Runner.SharedPool
   | routing.Job.HostLink =>
-    let b ←
-      match run.os with
-      | routing.Os.Linux => ok false
-      | routing.Os.Macos => ok true
-    if b
-    then ok routing.Runner.MatrixOs
-    else
-      if merge_group
-      then ok routing.Runner.QueuePool
-      else
-        if schedule
-        then ok routing.Runner.PrPool
-        else
-          if ready
-          then ok routing.Runner.PrPool
-          else ok routing.Runner.UbuntuLatest
+    match run.os with
+    | routing.Os.Linux =>
+      match run.event with
+      | routing.Event.PullRequest =>
+        match run.draft with
+        | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+        | routing.Draft.Ready =>
+          match run.origin with
+          | routing.Origin.SameRepository => ok routing.Runner.PrPool
+          | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+      | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+      | routing.Event.Push => ok routing.Runner.UbuntuLatest
+      | routing.Event.Schedule => ok routing.Runner.PrPool
+      | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+    | routing.Os.Macos => ok routing.Runner.MatrixOs
   | routing.Job.QuintFull =>
-    if merge_group
-    then ok routing.Runner.QueuePool
-    else
-      if pull_request
-      then
-        if ready
-        then ok routing.Runner.PrPool
-        else ok routing.Runner.UbuntuLatest
-      else ok routing.Runner.SharedPool
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.SharedPool
+    | routing.Event.Schedule => ok routing.Runner.SharedPool
+    | routing.Event.Dispatch => ok routing.Runner.SharedPool
   | routing.Job.LeanProofs =>
-    if pull_request
-    then
-      if ready
-      then ok routing.Runner.LeanPool
-      else ok routing.Runner.Ubuntu2404
-    else ok routing.Runner.LeanPool
-
-/-- [workflows_domain::routing::takes_self_hosted]:
-    Source: 'workflows-domain/src/routing.rs', lines 179:0-184:1
-    Visibility: public -/
-def routing.takes_self_hosted
-  (run : routing.Run) (job : routing.Job) : Result Bool := do
-  let r ← routing.route run job
-  match r with
-  | routing.Runner.UbuntuLatest => ok false
-  | routing.Runner.Ubuntu2404 => ok false
-  | routing.Runner.MatrixOs => ok false
-  | routing.Runner.PrPool => ok true
-  | routing.Runner.QueuePool => ok true
-  | routing.Runner.SharedPool => ok true
-  | routing.Runner.LeanPool => ok true
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.Ubuntu2404
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.LeanPool
+        | routing.Origin.Fork => ok routing.Runner.Ubuntu2404
+    | routing.Event.MergeGroup => ok routing.Runner.LeanPool
+    | routing.Event.Push => ok routing.Runner.LeanPool
+    | routing.Event.Schedule => ok routing.Runner.LeanPool
+    | routing.Event.Dispatch => ok routing.Runner.LeanPool
 
 end workflows_domain

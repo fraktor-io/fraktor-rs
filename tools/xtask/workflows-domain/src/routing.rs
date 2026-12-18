@@ -65,8 +65,8 @@ pub struct Run {
 pub enum Job {
   /// Plans the other jobs of its workflow: `pr-ci-jobs` and each workflow's `changes`.
   Entry,
-  /// Jobs that only aggregate other jobs' results: the Quint and Lean gates, `check` and the Quint time
-  /// margins.
+  /// Jobs that only aggregate other jobs' results: the Quint and Lean gates, `check` and the Quint
+  /// time margins.
   Gate,
   FastGates,
   /// Rust and Quint work that a merge group repeats on the merge-queue pool.
@@ -111,66 +111,60 @@ fn ready_same_repository(run: Run) -> bool {
   }
 }
 
-/// The runner `job` asks for in `run`.
+/// `$then` for a pull request from this repository that is Ready, `$otherwise` for any other run.
+macro_rules! when_ready_same_repository {
+  ($run:expr, $then:expr, $otherwise:expr) => {
+    match $run.event {
+      | Event::PullRequest => match $run.draft {
+        | Draft::Ready => match $run.origin {
+          | Origin::SameRepository => $then,
+          | Origin::Fork => $otherwise,
+        },
+        | Draft::Draft => $otherwise,
+      },
+      | _ => $otherwise,
+    }
+  };
+}
+
+/// The runner `job` asks for in `run`. It is one `match` in tail position with no call and no
+/// `let`, so the Aeneas extraction has no monadic bind and the Lean proofs reduce it with `rfl`
+/// (#1346).
 pub fn route(run: Run, job: Job) -> Runner {
-  let ready = ready_same_repository(run);
-  let merge_group = matches!(run.event, Event::MergeGroup);
-  // The heavy checks run on main once an hour on the PR pool (#1217).
-  let schedule = matches!(run.event, Event::Schedule);
-  let pull_request = matches!(run.event, Event::PullRequest);
   match job {
     // Light jobs stay on GitHub's runners, so they never queue behind heavy jobs on a busy pool.
     | Job::Entry | Job::Gate => Runner::UbuntuLatest,
-    | Job::FastGates | Job::Heavy => {
-      if merge_group {
-        Runner::QueuePool
-      } else if schedule || ready {
-        Runner::PrPool
-      } else {
-        Runner::UbuntuLatest
-      }
+    // The heavy checks also run on main once an hour on the PR pool (#1217).
+    | Job::FastGates | Job::Heavy => match run.event {
+      | Event::MergeGroup => Runner::QueuePool,
+      | Event::Schedule => Runner::PrPool,
+      | _ => when_ready_same_repository!(run, Runner::PrPool, Runner::UbuntuLatest),
     },
-    | Job::Quint => {
-      if merge_group {
-        Runner::QueuePool
-      } else if schedule {
-        Runner::PrPool
-      } else if matches!((run.event, run.dispatch), (Event::Dispatch, DispatchRunner::Pool)) {
-        Runner::SharedPool
-      } else if ready {
-        Runner::PrPool
-      } else {
-        Runner::UbuntuLatest
-      }
+    | Job::Quint => match run.event {
+      | Event::MergeGroup => Runner::QueuePool,
+      | Event::Schedule => Runner::PrPool,
+      | Event::Dispatch => match run.dispatch {
+        | DispatchRunner::Pool => Runner::SharedPool,
+        | DispatchRunner::Hosted => Runner::UbuntuLatest,
+      },
+      | _ => when_ready_same_repository!(run, Runner::PrPool, Runner::UbuntuLatest),
     },
-    | Job::HostLink => {
-      if matches!(run.os, Os::Macos) {
-        Runner::MatrixOs
-      } else if merge_group {
-        Runner::QueuePool
-      } else if schedule || ready {
-        Runner::PrPool
-      } else {
-        Runner::UbuntuLatest
-      }
+    | Job::HostLink => match run.os {
+      | Os::Macos => Runner::MatrixOs,
+      | Os::Linux => match run.event {
+        | Event::MergeGroup => Runner::QueuePool,
+        | Event::Schedule => Runner::PrPool,
+        | _ => when_ready_same_repository!(run, Runner::PrPool, Runner::UbuntuLatest),
+      },
     },
-    | Job::QuintFull => {
-      if merge_group {
-        Runner::QueuePool
-      } else if !pull_request {
-        Runner::SharedPool
-      } else if ready {
-        Runner::PrPool
-      } else {
-        Runner::UbuntuLatest
-      }
+    | Job::QuintFull => match run.event {
+      | Event::MergeGroup => Runner::QueuePool,
+      | Event::PullRequest => when_ready_same_repository!(run, Runner::PrPool, Runner::UbuntuLatest),
+      | _ => Runner::SharedPool,
     },
-    | Job::LeanProofs => {
-      if !pull_request || ready {
-        Runner::LeanPool
-      } else {
-        Runner::Ubuntu2404
-      }
+    | Job::LeanProofs => match run.event {
+      | Event::PullRequest => when_ready_same_repository!(run, Runner::LeanPool, Runner::Ubuntu2404),
+      | _ => Runner::LeanPool,
     },
   }
 }
