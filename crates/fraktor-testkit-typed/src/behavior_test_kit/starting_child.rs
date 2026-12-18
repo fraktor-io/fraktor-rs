@@ -39,7 +39,7 @@ use crate::behavior_test_kit::{
   actor_thread_guard::ActorThreadGuard,
   behavior_test_kit_value::BehaviorTestKit,
   message_queue::MessageQueue,
-  stubbed_actor_context::StubbedActorContext,
+  stubbed::StubbedActorContext,
   test_inbox::{next_uid, TestInbox},
 };
 

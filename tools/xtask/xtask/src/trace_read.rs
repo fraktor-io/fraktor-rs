@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Resolve replay reads from Rust syntax without expanding macros or running the test.
+mod runner;
+
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  fs,
+  path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+use syn::{
+  punctuated::Punctuated,
+  visit::{self, Visit},
+  Block, Expr, ExprCall, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, MetaNameValue, Pat, ReturnType,
+  Stmt, Token, Type, TypeParamBound,
+};
+use trace_read_domain::{driver_read, reads, Context, Observation};
+
+#[derive(Deserialize)]
+struct Entry {
+  role:     Option<String>,
+  source:   String,
+  spec:     String,
+  test:     String,
+  mode:     String,
+  manifest: Option<String>,
+  fixture:  Option<String>,
+  #[serde(default)]
+  fixtures: Vec<String>,
+}
+
+fn file(root: &Path, name: &str, suffix: &str) -> Result<PathBuf, String> {
+  let path = root.join(name);
+  if !(name.starts_with("crates/") || name.starts_with("tools/"))
+    || name.split('/').any(|p| matches!(p, "" | "." | ".."))
+    || !name.ends_with(suffix)
+    || !path.is_file()
+    || !path.canonicalize().is_ok_and(|p| p.starts_with(root))
+  {
+    return Err(format!("invalid {suffix} path `{name}`"));
+  }
+  Ok(path)
+}
+
+pub(super) fn execute(args: &[String]) -> Result<(), String> {
+  let [root, _, ..] = args else { return Err("usage: xtask trace-read ROOT REGISTRATION".into()) };
+  let root = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
+  let mut failures = Vec::new();
+  for registration in &args[1..] {
+    if let Err(error) = check_registration(&root, registration) {
+      failures.push(format!("{registration}: {error}"));
+    }
+  }
+  if failures.is_empty() {
+    Ok(())
+  } else {
+    Err(failures.join("\n"))
+  }
+}
+
+fn check_registration(root: &Path, registration: &str) -> Result<(), String> {
+  let bytes = fs::read(root.join(registration)).map_err(|e| e.to_string())?;
+  let entry: Entry = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+  entry.check(root)
+}
+
+impl Entry {
+  fn check(&self, root: &Path) -> Result<(), String> {
+    let source = file(root, &self.source, ".rs")?;
+    let spec = file(root, &self.spec, ".qnt")?;
+    let name = self.test.rsplit_once("::").map_or(self.test.as_str(), |(_, name)| name);
+    let code = fs::read_to_string(&source).map_err(|e| e.to_string())?;
+    let syntax = syn::parse_file(&code).map_err(|e| {
+      let trace = if self.mode == "fixture" { "fixture" } else { "Quint trace" };
+      format!("`{name}` does not read {trace} from `{}`: cannot parse {}: {e}", self.spec, self.source)
+    })?;
+    let mut index = Index { negative: self.role.as_deref() == Some("negative"), ..Index::default() };
+    index.collect(test_scope(&syntax.items, name)?);
+    match self.mode.as_str() {
+      | "fixture" => {
+        let fixtures = if self.fixtures.is_empty() { self.fixture.as_slice() } else { &self.fixtures };
+        if fixtures.is_empty() {
+          return Err("missing fixture".into());
+        }
+        let base = source.parent().ok_or("missing fixture source directory")?;
+        for trace in fixtures {
+          let target = file(root, trace, ".json")?;
+          if !index.loaded(name, Context::Fixture, base, &target) {
+            return Err(format!("`{name}` does not read fixture `{trace}`"));
+          }
+        }
+      },
+      | "quint-connect" => {
+        let manifest = self.manifest.as_ref().map(|p| root.join(p));
+        let base = manifest
+          .as_deref()
+          .and_then(Path::parent)
+          .or_else(|| source.ancestors().find(|dir| dir.join("Cargo.toml").is_file()))
+          .unwrap_or(root);
+        if !index.loaded(name, Context::Quint, base, &spec) {
+          return Err(format!("`{name}` does not read Quint trace from `{}`", self.spec));
+        }
+      },
+      | other => return Err(format!("unknown replay mode {other}")),
+    }
+    Ok(())
+  }
+}
+
+/// Reject duplicate test names across the file, then look up unqualified
+/// helpers and bindings only in the module containing that test.
+fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
+  let mut pending = vec![items];
+  let mut found = None;
+  while let Some(scope) = pending.pop() {
+    for item in scope {
+      match item {
+        | Item::Mod(m) => {
+          if let Some((_, children)) = &m.content {
+            pending.push(children);
+          }
+        },
+        | Item::Fn(f) if f.sig.ident == name => {
+          if found.replace((scope, f)).is_some() {
+            return Err(format!("Rust function `{name}` is defined more than once"));
+          }
+        },
+        | _ => {},
+      }
+    }
+  }
+  let test =
+    |a: &syn::Attribute| a.path().segments.last().is_some_and(|s| s.ident == "test" || s.ident == "quint_test");
+  found
+    .filter(|(_, f)| f.attrs.iter().any(test))
+    .map(|(scope, _)| scope)
+    .ok_or_else(|| format!("Rust test `{name}` not found"))
+}
+
+#[derive(Default)]
+struct Index<'a> {
+  negative:  bool,
+  functions: BTreeMap<String, Option<&'a ItemFn>>,
+  bindings:  BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
+}
+
+impl<'a> Index<'a> {
+  fn collect(&mut self, items: &'a [Item]) {
+    for item in items {
+      let (name, expr, string) = match item {
+        | Item::Fn(f) => {
+          self.functions.entry(f.sig.ident.to_string()).and_modify(|v| *v = None).or_insert(Some(f));
+          continue;
+        },
+        | Item::Const(c) => (&c.ident, &c.expr, runner::string_const(c)),
+        | Item::Static(s) => (&s.ident, &s.expr, None),
+        | _ => continue,
+      };
+      self.bindings.entry(name.to_string()).and_modify(|v| *v = None).or_insert(Some((expr, string)));
+    }
+  }
+
+  fn loaded(&self, name: &str, context: Context, base: &Path, target: &Path) -> bool {
+    let Ok(target) = target.canonicalize() else { return false };
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![(name.to_owned(), false)];
+    while let Some((key, binding)) = pending.pop() {
+      if !seen.insert((key.clone(), binding)) {
+        continue;
+      }
+      let mut scan =
+        Scan { context, base, target: &target, index: self, pending: &mut pending, locals: Vec::new(), found: false };
+      if binding {
+        if let Some(Some((expr, _))) = self.bindings.get(&key) {
+          scan.visit_expr(expr);
+        }
+      } else if let Some(Some(f)) = self.functions.get(&key) {
+        if key == name {
+          if let Some(attr) = f.attrs.iter().find(|a| a.path().segments.last().is_some_and(|s| s.ident == "quint_test"))
+          {
+            return scan.driver_spec(f, attr);
+          }
+        }
+        let mut args = Scope::default();
+        args.visit_signature(&f.sig);
+        scan.locals.push(args);
+        scan.visit_block(&f.block);
+      }
+      if scan.found {
+        return true;
+      }
+    }
+    false
+  }
+}
+
+#[derive(Clone, Default)]
+struct Scope {
+  visited:   BTreeSet<String>,
+  functions: BTreeMap<String, Option<ItemFn>>,
+  sources:   BTreeSet<String>,
+  copies:    BTreeSet<String>,
+  items:     BTreeMap<String, Option<Expr>>,
+  strings:   BTreeMap<String, LitStr>,
+  configs:   BTreeMap<String, bool>,
+}
+
+struct Scan<'a> {
+  context: Context,
+  base:    &'a Path,
+  target:  &'a Path,
+  index:   &'a Index<'a>,
+  pending: &'a mut Vec<(String, bool)>,
+  locals:  Vec<Scope>,
+  found:   bool,
+}
+
+impl Scan<'_> {
+  fn driver_spec(&self, f: &ItemFn, attr: &syn::Attribute) -> bool {
+    let ReturnType::Type(_, ty) = &f.sig.output else { return false };
+    let Type::ImplTrait(output) = ty.as_ref() else { return false };
+    let driver = output
+      .bounds
+      .iter()
+      .any(|b| matches!(b, TypeParamBound::Trait(t) if t.path.segments.last().is_some_and(|s| s.ident == "Driver")));
+    let Ok(args) = attr.parse_args_with(Punctuated::<MetaNameValue, Token![,]>::parse_terminated) else { return false };
+    let mut specs = args.iter().filter(|a| a.path.is_ident("spec"));
+    let Some(spec) = specs.next() else { return false };
+    driver_read(self.context, driver && specs.next().is_none(), self.spec_matches(&spec.value))
+  }
+
+  fn binding(&self, name: &str) -> Option<usize> {
+    self.locals.iter().rposition(|s| s.defines(name))
+  }
+
+  // Local items see the declarations in their block, never the caller's inner scopes.
+  fn follow(&mut self, name: String, binding: bool) {
+    let Some(i) = self.binding(&name) else {
+      self.pending.push((name, binding));
+      return;
+    };
+    let caller = self.locals.split_off(i + 1);
+    let scope = &mut self.locals[i];
+    if binding {
+      if let Some(expr) = scope.items.get_mut(&name).and_then(Option::take) {
+        self.visit_expr(&expr);
+      }
+    } else if let Some(f) = scope.functions.get(&name).filter(|_| scope.visited.insert(name.clone())).cloned().flatten()
+    {
+      let mut args = Scope::default();
+      args.visit_signature(&f.sig);
+      self.locals.push(args);
+      self.visit_block(&f.block);
+      self.locals.pop();
+    }
+    self.locals.extend(caller);
+  }
+
+  fn same_path(&self, path: &LitStr) -> bool {
+    self.base.join(path.value()).canonicalize().is_ok_and(|p| p == self.target)
+  }
+}
+
+impl Visit<'_> for Scope {
+  fn visit_pat_ident(&mut self, id: &syn::PatIdent) {
+    self.bind(id.ident.to_string(), false, false);
+    visit::visit_pat_ident(self, id);
+  }
+
+  fn visit_use_name(&mut self, n: &syn::UseName) {
+    self.configs.insert(n.ident.to_string(), false);
+  }
+
+  fn visit_use_rename(&mut self, n: &syn::UseRename) {
+    self.configs.insert(n.rename.to_string(), false);
+  }
+}
+
+impl Scope {
+  fn defines(&self, name: &str) -> bool {
+    self.configs.contains_key(name) || self.items.contains_key(name) || self.functions.contains_key(name)
+  }
+
+  fn bind(&mut self, name: String, config: bool, source: bool) {
+    self.copies.remove(&name);
+    if source {
+      self.sources.insert(name.clone());
+    } else {
+      self.sources.remove(&name);
+    }
+    self.configs.insert(name, config);
+  }
+
+  fn block(block: &Block) -> Self {
+    let mut locals = Scope::default();
+    for stmt in &block.stmts {
+      let (name, expr, string) = match stmt {
+        | Stmt::Item(Item::Fn(f)) => {
+          locals.functions.entry(f.sig.ident.to_string()).and_modify(|v| *v = None).or_insert_with(|| Some(f.clone()));
+          continue;
+        },
+        | Stmt::Item(Item::Use(u)) => {
+          locals.visit_item_use(u);
+          continue;
+        },
+        | Stmt::Item(Item::Const(c)) => (&c.ident, &c.expr, runner::string_const(c)),
+        | Stmt::Item(Item::Static(s)) => (&s.ident, &s.expr, None),
+        | _ => continue,
+      };
+      if let Some(slot) = locals.items.get_mut(&name.to_string()) {
+        *slot = None;
+        locals.strings.remove(&name.to_string());
+        continue;
+      }
+      locals.items.insert(name.to_string(), Some(*expr.clone()));
+      if let Some(path) = string {
+        locals.strings.insert(name.to_string(), path.clone());
+      }
+    }
+    locals
+  }
+}
+
+impl<'ast> Visit<'ast> for Scan<'_> {
+  fn visit_block(&mut self, block: &'ast Block) {
+    // Keep block items separate from sequential let bindings at their use sites.
+    self.locals.push(Scope::block(block));
+    self.locals.push(Scope::default());
+    visit::visit_block(self, block);
+    self.locals.pop();
+    self.locals.pop();
+  }
+
+  fn visit_expr_if(&mut self, expr: &'ast syn::ExprIf) {
+    self.locals.push(Scope::default());
+    self.visit_expr(&expr.cond);
+    self.visit_block(&expr.then_branch);
+    self.locals.pop();
+    if let Some((_, branch)) = &expr.else_branch {
+      self.visit_expr(branch);
+    }
+  }
+
+  fn visit_expr_let(&mut self, expr: &'ast syn::ExprLet) {
+    self.visit_expr(&expr.expr);
+    self.visit_pat(&expr.pat);
+  }
+
+  fn visit_expr_for_loop(&mut self, expr: &'ast syn::ExprForLoop) {
+    self.visit_expr(&expr.expr);
+    self.locals.push(Scope::default());
+    self.visit_pat(&expr.pat);
+    self.visit_block(&expr.body);
+    self.locals.pop();
+  }
+
+  fn visit_expr_while(&mut self, expr: &'ast syn::ExprWhile) {
+    self.locals.push(Scope::default());
+    visit::visit_expr_while(self, expr);
+    self.locals.pop();
+  }
+
+  fn visit_expr_closure(&mut self, expr: &'ast syn::ExprClosure) {
+    self.locals.push(Scope::default());
+    visit::visit_expr_closure(self, expr);
+    self.locals.pop();
+  }
+
+  fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+    self.locals.push(Scope::default());
+    visit::visit_arm(self, arm);
+    self.locals.pop();
+  }
+
+  fn visit_pat_ident(&mut self, id: &'ast syn::PatIdent) {
+    if let Some(scope) = self.locals.last_mut() {
+      scope.visit_pat_ident(id);
+    }
+  }
+
+  fn visit_local(&mut self, local: &'ast Local) {
+    if let Some(init) = &local.init {
+      self.visit_local_init(init);
+    }
+    let pat = match &local.pat {
+      | Pat::Type(typed) => typed.pat.as_ref(),
+      | other => other,
+    };
+    if let Pat::Ident(id @ syn::PatIdent { subpat: None, .. }) = pat {
+      let matches =
+        id.mutability.is_none() && local.init.as_ref().is_some_and(|init| self.config_matches_target(&init.expr));
+      let name = id.ident.to_string();
+      let source = local.init.as_ref().is_some_and(|init| self.reads_original(&init.expr));
+      if let Some(scope) = self.locals.last_mut() {
+        scope.bind(name, matches, source);
+      }
+    } else {
+      self.visit_pat(pat);
+    }
+  }
+
+  fn visit_item(&mut self, _: &'ast Item) {}
+
+  fn visit_expr_call(&mut self, call: &'ast ExprCall) {
+    if let Expr::Path(path) = call.func.as_ref() {
+      let Some(segment) = path.path.segments.last() else { return };
+      let name = segment.ident.to_string();
+      if path.path.segments.len() == 1 {
+        let local = self.binding(&name).is_some();
+        self.follow(name.clone(), false);
+        if local {
+          visit::visit_expr_call(self, call);
+          return;
+        }
+      }
+      if name == "write" && path.path.segments.iter().rev().nth(1).is_some_and(|s| s.ident == "fs") {
+        self.track_copy(call);
+      }
+      if name == "rejected_as_named" && call.args.len() == 5 {
+        if let Some(key) = runner::ident(&call.args[4]) {
+          self.follow(key, false);
+        }
+      }
+      let observed = match name.as_str() {
+        | "run_test" if call.args.len() == 2 => Some((Observation::RunTest, self.config_matches_target(&call.args[1]))),
+        | "named_mbt_config" => Some((Observation::NamedConfig, self.call_config(call))),
+        | "run_mbt"
+        | "run_mbt_with_step"
+        | "replay_mbt"
+        | "assert_rejects_mutants"
+        | "assert_rejects_mutants_at"
+        | "assert_rejects_mutants_at_with_start"
+        | "assert_rejects_mutants_with_start"
+        | "assert_rejects_run_mutants" => {
+          Some((Observation::Runner, call.args.iter().any(|arg| self.spec_matches(arg))))
+        },
+        | _ => None,
+      };
+      if let Some((kind, matching)) = observed {
+        self.found |= reads(self.context, kind, matching);
+      }
+    }
+    visit::visit_expr_call(self, call);
+  }
+
+  fn visit_expr_path(&mut self, path: &'ast ExprPath) {
+    if self.context != Context::Fixture {
+      return;
+    }
+    let Some(id) = path.path.get_ident() else { return };
+    self.follow(id.to_string(), true);
+  }
+
+  fn visit_macro(&mut self, mac: &'ast Macro) {
+    if mac.path.segments.last().is_some_and(|s| s.ident == "stringify") {
+      return;
+    }
+    let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else { return };
+    if mac.path.is_ident("include_str") || mac.path.is_ident("include_bytes") {
+      if let Some(Expr::Lit(ExprLit { lit: Lit::Str(path), .. })) = args.first().filter(|_| args.len() == 1) {
+        self.found |= reads(self.context, Observation::Include, self.same_path(path));
+      }
+    } else {
+      for arg in &args {
+        self.visit_expr(arg);
+      }
+    }
+  }
+}
