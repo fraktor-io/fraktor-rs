@@ -826,7 +826,7 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
-pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-io-std-boundary
+pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-std-file-channel
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::with_jitter_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimerRegistry::clock(&self) -> &SharedClock	gap-stream-runtime
@@ -5445,7 +5445,7 @@ pub fn fraktor_stream_port::PortIoError::new(kind: IoErrorKind, message: impl In
 pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_read(&self, path: &str) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_write(&self, path: &str, options: FileWriteOptions, start_position: u64) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::close(&mut self) -> Result<(), PortIoError>	stream-file-channel
-pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-file-force
+pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-std-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::read_at(&mut self, buffer: &mut [u8], position: u64) -> Result<usize, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::close(&mut self, command: TcpCloseCommand)	stream-io-tcp
@@ -8477,7 +8477,7 @@ pub struct fraktor_stream_adaptor_deflate::MinizDeflater	stream-compression-code
 pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-boundary
-pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-std-file-channel
 pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor

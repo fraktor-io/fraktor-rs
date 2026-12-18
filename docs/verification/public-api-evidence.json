@@ -2461,9 +2461,14 @@
     ],
     "scope": "属性に指定した dispatcher を優先し、指定が空の場合は blocking I/O の既定値を使う。"
   },
-  "stream-file-force": {
-    "exclude": "pending-issue:#79",
-    "reason": "The in-memory file replay never calls FileChannelPort::force. A replay must check persistence failures and close ordering."
+  "stream-std-file-channel": {
+    "mbt": [
+      "stream-std-file-channel"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_file_channel.qnt#invariant"
+    ],
+    "scope": "StdFileChannel preserves the write position across positional reads, exposes written bytes on reopen, reports force failures before close and rejects operations after close."
   },
   "stream-file-read": {
     "lean": [
