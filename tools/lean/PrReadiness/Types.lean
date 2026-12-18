@@ -79,7 +79,7 @@ inductive reconcile.Refusal where
 | Stale : reconcile.Refusal
 
 /-- [pr_readiness_domain::retry::Call]
-    Source: 'pr-readiness-domain/src/retry.rs', lines 6:0-9:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 5:0-8:1
     Visibility: public -/
 @[discriminant isize]
 inductive retry.Call where
@@ -87,11 +87,12 @@ inductive retry.Call where
 | Write : retry.Call
 
 /-- [pr_readiness_domain::retry::Failure]
-    Source: 'pr-readiness-domain/src/retry.rs', lines 13:0-21:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 12:0-21:1
     Visibility: public -/
 @[discriminant isize]
 inductive retry.Failure where
 | TimedOut : retry.Failure
+| RetryableRefusal : retry.Failure
 | Transient : retry.Failure
 | Fatal : retry.Failure
 

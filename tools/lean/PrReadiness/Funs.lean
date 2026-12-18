@@ -75,6 +75,26 @@ def decision.refused_status (status : Std.U16) : Result Bool := do
     else ok false
   ok (¬ b)
 
+/-- [pr_readiness_domain::decision::retryable_status]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 59:0-61:1
+    Visibility: public -/
+def decision.retryable_status
+  (status : Std.U16) (secondary : Bool) : Result Bool := do
+  if status = 429#u16
+  then ok true
+  else
+    if status = 502#u16
+    then ok true
+    else
+      if status = 503#u16
+      then ok true
+      else
+        if status = 504#u16
+        then ok true
+        else if status = 403#u16
+             then ok secondary
+             else ok false
+
 /-- [pr_readiness_domain::delivery::posted]:
     Source: 'pr-readiness-domain/src/delivery.rs', lines 22:0-30:1
     Visibility: public -/
@@ -206,7 +226,7 @@ def retry.timeout_ms (call : retry.Call) : Result Std.U64 := do
   | retry.Call.Write => ok 3000#u64
 
 /-- [pr_readiness_domain::retry::retry]:
-    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-48:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-51:1
     Visibility: public -/
 def retry.retry
   (call : retry.Call) (failure : retry.Failure) (attempt : retry.Attempt) :
@@ -220,8 +240,18 @@ def retry.retry
       | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
       | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
       | retry.Attempt.Third => ok none
+    | retry.Failure.RetryableRefusal => ok none
     | retry.Failure.Transient => ok none
     | retry.Failure.Fatal => ok none
-  | retry.Call.Write => ok none
+  | retry.Call.Write =>
+    match failure with
+    | retry.Failure.TimedOut => ok none
+    | retry.Failure.RetryableRefusal =>
+      match attempt with
+      | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
+      | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
+      | retry.Attempt.Third => ok none
+    | retry.Failure.Transient => ok none
+    | retry.Failure.Fatal => ok none
 
 end pr_readiness_domain

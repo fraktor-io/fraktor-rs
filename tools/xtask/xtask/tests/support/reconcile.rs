@@ -250,6 +250,7 @@ fn retryable_refusals_stop_after_three_posts() {
     let code = r.exit_code("workflow_run", json!({"action":"completed"}));
     assert_eq!(r.log("post").lines().count(), 3, "{response} attempts");
     assert_eq!(code, 1, "{response} exhausted");
+    assert!(r.log("summary").contains("Status write retries after a transient refusal 2"));
     assert!(r.log("summary").contains("write refused (Current)"));
     assert!(r.log("accepted").is_empty());
   }
@@ -257,11 +258,16 @@ fn retryable_refusals_stop_after_three_posts() {
 
 #[test]
 fn retry_after_beyond_budget_keeps_the_refusal() {
-  let r = unpublished(1);
-  fs::write(r.0.join("post0"), "http:429:600").unwrap();
-  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 1);
-  assert_eq!(r.log("post").lines().count(), 1);
-  assert!(r.log("summary").contains("write refused (Current)"));
+  for (moved, expected) in [(false, "Current"), (true, "Stale")] {
+    let r = unpublished(1);
+    fs::write(r.0.join("post0"), "http:429:600").unwrap();
+    if moved {
+      move_head(&r);
+    }
+    assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), i32::from(!moved));
+    assert_eq!(r.log("post").lines().count(), 1);
+    assert!(r.log("summary").contains(&format!("write refused ({expected})")));
+  }
 }
 
 #[test]

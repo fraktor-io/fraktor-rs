@@ -30,7 +30,30 @@ impl Display for Fatal {
 impl Error for Fatal {}
 
 #[derive(Debug)]
-struct Refused;
+struct Refused {
+  retry_floor_ms: Option<u64>,
+}
+
+impl Refused {
+  fn new(status: u16, bytes: &[u8], diagnostic: &str) -> Self {
+    let response = String::from_utf8_lossy(bytes);
+    let retry_after = response.lines().take_while(|line| !line.is_empty()).find_map(|line| {
+      let (name, value) = line.split_once(':')?;
+      name.eq_ignore_ascii_case("retry-after").then(|| value.trim().parse::<u64>().ok()).flatten()
+    });
+    let secondary = status == 403
+      && [response.as_ref(), diagnostic].iter().any(|text| {
+        let message = text.to_ascii_lowercase();
+        message.contains("secondary rate limit") || message.contains("abuse detection")
+      });
+    let retry_floor_ms = retryable_status(status, secondary).then(|| {
+      let seconds = retry_after.unwrap_or(if status == 429 || secondary { 60 } else { 0 });
+      seconds.saturating_mul(1_000)
+    });
+    Self { retry_floor_ms }
+  }
+}
+
 impl Display for Refused {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     f.write_str("GitHub refused the status write")
@@ -43,7 +66,7 @@ fn write_body<'a>(bytes: &'a [u8], diagnostic: &str) -> Result<&'a [u8]> {
     let status = bytes.split(u8::is_ascii_whitespace).nth(1).ok_or(Fatal)?;
     let code = std::str::from_utf8(status).ok().and_then(|s| s.parse().ok()).ok_or(Fatal)?;
     if refused_status(code) {
-      return Err(Refused.into());
+      return Err(Refused::new(code, bytes, diagnostic).into());
     }
     let offset = bytes
       .windows(4)
@@ -56,8 +79,8 @@ fn write_body<'a>(bytes: &'a [u8], diagnostic: &str) -> Result<&'a [u8]> {
   // Some gh errors carry the status only in a diagnostic such as "(HTTP 409)".
   for suffix in diagnostic.to_ascii_lowercase().split("http ").skip(1) {
     let digits = suffix.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
-    if digits.len() == 3 && digits.parse().is_ok_and(refused_status) {
-      return Err(Refused.into());
+    if let Some(code) = digits.parse().ok().filter(|&code| digits.len() == 3 && refused_status(code)) {
+      return Err(Refused::new(code, bytes, diagnostic).into());
     }
   }
   Ok(bytes)
@@ -104,6 +127,7 @@ struct Session {
   read_cost: Cell<usize>,
   limited: Cell<bool>,
   fatal_request: Cell<Option<Call>>,
+  write_retries: Cell<usize>,
   retries: Cell<usize>,
   waited: Cell<u64>,
 }
@@ -117,6 +141,7 @@ impl Session {
       read_cost: Cell::new(0),
       limited: Cell::new(false),
       fatal_request: Cell::new(None),
+      write_retries: Cell::new(0),
       retries: Cell::new(0),
       waited: Cell::new(0),
     }
@@ -130,22 +155,30 @@ impl Session {
   /// the calls reserved for corrections.
   fn gh(&self, args: &[&str], call: Call, correction: bool, reread: usize) -> Result<Value> {
     let (mut attempt, mut wait) = (Attempt::First, 0);
+    let mut refused = None;
     loop {
       let elapsed = self.started.elapsed().as_millis() as u64;
       if !admits(self.calls.get(), elapsed, slot_ms(call, wait), self.held.get(), reread, correction) {
         self.limited.set(true);
-        return Err(NotSent::Budget.into());
+        return Err(refused.unwrap_or_else(|| NotSent::Budget.into()));
       }
       if wait > 0 {
-        self.retries.set(self.retries.get() + 1);
-        self.waited.set(self.waited.get() + wait);
+        if call == Call::Write {
+          self.write_retries.set(self.write_retries.get() + 1);
+        } else {
+          self.retries.set(self.retries.get() + 1);
+          self.waited.set(self.waited.get() + wait);
+        }
         thread::sleep(Duration::from_millis(wait));
       }
       let err = match self.attempt(args, call) {
         | Ok(value) => return Ok(value),
         | Err(err) => err,
       };
-      let failure = if err.is::<TimedOut>() {
+      let floor = err.downcast_ref::<Refused>().and_then(|r| r.retry_floor_ms);
+      let failure = if floor.is_some() {
+        Failure::RetryableRefusal
+      } else if err.is::<TimedOut>() {
         Failure::TimedOut
       } else if err.is::<Fatal>() || matches!(err.downcast_ref(), Some(NotSent::Launch)) {
         self.fatal_request.set(Some(call));
@@ -154,7 +187,13 @@ impl Session {
         Failure::Transient
       };
       match retry(call, failure, attempt) {
-        | Some((next, delay)) => (attempt, wait) = (next, delay),
+        | Some((next, delay)) => {
+          (attempt, wait) = (next, delay.max(floor.unwrap_or(0)));
+          // A budget denial on the next attempt must not erase a refusal we already received.
+          if call == Call::Write {
+            refused = Some(err);
+          }
+        },
         | None => return Err(err),
       }
     }
@@ -536,6 +575,9 @@ fn reconcile(repo: &Session) -> Result<()> {
   }
   writeln!(output, "API invocations {} (one per REST page)", repo.calls.get())?;
   writeln!(output, "{}", repo.retried())?;
+  if repo.write_retries.get() > 0 {
+    writeln!(output, "Status write retries after a transient refusal {}", repo.write_retries.get())?;
+  }
   let scan = match &result {
     | Ok(()) => Scan::Complete,
     | Err(err) if matches!(err.downcast_ref(), Some(NotSent::Budget)) => Scan::Deferred,

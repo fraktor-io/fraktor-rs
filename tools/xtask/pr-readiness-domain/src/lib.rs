@@ -14,7 +14,7 @@ mod row;
 mod status;
 mod verdict;
 
-pub use decision::{decide, refused_status, request_failure, Input};
+pub use decision::{decide, refused_status, request_failure, retryable_status, Input};
 pub use delivery::{may_send, must_repair, observed, posted, Delivery};
 pub use evidence::Evidence;
 pub use journal::Journal;
