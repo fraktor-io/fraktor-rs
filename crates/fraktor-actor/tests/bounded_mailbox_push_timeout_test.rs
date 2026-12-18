@@ -32,7 +32,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory, UnwindCatcher};
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory, UnwindCatcher};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout};

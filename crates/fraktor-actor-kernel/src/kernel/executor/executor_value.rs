@@ -58,7 +58,6 @@ use super::{
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
-  fsm_timers::{FsmScheduledTimer, FsmTimerSlot},
   guardian::{
     Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
     UserGuardianWatchDelivery,
@@ -67,10 +66,13 @@ use super::{
   routing::DeferredPool,
   settle_attention::SettleAttention,
   timer_floor::TimerFloor,
-  timing::{ClockGeneration, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed, ScatterGatherTimeout},
+  timing::{
+    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
+    ScatterGatherTimeout,
+  },
 };
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]
@@ -114,9 +116,12 @@ use crate::kernel::{
   },
   dispatch::{
     calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
+    mailbox::Mailbox,
+    mailbox::MailboxCell,
+    mailbox::MailboxRun,
     ActorInitializationException, CauseOrigin, DispatchFailureReporting, DispatcherKind, Dispatchers, Failure,
-    InitializationWrapper, LoggerQueue, Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RestartCause,
-    RunOutcome as MailboxOutcome, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
+    InitializationWrapper, LoggerQueue, Next, ReservationTracker, RestartCause, RunOutcome as MailboxOutcome,
+    SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   event::{DeadLetterListener, EventStream, EventStreamBus, EventStreamBusWeak},
   executor::{
@@ -153,6 +158,7 @@ use core::any::TypeId;
 use core::cell::Cell;
 use core::hint;
 use core::mem;
+use core::mem::ManuallyDrop;
 use core::ops::Deref;
 #[cfg(all(feature = "test-support", target_has_atomic = "64"))]
 static NEXT_SPAWN: AtomicU64 = AtomicU64::new(0);
@@ -6236,7 +6242,7 @@ impl SharedTables {
         | RunOutcome::Completed | RunOutcome::Failed { payload: None, .. } => return,
       }
     }
-    mem::forget(later);
+    let _leaked = ManuallyDrop::new(later);
   }
 
   /// Ends one live function reference.

@@ -58,6 +58,7 @@ scenarios:
     - mbt-replays/stream-kill-switch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_rejects_broken_modes
     - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_fail_a_stream_if_requested
     - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_work_if_used_multiple_times_in_a_flow
     pekko_sources:
@@ -111,6 +112,7 @@ scenarios:
     - mbt-replays/stream-kill-switch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_rejects_broken_modes
     - crates/fraktor-stream-kernel-domain/src/termination_signal_test.rs::listener_created_after_the_signal_receives_it_at_once
     - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_complete_immediately_flows_materialized_after_switch_shutdown
     - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_fail_immediately_flows_materialized_after_switch_failure
@@ -141,6 +143,7 @@ scenarios:
     - mbt-replays/stream-kill-switch.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_rejects_broken_modes
     - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_should_not_cause_problems_if_switch_is_shutdown_after_flow_completed_normally
     - crates/fraktor-stream-kernel/tests/kill_switch_leak_test.rs::a_dropped_stage_is_not_kept_alive_by_its_switch
     - crates/fraktor-stream-kernel/tests/kill_switch_leak_test.rs::events_dropped_when_the_stage_stops_may_reenter_the_callback
@@ -313,7 +316,7 @@ gaps:
 - id: GAP-SKS-001
   kind: unported-stage8
   issue: '#77'
-  note: 原典で pending のケース。Rust でも ignore する。
+  note: 原典で pending のケース。写さず、原典の実装の toString（KillSwitch.scala:292,297）を自前の試験 shared_kill_switch_names_itself_and_the_flows_it_hands_out で確かめる（#1234）。
 - id: GAP-SKS-002
   kind: unported-stage8
   issue: '#77'

@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 
+# Each push to main takes a group of its own commit and is never cancelled (#1217).
 concurrency:
-  group: sonarqube-cloud-${{ github.ref }}
+  group: ${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || format('sonarqube-cloud-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:

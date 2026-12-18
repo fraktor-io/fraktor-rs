@@ -41,8 +41,8 @@ use fraktor_actor_kernel::kernel::actor::{
   UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
-  BoundedQueue, DispatcherConfig, DispatcherKind, Dispatchers, MessagePriority, MessageQueue, MessageQueueFactory,
-  PriorityQueue, UnboundedQueue, DEFAULT_DISPATCHER_ID,
+  message_queue::BoundedQueue, message_queue::MessageQueue, DispatcherConfig, DispatcherKind, Dispatchers,
+  MessagePriority, MessageQueueFactory, PriorityQueue, UnboundedQueue, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

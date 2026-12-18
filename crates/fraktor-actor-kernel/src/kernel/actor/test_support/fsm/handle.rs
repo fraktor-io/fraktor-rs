@@ -26,13 +26,13 @@ use portable_atomic::AtomicBool;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
+use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::test_support::fsm::FsmControl;
 use crate::kernel::actor::test_support::fsm::FsmStateTimerRecord;
 use crate::kernel::actor::test_support::fsm::FsmSyncProbe;
 use crate::kernel::actor::test_support::fsm::FsmTimerRecord;
 use crate::kernel::actor::test_support::fsm::SyncSetState;
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
-use crate::kernel::actor::FsmStopReason;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;

@@ -8,8 +8,9 @@ pub struct Run {
   pub id: u64,
 }
 
+/// Only a run on main writes the Rust cache: a push, or ci.yml's hourly run (#1217).
 pub fn cache_write_allowed(event: EventKind, main: bool) -> bool {
-  matches!(event, EventKind::Push) && main
+  matches!(event, EventKind::Push | EventKind::Schedule) && main
 }
 
 pub fn evidence_verdict(tests: Status, lints: Status) -> EvidenceVerdict {
@@ -30,6 +31,7 @@ pub fn bind(expected: Run, actual: Run, current_status: Status) -> Status {
         | (EventKind::PullRequest, EventKind::PullRequest)
         | (EventKind::Dispatch, EventKind::Dispatch)
         | (EventKind::MergeGroup, EventKind::MergeGroup)
+        | (EventKind::Schedule, EventKind::Schedule)
     )
   {
     Status::Stale

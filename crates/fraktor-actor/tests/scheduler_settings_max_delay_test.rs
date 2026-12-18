@@ -29,8 +29,8 @@ use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, Fsm, FsmState, FsmTimeout, FsmView, Props, ReceiveTimeout, ReceiveTimeoutSetting,
-  SchedulerSettings, StateTimeout, FSM_TIMER_MAX_DELAY,
+  fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout, FSM_TIMER_MAX_DELAY},
+  Actor, ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting, SchedulerSettings,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;

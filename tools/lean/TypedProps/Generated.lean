@@ -20,47 +20,46 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_typed
 
-/-- [fraktor_actor_typed::props::props_entry_kind::PropsEntryKind]
-    Source: 'crates/fraktor-actor-typed/src/props/props_entry_kind.rs', lines 21:0-28:1
+/-- [fraktor_actor_typed::props::entry_kind::PropsEntryKind]
+    Source: 'crates/fraktor-actor-typed/src/props/entry_kind.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
-inductive props.props_entry_kind.PropsEntryKind where
-| Dispatcher : props.props_entry_kind.PropsEntryKind
-| Mailbox : props.props_entry_kind.PropsEntryKind
-| Tags : props.props_entry_kind.PropsEntryKind
+inductive props.entry_kind.PropsEntryKind where
+| Dispatcher : props.entry_kind.PropsEntryKind
+| Mailbox : props.entry_kind.PropsEntryKind
+| Tags : props.entry_kind.PropsEntryKind
 
-/-- [fraktor_actor_typed::props::props_entry_kind::{impl core::cmp::PartialEq<fraktor_actor_typed::props::props_entry_kind::PropsEntryKind> for fraktor_actor_typed::props::props_entry_kind::PropsEntryKind}::eq]:
-    Source: 'crates/fraktor-actor-typed/src/props/props_entry_kind.rs', lines 20:29-20:38
+/-- [fraktor_actor_typed::props::entry_kind::{impl core::cmp::PartialEq<fraktor_actor_typed::props::entry_kind::PropsEntryKind> for fraktor_actor_typed::props::entry_kind::PropsEntryKind}::eq]:
+    Source: 'crates/fraktor-actor-typed/src/props/entry_kind.rs', lines 20:29-20:38
     Visibility: public -/
-def
-  props.props_entry_kind.PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq
-  (self : props.props_entry_kind.PropsEntryKind)
-  (other : props.props_entry_kind.PropsEntryKind) :
+def props.entry_kind.PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq
+  (self : props.entry_kind.PropsEntryKind)
+  (other : props.entry_kind.PropsEntryKind) :
   Result Bool
   := do
   let self1 := read_discriminant self
   let other1 := read_discriminant other
   ok (self1 = other1)
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::DISPATCHER_DEFAULT]
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 32:2-32:39
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::DISPATCHER_DEFAULT]
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 32:2-32:39
     Visibility: public -/
 @[global_simps, irreducible]
-def props.props_lookup.PropsLookup.DISPATCHER_DEFAULT : Std.U8 := 1#u8
+def props.lookup.PropsLookup.DISPATCHER_DEFAULT : Std.U8 := 1#u8
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::DISPATCHER_NONE]
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 36:2-36:36
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::DISPATCHER_NONE]
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 36:2-36:36
     Visibility: public -/
 @[global_simps, irreducible]
-def props.props_lookup.PropsLookup.DISPATCHER_NONE : Std.U8 := 0#u8
+def props.lookup.PropsLookup.DISPATCHER_NONE : Std.U8 := 0#u8
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::first_index_of]: loop 0:
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 45:4-52:3
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::first_index_of]: loop 0:
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 45:4-52:3
     Visibility: public -/
 @[rust_loop]
-def props.props_lookup.PropsLookup.first_index_of_loop
-  (kinds : Slice props.props_entry_kind.PropsEntryKind)
-  (target : props.props_entry_kind.PropsEntryKind) (i : Std.Usize) :
+def props.lookup.PropsLookup.first_index_of_loop
+  (kinds : Slice props.entry_kind.PropsEntryKind)
+  (target : props.entry_kind.PropsEntryKind) (i : Std.Usize) :
   Result (Option Std.Usize)
   := do
   let i1 := Slice.len kinds
@@ -68,34 +67,34 @@ def props.props_lookup.PropsLookup.first_index_of_loop
   then
     let pek ← Slice.index_usize kinds i
     let b ←
-      props.props_entry_kind.PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq
+      props.entry_kind.PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq
         pek target
     if b
     then ok (some i)
     else
       let i2 ← i + 1#usize
-      props.props_lookup.PropsLookup.first_index_of_loop kinds target i2
+      props.lookup.PropsLookup.first_index_of_loop kinds target i2
   else ok none
 partial_fixpoint
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::first_index_of]:
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 43:2-52:3
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::first_index_of]:
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 43:2-52:3
     Visibility: public -/
 @[reducible]
-def props.props_lookup.PropsLookup.first_index_of
-  (kinds : Slice props.props_entry_kind.PropsEntryKind)
-  (target : props.props_entry_kind.PropsEntryKind) :
+def props.lookup.PropsLookup.first_index_of
+  (kinds : Slice props.entry_kind.PropsEntryKind)
+  (target : props.entry_kind.PropsEntryKind) :
   Result (Option Std.Usize)
   := do
-  props.props_lookup.PropsLookup.first_index_of_loop kinds target 0#usize
+  props.lookup.PropsLookup.first_index_of_loop kinds target 0#usize
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::count_of]: loop 0:
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 59:4-64:5
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::count_of]: loop 0:
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 59:4-64:5
     Visibility: public -/
 @[rust_loop]
-def props.props_lookup.PropsLookup.count_of_loop
-  (kinds : Slice props.props_entry_kind.PropsEntryKind)
-  (target : props.props_entry_kind.PropsEntryKind) (i : Std.Usize)
+def props.lookup.PropsLookup.count_of_loop
+  (kinds : Slice props.entry_kind.PropsEntryKind)
+  (target : props.entry_kind.PropsEntryKind) (i : Std.Usize)
   (count : Std.Usize) :
   Result Std.Usize
   := do
@@ -104,51 +103,51 @@ def props.props_lookup.PropsLookup.count_of_loop
   then
     let pek ← Slice.index_usize kinds i
     let b ←
-      props.props_entry_kind.PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq
+      props.entry_kind.PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq
         pek target
     let count1 ← if b
                    then count + 1#usize
                    else ok count
     let i2 ← i + 1#usize
-    props.props_lookup.PropsLookup.count_of_loop kinds target i2 count1
+    props.lookup.PropsLookup.count_of_loop kinds target i2 count1
   else ok count
 partial_fixpoint
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::count_of]:
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 56:2-66:3
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::count_of]:
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 56:2-66:3
     Visibility: public -/
 @[reducible]
-def props.props_lookup.PropsLookup.count_of
-  (kinds : Slice props.props_entry_kind.PropsEntryKind)
-  (target : props.props_entry_kind.PropsEntryKind) :
+def props.lookup.PropsLookup.count_of
+  (kinds : Slice props.entry_kind.PropsEntryKind)
+  (target : props.entry_kind.PropsEntryKind) :
   Result Std.Usize
   := do
-  props.props_lookup.PropsLookup.count_of_loop kinds target 0#usize 0#usize
+  props.lookup.PropsLookup.count_of_loop kinds target 0#usize 0#usize
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::resolve_dispatcher_code]: loop 0:
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 76:4-84:3
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::resolve_dispatcher_code]: loop 0:
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 76:4-84:3
     Visibility: public -/
 @[rust_loop]
-def props.props_lookup.PropsLookup.resolve_dispatcher_code_loop
+def props.lookup.PropsLookup.resolve_dispatcher_code_loop
   (codes : Slice Std.U8) (i : Std.Usize) : Result Std.U8 := do
   let i1 := Slice.len codes
   if i < i1
   then
     let code ← Slice.index_usize codes i
-    if code != props.props_lookup.PropsLookup.DISPATCHER_NONE
+    if code != props.lookup.PropsLookup.DISPATCHER_NONE
     then ok code
     else
       let i2 ← i + 1#usize
-      props.props_lookup.PropsLookup.resolve_dispatcher_code_loop codes i2
-  else ok props.props_lookup.PropsLookup.DISPATCHER_DEFAULT
+      props.lookup.PropsLookup.resolve_dispatcher_code_loop codes i2
+  else ok props.lookup.PropsLookup.DISPATCHER_DEFAULT
 partial_fixpoint
 
-/-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::resolve_dispatcher_code]:
-    Source: 'crates/fraktor-actor-typed/src/props/props_lookup.rs', lines 74:2-84:3
+/-- [fraktor_actor_typed::props::lookup::{fraktor_actor_typed::props::lookup::PropsLookup}::resolve_dispatcher_code]:
+    Source: 'crates/fraktor-actor-typed/src/props/lookup.rs', lines 74:2-84:3
     Visibility: public -/
 @[reducible]
-def props.props_lookup.PropsLookup.resolve_dispatcher_code
+def props.lookup.PropsLookup.resolve_dispatcher_code
   (codes : Slice Std.U8) : Result Std.U8 := do
-  props.props_lookup.PropsLookup.resolve_dispatcher_code_loop codes 0#usize
+  props.lookup.PropsLookup.resolve_dispatcher_code_loop codes 0#usize
 
 end fraktor_actor_typed
