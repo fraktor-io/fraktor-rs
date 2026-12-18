@@ -174,4 +174,63 @@ theorem timed_out_write_needs_observation (attempt : pr_readiness_domain.retry.A
       pr_readiness_domain.delivery.posted state false false = ok Delivery.InFlight := by
   rcases clean with rfl | rfl <;> cases attempt <;> exact ⟨rfl, rfl⟩
 
+/-! CI Success (#1269), the one required check. A Main PR CI run counts when it is fresh (created at
+or after the PR last became Ready or its head last changed). Every counted run counts, folded worst
+first. -/
+
+theorem stale_run_never_counts :
+    pr_readiness_domain.ci.counts false = ok pr_readiness_domain.ci.Count.Ignored := rfl
+
+/-- Folding in another counted run never hides a failed or cancelled one, so a Draft-time run
+that GitHub created after the Ready event cannot mask the Ready-time run. -/
+theorem late_run_never_masks (a b : pr_readiness_domain.ci.Run)
+    (broke : a = .Failed ∨ a = .Cancelled) :
+    pr_readiness_domain.ci.merge_run a b = ok a ∨ pr_readiness_domain.ci.merge_run a b = ok b ∧ (b = .Failed ∨ b = .Cancelled) := by
+  rcases broke with rfl | rfl <;> cases b <;> simp [pr_readiness_domain.ci.merge_run]
+
+theorem merge_run_success_iff (a b : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.merge_run a b = ok pr_readiness_domain.ci.Run.Succeeded ↔
+      (a = .Succeeded ∨ a = .Missing) ∧ (b = .Succeeded ∨ b = .Missing) ∧
+        (a = .Succeeded ∨ b = .Succeeded) := by
+  cases a <;> cases b <;> simp [pr_readiness_domain.ci.merge_run]
+
+theorem gate_ready_iff (draft : Bool) (runs : pr_readiness_domain.ci.Run) (core : pr_readiness_domain.ci.Core) :
+    pr_readiness_domain.ci.gate draft runs core = ok pr_readiness_domain.ci.Gate.Ready ↔
+      draft = false ∧ runs = .Succeeded ∧ (core = .Passed ∨ core = .DocsOnly) := by
+  cases draft <;> cases runs <;> cases core <;>
+    simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+theorem draft_never_success (runs : pr_readiness_domain.ci.Run) (core : pr_readiness_domain.ci.Core) :
+    pr_readiness_domain.ci.gate true runs core ≠ ok pr_readiness_domain.ci.Gate.Ready := by
+  cases runs <;> cases core <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+/-- Negative control (a): the Draft-time shape of the core jobs never counts as passed. -/
+theorem draft_shaped_core_never_passes (fast : pr_readiness_domain.ci.Job) (draft : Bool) (runs : pr_readiness_domain.ci.Run) :
+    (pr_readiness_domain.ci.core .Skipped .Skipped fast .Skipped .Skipped = ok pr_readiness_domain.ci.Core.Draft ∨
+        pr_readiness_domain.ci.core .Skipped .Skipped fast .Skipped .Skipped = ok pr_readiness_domain.ci.Core.Failed ∨
+        pr_readiness_domain.ci.core .Skipped .Skipped fast .Skipped .Skipped = ok pr_readiness_domain.ci.Core.Pending) ∧
+      pr_readiness_domain.ci.gate draft runs .Draft ≠ ok pr_readiness_domain.ci.Gate.Ready := by
+  refine ⟨by cases fast <;> simp [pr_readiness_domain.ci.core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.shape], ?_⟩
+  cases draft <;> cases runs <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+/-- Negative control (b): a queued Ready-time run whose jobs do not exist yet gives pending. -/
+theorem queued_ready_run_waits (draft : Bool) :
+    pr_readiness_domain.ci.core .Missing .Missing .Missing .Missing .Missing = ok pr_readiness_domain.ci.Core.Pending ∧
+      pr_readiness_domain.ci.gate draft .Running .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
+      pr_readiness_domain.ci.gate draft .Missing .Pending = ok pr_readiness_domain.ci.Gate.Waiting := by
+  cases draft <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem cancelled_run_fails (draft : Bool) (core : pr_readiness_domain.ci.Core) (other : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.gate draft .Cancelled core = ok pr_readiness_domain.ci.Gate.Failed ∧
+      pr_readiness_domain.ci.merge_run .Cancelled other = ok pr_readiness_domain.ci.Run.Cancelled := by
+  cases draft <;> cases core <;> cases other <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.merge_run]
+
+theorem ci_success_iff_ready (gate : pr_readiness_domain.ci.Gate) :
+    pr_readiness_domain.ci.verdict gate = ok Verdict.Success ↔ gate = .Ready := by
+  cases gate <;> simp [pr_readiness_domain.ci.verdict]
+
+theorem ci_failure_iff_broken (gate : pr_readiness_domain.ci.Gate) :
+    pr_readiness_domain.ci.verdict gate = ok Verdict.Failure ↔ gate = .Failed ∨ gate = .Skipped := by
+  cases gate <;> simp [pr_readiness_domain.ci.verdict]
+
 end PrReadiness
