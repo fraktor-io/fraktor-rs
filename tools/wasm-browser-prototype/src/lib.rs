@@ -23,6 +23,7 @@ mod execution_host;
 mod host;
 mod instance_slot;
 mod lock;
+pub mod ping;
 mod signal;
 mod spawner;
 #[cfg(target_arch = "wasm32")]

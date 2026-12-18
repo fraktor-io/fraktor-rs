@@ -21,7 +21,11 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 
-use crate::{lock::lock, Entry, Host, HostBoundary, HostWakeSignal, InstanceSlot, Pumped};
+use crate::{
+  lock::lock,
+  ping::{Pinger, Ponger, StartPings},
+  Entry, Host, HostBoundary, HostWakeSignal, InstanceSlot, Pumped,
+};
 
 #[link(wasm_import_module = "env")]
 extern "C" {
@@ -75,48 +79,6 @@ impl Host for WasmHost {
   fn request_pump(&self) {
     // SAFETY: the host import only schedules a later call of `pump`.
     unsafe { host_request_pump(self.generation) }
-  }
-}
-
-struct Ping;
-struct Pong;
-struct StartPings {
-  count:  u32,
-  ponger: ActorRef,
-}
-
-/// Answers every `Ping` with a `Pong` to its sender.
-struct Ponger;
-
-impl Actor for Ponger {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if message.downcast_ref::<Ping>().is_some() {
-      context.sender().tell(Pong, context.self_ref());
-    }
-    Ok(())
-  }
-}
-
-/// Sends `count` pings one after another, each after the previous pong.
-struct Pinger {
-  pongs:  Arc<AtomicU32>,
-  count:  u32,
-  ponger: Option<ActorRef>,
-}
-
-impl Actor for Pinger {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(start) = message.downcast_ref::<StartPings>() {
-      self.count = start.count;
-      self.ponger = Some(start.ponger.clone());
-      start.ponger.tell(Ping, context.self_ref());
-    } else if message.downcast_ref::<Pong>().is_some() {
-      let pongs = self.pongs.fetch_add(1, Ordering::AcqRel) + 1;
-      if let Some(ponger) = self.ponger.as_ref().filter(|_| pongs < self.count) {
-        ponger.tell(Ping, context.self_ref());
-      }
-    }
-    Ok(())
   }
 }
 
@@ -185,8 +147,7 @@ pub extern "C" fn create(generation: u32, delay_ms: u32) -> u32 {
   let elapsed = Arc::new(Mutex::new(Vec::new()));
   let delay = Duration::from_millis(u64::from(delay_ms));
   let actor_pongs = Arc::clone(&pongs);
-  let pinger =
-    system.actor_of(Props::new(move || Pinger { pongs: Arc::clone(&actor_pongs), count: 0, ponger: None }));
+  let pinger = system.actor_of(Props::new(move || Pinger::new(Arc::clone(&actor_pongs))));
   let ponger = system.actor_of(Props::new(|| Ponger));
   let actor_elapsed = Arc::clone(&elapsed);
   let ticker = system.actor_of(Props::new(move || Ticker { delay, elapsed: Arc::clone(&actor_elapsed) }));
