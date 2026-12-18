@@ -8,6 +8,7 @@ use std::{
   env, fs,
   path::Path,
   process::id,
+  sync::atomic::{AtomicU64, Ordering},
 };
 use workflow_verify::xtask_cli;
 
@@ -16,6 +17,9 @@ const FACADE_ANY_KIND: &str = include_str!("crate_boundary_facade_any_kind_trace
 const EXTERNAL_ALLOWED: &str = include_str!("crate_boundary_external_allowed_traces.json");
 
 type Violation = (String, String, String, String);
+
+/// Tests replay in parallel threads of one process, so each workspace takes its own number.
+static WORKSPACES: AtomicU64 = AtomicU64::new(0);
 
 fn members(value: &Value) -> &[Value] {
   value["#set"].as_array().expect("an ITF set")
@@ -90,7 +94,8 @@ fn replay(traces: &str) -> Result<(), String> {
   let runs: BTreeMap<String, Vec<Value>> = serde_json::from_str(traces).unwrap();
   for (run, states) in &runs {
     for (step, state) in states.iter().enumerate() {
-      let root = env::temp_dir().join(format!("crate-boundary-{}-{run}-{step}", id()));
+      let unique = WORKSPACES.fetch_add(1, Ordering::Relaxed);
+      let root = env::temp_dir().join(format!("crate-boundary-{}-{unique}-{run}-{step}", id()));
       write_workspace(&root, members(&state["edges"]));
       let observed = observe(&root);
       fs::remove_dir_all(&root).unwrap();
