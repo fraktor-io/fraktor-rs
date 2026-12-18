@@ -3,66 +3,112 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs, io,
-  path::{Path, PathBuf},
+  path::{Component, Path, PathBuf},
 };
 
-use cohesion_domain::{FLAT_LIMIT, PREFIX_LIMIT, contributions, rejects};
+use cohesion_domain::{DirFacts, FLAT_LIMIT, PREFIX_LIMIT, Verdict, contributions, is_leaf, judge};
 
 use crate::{paths, position::Position, remediation::Remediation, run_error::RunError, violation::Violation};
 
 pub(crate) const ID: &str = "package-cohesion";
 pub(crate) const HELP: &str = "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and tighten or remove the corresponding row in `tools/syn-check/cohesion.lock`.";
-type Counts = BTreeMap<(PathBuf, String), u32>;
+const LOCK: &str = "tools/syn-check/cohesion.lock";
+/// The Rust files of each locked directory of the checkout this checker was built from.
+const BASE_FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/base_files.rs"));
 
-fn read_locks(path: &Path) -> Result<Counts, RunError> {
+type Key = (PathBuf, String);
+
+#[derive(Clone, Copy)]
+struct Row {
+  cap: u32,
+  issue: Option<u32>,
+}
+
+type Rows = BTreeMap<Key, Row>;
+
+/// The rows a scan is judged against, and the files the base had in each locked directory.
+struct Ratchet {
+  base: Rows,
+  cand: Rows,
+  base_files: Option<BTreeMap<PathBuf, BTreeSet<String>>>,
+}
+
+/// What one scan of a checkout found: leaves per metric and leaf file names per directory.
+#[derive(Default)]
+struct Measure {
+  counts: BTreeMap<Key, u32>,
+  leaves: BTreeMap<PathBuf, BTreeSet<String>>,
+}
+
+fn read_rows(path: &Path) -> Result<Rows, RunError> {
   let text = fs::read_to_string(path).map_err(|error| RunError::Io(path.into(), error))?;
   parse(&text)
 }
 
-// CI runs the base binary in the candidate checkout. The embedded caps bound
-// that checkout's locks while allowing a refactor to tighten or remove them.
-fn baseline(checkout: &Path) -> Result<Counts, RunError> {
-  let checker = checkout.join("tools/syn-check");
-  if !checker.is_dir() {
-    return Ok(Counts::new());
-  }
-  let original = parse(include_str!("../cohesion.lock"))?;
-  let path = checker.join("cohesion.lock");
-  let candidate = read_locks(&path)?;
-  for (key, cap) in &candidate {
-    if original.get(key).is_none_or(|prior| cap > prior) {
-      return Err(RunError::Io(
-        path,
-        io::Error::new(io::ErrorKind::InvalidData, format!("new or raised lock for {} {}", key.0.display(), key.1)),
-      ));
-    }
-  }
-  Ok(candidate)
+fn invalid_data(path: &Path, message: String) -> RunError {
+  RunError::Io(path.into(), io::Error::new(io::ErrorKind::InvalidData, message))
 }
 
-fn parse(text: &str) -> Result<Counts, RunError> {
-  let mut locks = Counts::new();
+// CI runs the base binary in the candidate checkout. The embedded rows and files bound
+// that checkout's rows and locked directories while allowing a refactor to shrink them.
+fn ratchet(checkout: &Path, custom: Option<&Path>) -> Result<Ratchet, RunError> {
+  if let Some(path) = custom {
+    let lock = checkout.join(LOCK);
+    if lock.is_file() {
+      return Err(RunError::Io(
+        lock,
+        io::Error::new(
+          io::ErrorKind::InvalidInput,
+          "--cohesion-baseline is refused inside a checkout that has its own lock; the embedded base lock judges it",
+        ),
+      ));
+    }
+    let rows = exempt_removed(checkout, read_rows(path)?);
+    return Ok(Ratchet { base: rows.clone(), cand: rows, base_files: None });
+  }
+  if !checkout.join("tools/syn-check").is_dir() {
+    return Ok(Ratchet { base: Rows::new(), cand: Rows::new(), base_files: None });
+  }
+  let base = exempt_removed(checkout, parse(include_str!("../cohesion.lock"))?);
+  let cand = exempt_removed(checkout, read_rows(&checkout.join(LOCK))?);
+  let mut files = BTreeMap::<PathBuf, BTreeSet<String>>::new();
+  for (dir, name) in BASE_FILES {
+    files.entry(PathBuf::from(dir)).or_default().insert(name.to_string());
+  }
+  Ok(Ratchet { base, cand, base_files: Some(files) })
+}
+
+// Rows for Cargo target roots are ignored, so they can be deleted after this checker lands.
+fn exempt_removed(checkout: &Path, rows: Rows) -> Rows {
+  rows.into_iter().filter(|((dir, _), _)| !is_target_root(checkout, dir)).collect()
+}
+
+fn parse(text: &str) -> Result<Rows, RunError> {
+  let mut rows = Rows::new();
   for (index, line) in text.lines().enumerate() {
-    let invalid = || {
-      RunError::Io(
-        "cohesion.lock".into(),
-        io::Error::new(io::ErrorKind::InvalidData, format!("invalid or duplicate lock on line {}", index + 1)),
-      )
-    };
+    let invalid =
+      || invalid_data(Path::new("cohesion.lock"), format!("invalid or duplicate lock on line {}", index + 1));
     let fields = line.split_whitespace().collect::<Vec<_>>();
-    let [dir, group, number] = fields.as_slice() else { return Err(invalid()) };
+    let (dir, group, number, issue) = match fields.as_slice() {
+      | [dir, group, number] => (*dir, *group, *number, None),
+      | [dir, group, number, issue] => {
+        let id = issue.strip_prefix('#').and_then(|id| id.parse::<u32>().ok()).filter(|id| *id > 0);
+        (*dir, *group, *number, Some(id.ok_or_else(invalid)?))
+      },
+      | _ => return Err(invalid()),
+    };
     let cap = number.parse::<u32>().map_err(|_| invalid())?;
     if !(dir.starts_with("crates/") || dir.starts_with("examples/"))
       || dir.contains('\\')
       || dir.split('/').any(|part| matches!(part, "" | "." | ".."))
-      || (*group != "-" && !group.chars().all(|c| c.is_alphanumeric() || c == '_'))
+      || (group != "-" && !group.chars().all(|c| c.is_alphanumeric() || c == '_'))
       || cap <= limit(group)
-      || locks.insert((PathBuf::from(dir), group.to_string()), cap).is_some()
+      || rows.insert((PathBuf::from(dir), group.to_string()), Row { cap, issue }).is_some()
     {
       return Err(invalid());
     }
   }
-  Ok(locks)
+  Ok(rows)
 }
 
 fn limit(group: &str) -> u32 {
@@ -94,18 +140,48 @@ fn canonical(path: &Path) -> Result<PathBuf, RunError> {
   fs::canonicalize(path).map_err(|err| RunError::Io(path.into(), err))
 }
 
-fn measure(files: BTreeSet<PathBuf>) -> Counts {
-  let mut counts = Counts::new();
+fn is_package(dir: &Path) -> bool {
+  fs::read_to_string(dir.join("Cargo.toml")).is_ok_and(|text| text.lines().any(|line| line.trim() == "[package]"))
+}
+
+/// Whether a repository-relative directory is, or lies under, `<package>/examples`,
+/// `<package>/benches`, or `<package>/src/bin`. Cargo discovers those files as targets.
+fn is_target_root(checkout: &Path, dir: &Path) -> bool {
+  let parts: Vec<_> =
+    dir.components().filter_map(|part| if let Component::Normal(name) = part { Some(name) } else { None }).collect();
+  (0..parts.len()).any(|index| {
+    let package =
+      |depth: usize| is_package(&parts[..depth].iter().fold(checkout.to_path_buf(), |path, part| path.join(part)));
+    match parts[index].to_str() {
+      | Some("examples" | "benches") => package(index),
+      | Some("bin") => index > 0 && parts[index - 1] == "src" && package(index - 1),
+      | _ => false,
+    }
+  })
+}
+
+// Classify on the repository-relative path, so a checkout below `tests` or `target` still counts.
+fn measure(checkout: &Path, files: BTreeSet<PathBuf>) -> Measure {
+  let mut found = Measure::default();
   for file in files {
-    let (Some(parent), Some(name)) = (file.parent(), file.file_stem()) else { continue };
-    let dir = parent.to_path_buf();
-    for group in
-      contributions(&name.to_string_lossy(), paths::is_test_or_build_output(&file), file.with_extension("").is_dir())
-    {
-      *counts.entry((dir.clone(), group.into())).or_default() += 1;
+    let (Some(parent), Some(stem), Some(name)) = (file.parent(), file.file_stem(), file.file_name()) else { continue };
+    let relative = file.strip_prefix(checkout).unwrap_or(&file);
+    let stem = stem.to_string_lossy();
+    let leaf = is_leaf(
+      paths::is_test_or_build_output(relative),
+      relative.parent().is_some_and(|dir| is_target_root(checkout, dir)),
+      file.with_extension("").is_dir(),
+      stem == "mod",
+    );
+    if leaf {
+      let dir = parent.strip_prefix(checkout).unwrap_or(parent).to_path_buf();
+      found.leaves.entry(dir).or_default().insert(name.to_string_lossy().into_owned());
+    }
+    for group in contributions(&stem, leaf) {
+      *found.counts.entry((parent.to_path_buf(), group.into())).or_default() += 1;
     }
   }
-  counts
+  found
 }
 
 fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
@@ -129,67 +205,91 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>)
     let checkout = checkout_root(&absolute).to_path_buf();
     workspaces.entry(checkout).or_default().push(root);
   }
-  let lock_label =
-    custom.map(|p| p.display().to_string()).unwrap_or_else(|| "tools/syn-check/cohesion.lock".to_string());
+  let lock_label = custom.map(|p| p.display().to_string()).unwrap_or_else(|| LOCK.to_string());
   let mut findings = Vec::new();
   for (checkout, dirs) in workspaces {
-    let locks = custom.map_or_else(|| baseline(&checkout), read_locks)?;
+    let ratchet = ratchet(&checkout, custom)?;
     let covered =
       files.iter().filter(|p| dirs.iter().any(|r| p.starts_with(r))).map(|p| canonical(p)).collect::<Result<_, _>>()?;
-    let mut counts = measure(covered);
+    let mut found = measure(&checkout, covered);
     let scopes = dirs.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
-    for key in locks.keys() {
+    for key in ratchet.cand.keys() {
       if scopes.iter().any(|root| covers(&checkout, root, &key.0)) {
-        counts.entry((checkout.join(&key.0), key.1.clone())).or_default();
+        found.counts.entry((checkout.join(&key.0), key.1.clone())).or_default();
       }
     }
-    findings.extend(judge(&checkout, counts, &locks, &lock_label));
+    findings.extend(report(&checkout, found, &ratchet, &lock_label));
   }
   Ok(findings)
 }
 
-fn judge(checkout: &Path, counts: Counts, locks: &Counts, lock_label: &str) -> Vec<Violation> {
+/// Leaf file names of `dir` absent from the base checkout's copy of that directory.
+fn added_leaves(found: &Measure, ratchet: &Ratchet, dir: &Path) -> Vec<String> {
+  let (Some(files), Some(leaves)) = (&ratchet.base_files, found.leaves.get(dir)) else { return Vec::new() };
+  let base = files.get(dir);
+  leaves.iter().filter(|name| base.is_none_or(|base| !base.contains(*name))).cloned().collect()
+}
+
+fn report(checkout: &Path, found: Measure, ratchet: &Ratchet, lock_label: &str) -> Vec<Violation> {
   let mut findings = Vec::new();
-  for ((dir, group), count) in counts {
-    let path = dir.strip_prefix(checkout).unwrap_or(&dir).to_path_buf();
-    let locked = locks.get(&(path.clone(), group.clone())).copied();
-    let max = limit(&group);
-    if rejects(count, max, locked) {
-      let kind = if group == "-" { "flat".into() } else { format!("prefix {group}_") };
-      let (action, help) = match locked {
-        | None => (
-          format!("limit {max}, extract a submodule"),
-          Remediation::from_non_empty(format!(
-            "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and keep `{lock_label}` caps strictly non-increasing."
-          )),
-        ),
-        | Some(cap) if count <= max => (
-          format!("remove stale lock {cap}"),
-          Remediation::from_non_empty(format!(
-            "Delete this obsolete row from `{lock_label}` because the directory is now within the default cohesion limit."
-          )),
-        ),
-        | Some(cap) if count < cap => (
-          format!("lower lock {cap}"),
-          Remediation::from_non_empty(format!(
-            "Lower this row's cap to {count} in `{lock_label}` so the directory ratchet stays tight."
-          )),
-        ),
-        | Some(cap) => (
-          format!("exceeds lock {cap}"),
-          Remediation::from_non_empty(format!(
-            "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and keep `{lock_label}` caps strictly non-increasing."
-          )),
-        ),
-      };
-      findings.push(Violation {
-        rule: ID.into(),
-        path,
-        position: Position::START,
-        message: format!("{kind}: {count} leaves, {action}"),
-        help,
-      });
+  for ((dir, group), count) in &found.counts {
+    let path = dir.strip_prefix(checkout).unwrap_or(dir).to_path_buf();
+    let key = (path.clone(), group.clone());
+    let cand = ratchet.cand.get(&key).copied();
+    let base = ratchet.base.get(&key).copied();
+    let added = added_leaves(&found, ratchet, &path);
+    let facts = DirFacts {
+      count: *count,
+      limit: limit(group),
+      base_cap: base.map(|row| row.cap),
+      cand_cap: cand.map(|row| row.cap),
+      added_leaf: !added.is_empty(),
+    };
+    let verdict = judge(facts);
+    if verdict == Verdict::Clean {
+      continue;
     }
+    let kind = if group == "-" { "flat".into() } else { format!("prefix {group}_") };
+    let tracked = cand.and_then(|row| row.issue).map(|issue| format!(" (tracked in #{issue})")).unwrap_or_default();
+    let (action, help) = explain(verdict, &facts, &added, lock_label);
+    findings.push(Violation {
+      rule: ID.into(),
+      path,
+      position: Position::START,
+      message: format!("{kind}: {count} leaves, {action}{tracked}"),
+      help: Remediation::from_non_empty(help),
+    });
   }
   findings
+}
+
+fn explain(verdict: Verdict, facts: &DirFacts, added: &[String], lock_label: &str) -> (String, String) {
+  let extract = format!(
+    "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and keep `{lock_label}` caps strictly non-increasing."
+  );
+  let cap = facts.cand_cap.unwrap_or_default();
+  match verdict {
+    | Verdict::Clean | Verdict::Overflow => (format!("limit {}, extract a submodule", facts.limit), extract),
+    | Verdict::Stale => (
+      format!("remove stale lock {cap}"),
+      format!("Delete this obsolete row from `{lock_label}` because the directory is now within the default cohesion limit."),
+    ),
+    | Verdict::Tighten => (
+      format!("lower lock {cap}"),
+      format!("Lower this row's cap to {} in `{lock_label}` so the directory ratchet stays tight.", facts.count),
+    ),
+    | Verdict::Growth => (format!("exceeds lock {cap}"), extract),
+    | Verdict::NewRow => (
+      format!("new lock {cap} absent from the base lock"),
+      format!("Delete this row from `{lock_label}` and extract a submodule instead; a change can only shrink or remove rows."),
+    ),
+    | Verdict::RaisedRow => (
+      format!("raised lock {cap} above the base lock {}", facts.base_cap.unwrap_or_default()),
+      format!("Restore this row in `{lock_label}` to at most its base cap and extract a submodule instead."),
+    ),
+    | Verdict::ClosedDirAddition => (
+      format!("adds {} to a locked directory", added.join(", ")),
+      "A locked directory is closed: place the new files in a cohesive `<name>/` submodule, or move files out until the row can be deleted.".to_string(),
+    ),
+  }
 }

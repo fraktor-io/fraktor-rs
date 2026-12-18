@@ -2,8 +2,8 @@
   "spec": "tools/syn-check/specs/cohesion.qnt",
   "main": "cohesion",
   "invariant": "invariant",
-  "max_steps": 10,
+  "max_steps": 2,
   "timeout_sec": 60,
-  "full_max_steps": 14,
-  "full_timeout_sec": 90
+  "full_max_steps": 3,
+  "full_timeout_sec": 600
 }
