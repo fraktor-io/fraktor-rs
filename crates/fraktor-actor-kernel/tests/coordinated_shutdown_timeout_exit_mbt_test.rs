@@ -21,21 +21,25 @@
 //! off before it creates its system; the replays hold one lock, so no other
 //! replay reads the clock meanwhile.
 
+use std::any::Any;
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeSet, VecDeque};
 use std::hash::{BuildHasher, Hasher};
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
+  CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, Reason, ShutdownPhaseConfig,
+  UnknownReason,
 };
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, TerminationFuture};
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, TerminationFuture};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Envelope;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, ProcessExit,
   ThreadFactory,
@@ -51,6 +55,7 @@ static HOST: ReplayHost = ReplayHost { wait_clock: AtomicBool::new(true) };
 static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(1);
 static WAIT_CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
 static REPLAYS: Mutex<()> = Mutex::new(());
+const TERMINATE_PHASE: &str = "actor-system-terminate";
 
 thread_local! {
   static CONTEXT: usize = NEXT_CONTEXT.fetch_add(1, Ordering::Relaxed);
@@ -86,18 +91,90 @@ impl DeadlineTimer for ReplayHost {
 
 define_execution_host!(HOST, deadlines);
 
-/// The state `coordinated_shutdown_system.qnt` keeps for the timeout exit.
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum ModelReason {
+  #[serde(rename = "NoReason")]
+  Unset,
+  #[serde(rename = "CustomReason")]
+  Custom,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum ModelMode {
+  Wired,
+}
+
+/// The spec's `System` record, field for field; a field the spec adds fails
+/// the replay until it is observed here.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Model {
+  mode: ModelMode,
+  run_by_terminate: bool,
+  terminate_actor_system: bool,
+  run_by_shutdown_hook: bool,
+  jvm_shutdown_hooks: bool,
+  exit_process: bool,
+  running_shutdown_hook: bool,
   exit_code: i64,
   wait_clock: bool,
   timeout_first: bool,
+  config_rejected: bool,
+  waits_for_actor: bool,
+  actor_alive: bool,
+  reason: ModelReason,
   terminated: bool,
+  direct_terminated: bool,
   process_exited: bool,
   exited_code: i64,
   exited_before_termination: bool,
   run_done: bool,
+  system_hook_registered: bool,
+  user_hook_registered: bool,
+  extension_accessed_after_termination: bool,
+  shutdown_in_progress: bool,
+  reentry_observed: bool,
+  user_hook_cancelled_while_in_progress: bool,
+  user_hook_admitted_while_in_progress: bool,
+  discarded_user_hook_leaked: bool,
+}
+
+impl Model {
+  /// Every field but `mode`, which names the implementation the model
+  /// describes, under the spec's name and in the record's order.
+  fn compared(&self) -> [(&'static str, String); 27] {
+    [
+      ("runByTerminate", self.run_by_terminate.to_string()),
+      ("terminateActorSystem", self.terminate_actor_system.to_string()),
+      ("runByShutdownHook", self.run_by_shutdown_hook.to_string()),
+      ("jvmShutdownHooks", self.jvm_shutdown_hooks.to_string()),
+      ("exitProcess", self.exit_process.to_string()),
+      ("runningShutdownHook", self.running_shutdown_hook.to_string()),
+      ("exitCode", self.exit_code.to_string()),
+      ("waitClock", self.wait_clock.to_string()),
+      ("timeoutFirst", self.timeout_first.to_string()),
+      ("configRejected", self.config_rejected.to_string()),
+      ("waitsForActor", self.waits_for_actor.to_string()),
+      ("actorAlive", self.actor_alive.to_string()),
+      ("reason", format!("{:?}", self.reason)),
+      ("terminated", self.terminated.to_string()),
+      ("directTerminated", self.direct_terminated.to_string()),
+      ("processExited", self.process_exited.to_string()),
+      ("exitedCode", self.exited_code.to_string()),
+      ("exitedBeforeTermination", self.exited_before_termination.to_string()),
+      ("runDone", self.run_done.to_string()),
+      ("systemHookRegistered", self.system_hook_registered.to_string()),
+      ("userHookRegistered", self.user_hook_registered.to_string()),
+      ("extensionAccessedAfterTermination", self.extension_accessed_after_termination.to_string()),
+      ("shutdownInProgress", self.shutdown_in_progress.to_string()),
+      ("reentryObserved", self.reentry_observed.to_string()),
+      ("userHookCancelledWhileInProgress", self.user_hook_cancelled_while_in_progress.to_string()),
+      ("userHookAdmittedWhileInProgress", self.user_hook_admitted_while_in_progress.to_string()),
+      ("discardedUserHookLeaked", self.discarded_user_hook_leaked.to_string()),
+    ]
+  }
 }
 
 #[derive(Deserialize)]
@@ -116,8 +193,37 @@ struct Traces {
   exit_process_waits_without_wait_clock_test: Vec<Step>,
 }
 
-/// Terminated, exited, exit code, exited before termination, run done.
-type Observed = (bool, bool, i64, bool, bool);
+/// The first field of the first step where the system departs from the model.
+type Difference = (usize, String, &'static str, String, String);
+
+#[derive(Debug)]
+struct CustomReason;
+
+impl Reason for CustomReason {}
+
+/// The platform's shutdown hook registry; the replay registers no hook of
+/// its own, so every hook in it is the one the extension registered.
+#[derive(Default)]
+struct ReplayShutdownHooks {
+  next_id: AtomicU64,
+  hooks: Mutex<BTreeSet<ShutdownHookId>>,
+}
+
+impl ShutdownHooks for ReplayShutdownHooks {
+  fn add_hook(
+    &self,
+    _name: &str,
+    _hook: Box<dyn FnOnce() + Send + 'static>,
+  ) -> Result<ShutdownHookId, ShutdownHookError> {
+    let id = ShutdownHookId::new(self.next_id.fetch_add(1, Ordering::AcqRel) + 1);
+    self.hooks.lock().unwrap().insert(id);
+    Ok(id)
+  }
+
+  fn remove_hook(&self, id: ShutdownHookId) -> Result<bool, ShutdownHookError> {
+    Ok(self.hooks.lock().unwrap().remove(&id))
+  }
+}
 
 /// Records the exit code and whether the system had terminated when it came.
 #[derive(Default)]
@@ -144,12 +250,17 @@ impl ThreadFactory for InlineThreadFactory {
 
 struct ReplayBoundary {
   queue: Mutex<VecDeque<Envelope>>,
+  hooks: Arc<ReplayShutdownHooks>,
   exit: Arc<OrderedProcessExit>,
 }
 
 impl ShardBoundary for ReplayBoundary {
   fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
     Some(Arc::new(InlineThreadFactory))
+  }
+
+  fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    Some(Arc::clone(&self.hooks) as Arc<dyn ShutdownHooks>)
   }
 
   fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
@@ -178,8 +289,8 @@ impl ShardBoundary for ReplayBoundary {
 }
 
 /// Replays a run with the host's wait clock set as the model's, and returns
-/// the first step whose state departs from the model.
-fn replay(steps: &[Step]) -> Result<(), (String, Observed, Observed)> {
+/// the first field of the first step whose state departs from the model.
+fn replay(steps: &[Step]) -> Result<(), Difference> {
   let first = steps[0].system;
   HOST.wait_clock.store(first.wait_clock, Ordering::Release);
   let mut config = CoordinatedShutdownConfig {
@@ -194,29 +305,71 @@ fn replay(steps: &[Step]) -> Result<(), (String, Observed, Observed)> {
       recover: Some(true),
       enabled: Some(true),
     };
-    config.phases.insert(String::from("actor-system-terminate"), phase);
+    config.phases.insert(String::from(TERMINATE_PHASE), phase);
   }
+  let settings = CoordinatedShutdownSettings::try_from(config).unwrap();
+  let hooks_settings = ShutdownHooksSettings::new(first.jvm_shutdown_hooks);
+  let hooks = Arc::new(ReplayShutdownHooks::default());
   let exit = Arc::new(OrderedProcessExit::default());
-  let boundary = ReplayBoundary { queue: Mutex::new(VecDeque::new()), exit: Arc::clone(&exit) };
-  let setup = ActorSystemSetup::empty().with_setup(CoordinatedShutdownSettings::try_from(config).unwrap());
+  let boundary =
+    ReplayBoundary { queue: Mutex::new(VecDeque::new()), hooks: Arc::clone(&hooks), exit: Arc::clone(&exit) };
+  let setup = ActorSystemSetup::empty().with_setup(settings.clone()).with_setup(hooks_settings);
   let mut system = ActorSystem::with_setup("timeoutExitReplay", Arc::new(boundary), setup);
   assert!(exit.when_terminated.set(system.when_terminated()).is_ok());
   let co = system.register_extension(&CoordinatedShutdownId).unwrap();
-  for step in steps {
+  let actor = system.function_ref("watched", |_: Option<&ActorRef>, _: Message| {});
+  for (index, step) in steps.iter().enumerate() {
     match step.action.as_str() {
-      | "runCustom" => drop(co.run(UnknownReason)),
+      | "runCustom" => drop(co.run(CustomReason)),
       | action if action.starts_with("init") => {},
       | action => panic!("unrecognized action {action}"),
     }
     system.run_until_idle();
     let recorded = *exit.exit.lock().unwrap();
-    let (exited_code, before) = recorded.map_or((0, false), |(code, before)| (i64::from(code), before));
-    let run_done = co.shutdown_reason().is_some() && co.run(UnknownReason).is_completed();
-    let actual = (system.when_terminated().is_completed(), recorded.is_some(), exited_code, before, run_done);
-    let m = step.system;
-    let model = (m.terminated, m.process_exited, m.exited_code, m.exited_before_termination, m.run_done);
-    if actual != model {
-      return Err((step.action.clone(), model, actual));
+    let reason = match co.shutdown_reason() {
+      | None => ModelReason::Unset,
+      | Some(reason) if (&*reason as &dyn Any).is::<CustomReason>() => ModelReason::Custom,
+      | Some(reason) => panic!("the replay starts no run with {reason:?}"),
+    };
+    let actual = Model {
+      mode: ModelMode::Wired,
+      run_by_terminate: settings.run_by_actor_system_terminate(),
+      terminate_actor_system: settings.terminate_actor_system(None),
+      run_by_shutdown_hook: settings.run_by_shutdown_hook(),
+      jvm_shutdown_hooks: hooks_settings.jvm_shutdown_hooks(),
+      exit_process: settings.exit_process(None),
+      // This binary invokes no system shutdown hook.
+      running_shutdown_hook: false,
+      exit_code: i64::from(settings.exit_code(None)),
+      wait_clock: HOST.wait_time().is_some(),
+      timeout_first: co.timeout(TERMINATE_PHASE).is_ok_and(|timeout| timeout == Duration::ZERO),
+      config_rejected: false,
+      // The replay adds no actor termination task.
+      waits_for_actor: false,
+      actor_alive: !actor.is_terminated(),
+      reason,
+      terminated: system.when_terminated().is_completed(),
+      // The replay never terminates the system directly.
+      direct_terminated: false,
+      process_exited: recorded.is_some(),
+      exited_code: recorded.map_or(0, |(code, _)| i64::from(code)),
+      exited_before_termination: recorded.is_some_and(|(_, before)| before),
+      run_done: reason != ModelReason::Unset && co.run(UnknownReason).is_completed(),
+      system_hook_registered: !hooks.hooks.lock().unwrap().is_empty(),
+      // The replay registers no user hook, reaches no extension after
+      // termination, and never reports the process shutting down.
+      user_hook_registered: false,
+      extension_accessed_after_termination: false,
+      shutdown_in_progress: false,
+      reentry_observed: false,
+      user_hook_cancelled_while_in_progress: false,
+      user_hook_admitted_while_in_progress: false,
+      discarded_user_hook_leaked: false,
+    };
+    let differing =
+      step.system.compared().into_iter().zip(actual.compared()).find(|(model, observed)| model.1 != observed.1);
+    if let Some(((field, expected), (_, observed))) = differing {
+      return Err((index, step.action.clone(), field, expected, observed));
     }
   }
   Ok(())
@@ -238,8 +391,10 @@ fn timeout_exit_replay_rejects_a_waiter_that_ignores_the_wait_clock() {
   let traces: Traces =
     itf::from_str(include_str!("../../fraktor-actor/tests/coordinated_shutdown_system_ignores_wait_clock_traces.json"))
       .unwrap();
-  let (action, model, actual) = replay(&traces.exit_process_waits_without_wait_clock_test).unwrap_err();
-  assert_eq!(action, "runCustom", "the run is the first step the mutant changes");
-  assert!(model.3 && !actual.3, "the mutant exits before termination, the system does not");
-  assert_eq!((model.0, model.1, model.2, model.4), (actual.0, actual.1, actual.2, actual.4));
+  let difference = replay(&traces.exit_process_waits_without_wait_clock_test).unwrap_err();
+  assert_eq!(
+    difference,
+    (1, String::from("runCustom"), "exitedBeforeTermination", String::from("true"), String::from("false")),
+    "the mutant's waiter exits before termination without a wait clock; the system's does not"
+  );
 }

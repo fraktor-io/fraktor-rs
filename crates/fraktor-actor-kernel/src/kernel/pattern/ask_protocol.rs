@@ -53,7 +53,10 @@ use crate::kernel::executor::{
   guardian::TempActorRegistration, timing::SystemBoundDeadline, FunctionBoundary, ShardBoundary, SharedTables,
 };
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, StopOnUnwind, TemporaryReply};
+use crate::kernel::pattern::{
+  temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
+  temporary_reply::TemporaryReply, StopOnUnwind,
+};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use crate::kernel::timing::timeout::Timeout;
