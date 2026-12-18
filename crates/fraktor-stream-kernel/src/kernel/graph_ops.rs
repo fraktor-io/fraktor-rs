@@ -57,6 +57,7 @@ mod uniform_fan_in_shape;
 mod uniform_fan_out_shape;
 mod upstream_boundary_event;
 mod wire_tap;
+pub mod zip_unzip;
 
 pub use balance::Balance;
 pub use bidi_flow::BidiFlow;

@@ -894,6 +894,17 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::UniformFanInShape::outlet
 pub const fn fraktor_stream_kernel::kernel::graph_ops::UniformFanOutShape::inlet(&self) -> Inlet<T>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::UniformFanOutShape::new(inlet: Inlet<T>, outlets: Vec<Outlet<T>>) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::WireTap::new() -> Self	stream-wire-tap-runtime
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::in0(&self) -> Inlet<A>	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::in1(&self) -> Inlet<B>	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::new(in0: Inlet<A>, in1: Inlet<B>, out: Outlet<O>) -> Self	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2::out(&self) -> Outlet<O>	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::inlet(&self) -> Inlet<I>	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::new(inlet: Inlet<I>, out0: Outlet<A>, out1: Outlet<B>) -> Self	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::out0(&self) -> Outlet<A>	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2::out1(&self) -> Outlet<B>	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Unzip::new() -> Self	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Zip::new() -> Self	stream-zip-unzip-alignment
+pub const fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest::new(eager_complete: bool) -> Self	stream-zip-unzip-alignment
 pub const fn fraktor_stream_kernel::kernel::hub::BroadcastHubConsumer::id(&self) -> usize	stream-hub
 pub const fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::id(&self) -> usize	stream-hub
 pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::has_any_payload(&self) -> bool	gap-stream-runtime
@@ -4835,6 +4846,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::UniformFanInShape::in_port(&sel
 pub fn fraktor_stream_kernel::kernel::graph_ops::UniformFanInShape::inlets(&self) -> &[Inlet<T>]	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::UniformFanOutShape::out(&self, index: usize) -> Outlet<T>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::UniformFanOutShape::outlets(&self) -> &[Outlet<T>]	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll::new(this_elem: A, that_elem: B) -> Self	stream-zip-unzip-alignment
 pub fn fraktor_stream_kernel::kernel::hub::BroadcastHub::buffered(&self) -> usize	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::BroadcastHub::complete(&self)	stream-hub
 pub fn fraktor_stream_kernel::kernel::hub::BroadcastHub::fail(&self, error: StreamError)	stream-hub
@@ -7550,6 +7562,7 @@ pub mod fraktor_stream_kernel::kernel::flow_control::queue	namespace
 pub mod fraktor_stream_kernel::kernel::framing	namespace
 pub mod fraktor_stream_kernel::kernel::fusing	namespace
 pub mod fraktor_stream_kernel::kernel::graph_ops	namespace
+pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip	namespace
 pub mod fraktor_stream_kernel::kernel::hub	namespace
 pub mod fraktor_stream_kernel::kernel::interpreter	namespace
 pub mod fraktor_stream_kernel::kernel::io	namespace
@@ -8295,6 +8308,12 @@ pub struct fraktor_stream_kernel::kernel::graph_ops::TypedFlow<S: TypedFlowStage
 pub struct fraktor_stream_kernel::kernel::graph_ops::UniformFanInShape<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::UniformFanOutShape<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::WireTap<T>	stream-wire-tap-runtime
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanInShape2<A, B, O>	stream-zip-unzip-alignment
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::FanOutShape2<I, A, B>	stream-zip-unzip-alignment
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Unzip<A, B>	stream-zip-unzip-alignment
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::Zip<A, B>	stream-zip-unzip-alignment
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll<A, B>	stream-zip-unzip-alignment
+pub struct fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipLatest<A, B>	stream-zip-unzip-alignment
 pub struct fraktor_stream_kernel::kernel::hub::BroadcastHub<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::BroadcastHubConsumer<T>	stream-hub
 pub struct fraktor_stream_kernel::kernel::hub::MergeHub<T>	stream-hub
