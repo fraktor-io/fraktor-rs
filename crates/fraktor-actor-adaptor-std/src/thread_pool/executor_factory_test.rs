@@ -26,7 +26,7 @@ use fraktor_actor_port::{
 };
 
 use super::ThreadPoolExecutorFactory;
-use crate::thread_pool_config::scaled_pool_size;
+use crate::thread_pool::scaled_pool_size;
 
 use std::thread;
 #[test]

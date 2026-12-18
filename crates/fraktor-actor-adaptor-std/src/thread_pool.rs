@@ -14,19 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The factory of queue conditions that sleep on standard condition
-//! variables.
+//! The thread pool that runs the mailboxes of a dispatcher, its factory, and
+//! the size of the pool scaled by the number of processors.
 
-use fraktor_actor_port::{QueueCondition, QueueConditionFactory};
+mod config;
+mod executor;
+mod executor_factory;
 
-use crate::condvar_queue_condition::CondvarQueueCondition;
-
-/// Makes a [`CondvarQueueCondition`] for each condition of a queue.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CondvarQueueConditionFactory;
-
-impl QueueConditionFactory for CondvarQueueConditionFactory {
-  fn new_condition(&self) -> Box<dyn QueueCondition> {
-    Box::new(CondvarQueueCondition::new())
-  }
-}
+pub use config::scaled_pool_size;
+pub use executor::ThreadPoolExecutor;
+pub use executor_factory::ThreadPoolExecutorFactory;

@@ -23,8 +23,8 @@ use std::sync::{Arc, Once};
 
 use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
-  user_name, ChannelBoundary as StdChannelBoundary, StdProcessExit, StdThreadFactory, ThreadPoolExecutorFactory,
-  UnwindCatcher,
+  thread_pool::ThreadPoolExecutorFactory, user_name, ChannelBoundary as StdChannelBoundary, StdProcessExit,
+  StdThreadFactory, UnwindCatcher,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;

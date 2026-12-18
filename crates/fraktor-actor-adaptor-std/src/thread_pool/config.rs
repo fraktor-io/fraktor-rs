@@ -19,7 +19,7 @@
 use std::thread;
 
 #[cfg(test)]
-#[path = "thread_pool_config_test.rs"]
+#[path = "config_test.rs"]
 mod tests;
 
 /// Returns the number of processors times `multiplier`, rounded up, kept

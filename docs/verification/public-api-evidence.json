@@ -1808,6 +1808,28 @@
     ],
     "scope": "容量 3 を [1, 2, 3] で埋めると、try_stash(4) は Err(StashOverflowException) を返す。続く for_each の列は [1, 2, 3] のままで、unstash_all は 1、2、3 の順に配送して空にする。実 ActorSystem で stash_buffer_replays_overflow_and_preservation が照合する。内部の満杯判定を空き容量の計算に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
   },
+  "std-condvar-queue-condition": {
+    "mbt": [
+      "std-condvar-queue"
+    ],
+    "scope": "CondvarQueueCondition enrolls waiters in arrival order, sends each signal to the waiter that enrolled first and a signal-all to every waiter enrolled at that moment, keeps a signal that reaches a ticket before its wait starts, and drops a timed-out waiter from the queue. The std-condvar-queue MBT replays these steps against the real condition."
+  },
+  "std-condvar-signal": {
+    "mbt": [
+      "std-boundary"
+    ],
+    "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
+  },
+  "std-condvar-thread-pool-factories-pending": {
+    "exclude": "pending-issue:#1212",
+    "reason": "No evidence profile maps to the condition and wake-signal factories, the thread-pool executor factory and its built-in dispatcher sizes, or scaled_pool_size. #1212 maps the existing dispatcher and bounded-queue replays where they drive these operations and adds PBT evidence for the pool size."
+  },
+  "std-thread-pool-executor": {
+    "mbt": [
+      "std-thread-pool"
+    ],
+    "scope": "ThreadPoolExecutor queues tasks first in first out until shutdown and then rejects them, runs the tasks already queued after shutdown or drop, and replaces a thread that a panicking task ends with the next numbered thread. The std-thread-pool MBT replays these steps against a real one-thread pool and StdThreadFactory."
+  },
   "stored-value": {
     "exclude": "pure-dto-accessor",
     "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"

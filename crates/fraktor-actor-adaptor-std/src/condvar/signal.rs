@@ -28,7 +28,7 @@ use std::time::Instant;
 use fraktor_actor_port::WakeSignal;
 
 #[cfg(test)]
-#[path = "dispatch_test.rs"]
+#[path = "signal_test.rs"]
 mod tests;
 
 /// A [`WakeSignal`] a waiting thread sleeps on with a condvar.

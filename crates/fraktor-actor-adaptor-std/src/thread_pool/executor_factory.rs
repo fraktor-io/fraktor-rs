@@ -21,17 +21,17 @@ use core::num::NonZeroUsize;
 
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 
-use crate::thread_pool_config::scaled_pool_size;
-use crate::thread_pool_executor::ThreadPoolExecutor;
+use super::scaled_pool_size;
+use super::ThreadPoolExecutor;
 
 #[cfg(test)]
-#[path = "thread_pool_executor_factory_test.rs"]
+#[path = "executor_factory_test.rs"]
 mod tests;
 
 /// Makes a [`ThreadPoolExecutor`] of a fixed number of threads.
 ///
 /// Mirrors Pekko's `ThreadPoolExecutorConfigurator` with `fixed-pool-size`
-/// (`AbstractDispatcher.scala`); [`scaled_pool_size`](crate::scaled_pool_size)
+/// (`AbstractDispatcher.scala`); [`scaled_pool_size`]
 /// gives the number the way `ThreadPoolConfig.scaledPoolSize` does. A
 /// pinned dispatcher asks for one thread.
 #[derive(Clone, Copy, Debug)]
