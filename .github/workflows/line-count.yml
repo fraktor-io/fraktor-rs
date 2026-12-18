@@ -122,7 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/badges"
-          python3 scripts/render_loc_badges.py "$RUNNER_TEMP/tokei/loc.json" "$RUNNER_TEMP/badges"
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin loc-badges -- "$RUNNER_TEMP/tokei/loc.json" "$RUNNER_TEMP/badges" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish badges branch
         shell: bash

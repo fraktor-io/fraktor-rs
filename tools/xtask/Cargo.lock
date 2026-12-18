@@ -573,6 +573,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "loc-badges-domain"
+version = "0.1.0"
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1328,8 +1332,10 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
+ "loc-badges-domain",
  "pr-signal-yaml",
  "serde_json",
+ "tempfile",
  "workflows-domain",
 ]
 
