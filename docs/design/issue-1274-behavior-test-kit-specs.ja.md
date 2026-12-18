@@ -29,7 +29,7 @@
 
 | 足したもの | 原典 |
 |:--|:--|
-| `behavior_test_kit::Effect`（今は `NoEffects` だけ） | `Effect.scala` の `Effect`・`NoEffects` |
+| `behavior_test_kit::effect::Effect`（今は `NoEffects` だけ） | `Effect.scala` の `Effect`・`NoEffects` |
 | `StubbedActorContext` の効果の列 | `EffectfulActorContext.effectQueue` |
 | `BehaviorTestKit::expect_effect` | `BehaviorTestKitImpl.expectEffect` |
 | `BehaviorTestKit::expect_effect_matching` | `BehaviorTestKitImpl.expectEffectPF` と `expectEffectType` |

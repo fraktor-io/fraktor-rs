@@ -295,6 +295,30 @@ theorem count_eq_zero : «admit» + admit' + Nat.admit (0 : Nat) + sorry₂ + «
             del replay["fixture"]
         self.write_replays()
 
+    def use_named_config_replay(self, path):
+        self.use_quint_connect_replay('"unused"')
+        self.write(
+            REPLAY,
+            "use demo::count;\n"
+            f'const SPEC: &str = "{path}";\n'
+            "fn play() {\n"
+            '  let config = named_mbt_config(SPEC, "specs/counter.qnt", "seed");\n'
+            "  quint_connect::runner::run_test(driver, config);\n"
+            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
+            "}\n"
+            "#[test]\nfn replay_counter() { play(); }\n"
+            "#[test]\nfn rejects_broken_counter() { play(); }\n",
+        )
+
+    def test_named_mbt_config_reads_a_const_spec(self):
+        self.use_named_config_replay("specs/counter.qnt")
+        result = self.run_gate()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_named_mbt_config_does_not_read_the_run_name_as_a_spec(self):
+        self.use_named_config_replay("specs/other.qnt")
+        self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
+
     def test_a_relative_spec_path_from_the_crate_reads_the_trace(self):
         self.use_quint_connect_replay('"specs/counter.qnt"')
         result = self.run_gate()

@@ -31,7 +31,10 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   timer::{TimerKey, TimerMode, TimerScheduler},
 };
-use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, Effect, TestInbox, TimerScheduled};
+use fraktor_testkit_typed::behavior_test_kit::{
+  effect::{Effect, TimerScheduled},
+  BehaviorTestKit, TestInbox,
+};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

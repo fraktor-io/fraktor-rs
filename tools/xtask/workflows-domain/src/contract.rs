@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::routing::Job;
 
-pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
+/// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
+/// protection pins the check to it.
+pub const CI_SUCCESS_APP_ID: i64 = 6226862;
+pub const GATE: &str = "a243b3965b036ecef8dd677c8788ac177f5c2d16da787c9dc7056888af251175";
 
-/// Every job of the contracted workflows that can take a self-hosted runner, with its routing kind.
-/// `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted job
-/// missing here.
+/// Every job of the contracted workflows whose runner the routing table decides, with its routing
+/// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
+/// job missing here.
 pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "pr-ci-jobs", Job::Entry),
   ("ci.yml", "fast-gates", Job::FastGates),
   ("ci.yml", "check-tests", Job::Heavy),
   ("ci.yml", "check-lints", Job::Heavy),
-  ("ci.yml", "check", Job::Heavy),
+  ("ci.yml", "check", Job::Gate),
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
   ("ci.yml", "kernel-no-std", Job::Heavy),
@@ -26,8 +29,9 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "quint-verify-pr", Job::Heavy),
   ("quint-verify.yml", "quint-verify-full-changed", Job::Heavy),
   ("quint-verify.yml", "gate", Job::Gate),
-  ("quint-verify.yml", "quint-time-margin", Job::QuintFull),
+  ("quint-verify.yml", "quint-time-margin", Job::Gate),
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
+  ("quint-verify.yml", "quint-verify-hourly", Job::QuintFull),
 ];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
@@ -212,10 +216,43 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "acfb3478bbba926e08ff6a216a19106a5ab34b7dc7afd5da63ae5a77cdef3ba0"),
-  ("lean-verify.yml", "6fa329ae60459133da1439c688417c57ffcc357bef619901e7416bab06baf7d6"),
+  ("ci.yml", "160c0e2cfa8383b44f2f2ecd4cc7adcd233c0db5893d48bbbcf8dff2a0ed28d5"),
+  ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "e5da6003a653bf39ad8060bbee390ddff3f661804cc338d131ffb6c3cfaf2183"),
+  ("quint-verify.yml", "c9d4b313ac4d442b4e302eb40694fa9f2d4178a3e368649c7b1b71ea1553c05d"),
+];
+/// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its job-level
+/// keys, and its reviewed steps, among them the thread cap (#1336).
+pub const LEAN_PROOFS_TIMEOUT_MINUTES: u64 = 45;
+pub const LEAN_PROOFS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Cap Lean threads to the CPU quota", "1c0a61b11b79a64b8db8bfe0f2bb79e5606074a2009c252e9b660eedc298456c"),
+  (
+    "Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)",
+    "701a651c6de4ddabc7ea99c2a5a9982955a59ba1f05e055514ef0a3dfc06482e",
+  ),
+  ("Cache the Aeneas release", "aa2c7bf4338ef6f3ca734ec80dc79d1df45ce674209c3896c6710766c7eda7d4"),
+  ("Download and check the Aeneas release", "6addcb025f98d5b582c379c4fc03ca9416c7a49d170a2cc34658af1b179b26b1"),
+  ("Install the Charon toolchain", "d81b57bd88dc5822f3cd1c59f2b1d52a4d884761b767b9b1c24f95f18e210f5f"),
+  ("Charon and Aeneas (from tools/lean/targets)", "90653c048ff7b491d272da948ebd9c4a33d9ba9b3b6d69af9c7ff677b1ace17b"),
+  (
+    "Compare the committed Lean with the regenerated Lean",
+    "3bde205806869a9025a07c6a64632ead10434cb973d474ec86e08d9137f30755",
+  ),
+  ("Report a stale committed Lean", "1fbbaa3e93627271c2860213db5ee78c43101196ac3ffb76c5c3546cd496982b"),
+  ("Install Lean", "d60b21e03cf90998aea7597c5f29d8c82e5ba08fbb7c5560b6a43a9e75b8a926"),
+  ("Cache Lean Layer 1 (dependencies)", "efb1eb2b2522c02155babee6b9190b620ed077df684d2369c95cde59ef599953"),
+  ("Fetch the Mathlib cache", "11db42c8eb676ed4029377fc474012c56be2b73c06ad3502e9c68b93954b1419"),
+  ("Cache Lean Layer 2 (project modules)", "dc8177273d7ad2aa8061253245f9ea688daf7991832c5de40fe95bb25bbff1a0"),
+  (
+    "lake build and axioms (proofs against the regenerated Lean)",
+    "801f930ff9a57c295b1671d09eabaed340c1551745f12cfcb4bb06c50d3a37de",
+  ),
+  (
+    "Hand-written model of round_up against the Rust code",
+    "7408e97afe920b9303f8381cf92eb289e3abb74c71987cf6101a8a59dafadf02",
+  ),
+  ("actions/upload-artifact", "3b878cc3731c835275474d84b6a96cc95e492232cb6db5437193b0b8b192df02"),
 ];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),
@@ -354,7 +391,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "c55c4814dba3e51209bb6a309d4d99612a4003aa80638e9c6765c489844ea405"),
+  ("quint-verify.yml", "61fc50cabb0ae45d08d76da554d9c338e1853c1f2845a46f8cfc3cd6a49ffeed"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -367,3 +404,40 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
+/// ci.yml's quint-parts and quint run on every Ready pull request, where scripts/ci_quint_parts.py
+/// picks only the mbt part and Fraktor CI Gate requires quint-specs=false, and in the hourly run on
+/// main, which runs every part (owner decision of 2026-12-19).
+pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != \
+                                  'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && \
+                                  needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == \
+                                  'pull_request' && github.event.pull_request.draft) }}";
+pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
+                            'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
+                            inputs.jobs == 'quint') }}";
+/// Quint Verify's only crons: the weekly Full run and the hourly shards. It runs on main only, never on a
+/// pull_request, merge group or push (owner decision of 2026-12-19).
+pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];
+/// Every step of ci.yml's quint job, so that no step, the MBT one included, can continue on error or
+/// gain an `if` that skips it on a pull request while the part still reports quint-ran.
+pub const QUINT_STEPS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Swatinem/rust-cache", "a62e1f1e5eabea477b3a83e4e2cc98e984d75f185d1702125d43d47e16eb03d5"),
+  ("Swatinem/rust-cache", "cd1e83def4554f0cc270838d57602f58c36e3f9a23128908bc46f22bc07d4d4f"),
+  ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
+  ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
+  ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
+  ("quint typecheck, test, and a short run", "f53b09783e919be8b4815766f27c447f13b9a7986c4bf4e2cc7a528b97aaf3dc"),
+  ("quint mutants of condition_one_clones.qnt", "c85d1f78f0c299678474850e135cd301d89934ed4e283d155e31c5f48c21165c"),
+  ("quint mutants of actor_termination.qnt", "8d32345a0ad87dc6e4d9999912028fbfb7603fcf559b161cfcbd8b23ccec6b67"),
+  ("quint-connect MBT", "41a426c9cf0b75bb2ecd417af216fbb38db8fb330a8dc0caf4f523ea500cda3a"),
+  ("MBT replays are selected", "e629b183626b924ad373b4056019bb3ea89d94007d7a1c880cf4c38779f96662"),
+  ("Report candidate MBT replay selection", "02923e30b5a7ee1fc658143540940c23e2adb91aea48f50764dc3752c6f919f7"),
+  ("quint run fixtures match the specs", "4d812952f9314decf0ac7ef0de7663f580dbf6b13cfb7d088eb33e6a3bd4aac0"),
+  ("Report that the part ran", "5228c22577e89947cb003c5665a3f131b00b8869bffcaa11056f40a22208c2e8"),
+];
+/// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.
+pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Assemble the Quint verify manifest", "a208abdb33b1cf76727acd6045a242572988b0d166b913a7407fd9943730d6d1"),
+  ("j5ik2o/ci/actions/quint-verify", "4c105a53098f929d9df8508a560dbf0212698f1bf19fa80e1add9cfab018c3a2"),
+];

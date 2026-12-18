@@ -26,7 +26,7 @@ use fraktor_stream_kernel::async_time::{
   timers::{InitialDelayStage, InitialTimeoutStage, StreamTimeoutError},
   StageTimerRegistry,
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 
 fn ms(millis: u64) -> Duration {
   Duration::from_millis(millis)
