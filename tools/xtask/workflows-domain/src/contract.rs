@@ -1,11 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::routing::Job;
+
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
-pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
-  && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-  || (github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-      || 'ubuntu-latest') }}"#;
+
+/// Every job of the contracted workflows that can take a self-hosted runner, with its routing kind.
+/// `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted job
+/// missing here.
+pub const ROUTED: &[(&str, &str, Job)] = &[
+  ("ci.yml", "pr-ci-jobs", Job::Entry),
+  ("ci.yml", "fast-gates", Job::FastGates),
+  ("ci.yml", "check-tests", Job::Heavy),
+  ("ci.yml", "check-lints", Job::Heavy),
+  ("ci.yml", "check", Job::Heavy),
+  ("ci.yml", "quint", Job::Quint),
+  ("ci.yml", "no-std-reentry", Job::Heavy),
+  ("ci.yml", "kernel-no-std", Job::Heavy),
+  ("ci.yml", "execution-host-link-check", Job::HostLink),
+  ("ci.yml", "embedded-link-check", Job::Heavy),
+  ("ci.yml", "fsm-timer-scan-coverage", Job::Heavy),
+  ("ci.yml", "condition-one-coverage", Job::Heavy),
+  ("lean-verify.yml", "changes", Job::Entry),
+  ("lean-verify.yml", "verify", Job::LeanProofs),
+  ("lean-verify.yml", "gate", Job::Gate),
+  ("quint-verify.yml", "changes", Job::Entry),
+  ("quint-verify.yml", "quint-verify-pr", Job::Heavy),
+  ("quint-verify.yml", "quint-verify-full-changed", Job::Heavy),
+  ("quint-verify.yml", "gate", Job::Gate),
+  ("quint-verify.yml", "quint-time-margin", Job::QuintFull),
+  ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
+];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
 pub const CHECK_TESTS: &[(&str, &str)] = &[
@@ -19,7 +42,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ),
   ("Report Quint and MBT gaps", "14ff6ff4d49fdff7d2c7334b7714427c695495a830a7c25b6885d063c0dc49f7"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "4f4e6e9e2e5715203f6cc1cc82ca6cdde34cc8808d2a04c9319c3d821f68ac28"),
+  ("Swatinem/rust-cache", "94566edcbfddb87b7c32b06b0fb6d5d86be615cfed66c327c5e5e98f89768423"),
   ("Replay draft decisions", "c880465e4cd2028dd77e9be920f0f8ea2be363fe0be026e9b0ac326ce2ac3e53"),
   ("Download nextest archive", "64f99bdd89a93f4b3997eff8fa65b71ec9edf519bedc47c325f299cc6f750bd5"),
   ("install-nextest", "7850101a3bb817db087405b33fd8b60f0b5ea888737944f3050b0e66532d0aaf"),
@@ -27,7 +50,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("check-run", "27e54e5946e2f88346c5a07da6135143a1aab0dc07ccfcf6d911487d00a83823"),
   ("cargo test (port contracts with tokio)", "4094b01a09e6942550aa4b3a2a8a271a9894b42c6a44c058e4c5274de917e60a"),
   ("cargo test (tracing logger)", "e7cef846be1f886095de5ea461cc24d69ed61957c86edc5ebfb04f1ec4a0efdd"),
-  ("Workflow replays", "3092dc54a65233b876fa3eb4d562d0edb7700e5c99ed9eada6f68d12f44544e0"),
+  ("Workflow replays", "0ae2fb4c8ba119082e7bc7894c028712b2c3a2809d5850b53313a668d43940da"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -41,7 +64,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "d4531e33689a33dbe967c9de3fcc5c450552411e2994bd8aeb3de9c8773792c1"),
+  ("Swatinem/rust-cache", "28a079d0778efaf17fc068c369c63bfbf4147d9cec6851d3bf7c01e01b81e723"),
   ("actor Cargo dependency directions (#930)", "367ad79f47ed3f7c3cd9bfdf789f9e749a6f152052b9cbf0a9481aa027dd903d"),
   ("actor source dependency directions (#930)", "4558a985177296d2a97ea3512713a9a2043a64d8ded13b1c894ee57b95da6f34"),
   ("execution host definers carry links (#999)", "bf9faa34b79c1e27af03f34856c0f2360ed47dcacd9b368bf1b3da67b773974d"),
@@ -132,7 +155,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("Report Quint and MBT gaps", "14ff6ff4d49fdff7d2c7334b7714427c695495a830a7c25b6885d063c0dc49f7"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
+  ("Swatinem/rust-cache", "b8ed98f067d8ff6b70b4e48d120ff3ac094a05ee744c30119e9730ec3373a75c"),
   ("actor Cargo dependency directions (#930)", "8bb06a00a3b30060e01c10fea6f03918422589c21bd7d87f8ef09a8364ae4f7e"),
   ("actor source dependency directions (#930)", "7e8a2cecd50e2cd40a5a59f203a4209d2fe8055f5f242e7db2b09bf632782a54"),
   ("execution host definers carry links (#999)", "9d08b230011f060f873f5802f794f0836aac3f5cf7a80becfaedfdea210cbdc4"),
@@ -151,7 +174,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
-  ("Workflow replays", "7886db8c03de6a7eecb78dec6e585015656e6e38d833af78b05020c077167468"),
+  ("Workflow replays", "fa4a57063ed3caa1a975b753b242bb3ccec6b2910b427ddd33a9dbb03270df7b"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -165,7 +188,7 @@ pub const FAST_GATES: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("Fetch the commits the gates compare with", "d57bfaca9928617c901b7807cee5a2cac7b3ad099eff47b144256d1c9cc74e35"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
+  ("Swatinem/rust-cache", "b8ed98f067d8ff6b70b4e48d120ff3ac094a05ee744c30119e9730ec3373a75c"),
   ("cargo fmt", "f76e3d7f0ee9b30d1610b76ac4bed2939f38b8a1418e4d04433c790589b0ca79"),
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("j5ik2o/ci/actions/aislop-bootstrap-verify", "d229917c58c700b4d67bbe88c751eb0e7a4b2b518d1c2b75f361fdf2d7d023dd"),
@@ -189,10 +212,10 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "efd8a49f2e0226d912c8e09188e70e3c6decb0bcbc4507c3203be1a825764c70"),
-  ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
+  ("ci.yml", "acfb3478bbba926e08ff6a216a19106a5ab34b7dc7afd5da63ae5a77cdef3ba0"),
+  ("lean-verify.yml", "6fa329ae60459133da1439c688417c57ffcc357bef619901e7416bab06baf7d6"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),
+  ("quint-verify.yml", "e5da6003a653bf39ad8060bbee390ddff3f661804cc338d131ffb6c3cfaf2183"),
 ];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),
@@ -219,3 +242,128 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
     ),
   ),
 ];
+/// The reviewed concurrency group of every workflow a push to main starts, with whitespace collapsed (#1217).
+/// GitHub keeps at most one pending run per group and ends the replaced one as `cancelled`, so each group gives a
+/// push to main a group of its own by naming `github.sha`. CodeQL, CodSpeed, Security and Lean Verify run on
+/// main on schedules only and have no row, so a push trigger added back to one of them is rejected.
+pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
+  (
+    "main-smoke.yml",
+    "${{ format('main-smoke-{0}', github.sha) }}",
+  ),
+  (
+    "docs-ci.yml",
+    "${{ github.event_name == 'merge_group' && format('docs-ci-merge-group-{0}', github.event.merge_group.head_sha) \
+     || github.event_name == 'pull_request' && github.run_attempt == '1' && format('docs-ci-pr-{0}', \
+     github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/main' && \
+     github.run_attempt == '1' && format('docs-ci-push-main-{0}', github.sha) || format('docs-ci-run-{0}-{1}', \
+     github.run_id, github.run_attempt) }}",
+  ),
+  (
+    "line-count.yml",
+    "${{ github.event_name == 'push' && format('line-count-push-{0}', github.sha) || format('line-count-{0}', \
+     github.ref) }}",
+  ),
+  (
+    "pr-readiness.yml",
+    "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || \
+     format('pr-readiness-run-{0}', github.run_id) }}",
+  ),
+  (
+    "pr-readiness-tests.yml",
+    "${{ github.event_name == 'push' && format('pr-readiness-tests-push-{0}', github.sha) || \
+     format('pr-readiness-tests-run-{0}', github.run_id) }}",
+  ),
+  (
+    "scorecard.yml",
+    "${{ github.event_name == 'push' && format('scorecard-push-{0}', github.sha) || format('scorecard-{0}', \
+     github.ref) }}",
+  ),
+  (
+    "sonarqube-cloud.yml",
+    "${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || \
+     format('sonarqube-cloud-{0}', github.ref) }}",
+  ),
+];
+/// The `cancel-in-progress` values that are false on a push, so no run started by a push to main is cancelled.
+pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
+/// The cron of Lean Verify's full proof of main: once an hour, never on a push (#1217).
+pub const LEAN_SCHEDULE: &str = "17 * * * *";
+/// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217). The 03:17 UTC hour belongs to
+/// PLATFORM_SCHEDULE, so each hour starts one run.
+pub const HEAVY_SCHEDULE: &str = "17 0-2,4-23 * * *";
+/// The daily cron of ci.yml whose run also runs the jobs on GitHub's Windows and macOS runners and the armv5te test
+/// under qemu-user; the hourly runs skip them (#1217).
+pub const PLATFORM_SCHEDULE: &str = "17 3 * * *";
+/// The runner of both main-smoke.yml jobs: the self-hosted fraktor-pr pool, never GitHub's runners (#1217).
+pub const SMOKE_RUNNER: &[&str] = &["self-hosted", "linux", "fraktor", "fraktor-pr"];
+/// The only jobs of main-smoke.yml, the light test of each push to main. `fast-gates` repeats ci.yml's fast-gates
+/// steps; `build` runs the steps below.
+pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates"];
+pub const SMOKE_BUILD: &[(&str, &str)] = &[
+  ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
+  ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
+  ("cargo test --no-run", "94cfcbbd63fcceb19cd980a567a9c33acce385fd8d377e6191e1d93c5aec8ec5"),
+];
+
+/// Draft Ready uses the same job identities as the workflow checker.
+pub struct ReadyJob {
+  pub file: &'static str,
+  pub workflow: &'static str,
+  pub job: &'static str,
+  pub check: &'static str,
+  /// Digest of the complete trigger mapping, including non-PR events and path filters.
+  pub triggers: &'static str,
+}
+
+pub const READY_JOBS: &[ReadyJob] = &[
+  ReadyJob {
+    file: "pr-readiness-tests.yml",
+    triggers: "806dbbe4d553185699100fc5751c58352dcabdff6388aca39b4b6ac1f0a35b37",
+    workflow: "PR readiness tests",
+    job: "readiness-tests",
+    check: "readiness-tests",
+  },
+  ReadyJob {
+    file: "requirements-trace.yml",
+    triggers: "9a8b673554b200406b92d0aa60778d349503a5dfda20061195c90694106c96bd",
+    workflow: "Requirements trace",
+    job: "trace",
+    check: "Requirements trace (changed)",
+  },
+  ReadyJob {
+    file: "ledger-domain-differential.yml",
+    triggers: "6669686c8e42be1b6c1b3eae05c3785a7896cac2c3907854145d3eecf71a55c9",
+    workflow: "Ledger Domain Differential",
+    job: "compare",
+    check: "Ledger domain against the ledger tools",
+  },
+];
+
+pub const READY_IF: &str = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
+
+// The final four pr-ci-jobs steps run the domain tests, install Quint and run the CLI suite.
+pub const DRAFT_READINESS: &str = "8d59fff0e2a1a3aae9d402d3fa77c03a58d8d6507e874447f591126932d718bd";
+pub const SELECTOR_TIMEOUT_MINUTES: u64 = 10;
+
+// Pin scanner guards, both ends of workflow_run routing and the Docs selector.
+// Each digest covers triggers, run-name and each job's condition, needs and outputs.
+// Docs CI also pins the gate's hygiene requirement for partial reruns.
+pub const DRAFT_ROUTES: &[(&str, &str)] = &[
+  ("codeql.yml", "1fd50aa62e290c510e8a9ae94df590e7645f6a0799cb4ed24c492f32ff4d3041"),
+  ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
+  ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
+  ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
+  ("quint-verify.yml", "c55c4814dba3e51209bb6a309d4d99612a4003aa80638e9c6765c489844ea405"),
+  ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
+  ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
+];
+
+pub fn pinned_files() -> impl Iterator<Item = &'static str> {
+  EVENTS
+    .iter()
+    .map(|(file, _)| *file)
+    .chain(["ignored-tests.yml"])
+    .chain(READY_JOBS.iter().map(|job| job.file))
+    .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
+}

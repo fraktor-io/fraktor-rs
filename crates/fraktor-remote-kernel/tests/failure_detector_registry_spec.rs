@@ -20,7 +20,8 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use fraktor_remote_kernel::kernel::failure_detector::{
-  FailureDetectorRegistry, PhiAccrualFailureDetector, PhiAccrualSettings,
+  phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
+  FailureDetectorRegistry,
 };
 use fraktor_remote_port::RemoteClockPort;
 

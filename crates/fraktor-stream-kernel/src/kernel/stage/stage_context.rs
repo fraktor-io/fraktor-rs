@@ -27,9 +27,10 @@ use fraktor_stream_kernel_domain::{
 };
 
 use super::{
+  callback::{AsyncCallback, StageAsync, SubstreamPort},
   deferred_cancel::DeferredCancel,
   stage_logic::{EmitIter, StagePartsMut},
-  AsyncCallback, CancellationStrategy, SharedSourceMessage, StageAsync, SubstreamPort,
+  CancellationStrategy, SharedSourceMessage,
 };
 use crate::kernel::{
   error::{NoMoreElementsNeededError, StreamError},

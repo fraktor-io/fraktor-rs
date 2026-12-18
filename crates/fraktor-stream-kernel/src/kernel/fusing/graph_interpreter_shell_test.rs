@@ -29,7 +29,7 @@ use crate::{
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
     stage_actor::{StageActorReceive, StreamSupervisor},
     sync::Arc,
     tests::QueueBoundary,

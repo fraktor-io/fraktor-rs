@@ -16,6 +16,14 @@
 
 //! The mailbox of one actor.
 
+mod cell;
+mod dispatcher_observer;
+mod gate;
+mod processing_guard;
+mod run;
+mod status;
+mod system_batch_guard;
+
 use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::{mem, time::Duration};
 
@@ -25,9 +33,9 @@ use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, DispatcherObserver, MailboxCell, MailboxGate, MailboxRun,
-    MailboxStatus, MessageQueue, Next, Offer, PoolAttachment, ReservationTracker, RunLimits, SenderAdmissions,
-    SystemBatch, SystemMessage, Throughput, UnstartedQueue,
+    message_queue::MessageQueue,
+    AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, Next, Offer, PoolAttachment, ReservationTracker, RunLimits,
+    SenderAdmissions, SystemBatch, SystemMessage, Throughput, UnstartedQueue,
   },
   executor::{ActorCell, TerminatedNotice, WatchKey},
   message::{Envelope, Message},
@@ -40,6 +48,14 @@ use crate::kernel::{
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
+
+pub(crate) use cell::MailboxCell;
+use dispatcher_observer::DispatcherObserver;
+pub(crate) use gate::MailboxGate;
+use processing_guard::ProcessingGuard;
+pub(crate) use run::MailboxRun;
+pub(crate) use status::MailboxStatus;
+use system_batch_guard::SystemBatchGuard;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]
@@ -945,42 +961,6 @@ impl<C: MailboxCell> Mailbox<C> {
       }
     }
     delivered
-  }
-}
-
-// On unwind, restore the unhandled tail in FIFO order while open.
-// If closed, drop the tail outside the gate.
-struct SystemBatchGuard<'a, C: MailboxCell> {
-  mailbox: &'a Mailbox<C>,
-  batch: SystemBatch,
-}
-
-impl<C: MailboxCell> Drop for SystemBatchGuard<'_, C> {
-  fn drop(&mut self) {
-    let tail = self.batch.take_tail();
-    if tail.is_empty() {
-      return;
-    }
-    if self.mailbox.is_closed() {
-      drop(tail);
-    } else {
-      self.mailbox.restore_system_batch(tail);
-    }
-  }
-}
-
-struct ProcessingGuard<'a>(&'a AtomicBool);
-
-impl<'a> ProcessingGuard<'a> {
-  fn enter(flag: &'a AtomicBool) -> Self {
-    flag.store(true, Ordering::Release);
-    Self(flag)
-  }
-}
-
-impl Drop for ProcessingGuard<'_> {
-  fn drop(&mut self) {
-    self.0.store(false, Ordering::Release);
   }
 }
 

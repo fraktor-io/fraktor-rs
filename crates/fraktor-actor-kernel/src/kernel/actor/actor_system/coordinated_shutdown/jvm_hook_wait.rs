@@ -24,9 +24,9 @@ use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
-use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::{SignalWaker, WaitDeadline};
+use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline};
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture;
 use crate::kernel::actor::logging::LogLevel;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::sync::Arc;

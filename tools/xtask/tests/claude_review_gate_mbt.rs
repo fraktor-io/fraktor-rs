@@ -103,7 +103,10 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
     .env("GITHUB_EVENT_PATH", root.join("event.json"))
     .env("GITHUB_REPOSITORY", REPO)
     .env("GITHUB_OUTPUT", root.join("output"))
-    .env("KEY_PRESENT", key)
+    .env("KEY_1_SET", key)
+    .env("KEY_2_SET", "false")
+    .env("KEY_3_SET", "false")
+    .env("UNIX_SECONDS", "0")
     .output()
     .unwrap();
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -115,6 +118,9 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
   }
   if get("run") == "true" {
     assert_eq!((get("number"), get("sha"), get("base")), ("42".into(), SHA.into(), BASE.into()));
+    // Only key 1 is registered here, so it leads at every time and the other places are empty.
+    let order = (get("order"), get("key_1"), get("key_2"), get("key_3"));
+    assert_eq!(order, ("1,none,none".into(), "1".into(), "none".into(), "none".into()), "the gate's try order");
   } else {
     assert_eq!(get("sha"), "", "a skipped run must not hand a head to the review job");
   }

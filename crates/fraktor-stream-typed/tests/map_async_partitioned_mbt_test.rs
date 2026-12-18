@@ -24,7 +24,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::{
-  async_map::{MapAsyncPartitionedStage, PartitionOrder},
+  async_map::map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
   kernel::{
     attributes::Attributes,
     operators::FlowStage,

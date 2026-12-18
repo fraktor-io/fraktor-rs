@@ -4,7 +4,7 @@
 
 ## 形
 
-- `fraktor-actor-typed` に `context::ErasedActorContext` を足した。`ActorContext` の口を、actor のメッセージを `Box<dyn Any + Send>` にして受ける object safe な trait である。`current_behavior` は持たない（start している子はまだ behavior を走らせていない。原典の `currentBehaviorProvider` も start の間は未設定）。
+- `fraktor-actor-typed` に `context::erased::ErasedActorContext` を足した。`ActorContext` の口を、actor のメッセージを `Box<dyn Any + Send>` にして受ける object safe な trait である。`current_behavior` は持たない（start している子はまだ behavior を走らせていない。原典の `currentBehaviorProvider` も start の間は未設定）。
 - crate の中の `ErasedContextView<U>` が `ErasedActorContext` を `ActorContext<U>` に見せる。メッセージは箱に入れて渡し、`self_ref` は箱の reference を `ActorRef<U>` にする。
 - `ChildBehavior::new::<U>` は、`U` で単相化した start の関数を持つ。`ChildBehavior::start(&mut dyn ErasedActorContext)` は、それで子の behavior を start し、`validate_as_initial` を通した `Behavior<U>` を箱で返す。
 - stub（`fraktor-testkit-typed`）の `StubbedChild::new` は、子の受け箱を作ってすぐに `StartingChild`（`ErasedActorContext` の実装）の中で子を start する。子の start の panic は spawn を呼んだ親の behavior の失敗になり、子は登録されず、`Spawned` も記録されない（原典は構築子の例外で `_children` への登録と効果の記録の前に抜ける）。
@@ -12,7 +12,7 @@
 
 ## 公開の口
 
-- `fraktor-actor-typed`：`context::ErasedActorContext`（trait）、`ChildBehavior::start`。
+- `fraktor-actor-typed`：`context::erased::ErasedActorContext`（trait）、`ChildBehavior::start`。
 - `fraktor-testkit-typed`：変わらない。
 
 ## 試験

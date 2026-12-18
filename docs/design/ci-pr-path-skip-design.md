@@ -1,8 +1,12 @@
-# Main PR CI 重ジョブ 6 本のフェイルクローズ変更パス判定設計・規則 D 代替確認表（#2281）
+# Main PR CI 重ジョブ 6 本のフェイルクローズ変更パス判定設計・規則 D 代替確認表
+
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。ただし platform のジョブ（Windows、`id-allocator`、link check の macOS の行）は 03:17 UTC の run でだけ流れる。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
 
 ## 1. 目的と位置づけ
 
-本設計書は、Issue #2281 の前段準備として `pull_request`（対 `main`）実行時に不要な 6 重ジョブを安全にスキップするためのフェイルクローズ変更パス判定スクリプト（`scripts/select_pr_ci_jobs.py`）、単体テスト（`scripts/select_pr_ci_jobs_test.py`）、規則 D 代替確認表、および直近 20 マージ済み PR への当て込み実測結果を記録する。
+本設計書は、Issue legacy-2281 の前段準備として `pull_request`（対 `main`）実行時に不要な 6 重ジョブを安全にスキップするためのフェイルクローズ変更パス判定スクリプト（`scripts/select_pr_ci_jobs.py`）、単体テスト（`scripts/select_pr_ci_jobs_test.py`）、規則 D 代替確認表、および直近 20 マージ済み PR への当て込み実測結果を記録する。
 
 - **ワークフロー接続（規則 A 1 本目）**: `.github/workflows/ci.yml` の判定ジョブ `pr-ci-jobs` が `pull_request` のときだけ本スクリプトを流し、6 ジョブの `if:` が `false` の出力のときだけそのジョブを飛ばす。接続の形と `Fraktor CI Gate` の扱いは 6 節に書く。
 - **対象 6 ジョブ**:
@@ -68,37 +72,37 @@
 
 | # | PR | コミット | ファイル数 | 実行 / スキップ | 実行ジョブ | 主な変更パス | 誤スキップ確認 |
 |---:|---|---|---:|---:|---|---|---|
-| 1 | #2260 | `f03e9a907` | 80 | 6 / 0 | 全 6 本 | `crates/fraktor-actor-typed`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
-| 2 | #2267 | `a8d9fc024` | 33 | 0 / 6 | なし | `crates/fraktor-stream-kernel`, `docs`, `mbt-replays` (`quint`), `quint-verify`, `specs/requirements` | なし（Stream 仕様・文書のみ） |
-| 3 | #2264 | `9f985c127` | 59 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `tools/no-std-reentry-verify` | なし（kernel 変更） |
-| 4 | #2269 | `9b542852e` | 63 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `crates/fraktor-actor-kernel-domain` | なし（kernel 変更） |
-| 5 | #2266 | `470039464` | 38 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `tools/lean` | なし（kernel 変更） |
-| 6 | #2262 | `768243e2f` | 3 | 6 / 0 | 全 6 本 | `.github/ISSUE_TEMPLATE`, `AGENTS.md`, `docs` | なし（`.github/*` フェイルクローズ） |
-| 7 | #2263 | `a901f27fd` | 19 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-adaptor-tokio`, `scripts/quint_fixtures/*` | なし（adaptor + `scripts/*`） |
-| 8 | #2253 | `5a003254f` | 104 | 0 / 6 | なし | `crates/fraktor-stream-*`, `ledger`, `mbt-replays` (`quint`/`check`), `specs/requirements`, `tools/lean` | なし（Stream + Lean のみ） |
-| 9 | #2258 | `d4d7bf3b9` | 2 | 0 / 6 | なし | `README.md`, `README.ja.md` | なし（文書のみ） |
-| 10 | #2261 | `d6fa2c324` | 9 | 0 / 6 | なし | `examples/*` | なし（独立例題クレートのみ） |
-| 11 | #2259 | `eccb632c1` | 21 | 6 / 0 | 全 6 本 | `crates/fraktor-actor-typed`, `crates/fraktor-testkit-typed`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
-| 12 | #2255 | `7cd7b2d4b` | 61 | 6 / 0 | 全 6 本 | `docs/pekko-differences`, `scripts/*`, `tools/requirements-trace` | なし（`scripts/*` フェイルクローズ） |
-| 13 | #2256 | `971f3e77c` | 14 | 1 / 5 | `kernel-no-std` | `mbt-replays`（`kernel-no-std` + `quint`）, `quint-verify` | なし（`kernel-no-std` 登録を捕捉） |
-| 14 | #2245 | `a4fedb86d` | 38 | 6 / 0 | 全 6 本 | `crates/fraktor-actor-kernel`, `tools/kernel-source-tests`, `tools/kernel-test-host` | なし（kernel 修正） |
-| 15 | #2251 | `a0d1cb36c` | 5 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `specs/requirements` | なし（kernel 変更） |
-| 16 | #2252 | `c5c6c65cf` | 2 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel` | なし（kernel 変更） |
-| 17 | #2250 | `0c6e1e469` | 12 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `mbt-replays`, `scripts/quint_fixtures/*` | なし（actor + `scripts/*`） |
-| 18 | #2247 | `dfd52384a` | 24 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `mbt-replays`, `scripts/quint_fixtures/*` | なし（actor + `scripts/*`） |
-| 19 | #2249 | `f9791e142` | 14 | 0 / 6 | なし | `mbt-replays`（全件 `quint`）, `quint-verify` | なし（`quint` 登録のみ） |
-| 20 | #2248 | `f43f8fac8` | 7 | 6 / 0 | 全 6 本 | `Cargo.lock`, `examples/*` | なし（`Cargo.lock` フェイルクローズ） |
+| 1 | legacy-2260 | `f03e9a907` | 80 | 6 / 0 | 全 6 本 | `crates/fraktor-actor-typed`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
+| 2 | legacy-2267 | `a8d9fc024` | 33 | 0 / 6 | なし | `crates/fraktor-stream-kernel`, `docs`, `mbt-replays` (`quint`), `quint-verify`, `specs/requirements` | なし（Stream 仕様・文書のみ） |
+| 3 | legacy-2264 | `9f985c127` | 59 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `tools/no-std-reentry-verify` | なし（kernel 変更） |
+| 4 | legacy-2269 | `9b542852e` | 63 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `crates/fraktor-actor-kernel-domain` | なし（kernel 変更） |
+| 5 | legacy-2266 | `470039464` | 38 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `tools/lean` | なし（kernel 変更） |
+| 6 | legacy-2262 | `768243e2f` | 3 | 6 / 0 | 全 6 本 | `.github/ISSUE_TEMPLATE`, `AGENTS.md`, `docs` | なし（`.github/*` フェイルクローズ） |
+| 7 | legacy-2263 | `a901f27fd` | 19 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-adaptor-tokio`, `scripts/quint_fixtures/*` | なし（adaptor + `scripts/*`） |
+| 8 | legacy-2253 | `5a003254f` | 104 | 0 / 6 | なし | `crates/fraktor-stream-*`, `ledger`, `mbt-replays` (`quint`/`check`), `specs/requirements`, `tools/lean` | なし（Stream + Lean のみ） |
+| 9 | legacy-2258 | `d4d7bf3b9` | 2 | 0 / 6 | なし | `README.md`, `README.ja.md` | なし（文書のみ） |
+| 10 | legacy-2261 | `d6fa2c324` | 9 | 0 / 6 | なし | `examples/*` | なし（独立例題クレートのみ） |
+| 11 | legacy-2259 | `eccb632c1` | 21 | 6 / 0 | 全 6 本 | `crates/fraktor-actor-typed`, `crates/fraktor-testkit-typed`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
+| 12 | legacy-2255 | `7cd7b2d4b` | 61 | 6 / 0 | 全 6 本 | `docs/pekko-differences`, `scripts/*`, `tools/requirements-trace` | なし（`scripts/*` フェイルクローズ） |
+| 13 | legacy-2256 | `971f3e77c` | 14 | 1 / 5 | `kernel-no-std` | `mbt-replays`（`kernel-no-std` + `quint`）, `quint-verify` | なし（`kernel-no-std` 登録を捕捉） |
+| 14 | legacy-2245 | `a4fedb86d` | 38 | 6 / 0 | 全 6 本 | `crates/fraktor-actor-kernel`, `tools/kernel-source-tests`, `tools/kernel-test-host` | なし（kernel 修正） |
+| 15 | legacy-2251 | `a0d1cb36c` | 5 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel`, `specs/requirements` | なし（kernel 変更） |
+| 16 | legacy-2252 | `c5c6c65cf` | 2 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `crates/fraktor-actor-kernel` | なし（kernel 変更） |
+| 17 | legacy-2250 | `0c6e1e469` | 12 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `mbt-replays`, `scripts/quint_fixtures/*` | なし（actor + `scripts/*`） |
+| 18 | legacy-2247 | `dfd52384a` | 24 | 6 / 0 | 全 6 本 | `crates/fraktor-actor`, `mbt-replays`, `scripts/quint_fixtures/*` | なし（actor + `scripts/*`） |
+| 19 | legacy-2249 | `f9791e142` | 14 | 0 / 6 | なし | `mbt-replays`（全件 `quint`）, `quint-verify` | なし（`quint` 登録のみ） |
+| 20 | legacy-2248 | `f43f8fac8` | 7 | 6 / 0 | 全 6 本 | `Cargo.lock`, `examples/*` | なし（`Cargo.lock` フェイルクローズ） |
 
 ### 実測サマリと上限要因
 - **総ジョブ実行数**: 120 本中 **35 本をスキップ**（実行 85 本、**削減率 29.2%**）。
-- **誤スキップ**: **0 件**（特に #2256 の `mbt-replays/*.json` における `job == "kernel-no-std"` を漏れなく捕捉し、`kernel-no-std` を実行対象に残した）。
+- **誤スキップ**: **0 件**（特に legacy-2256 の `mbt-replays/*.json` における `job == "kernel-no-std"` を漏れなく捕捉し、`kernel-no-std` を実行対象に残した）。
 - **削減率の保守的上限要因**:
   - 今回の 20 PR には kernel/actor 本体変更 PR が 10 本含まれるため、理論上のスキップ上限は最大 60/120（50%）付近である。
-  - さらに #2260・#2259（`actor-typed`＋`scripts/quint_fixtures/*`）および #2262（`.github/ISSUE_TEMPLATE/*`）は、現行のフェイルクローズ規則（`scripts/*`・`.github/*` を一律全 6 本 `true`）により安全側へ倒したため 18 本分が実行側へ計上されている。初回導入では安全性を最優先し、運用実績を積んだ後に `scripts/quint_fixtures/*` の切り出し等を別課題で検討する。
+  - さらに legacy-2260・legacy-2259（`actor-typed`＋`scripts/quint_fixtures/*`）および legacy-2262（`.github/ISSUE_TEMPLATE/*`）は、現行のフェイルクローズ規則（`scripts/*`・`.github/*` を一律全 6 本 `true`）により安全側へ倒したため 18 本分が実行側へ計上されている。初回導入では安全性を最優先し、運用実績を積んだ後に `scripts/quint_fixtures/*` の切り出し等を別課題で検討する。
 
 ## 6. ワークフロー接続（`.github/workflows/ci.yml`）
 
-- **判定ジョブ `pr-ci-jobs`**: `if: github.event_name == 'pull_request'`、`ubuntu-latest`（`fraktor-pr` の枠を取らない）、`timeout-minutes: 5`。checkout は `fetch-depth: 2` で、テストマージを第一親と比べる（`--base HEAD^1 --head HEAD`、`scripts/ci_quint_parts.py` と同じ取り方）。判定の step は `continue-on-error: true` で、落ちたときは出力が空になる。
+- **判定ジョブ `pr-ci-jobs`**: `if: github.event_name == 'pull_request'`、`ubuntu-latest`（`fraktor-pr` の枠を取らない。#1319 以降、同一リポジトリの Ready PR では hosted runner の上限を待たないよう `fraktor-pr` で動く）、`timeout-minutes: 5`。checkout は `fetch-depth: 2` で、テストマージを第一親と比べる（`--base HEAD^1 --head HEAD`、`scripts/ci_quint_parts.py` と同じ取り方）。判定の step は `continue-on-error: true` で、落ちたときは出力が空になる。
 - **6 ジョブの条件**: `needs: pr-ci-jobs` と `if: ${{ !cancelled() && <従来の条件> && needs.pr-ci-jobs.outputs.<job> != 'false' }}`。
   - `!cancelled()` があるので、判定ジョブが skipped（`push`・`workflow_dispatch`・`merge_group`）でも、失敗しても、6 ジョブは skipped にならない。status 関数の無い `if` には暗黙の `success()` が付き、これが偽になって黙って飛ぶので外さない。
   - 比較は `!= 'false'` にする。出力が空（判定の失敗・判定ジョブが流れないイベント）なら流す。

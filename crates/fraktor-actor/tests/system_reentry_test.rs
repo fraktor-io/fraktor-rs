@@ -28,14 +28,15 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::CondvarSignalFactory;
+use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, TerminationFuture, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, Props, RegisterTerminationHook, TerminationHook, TerminationHookDone,
+  system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
+  Actor, ActorContext, ActorCreationError, Props,
 };
 use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};

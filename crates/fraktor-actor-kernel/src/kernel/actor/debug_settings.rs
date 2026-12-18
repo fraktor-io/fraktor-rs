@@ -116,7 +116,7 @@ impl DebugSettings {
   ///
   /// Mirrors `Settings.FsmDebugEvent`, which a `LoggingFSM` reads as its
   /// `debugEvent`: with the flag on, a machine built with
-  /// [`Fsm::enable_logging_fsm`](crate::kernel::actor::Fsm::enable_logging_fsm)
+  /// [`Fsm::enable_logging_fsm`](crate::kernel::actor::fsm::Fsm::enable_logging_fsm)
   /// logs each event it processes, each transition, and each timer it
   /// sets or cancels at the debug level. A plain machine logs nothing.
   #[must_use]

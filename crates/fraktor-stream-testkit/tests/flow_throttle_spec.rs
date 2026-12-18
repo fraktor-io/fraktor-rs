@@ -26,9 +26,12 @@ use std::{collections::BTreeMap, ops::RangeInclusive, time::Duration};
 
 use fraktor_stream_kernel::{
   async_time::{
-    RateExceededError, StageTimerRegistry, ThrottleMode,
-    ThrottleMode::{Enforcing, Shaping},
-    ThrottleStage,
+    throttle::{
+      RateExceededError, ThrottleMode,
+      ThrottleMode::{Enforcing, Shaping},
+      ThrottleStage,
+    },
+    StageTimerRegistry,
   },
   kernel::{error::StreamError, stage::StageLogic, supervision::SupervisionDecider},
 };

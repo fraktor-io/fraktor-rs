@@ -11,13 +11,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
-  push:
-    branches: [main]
   workflow_dispatch:
+  # A push to main starts no proof (#1217). The merge group already proved the
+  # targets its change touches on the tree that lands on main, and a push that
+  # changes a shared input would select all targets again. main is proved in
+  # full once an hour, with ci.yml's heavy checks. The run on main also keeps
+  # the caches below alive, since GitHub evicts a cache that is not read for 7
+  # days.
   schedule:
-    # Weekly, Monday 03:00 JST. The run on main also keeps the caches below
-    # alive, since GitHub evicts a cache that is not read for 7 days.
-    - cron: "0 18 * * 0"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -27,6 +29,7 @@ concurrency:
     ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
       && format('lean-verify-pr-{0}', github.event.pull_request.number)
       || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'
+      || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
       || format('lean-verify-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
@@ -41,7 +44,13 @@ env:
 jobs:
   changes:
     name: Detect Lean Changes
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       base: ${{ steps.filter.outputs.base }}
@@ -96,11 +105,18 @@ jobs:
     # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
     # code never runs on self-hosted Spark runners.
+    # Rendered by `xtask workflow-route render lean-proofs` from the routing table (#1319).
     runs-on: >-
-      ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-          && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
-          || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+      ${{ github.event_name != 'pull_request'
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || 'ubuntu-24.04' }}
+    # Successful runs take up to about 19 min, and a run whose 2.1 GB Layer 1
+    # restore fails after 10 min can take about 27 min (#1335).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
@@ -296,7 +312,13 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions:
       pull-requests: read
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A

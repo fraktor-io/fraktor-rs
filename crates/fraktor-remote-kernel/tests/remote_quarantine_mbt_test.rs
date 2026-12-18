@@ -24,8 +24,8 @@ mod support {
 }
 
 use fraktor_remote_kernel::kernel::quarantine::{
-  InboundEnvelopeOrigin, InboundPacket, InboundPacketKind, InboundQuarantineEnvelope, QuarantineAssociation,
-  QuarantineNotice, QuarantineSendOutcome,
+  association::{QuarantineAssociation, QuarantineNotice, QuarantineSendOutcome},
+  inbound_quarantine_check::{InboundEnvelopeOrigin, InboundPacket, InboundPacketKind, InboundQuarantineEnvelope},
 };
 use fraktor_remote_kernel_domain::{framing::StreamId, quarantine::QuarantineStreamState};
 use serde_json::{json, Value};

@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{actor_ref::ActorRef, adapter::ClassicActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   attributes::Attributes,

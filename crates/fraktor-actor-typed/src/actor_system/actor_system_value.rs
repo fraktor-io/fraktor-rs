@@ -22,7 +22,7 @@ use alloc::{boxed::Box, sync::Arc, vec};
 use core::{any::Any, convert::Infallible};
 
 #[cfg(feature = "blocking-api")]
-use fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError;
+use fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -45,12 +45,12 @@ use fraktor_actor_port::ThreadFactory;
 use crate::{
   actor_ref::ActorRef,
   actor_system::{ActorSystemView, Settings},
-  adapter::{ClassicActorSystemOps, ClassicSchedulerOps, PropsAdapter},
+  adapter::{classic::ClassicActorSystemOps, ClassicSchedulerOps, PropsAdapter},
   behavior::Behavior,
   eventstream::{EventStream, EventStreamCommand},
   extension::{ExtensionId, TypedExtensionRegistry, TypedExtensionsSetup},
   internal::{
-    adapter::{classic::ClassicRef, logger::SystemActorLogger, ActorAdapter},
+    adapter::{actor::ActorAdapter, classic::ClassicRef, logger::SystemActorLogger},
     receptionist::ServiceKeySerializer,
     MiscMessageSerializer,
   },

@@ -34,24 +34,16 @@ mod ask_protocol;
 mod ask_start;
 pub mod backoff;
 pub mod circuit_breaker;
-mod current_child;
 mod error_message;
 #[cfg(feature = "blocking-api")]
 mod explicit_ask;
-mod get_current_child;
-mod get_restart_count;
 #[cfg(feature = "blocking-api")]
 mod graceful_stop;
 #[cfg(feature = "blocking-api")]
 mod graceful_stop_future;
-mod handling_while_stopped;
 #[cfg(feature = "blocking-api")]
 mod non_positive_ask_timeout_error;
 mod pipe;
-mod reply_outcome;
-mod reply_sink;
-mod reset;
-mod restart_count;
 mod retry;
 #[cfg(feature = "blocking-api")]
 mod status_ask_error;
@@ -62,7 +54,7 @@ mod status_reply;
 mod status_reply_ack;
 #[cfg(feature = "blocking-api")]
 mod stop_on_unwind;
-mod temporary_reply;
+pub(crate) mod temporary_reply;
 mod timeout;
 
 pub use after::after;
@@ -75,22 +67,14 @@ pub(crate) use ask_message_part::AskMessagePart;
 #[cfg(feature = "blocking-api")]
 pub(crate) use ask_protocol::{AskDeadline, AskFailure, AskHandle, AskTimer};
 pub use ask_start::AskStart;
-pub use current_child::CurrentChild;
 pub use error_message::ErrorMessage;
-pub use get_current_child::GetCurrentChild;
-pub use get_restart_count::GetRestartCount;
 #[cfg(feature = "blocking-api")]
 pub use graceful_stop::{graceful_stop, graceful_stop_with};
 #[cfg(feature = "blocking-api")]
 pub use graceful_stop_future::GracefulStopFuture;
-pub(crate) use handling_while_stopped::HandlingWhileStopped;
 #[cfg(feature = "blocking-api")]
 pub use non_positive_ask_timeout_error::NonPositiveAskTimeoutError;
 pub use pipe::{pipe_to, pipe_to_selection};
-pub(crate) use reply_outcome::ReplyOutcome;
-pub(crate) use reply_sink::ReplySink;
-pub use reset::Reset;
-pub use restart_count::RestartCount;
 pub use retry::{calculate_delay, retry, retry_with, seed_calculate_delay};
 #[cfg(feature = "blocking-api")]
 pub use status_ask_error::StatusAskError;
@@ -101,5 +85,4 @@ pub use status_reply::StatusReply;
 pub use status_reply_ack::StatusReplyAck;
 #[cfg(feature = "blocking-api")]
 pub(crate) use stop_on_unwind::StopOnUnwind;
-pub(crate) use temporary_reply::{ReplyWatchers, TemporaryReply};
 pub use timeout::timeout;

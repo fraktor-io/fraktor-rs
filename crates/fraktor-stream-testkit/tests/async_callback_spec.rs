@@ -35,7 +35,10 @@ use fraktor_stream_kernel::{
     error::{StreamDetachedError, StreamError},
     operators::SourceStage,
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, AsyncFeedback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{
+      callback::{AsyncCallback, AsyncFeedback},
+      CreateContext, InHandler, OutHandler, StageContext, StageLogic,
+    },
     traversal::NotUsed,
   },
 };
