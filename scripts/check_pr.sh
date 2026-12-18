@@ -461,7 +461,7 @@ if in_job condition-one-coverage; then
 fi
 if in_job fsm-timer-scan-coverage; then
   stage "[jobs] fsm-timer-scan-coverage"
-  python3 scripts/fsm_timer_scan_coverage.py --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
+  cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
 fi
 
 if in_job id-allocator; then

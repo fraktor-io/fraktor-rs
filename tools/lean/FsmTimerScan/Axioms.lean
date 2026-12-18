@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: Apache-2.0
+import FsmTimerScan
+#print axioms FsmTimerScan.removal_reads_no_rows
+#print axioms FsmTimerScan.extra_spec
+#print axioms FsmTimerScan.scan_total
+#print axioms FsmTimerScan.scan_counted
+#print axioms FsmTimerScan.fold_counted
+#print axioms FsmTimerScan.entered_none_iff
+#print axioms FsmTimerScan.entered_names_method
+#print axioms FsmTimerScan.expected_rows_total
+#print axioms FsmTimerScan.scanned_none_iff
+#print axioms FsmTimerScan.scanned_names_method
+#print axioms FsmTimerScan.sample_passes_iff
+#print axioms FsmTimerScan.blind_iteration_fails
+#print axioms FsmTimerScan.gap_total
+#print axioms FsmTimerScan.compare_total
+#print axioms FsmTimerScan.compare_steady
+#print axioms FsmTimerScan.compare_grew
+#print axioms FsmTimerScan.fold_steady
+#print axioms FsmTimerScan.fold_grew
+#print axioms FsmTimerScan.grown_none_iff
+#print axioms FsmTimerScan.growth_passes_iff
+#print axioms FsmTimerScan.changed_counter_reported
