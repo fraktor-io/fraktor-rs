@@ -20,18 +20,18 @@ use alloc::{string::String, vec::Vec};
 
 use crate::kernel::sync::Arc;
 
-use super::{SerializableType, Serializer};
+use super::super::{SerializableType, Serializer};
 
 /// Provides a serializer under an alias and optionally binds concrete types to it.
 pub struct SerializerDetails {
-  pub(super) alias: String,
-  pub(super) serializer: Arc<dyn Serializer>,
-  pub(super) use_for: Vec<SerializableType>,
+  pub(in super::super) alias: String,
+  pub(in super::super) serializer: Arc<dyn Serializer>,
+  pub(in super::super) use_for: Vec<SerializableType>,
 }
 
 impl SerializerDetails {
   /// Associates an instance and its direct bindings with an alias.
-  /// Each binding must match a type registered in the system's [`SerializableTypes`](super::SerializableTypes).
+  /// Each binding must match a type registered in the system's [`SerializableTypes`](super::super::SerializableTypes).
   pub fn new(alias: &str, serializer: Arc<dyn Serializer>, use_for: Vec<SerializableType>) -> Self {
     Self { alias: String::from(alias), serializer, use_for }
   }

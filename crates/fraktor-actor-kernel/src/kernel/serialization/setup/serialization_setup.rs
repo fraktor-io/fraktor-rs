@@ -24,7 +24,7 @@ use crate::kernel::{
   sync::Arc,
 };
 
-use super::{Serializer, SerializerDetails, SerializerFactoryContext};
+use super::{super::Serializer, SerializerDetails, SerializerFactoryContext};
 
 type DetailsFactory = dyn Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync;
 type NamedFactory = dyn Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Serializer> + Send + Sync;
@@ -32,8 +32,8 @@ type NamedFactory = dyn Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Seriali
 /// Supplies serializer instances and named factories when the actor system starts.
 #[derive(Clone)]
 pub struct SerializationSetup {
-  pub(super) create: Arc<DetailsFactory>,
-  pub(super) factories: BTreeMap<String, Arc<NamedFactory>>,
+  pub(in super::super) create: Arc<DetailsFactory>,
+  pub(in super::super) factories: BTreeMap<String, Arc<NamedFactory>>,
 }
 
 impl SerializationSetup {

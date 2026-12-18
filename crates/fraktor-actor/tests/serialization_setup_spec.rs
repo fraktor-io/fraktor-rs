@@ -23,7 +23,10 @@ use crate::serialization_support::{serializer, start, startup_failure};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
-  serialization::{SerializationExtension, SerializationSettings, SerializationSetup, Serializer, SerializerDetails},
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    SerializationExtension, SerializationSettings, Serializer,
+  },
 };
 
 const CONFIGURATION_DUMMY: &str = "org.apache.pekko.serialization.ConfigurationDummy";

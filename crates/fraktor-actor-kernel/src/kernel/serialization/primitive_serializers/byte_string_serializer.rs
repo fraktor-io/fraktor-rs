@@ -23,32 +23,32 @@ use crate::kernel::{
   message::Message,
 };
 
-use super::{ByteBufferSerializer, DeserializeContext, SerializableType, SerializationError, Serializer, SerializerId};
+use super::super::{
+  ByteBufferSerializer, DeserializeContext, NullSerializer, SerializableType, SerializationError,
+  SerializationErrorKind, Serializer, SerializerId,
+};
 
 /// The built-in serializer for `ByteString`, written as its bytes in order.
 ///
 /// Every representation is written contiguously and read back as one array.
 /// Writing into a buffer copies the bytes that fit before reporting an
 /// overflow, as Pekko's `ByteStringSerializer` does with `copyToBuffer`.
-pub(super) struct ByteStringSerializer {
+pub(in super::super) struct ByteStringSerializer {
   id: SerializerId,
 }
 
 impl ByteStringSerializer {
-  pub(super) const NAME: &'static str = "org.apache.pekko.serialization.ByteStringSerializer";
+  pub(in super::super) const NAME: &'static str = "org.apache.pekko.serialization.ByteStringSerializer";
   // The key of this serializer in Pekko's `serialization-identifiers`.
-  pub(super) const IDENTIFIER_KEY: &'static str = "primitive-bytestring";
+  pub(in super::super) const IDENTIFIER_KEY: &'static str = "primitive-bytestring";
 
-  pub(super) const fn new(id: SerializerId) -> Self {
+  pub(in super::super) const fn new(id: SerializerId) -> Self {
     Self { id }
   }
 
   fn payload(message: &Message) -> Result<&ByteString, SerializationError> {
-    if super::NullSerializer::is_null_message(message) {
-      return Err(SerializationError::new(
-        super::SerializationErrorKind::NullPointer,
-        "a null message is not a byte string",
-      ));
+    if NullSerializer::is_null_message(message) {
+      return Err(SerializationError::new(SerializationErrorKind::NullPointer, "a null message is not a byte string"));
     }
     message
       .downcast_ref::<ByteString>()

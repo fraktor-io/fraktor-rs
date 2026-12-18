@@ -14,8 +14,6 @@ crates/fraktor-actor-kernel/src/kernel/executor - 31
 crates/fraktor-actor-kernel/src/kernel/pattern - 28
 crates/fraktor-actor-kernel/src/kernel/routing - 38
 crates/fraktor-actor-kernel/src/kernel/routing consistent 7
-crates/fraktor-actor-kernel/src/kernel/serialization - 28
-crates/fraktor-actor-kernel/src/kernel/serialization serialization 7
 crates/fraktor-actor-typed/src/behavior - 22
 crates/fraktor-actor-typed/src/internal/adapter - 24
 crates/fraktor-remote-kernel/src/kernel/quarantine inbound 6

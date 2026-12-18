@@ -20,31 +20,31 @@ use alloc::{string::String, vec::Vec};
 
 use crate::kernel::{bytes::ByteBuffer, message::Message, text::decode_utf8};
 
-use super::{ByteBufferSerializer, DeserializeContext, SerializableType, SerializationError, Serializer, SerializerId};
+use super::super::{
+  ByteBufferSerializer, DeserializeContext, NullSerializer, SerializableType, SerializationError,
+  SerializationErrorKind, Serializer, SerializerId,
+};
 
 /// The built-in serializer for `String`, written as its UTF-8 bytes.
 ///
 /// Reading replaces malformed UTF-8 with U+FFFD instead of failing, as Java's
 /// `new String(bytes, UTF_8)` in Pekko's `StringSerializer` does.
-pub(super) struct StringSerializer {
+pub(in super::super) struct StringSerializer {
   id: SerializerId,
 }
 
 impl StringSerializer {
-  pub(super) const NAME: &'static str = "org.apache.pekko.serialization.StringSerializer";
+  pub(in super::super) const NAME: &'static str = "org.apache.pekko.serialization.StringSerializer";
   // The key of this serializer in Pekko's `serialization-identifiers`.
-  pub(super) const IDENTIFIER_KEY: &'static str = "primitive-string";
+  pub(in super::super) const IDENTIFIER_KEY: &'static str = "primitive-string";
 
-  pub(super) const fn new(id: SerializerId) -> Self {
+  pub(in super::super) const fn new(id: SerializerId) -> Self {
     Self { id }
   }
 
   fn payload(message: &Message) -> Result<&String, SerializationError> {
-    if super::NullSerializer::is_null_message(message) {
-      return Err(SerializationError::new(
-        super::SerializationErrorKind::NullPointer,
-        "a null message is not a string",
-      ));
+    if NullSerializer::is_null_message(message) {
+      return Err(SerializationError::new(SerializationErrorKind::NullPointer, "a null message is not a string"));
     }
     message.downcast_ref::<String>().ok_or_else(|| SerializationError::class_cast(message, "java.lang.String"))
   }
