@@ -21,7 +21,7 @@ use crate::fsm::FsmTerminationDecision;
 use crate::fsm::FsmTransitionDecision;
 
 #[cfg(test)]
-#[path = "fsm_machine_state_test.rs"]
+#[path = "machine_state_test.rs"]
 mod tests;
 
 /// Pure key-indexed state of an FSM for termination and transition judgments.
