@@ -20,7 +20,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_typed::pubsub::{Topic, TopicStats};
+use fraktor_actor_typed::pubsub::topic::{Topic, TopicStats};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 // LocalPubSubSpec.scala L27-53: "publish to all local subscriber actors of a topic"

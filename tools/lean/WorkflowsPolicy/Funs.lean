@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 26:0-35:1
+    Source: 'workflows-domain/src/lib.rs', lines 27:0-36:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -83,7 +83,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 56:0-58:1
+    Source: 'workflows-domain/src/lib.rs', lines 62:0-64:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -98,5 +98,38 @@ def should_run_workflows
     else if xtask_changed
          then ok true
          else ok (¬ diff_readable)
+
+/-- [workflows_domain::main_push_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 89:0-101:1
+    Visibility: public -/
+def main_push_fault
+  (c : MainPushConcurrency) : Result (Option MainPushFault) := do
+  if c.block
+  then
+    if c.group_names_sha
+    then
+      if c.cancel_reviewed
+      then
+        if c.group_reviewed
+        then ok none
+        else ok (some MainPushFault.GroupChanged)
+      else ok (some MainPushFault.CancelsMainPush)
+    else ok (some MainPushFault.GroupWithoutSha)
+  else ok (some MainPushFault.NoConcurrency)
+
+/-- [workflows_domain::main_cadence_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 123:0-133:1
+    Visibility: public -/
+def main_cadence_fault
+  (c : MainCadence) : Result (Option MainCadenceFault) := do
+  if c.heavy_on_push
+  then ok (some MainCadenceFault.HeavyOnPush)
+  else
+    if c.heavy_hourly
+    then
+      if c.smoke_shape
+      then ok none
+      else ok (some MainCadenceFault.SmokeGrown)
+    else ok (some MainCadenceFault.NoHourlySchedule)
 
 end workflows_domain

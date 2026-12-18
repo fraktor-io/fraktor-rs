@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
-  BoundedPriorityQueue, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue,
+  message_queue::BoundedPriorityQueue, message_queue::MessageQueue, MessagePriority, MessageQueueFactory, PriorityQueue,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::sync::LockFactory;
