@@ -6,6 +6,7 @@ use std::{
   sync::OnceLock,
 };
 
+use ledger_scala_cases_domain::{read_scala_cases, ScalaCases, StepsPerCharacter};
 use serde_json::{json, Value};
 
 // The CI workflow replay package and xtask both run this test.
@@ -198,11 +199,37 @@ fn expected(state: &Value, lines: &[String]) -> Value {
   json!({ "cases": null, "unreadable": reason })
 }
 
+/// The domain's reading of the unmutated file of one trace state, in the form `run_cli` gives the
+/// CLI's: each case with its heading written out, sorted, or the reason the file is unreadable.
+fn decide(state: &Value) -> Value {
+  let text = render(state, Mutant::None).join("\n") + "\n";
+  let require_heading = state["current"]["requireHeading"].as_bool().unwrap();
+  match read_scala_cases(&text, require_heading, StepsPerCharacter::LEDGER) {
+    | ScalaCases::Read(read) => {
+      let mut cases: Vec<Value> =
+        read.cases.iter().map(|(heading, name)| json!([heading.map(|i| read.headings[i].clone()), name])).collect();
+      cases.sort_by_key(Value::to_string);
+      json!({ "cases": cases, "unreadable": null })
+    },
+    | ScalaCases::Unreadable(reason) => json!({ "cases": null, "unreadable": reason }),
+  }
+}
+
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_read.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 18);
   for (step, state) in states.iter().enumerate() {
+    let action = if step == 0 { "init" } else { "step" };
+    // The domain decides first, on the file as the trace describes it; the CLI then reads the file
+    // the mutant wrote.
+    let (decided, intended) = (decide(state), expected(state, &render(state, Mutant::None)));
+    for field in ["unreadable", "cases"] {
+      if decided[field] != intended[field] {
+        let (expected, actual) = (intended[field].to_string(), decided[field].to_string());
+        return Err(Divergence { step, action, field: "domain", expected, actual });
+      }
+    }
     let lines = render(state, mutant);
     let file = env::temp_dir().join(format!("ledger-scala-cases-read-{}-{}-{step}.scala", id(), mutant as u8));
     fs::write(&file, lines.join("\n") + "\n").unwrap();
@@ -210,7 +237,6 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
     let written = fs::metadata(&file).unwrap().len() as usize;
     fs::remove_file(&file).unwrap();
     let expected = expected(state, &lines);
-    let action = if step == 0 { "init" } else { "step" };
     // The CLI prints each heading once, so what it prints is linear in the file it read.
     if printed > 2 * written + 256 {
       let (expected, actual) = (format!("at most {} bytes", 2 * written + 256), format!("{printed} bytes"));
