@@ -43,6 +43,15 @@ pub enum DispatchRunner {
   Pool,
 }
 
+/// Whether a manual run is the hourly heavy run that GitHub Actions dispatches on main (#1349).
+/// `Trusted` holds only when `inputs.hourly` is true, the ref is main and GitHub Actions itself
+/// dispatched the run, so a person's dispatch or one from a branch never routes like the schedule.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Hourly {
+  Absent,
+  Trusted,
+}
+
 /// `matrix.os` of the job's row. Only `HostLink` has rows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Os {
@@ -58,6 +67,7 @@ pub struct Run {
   pub phase:    Phase,
   pub dispatch: DispatchRunner,
   pub os:       Os,
+  pub hourly:   Hourly,
 }
 
 /// The routing kind of a job.
@@ -97,7 +107,8 @@ pub enum Runner {
 pub enum When {
   MacosRow,
   MergeGroup,
-  Schedule,
+  /// The schedule, or the trusted hourly dispatch that stands in for it (#1349).
+  Hourly,
   PoolDispatch,
   NotPullRequest,
   ReadySameRepository,
@@ -107,6 +118,13 @@ pub enum When {
 fn ready_same_repository(run: Run) -> bool {
   match (run.event, run.draft, run.origin) {
     | (Event::PullRequest, Draft::Ready, Origin::SameRepository) => true,
+    | _ => false,
+  }
+}
+
+fn hourly(run: Run) -> bool {
+  match (run.event, run.hourly) {
+    | (Event::Schedule, _) | (Event::Dispatch, Hourly::Trusted) => true,
     | _ => false,
   }
 }
@@ -134,18 +152,26 @@ pub fn route(run: Run, job: Job) -> Runner {
   match job {
     // Light jobs stay on GitHub's runners, so they never queue behind heavy jobs on a busy pool.
     | Job::Entry | Job::Gate => Runner::UbuntuLatest,
-    // The heavy checks also run on main once an hour on the PR pool (#1217).
+    // The heavy checks also run on main once an hour on the PR pool (#1217), started by the schedule
+    // or by the trusted hourly dispatch (#1349).
     | Job::FastGates | Job::Heavy => match run.event {
       | Event::MergeGroup => Runner::QueuePool,
       | Event::Schedule => Runner::PrPool,
+      | Event::Dispatch => match run.hourly {
+        | Hourly::Trusted => Runner::PrPool,
+        | Hourly::Absent => Runner::UbuntuLatest,
+      },
       | _ => when_ready_same_repository!(run, Runner::PrPool, Runner::UbuntuLatest),
     },
     | Job::Quint => match run.event {
       | Event::MergeGroup => Runner::QueuePool,
       | Event::Schedule => Runner::PrPool,
-      | Event::Dispatch => match run.dispatch {
-        | DispatchRunner::Pool => Runner::SharedPool,
-        | DispatchRunner::Hosted => Runner::UbuntuLatest,
+      | Event::Dispatch => match run.hourly {
+        | Hourly::Trusted => Runner::PrPool,
+        | Hourly::Absent => match run.dispatch {
+          | DispatchRunner::Pool => Runner::SharedPool,
+          | DispatchRunner::Hosted => Runner::UbuntuLatest,
+        },
       },
       | _ => when_ready_same_repository!(run, Runner::PrPool, Runner::UbuntuLatest),
     },
@@ -154,6 +180,10 @@ pub fn route(run: Run, job: Job) -> Runner {
       | Os::Linux => match run.event {
         | Event::MergeGroup => Runner::QueuePool,
         | Event::Schedule => Runner::PrPool,
+        | Event::Dispatch => match run.hourly {
+          | Hourly::Trusted => Runner::PrPool,
+          | Hourly::Absent => Runner::UbuntuLatest,
+        },
         | _ => when_ready_same_repository!(run, Runner::PrPool, Runner::UbuntuLatest),
       },
     },
@@ -183,13 +213,13 @@ pub fn rules(job: Job) -> &'static [(When, Runner)] {
     | Job::Entry | Job::Gate => &[(When::Otherwise, Runner::UbuntuLatest)],
     | Job::FastGates | Job::Heavy => &[
       (When::MergeGroup, Runner::QueuePool),
-      (When::Schedule, Runner::PrPool),
+      (When::Hourly, Runner::PrPool),
       (When::ReadySameRepository, Runner::PrPool),
       (When::Otherwise, Runner::UbuntuLatest),
     ],
     | Job::Quint => &[
       (When::MergeGroup, Runner::QueuePool),
-      (When::Schedule, Runner::PrPool),
+      (When::Hourly, Runner::PrPool),
       (When::PoolDispatch, Runner::SharedPool),
       (When::ReadySameRepository, Runner::PrPool),
       (When::Otherwise, Runner::UbuntuLatest),
@@ -197,7 +227,7 @@ pub fn rules(job: Job) -> &'static [(When, Runner)] {
     | Job::HostLink => &[
       (When::MacosRow, Runner::MatrixOs),
       (When::MergeGroup, Runner::QueuePool),
-      (When::Schedule, Runner::PrPool),
+      (When::Hourly, Runner::PrPool),
       (When::ReadySameRepository, Runner::PrPool),
       (When::Otherwise, Runner::UbuntuLatest),
     ],
@@ -220,7 +250,7 @@ pub fn holds(when: When, run: Run) -> bool {
   match when {
     | When::MacosRow => matches!(run.os, Os::Macos),
     | When::MergeGroup => matches!(run.event, Event::MergeGroup),
-    | When::Schedule => matches!(run.event, Event::Schedule),
+    | When::Hourly => hourly(run),
     | When::PoolDispatch => matches!((run.event, run.dispatch), (Event::Dispatch, DispatchRunner::Pool)),
     | When::NotPullRequest => !matches!(run.event, Event::PullRequest),
     | When::ReadySameRepository => ready_same_repository(run),

@@ -9,7 +9,8 @@ pub use contract::{
   TESTS,
 };
 pub use routing::{
-  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner, When,
+  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
+  When,
 };
 
 /// One action and one event valuation, checked universally by the workflow reader.

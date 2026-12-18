@@ -2761,15 +2761,19 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         # No self-hosted Windows or macOS runner exists, so the jobs on GitHub's runners and the armv5te test run
         # once a day, in the 03:17 UTC run, and in every PR, merge group and manual run (#1217).
         jobs = load("ci.yml")["jobs"]
-        gate = " && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}"
+        # The hourly dispatch on main stands in for the hourly schedule and skips them too (#1349).
+        gate = " && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}"
         for name in ("windows", "id-allocator"):
             self.assertTrue(jobs[name]["if"].endswith(gate), name)
         exclude = jobs["execution-host-link-check"]["strategy"]["matrix"]["exclude"][0]["os"]
         for cron, expected in (("17 0-2,4-23 * * *", "macos-15-intel"), ("17 3 * * *", "")):
-            context = {"github": {"event_name": "schedule", "event": {"schedule": cron}}}
+            context = {"github": {"event_name": "schedule", "event": {"schedule": cron}}, "inputs": {}}
             self.assertEqual(evaluate(exclude, context), expected, cron)
         for event in ("pull_request", "merge_group", "workflow_dispatch"):
-            self.assertEqual(evaluate(exclude, {"github": {"event_name": event, "event": {}}}), "", event)
+            context = {"github": {"event_name": event, "event": {}}, "inputs": {}}
+            self.assertEqual(evaluate(exclude, context), "", event)
+        hourly = {"github": {"event_name": "workflow_dispatch", "event": {}}, "inputs": {"hourly": True}}
+        self.assertEqual(evaluate(exclude, hourly), "macos-15-intel")
 
     def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
         workflow = load("docs-ci.yml")
