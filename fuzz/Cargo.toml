@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+# Fuzz targets for the parsers and codecs that read untrusted bytes (#983).
+# A standalone workspace: libfuzzer-sys and the nightly toolchain never enter
+# the root workspace or its Cargo.lock. See README.md for how to run them.
+[package]
+name = "fraktor-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+# The bundle links the execution host the kernel's symbols need (#999).
+fraktor-actor = { path = "../crates/fraktor-actor" }
+fraktor-actor-kernel = { path = "../crates/fraktor-actor-kernel" }
+fraktor-remote-kernel = { path = "../crates/fraktor-remote-kernel" }
+fraktor-remote-kernel-domain = { path = "../crates/fraktor-remote-kernel-domain" }
+fraktor-stream-adaptor-deflate = { path = "../crates/fraktor-stream-adaptor-deflate" }
+fraktor-stream-kernel = { path = "../crates/fraktor-stream-kernel" }
+
+# Its own workspace, so the root workspace does not list or exclude it.
+[workspace]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "remote_envelope_decoder"
+path = "fuzz_targets/remote_envelope_decoder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "remote_control_protobuf"
+path = "fuzz_targets/remote_control_protobuf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "remote_tcp_framing"
+path = "fuzz_targets/remote_tcp_framing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "actor_path_and_byte_string"
+path = "fuzz_targets/actor_path_and_byte_string.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream_json_framing"
+path = "fuzz_targets/stream_json_framing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream_inflate"
+path = "fuzz_targets/stream_inflate.rs"
+test = false
+doc = false
+bench = false

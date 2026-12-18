@@ -233,7 +233,7 @@ DeadLetter の発行は、#191 の型と経路を使う（再レビュー2の中
 
 置き場所は `crates/fraktor-actor/src/kernel/actor/function_ref.rs` と `function_ref/function_ref_value.rs`、単体テスト `function_ref_value_test.rs` とする。既存の `ActorSystem::function_ref`（システム直下）は互換のため残し、内部の登録表を共有する。
 
-**`FunctionRef` は `ActorRef` の newtype（id＋世代の値）だけにする（レビュー H1 で修正。方向はオーナー決定、2026-11-26）。** 以前の設計は `FunctionRef` に `WeakActorSystem`（`alloc::rc::Weak<RefCell<Executor>>`）を持たせていたが、この形は `!Send`／`!Sync` になり、`Message::new` の `M: Any + Send + Sync` を満たせないため、FunctionRef そのものをメッセージとして運ぶ原典のケース（`replyTo ! ref`、`DropForwarder(ref)`）が書けない。レビューは一時クレートの `cargo check` で E0277 を確認している。所有権の決定（`docs/decisions/ownership-model-arc-overhead.md` の「ref は実体へのポインタではなくハンドル（id＋世代）」「処理系への参照はその場で渡す」）にも反する。
+**`FunctionRef` は `ActorRef` の newtype（id＋世代の値）だけにする（レビュー H1 で修正。方向はオーナー決定、2026-11-26）。** 以前の設計は `FunctionRef` に `WeakActorSystem`（`alloc::rc::Weak<RefCell<Executor>>`）を持たせていたが、この形は `!Send`／`!Sync` になり、`Message::new` の `M: Any + Send + Sync` を満たせないため、FunctionRef そのものをメッセージとして運ぶ原典のケース（`replyTo ! ref`、`DropForwarder(ref)`）が書けない。レビューは一時クレートの `cargo check` で E0277 を確認している。所有権の決定（`docs/guides/porting-rules.md` の「ref は実体へのポインタではなくハンドル（id＋世代）」「処理系への参照はその場で渡す」）にも反する。
 
 ```rust
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

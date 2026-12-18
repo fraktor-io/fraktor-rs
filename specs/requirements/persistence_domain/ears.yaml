@@ -58,3 +58,59 @@ requirements:
   status: reverse-draft
   sources:
   - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
+- id: EARS-PDM-009
+  parent: SRS-PDM-005
+  pattern: ubiquitous
+  text: The persistence mode shall append writes to the journal only in the persisted mode and shall retain no write in the deferred mode.
+  status: reverse-draft
+  sources: []
+- id: EARS-PDM-010
+  parent: SRS-PDM-006
+  pattern: unwanted
+  text: If the unconfirmed count has reached the cap, then the delivery window shall refuse the delivery.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:272-275
+- id: EARS-PDM-011
+  parent: SRS-PDM-006
+  pattern: ubiquitous
+  text: The delivery window shall issue delivery ids that start at one and increase by exactly one.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-266
+- id: EARS-PDM-012
+  parent: SRS-PDM-006
+  pattern: unwanted
+  text: If a confirm names a delivery that is not unconfirmed, then the delivery window shall leave its count unchanged.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:309-315
+- id: EARS-PDM-013
+  parent: SRS-PDM-007
+  pattern: event_driven
+  text: When a redelivery tick runs, the redelivery policy shall select only deliveries sent at least one interval ago, up to the burst limit.
+  status: reverse-draft
+  sources:
+  - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-336
+- id: EARS-PDM-014
+  parent: SRS-PDM-008
+  pattern: unwanted
+  text: If the effector is recovering, persisting, or stopping, then the effector phase shall refuse to start a write.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
+- id: EARS-PDM-015
+  parent: SRS-PDM-008
+  pattern: state_driven
+  text: While recovery or a write is in flight, the effector phase shall stash commands up to the stash capacity and reject commands beyond it.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:228-236
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:54-72
+- id: EARS-PDM-016
+  parent: SRS-PDM-008
+  pattern: event_driven
+  text: When a stop is requested, the effector phase shall discard later commands and stop after recovery or the in-flight write completes.
+  status: reverse-draft
+  sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765

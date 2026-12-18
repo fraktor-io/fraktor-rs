@@ -6,7 +6,7 @@
 
 2026-11-25 から、移植と修正を TAKT を使わずに進めてきた。そのあいだ `legacy-workflow/` は手入れされていない。この文書では、`legacy-workflow/` を takt 0.77.0 で読み込める状態に戻した中身と、その間に決まった運用の学びのうち反映したもの、反映しなかったものをまとめる。TAKT の運用を再開するかどうかは、この文書の範囲に入らない。
 
-照合した takt は、インストール済みの 0.77.0（タグ v0.77.0 = `ea758d8c7`）。読み込みの確かめ方は、`docs/decisions/takt-workflow-design.md` の「takt 0.77.0 への追従」にある。
+照合した takt は、インストール済みの 0.77.0（タグ v0.77.0 = `ea758d8c7`）。読み込みの確かめ方は、`docs/guides/coding-rules.md` の「takt 0.77.0 への追従」にある。
 
 ## 棚卸し
 
@@ -63,7 +63,7 @@ PR は、完了する issue を必ず Closes で閉じる。`enqueue` は、Clos
 
 | 学び | 置き場 | 一次資料 |
 |---|---|---|
-| 原典は Pekko v2.0.0。意味論を速さより優先する。写せるずれは伺わずに写す | 規約（既存の行のまま） | `docs/decisions/pekko-semantics-first.md`、移植インテーク規約 |
+| 原典は Pekko v2.0.0。意味論を速さより優先する。写せるずれは伺わずに写す | 規約（既存の行のまま） | `docs/guides/porting-rules.md`、移植インテーク規約 |
 | 一時的なずれは issue を立て、`docs/pekko-differences.md` に足してから入れる | 規約 | `docs/pekko-differences.md` の4つの決まり |
 | crate の構成（目標の5つ）、Port & Adaptor の4つの原則、kernel と port の no_std | rule | `docs/design/issue-931-crate-split.md` の「目的」 |
 | 製品コードの試験専用の処理の禁止（test の真偽で変わる cfg も同じ、抑制しない） | rule（tests-location の次） | オーナーの裁定 2026-12-04（PR #995 の本文）、#958。許す宣言は、main の tests-location の例外（`tools/syn-check/notes/tests-location.md`）に合わせた。#995 が足す `mod <名前>_test;` と crate の根の `extern crate std;` は、#995 のマージの後に足す |

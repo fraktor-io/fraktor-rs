@@ -77,7 +77,7 @@ use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
-  actor::{Actor, ActorContext, DeadLetter, Props, Status},
+  actor::{dead_letter::DeadLetter, Actor, ActorContext, Props, Status},
   event::EventClass,
   message::Message,
   pattern::{pipe_to, pipe_to_selection, AskFuture},

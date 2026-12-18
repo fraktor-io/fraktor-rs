@@ -13,7 +13,7 @@
 
 ## 写し方
 
-fraktor は HOCON の設定体系を作らない（`docs/decisions/scala-java-to-rust-correspondence.md`）。型付きの setup が設定にあたる。
+fraktor は HOCON の設定体系を作らない（`docs/guides/porting-and-design.md`）。型付きの setup が設定にあたる。
 
 | 原典 | fraktor |
 |:---|:---|

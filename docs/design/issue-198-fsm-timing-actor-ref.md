@@ -6,7 +6,7 @@ This document records Stage 1 (design and its accompanying Quint specification o
 
 The targets are `FSMTimingSpec` and `ActorRefSpec` in Pekko v2.0.0 (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`) under `actor-tests`. The upstream core sources are `FSM.scala` in `actor` (named timers, state timeouts, timer operations from `onTransition`, re-arming state timeouts on `stay()` and unhandled events, dynamic replacement of `whenUnhandled`) and `ActorRef.scala` / `Actor.scala` / `ActorCell.scala` / `LocalActorRefProvider` (asynchronous creation and path inclusion in `ActorInitializationException`, nested creation, `context.child`, `EmptyLocalActorRef`, and serialization). The port destinations are `crates/fraktor-actor` (and `crates/fraktor-testkit` for missing `EventFilter` extensions). Dependency [Issue #180](https://github.com/fraktor-io/fraktor-rs/issues/180) (`receiveWhile`, `TestLatch`) and [Issue #200](https://github.com/fraktor-io/fraktor-rs/issues/200) ([PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283), `Executor` deadline index and `await_envelope` deadline truncation) are already in `main` (`53014ed`).
 
-Process rules follow `docs/guides/porting-rules.md`. Precedent design documents are `docs/design/issue-181-testfsmref.md` ([PR #275](https://github.com/fraktor-io/fraktor-rs/pull/275)), `docs/design/issue-200-receive-timeout.md` ([PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283)), and `docs/design/issue-234-multithread-executor.md` (Stage 6: [Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)). Policy follows `docs/decisions/pekko-semantics-first.md` (prioritizing Pekko semantics over speed) and `docs/decisions/scala-java-to-rust-correspondence.md` (§2.3). New Rust and Quint files carry Apache-2.0 headers.
+Process rules follow `docs/guides/porting-rules.md`. Precedent design documents are `docs/design/issue-181-testfsmref.md` ([PR #275](https://github.com/fraktor-io/fraktor-rs/pull/275)), `docs/design/issue-200-receive-timeout.md` ([PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283)), and `docs/design/issue-234-multithread-executor.md` (Stage 6: [Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)). Policy follows `docs/guides/porting-rules.md` (prioritizing Pekko semantics over speed) and `docs/guides/porting-and-design.md` (§2.3). New Rust and Quint files carry Apache-2.0 headers.
 
 ## 1. What to port
 
@@ -190,7 +190,7 @@ Per decisions 5 and 6 in `pr288-decisions.md`, **both** FSMTimingSpec case 7 and
 
 ### 1.5 Decisions (items not built or deferred; owner rulings)
 
-Following the escalation criteria in `docs/decisions/pekko-semantics-first.md` (port directly whenever Pekko semantics can be reproduced; escalate only when Rust cannot reproduce the behavior and a case must be excluded or weakened), 6 items were escalated to reviewers and the owner. **All 6 have rulings** (`pr288-decisions.md`). Below are the rulings and their upstream/codebase evidence. The ledger is not edited in this design stage.
+Following the escalation criteria in `docs/guides/porting-rules.md` (port directly whenever Pekko semantics can be reproduced; escalate only when Rust cannot reproduce the behavior and a case must be excluded or weakened), 6 items were escalated to reviewers and the owner. **All 6 have rulings** (`pr288-decisions.md`). Below are the rulings and their upstream/codebase evidence. The ledger is not edited in this design stage.
 
 | Item | Ruling | Reflected in |
 |:---:|:---|:---|
@@ -284,7 +284,7 @@ Verified directly against `main` (`53014ed`), which already includes [PR #275](h
 | Resolving non-existent paths (`EmptyLocalActorRef` equivalent) | Present (`executor_value.rs:1146-1164, 2855`, `actor_system_value.rs:397-405`). The returned ref satisfies all 4 properties: (1) retains path, (2) `is_actor_terminated == true`, (3) sending emits `DeadLetter` with `recipient.path() == ref.path()`, and (4) `watch` immediately returns `Terminated(existence_confirmed = false)`. |
 | Java Serialization | Absent (§1.5 decisions 1-3). |
 
-### 2.3 Correspondence table lookup (`docs/decisions/scala-java-to-rust-correspondence.md`)
+### 2.3 Correspondence table lookup (`docs/guides/porting-and-design.md`)
 
 - Do not invent a generic `Duration.Inf` algebra; use a dedicated enum `FsmTimeout` for FSM timeouts without using `Option<Duration>` for comparisons (`docs/design/issue-185-util-specs.md:123`).
 - Map `classOf[...]` and reflection-based instantiation of non-public classes to a factory function returning `Props` (`docs/design/issue-193-specs.md:46`), as used by ActorRefSpec case 9.

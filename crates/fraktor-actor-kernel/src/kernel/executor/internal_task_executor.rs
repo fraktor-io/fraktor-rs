@@ -30,7 +30,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::actor_cell::ActorCell;
 use super::dispatcher_task_executor::DispatcherTaskExecutor;
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::dispatch::ManualExecutor;
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::execution_host::{catch_unwind, context_id};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};

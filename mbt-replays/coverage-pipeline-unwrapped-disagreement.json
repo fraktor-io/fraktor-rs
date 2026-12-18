@@ -1,0 +1,16 @@
+{
+  "spec": "tools/xtask/specs/coverage_pipeline.qnt",
+  "source": "tools/xtask/xtask/tests/coverage_mbt.rs",
+  "layer": "domain",
+  "target_crate": "coverage-domain",
+  "mode": "fixture",
+  "manifest": "tools/xtask/xtask/Cargo.toml",
+  "target": "coverage_mbt",
+  "job": "check",
+  "selection_tracking_issue": 561,
+  "step": "Run cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test coverage_mbt",
+  "role": "negative",
+  "test": "replay::rejects_unwrapped_disagreement",
+  "fixture": "tools/xtask/xtask/tests/data/coverage.json",
+  "generator": "tools/xtask/examples/coverage_trace.rs"
+}

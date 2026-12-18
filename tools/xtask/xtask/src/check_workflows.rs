@@ -19,6 +19,8 @@ use workflows_domain::{
   DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
 };
 
+mod pr_agent;
+
 type Check = Result<(), Box<dyn Error>>;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
@@ -285,6 +287,9 @@ fn validate(needs: Option<Value>) -> Check {
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
+    }
+    if name == "pr-agent.yml" {
+      pr_agent::check(&doc)?;
     }
   }
   for (name, _) in EVENTS {

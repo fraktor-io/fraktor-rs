@@ -31,9 +31,9 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings,
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem as ClassicActorSystem, TerminationFuture};
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetterLogLimit, DeadLetterSettings};
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{DeadLetterLogLimit, DeadLetterSettings};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_actor_typed::adapter::{ClassicActorSystemOps, TypedActorSystemOps};

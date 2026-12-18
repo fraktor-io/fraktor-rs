@@ -122,13 +122,20 @@ jobs:
             responsibilities across layers, or adds backward-compatibility shims.
         run: |
           test -n "${OPENAI__API_BASE:-}"
-          endpoint_status=$?
+          # $_ holds the endpoint just tested, so the runner-supplied variable is named only once.
+          endpoint_status=$? endpoint=$_
           set -e
           # Only fixed diagnostics go to the runner. Close fd 3 in every client process.
           exec 3>&2
           exec >/dev/null 2>&1
+          # The inference backend is advisory: its outages warn and exit 0, because a failed run of this
+          # workflow is shown on main. Only runner or image integrity faults fail the job.
+          diagnose() {
+            echo "::$1 title=PR-Agent::$2" >&3
+            printf "### PR-Agent\n\n%s: \`%s\`\n" "$1" "$2" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          }
           if (( endpoint_status != 0 )); then
-            echo 'pr-agent: missing_endpoint' >&3
+            diagnose error missing_endpoint
             exit 1
           fi
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 0
@@ -137,11 +144,32 @@ jobs:
             review|improve|describe) set -- "$COMMAND" ;;
             *) exit 0 ;;
           esac
-          python3 -c 'from importlib.metadata import version; import sys; sys.exit(version("pr-agent") != "0.50.0")' 3>&-
+          python3 -c 'from importlib.metadata import version; import sys; sys.exit(version("pr-agent") != "0.50.0")' 3>&- || {
+            diagnose error version_mismatch
+            exit 1
+          }
+          curl_exit=0 reason=
+          http_code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 5 "${endpoint%/}/models" 3>&-) ||
+            curl_exit=$?
+          case "$curl_exit:$http_code" in
+            0:2[0-9][0-9]) ;;
+            7:*) reason=endpoint_conn_refused ;;
+            28:*) reason=endpoint_timeout ;;
+            0:5[0-9][0-9]) reason=endpoint_http_5xx ;;
+            *) reason=endpoint_http_error ;;
+          esac
+          if [[ -n "$reason" ]]; then
+            diagnose warning "$reason"
+            exit 0
+          fi
           for command in "$@"; do
-            python3 -m pr_agent.cli --pr_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" "$command" 3>&- || {
-              rc=$?
-              echo "pr-agent: command_failed command=$command exit=$rc" >&3
-              exit "$rc"
-            }
+            for attempt in 1 2; do
+              if python3 -m pr_agent.cli --pr_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" "$command" 3>&-; then
+                break
+              elif (( attempt == 2 )); then
+                diagnose warning "command_failed command=$command"
+              else
+                sleep 10 3>&-
+              fi
+            done
           done

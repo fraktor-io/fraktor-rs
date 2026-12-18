@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_traffic_keeps_idle_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_removal_leaks_idle_timer_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_stale_timeout_reshuts_transport_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "outbound_idle_shutdown_spec",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_idle_shutdown_rejects_mutants"
+}

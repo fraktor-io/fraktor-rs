@@ -63,7 +63,8 @@ use core::{fmt, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{
-  CurrentState, DeadLetter, Fsm, FsmState, FsmTimeout, Props, StateTimeout, SubscribeTransitionCallBack, Transition,
+  dead_letter::DeadLetter, CurrentState, Fsm, FsmState, FsmTimeout, Props, StateTimeout, SubscribeTransitionCallBack,
+  Transition,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

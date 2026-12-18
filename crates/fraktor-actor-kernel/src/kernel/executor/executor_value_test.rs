@@ -58,7 +58,6 @@ mod unnamed_child_names_test;
 mod unsubscriber_delivery_order_mbt_test;
 mod user_guardian_watch_test;
 
-use crate::kernel::actor;
 use crate::kernel::actor::actor_path;
 use crate::kernel::actor::actor_system;
 use crate::kernel::actor::dispatch_settings::PushTimeout;
@@ -930,8 +929,8 @@ fn a_detached_watch_survives_an_old_reference_termination_with_the_same_uid() {
 
 #[test]
 fn a_refused_termination_notice_is_counted_only_after_acceptance() {
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
-  use crate::kernel::actor::SuppressedDeadLetter;
   use crate::kernel::event::EventClass;
 
   let executor = death_watch_executor();
@@ -1169,8 +1168,8 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
 
 #[test]
 fn unstash_all_accounts_for_partially_enqueued_terminated_when_reentrant_dead_letter_subscriber_fills_slot() {
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition};
-  use crate::kernel::actor::SuppressedDeadLetter;
   use crate::kernel::event::EventClass;
 
   let executor = death_watch_executor();
@@ -2252,10 +2251,10 @@ fn record_dead_letters(executor: &Executor) -> (DeadLetterLog, EventStreamBus) {
   let delivered: DeadLetterLog = Arc::new(Mutex::new(Vec::new()));
   let inbox = delivered.clone();
   let recorded = executor.function_ref("recordedDeadLetters", move |_: Option<&ActorRef>, message: Message| {
-    let dead = message.downcast_ref::<actor::DeadLetter>().unwrap();
+    let dead = message.downcast_ref::<DeadLetter>().unwrap();
     inbox.lock().unwrap().push((dead.sender().clone(), *dead.message().downcast_ref::<&'static str>().unwrap()));
   });
-  bus.subscribe(Some(recorded), event::EventClass::of::<actor::DeadLetter>());
+  bus.subscribe(Some(recorded), event::EventClass::of::<DeadLetter>());
   (delivered, bus)
 }
 
@@ -2420,13 +2419,13 @@ mod stage3 {
 
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::actor_system::ActorSystem;
+  use crate::kernel::actor::dead_letter::DeadLetter;
   use crate::kernel::actor::Actor;
   use crate::kernel::actor::ActorContext;
-  use crate::kernel::actor::DeadLetter;
   use crate::kernel::actor::Kill;
   use crate::kernel::actor::PoisonPill;
   use crate::kernel::actor::Props;
-  use crate::kernel::dispatch::ManualTask;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::event::EventClass;
   use crate::kernel::executor::Executor;
   use crate::kernel::message::Message;
@@ -3291,6 +3290,9 @@ mod stage4a {
   use crate::kernel::actor::actor_path::ActorPath;
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::actor_system::ActorSystem;
+  use crate::kernel::actor::dead_letter::AllDeadLetters;
+  use crate::kernel::actor::dead_letter::DeadLetter;
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::supervision::Directive;
   use crate::kernel::actor::supervision::RestartLimit;
   use crate::kernel::actor::supervision::RestartWindow;
@@ -3298,12 +3300,9 @@ mod stage4a {
   use crate::kernel::actor::Actor;
   use crate::kernel::actor::ActorContext;
   use crate::kernel::actor::ActorCreationError;
-  use crate::kernel::actor::AllDeadLetters;
-  use crate::kernel::actor::DeadLetter;
   use crate::kernel::actor::InvalidActorNameException;
   use crate::kernel::actor::PoisonPill;
   use crate::kernel::actor::Props;
-  use crate::kernel::actor::SuppressedDeadLetter;
   use crate::kernel::actor::Terminated;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::EventClass;
@@ -7007,21 +7006,21 @@ mod closed_mailbox_system_messages {
   use super::{ActorCell, RecoveryEventSink, RecoveryObservations};
   use crate::kernel::actor::actor_path::ActorPath;
   use crate::kernel::actor::actor_ref::ActorRef;
+  use crate::kernel::actor::dead_letter::AllDeadLetters;
+  use crate::kernel::actor::dead_letter::AnyDeadLetter;
+  use crate::kernel::actor::dead_letter::DeadLetter;
+  use crate::kernel::actor::dead_letter::DeadLetterSettings;
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition};
   use crate::kernel::actor::supervision::FailureKind;
   use crate::kernel::actor::supervision::SupervisorStrategy;
   use crate::kernel::actor::Actor;
   use crate::kernel::actor::ActorContext;
-  use crate::kernel::actor::AllDeadLetters;
-  use crate::kernel::actor::AnyDeadLetter;
-  use crate::kernel::actor::DeadLetter;
-  use crate::kernel::actor::DeadLetterSettings;
   use crate::kernel::actor::Props;
-  use crate::kernel::actor::SuppressedDeadLetter;
   use crate::kernel::actor::Terminated;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::dispatch::Failure;
   use crate::kernel::dispatch::Mailbox;
-  use crate::kernel::dispatch::ManualTask;
   use crate::kernel::dispatch::RestartCause;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::DeadLetterListener;
@@ -7755,8 +7754,8 @@ mod full_bounded_mailbox {
   use crate::kernel::actor::actor_path::ActorPath;
   use crate::kernel::actor::actor_path::RootActorPath;
   use crate::kernel::actor::actor_ref::ActorRef;
-  use crate::kernel::actor::DeadLetter;
-  use crate::kernel::actor::SuppressedDeadLetter;
+  use crate::kernel::actor::dead_letter::DeadLetter;
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::dispatch::BoundedQueue;
   use crate::kernel::dispatch::Mailbox;
   use crate::kernel::dispatch::MessageQueue;
@@ -8823,14 +8822,14 @@ mod issue_444_stop_closed_child {
   use crate::kernel::actor::actor_path::ActorPath;
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::actor_system::ActorSystem;
+  use crate::kernel::actor::dead_letter::AllDeadLetters;
+  use crate::kernel::actor::dead_letter::DeadLetter;
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::supervision::SupervisorStrategy;
   use crate::kernel::actor::Actor;
   use crate::kernel::actor::ActorContext;
-  use crate::kernel::actor::AllDeadLetters;
-  use crate::kernel::actor::DeadLetter;
   use crate::kernel::actor::Props;
-  use crate::kernel::actor::SuppressedDeadLetter;
-  use crate::kernel::dispatch::ManualTask;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::EventClass;
   use crate::kernel::executor::Executor;

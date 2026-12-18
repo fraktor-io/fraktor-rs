@@ -130,7 +130,7 @@ jobs:
       pull-requests: read
     env:
       CHECK_TIMEOUT_MINUTES: 54
-      NEXTEST_TEST_THREADS: "4"
+      NEXTEST_TEST_THREADS: "8"
       # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     outputs:
@@ -464,7 +464,9 @@ jobs:
           fi
       # The checker of the base judges the crates of this change, so a change
       # that loosens the checker and relies on it in the same change fails
-      # (#1044). Both checker steps are required for the lints receipt.
+      # (#1044). The driver script is also the base's copy, so a change cannot
+      # edit what judges it (#1077). Both checker steps are required for the
+      # lints receipt.
       - name: syn checker at the base
         id: BaseSyn
         shell: bash
@@ -476,11 +478,16 @@ jobs:
             git fetch --no-tags --depth=1 origin main
             base=$(git rev-parse FETCH_HEAD)
           fi
-          bash scripts/syn_check_at_base.sh "$base"
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          driver="$RUNNER_TEMP/syn_check_at_base.sh"
+          git show "${base}:scripts/syn_check_at_base.sh" > "$driver"
+          bash "$driver" "$base"
       - name: syn checker
         id: Syn
         run: |
-          for dir in crates/*/; do
+          for dir in crates/*/ examples; do
             cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}"
           done
       # Lists the `pub` items this PR adds, in the job summary, so that the

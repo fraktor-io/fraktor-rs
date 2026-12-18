@@ -6,7 +6,7 @@
 
 進め方の規約は `docs/guides/porting-rules.md`、設計文書の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) と、直近の [issue-191-specs.md](issue-191-specs.md)、[issue-188-specs.md](issue-188-specs.md) に従う。ノード 1 件＝テストファイル 1 件、ファイル冒頭に出典（Pekko v2.0.0 のファイルパス）をコメントで残す。新しい Rust ファイルには、自作のものも含めて Apache-2.0 のヘッダーを付ける（決まりの見直しは [issue #241](https://github.com/fraktor-io/fraktor-rs/issues/241) で進行中であり、この件では現行の決まりに従う）。
 
-オーナーの指針（`docs/decisions/pekko-semantics-first.md`、承認済み（accepted）で main に入っている。#236 はマージ済みである）は、速さより Pekko の意味論を優先することである。kernel の `Arc` は別名 `kernel::sync::Arc` を使う決まり（main の現行の規約）に従う。JVM・Scala に固有の振る舞いだけを見るケースの作らない・除外の提案は、決めるのはオーナーであるため、この文書では理由を添えた提案として書くだけにし、台帳へは書かない。
+オーナーの指針（`docs/guides/porting-rules.md`、承認済み（accepted）で main に入っている。#236 はマージ済みである）は、速さより Pekko の意味論を優先することである。kernel の `Arc` は別名 `kernel::sync::Arc` を使う決まり（main の現行の規約）に従う。JVM・Scala に固有の振る舞いだけを見るケースの作らない・除外の提案は、決めるのはオーナーであるため、この文書では理由を添えた提案として書くだけにし、台帳へは書かない。
 
 ## 1. 何を移植するか
 

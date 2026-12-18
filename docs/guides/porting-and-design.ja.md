@@ -3,7 +3,7 @@
 [English](porting-and-design.md) | 日本語
 
 `fraktor-rs` における Apache Pekko v2.0.0 からの移植原則、型の対応、モジュール設計、着手前の確認事項をまとめる。
-意味論優先の基本決定は [docs/decisions/pekko-semantics-first.md](../decisions/pekko-semantics-first.md)、個別パターンの前例は [docs/decisions/scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md) を正本とする。
+意味論優先の基本原則と所有権モデルの要約は [porting-rules.ja.md](porting-rules.ja.md) を正本とする。
 
 ## 1. 原典の参照方法
 
@@ -41,19 +41,25 @@
 ### 3.3 例外は `panic` か `Result` に対応させる
 
 - 原典が投げる**回復不能な例外**（前提条件違反＝バグ：`IllegalArgumentException`・`IllegalStateException`・`require` 失敗・`NullPointerException`・到達不可）は Rust の `panic`（`assert!`・`panic!`・`unreachable!`）に対応させる。
-- **回復可能な失敗**（外部要因・入力エラー・`Future` の失敗・`Either` の `Left`・戻り値で返す失敗）は `Result` の `Err` に対応させる。
+- **回復可能な失敗**（外部要因・入力エラー・`Future` の失敗・`Either` の `Left`・戻り値で返す失敗）と**外部状態に起因する同期例外**（停止済みスケジューラの `scheduleOnce` が投げる `IllegalStateException` を `ScheduleError::SchedulerShutDown` に写す場合など）は `Result` の `Err` に対応させる。
 - 原典の「例外を投げることを確かめる」ケースは JVM 固有として除外せず、`#[should_panic]` または `Err` を検証する試験として移すか、型で起こり得ないこと（`Option`・符号なし型など）の根拠を付けて扱う。
-  - 出どころ：オーナー（2026-12-06「Java,Scalaの場合はpanicが特定の例外になっています」、`j5ik2o/ai-tools` error-handling guidelines）
+  - 出どころ：オーナー（2026-12-06、2026-12-07 #1646）、`j5ik2o/ai-tools` error-handling guidelines
 
 ### 3.4 公開 API 境界の `Option` / `Result`
 
 - 型の境界面（公開 API）に現れる `Option` と `Result` の形は、原典の「`null` になり得る・失敗の返し方」と一致させる。
   - 出どころ：オーナー（2026-12-06「各型の境界面に現れるデータ型でOption型が必要なものは早急に直さないとね」「Result型も同じ」）
 
+### 3.5 その他の Scala / Java 対応の前例
+
+- **無制限な期間（`Duration.Inf`・`MinusInf`・`Undefined`）**：汎用の無限期間代数型は作らず、文脈ごとの型（`Option<Duration>` や `AskDeadline`・`PrettyDurationInput` のような専用 enum）で表す。
+- **名前渡しとリフレクション**：名前渡し引数は遅延評価の `FnOnce() -> A` クロージャに写す。`classOf[...]` やリフレクションによる生成・拡張検索は型付きクロージャ（`Props::new`）や `TypeId` キーに写し、JVM クラス名（`getClass` / `Class.toString`）は `"class "` に `core::any::type_name::<T>()` を続けて整形する。
+- **番兵戻り値とオブジェクト同一性**：見つからないことを表す `-1` は `Option::None` に、`AtomicBoolean` とモニターロックは `core::sync::atomic::AtomicBool` と `spin::Mutex<()>` に、`Throwable` の同一性（`assertSame`）は `Arc<dyn Any + Send + Sync>` 上の `Arc::ptr_eq` に写す。
+
 ## 4. Java・Scala 固有ケースの除外基準
 
 - Pekko どおりに写せるものは、JVM・Scala の癖であっても伺わずにそのまま写す。
-  - 出どころ：オーナー（2026-11-26、オーナー承認、`docs/decisions/pekko-semantics-first.md`）
+  - 出どころ：オーナー（2026-11-26、オーナー承認。[移植の作法](porting-rules.ja.md#移植の作法)）
 - Java・Scala 固有のケースを除外申請・記録するときは、ケースごとに次の 3 点を必ず明記する。
   1. そのケースが守る目的（利用者に約束する振る舞い）
   2. Rust でその目的をどう達成しているか（型で起こり得ない・別の試験が見ている等、根拠となるファイルと行）
@@ -136,5 +142,5 @@
   3. `@author` の行、Oracle や Sun Microsystems の著作権の行、GPL や Classpath Exception の文言がある。
   4. 出典として JDK のソースのファイル（`.java` のパスや URL）を指す注釈・コミットメッセージ・PR 本文がある。
 - 写したと分かったら、その差分を取り込まずにオーナーに知らせる。書き直しは、写したコードを見ていない担当が公開の仕様と観測できる振る舞いから行う。
-- **依存**。新しい外部 crate や npm パッケージに、GPL・LGPL・AGPL でしか使えないものを入れない。`MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように、`OR` で許容されるライセンスを選べる式は入れてよい。依存を足す PR と、既存の依存の版を上げる PR では、`Cargo.lock` と `package-lock.json` の差分で新しく入る版（間接依存を含む）ごとに、crates.io や npm の `license` の欄を確かめて PR 本文に書く。版を上げるとライセンスが変わることがあり、許容ライセンスの直接依存が GPL 系の間接依存を連れてくることもあるからである。MPL-2.0 はファイル単位のコピーレフトで、改変しない依存として使う限り自分たちのコードに及ばないので、入れてよい。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は、改変にあたるので入れる前にオーナーに諮る。Rust 依存のライセンスは `deny.toml`（`licenses.allow` のみ検査、GPL・LGPL・AGPL は含まない）と `cargo deny check licenses`（`scripts/check_cargo_deny_licenses.py`、`scripts/check_pr.sh` / CI `fast-gates`）で、追跡している全 `Cargo.lock` に対して機械検査する（#2675）。npm 依存とパッチの改変有無はレビューで見る。
+- **依存**。新しい外部 crate や npm パッケージに、GPL・LGPL・AGPL でしか使えないものを入れない。`MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように、`OR` で許容されるライセンスを選べる式は入れてよい。依存を足す PR と、既存の依存の版を上げる PR では、`Cargo.lock` と `package-lock.json` の差分で新しく入る版（間接依存を含む）ごとに、crates.io や npm の `license` の欄を確かめて PR 本文に書く。版を上げるとライセンスが変わることがあり、許容ライセンスの直接依存が GPL 系の間接依存を連れてくることもあるからである。MPL-2.0 はファイル単位のコピーレフトで、改変しない依存として使う限り自分たちのコードに及ばないので、入れてよい。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は、改変にあたるので入れる前にオーナーに諮る。Rust 依存のライセンスは `deny.toml`（`licenses.allow` で検査、GPL・LGPL・AGPL は含まない。例外は 1 件だけで、LLVM の libFuzzer を同梱し独立ワークスペース `fuzz/` にだけリンクされる `libfuzzer-sys` に `NCSA` を許可する、#983）と `cargo deny check licenses`（`scripts/check_cargo_deny_licenses.py`、`scripts/check_pr.sh` / CI `fast-gates`）で、追跡している全 `Cargo.lock` に対して機械検査する（#2675）。npm 依存とパッチの改変有無はレビューで見る。
   - 出どころ：オーナー（2026-12-13「コーディングガイドラインに GPL 禁止と書けばレビューボットも助言してくれるかも」「新天地にはGPL依存は持ち越せません」）

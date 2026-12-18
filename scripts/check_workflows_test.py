@@ -275,6 +275,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
           echo "$OPENAI__API_BASE" >&2
           if [[ "$1" == -m ]]; then echo "$4" >> "$RECORD"; fi
         }
+        curl() { printf 200; }
         """
         for number, command, commands in [
             ("42", "auto", ["review", "improve"]),

@@ -6,7 +6,7 @@
 
 対象は Pekko v2.0.0（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）の actor-tests にある `FSMTimingSpec` と `ActorRefSpec` である。原典の本体は、actor の `FSM.scala`（名前付きタイマ、状態タイムアウト、`onTransition` からのタイマ操作、`stay()`・未処理イベントでの状態タイムアウト張り直し、`whenUnhandled` の動的差し替え）と `ActorRef.scala`／`Actor.scala`／`ActorCell.scala`／`LocalActorRefProvider`（非同期生成と `ActorInitializationException` のパス同梱、入れ子の生成、`context.child`、`EmptyLocalActorRef`、直列化）である。移植先は `crates/fraktor-actor`（および不足している `EventFilter` 拡張について `crates/fraktor-testkit`）である。依存の [Issue #180](https://github.com/fraktor-io/fraktor-rs/issues/180)（`receiveWhile`、`TestLatch`）および [Issue #200](https://github.com/fraktor-io/fraktor-rs/issues/200)（[PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283)、`Executor` の期限索引と `await_envelope` の期限カット）は `main`（`53014ed`）に入っている。
 
-進め方の規約は `docs/guides/porting-rules.md`、設計文書の前例は `docs/design/issue-181-testfsmref.md`（[PR #275](https://github.com/fraktor-io/fraktor-rs/pull/275)）、`docs/design/issue-200-receive-timeout.md`（[PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283)）、`docs/design/issue-234-multithread-executor.md`（段 6：[Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)）に従う。方針は `docs/decisions/pekko-semantics-first.md`（速さより Pekko の意味論を優先する）と `docs/decisions/scala-java-to-rust-correspondence.md`（§2.3）に従う。新しい Rust・Quint ファイルには Apache-2.0 のヘッダーを付ける。
+進め方の規約は `docs/guides/porting-rules.md`、設計文書の前例は `docs/design/issue-181-testfsmref.md`（[PR #275](https://github.com/fraktor-io/fraktor-rs/pull/275)）、`docs/design/issue-200-receive-timeout.md`（[PR #283](https://github.com/fraktor-io/fraktor-rs/pull/283)）、`docs/design/issue-234-multithread-executor.md`（段 6：[Issue #257](https://github.com/fraktor-io/fraktor-rs/issues/257)）に従う。方針は `docs/guides/porting-rules.md`（速さより Pekko の意味論を優先する）と `docs/guides/porting-and-design.md`（§2.3）に従う。新しい Rust・Quint ファイルには Apache-2.0 のヘッダーを付ける。
 
 ## 1. 何を移植するか
 
@@ -190,7 +190,7 @@ fn promise_intercept(tx: std::sync::mpsc::Sender<String>, make: impl FnOnce() ->
 
 ### 1.5 決定（作れないもの・延ばすもの。オーナーの判断）
 
-`docs/decisions/pekko-semantics-first.md` の伺う基準（「Pekko どおりに写せるものは伺わずに写す。伺うのは Rust で同じ振る舞いを作れず、数から外す・弱めるときだけ」）に従い、6 件を上長とオーナーへ伺った。**6 件とも答えが出ている**（`pr288-decisions.md`）。以下は決定の内容と、原典・実物で確かめた裏付けである。この設計の段では台帳へは書かない。
+`docs/guides/porting-rules.md` の伺う基準（「Pekko どおりに写せるものは伺わずに写す。伺うのは Rust で同じ振る舞いを作れず、数から外す・弱めるときだけ」）に従い、6 件を上長とオーナーへ伺った。**6 件とも答えが出ている**（`pr288-decisions.md`）。以下は決定の内容と、原典・実物で確かめた裏付けである。この設計の段では台帳へは書かない。
 
 | 項 | 決定 | 反映先 |
 |:---:|:---|:---|
@@ -284,7 +284,7 @@ fn promise_intercept(tx: std::sync::mpsc::Sender<String>, make: impl FnOnce() ->
 | 階層にいないパスの解決（`EmptyLocalActorRef` 相当） | ある（`executor_value.rs:1146-1164, 2855`、`actor_system_value.rs:397-405`）。未存在パスに返す参照は ① パスを保持、② `is_actor_terminated == true`、③ 送信で `DeadLetter`（`recipient.path() == ref.path()`）を発行、④ `watch` で `Terminated(existence_confirmed = false)` を即時返却、の 4 点を満たす |
 | Java Serialization | 無い（§1.5 決定 1〜3） |
 
-### 2.3 対応表（`docs/decisions/scala-java-to-rust-correspondence.md`）を引いた結果
+### 2.3 対応表（`docs/guides/porting-and-design.md`）を引いた結果
 
 - `Duration.Inf` の汎用代数は作らず、FSM のタイムアウトには `Option<Duration>` を比較に使わない専用 enum `FsmTimeout` を使う（`docs/design/issue-185-util-specs.md:123`）。
 - `classOf[…]`／非公開クラスのリフレクション生成は factory 関数が返す `Props` で写す（`docs/design/issue-193-specs.md:46`）。ActorRefSpec ケース 9 が従う。

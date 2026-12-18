@@ -41,9 +41,10 @@ use super::{
 };
 use crate::kernel::{
   actor::{
+    dead_letter::{DeadLetter, SuppressedDeadLetter},
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout},
     supervision::{ActorError, FailureKind},
-    DeadLetter, StashOverflowException, SuppressedDeadLetter,
+    StashOverflowException,
   },
   dispatch::{Failure, RestartCause, SystemMessage},
   event::EventClass,

@@ -3,7 +3,7 @@
 [English](g0b-testkit-seed.md) | 日本語
 
 状態: 定義済み・未発行（2026-11-12）。根拠は承認済みグラフモデル提案
-（`docs/decisions/fable-graph-model-proposal.md`）の 3 章と 4 章、論点 12・14・19。
+（`docs/guides/porting-rules.md`）の 3 章と 4 章、論点 12・14・19。
 判断 A〜E は 2026-11-12 に窓口（オーナー）が推奨案どおり承認した（下記「承認済みの判断」）。
 
 kind: foundation（基盤ゴール。同時に 1 本だけ走らせる）

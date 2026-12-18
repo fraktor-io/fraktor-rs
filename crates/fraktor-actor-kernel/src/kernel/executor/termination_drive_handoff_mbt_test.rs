@@ -36,7 +36,7 @@ use fraktor_actor_kernel_domain::executor::{TerminationSettleDecision, Terminati
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use crate::kernel::executor::{settle_attention::SettleAttention, system_lifecycle::SystemLifecycle};
+use crate::kernel::executor::{guardian::SystemLifecycle, settle_attention::SettleAttention};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_mutants_with_start, pick_i64, run_mbt, TraceMutant};
 

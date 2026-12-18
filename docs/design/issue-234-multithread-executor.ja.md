@@ -21,9 +21,9 @@ D2 は承認済み（オーナー、2026-11-26、オーナー承認）で、
 |:---|:---|
 | `docs/design/issue-234-multithread-executor.md` | この文書 |
 | `crates/fraktor-actor/specs/mailbox_scheduling.qnt` | §5 の Quint 仕様。CI の `quint` ジョブが typecheck・test・run を流す |
-| `docs/decisions/ownership-model-arc-overhead.md` | 所有権モデルの決定文書。D2 の承認を受けて、末尾に「改訂（2026-11-26）」の節を足した。条件 5 は、速さでは止めない形にした |
-| `docs/decisions/pekko-semantics-first.md` | 新しい決定。速さより Pekko の意味論を優先する（オーナー、2026-11-26） |
-| `docs/decisions/crate-structure-comparison.md` | crate の作りの決定。fraktor-actor の kernel について no_std の要求が確定した節を足した（段 0 の根拠） |
+| `docs/guides/porting-rules.md` | 所有権モデルの決定文書。D2 の承認を受けて、末尾に「改訂（2026-11-26）」の節を足した。条件 5 は、速さでは止めない形にした |
+| `docs/guides/porting-rules.md` | 新しい決定。速さより Pekko の意味論を優先する（オーナー、2026-11-26） |
+| `docs/guides/porting-and-design.md` | crate の作りの決定。fraktor-actor の kernel について no_std の要求が確定した節を足した（段 0 の根拠） |
 
 ## 1. 目的と範囲
 
@@ -342,7 +342,7 @@ id と世代だけで決める。宛先を探す線形の検索（§2.2 の 1）
 
 **これは、承認済みの所有権モデルを改める変更である。オーナーが承認した（2026-11-26、オーナー承認）。**
 オーナーの言葉は「つまり Pekko と似たようなスレッドモデルになるってことね。承認」だった。決定文書
-（`docs/decisions/ownership-model-arc-overhead.md`）は、この PR で改めた（末尾の「改訂（2026-11-26）」の節）。改める前の
+（`docs/guides/porting-rules.md`）は、この PR で改めた（末尾の「改訂（2026-11-26）」の節）。改める前の
 決定は、次のとおりだった。
 
 - 「Arc / Rc は … ホットパス（cell / mailbox / ref / 配送）には置かない」（「原則として言語化」の節）
@@ -364,7 +364,7 @@ ref と配送の経路に Arc が入る。所有権モデルのスパイクで�
 | 2 | `Mailbox` から dispatcher、システム、dead letters へ戻る辺は、`Weak` か id にする。強い循環を作らない | 段 3 の設計の型で見る |
 | 3 | 閉じるとき（I6）に、自分専用のキューを必ず dead letters へ流す。Envelope の送り手（`ActorRef` → `Arc<Mailbox>`）による循環を断つため。今の `Executor::stop_all` の doc が、境界について同じ理由を書いている | 段 3 の完了条件 |
 | 4 | 終了したあとにメールボックスが解放されることを、テストで確かめる（`Arc::strong_count` か、`Weak::upgrade` の失敗） | 段 3 の完了条件 |
-| 5 | 単一スレッドの速さを計り、報告する。速さでは作業を止めない（`docs/decisions/pekko-semantics-first.md`） | §7.5 の測り方と報告の仕方。段 1、3、4、5 で報告する |
+| 5 | 単一スレッドの速さを計り、報告する。速さでは作業を止めない（`docs/guides/porting-rules.md`） | §7.5 の測り方と報告の仕方。段 1、3、4、5 で報告する |
 
 選ばなかった案 (B) は、`ActorRef` を id＋世代のままにし、配送のたびに並行の表（id → メールボックス）を引く形だった。
 決定文書は変えずに済むが、`tell` のたびに表のロックと検索が要る。止まったアクター宛てを見分けるのにも、表の世代の検査が要る。
@@ -461,7 +461,7 @@ build できることを守る。
 
 オーナーの調べ（2026-11-26）から、次の 6 つを、どの段で入れるかを決めた。どれも 1 アクター 1 メールボックスを保つ。
 意味論（Pekko のテストと文書が利用者に約束している振る舞い）を変えるものは入れない
-（`docs/decisions/pekko-semantics-first.md`）。
+（`docs/guides/porting-rules.md`）。
 
 根拠にした実装（オーナーの調べ役が clone した写し）：
 
@@ -696,7 +696,7 @@ suspend されている」状態で待つ（T1）。この状態はこの仕様�
 
 `LateEnqueue` は、Pekko でも起きうる取りこぼし（閉じた直後に積まれたメッセージが、dead letters にならずに消える）
 である。この設計では、閉じる門の中で見てから積むので、起きない（I6）。これは、Pekko のテストと文書が許している振る舞いの
-範囲の中で、選べる振る舞いを狭めることで、意味論のずれではない（`docs/decisions/pekko-semantics-first.md` の例）。
+範囲の中で、選べる振る舞いを狭めることで、意味論のずれではない（`docs/guides/porting-rules.md` の例）。
 I6 は、利用者への約束として、公開 API の文書には書かない（オーナーの M1、2026-11-26）。
 
 `DropSystemOnClose` を避ける理由は DeathWatch である。原典の `Mailbox.scala:318-338`（`processAllSystemMessages`）は、
@@ -737,15 +737,15 @@ API 3 つと単体テスト、8 ファイル）を 2 とする。どの段も、
 
 始める前に要るもの：D2 は承認された（§9.2）。段 0 と段 1 は、この PR の承認とマージのあとに、別の issue と PR で始める。
 速さの測り方と報告の仕方は §7.5 で決めた。段 1、3、4、5 では速さを測って報告するが、速さでは作業を止めない
-（`docs/decisions/pekko-semantics-first.md`）。止めるのは、各段の完了条件のうち、正しさの条件だけである。
+（`docs/guides/porting-rules.md`）。止めるのは、各段の完了条件のうち、正しさの条件だけである。
 
 | 段 | issue にする単位 | 中身 | 完了の条件 | 大きさ |
 |:---|:---|:---|:---|:---|
-| 0 | kernel を no_std で build できるようにする（オーナーの C4、2026-11-26） | crate は割らない。lib.rs を `#![cfg_attr(not(feature = "std"), no_std)]` にし、adaptor を `std` の機能（既定で有効）の後ろに置く（lib.rs は kernel ではないので、`cfg-std-forbid` には触れない）。kernel の各ファイルで `alloc` を明示して import する。`AtomicU64` の 3 か所（`NEXT_ID`、`NEXT_SPAWN`、`NEXT_LIST`）と、kernel のほかの原子操作を `portable-atomic` にする（C1。各ファイルが `portable_atomic` を直接 import し、`kernel::sync` からは再公開しない。switch の `AtomicBool` は core のままにし、CAS の無い target 向けの置き換えは段 0b（#243）に回す。段 0 のあとの直し。§11.9）。`AtomicU64::try_update`（`double_linked_list_value.rs`）は portable-atomic に無いので `fetch_update` にする（再レビュー 3 の L5）。kernel の `Arc` を `kernel::sync::Arc` にする（C3。CAS のある target では `alloc::sync::Arc` のまま）。`spin` に `portable_atomic` の機能を足す。`getrandom` を adaptor の側の依存にする。前提：`portable-atomic` と `portable-atomic-util` のライセンスの記録を、段 0 の PR より前に #206 の側へ入れる（§7.4 の追記の案。オーナー、2026-11-26） | 既存のテストのすべてが通る。CI に `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf` を足し、通る（CI の実装は段 0 の PR で行う。再レビュー 3 の試作では、この段の直しでエラーが 0 になった）。no_std の check には警告が 2 件残る（`executor::next_actor_ref` の使われない import と、`ActorRef::boundary_key` の使われないメソッド。どちらも adaptor だけが使う kernel の `pub(crate)` の口で、std なしでは使う側が無くなる。kernel には `cfg(feature = "std")` を置けず、抑制は人間が決めるため段 0 では残した。片づける先は段 1（[Issue #249](https://github.com/fraktor-io/fraktor-rs/issues/249) のコメント）で、段 1 で無理なら段 0b（#243）で片づけ、その理由を #249 に書く。段 0 のあとの直し。§11.9）。根拠は `docs/decisions/crate-structure-comparison.md` の 2026-11-26 の節 | 3 |
+| 0 | kernel を no_std で build できるようにする（オーナーの C4、2026-11-26） | crate は割らない。lib.rs を `#![cfg_attr(not(feature = "std"), no_std)]` にし、adaptor を `std` の機能（既定で有効）の後ろに置く（lib.rs は kernel ではないので、`cfg-std-forbid` には触れない）。kernel の各ファイルで `alloc` を明示して import する。`AtomicU64` の 3 か所（`NEXT_ID`、`NEXT_SPAWN`、`NEXT_LIST`）と、kernel のほかの原子操作を `portable-atomic` にする（C1。各ファイルが `portable_atomic` を直接 import し、`kernel::sync` からは再公開しない。switch の `AtomicBool` は core のままにし、CAS の無い target 向けの置き換えは段 0b（#243）に回す。段 0 のあとの直し。§11.9）。`AtomicU64::try_update`（`double_linked_list_value.rs`）は portable-atomic に無いので `fetch_update` にする（再レビュー 3 の L5）。kernel の `Arc` を `kernel::sync::Arc` にする（C3。CAS のある target では `alloc::sync::Arc` のまま）。`spin` に `portable_atomic` の機能を足す。`getrandom` を adaptor の側の依存にする。前提：`portable-atomic` と `portable-atomic-util` のライセンスの記録を、段 0 の PR より前に #206 の側へ入れる（§7.4 の追記の案。オーナー、2026-11-26） | 既存のテストのすべてが通る。CI に `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf` を足し、通る（CI の実装は段 0 の PR で行う。再レビュー 3 の試作では、この段の直しでエラーが 0 になった）。no_std の check には警告が 2 件残る（`executor::next_actor_ref` の使われない import と、`ActorRef::boundary_key` の使われないメソッド。どちらも adaptor だけが使う kernel の `pub(crate)` の口で、std なしでは使う側が無くなる。kernel には `cfg(feature = "std")` を置けず、抑制は人間が決めるため段 0 では残した。片づける先は段 1（[Issue #249](https://github.com/fraktor-io/fraktor-rs/issues/249) のコメント）で、段 1 で無理なら段 0b（#243）で片づけ、その理由を #249 に書く。段 0 のあとの直し。§11.9）。根拠は `docs/guides/porting-and-design.md` の 2026-11-26 の節 | 3 |
 | 0b | CAS の無い target（thumbv6m、RP2040）で build できるようにする（C3 の作り方。[Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)。オーナーの M2、2026-11-26） | `Arc<dyn …>` を作る所を、どの target でも通る形にそろえる（`Arc::from(Box::new(x) as Box<dyn …>)` か、同じことをする小さなマクロ。CAS の無い target では割り当てと複写が 1 回増える）。場所は、`Props::new`、`FunctionBoundary`、`NoOpBoundary`、`SupervisorStrategy` の decider と hook、`ActorSystemSetup`、`Logging/error.rs` など。`self: Arc<Self>` を受け手にする公開 trait（`EventSink::into_any`）の受け手を替える。この 2 つの作り方は #243 の設計で決める | CI に `cargo check -p fraktor-actor --no-default-features --target thumbv6m-none-eabi` を足し、エラーが 0。公開 API の変更点の一覧（`EventSink` の受け手のほか、変わる型とメソッド）を #243 の設計と PR に載せる。既存のテストのすべてが通る | #243 で見積もる |
 | 1 | Send にする（挙動は変えない）。この PR のマージのあと | §2.3 の置き換え。Arc が増える場所は §2.4 の 4 か所だけ。`ActorEventBus` は、§2.4 の形に作りを替え、`publish` の経路にロックを入れない。`spin::Mutex` は `try_lock` で取り、取れなければ「再入または同時の利用」で panic する（今の `RefCell` の二重借用の panic と同じ振る舞いを保つ）。`ActorSystem`、`WeakActorSystem`、`EventStream` が `Send + Sync` であることのコンパイル時の検査を `tests/` に足す。`ActorSystem` と `WeakActorSystem` の rustdoc に「段 5 より前は、別のスレッドから同時に使うと panic する」と書く | 検査を先に足して E0277（9 件）で落ちることを確かめる（red）。置き換えのあと、検査と既存のテストのすべてが通る。`receive` の中から `WeakActorSystem` を呼ぶ再入のテストが、止まらずに panic で返る（設計レビュー M3。base でも段 1 でも通ることを、レビューが試作で確かめた）。§7.5 の S1〜S4 を測って報告する。§7.5 の計測のテストを入れる。`tests/event_bus_spec.rs` と `tests/g0f_review_f_terminated_subscription.rs` が書き換えなしで通る（購読者が止まったときの debug のイベントの時点と、止まった購読者の片づけ） | 2 |
 | 2 | kernel のメールボックス（配線しない） | `MailboxStatus`、`MessageQueue` と 4 種類のキュー、`SystemMessage` とそのキュー、閉じる門、ロックの port（`RawLock`、`LockCell`、`LockFactory`）、`MessageQueueFactory`、`MailboxRun`（§3.2）。§3.8 の工夫 1、2、3（port まで）、5 を入れる。工夫 2 と 5 は、実装の前に `mailbox_scheduling.qnt` を直す（予約を「読む」と「`fetch_or`」の 2 手に分け、I13 を直す。system message の印と、印を下ろす順を逆にした負の対照を足す）。どこからも使わない。D1 の条件 2 により、型の形は Balancing の共有のキューと std のロックを先に入れて決める | §7.3 の P1〜P3 の PBT。状態の操作が Quint の状態の部分と一致する。共有のキューを持つ 2 つのメールボックスで、片方を閉じても共有のキューが残ることの単体テスト | 3 |
-| 3 の前 | 順序の洗い出し（D1 の条件 1） | 段 3（全体の FIFO から、アクターごとの順へ）と段 4a（子の `pre_start` が非同期になる）で変わる順序に、頼っている既存のテストを洗い出す。試作の写しで段 3 と段 4a の振る舞いを入れて既存のテストを流し、落ちたものを一覧にする。一覧の各行に、原典ではどう振る舞うか（同期か非同期か、順序を保証するか）を書く。今の 1 スレッドの実行器の同期や全体の順は、作りが Pekko と違うことで生まれた強さで、`docs/decisions/pekko-semantics-first.md` により、作りのずれとして直す側に置く | 一覧が issue に載っている。各行について「実装で原典どおりに直す」「テストが原典より強い前提に頼っているので直す」のどちらかが決まっている。テストを直すものは、移植の規約（実装ステップはテストファイルを編集しない、移植したテストを弱めない）に従い、triage への差し戻しとして扱う。原典より弱めることになるものは、人間の判断にかける | 2 |
+| 3 の前 | 順序の洗い出し（D1 の条件 1） | 段 3（全体の FIFO から、アクターごとの順へ）と段 4a（子の `pre_start` が非同期になる）で変わる順序に、頼っている既存のテストを洗い出す。試作の写しで段 3 と段 4a の振る舞いを入れて既存のテストを流し、落ちたものを一覧にする。一覧の各行に、原典ではどう振る舞うか（同期か非同期か、順序を保証するか）を書く。今の 1 スレッドの実行器の同期や全体の順は、作りが Pekko と違うことで生まれた強さで、`docs/guides/porting-rules.md` により、作りのずれとして直す側に置く | 一覧が issue に載っている。各行について「実装で原典どおりに直す」「テストが原典より強い前提に頼っているので直す」のどちらかが決まっている。テストを直すものは、移植の規約（実装ステップはテストファイルを編集しない、移植したテストを弱めない）に従い、triage への差し戻しとして扱う。原典より弱めることになるものは、人間の判断にかける | 2 |
 | 3 | アクターごとのメールボックスと Manual dispatcher | `ShardQueue` の 1 本のキューを、アクターごとの `Mailbox` と `ManualExecutor` の実行待ちの列に替える。`ActorRef` の送り先を §3.4 の形にする。testkit の待ち方を `WakeSignal` に替える（cell のアクター宛ての `tell` が境界を通らなくなり、`await_envelope` が何も受け取らなくなるため。設計レビュー L3）。実行器の大きなロックと `&mut Executor` の文脈は、まだ残す | 既存のテストのすべてが通る（洗い出しの一覧で決めた直しを含む）。§3.4 の条件 1（Arc の複製の回数。満たさないときは数と理由をレビュー担当経由でオーナーへ報告する）と条件 4（終了後にメールボックスが解放されるテスト）。§7.5 の S1〜S7 を測って報告する。testkit の待ちが `POLL_INTERVAL` の眠りに落ちていないこと（待ちの時間を測る） | 5 |
 | 4 | アクターの間の操作を system message に（3 つに分ける） | 4a：生成と停止（Create、Terminate、子の名前、T1〜T5、閉じるときの dead letters）。4b：失敗と監督（Failed、Suspend、Resume、Recreate、all-for-one）。4c：DeathWatch と終了の通知、stop-and-reply、stash。文脈から `&mut Executor` を外し、自分のセルとシステム全体の共有の表を借りる形にする。共有の表は §3.2 のロックの決まりに従う | 各段で既存のテストのすべてが通る（洗い出しの一覧で決めた直しを含む）。4a で `actor_termination.qnt` を足す。§7.5 の S1〜S4 を測って報告する | 5、5、3 |
 | 5 | std のスレッドプール | `ThreadPoolExecutor`、fork-join 相当の並列度、Pinned、`Dispatchers` の登録表、スレッドの名前、std のロック、`BlockingBoundedQueue`、dispatcher ごとのメールボックスの種類、プールが数える「同時に実行中のメールボックスの最大数」（ConsistencySpec の記録に使う。§8）。`execute` が断られたときの扱い（§3.5）。実装の前に、`mailbox_scheduling.qnt` に `reject` と I15 を足す（再レビュー L4） | §7.3 の P4（stress）。§7.5 の S1〜S7 と P1〜P3 を測って報告する（スレッドをまたぐ `tell`、アクターの数を増やした場合。設計レビュー L1）。ConsistencySpec（#235）、DispatcherActorsSpec、PinnedActorSpec、DispatcherActorSpec が移植できる状態 | 5 |
@@ -856,7 +856,7 @@ ConsistencySpec で確かめる。段 2 では、`MailboxStatus` に限って lo
 
 ### 7.5 速さの測り方と報告の仕方（実装の前に決める）
 
-オーナーの指針（2026-11-26、オーナー承認。`docs/decisions/pekko-semantics-first.md`）により、速さでは作業を止めない。
+オーナーの指針（2026-11-26、オーナー承認。`docs/guides/porting-rules.md`）により、速さでは作業を止めない。
 遅くなっても、今は意味論を重視して、Pekko と同じスレッドモデルにする。速さは毎段で測り、数字と、何が効いているかを
 報告する。作業を止めるのは、正しさの条件だけである（下の「止めるもの」）。段ごとに測り方を変えると、後から都合のよい
 数字を選べてしまうので、測り方はここで固定する。
@@ -984,7 +984,7 @@ S5〜S7 が大きいのは、今の実行器が宛先を線形に探すためで
 
 **D2：所有権モデルの決定文書を改め、セルのアクターすべてのメールボックス（手で回す dispatcher を含む。複数スレッドで動かすために要る形）を、ホットパスに置く Arc の例外として
 認める。**オーナーが承認した（2026-11-26、オーナー承認）。オーナーの言葉は「つまり Pekko と似たようなスレッド
-モデルになるってことね。承認」だった。決定文書の改訂はこの PR に入れた（`docs/decisions/ownership-model-arc-overhead.md`
+モデルになるってことね。承認」だった。決定文書の改訂はこの PR に入れた（`docs/guides/porting-rules.md`
 の「改訂（2026-11-26）」の節）。範囲と条件は §3.4 にある。
 
 | 案 | 中身 | 結果 |
@@ -1126,7 +1126,7 @@ D1 は、オーナーが (A) に決めた（条件 2 つ。§9.1）。D2 は、�
 | §3.7 tokio と embassy の adaptor の作り方 | — | §3.7 を足した |
 | Rust のアクター実装から取り入れる工夫 6 つ | オーナー（承認済みの範囲の中） | §3.8。入れるもの：1（段 2〜3）、2（段 2。仕様を先に直す）、3（段 2 の port、段 5、embassy の adaptor）、5（段 2。仕様を先に直す）、6（1 つ目は済み、2 つ目は段 5）。入れないもの：4（今の層は untyped のため。typed の層で考え直す） |
 | 1 回の実行で throughput の N 件を処理する（オーナーの訂正） | オーナー | §3.9。`run_one` だけは今の公開 API どおり 1 件 |
-| 速さより Pekko の意味論を優先する | オーナー | 新しい決定 `docs/decisions/pekko-semantics-first.md`。§7.5 を「測って報告する。止めるのは正しさの条件だけ」に書き直した。§3.4 と所有権モデルの決定文書の条件 5 も同じ。§6 の完了条件を「測って報告する」に替えた |
+| 速さより Pekko の意味論を優先する | オーナー | 新しい決定 `docs/guides/porting-rules.md`。§7.5 を「測って報告する。止めるのは正しさの条件だけ」に書き直した。§3.4 と所有権モデルの決定文書の条件 5 も同じ。§6 の完了条件を「測って報告する」に替えた |
 | #206 のライセンスの記録 | オーナー | §7.4 に、`portable-atomic` と `portable-atomic-util` を足す追記の案を書いた。#206 の文書そのものは書き換えていない |
 
 `docs/guides/porting-rules.md` への 1 行は、別の PR #239 で入れるので、この PR では触らない。
@@ -1202,7 +1202,7 @@ bot の記録 `pr236-design-rereview3.md` にある。M1 と M2 はオーナー�
 | `kernel::sync` の可視性 | `pub mod sync;` にした（§3.2 の「可視性なしの `mod sync;`」から変えた） | adaptor が実装する port（`RawLock`、`LockFactory`）を公開するため。原子操作の型は今までどおり再公開しない |
 | `Mailbox` が持つアクター | `Mailbox<C: MailboxCell>` の型引数にした。`MailboxCell` は `invoke` と `system_invoke`（Pekko の `ActorCell` の 2 つの入口） | 段 2 は配線しないので、`ActorCell` をまだ入れられない。段 3 で `C` を `ActorCell` にする |
 | 門とキューのロック | 自分専用のキューでは、門のロックの中でキューのロックを取る（逆の順では取らない）。`enqueue` と、閉じるときの `drain` がこの形である。共有のキューでは門を取らない | キューは `Arc<dyn MessageQueue>` で差し替えられるので、門と同じロックにはできない。§3.2 のロックの順序の 3 の中の順として決めた。閉じるときの `drain` を門の中で行うのは、閉じたのに自分専用のキューにメッセージが残っている状態を誰にも見せず、2 度目の `close` が 1 度目より先に空で返らないようにするため（独立レビューの低 2） |
-| priority と control-aware の関数 | どのロックの外でも呼ぶ。`MessageQueue` の積む手を 2 つに分けた。`classify`（ロックの外。利用者の関数を呼んでよい）が `ClassifiedEnvelope`（Envelope と優先度）を作り、`enqueue_classified`（キューのロックの中で、自分専用のキューでは門のロックの中でもある）は値を移すだけにする。関数が panic したときの Envelope の `Drop` も、どのロックの外で走る。公開の文書には、Pekko の `PriorityGenerator` と同じく「メッセージだけで決まる純粋な関数」とだけ書き、その中から送ってよいとは書かない | I16 を例外なしで保つため（独立レビューの中 1。前の版は門のロックの中で呼んでいた）。原典の `PriorityBlockingQueue` は比較の関数をキューのロックの中で呼ぶが、Pekko はこの関数の中で何をしてよいかを約束していない。ロックの外で呼ぶのは原典が許す範囲の中の選び方で、約束は足さない（`docs/decisions/pekko-semantics-first.md`） |
+| priority と control-aware の関数 | どのロックの外でも呼ぶ。`MessageQueue` の積む手を 2 つに分けた。`classify`（ロックの外。利用者の関数を呼んでよい）が `ClassifiedEnvelope`（Envelope と優先度）を作り、`enqueue_classified`（キューのロックの中で、自分専用のキューでは門のロックの中でもある）は値を移すだけにする。関数が panic したときの Envelope の `Drop` も、どのロックの外で走る。公開の文書には、Pekko の `PriorityGenerator` と同じく「メッセージだけで決まる純粋な関数」とだけ書き、その中から送ってよいとは書かない | I16 を例外なしで保つため（独立レビューの中 1。前の版は門のロックの中で呼んでいた）。原典の `PriorityBlockingQueue` は比較の関数をキューのロックの中で呼ぶが、Pekko はこの関数の中で何をしてよいかを約束していない。ロックの外で呼ぶのは原典が許す範囲の中の選び方で、約束は足さない（`docs/guides/porting-rules.md`） |
 | std のロック | `std::sync::Mutex`（`StdLockFactory`） | 依存を足さないため（`parking_lot` は足さない。§7.4） |
 | throughput、期限、優先度 | 専用の型 `Throughput`（0 は 1）、`ThroughputDeadline`（1ms 未満は無し）、`MessagePriority`（小さい数が先。型の順序は先に出るものが大きい） | 移植の規約の domain-primitive（特別な扱いを持つ値を基本型のまま渡さない）。Devin の指摘、PR #273 |
 | bounded の priority と control-aware | 段 2 では入れない | 満杯の待ちと一緒に段 5 で入れる（dispatcher ごとのメールボックスの種類） |
@@ -2576,7 +2576,7 @@ assert（`run_recovery` の `healthy_creations == 1` と、再起動のあとの
 | 選択肢 | 中身 | 結果 |
 |:---|:---|:---|
 | A（採った） | 原典どおり、子の suspend と残した子の再起動を入れる。`healthy` の 2 つの assert は triage へ差し戻す。深さ 1 の assert は書き換えない | 原典の意味論になる |
-| B（採らなかった） | 段 4a と同じく、子を suspend せず、残した子は `Kill` のときだけ再起動する | `run_recovery` は書き換えずに通るが、原典との差（失敗したアクターの子が判断の前に通常のメッセージを処理する。残した子が再起動しない）が残り、`docs/decisions/pekko-semantics-first.md` の「作りのずれは直す」から外れる |
+| B（採らなかった） | 段 4a と同じく、子を suspend せず、残した子は `Kill` のときだけ再起動する | `run_recovery` は書き換えずに通るが、原典との差（失敗したアクターの子が判断の前に通常のメッセージを処理する。残した子が再起動しない）が残り、`docs/guides/porting-rules.md` の「作りのずれは直す」から外れる |
 
 Quint では、A の形で不変条件 `noReceiveUnderAFailedParent` が成り立ち、子を suspend しない形（負の対照 `NoSuspendChildren`。
 B の半分）では成り立たない。子を suspend して、残した子を再起動しない形（負の対照 `NoSurvivorRecreate`）では、子が suspend された
@@ -4321,7 +4321,7 @@ payload が `&str`・`String` でない panic（`std::panic::panic_any(T)`）は
 振る舞いを作れない所である。名前は `Box<dyn Any + Send>` のものにし、message は今のとおり空になる（`UNKNOWN_FAILURE_MESSAGE`）。
 報告した。
 
-`docs/decisions/scala-java-to-rust-correspondence.md` に足す 1 行（この PR で足す。オーナー決定 2）：
+`docs/guides/porting-and-design.md` に足す 1 行（この PR で足す。オーナー決定 2）：
 
 ```text
 | JVM のクラス名（`getClass`。`Class.toString` の `class <完全名>`） | `class ` の後ろに Rust の型の名前（`core::any::type_name`）を入れる。文言と並びは原典のまま。panic で投げた値の型は payload の downcast で取り、`&str` と `String` のほかは `Box<dyn Any + Send>` の名前になる。Rust の値の無い原因・メッセージ（`Kill`、`ActorKilledException`、開始の失敗）は port の型の名前を使う | `docs/design/issue-234-multithread-executor.md` の 11.13.20 | オーナー（2026-11-29 に決定） | `type_name` の文字列は std が安定を保証せず、置き場所（lib か `tests/`）でも変わるので、テストの期待は `type_name::<T>()` から組み立てる |
@@ -7064,7 +7064,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 
 #### 残るずれ（`docs/pekko-differences.md` に書く）
 
-- 場面 1'：許可を別のスレッドが持つ間に届いた tell は、届いたスレッドで処理されず、積まれて次に系を駆動するスレッドが回す。原典は送ったスレッドが `ctdLock` を待って自分で処理する（:144-150・:310-330）。許可を持つのが送り手のスレッドの CallingThread の run でも、その run は自分の mailbox しか回さない。この延期で予約が残ったアクターは、suspend の後の resume でも resume したスレッドで回らず、次の drive まで残る（原典は resume したスレッドが走らせる、:152-160。仕様の `resumeAfterDeferralWaitsForADriveTest`）。CallingThread の test actor の生成の間は、系のすべての CallingThread の run を止めて生成の後に回すので、生成の途中の別の CallingThread のアクターへの送りは受信の前に戻る（原典の `dispatch` は送ったスレッドで回す、:232-246）。3点とも系に許可が 1 つしか無い所有権の決め（`docs/decisions/ownership-model-arc-overhead.md`）と #1257 から来る。#1831 で追い、#259 の実装 PR で行を足す。戻す段は #1224（#234 段5c：系の permit をなくす）。台帳ではその行に当たるノードを移植済みに数えない。観測する原典の Spec のケースは無い。
+- 場面 1'：許可を別のスレッドが持つ間に届いた tell は、届いたスレッドで処理されず、積まれて次に系を駆動するスレッドが回す。原典は送ったスレッドが `ctdLock` を待って自分で処理する（:144-150・:310-330）。許可を持つのが送り手のスレッドの CallingThread の run でも、その run は自分の mailbox しか回さない。この延期で予約が残ったアクターは、suspend の後の resume でも resume したスレッドで回らず、次の drive まで残る（原典は resume したスレッドが走らせる、:152-160。仕様の `resumeAfterDeferralWaitsForADriveTest`）。CallingThread の test actor の生成の間は、系のすべての CallingThread の run を止めて生成の後に回すので、生成の途中の別の CallingThread のアクターへの送りは受信の前に戻る（原典の `dispatch` は送ったスレッドで回す、:232-246）。3点とも系に許可が 1 つしか無い所有権の決め（`docs/guides/porting-rules.md`）と #1257 から来る。#1831 で追い、#259 の実装 PR で行を足す。戻す段は #1224（#234 段5c：系の permit をなくす）。台帳ではその行に当たるノードを移植済みに数えない。観測する原典の Spec のケースは無い。
 - `CallingThreadDispatcherModelSpec` は #257 の口が入るまで移さない。台帳ではそのノードを移植済みに数えない。
 
 #### 行103・行186 を閉じる条件

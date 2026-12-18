@@ -73,9 +73,9 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::CurrentState;
-use crate::kernel::actor::DeadLetter;
 use crate::kernel::actor::Fsm;
 use crate::kernel::actor::FsmState;
 use crate::kernel::actor::FsmView;

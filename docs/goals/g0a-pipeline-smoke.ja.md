@@ -91,7 +91,7 @@ provider の割り当ては `legacy-workflow/runtime.yaml` の assignment で選
 割り当て原則に沿った暫定）。
 
 ワークフロー `pekko-porting-ng` は `legacy-workflow/workflows/` に実装済み
-（設計は `docs/decisions/takt-workflow-design.md`）。
+（設計は `docs/guides/coding-rules.md`）。
 `legacy-workflow/config.yaml` は最小構成（concurrency: 1、base_branch: main 等）で、
 provider の割り当ては `legacy-workflow/runtime.yaml` の assignment が持つ。
 

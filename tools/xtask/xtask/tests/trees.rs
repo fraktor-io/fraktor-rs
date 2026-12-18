@@ -123,7 +123,7 @@ fn combined_history() {
   pr["context"]["base"] = json!(first);
   pr["old"]["revision"] = json!(first);
   assert!(call(d, "trees", "pull_request", &first, &merged, &pr).is_none());
-  let mut broken = i.clone();
+  let mut broken = i;
   broken["new"]["revision"] = json!(first);
   assert!(call(d, "trees", "merge_group", &base, &group, &broken).is_none());
   fs::rename(d.join(TOOL), d.join("crates/moved.rs")).unwrap();

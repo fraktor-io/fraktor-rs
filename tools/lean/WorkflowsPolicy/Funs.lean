@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 26:0-35:1
+    Source: 'workflows-domain/src/lib.rs', lines 31:0-40:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -83,7 +83,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 56:0-58:1
+    Source: 'workflows-domain/src/lib.rs', lines 61:0-63:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -98,5 +98,101 @@ def should_run_workflows
     else if xtask_changed
          then ok true
          else ok (¬ diff_readable)
+
+/-- [workflows_domain::pr_agent::MAX_ATTEMPTS]
+    Source: 'workflows-domain/src/pr_agent.rs', lines 4:0-4:31
+    Visibility: public -/
+@[global_simps, irreducible] def pr_agent.MAX_ATTEMPTS : Std.U8 := 2#u8
+
+/-- [workflows_domain::pr_agent::fails_closed]:
+    Source: 'workflows-domain/src/pr_agent.rs', lines 53:0-55:1
+    Visibility: public -/
+def pr_agent.fails_closed
+  (diagnostic : pr_agent.Diagnostic) : Result Bool := do
+  match diagnostic with
+  | pr_agent.Diagnostic.MissingEndpoint => ok true
+  | pr_agent.Diagnostic.VersionMismatch => ok true
+  | pr_agent.Diagnostic.EndpointConnRefused => ok false
+  | pr_agent.Diagnostic.EndpointTimeout => ok false
+  | pr_agent.Diagnostic.EndpointHttp5xx => ok false
+  | pr_agent.Diagnostic.EndpointHttpError => ok false
+  | pr_agent.Diagnostic.CommandFailed => ok false
+
+/-- [workflows_domain::pr_agent::classify_probe]:
+    Source: 'workflows-domain/src/pr_agent.rs', lines 58:0-72:1
+    Visibility: public -/
+def pr_agent.classify_probe
+  (curl_exit : Std.U8) (http_code : Std.U16) :
+  Result (Option pr_agent.Diagnostic)
+  := do
+  if curl_exit = 7#u8
+  then ok (some pr_agent.Diagnostic.EndpointConnRefused)
+  else
+    if curl_exit = 28#u8
+    then ok (some pr_agent.Diagnostic.EndpointTimeout)
+    else
+      if curl_exit != 0#u8
+      then ok (some pr_agent.Diagnostic.EndpointHttpError)
+      else
+        let i ← http_code / 100#u16
+        match i with
+        | 2#uscalar => ok none
+        | 5#uscalar => ok (some pr_agent.Diagnostic.EndpointHttp5xx)
+        | _ => ok (some pr_agent.Diagnostic.EndpointHttpError)
+
+/-- [workflows_domain::pr_agent::preflight]:
+    Source: 'workflows-domain/src/pr_agent.rs', lines 75:0-83:1
+    Visibility: public -/
+def pr_agent.preflight
+  (endpoint_set : Bool) (version_ok : Bool) (curl_exit : Std.U8)
+  (http_code : Std.U16) :
+  Result (Option pr_agent.Diagnostic)
+  := do
+  if endpoint_set
+  then
+    if version_ok
+    then pr_agent.classify_probe curl_exit http_code
+    else ok (some pr_agent.Diagnostic.VersionMismatch)
+  else ok (some pr_agent.Diagnostic.MissingEndpoint)
+
+/-- [workflows_domain::pr_agent::after_attempt]:
+    Source: 'workflows-domain/src/pr_agent.rs', lines 93:0-101:1
+    Visibility: public -/
+def pr_agent.after_attempt
+  (attempt : Std.U8) (succeeded : Bool) : Result pr_agent.Attempt := do
+  if succeeded
+  then ok pr_agent.Attempt.Succeeded
+  else
+    if attempt < pr_agent.MAX_ATTEMPTS
+    then let i ← attempt + 1#u8
+         ok (pr_agent.Attempt.Retry i)
+    else ok pr_agent.Attempt.Exhausted
+
+/-- [workflows_domain::pr_agent::run_outcome]:
+    Source: 'workflows-domain/src/pr_agent.rs', lines 104:0-111:1
+    Visibility: public -/
+def pr_agent.run_outcome
+  (preflight : Option pr_agent.Diagnostic) (command_exhausted : Bool) :
+  Result pr_agent.Outcome
+  := do
+  match preflight with
+  | none =>
+    if command_exhausted
+    then ok (pr_agent.Outcome.AdvisoryWarn pr_agent.Diagnostic.CommandFailed)
+    else ok pr_agent.Outcome.Pass
+  | some diagnostic =>
+    let b ← pr_agent.fails_closed diagnostic
+    if b
+    then ok (pr_agent.Outcome.HardFail diagnostic)
+    else ok (pr_agent.Outcome.AdvisoryWarn diagnostic)
+
+/-- [workflows_domain::pr_agent::exit_code]:
+    Source: 'workflows-domain/src/pr_agent.rs', lines 113:0-118:1
+    Visibility: public -/
+def pr_agent.exit_code (outcome : pr_agent.Outcome) : Result Std.U8 := do
+  match outcome with
+  | pr_agent.Outcome.Pass => ok 0#u8
+  | pr_agent.Outcome.AdvisoryWarn _ => ok 0#u8
+  | pr_agent.Outcome.HardFail _ => ok 1#u8
 
 end workflows_domain

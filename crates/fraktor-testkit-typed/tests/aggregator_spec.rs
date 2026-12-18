@@ -150,7 +150,7 @@ fn hotel_customer(
         hotel2.tell(Hotel2RequestPrice { reply_to: reply_to.unsafe_upcast::<Hotel2Price>() });
       },
       2,
-      context.self_ref().clone(),
+      context.self_ref(),
       |replies| {
         let mut quotes: Vec<CustomerQuote> = replies
           .into_iter()

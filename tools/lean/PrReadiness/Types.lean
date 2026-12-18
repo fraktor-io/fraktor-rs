@@ -51,4 +51,30 @@ inductive delivery.Delivery where
 | Overtakable : delivery.Delivery
 | Blocked : delivery.Delivery
 
+/-- [pr_readiness_domain::retry::Call]
+    Source: 'pr-readiness-domain/src/retry.rs', lines 6:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive retry.Call where
+| Read : retry.Call
+| Write : retry.Call
+
+/-- [pr_readiness_domain::retry::Failure]
+    Source: 'pr-readiness-domain/src/retry.rs', lines 13:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive retry.Failure where
+| TimedOut : retry.Failure
+| Transient : retry.Failure
+| Fatal : retry.Failure
+
+/-- [pr_readiness_domain::retry::Attempt]
+    Source: 'pr-readiness-domain/src/retry.rs', lines 25:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive retry.Attempt where
+| First : retry.Attempt
+| Second : retry.Attempt
+| Third : retry.Attempt
+
 end pr_readiness_domain

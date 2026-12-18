@@ -21,9 +21,11 @@ use core::convert::Infallible;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Actor, ActorContext as ClassicActorContext,
-    DeadLetter as ClassicDeadLetter, Dropped as ClassicDropped, Props as ClassicProps,
-    SuppressedDeadLetter as ClassicSuppressedDeadLetter, Terminated, UnhandledMessage as ClassicUnhandledMessage,
+    actor_ref::ActorRef as ClassicActorRef,
+    dead_letter::{DeadLetter as ClassicDeadLetter, SuppressedDeadLetter as ClassicSuppressedDeadLetter},
+    supervision::ActorError,
+    Actor, ActorContext as ClassicActorContext, Dropped as ClassicDropped, Props as ClassicProps, Terminated,
+    UnhandledMessage as ClassicUnhandledMessage,
   },
   event::EventStream as ClassicEventStream,
   message::Message,

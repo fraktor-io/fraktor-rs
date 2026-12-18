@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Sans-IO `AssociationRegistry` coordinating remote associations, UID ownership,
+//! handshake admission, retries, timeouts, and inbound delivery checks
+//! (`ArteryTransport.scala:107-221,775-800`, `Association.scala:289-330,1184-1204`).
+
+use alloc::{collections::BTreeMap, vec::Vec};
+
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel_domain::{
+  association_state::{InboundDeliveryDecision, UidQuarantineStatus, UidRegistrationDecision},
+  handshake::{HandshakeAcceptance, HandshakeKind},
+};
+
+use super::{HandshakeCompletion, HandshakeInboundOutcome, OutboundDispatch, RemoteAssociation, TickOutcome};
+use crate::kernel::{
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+  handshake::HandshakeSettings,
+};
+
+/// Registry of remote associations keyed by address, monotonic association ID, and peer UID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssociationRegistry<M> {
+  local: UniqueAddress,
+  settings: HandshakeSettings,
+  next_id: u32,
+  associations: BTreeMap<u32, RemoteAssociation<M>>,
+  address_to_id: BTreeMap<Address, u32>,
+  uid_owners: BTreeMap<u64, u32>,
+}
+
+impl<M> AssociationRegistry<M> {
+  /// Creates an empty registry for `local` with outbound handshake `settings`.
+  #[must_use]
+  pub const fn new(local: UniqueAddress, settings: HandshakeSettings) -> Self {
+    Self {
+      local,
+      settings,
+      next_id: 1,
+      associations: BTreeMap::new(),
+      address_to_id: BTreeMap::new(),
+      uid_owners: BTreeMap::new(),
+    }
+  }
+
+  /// Ensures a [`RemoteAssociation`] exists for `remote`, returning its monotonic ID (`>= 1`).
+  pub fn ensure_association(&mut self, remote: Address, now_nanos: u64) -> u32 {
+    if let Some(&id) = self.address_to_id.get(&remote) {
+      return id;
+    }
+    let id = self.next_id;
+    self.next_id = self.next_id.saturating_add(1);
+    self.address_to_id.insert(remote.clone(), id);
+    self.associations.insert(id, RemoteAssociation::new(id, remote, now_nanos));
+    id
+  }
+
+  /// Looks up a remote association by its monotonic ID.
+  #[must_use]
+  pub fn association(&self, association_id: u32) -> Option<&RemoteAssociation<M>> {
+    self.associations.get(&association_id)
+  }
+
+  /// Looks up a remote association by its canonical address.
+  #[must_use]
+  pub fn association_by_address(&self, remote: &Address) -> Option<&RemoteAssociation<M>> {
+    let id = self.address_to_id.get(remote)?;
+    self.associations.get(id)
+  }
+
+  /// Looks up the remote association that currently owns `uid`.
+  #[must_use]
+  pub fn association_by_uid(&self, uid: u64) -> Option<&RemoteAssociation<M>> {
+    let id = self.uid_owners.get(&uid)?;
+    self.associations.get(id)
+  }
+
+  /// Completes a handshake for `association_id` and `uid`, delegating UID ownership and
+  /// incarnation transitions to `fraktor-remote-kernel-domain::association_state`.
+  ///
+  /// Passing `association_id == 0` models the local system address (`RejectedSelfAddress`).
+  pub fn complete_handshake_by_id(
+    &mut self,
+    association_id: u32,
+    uid: u64,
+    now_nanos: u64,
+  ) -> (HandshakeCompletion, Vec<M>) {
+    let existing_owner = self.uid_owners.get(&uid).copied();
+    let registration = UidRegistrationDecision::evaluate(association_id == 0, association_id, existing_owner);
+    if registration.permits_completion() {
+      if let Some(assoc) = self.associations.get_mut(&association_id) {
+        if matches!(registration, UidRegistrationDecision::Registered) {
+          self.uid_owners.insert(uid, association_id);
+        }
+        let (transition, flushed) = assoc.apply_handshake_uid(uid, now_nanos);
+        return (HandshakeCompletion::new(registration, Some(transition)), flushed);
+      }
+    }
+    (HandshakeCompletion::new(registration, None), Vec::new())
+  }
+
+  /// Admits an inbound `HandshakeReq`, verifying target address, UID ownership, and returning
+  /// a `HandshakeRsp` plus any flushed outbound messages on success.
+  pub fn receive_handshake_req(&mut self, req: &HandshakeReq, now_nanos: u64) -> HandshakeInboundOutcome<M> {
+    let targets_local = req.to() == self.local.address();
+    let from_peer = req.from().address() != self.local.address();
+    if !targets_local {
+      return HandshakeInboundOutcome::DeniedUnknownLocalAddress;
+    }
+    if !HandshakeAcceptance::completes(HandshakeKind::Request, true, targets_local, from_peer) {
+      let (completion, _) = self.complete_handshake_by_id(0, req.from().uid(), now_nanos);
+      return HandshakeInboundOutcome::Rejected { completion };
+    }
+    let assoc_id = self.ensure_association(req.from().address().clone(), now_nanos);
+    let (completion, flushed) = self.complete_handshake_by_id(assoc_id, req.from().uid(), now_nanos);
+    if completion.registration().permits_completion() {
+      HandshakeInboundOutcome::AcceptedRequest { completion, reply: HandshakeRsp::new(self.local.clone()), flushed }
+    } else {
+      HandshakeInboundOutcome::Rejected { completion }
+    }
+  }
+
+  /// Admits an inbound `HandshakeRsp`, completing the peer association and flushing buffered
+  /// outbound messages when UID registration succeeds.
+  pub fn receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M> {
+    if rsp.from().address() == self.local.address() {
+      let (completion, _) = self.complete_handshake_by_id(0, rsp.from().uid(), now_nanos);
+      return HandshakeInboundOutcome::Rejected { completion };
+    }
+    let assoc_id = self.ensure_association(rsp.from().address().clone(), now_nanos);
+    let (completion, flushed) = self.complete_handshake_by_id(assoc_id, rsp.from().uid(), now_nanos);
+    if completion.registration().permits_completion() {
+      HandshakeInboundOutcome::AcceptedResponse { completion, flushed }
+    } else {
+      HandshakeInboundOutcome::Rejected { completion }
+    }
+  }
+
+  /// Marks `uid` as quarantined (optionally harmless) on `association_id`.
+  pub fn quarantine_uid(&mut self, association_id: u32, uid: u64, harmless: bool) {
+    if let Some(assoc) = self.associations.get_mut(&association_id) {
+      assoc.quarantine_uid(uid, harmless);
+    }
+  }
+
+  /// Evaluates whether a normal inbound message from `origin_uid` arriving on `association_id`
+  /// may be delivered, delegating to [`InboundDeliveryDecision::evaluate`].
+  #[must_use]
+  pub fn evaluate_inbound(&self, association_id: u32, origin_uid: u64) -> InboundDeliveryDecision {
+    let assoc = self.associations.get(&association_id);
+    let peer_uid = assoc.and_then(RemoteAssociation::peer_uid);
+    let status = assoc.map_or(UidQuarantineStatus::NotQuarantined, |a| a.quarantine_status(origin_uid));
+    InboundDeliveryDecision::evaluate(
+      origin_uid,
+      association_id,
+      self.uid_owners.get(&origin_uid).copied(),
+      peer_uid,
+      status,
+    )
+  }
+
+  /// Offers an outbound user message to `remote`, starting or lazily restarting the outbound
+  /// handshake if required.
+  pub fn send(&mut self, remote: Address, message: M, now_nanos: u64) -> OutboundDispatch<M> {
+    let assoc_id = self.ensure_association(remote, now_nanos);
+    let local = &self.local;
+    let settings = self.settings;
+    match self.associations.get_mut(&assoc_id) {
+      | Some(assoc) => assoc.enqueue_outbound(local, settings, message, now_nanos),
+      | None => OutboundDispatch::new(assoc_id, None, Vec::new()),
+    }
+  }
+
+  /// Advances virtual time to `now_nanos`, emitting retry `HandshakeReq`s and draining
+  /// timed-out outbound queues to dead letters.
+  pub fn on_tick(&mut self, now_nanos: u64) -> TickOutcome<M> {
+    let mut retry_requests = Vec::new();
+    let mut dead_letters = Vec::new();
+    let mut timed_out = Vec::new();
+    let local = &self.local;
+    let settings = self.settings;
+    for assoc in self.associations.values_mut() {
+      let (retry, dropped, did_timeout) = assoc.on_tick(local, settings, now_nanos);
+      if let Some(req) = retry {
+        retry_requests.push(req);
+      }
+      if did_timeout {
+        let addr = assoc.remote().clone();
+        for msg in dropped {
+          dead_letters.push((addr.clone(), msg));
+        }
+        timed_out.push(addr);
+      }
+    }
+    TickOutcome::new(retry_requests, dead_letters, timed_out)
+  }
+}
