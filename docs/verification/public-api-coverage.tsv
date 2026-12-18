@@ -2957,11 +2957,11 @@ pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::new(throughput: Throug
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::with_deadline(mut self, deadline: ThroughputDeadline, clock: Arc<dyn Clock>) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline::new(duration: Duration) -> Option<Self>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::UnboundedQueue::new(locks: &dyn LockFactory) -> Self	gap-actor-mailbox
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue::new(capacity: usize, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue::new(capacity: usize, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::dispatch::bounded::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	bounded-queue-pending
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::new<F>(system: WeakActorSystem, event_stream: EventStream, name: &str, debug: bool, classify: F) -> Self where F: Fn(&E) -> ActorRef + 'static	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::publish(&mut self, event: &E)	gap-actor-event
@@ -8067,9 +8067,9 @@ pub struct fraktor_actor_kernel::kernel::dispatch::RunLimits	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::Throughput	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::UnboundedQueue	gap-actor-mailbox
-pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue	data-value
-pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedPriorityQueue	data-value
-pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedQueue	data-value
+pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedControlAwareQueue	bounded-control-aware-queue
+pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedPriorityQueue	bounded-priority-queue
+pub struct fraktor_actor_kernel::kernel::dispatch::bounded::BoundedQueue	bounded-queue-pending
 pub struct fraktor_actor_kernel::kernel::event::ActorEventBus<E: Clone + Send + Sync + 'static>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::DeadLetterListener	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventClass	gap-actor-event

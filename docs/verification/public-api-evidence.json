@@ -172,11 +172,21 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "bounded-control-aware-queue": {
+    "mbt": [
+      "control-aware-mailbox"
+    ],
+    "scope": "The bounded control-aware mailbox queue that new and with_push_timeout assemble from a capacity, a lock and a push time-out: control messages leave ahead of the others, and the queue never holds more than its capacity."
+  },
   "bounded-priority-queue": {
     "mbt": [
       "priority-mailbox"
     ],
     "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
+  },
+  "bounded-queue-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "BoundedQueue holds at most its capacity in first-in, first-out order. The mailbox-selection and routed-startup MBT replays build it through BoundedQueue::new, but the evidence checker misses how they read their traces (a fixture loaded outside the test body, and the TestRunner and run_test shape). #1247 extends the checker so those replays count."
   },
   "calling-thread-lock": {
     "lean": [
