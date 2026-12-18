@@ -3777,7 +3777,7 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::cance
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-context-stack
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-actor-context-pending
@@ -3785,7 +3785,7 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::log(&self) -> &dyn ActorLogger	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::nesting_depth(&self) -> usize	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::nesting_depth(&self) -> usize	erased-context-stack
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::now_monotonic(&self) -> Duration	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_unhandled(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_unhandled_empty(&mut self)	typed-context-delegate

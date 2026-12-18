@@ -1,0 +1,24 @@
+// A starting child has no installed behavior. During delivery each interceptor
+// exposes its own input type and regains that view when its target returns.
+module erased_context_stack {
+  var depth: int
+  var current: str
+
+  action init = all { depth' = 0, current' = "Absent" }
+  action receiveRoot = all { current == "Absent", depth' = 0, current' = "Byte" }
+  action enterMiddle = all { current == "Byte", depth' = depth + 1, current' = "Word" }
+  action enterLeaf = all { current == "Word", depth' = depth + 1, current' = "DoubleWord" }
+  action returnMiddle = all { depth == 2, depth' = depth - 1, current' = "Word" }
+  action returnRoot = all { current == "Word", depth' = depth - 1, current' = "Byte" }
+
+  action step = any { receiveRoot, enterMiddle, enterLeaf, returnMiddle, returnRoot }
+
+  val invariant = or {
+    depth == 0 and current.in(Set("Absent", "Byte")),
+    depth == 1 and current == "Word",
+    depth == 2 and current == "DoubleWord",
+  }
+
+  run nestedDeliveryTest = init.then(receiveRoot).then(enterMiddle).then(enterLeaf)
+    .then(returnMiddle).then(returnRoot).expect(invariant)
+}

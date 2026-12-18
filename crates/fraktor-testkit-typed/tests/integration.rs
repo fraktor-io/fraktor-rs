@@ -65,6 +65,7 @@ mod classic_watching_typed_spec;
 mod deferred_spec;
 mod dispatcher_selector_spec;
 mod dispatchers_doc_spec;
+mod erased_context_stack_mbt_test;
 mod event_stream_concurrent_reading_test;
 mod execution_context_test;
 mod graceful_stop_spec;
