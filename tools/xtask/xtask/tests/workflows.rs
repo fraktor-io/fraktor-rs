@@ -457,6 +457,7 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/main-smoke.yml", "on:\n  push:\n    branches: [main]\n", "on:\n  workflow_dispatch:\n", "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
     (".github/workflows/main-smoke.yml", "on:\n  push:\n    branches: [main]\n", "on:\n  push:\n    branches: [main]\n  pull_request:\n", "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
     (".github/workflows/main-smoke.yml", "    branches: [main]\n", "    branches: [main, release]\n", "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
+    (".github/workflows/main-smoke.yml", "\njobs:\n", "\ndefaults:\n  run:\n    working-directory: tools/xtask\n\njobs:\n", "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
     (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
     (quint, r#""linux", "fraktor-mq""#, r#""linux", "fraktor-pr""#, "runner or event contract changed"),
     (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),

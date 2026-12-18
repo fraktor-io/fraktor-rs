@@ -338,6 +338,7 @@ fn main_cadence(ci: &Value) -> Check {
   };
   let gates = &ci["jobs"]["fast-gates"];
   let smoke_shape = smoke["on"] == json!({ "push": { "branches": ["main"] } })
+    && smoke.get("defaults").is_none()
     && jobs.as_object().is_some_and(|names| {
     names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name))
   }) && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))

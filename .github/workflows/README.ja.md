@@ -51,13 +51,16 @@ flowchart TD
 
     subgraph L3["第 3 層: push main と schedule (安全網、キャッシュ生成、定期監査)"]
         Push_Main["main への push"]
-        CI_Main["ci.yml (Rust と Quint の安全網; main でのみ rust-cache を保存)"]
+        Smoke["main-smoke.yml (push ごとのビルドと fast gates; fraktor-pr)"]
+        Hourly["main の毎時スケジュール (17 * * * *)"]
+        CI_Main["ci.yml (毎時スケジュールで動く Rust と Quint の安全網; main でのみ rust-cache を保存)"]
         Docs_Main["docs-ci.yml, line-count.yml, scorecard.yml"]
         Quint_Net["quint-net.yml (CI 失敗時に workflow_run で追跡 Issue を作成)"]
         Sched["定期監査: quint-verify (週次), lean-verify (毎時、全ターゲット), ignored-tests (日次), bench-actor-compare (日次), fuzz (日次), security (日次), codeql (週次と日次), codspeed (日次), requirements-trace-daily (日次), line-count (日次), linux-coverage (日次), scorecard (週次), spec-port-gaps (週次)"]
 
         MG_Gates --> Push_Main
-        Push_Main --> CI_Main
+        Push_Main --> Smoke
+        Hourly --> CI_Main
         Push_Main --> Docs_Main
         CI_Main --> Quint_Net
     end

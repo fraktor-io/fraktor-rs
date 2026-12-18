@@ -51,13 +51,16 @@ flowchart TD
 
     subgraph L3["Layer 3: push to main and schedule (Safety net, cache population, periodic audits)"]
         Push_Main["push to main"]
-        CI_Main["ci.yml (full Rust and Quint safety net; saves rust-cache on main only)"]
+        Smoke["main-smoke.yml (build and fast gates on each push; fraktor-pr)"]
+        Hourly["hourly schedule on main (17 * * * *)"]
+        CI_Main["ci.yml (full Rust and Quint safety net on its hourly schedule; saves rust-cache on main only)"]
         Docs_Main["docs-ci.yml, line-count.yml, and scorecard.yml"]
         Quint_Net["quint-net.yml (workflow_run on CI failure; opens tracking issue)"]
         Sched["Scheduled audits: quint-verify (weekly), lean-verify (hourly, full), ignored-tests (daily), bench-actor-compare (daily), fuzz (daily), security (daily), codeql (weekly and daily), codspeed (daily), requirements-trace-daily (daily), line-count (daily), linux-coverage (daily), scorecard (weekly), spec-port-gaps (weekly)"]
 
         MG_Gates --> Push_Main
-        Push_Main --> CI_Main
+        Push_Main --> Smoke
+        Hourly --> CI_Main
         Push_Main --> Docs_Main
         CI_Main --> Quint_Net
     end
