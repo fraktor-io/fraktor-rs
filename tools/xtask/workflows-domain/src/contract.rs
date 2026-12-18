@@ -250,7 +250,8 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
   ),
   (
     "pr-readiness.yml",
-    "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || 'pr-readiness' }}",
+    "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || \
+     format('pr-readiness-run-{0}', github.run_id) }}",
   ),
   (
     "pr-readiness-tests.yml",
