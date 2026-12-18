@@ -36,7 +36,7 @@ mod tests;
 /// `LoggingBus.startDefaultLoggers` falls back to `DefaultLogger` on `Nil`
 /// (`event/Logging.scala:130-133`).
 ///
-/// [`DefaultLogger`]: crate::kernel::actor::logging::DefaultLogger
+/// [`DefaultLogger`]: crate::kernel::actor::logging::std_out::DefaultLogger
 #[derive(Clone, Debug)]
 pub struct LoggersSetup {
   loggers: Vec<LoggerSpec>,

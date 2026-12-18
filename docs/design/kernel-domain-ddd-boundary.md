@@ -157,7 +157,7 @@ In the table below, "Files naming type" counts files matched by `grep -rlw` for 
 | W5 | `CapacityLimit`, `Throughput`, `ThroughputDeadline`, `Scope` | Core extraction | New DispatchSettings, Deploy | 28 / 10 / 20 | None |
 | W1b | `PushWaitDecision` | Whole move | Switch BoundedPushWait to extraction | 5 / 1 / 0 | Approval in 6.2 |
 | W2 | `ActorUid`, `UidSelector`, `ParentCell`, `SingleChild` | Whole move | ChildSelection (repoint extraction to domain) | 10 / 3 / 0 | Approval in 6.2 |
-| W6 | `TokenBucket`, `TokenBucketError` | Core extraction | TokenBucket (repoint extraction to domain) | 5 / 8 / 2 | Decision D |
+| W6 | `TokenBucket` | Core extraction | TokenBucket (repoint extraction to domain) | 5 / 8 / 2 | Decision D |
 
 Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without further owner approval.
 
@@ -502,8 +502,8 @@ Column definitions:
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/actor_log_class.rs:25` | `ActorLogClass` | Runtime mechanism | Keep in kernel | — | — | — | Names a Rust runtime type via `TypeId` and type name |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/debug.rs:37` | `Debug` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `log_event` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/default_logger.rs:38` | `DefaultLogger` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/default_logging_filter.rs:27` | `LevelSource`, `DefaultLoggingFilter` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out/default_logger.rs:38` | `DefaultLogger` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/default_logging_filter.rs:27` | `LevelSource`, `DefaultLoggingFilter` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/error.rs:44` | `Error` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/event_origin.rs:30` | `EventOrigin` | VO candidate (port) | Needs owner decision D | — | — | — | Depends on `fraktor-actor-port` types. Domain cannot take crate dependencies |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/event_sink.rs:34` | `EventSink` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
@@ -513,18 +513,18 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_event.rs:32` | `LogEvent` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_level.rs:29` | `LogLevel` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `debug`, `error`, `info`. Ordering is pure, but `event_class` names log types via `TypeId` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_marker.rs:50` | `LogMarker` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_marker_adapter.rs:38` | `LogMarkerAdapter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `default_logging_filter`, `error`, `event_stream`, `info`, and others |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/marker/adapter.rs:38` | `LogMarkerAdapter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `default_logging_filter`, `error`, `event_stream`, `info`, and others |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_publisher.rs:64` | `LogPublisher` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialization_exception.rs:31` | `LoggerInitializationException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_trait`, `default_logger`, `props` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `logger_spec`, `setup_trait` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logging_filter.rs:34` | `LoggingFilter` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logging_filter_setup.rs:27` | `Factory`, `LoggingFilterSetup` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/logging_filter.rs:34` | `LoggingFilter` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/setup.rs:27` | `Factory`, `LoggingFilterSetup` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logging_receive.rs:48` | `LoggingReceive` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/mdc_value.rs:26` | `Value`, `Comparison`, `MdcValue` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/standard_out_logger.rs:43` | `StandardOutLogger` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out_logger.rs:45` | `StdOutLogger` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out/standard_out_logger.rs:43` | `StandardOutLogger` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/std_out/logger.rs:45` | `StdOutLogger` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/warning.rs:40` | `Warning` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `failure_cause`, `log_event`, `log_level` |
 
 ### 8.11 `kernel/actor/scheduler` (16 files)
@@ -885,7 +885,6 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO (no decision) | Keep in kernel | — | — | — | Duration wrapper without decision logic. Move together in the Wave that extracts the decision |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_error.rs:28` | `TokenBucketError` | VO | Needs owner decision D (W6) | `fraktor_actor_kernel_domain::timing::token_bucket_error` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket: `new_rejects_negative_capacity`, `new_rejects_non_positive_period` | Core extraction (public type) |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | Entity | Needs owner decision D (W6) | `fraktor_actor_kernel_domain::timing::token_bucket` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket (repoint extraction to `kernel-domain`): `offer_negative`, `offer_keeps_state`, `offer_step`, `offer_qnt_invariants`. Remove `Clock` trait (port) and accept `now: i64` as parameter | Core extraction (public type) |
 
 ## 9. Out of scope for this document

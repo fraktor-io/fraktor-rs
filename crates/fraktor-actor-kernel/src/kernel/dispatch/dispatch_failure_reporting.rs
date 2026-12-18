@@ -19,7 +19,10 @@
 use alloc::vec::Vec;
 use core::any::Any;
 
-use crate::kernel::actor::logging::{LogEvent, StandardOutLogger, StdOutLogger};
+use crate::kernel::actor::logging::{
+  std_out::{StandardOutLogger, StdOutLogger},
+  LogEvent,
+};
 use crate::kernel::event::EventStream;
 use crate::kernel::sync::StaticLockCell;
 

@@ -1,36 +1,30 @@
-crates/fraktor-actor-adaptor-std/src - 21
-crates/fraktor-actor-kernel/src/kernel/actor - 65
-crates/fraktor-actor-kernel/src/kernel/actor actor 7
-crates/fraktor-actor-kernel/src/kernel/actor fsm 12
-crates/fraktor-actor-kernel/src/kernel/actor/actor_system - 29
-crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor 10
-crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor_system 8
-crates/fraktor-actor-kernel/src/kernel/actor/logging - 27
-crates/fraktor-actor-kernel/src/kernel/actor/logging log 6
-crates/fraktor-actor-kernel/src/kernel/dispatch - 49
-crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6
-crates/fraktor-actor-kernel/src/kernel/executor - 21
-crates/fraktor-actor-kernel/src/kernel/pattern - 28
-crates/fraktor-actor-kernel/src/kernel/routing - 38
-crates/fraktor-actor-kernel/src/kernel/routing consistent 7
-crates/fraktor-actor-typed/src/behavior - 22
-crates/fraktor-remote-kernel/src/kernel/quarantine inbound 6
-crates/fraktor-stream-kernel/src/async_map map 6
-crates/fraktor-stream-kernel/src/async_map map_async 6
-crates/fraktor-stream-kernel/src/async_time - 30
-crates/fraktor-stream-kernel/src/kernel/compression zstd 6
-crates/fraktor-stream-kernel/src/kernel/graph_ops - 41
-crates/fraktor-stream-kernel/src/kernel/operators - 31
-crates/fraktor-stream-kernel/src/kernel/stage - 23
-crates/fraktor-stream-kernel/src/kernel/stage async 6
-crates/fraktor-stream-kernel-domain/src/port port 7
-crates/fraktor-stream-port/src - 27
-crates/fraktor-stream-port/src zstd 7
-crates/fraktor-stream-testkit/src/testkit - 28
-crates/fraktor-stream-testkit/src/testkit graph 9
-crates/fraktor-testkit/src/test_kit test 6
-crates/fraktor-testkit-typed/src/behavior_test_kit - 34
-examples/examples - 72
-examples/examples classic 32
-examples/examples typed 33
-examples/src/typed_iot_tutorial device 8
+crates/fraktor-actor-adaptor-std/src - 21 #1084
+crates/fraktor-actor-kernel/src/kernel/actor - 65 #1082
+crates/fraktor-actor-kernel/src/kernel/actor actor 7 #1082
+crates/fraktor-actor-kernel/src/kernel/actor fsm 12 #1082
+crates/fraktor-actor-kernel/src/kernel/actor/actor_system - 29 #1082
+crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor 10 #1082
+crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor_system 8 #1082
+crates/fraktor-actor-kernel/src/kernel/dispatch - 49 #1082
+crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6 #1082
+crates/fraktor-actor-kernel/src/kernel/executor - 21 #1081
+crates/fraktor-actor-kernel/src/kernel/pattern - 28 #1082
+crates/fraktor-actor-kernel/src/kernel/routing - 32 #1082
+crates/fraktor-actor-typed/src/behavior - 22 #1084
+crates/fraktor-remote-kernel/src/kernel/quarantine inbound 6 #1084
+crates/fraktor-stream-kernel/src/async_map map 6 #1083
+crates/fraktor-stream-kernel/src/async_map map_async 6 #1083
+crates/fraktor-stream-kernel/src/async_time - 30 #1083
+crates/fraktor-stream-kernel/src/kernel/compression zstd 6 #1083
+crates/fraktor-stream-kernel/src/kernel/graph_ops - 41 #1083
+crates/fraktor-stream-kernel/src/kernel/operators - 31 #1083
+crates/fraktor-stream-kernel/src/kernel/stage - 23 #1083
+crates/fraktor-stream-kernel/src/kernel/stage async 6 #1083
+crates/fraktor-stream-kernel-domain/src/port port 7 #1083
+crates/fraktor-stream-port/src - 27 #1083
+crates/fraktor-stream-port/src zstd 7 #1083
+crates/fraktor-stream-testkit/src/testkit - 28 #1083
+crates/fraktor-stream-testkit/src/testkit graph 9 #1083
+crates/fraktor-testkit/src/test_kit test 6 #1084
+crates/fraktor-testkit-typed/src/behavior_test_kit - 34 #1084
+examples/src/typed_iot_tutorial device 8 #1084

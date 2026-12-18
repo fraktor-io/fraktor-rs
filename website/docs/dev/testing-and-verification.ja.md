@@ -10,6 +10,8 @@ Rust の変更では、フォーマット、Clippy、変更したテストをロ
 
 `scripts/check_pr.sh` の全工程と Lean の証明検査は PR の CI で実行します。CI は変更したクレートとその依存元、対象となる Quint・Lean の検証項目を差分から選びます。
 
+高速ゲートは `tools/xtask` の `check-workflows` を呼び出し、選択した検査を実行します。Docs CI はサイトをビルドし、生成ページのリンクと文書の意味を検証し、公開内容に非公開の識別子が含まれていないか確認します。
+
 ## Rust テスト規約
 
 Apache Pekko v2.0.0 の仕様移植および Rust テスト追加では次の基準に従います。
@@ -26,6 +28,10 @@ Apache Pekko v2.0.0 の仕様移植および Rust テスト追加では次の基
 1. **Quint 仕様**: Apache Pekko v2.0.0 の意味論に基づいて `crates/*/specs/*.qnt` を追加・更新し、設定を `quint-verify/<spec>.json` に 1 エントリ 1 ファイルで登録します。
 2. **実経路 MBT と負例検証**: 実行可能な `.qnt` ごとに Rust の実経路 MBT リプレイを 1 対 1 で接続し、`mbt-replays/<id>.json` と `ledger/mbt-targets/<id>.json` に登録します。修正前または変異版を再現する負例（negative control）を含め、最初に逸脱するアクションと状態差分を明示的に検証します。
 3. **Lean 4 証明**: 純粋な判定ロジックを `*-domain` クレートへ切り出し、Quint の不変条件とアクションを正本として `tools/lean/` に証明を記述します。対象は `tools/lean/targets/<Name>.json` に登録し、`tools/lean/scripts/build.sh` 経由でビルドします。`sorry` や `admit` を残さず、`omega` の代わりに `scalar_tac` や `agrind` を使用します。
+
+## 夜間のファジング
+
+Fuzz ワークフローは毎晩または手動で `fuzz/` の `cargo-fuzz` ターゲットを実行します。クラッシュ時には原因となった入力をアップロードします。[ファジングガイド](https://github.com/fraktor-io/fraktor-rs/blob/main/fuzz/README.ja.md)に従って入力を最小化し、回帰テストを追加します。
 
 ## バグのシフトレフト分析
 

@@ -120,7 +120,7 @@ Apalache の検査の重さを抑えるため、状態を次の形で持つ。�
 
 ### このモデルで見られないもの（抽象化による限界）
 
-1. **実時間・遅延間隔の算術（`FixedDelay` と `FixedRate` のドリフト差・初期遅延・負／ゼロ期間拒否）**：発火タイミングは非決定的な `fireTimer` に抽象化しており、ホイールタイマーの期限算術は既存の `executor_timer_deadline.qnt` / `repeating_message_scheduler.qnt` の担当範囲とする。
+1. **実時間・遅延間隔の算術（`FixedDelay` と `FixedRate` のドリフト差・初期遅延・負／ゼロ期間拒否）**：発火タイミングは非決定的な `fireTimer` に抽象化している。初期遅延・遅れた実行の後のケイデンス・`cancelAll` は `actor_timers_cadence.qnt`（8 節）、ホイールタイマーの期限算術は既存の `executor_timer_deadline.qnt` / `repeating_message_scheduler.qnt` の担当範囲とする。
 2. **受信タイムアウトの設定と時刻**：本モデルは有限の期限がすでに予約され、処理中に設定が変わらない状態で、タイマー由来の包みによる張り直しを数える。設定変更・期限到来・次の予約は `receive_timeout.qnt` が扱う。
 3. **有界 Stash / 有界メールボックスの容量超過（`StashOverflowException`・DeadLetters）**：`bounded_stash.qnt`・`mailbox_dead_letter_routing.qnt` の担当範囲とし、本モデルでは `Stash` / `UnboundedStash` / `UnrestrictedStash` に共通する「アンラップ済み `currentMessage` の退避と `unstashAll` 後の再配信」に絞っている。
 4. **スレッド間のメモリ可視性・ロック再入**：スケジューラスレッドからの `Cancellable.cancel()` とアクター実行スレッドの物理競合は、メールボックスへの先行投入（`fireTimer`→`cancel`/`replace`/`restart`→`deliverNext`）として逐次インターリーブに抽象化している。
@@ -144,3 +144,18 @@ Apalache の検査の重さを抑えるため、状態を次の形で持つ。�
 - Rust の `receive_timeout_begin` と `receive_timeout_end` は、通常配送ではアンラップ後のペイロードの型を使い、取消済みの包みを捨てる際は包みの型を使う。再生では公開契約に従い、非影響の型を最初の配送前に登録する。通常配送の再生は受信期限の振る舞いを確かめる。取消破棄の再生は、包みが属性を保持することを期限の振る舞いから確かめる。
 - 単発の負の対照 `BugRefireSingleTask` は、同じ登録の 2 回目の `fireTimer` で不変条件を破る。Rust 再生では、その行の後にメールボックスをドライブし、変異版の 2 件に対して 1 件だけ進むことを照合する。先行する `fireTimer` は時計を進めるだけで、まだ受信しない。
 - `BugLoseTimeoutMarker` は、非影響ペイロードの `fireTimer` で包みを誤分類する。Rust の再生では通常配送と取消破棄の各 `deliverNext` の後に元の期限を通過させ、変異版なら延期される `ReceiveTimeout` が元の期限で届くことを確かめる。期限に影響するケースでは、新しい期限の 1 tick 前に通知がなく、期限に達すると通知が届くことを確かめる。
+
+---
+
+## 8. 時刻・初期遅延・`cancelAll`（`actor_timers_cadence.qnt`, #1115）
+
+- モデル：`crates/fraktor-actor/specs/actor_timers_cadence.qnt`（module `actor_timers_cadence`）。登録：`quint-verify/actor_timers_cadence.json`、`mbt-replays/actor-timers-cadence.json`・`mbt-replays/actor-timers-cadence-mutants.json`。fixture は `scripts/quint_fixtures/actor_timers_cadence.py`。
+- `actor_timers.qnt` に時刻を足すと、10 手の Apalache が 35 秒台から 85 秒を超えた。キー・世代・インカーネーション・再起動・Stash は `actor_timers.qnt` に任せ、時刻を持つ部分だけを別の仕様にした。
+- 原典：`Timers.scala:162-180, 224-276, 377-380`、`dungeon/TimerSchedulerImpl.scala:70-109, 126-138`、`Scheduler.scala:81-91, 223-225`、`LightArrayRevolverScheduler.scala:143-157, 288-300`。固定遅延の次の実行はこの実行から `delay` 後、固定レートの次の実行はドリフトを引いて前の期限から間隔 1 つ後になる。LARS は遅れて置かれたタスクを実時計から数える（`checkQueue`）。
+- 状態：`now`、キーごとの期限 `due`、`fixedRate`、約束の記録（`firstDue`・`fired`・`lastDue`・`lastRun`）、投入済みの包み（キーと世代）、受け取った件数と最新の値、破棄した件数。遅延・間隔は `DELAY = 2`、反復の初期遅延は `Set(1, 3)` か `DELAY`、遅れは `LAG = 1`。再生では 1 単位を 100 ms とする。
+- action：`startRepeatingTimer`（run では `startFixedRate`・`startFixedRateWithInitial`・`startFixedDelayWithInitial`）、`fireTimer`、`fireTimerLate`、`cancelAll`、`deliverNext`。2 つのキーのタスクは期限の順を問わずどちらからでも動かせる。不変条件はタイマーごとに成り立つので、この過大近似で検査は弱まらない。
+- 不変条件：`firstMessageWaitsForInitialDelay`（最初の期限は開始時刻に初期遅延を足した時刻）、`repeatingTimersKeepTheirCadence`（発火後の期限は、固定レートなら前の期限、固定遅延なら前の実行に間隔を足した時刻）、`cancelAllCancelsEveryTimer`。`Fixed` では遷移が約束どおりの期限を置くので、2 つの時刻の不変条件は作りから成り立つ。根拠は、負の対照・本物の系での再生・本番コードを壊した fail-first である。
+- 負の対照 5 種と破れる不変条件：`BugCancelAllKeepsOne`（`cancelAllCancelsEveryTimer`）、`BugRateIgnoresInitial`・`BugDelayIgnoresInitial`（`firstMessageWaitsForInitialDelay`）、`BugRateDrifts`・`BugDelayKeepsRate`（`repeatingTimersKeepTheirCadence`）。
+- 再生：`actor_timers_mbt_test.rs` の `actor_timers_cadence_replays_the_runs` と `actor_timers_cadence_rejects_each_mutant`。`fireTimer` は時計を `now` まで 1 tick ずつ進め、`fireTimerLate` は期限の 1 tick 前から `now` まで一度に跳ばす。どちらも期限の 1 tick 前に、空のはずのメールボックスが空であることを確かめる（`queuedBeforeDue`）。空のメールボックスへの `deliverNext` は `queued` で食い違う。負の対照は各 run の最初の食い違い（手の番号・action・フィールド・仕様の値・系の値）をすべて確かめる（#1119）。
+- 有限時間検査の手元の値（Quint 0.35.0、Apalache 0.62.4）：6 手で 6.1 秒、10 手で 36.3 秒。各タイマーに発火回数を持たせ `firstDue + fires * DELAY` と比べる形は、2 キーで 10 手が 600 秒を超えた。
+

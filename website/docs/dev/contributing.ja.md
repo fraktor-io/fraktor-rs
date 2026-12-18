@@ -26,7 +26,7 @@
 
 クレート層間の境界を厳守します。
 
-- `kernel-domain` クレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-remote-kernel-domain`、`fraktor-stream-kernel-domain`）は `no_std` を維持し、純粋なドメインロジックを配置します。`fraktor-actor-kernel-domain` は外部クレート依存を持ちません。
+- `*-domain` クレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-remote-kernel-domain`、`fraktor-stream-kernel-domain`、`fraktor-persistence-domain`）は `no_std` を維持し、純粋なドメインロジックを配置します。`fraktor-actor-kernel-domain` は外部クレート依存を持ちません。
 - `port` クレートはランタイム抽象を定義し、`no_std` を維持します。
 - `kernel` クレートは `port` と `kernel-domain` に依存し、`no_std` を維持します。非テストコードで `adaptor` クレートや `std` を参照せず、`alloc::sync::{Arc, Weak}` の代わりに `crate::kernel::sync::{Arc, Weak}` を使用します。
 - `adaptor` クレートは `port` に依存し、`std`・Tokio・圧縮などの統合を提供します。`parking_lot` は追加しません。
@@ -35,6 +35,7 @@
 
 - `type-per-file`: 1 ファイルあたりの公開 `struct`・`enum`・`trait` は最大 1 つにします。
 - `mod-file`: `mod.rs` を作成せず、`foo.rs` と `foo/` ディレクトリで階層を表現します。
+- `package-cohesion` は 1 ディレクトリのリーフモジュールを 20 個まで、同じファイル名接頭辞を持つリーフを 5 個までに制限します。既存の超過が減ったら `tools/syn-check/cohesion.lock` の該当行を縮小または削除します。上限の追加や引き上げは禁止です。
 - `module-wiring`: 再エクスポートは直接の親モジュールから葉モジュールへの `mod x; pub use x::X;` のみ許可します。ワークスペース内の型は定義元のクレートパスからインポートします。
 - `use-placement`: すべての `use` 文と本体なし `mod` 宣言はファイルまたはモジュールの先頭に置きます。
 - `tests-location`: 単体テストは兄弟ファイル `<module>_test.rs` に置き、`#[cfg(test)] #[path = "<module>_test.rs"] mod tests;` で接続します。プロダクションクレートにテスト専用ロジック・feature・公開 API を追加しません。
@@ -51,7 +52,7 @@
 - コミットは Conventional Commits 形式（`type(scope): subject`、例: `feat(actor): ...`、`docs(website): ...`）にします。
 - AI 署名や `Co-Authored-By` トレーラーは含めません。
 - Issue を完了する場合は Pull Request 本文に `Closes #<N>`、一部だけを扱う場合は `Part of #<N>` と記載します。
-- マージ予定の作業のみ Pull Request を作成し、未完了の作業はドラフト状態に保ちます。
+- Draft PR を作成します。Draft Ready（`draft-ready.yml`）がレビューに進めるか判定します。Merge Line はドラフト、競合や未解決のスレッドがある PR、必須チェックが失敗または未完了の PR、`merge-hold` ラベル付きの PR を対象外とします。
 - プッシュ前にローカルゲートを実行します。コマンドの詳細は [テストと検証](testing-and-verification.ja.md) を参照してください。
 
 ## コードレビューへの対応

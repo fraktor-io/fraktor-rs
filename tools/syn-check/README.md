@@ -79,11 +79,12 @@ JSON の出力は次の形である。
 
 `package-cohesion` は、1 つのディレクトリに末端モジュールが平たく積み上がるのを止める（#920）。数えるのは、直下の `.rs` のうち、試験、同名のディレクトリを持つモジュールのルート、`mod.rs`、Cargo のターゲットの置き場（パッケージ直下の `examples/`・`benches/` と `src/bin/` の下）を除いたものである（#1078）。試験かどうかはリポジトリからの相対パスで判定するので、`tests` や `target` という名前のディレクトリの下に置いたチェックアウトでも数える。ターゲットの置き場の行は読み飛ばす。直下が 20 個（`FLAT_LIMIT`）を超えるか、ファイル名の同じ接頭辞（いずれかの `_` より前の部分）を持つものが 5 個（`PREFIX_LIMIT`）を超えると違反になる。
 
-上限を超えたまま `main` に入っている行は `tools/syn-check/cohesion.lock` に 1 行ずつ固定する。書式は `<ディレクトリ> <グループ> <上限> [#<issue>]` で、4 つ目の任意の欄は行を減らしていく issue を指し、違反のメッセージに添える。グループの `-` はディレクトリ全体、それ以外はファイル名の接頭辞を表す。固定した値は今の数とちょうど一致しなければならず、減らせるだけで増やせない。
+上限を超えたまま `main` に入っている行は `tools/syn-check/cohesion.lock` に 1 行ずつ固定する。書式は `<ディレクトリ> <グループ> <上限> #<issue>` で、空白で区切る（例: `crates/fraktor-stream-port/src zstd 7 #1083`）。4 つ目の欄は行を消す burn-down の issue（#1080 の波のうち #1081 から #1084）を指し、違反のメッセージに添える。グループの `-` はディレクトリ全体、それ以外はファイル名の接頭辞を表す。固定した値は今の数とちょうど一致しなければならず、減らせるだけで増やせない。
 
 - 数が減ったら、同じ変更で行の値を下げるか、上限内に戻ったら行を消す。
 - 行を足す、値を上げる変更は、base のチェッカーが落とす。base のバイナリは自分の版の `cohesion.lock` を埋め込んでいて、候補の行が base に無いか base より大きいと、その行を違反にする（#1078）。
 - 行のあるディレクトリは閉じている。base のバイナリは、ビルドした版の固定されたディレクトリのファイル名を埋め込んでいて、候補のディレクトリに base に無い末端モジュールがあると違反にする。入れ替えも名前の変更も同じである。許されるのはファイルを消すことと外へ移すことだけで、新しいファイルはサブモジュールに置く。
+- どの行も、開いている burn-down の issue を指さなければならない（#1172）。`syn-check lock-issues` が、issue の欄の無い行、#1081 から #1084 の外を指す行、閉じた issue を指す行を、行と issue を名指しして落とす（終了コード 1）。issue の状態は `gh issue view` で 1 回の実行につき 1 度だけ読む。読めなければ 0.5 秒と 2 秒をおいて 2 回まで読み直し、それでも読めなければ、lock の違反ではなくネットワークか GitHub API の失敗であると書いて終了コード 2 で止まる。CI でこれを走らせるジョブは `issues: read` と `GH_TOKEN` を持たなければならず、`xtask check-workflows` が `main-pr-ci.yml` の呼び出しと合わせて検査する。判定は `cohesion-domain` の `track` で、Lean 4（`tools/lean/Cohesion.lean` の `gate_sound`・`gate_complete`）で証明する。CI は `syn checker` の段で走らせ、`scripts/check_pr.sh` も同じコマンドを走らせる。ネットワークの無い手元では `cargo run --release --manifest-path tools/syn-check/Cargo.toml -- lock-issues --offline` が、閉じた issue の検査だけを飛ばし、飛ばしたことを標準エラーに書く。burn-down の issue を閉じるのは、その issue を指す行が無くなってからにする。行を残したまま閉じると、以後のすべての変更の `syn checker` が落ちる。
 - 判定は `cohesion-domain` の `judge` が一手に行い、Lean 4（`tools/lean/Cohesion.lean`）で証明し、`specs/cohesion.qnt` の 2 つのチェックアウトのモデルを `tests/cohesion.rs` が本物のバイナリで両方の役割について再生する。
 - `--cohesion-baseline` は外部のソースツリー用である。`tools/syn-check/cohesion.lock` を持つチェックアウトの中を走査するときは、終了コード 2 で拒む。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る（#1077）。
 - 直し方は、関係するファイルを `<name>.rs` を入口にした `<name>/` のサブモジュールにまとめ、呼び出し側を直接移し、互換のための再エクスポートを残さないことである。Pekko の 1 つのソースファイルから複数の公開型を移植したときの置き方は [移植ルール](../../docs/guides/porting-rules.md) にある。

@@ -14,6 +14,7 @@ mod cargo_targets;
 pub mod check_context;
 mod cohesion;
 pub mod layout;
+pub mod lock_issues;
 pub mod metrics;
 pub mod options;
 pub mod parse_failure;

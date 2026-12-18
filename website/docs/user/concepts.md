@@ -54,6 +54,8 @@ A `Subscriber` receives a `Subscription` in `on_subscribe`. Calling `Subscriptio
 
 `StreamMaterializer::shutdown` aborts active streams and rejects new materializations. An active subscriber can receive `AbruptTerminationError`. If you need all elements, wait for the stream to complete before shutting down the materializer.
 
+For typed actors, `fraktor-stream-typed` connects messages to a stream through `ActorSource` and `ActorSink`. Use `ActorFlow::ask` when a stage needs a reply for each input.
+
 ## Pekko v2.0.0 compatibility and formal verification
 
 `fraktor-rs` aligns its runtime semantics with Apache Pekko v2.0.0 under a clean-room Apache-2.0 implementation. Known behavioral differences are tracked in the repository under `docs/pekko-differences/`.
@@ -62,7 +64,7 @@ To keep concurrency and state-machine invariants sound across refactors, the pro
 
 - **Quint specifications** model actor lifecycle, supervision, timers, routing, and stream protocols as state machines.
 - **Model-based testing (MBT)** replays Quint traces directly against the Rust runtime implementation.
-- **Lean 4 proofs via Aeneas** verify pure decision logic extracted into zero-dependency domain crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, and `fraktor-remote-kernel-domain`).
+- **Lean 4 proofs via Aeneas** verify pure decision logic extracted into zero-dependency domain crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-persistence-domain`, and `fraktor-remote-kernel-domain`).
 
 ## Related pages
 

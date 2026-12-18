@@ -2,7 +2,7 @@
 
 [English](index.md) | 日本語
 
-`fraktor-rs` は Apache Pekko v2.0.0 のクリーンルーム Rust 移植です。本サイトは `fraktor-rs` の公開バイリンガルドキュメントを提供します。
+`fraktor-rs` は Apache Pekko v2.0.0 のクリーンルーム Rust 移植です。クラシックアクターと型付きアクター、リアクティブストリーム、Artery によるリモート通信、永続化のインターフェースを紹介します。
 
 ## Common ドキュメント
 
@@ -11,7 +11,7 @@
 - [概要](common/overview.ja.md) — 主な目標（`no_std` 前提、Apache Pekko v2.0.0 互換、Quint・MBT・Lean 4 検証）とワークスペースのクレート構成。
 - [アーキテクチャ](common/architecture.ja.md) — 層別クレート設計（`*-port`・`*-domain`・`*-kernel`・`*-adaptor-*`・公開ファサード）、依存方向、`no_std` 境界。
 - [Pekko との違い](common/pekko-differences.ja.md) — 互換性の方針、Rust と `no_std` に由来する適応、差異の管理方法。
-- [用語集](common/glossary.ja.md) — アクター・ストリーム・リモート共通の基本用語。
+- [用語集](common/glossary.ja.md) — アクター・ストリーム・リモート・永続化に関する基本用語。
 
 ## ユーザードキュメント
 

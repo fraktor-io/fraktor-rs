@@ -59,7 +59,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("syn-check tests", "6eec699a942188585264bc295ec973cb4bb743d9598ba974d7e423b7cc4f17f1"),
   ("No syn-check suppression comments", "1e87700701c8362c355d686b7e03a47d96304f2c3077e966804df51e61700cda"),
   ("syn checker at the base", "2c85f3742ece21449b87cd46ba588d354748d63f486da99e3b651b1bcb4e9d66"),
-  ("syn checker", "8789a4c158daaed3b502a575713209c68f0db5cf9dc0244146aed083e3922c04"),
+  ("syn checker", "7cac9591d7081bd6dce6dcf46573bc41cf49980bc1495d3fead41f5908a9a91d"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
   ("Record lints evidence", "0c8ddfdb12e3c5649b804c58c83def0eba8b67c8200402537a14eadd33e044a1"),
@@ -107,6 +107,9 @@ impl Layout {
   }
 }
 
+/// The jobs of ci.yml that run `syn-check lock-issues`. Each reads issue states with its own token,
+/// so it needs `issues: read` and `GH_TOKEN` (#1172).
+pub const ISSUE_READERS: &[&str] = &["check-lints"];
 pub const SELECTED: &[&str] = &[
   "kernel-no-std",
   "id-allocator",
@@ -153,7 +156,6 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("syn-check tests", "724ae04e2e8cd242a19f8af2ab9df378bbf98624f76abfab9b05be00c221fdda"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
   ("syn checker at the base", "10dcb29d94fde2dfe0b359f907ffdcf8c517dbff62d9227a3372ea205ca2ee68"),
-  ("syn checker", "80122c702bff3068186fb9acc35d2e56d857ffc25aa5780991bdad7bc69916a7"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
   ("MBT replays are selected", "d09071b3befe18867ac6cd93828c31b3ad8154d91620f67e6ff85170302bb299"),
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
@@ -189,6 +191,5 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "efd8a49f2e0226d912c8e09188e70e3c6decb0bcbc4507c3203be1a825764c70"),
   ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("pr-agent.yml", "7c087dfa1c2bf79da490ad9ec6e2c3333bc4d97ab15b1118e1cb517778e16a13"),
   ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),
 ];

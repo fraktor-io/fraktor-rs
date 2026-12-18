@@ -517,6 +517,7 @@ syn_check_stages=(
   "[rust 6/7] syn-check tests"
   "[rust 6/7] syn checker at the base"
   "[rust 7/7] syn checker"
+  "[rust 6/7] cohesion.lock issues"
 )
 
 # Quint Verify and Lean Verify run after the Rust gates, whichever scope ends the run.
@@ -543,6 +544,13 @@ syn_checker() {
   done
 }
 
+# Every cohesion.lock row names an open burn-down issue, read with gh (#1172). Without network,
+# run `lock-issues --offline` by hand: it skips only the closed-issue check.
+lock_issues() {
+  stage "[rust 6/7] cohesion.lock issues"
+  cargo run -j "$jobs" --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- lock-issues .
+}
+
 # The checker of main's tip judges the crates, as merge_group's
 # `syn checker at the base` does with the group's base (#1044). Its worktree lives in a temporary
 # directory and is removed on the way out, failed or not.
@@ -567,6 +575,7 @@ if [ "$scope" = syn-check ]; then
   cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
   syn_checker
+  lock_issues
   all_pass "ALL PASS (scope: syn-check)"
 fi
 
@@ -709,9 +718,11 @@ if [ "$scope" = all ]; then
   stage "[rust 6/7] syn-check tests"
   cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
+  lock_issues
 else
   skip "${syn_check_stages[0]}" "tools/syn-check did not change"
   skip "${syn_check_stages[1]}" "tools/syn-check did not change"
+  skip "${syn_check_stages[3]}" "tools/syn-check did not change"
 fi
 
 syn_checker

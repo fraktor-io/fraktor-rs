@@ -2,9 +2,7 @@
   "rust_paths": [
     "tools/xtask/workflows-domain/src/*",
     "tools/xtask/xtask/src/check_workflows.rs",
-    "tools/xtask/xtask/src/check_workflows/*",
-    "tools/xtask/specs/workflows_policy.qnt",
-    "tools/xtask/specs/pr_agent_lifecycle.qnt"
+    "tools/xtask/specs/workflows_policy.qnt"
   ],
   "lean_paths": [
     "tools/lean/WorkflowsPolicy.lean",
@@ -13,7 +11,7 @@
   "axioms_file": "WorkflowsPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/workflows-domain",
-    "start_from": "crate::accepts_workflow,crate::should_run_workflows,crate::pr_agent::classify_probe,crate::pr_agent::preflight,crate::pr_agent::after_attempt,crate::pr_agent::fails_closed,crate::pr_agent::run_outcome,crate::pr_agent::exit_code",
+    "start_from": "crate::accepts_workflow,crate::should_run_workflows",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "WorkflowsPolicy.llbc",

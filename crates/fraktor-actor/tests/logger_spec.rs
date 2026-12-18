@@ -64,8 +64,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     logging::{
-      Debug, Error, EventSink, Info, InitializeLogger, LogClass, LogEvent, LogLevel, LogPublisher, LoggerInitialized,
-      LoggerSpec, LoggersSetup, Mdc, MdcValue, StdOutLogger, Warning,
+      std_out::StdOutLogger, Debug, Error, EventSink, Info, InitializeLogger, LogClass, LogEvent, LogLevel,
+      LogPublisher, LoggerInitialized, LoggerSpec, LoggersSetup, Mdc, MdcValue, Warning,
     },
     setup::ActorSystemSetup,
     Actor, ActorContext, DiagnosticActorLogging, LoggingSettings, Props,

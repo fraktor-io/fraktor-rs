@@ -22,7 +22,7 @@ use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
-  logging::{LogMarker, LogMarkerAdapter, LogPublisher},
+  logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
   scheduler::{FnSchedulerTask, SchedulerTask},
 };
 

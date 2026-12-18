@@ -6,10 +6,10 @@ This page lists the workspace crates, their `no_std` compatibility, and their pr
 
 ## Rustdoc
 
-From the repository root, enable both optional actor features to include `fraktor_actor::adaptor::spawn_system` and `SpawnedActorSystem` (`tokio`) as well as `TracingLogger` (`tracing`).
+Run this command at the repository root. It includes `spawn_system`, `SpawnedActorSystem`, and `TracingLogger` in `fraktor_actor::adaptor` and both transport bundles in `fraktor_remote`.
 
 ```sh
-cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing --open
+cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio --open
 ```
 
 ## Import conventions
@@ -20,6 +20,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 - Classic actors: `fraktor_actor_kernel::kernel::actor::...`
 - Standard-library and Tokio adaptors: `fraktor_actor::adaptor::...`, `fraktor_actor_adaptor_std::...`, `fraktor_actor_adaptor_tokio::...`
 - Streams: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` and `fraktor_stream::dsl`
+- Typed streams — `fraktor_stream_typed::{actor_flow, actor_sink, actor_source, materializer}`
 
 ## Workspace crate map
 
@@ -27,7 +28,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | `no_std` | Primary public modules |
 | :--- | :--- | :--- |
-| `fraktor-actor-typed` | Yes (`alloc`) | `actor_ref`, `actor_system`, `adapter`, `behavior`, `context`, `eventstream`, `logging`, `pattern`, `props`, `receptionist`, `routing`, `scheduler`, `stash`, `timer` |
+| `fraktor-actor-typed` | Yes (`alloc`) | `actor_ref`, `actor_system`, `adapter`, `behavior`, `context`, `eventstream`, `extension`, `logging`, `pattern`, `props`, `pubsub`, `receptionist`, `routing`, `scheduler`, `spawn_protocol`, `stash`, `timer` |
 | `fraktor-actor-typed-domain` | Yes (no Cargo dependencies, uses `alloc`) | Pure decision logic extracted from `fraktor-actor-typed` for Lean 4 verification |
 
 ### Actor core and ports
@@ -51,7 +52,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | `no_std` / runtime | Primary public modules / role |
 | :--- | :--- | :--- |
 | `fraktor-stream-port` | Yes (no Cargo dependencies, uses `alloc`) | Port traits connecting `fraktor-stream-kernel` to host IO and codecs |
-| `fraktor-stream-typed` | Yes (`alloc`) | `actor_sink`, `actor_source`, `materializer` |
+| `fraktor-stream-typed` | Yes (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer` |
 | `fraktor-stream-kernel-domain` | Yes (zero deps) | Pure value objects and decision logic extracted for Lean 4 verification |
 | `fraktor-stream-kernel` | Yes (`alloc`) | `kernel` (`attributes`, `boundary`, `dsl`, `error`, `materializer`), `async_map`, `async_time` |
 | `fraktor-stream-adaptor-std` | `std` | Standard-library IO adaptor implementing `fraktor-stream-port` |
@@ -61,11 +62,21 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 ### Remote layer
 
-| Crate | `no_std` | Role |
+| Crate | Environment | Public API |
 | :--- | :--- | :--- |
-| `fraktor-remote-port` | Yes (no Cargo dependencies, does not use `alloc`) | Port traits for Artery remote transport |
-| `fraktor-remote-kernel-domain` | Yes (zero deps) | Pure protocol judgments extracted for Lean 4 verification |
-| `fraktor-remote-kernel` | Yes (`alloc`, optional `std`) | `kernel` sans-IO Artery state machines (TCP framing, envelope header, handshake, compression) |
+| `fraktor-remote-port` | `no_std` | Port traits for Artery remote transport |
+| `fraktor-remote-kernel-domain` | `no_std` | Pure protocol judgments extracted for Lean 4 verification |
+| `fraktor-remote-kernel` | `no_std` + `alloc` (optional `std`) | `kernel` sans-IO Artery state machines (TCP framing, envelope header, handshake, compression) |
+| `fraktor-remote-adaptor-std` | `std` | `StdTcpListener`, `StdTcpConnection`, `StdRemoteClock`, `StdRemoteTimer` |
+| `fraktor-remote-adaptor-tokio` | `std` + Tokio | `TokioTcpListener`, `TokioTcpConnection`, `TokioRemoteClock`, `TokioRemoteTimer` |
+| `fraktor-remote` | `std` / Tokio | `StdRemoteBundle` by default, `TokioRemoteBundle` with `tokio` |
+
+### Persistence
+
+| Crate | Environment | Public API |
+| :--- | :--- | :--- |
+| `fraktor-persistence-domain` | `no_std` | Event sourcing, at-least-once delivery, and `DurableStateRevision` |
+| `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
 
 ### Testkits
 
@@ -74,6 +85,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | `fraktor-testkit-typed` | `std` | `actor_test_kit`, `behavior_test_kit`, `logging_test_kit`, `test_probe`, `TestKitSettings` |
 | `fraktor-testkit` | `std` | `fraktorspec`, `test_kit`, `test_actor_ref`, `test_fsm_ref`, `event_filter`, `manual_scheduler`, `default_timeout`, `implicit_sender` |
 | `fraktor-stream-testkit` | `std` | `testkit` (`TestSubscriber`, `TestPublisher`, `TestSink`, `GraphSourceProbe`) |
+| `fraktor-remote-testkit` | `std` | `FakeClock`, `FakeTimer`, and `FakeTransport` |
 
 ## Related pages
 

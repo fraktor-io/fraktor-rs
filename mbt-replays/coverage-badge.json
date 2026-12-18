@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/coverage_badge.qnt",
+  "source": "tools/xtask/tests/coverage_badge_mbt.rs",
+  "layer": "domain",
+  "target_crate": "coverage-badge-domain",
+  "target_files": [
+    "tools/xtask/coverage-badge-domain/src/lib.rs",
+    "tools/xtask/src/bin/coverage-badge.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "coverage-badge-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "coverage_badge_mbt",
+  "test": "coverage_badge_replays",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/coverage_badge.json",
+  "generator": "tools/xtask/examples/coverage_badge_trace.rs"
+}

@@ -1,12 +1,18 @@
 use std::{env, path::PathBuf, process::ExitCode};
 
-use syn_check::{layout::Layout, metrics::MetricsOptions, options::Options};
+use syn_check::{
+  layout::Layout,
+  lock_issues::{self, IssueStates},
+  metrics::MetricsOptions,
+  options::Options,
+};
 
 use syn_check::metrics;
 const USAGE: &str = "\
 usage:
   syn-check [options] <path>...
   syn-check metrics [metrics-options] <path>...
+  syn-check lock-issues [--offline] [<checkout>]
 
 Checks every .rs file under the given paths. The target code is not compiled.
 
@@ -24,6 +30,11 @@ metrics-options:
   --repo <name>                repository label (default: fraktor-rs)
   --top <n>                    worst functions limit in JSON output (default: 20)
   -h, --help                   print this help and exit
+
+lock-issues:
+  Every row of <checkout>/tools/syn-check/cohesion.lock (default checkout: .) must name an
+  open burn-down issue. The closed state is read with `gh issue view`.
+  --offline                    skip only the closed-issue check, and say so on stderr
 
 exit status: 0 no violations, 1 violations or unparsable files, 2 usage or I/O error
 ";
@@ -43,6 +54,7 @@ enum Command {
   ListRules,
   Check { roots: Vec<PathBuf>, options: Options, baselines: [Option<PathBuf>; 2], format: Format },
   Metrics { roots: Vec<PathBuf>, options: MetricsOptions, format: MetricsFormat },
+  LockIssues { checkout: PathBuf, states: IssueStates },
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -50,6 +62,10 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
   if iter.peek().is_some_and(|first| first == "metrics") {
     iter.next();
     return parse_metrics(iter);
+  }
+  if iter.peek().is_some_and(|first| first == "lock-issues") {
+    iter.next();
+    return parse_lock_issues(iter);
   }
   parse_check(iter)
 }
@@ -82,6 +98,21 @@ fn parse_metrics(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
     return Err("no path given".to_string());
   }
   Ok(Command::Metrics { roots, options, format })
+}
+
+fn parse_lock_issues(args: impl Iterator<Item = String>) -> Result<Command, String> {
+  let mut checkout = None;
+  let mut states = IssueStates::Github;
+  for arg in args {
+    match arg.as_str() {
+      | "-h" | "--help" => return Ok(Command::Help),
+      | "--offline" => states = IssueStates::Offline,
+      | option if option.starts_with('-') => return Err(format!("unknown option `{option}`")),
+      | path if checkout.is_none() => checkout = Some(PathBuf::from(path)),
+      | path => return Err(format!("lock-issues takes one checkout, got another: `{path}`")),
+    }
+  }
+  Ok(Command::LockIssues { checkout: checkout.unwrap_or_else(|| PathBuf::from(".")), states })
 }
 
 fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -160,6 +191,23 @@ fn main() -> ExitCode {
         eprintln!("syn-check: {error}");
         ExitCode::from(2)
       },
+    },
+    | Ok(Command::LockIssues { checkout, states }) => {
+      if states == IssueStates::Offline {
+        eprintln!("syn-check lock-issues: --offline skipped the closed-issue check");
+      }
+      match lock_issues::check(&checkout, states) {
+        | Ok(findings) => {
+          for finding in &findings {
+            println!("{finding}");
+          }
+          if findings.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) }
+        },
+        | Err(error) => {
+          eprintln!("syn-check: {error}");
+          ExitCode::from(2)
+        },
+      }
     },
     | Err(message) => {
       eprintln!("syn-check: {message}\n\n{USAGE}");

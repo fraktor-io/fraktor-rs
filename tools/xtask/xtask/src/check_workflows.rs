@@ -16,10 +16,8 @@ use std::{
 use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
 };
-
-mod pr_agent;
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -241,6 +239,7 @@ fn validate(needs: Option<Value>) -> Check {
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
+  issue_readers(&ci, &caller)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
     gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
@@ -292,9 +291,6 @@ fn validate(needs: Option<Value>) -> Check {
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
-    if name == "pr-agent.yml" {
-      pr_agent::check(&doc)?;
-    }
   }
   for (name, _) in EVENTS {
     if !Path::new(".github/workflows").join(name).is_file() {
@@ -316,23 +312,36 @@ fn validate(needs: Option<Value>) -> Check {
   Ok(())
 }
 
+// `syn-check lock-issues` fails closed when it cannot read an issue, so every job that runs it
+// holds `issues: read` and passes its token, and so does the caller that grants ci.yml its token.
+fn issue_readers(ci: &Value, caller: &Value) -> Check {
+  if caller["jobs"]["ci"]["permissions"]["issues"] != "read" {
+    return Err("main-pr-ci.yml: job ci lacks issues: read for lock-issues".into());
+  }
+  let mut readers = Vec::new();
+  for (name, job) in ci["jobs"].as_object().ok_or("missing jobs")? {
+    for step in job["steps"].as_array().into_iter().flatten() {
+      if !step["run"].as_str().is_some_and(|run| run.contains("-- lock-issues")) {
+        continue;
+      }
+      if job["permissions"]["issues"] != "read" || step["env"]["GH_TOKEN"] != "${{ github.token }}" {
+        return Err(format!("job {name} runs lock-issues without issues: read and GH_TOKEN").into());
+      }
+      readers.push(name.as_str());
+    }
+  }
+  if readers != ISSUE_READERS {
+    return Err(format!("lock-issues runs in jobs {readers:?}, expected {ISSUE_READERS:?}").into());
+  }
+  Ok(())
+}
+
 // Keep job selection, matrix rows and runner expressions together across the required workflows.
 fn events(name: &str, doc: &Value) -> bool {
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
-  if name == "pr-agent.yml" {
-    if on
-      != &json!({"workflow_run":{"workflows":["PR-Agent Signal"],"types":["completed"]},"issue_comment":{"types":["created"]}})
-    {
-      return false;
-    }
-  } else if name == "pr-agent-signal.yml" {
-    // A Draft is reviewed when opened, so promoting it to Ready must not review the same head again.
-    if on != &json!({"pull_request":{"branches":["main"],"types":["opened","reopened"]}}) {
-      return false;
-    }
-  } else if expected.is_some() {
+  if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
