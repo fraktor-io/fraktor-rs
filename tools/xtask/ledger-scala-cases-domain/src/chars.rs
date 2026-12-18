@@ -1,17 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Character classes and slicing helpers with the meaning Python's `str` methods and `re`
-//! classes give them, so the scanner reads a line the way the ledger always has.
+//! classes give them, so the scanner reads a line the way the ledger always has. The classes
+//! agree with Python on every code point Python's Unicode data assigns; a letter assigned only
+//! in Rust's newer Unicode data counts as a word character here.
 
 use alloc::vec::Vec;
+
+use crate::python_alnum::NOT_PYTHON_ALNUM;
 
 /// `str.isspace()` and the `\s` class: Unicode white space plus the separators U+001C..U+001F.
 pub(crate) fn is_space(c: char) -> bool {
   c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
 }
 
-/// `str.isalnum()`.
+/// `str.isalnum()`: Rust's alphanumeric class without the alphabetic marks and symbols Python
+/// rejects.
 pub(crate) fn is_alnum(c: char) -> bool {
+  let code = u32::from(c);
   c.is_alphanumeric()
+    && NOT_PYTHON_ALNUM
+      .binary_search_by(|&(first, last)| {
+        if last < code {
+          core::cmp::Ordering::Less
+        } else if first > code {
+          core::cmp::Ordering::Greater
+        } else {
+          core::cmp::Ordering::Equal
+        }
+      })
+      .is_err()
 }
 
 /// The `\w` class.

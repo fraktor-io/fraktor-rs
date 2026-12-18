@@ -119,3 +119,15 @@ fn growing_files_of_triple_quoted_strings_are_read_within_the_bound() {
     assert_eq!(declaration_lines(&source), Ok(vec![Counted(0); k]), "{k} triple-quoted strings");
   }
 }
+
+/// A combining mark, a vowel sign or a circled letter is not a word character in Python's `\w`,
+/// so it ends a keyword as a space would, and it does not make a triple quote interpolated.
+#[test]
+fn marks_and_circled_letters_are_not_word_characters() {
+  for mark in ['\u{345}', '\u{93E}', '\u{1885}', '\u{24B6}'] {
+    let lines = format!("\"\" in{mark} {{\n\"\" taggedAs T in{mark} {{\n");
+    assert_eq!(declaration_lines(&lines), Ok(vec![Counted(1), Counted(1)]), "U+{:04X}", mark as u32);
+    let interpolation = format!("val s = x{mark}\"\"\"${{ \"\"\" + y\n");
+    assert_eq!(declaration_lines(&interpolation), Ok(vec![Counted(0)]), "U+{:04X}", mark as u32);
+  }
+}

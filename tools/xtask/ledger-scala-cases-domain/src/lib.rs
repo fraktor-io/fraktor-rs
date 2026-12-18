@@ -15,6 +15,7 @@ mod chars;
 mod declarations;
 mod keywords;
 mod lexer;
+mod python_alnum;
 mod triple;
 
 use alloc::{string::String, vec::Vec};
