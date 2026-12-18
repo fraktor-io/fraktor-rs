@@ -281,6 +281,19 @@
     ],
     "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
+  "classic-actor-timers": {
+    "mbt": [
+      "actor-timers"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/actor_timers.qnt#invariant"
+    ],
+    "scope": "The classic actor TimerScheduler reached through ActorContext::timers starts keyed single and fixed-delay timers, replaces a timer started again under the same key, cancels by key, and reports is_timer_active. Delivery discards stale owner or generation envelopes, and restart or stop cancels every timer. The actor-timers MBT replays these runs of actor_timers.qnt against a real actor system."
+  },
+  "classic-actor-timers-pending": {
+    "exclude": "pending-issue:#1115",
+    "reason": "Fixed-rate timers, initial delays for repeating timers, and cancel_all are covered only by example tests. #1115 extends actor_timers.qnt and the actor-timers MBT replay to drive them."
+  },
   "classic-cached-adapter": {
     "mbt": [
       "classic-actor-system-to-typed"
@@ -2514,6 +2527,15 @@
     ],
     "scope": "PrefixAndTail prefix countdown, tail SubSource handoff with keepGoing and the subscription timer, CancelTermination subscription timeout, FlatMapPrefix nested flow materialized once with deferred or eager early downstream cancellation, nested input and output closed independently, and the materialized value completed or failed with NeverMaterializedError or AbruptStageTerminationError."
   },
+  "stream-switch-map": {
+    "mbt": [
+      "stream-switch-map"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/switch_map.qnt#invariant"
+    ],
+    "scope": "Flow.switchMap's Switch stage, including switching to the latest inner source, cancelling the previous one, dropping its late events, sub-inlet demand, and completing only after the last inner source."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"
@@ -2663,6 +2685,15 @@
       "crates/fraktor-stream-kernel/specs/fanout_routing.qnt#wireTapNeverCancelsMainOnTapClose"
     ],
     "scope": "インタープリタ上で WireTap の観測側のキャンセル後も主経路が流れ続けることを照合する。"
+  },
+  "tail-chopping-routing": {
+    "mbt": [
+      "tail-chopping-router"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/tail_chopping_router.qnt#invariant"
+    ],
+    "scope": "TailChoppingRoutingLogic asks the first shuffled routee, asks the next one each interval, delivers at most one reply, and sends no more requests once a reply or the within deadline completes the request. The router MBT replays this against the tail-chopping router model."
   },
   "target-portable-arc-alias": {
     "exclude": "pure-dto-accessor",
@@ -3381,6 +3412,31 @@
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
+  "remote-heavy-hitters": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#sketch_dimensions_new_valid",
+      "tools/lean/RemoteDomain/Proofs.lean#sketch_dimensions_bucket_in_bounds",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_capacity_new_valid",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_qualifies_new_strict",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_hash_slot_in_bounds",
+      "tools/lean/RemoteDomain/Proofs.lean#heavy_hitter_next_slot_in_bounds"
+    ],
+    "mbt": [
+      "remote-heavy-hitters"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel-domain/src/compression_table_test.rs#sketch_dimensions_and_heavy_hitter_capacity_validate_bounds",
+      "crates/fraktor-remote-kernel/tests/heavy_hitters_spec.rs#count_min_sketch_validates_and_estimates_monotonically"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#boundedCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#lowestWeightAccurate",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#admittedPositive",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#bucketInBounds",
+      "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt#sketchEstimateBounded"
+    ],
+    "scope": "CountMinSketch bucket bounds/monotonicity and HeavyHitters top-N admission, eviction, weight aging, and disabled mode verified by Lean 4, Quint, 1:1 MBT, and HeavyHittersSpec (13 cases)."
+  },
   "remote-restart-counter": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#restart_window_new_spec",
@@ -3488,5 +3544,28 @@
       "crates/fraktor-actor-typed/specs/typed_extensions.qnt#creatingHasZeroCreations"
     ],
     "scope": "Typed extension registration idempotency, ExtensionSetup overrides, cached failure without retry, same-context re-entry rejection, and startup library/listed extension resolution are verified by Quint and 1:1 real-runtime MBT."
+  },
+  "remote-adaptor-tokio-tcp": {
+    "mbt": [
+      "tokio-remote-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#acceptedConnectionMagic",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#recognizedStream",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
+    ],
+    "scope": "Real-socket tokio::net Artery TCP transport, bind/canonical address resolution, non-TLS warning, clock, and timer."
+  },
+  "remote-bundle": {
+    "mbt": [
+      "std-remote-tcp",
+      "tokio-remote-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#acceptedConnectionMagic",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#recognizedStream",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
+    ],
+    "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
   }
 }

@@ -20,6 +20,7 @@
 
 pub mod artery;
 pub mod association;
+pub mod compress;
 pub mod compression;
 pub mod connection;
 pub mod control;

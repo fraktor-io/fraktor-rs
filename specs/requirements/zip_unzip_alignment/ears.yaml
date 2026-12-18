@@ -30,3 +30,10 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1202-1238
+- id: EARS-ZUA-005
+  parent: SRS-ZUA-001
+  pattern: state_driven
+  text: ZipAll で両方の入力が完了して未放出要素が無く下流の pull が未着の状態の間、ZipAll ステージは完了せず、次の下流 pull が届いたときに完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:3239-3260

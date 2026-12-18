@@ -323,6 +323,11 @@ fn events(name: &str, doc: &Value) -> bool {
     {
       return false;
     }
+  } else if name == "pr-agent-signal.yml" {
+    // A Draft is reviewed when opened, so promoting it to Ready must not review the same head again.
+    if on != &json!({"pull_request":{"branches":["main"],"types":["opened","reopened"]}}) {
+      return false;
+    }
   } else if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])

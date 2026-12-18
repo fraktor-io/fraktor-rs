@@ -89,7 +89,7 @@ kernel に2つのモジュールを足した。どちらも `core` と `alloc` �
 
 ### 独立レビュー（別系統のモデル）
 
-- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、`gpt-6.2-sol`、medium）で、調整担当が実セッションで確かめた。実装と自己レビューがどちらも Claude Opus 5.5 だったため、`docs/decisions/takt-workflow-design.md` §2.6 に従って別系統のレビューを足した。
+- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、`gpt-6.2-sol`、medium）で、調整担当が実セッションで確かめた。実装と自己レビューがどちらも Claude Opus 5.5 だったため、`docs/guides/coding-rules.md` §2.6 に従って別系統のレビューを足した。
 - 対象: PR #132 の固定 HEAD `8e7491739ab2e9814eef7b3399fec5912bfc8a8d`。比較元は `72514c957ae02da24b7c885f4643bf6a0e2d2998`。原典は Pekko 固定 SHA `9a54d1294c3ac7821bbed3c940769c3d5027d1ff`。記録は [PR のコメント](https://github.com/fraktor-io/fraktor-rs/pull/132#issuecomment-7129773430)にある。
 - 判定: APPROVE。原典4ケースの全19アサーションは観測上等価で、ブロッカーはない。台帳は 1/1/1 と 3/3/3、除外0。連結表現で1回に読む件数の差は記録済みで、原典4ケースには影響しない。
 - 記述への指摘2件（P3）と修正状況。どちらも修正済みで、rustdoc と本書の記述だけを変えた。テストと実装のコードは変えていない。

@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_framing.qnt",
+  "source": "crates/fraktor-remote-adaptor-tokio/tests/tokio_remote_tcp_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-adaptor-tokio",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": ["crates/fraktor-remote-adaptor-tokio/src/tcp_connection.rs", "crates/fraktor-remote-adaptor-tokio/src/tcp_listener.rs"],
+  "package": "fraktor-remote-adaptor-tokio",
+  "target": "tokio_remote_tcp_mbt_test",
+  "test": "tokio_remote_tcp_rejects_negative_control_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_framing_unknown_stream_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_unconfigured_magic_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_large_limit_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_discard_complete_at_eof_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

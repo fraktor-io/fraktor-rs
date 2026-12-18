@@ -1,6 +1,6 @@
 # fraktor-rs
 
-Rust 向けの型付き（Typed ファースト）アクターおよびストリームランタイムです。`no_std` 対応のカーネルと Port & Adaptor 構成を備え、Quint・モデルベーステスト（MBT）・Lean 4 による形式検証を組み合わせて開発しています。
+Rust 向けの型付き（Typed ファースト）アクター・ストリーム・リモート・永続化ランタイムです。`no_std` 対応のカーネルと Port & Adaptor 構成を備え、Quint・モデルベーステスト（MBT）・Lean 4 による形式検証を組み合わせて開発しています。
 
 [English](README.md) | 日本語
 
@@ -16,14 +16,15 @@ Rust 向けの型付き（Typed ファースト）アクターおよびストリ
 [![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
 
-> **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクターのカーネルと型付き crate は `std` なしでビルドでき、CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています（ストリームカーネルも `no_std` で構成しています）。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.md) で管理しています。
+> **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクター・ストリーム・リモート・永続化の各カーネルとドメイン crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.md) で管理しています。
 
 ## 主な特徴
 
 - **Typed ファーストのアクターモデル。** `fraktor-actor-typed` は `Behavior<T>`・`Behaviors`・`ActorRef<T>` を提供し、メッセージのプロトコルをコンパイル時に検査します。監督・タイマー・stash も同じ `no_std` の型付き層に収めています。
-- **ストリームランタイム。** `fraktor-stream-kernel` は `no_std` で動くリアクティブストリームの実行カーネルを提供します。純粋なドメインロジックは `fraktor-stream-kernel-domain` に分離し、テスト用のプローブは `fraktor-stream-testkit` に用意しています。
-- **`no_std` カーネルと Port & Adaptor 構成。** アクターとストリームのカーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `fraktor-actor-port` の trait だけを通し、`fraktor-actor-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
-- **形式検証。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。
+- **リアクティブストリームランタイム。** `fraktor-stream-kernel` は `no_std` で動くリアクティブストリームの実行カーネルを提供します。型付きマテリアライズ用の `fraktor-stream-typed`、圧縮コーデック用の `fraktor-stream-adaptor-deflate` と `fraktor-stream-adaptor-zstd`、`std` 向けバンドルの `fraktor-stream`、テスト用プローブの `fraktor-stream-testkit` を備えています。
+- **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` と `fraktor-persistence-domain` は `no_std` の sans-IO プラグイン SPI と純粋な永続化ドメインロジックを定義します。
+- **`no_std` カーネルと Port & Adaptor 構成。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
+- **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
 - **Apache Pekko v2.0.0 互換。** ランタイムの意味論は Apache Pekko v2.0.0（Akka 由来）に合わせています。既知の差分は [docs/pekko-differences/](docs/pekko-differences/README.md) に記録し、テストクラス単位の互換状況は [ledger/nodes.yaml](ledger/nodes.yaml) の台帳で追跡しています。
 
 ## クイックスタート
@@ -118,40 +119,63 @@ fn main() {
 
 ## crate の構成
 
+ワークスペースには `crates/` 配下の 26 個のライブラリ crate（および実行可能な `examples` メンバー）が含まれます。
+
 | crate | 役割 | `std` |
 |:---|:---|:---|
-| `fraktor-actor-port` | カーネルが外部環境に触れるための trait 群（実行ホスト、時計、タスク起動など）。 | `no_std` |
+| `fraktor-actor-port` | アクターカーネルが外部環境に触れるための trait 群（実行ホスト、時計、タスク起動など）。 | `no_std` |
 | `fraktor-actor-kernel-domain` | アクターカーネルから切り出した純粋なドメインモデルと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-actor-kernel` | `fraktor-actor-port` の trait だけを参照して実装したアクターカーネル本体。 | `no_std` |
+| `fraktor-actor-typed-domain` | 型付きアクター層から切り出した純粋なドメインモデルと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-actor-typed` | `fraktor-actor-kernel` と `fraktor-actor-port` の上に載る型付きアクター層（`Behavior`・`Behaviors`・`ActorContext`・`ActorSystem`・監督・タイマー・stash）。 | `no_std` |
-| `fraktor-actor-typed-domain` | 型付きアクター層から切り出した純粋な判定ロジック。Aeneas を通じて Lean 4 で証明します。 | `no_std` |
-| `fraktor-actor-adaptor-std` | 標準ライブラリ上で port を実装するアダプター。 | `std` |
-| `fraktor-actor-adaptor-tokio` | Tokio 上で port を実装するアダプター。 | Tokio |
-| `fraktor-actor` | `std` 環境でシステムを組み立てるバンドル。`adaptor` モジュールを持ち、`std` と `tokio` の feature を提供する。 | 任意 |
+| `fraktor-actor-adaptor-std` | 標準ライブラリ上でアクター用の実行ホストと port を実装するアダプター。 | `std` |
+| `fraktor-actor-adaptor-tokio` | Tokio ランタイム上でアクター用の実行ホストと port を実装するアダプター。 | Tokio |
+| `fraktor-actor` | `std` 環境でアクターシステムを組み立てるバンドル。`adaptor` モジュールを持ち、`std`・`tokio`・`tracing` の feature を提供する。 | 任意 |
+| `fraktor-stream-port` | リアクティブストリームカーネル向けの sans-IO port trait 群。 | `no_std` |
 | `fraktor-stream-kernel-domain` | ストリームカーネルから切り出した純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-stream-kernel` | `no_std` + `alloc` で動くリアクティブストリームの実行カーネル。 | `no_std` |
-| `fraktor-stream-testkit` | ストリームのテスト用プローブ（`TestSubscriber`・`TestPublisher`・`TestSink`）。 | `std` |
-| `fraktor-testkit-typed` | 型付きアクターを試験する `BehaviorTestKit`・`ActorTestKit`・`TestProbe`・`LoggingTestKit`。 | `std` |
+| `fraktor-stream-typed` | 型付きストリームのマテリアライザーと型付きアクター連携。 | `no_std` |
+| `fraktor-stream-adaptor-std` | ストリーム向けの標準ライブラリ IO port アダプター。 | `std` |
+| `fraktor-stream-adaptor-deflate` | ストリーム向けの純 Rust 製 deflate・gzip コーデックアダプター。 | `no_std` |
+| `fraktor-stream-adaptor-zstd` | ストリーム向けの Zstandard（`zstd`）コーデックアダプター。 | `std` |
+| `fraktor-stream` | `std` アダプターとコーデックアダプターをストリームカーネルに組み込むバンドル。 | `std` |
+| `fraktor-remote-port` | Artery リモートカーネル向けの sans-IO port trait 群。 | `no_std` |
+| `fraktor-remote-kernel-domain` | Artery リモートカーネルから切り出した純粋なドメインモデルと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
+| `fraktor-remote-kernel` | Sans-IO の Artery リモート通信カーネル。 | `no_std`（任意で `std`） |
+| `fraktor-remote-adaptor-std` | リモート通信向けの標準ライブラリ TCP・タイマー・時計・フライトレコーダーアダプター。 | `std` |
+| `fraktor-persistence-port` | 永続化向けの sans-IO プラグイン SPI trait とプラグインレジストリ契約。 | `no_std` |
+| `fraktor-persistence-domain` | 永続化向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-testkit` | classic カーネル上に書いたコードを試験するテスト用アクターとプローブ。 | `std` |
+| `fraktor-testkit-typed` | 型付きアクターを試験する `BehaviorTestKit`・`ActorTestKit`・`TestProbe`・`LoggingTestKit`。 | `std` |
+| `fraktor-stream-testkit` | ストリームのテスト用プローブ（`TestSubscriber`・`TestPublisher`・`TestSink`）。 | `std` |
+| `fraktor-remote-testkit` | リモート通信の試験に使う決定論的なフェイク時計・タイマー・トランスポート port。 | `std` |
 
-**Port & Adaptor の仕組み。** カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `fraktor-actor-port` の trait だけを通し、`fraktor-actor-adaptor-std` か `fraktor-actor-adaptor-tokio` が環境ごとの実装を渡します。最終的なバイナリがリンクする実行ホストは 1 つです。カーネルは port にしか依存しないため、同じコードを標準ライブラリのある環境でも `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。実行ホストはアクターシステムの UID 生成に使う乱数源（`ExecutionHost::random_u64`）も担うため、`std` なしの環境ではプラットフォームの乱数源を読むアダプターが必要です。このアダプターは未整備のため、現状 `std` なしで組んだバンドルはシステム生成時に panic する仮のホストをリンクします。
+**Port & Adaptor の仕組み。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` か `fraktor-actor-adaptor-tokio` が環境ごとの実装を渡します。最終的なバイナリがリンクする実行ホストは 1 つです。アクターカーネルは `fraktor-actor-port` にしか依存しないため、同じコードを標準ライブラリのある環境でも `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。実行ホストはアクターシステムの UID 生成に使う乱数源（`ExecutionHost::random_u64`）も担うため、`std` なしの環境ではプラットフォームの乱数源を読むアダプターが必要です。このアダプターは未整備のため、現状 `std` なしで組んだバンドルはシステム生成時に panic する仮のホストをリンクします。
 
-バンドルの `fraktor-actor` は既定で `std` の feature を有効にしており、`tokio` も選べます。利用者向けの再エクスポートは最初のリリース前に整備する予定のため、現時点では上の例のように定義元の crate パスから import します。
+バンドルの `fraktor-actor` は既定で `std` の feature を有効にしており、`tokio` と `tracing` も選べます。利用者向けの再エクスポートは最初のリリース前に整備する予定のため、現時点では上の例のように定義元の crate パスから import します。
 
 ### アクターカーネル分割後の移行手順
 
 - ログや `Message::payload_type_name()` で型名を照合している場合は、カーネルと ask 関連の型名の接頭辞を `fraktor_actor_kernel::kernel::` に変更してください。カーネルの型は `fraktor_actor_kernel` からインポートします。たとえば `AskFuture` は `use fraktor_actor_kernel::kernel::pattern::AskFuture;` と書きます。
 - `fraktor-actor` は実行ホストを自動で登録します。[独自の実行ホストを使う](website/docs/common/architecture.ja.md)場合、`fraktor-actor-kernel/blocking-api` が有効なら、`DeadlineTimer` を実装し、`define_execution_host!(Host, deadlines)` で一度だけ登録してください。無効なら従来の `define_execution_host!(Host)` を使えます。
 
+## 検証と CI
+
+- **Quint と 1 対 1 MBT。** 振る舞いのプロトコルを Quint（`.qnt`）で仕様化し、負の対照を含むモデルベース再生テストで Rust の実経路を検証しています。詳細は[テストと検証](docs/guides/testing-and-verification.ja.md)を参照してください。
+- **Lean 4 と Aeneas。** 5 つのドメイン crate（`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-domain`）の純粋な判定ロジックを、Charon と Aeneas を通じて Lean 4 で検証しています（`tools/lean/targets/`）。詳細は[Lean 4 と Aeneas](docs/guides/lean-aeneas.ja.md)を参照してください。
+- **静的構造チェッカー。** [tools/syn-check](tools/syn-check/README.md) は stable ツールチェーンで動作し、`type-per-file`・`module-wiring`・`port-adaptor-boundary`・`cfg-std-forbid`・`lock-callback`・`tell-self-sender`・`inline-qualified-path`・`package-cohesion`（`tools/syn-check/cohesion.lock`）を抑制コメントなしで強制します。
+- **日次ファジング。** 独立した `cargo-fuzz` ワークスペース（[fuzz/](fuzz/README.ja.md)）が毎日実行され、リモート通信のフレーミング・protobuf デコーダー、アクターパスと `ByteString` パーサー、ストリームの JSON フレーミングおよび deflate・gzip デコーダーを検証します。
+
 ## ドキュメント
 
-- 各バージョンの変更点は [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases) で自動生成されるリリースノートにまとめます。
-- 開発ガイド（移植・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.md](docs/guides/README.md)
+- ドキュメントサイト: [docs.fraktor.io](https://docs.fraktor.io/)（ソースは [website/docs/index.ja.md](website/docs/index.ja.md)）
+- リリースノート: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
+- 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)（[English](docs/guides/README.md)）
 - 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)（[English](examples/README.md)）
-- 設計判断: [docs/decisions/](docs/decisions/)
 - Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.md)
-- actor-typed の計画: [docs/design/actor-typed-plan.md](docs/design/actor-typed-plan.md)
-- stream の計画: [docs/design/stream-port-plan.md](docs/design/stream-port-plan.md)
+- 構造チェッカー（`syn-check`）: [tools/syn-check/README.md](tools/syn-check/README.md)
+- ファジング対象一覧: [fuzz/README.ja.md](fuzz/README.ja.md)（[English](fuzz/README.md)）
+- サブシステム設計計画: [actor-typed](docs/design/actor-typed-plan.ja.md)、[stream](docs/design/stream-port-plan.ja.md)、[remote](docs/design/remote-port-plan.md)
 - 進捗台帳: [ledger/README.md](ledger/README.md)
 - ビルドと検査の規約: [AGENTS.ja.md](AGENTS.ja.md)（[English](AGENTS.md)）
 
