@@ -147,13 +147,19 @@ jobs:
           export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
           remote="https://github.com/${GITHUB_REPOSITORY}.git"
 
-          # A rerun of an older commit must not overwrite badges for a newer main.
-          main_head=$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)
-          if [ "$main_head" != "$GITHUB_SHA" ]; then
-            # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
-            printf 'Skipped badge publish: main is at `%s`, this run counted `%s`.\n' "$main_head" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          # A run of an older commit must not overwrite badges for a newer main. Push runs of
+          # different commits can overlap (#1217), so every attempt checks main again after it
+          # reads the badges commit it will lease against: a newer run moves main before it
+          # publishes, so an older run either sees the newer main here or loses the lease.
+          skip_if_main_moved() {
+            main_head=$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)
+            if [ "$main_head" != "$GITHUB_SHA" ]; then
+              # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
+              printf 'Skipped badge publish: main is at `%s`, this run counted `%s`.\n' "$main_head" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          }
+          skip_if_main_moved
 
           # Rebuild a single-commit orphan from the current badges tree (keeping coverage.json from
           # linux-coverage.yml) plus the LOC badges, and push it only if badges still points at the
@@ -167,6 +173,7 @@ jobs:
               base=$(git -C "$repo" rev-parse FETCH_HEAD)
               git -C "$repo" read-tree FETCH_HEAD
             fi
+            skip_if_main_moved
             cp "$RUNNER_TEMP/badges/loc.json" "$RUNNER_TEMP/badges/loc-rust.json" "$repo/"
             git -C "$repo" add loc.json loc-rust.json
             git -C "$repo" \

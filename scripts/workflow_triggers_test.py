@@ -2985,9 +2985,12 @@ def _badges_tree(bare: Path) -> dict[str, str]:
     return {name: _git("-C", str(bare), "show", f"badges:{name}") for name in names}
 
 
-def _run_publish(step: dict, root: Path, bare: Path, sha: str, racers: int = 0) -> subprocess.CompletedProcess:
+def _run_publish(
+    step: dict, root: Path, bare: Path, sha: str, racers: int = 0, newer_main: bool = False
+) -> subprocess.CompletedProcess:
     """Run a badges publish step against `bare`; before each of the first `racers` pushes, another
-    publisher moves `badges` to a commit prepared under `refs/racer/<n>`."""
+    publisher moves `badges` to a commit prepared under `refs/racer/<n>`. With `newer_main`, that
+    publisher ran for a newer `main`, so `main` also moves past `sha` first."""
     shim_dir = root / "shim"
     shim_dir.mkdir(exist_ok=True)
     real_git = shutil.which("git")
@@ -2997,7 +3000,16 @@ def _run_publish(step: dict, root: Path, bare: Path, sha: str, racers: int = 0) 
         f'printf \'%s\\n\' "$*" >> "{root / "git-argv.log"}"\n'
         'case " $* " in *" push "*)\n'
         f'  n=$(($(cat "{count}" 2>/dev/null || echo 0) + 1)); echo "$n" > "{count}"\n'
-        f'  if [ "$n" -le {racers} ]; then "{real_git}" -C "{bare}" update-ref refs/heads/badges "refs/racer/$n"; fi ;;\n'
+        f'  if [ "$n" -le {racers} ]; then\n'
+        + (
+            f'    newer=$("{real_git}" -C "{bare}" commit-tree -p refs/heads/main -m newer'
+            f' "$("{real_git}" -C "{bare}" rev-parse refs/heads/main^{{tree}})")\n'
+            f'    "{real_git}" -C "{bare}" update-ref refs/heads/main "$newer"\n'
+            if newer_main
+            else ""
+        )
+        + f'    "{real_git}" -C "{bare}" update-ref refs/heads/badges "refs/racer/$n"\n'
+        "  fi ;;\n"
         "esac\n"
         f'exec "{real_git}" "$@"\n',
         encoding="utf-8",
@@ -3123,7 +3135,9 @@ class LinuxCoverageWorkflowTests(unittest.TestCase):
 class LineCountKeepsCoverageBadgeTests(unittest.TestCase):
     """line-count.yml republishes the LOC badges without dropping coverage.json (#1134)."""
 
-    def run_publish(self, racers: list[dict[str, str]]) -> tuple[subprocess.CompletedProcess, Path]:
+    def run_publish(
+        self, racers: list[dict[str, str]], newer_main: bool = False
+    ) -> tuple[subprocess.CompletedProcess, Path]:
         workflow = load("line-count.yml")["jobs"]["publish-badges"]
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -3135,7 +3149,17 @@ class LineCountKeepsCoverageBadgeTests(unittest.TestCase):
         for name, text in LOC.items():
             (root / "badges" / name).write_text(text, encoding="utf-8")
         step = next(s for s in workflow["steps"] if s.get("name") == "Publish badges branch")
-        return _run_publish(step, root, bare, sha, len(racers)), bare
+        self.summary = root / "summary.md"
+        return _run_publish(step, root, bare, sha, len(racers), newer_main), bare
+
+    def test_an_older_run_never_overwrites_badges_a_newer_main_published(self):
+        """Push runs of different commits no longer share a group (#1217), so a run for an older
+        commit can lose the lease to a run for a newer main; it must then stop, not republish."""
+        newer = {"loc.json": '{"message":"newer"}', "loc-rust.json": '{"message":"newer"}', "coverage.json": COVERAGE}
+        res, bare = self.run_publish([newer], newer_main=True)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(_badges_tree(bare), newer)
+        self.assertIn("Skipped badge publish: main is at", self.summary.read_text(encoding="utf-8"))
 
     def test_publish_keeps_coverage_json(self):
         res, bare = self.run_publish([])
