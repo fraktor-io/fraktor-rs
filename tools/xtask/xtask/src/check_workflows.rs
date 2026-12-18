@@ -15,9 +15,9 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, should_run_workflows, Layout, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE,
-  SONAR, TESTS,
+  accepts_workflow, action_allowed, main_push_fault, should_run_workflows, Layout, MainPushConcurrency, MainPushFault,
+  Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS,
+  LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -287,12 +287,14 @@ fn validate(needs: Option<Value>) -> Check {
     }
     let name = path.file_name().and_then(|s| s.to_str()).ok_or("workflow name")?;
     if name == "ci.yml" {
+      main_push_concurrency(name, &ci)?;
       continue;
     }
     let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
     if name == "ignored-tests.yml" {
       ignored_tests(&doc)?;
     }
+    main_push_concurrency(name, &doc)?;
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
@@ -317,6 +319,44 @@ fn validate(needs: Option<Value>) -> Check {
     }
   }
   Ok(())
+}
+
+// A push to main must never end as cancelled: GitHub keeps one pending run per concurrency group (#1217).
+fn main_push_concurrency(name: &str, doc: &Value) -> Check {
+  let on = &doc["on"];
+  let pushes_main = match on {
+    | Value::String(event) => event == "push",
+    | Value::Array(events) => events.iter().any(|event| event == "push"),
+    | _ => on.get("push").is_some_and(|push| push["branches"].as_array().is_none_or(|b| b.iter().any(|b| b == "main"))),
+  };
+  if !pushes_main {
+    return Ok(());
+  }
+  let block = &doc["concurrency"];
+  let words = |value: &Value| match value.as_str() {
+    | Some(text) => text.split_whitespace().collect::<Vec<_>>().join(" "),
+    | None => value.to_string(),
+  };
+  let group = words(if block.is_string() { block } else { &block["group"] });
+  let cancel = words(&block["cancel-in-progress"]);
+  let fault = main_push_fault(&MainPushConcurrency {
+    block: !block.is_null(),
+    group_names_sha: group.contains("github.sha"),
+    cancel_reviewed: MAIN_PUSH_CANCEL.contains(&cancel.as_str()),
+    group_reviewed: MAIN_PUSH_GROUPS.contains(&(name, group.as_str())),
+  });
+  let reason = match fault {
+    | None => return Ok(()),
+    | Some(MainPushFault::NoConcurrency) => "a push to main starts it without a concurrency block",
+    | Some(MainPushFault::GroupWithoutSha) => {
+      "the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending run"
+    },
+    | Some(MainPushFault::CancelsMainPush) => {
+      "cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main"
+    },
+    | Some(MainPushFault::GroupChanged) => "the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
+  };
+  Err(format!("{name}: {reason} (#1217)").into())
 }
 
 // `syn-check lock-issues` fails closed when it cannot read an issue, so every job that runs it
@@ -354,7 +394,7 @@ fn events(name: &str, doc: &Value) -> bool {
       || doc["permissions"] != json!({"contents":"read"})
       || doc.get("env").is_some()
       || doc.get("defaults").is_some()
-      || doc["concurrency"] != json!({"group":"sonarqube-cloud-${{ github.ref }}","cancel-in-progress":false})
+      || doc["concurrency"] != json!({"group":"${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || format('sonarqube-cloud-{0}', github.ref) }}","cancel-in-progress":false})
       || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
       || !scan.as_object().is_some_and(|job| {
         job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))

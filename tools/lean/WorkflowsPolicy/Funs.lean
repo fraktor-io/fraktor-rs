@@ -99,4 +99,22 @@ def should_run_workflows
          then ok true
          else ok (¬ diff_readable)
 
+/-- [workflows_domain::main_push_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 83:0-95:1
+    Visibility: public -/
+def main_push_fault
+  (c : MainPushConcurrency) : Result (Option MainPushFault) := do
+  if c.block
+  then
+    if c.group_names_sha
+    then
+      if c.cancel_reviewed
+      then
+        if c.group_reviewed
+        then ok none
+        else ok (some MainPushFault.GroupChanged)
+      else ok (some MainPushFault.CancelsMainPush)
+    else ok (some MainPushFault.GroupWithoutSha)
+  else ok (some MainPushFault.NoConcurrency)
+
 end workflows_domain

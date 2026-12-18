@@ -12,6 +12,7 @@ use workflows_domain::{EVENTS, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
+const LEAN: &str = include_str!("../../../.github/workflows/lean-verify.yml");
 
 fn cli(root: &Path) -> Command {
   static BINARY: OnceLock<PathBuf> = OnceLock::new();
@@ -68,6 +69,7 @@ fn mutate(s: &mut String, from: &str, to: &str) {
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
+  let mut lean = LEAN.to_owned();
   let mut cmd = cli(root);
   match case {
     | "valid" => (),
@@ -87,6 +89,16 @@ fn replay(root: &Path, case: &str) -> bool {
       "      - name: cargo fmt\n        run: cargo fmt --check\n      - name: cargo fmt",
     ),
     | "skip" => mutate(&mut ci, "      - name: cargo clippy\n", "      - name: cargo clippy\n        if: false\n"),
+    | "unguarded" => mutate(&mut lean, "\nconcurrency:\n", "\nx-concurrency:\n"),
+    | "unsharded" => mutate(&mut lean, "format('lean-verify-push-{0}', github.sha)", "'lean-verify-push'"),
+    | "cancelling" => mutate(
+      &mut lean,
+      "cancel-in-progress: ${{ github.event.action == 'synchronize' }}",
+      "cancel-in-progress: true",
+    ),
+    | "regrouped" => {
+      mutate(&mut lean, "format('lean-verify-push-{0}', github.sha)", "format('lean-verify-main-{0}', github.sha)")
+    },
     | "cancelled" | "late" | "lost" | "failed" | "reentrant" | "complete" => {
       let tests = producer(root, "tests");
       let lints = producer(root, "lints");
@@ -116,6 +128,7 @@ fn replay(root: &Path, case: &str) -> bool {
     )
     .unwrap();
   }
+  fs::write(root.join(".github/workflows/lean-verify.yml"), lean).unwrap();
   #[cfg(unix)]
   symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"), root.join("scripts")).unwrap();
   let result = cmd.output().unwrap();
@@ -123,13 +136,28 @@ fn replay(root: &Path, case: &str) -> bool {
     eprintln!("{case}: {}", String::from_utf8_lossy(&result.stderr))
   }
   assert!(matches!(result.status.code(), Some(0 | 1)));
+  let diagnostic = match case {
+    | "unguarded" => Some("lean-verify.yml: a push to main starts it without a concurrency block (#1217)"),
+    | "unsharded" => Some(
+      "lean-verify.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
+       run (#1217)",
+    ),
+    | "cancelling" => {
+      Some("lean-verify.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)")
+    },
+    | "regrouped" => Some("lean-verify.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)"),
+    | _ => None,
+  };
+  if let Some(diagnostic) = diagnostic {
+    assert_eq!(String::from_utf8_lossy(&result.stderr).lines().next(), Some(diagnostic), "{case} names its fault");
+  }
   result.status.success()
 }
 
 fn compare(lose_cancel: bool) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 19);
+  assert_eq!(states.len(), 23);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = env::temp_dir().join(format!("workflow-{}-{index}-{lose_cancel}", id()));

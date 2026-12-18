@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use workflows_domain::{accepts_workflow, action_allowed, should_run_workflows, Policy};
+use workflows_domain::{
+  accepts_workflow, action_allowed, main_push_fault, should_run_workflows, MainPushConcurrency, MainPushFault, Policy,
+};
 
 #[test]
 fn cache_and_completion_truth_table() {
@@ -37,5 +39,25 @@ fn workflow_selection_truth_table() {
   for bits in 0..16 {
     let selected = should_run_workflows(bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
     assert_eq!(selected, matches!(bits, 0 | 2 | 3 | 8..=15), "case {bits}");
+  }
+}
+
+#[test]
+fn main_push_fault_truth_table() {
+  for bits in 0..16 {
+    let fault = main_push_fault(&MainPushConcurrency {
+      block: bits & 1 != 0,
+      group_names_sha: bits & 2 != 0,
+      cancel_reviewed: bits & 4 != 0,
+      group_reviewed: bits & 8 != 0,
+    });
+    let expected = match bits {
+      | 15 => None,
+      | b if b & 1 == 0 => Some(MainPushFault::NoConcurrency),
+      | b if b & 2 == 0 => Some(MainPushFault::GroupWithoutSha),
+      | b if b & 4 == 0 => Some(MainPushFault::CancelsMainPush),
+      | _ => Some(MainPushFault::GroupChanged),
+    };
+    assert_eq!(fault, expected, "case {bits}");
   }
 }

@@ -13,7 +13,9 @@ permissions:
 
 # Never cancel an in-progress run, so a badges push is never interrupted.
 concurrency:
-  group: line-count-${{ github.ref }}
+  group: >-
+    ${{ github.event_name == 'push' && format('line-count-push-{0}', github.sha)
+      || format('line-count-{0}', github.ref) }}
   cancel-in-progress: false
 
 env:

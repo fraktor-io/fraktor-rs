@@ -219,3 +219,66 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
     ),
   ),
 ];
+/// The reviewed concurrency group of every workflow a push to main starts, with whitespace collapsed (#1217).
+/// GitHub keeps at most one pending run per group and ends the replaced one as `cancelled`, so each group gives a
+/// push to main a group of its own by naming `github.sha`.
+pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
+  (
+    "codeql.yml",
+    "${{ github.run_attempt != '1' && format('codeql-rerun-{0}', github.run_id) || github.event_name == 'push' && \
+     format('codeql-push-{0}', github.sha) || format('codeql-{0}', github.event.pull_request.number || github.ref) }}",
+  ),
+  (
+    "codspeed.yml",
+    "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.event.pull_request.draft == false \
+     && format('codspeed-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && \
+     format('codspeed-push-{0}', github.sha) || format('codspeed-run-{0}', github.run_id) }}",
+  ),
+  (
+    "docs-ci.yml",
+    "${{ github.event_name == 'merge_group' && format('docs-ci-merge-group-{0}', github.event.merge_group.head_sha) \
+     || github.event_name == 'pull_request' && github.run_attempt == '1' && format('docs-ci-pr-{0}', \
+     github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/main' && \
+     github.run_attempt == '1' && format('docs-ci-push-main-{0}', github.sha) || format('docs-ci-run-{0}-{1}', \
+     github.run_id, github.run_attempt) }}",
+  ),
+  (
+    "lean-verify.yml",
+    "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('lean-verify-pr-{0}', \
+     github.event.pull_request.number) || (github.event_name == 'schedule' || github.event_name == \
+     'workflow_dispatch') && 'lean-verify-full' || github.event_name == 'push' && format('lean-verify-push-{0}', \
+     github.sha) || format('lean-verify-run-{0}', github.run_id) }}",
+  ),
+  (
+    "line-count.yml",
+    "${{ github.event_name == 'push' && format('line-count-push-{0}', github.sha) || format('line-count-{0}', \
+     github.ref) }}",
+  ),
+  (
+    "pr-readiness.yml",
+    "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || 'pr-readiness' }}",
+  ),
+  (
+    "pr-readiness-tests.yml",
+    "${{ github.event_name == 'push' && format('pr-readiness-tests-push-{0}', github.sha) || \
+     format('pr-readiness-tests-run-{0}', github.run_id) }}",
+  ),
+  (
+    "scorecard.yml",
+    "${{ github.event_name == 'push' && format('scorecard-push-{0}', github.sha) || format('scorecard-{0}', \
+     github.ref) }}",
+  ),
+  (
+    "sonarqube-cloud.yml",
+    "${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || \
+     format('sonarqube-cloud-{0}', github.ref) }}",
+  ),
+  (
+    "security.yml",
+    "${{ github.run_attempt != '1' && format('security-rerun-{0}', github.run_id) || github.event_name == 'push' && \
+     format('security-push-{0}', github.sha) || format('security-{0}', github.event.pull_request.number || \
+     github.ref) }}",
+  ),
+];
+/// The `cancel-in-progress` values that are false on a push, so no run started by a push to main is cancelled.
+pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
