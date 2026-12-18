@@ -1508,7 +1508,7 @@ pub enum fraktor_actor_kernel::kernel::actor::PoolKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ReceiveTimeoutSetting	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ResolveOneError	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError	gap-actor-executor
+pub enum fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dead_letter::AnyDeadLetter<'a>	data-value
@@ -6120,7 +6120,7 @@ pub fraktor_actor_kernel::kernel::actor::ResolveOneError::Refused(ScheduleError)
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::nr_of_instances: usize	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::pool: PoolKind	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::router_dispatcher: Option<String>	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError::WaitTimedOut	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError::WaitTimedOut	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::close_actor_system_timeout: Duration	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::default_phase_timeout: Duration	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::exit_code: i32	gap-actor-executor
@@ -7644,6 +7644,7 @@ pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_ref	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_system	namespace
+pub mod fraktor_actor_kernel::kernel::actor::actor_system::blocking	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown	namespace
 pub mod fraktor_actor_kernel::kernel::actor::address	namespace
 pub mod fraktor_actor_kernel::kernel::actor::dead_letter	namespace

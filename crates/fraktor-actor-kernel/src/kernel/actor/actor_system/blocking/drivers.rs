@@ -20,12 +20,13 @@ use alloc::vec::Vec;
 
 use crate::kernel::execution_host::context_id;
 
-use super::{WaitDeadline, WeakActorSystem};
+use super::WaitDeadline;
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::sync::{LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
-#[path = "wait_drivers_test.rs"]
+#[path = "drivers_test.rs"]
 mod tests;
 
 /// The name of the context of a host that cannot tell contexts apart.

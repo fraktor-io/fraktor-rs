@@ -398,12 +398,12 @@ Column definitions:
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_name_arg.rs:32` | `ActorNameArg` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_name_arg_seal.rs:24` | `ActorNameArgSeal` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_blocking.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_dispatchers.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_fsm_timers.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_guardians.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_selection.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/blocking/waits.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/dispatchers.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/fsm_timers.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/guardians.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/selection.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:92` | `ActorSystem` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/async_drive.rs:32` | `DriveControl`, `DriveTurn`, `DrivenSystem` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), Future/Waker, holds closures |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/configuration.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
@@ -433,16 +433,16 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/pre_restart_exception_tests.rs:56` | `RecordedError`, `RecordedErrors`, `RecordingSink`, `Guardian`, `Escalating`, `Failing`, `AllForOneGuardian`, `Leaf`, `RefusingHookParent`, `FailingPreRestartSibling` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/rejected_execution_exception.rs:32` | `RejectedExecutionException` | Error value | Keep in kernel | — | — | — | Error value without decision logic |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/settings.rs:50` | `Settings` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_system_setup` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/signal_waker.rs:31` | `SignalWaker` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/blocking/signal_waker.rs:31` | `SignalWaker` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/stage4b_tests.rs:60` | `Log`, `RecordedEvent`, `RecordedEvents`, `Worker`, `Parent`, `LateStarter`, `WaitsForItsChild`, `Leaf`, `KeepsItsChild`, `CreatesFromPreRestart`, `FailsPostRestart`, `RecordingSink` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/system_platform.rs:32` | `SystemPlatform` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/system_uid.rs:32` | `SystemUid` | Runtime mechanism | Keep in kernel | — | — | — | `draw` reads an RNG source (external environment). The value itself is an `i64` wrapper without decision logic |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/terminate_and_run.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination_failure.rs:32` | `TerminationFailure` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination_future.rs:44` | `TerminationOutcome`, `TerminationSlot`, `TerminationFuture` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), Future/Waker |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination_wait_error.rs:36` | `TerminationWaitError` | Error value | Keep in kernel | — | — | — | Error value without decision logic |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/wait_deadline.rs:42` | `WaitDeadline` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/wait_drivers.rs:50` | `WaitDrivers` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/blocking/termination_wait_error.rs:36` | `TerminationWaitError` | Error value | Keep in kernel | — | — | — | Error value without decision logic |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/blocking/deadline.rs:42` | `WaitDeadline` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/blocking/drivers.rs:50` | `WaitDrivers` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/weak_actor_system.rs:71` | `WeakActorSystem` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 
 ### 8.6 `kernel/actor/address` (5 files)

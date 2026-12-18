@@ -33,7 +33,7 @@ use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
     actor_system::{
-      actor_system_extensions::ExtensionAccess, actor_system_value::ActorSystem, weak_actor_system::WeakActorSystem,
+      actor_system_value::ActorSystem, extensions::ExtensionAccess, weak_actor_system::WeakActorSystem,
       FatalErrorSettings, InvalidActorSystemNameException, SystemPlatform,
     },
     dead_letter::{AllDeadLetters, DeadLetter, DeadLetterLogLimit, DeadLetterSettings, SuppressedDeadLetter},
@@ -52,7 +52,7 @@ use crate::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 
 #[cfg(test)]
-#[path = "actor_system_startup_test.rs"]
+#[path = "startup_test.rs"]
 mod tests;
 
 /// The protocol of the address a local ported actor system answers on.
