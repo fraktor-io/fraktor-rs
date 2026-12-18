@@ -281,6 +281,19 @@
     ],
     "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
+  "classic-actor-timers": {
+    "mbt": [
+      "actor-timers"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/actor_timers.qnt#invariant"
+    ],
+    "scope": "The classic actor TimerScheduler reached through ActorContext::timers starts keyed single and fixed-delay timers, replaces a timer started again under the same key, cancels by key, and reports is_timer_active. Delivery discards stale owner or generation envelopes, and restart or stop cancels every timer. The actor-timers MBT replays these runs of actor_timers.qnt against a real actor system."
+  },
+  "classic-actor-timers-pending": {
+    "exclude": "pending-issue:#1115",
+    "reason": "Fixed-rate timers, initial delays for repeating timers, and cancel_all are covered only by example tests. #1115 extends actor_timers.qnt and the actor-timers MBT replay to drive them."
+  },
   "classic-cached-adapter": {
     "mbt": [
       "classic-actor-system-to-typed"
