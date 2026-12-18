@@ -2893,6 +2893,7 @@ class LineCountWorkflowTests(unittest.TestCase):
                 ["bash", "-c", step["run"]],
                 cwd=ROOT,
                 env={**env, **step_env},
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -3059,7 +3060,9 @@ def _run_publish(
     )
     log = root / "git-argv.log"
     if not log.exists():
-        found = subprocess.run(["bash", "-c", "type -a git"], env=env, capture_output=True, text=True, check=False)
+        found = subprocess.run(
+            ["bash", "-c", "type -a git"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
+        )
         raise AssertionError(f"git shim never ran:\n{found.stdout}{found.stderr}\n{res.stdout}{res.stderr}")
     assert TOKEN not in log.read_text(encoding="utf-8") + res.stdout + res.stderr
     return res
