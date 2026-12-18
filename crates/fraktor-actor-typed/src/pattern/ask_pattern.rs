@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 
 use crate::{
   actor_ref::ActorRef,
-  internal::adapter::ClassicRef,
+  internal::adapter::classic::ClassicRef,
   pattern::{StatusReply, TypedAskFuture, TypedStatusAskFuture},
   scheduler::Scheduler,
 };

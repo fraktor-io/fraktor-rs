@@ -8,8 +8,7 @@
   "fixture": "crates/fraktor-stream-kernel/tests/window_limit_ops_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
-    "stream-window-limit-ops-early-drop",
-    "stream-window-limit-ops-late-take"
+    "stream-window-limit-ops-mutants"
   ],
   "package": "fraktor-stream-kernel",
   "target": "window_limit_ops_mbt_test",

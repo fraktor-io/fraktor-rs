@@ -26,7 +26,7 @@ use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
 use crate::{
   actor_ref::{actor_ref_resolver_id::ActorRefResolverId, ActorRef},
-  internal::adapter::ClassicRef,
+  internal::adapter::classic::ClassicRef,
 };
 
 const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";

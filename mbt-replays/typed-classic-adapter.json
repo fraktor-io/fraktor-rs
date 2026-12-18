@@ -19,7 +19,7 @@
     "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter_state.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/typed_children.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/classic_message_ref.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/classic/message_ref.rs",
     "crates/fraktor-actor-typed/src/adapter/classic_actor_ref_ops.rs",
     "crates/fraktor-actor-typed/src/adapter/classic_actor_system_ops.rs",
     "crates/fraktor-actor-typed/src/adapter/props_adapter.rs",

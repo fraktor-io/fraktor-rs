@@ -639,6 +639,27 @@
     ],
     "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
   },
+  "fsm-handle-reentry": {
+    "mbt": [
+      "fsm-handle-reentry"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_handle_reentry.qnt#invariant"
+    ],
+    "scope": "FsmHandle snapshot and state-name operations run user Clone, PartialEq, Drop, and data-cloner callbacks outside the handle lock and publish snapshots only after user code completes."
+  },
+  "fsm-test-support-control": {
+    "mbt": [
+      "test-fsm-ref",
+      "fsm-timing-boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#invariant",
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#syncSetStateKeepsReservations",
+      "crates/fraktor-actor/specs/fsm_timing.qnt#invariant"
+    ],
+    "scope": "FsmHandle synchronous set_state, sentinel ordering, timer and state-timer mirror records, lifecycle markers, and FsmDataSlot single-use transfer exercised through TestFsmRef and FSM timing MBT replays."
+  },
   "fsm-transition": {
     "lean": [
       "tools/lean/FsmTransition/Proofs.lean#termination_decision_refines",
@@ -2664,6 +2685,15 @@
       "crates/fraktor-stream-kernel/specs/virtual_publisher.qnt#invariant"
     ],
     "scope": "登録順による引き渡しと後続購読者の拒否を照合する。"
+  },
+  "stream-window-limit-ops": {
+    "mbt": [
+      "stream-window-limit-ops"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/window_limit_ops.qnt#invariant"
+    ],
+    "scope": "GroupedWeighted threshold flush and completion flush, GroupedAdjacentByWeighted key-change split and completion flush, Sliding windows and the partial-window flush on completion with step greater than n, and Intersperse start, inject and end delimiters, replayed step by step on the interpreter."
   },
   "stream-wire-tap-branch-decision": {
     "lean": [
