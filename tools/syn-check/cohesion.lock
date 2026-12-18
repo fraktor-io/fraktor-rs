@@ -9,7 +9,6 @@ crates/fraktor-actor-kernel/src/kernel/routing - 32 #1082
 crates/fraktor-stream-kernel/src/async_time - 30 #1083
 crates/fraktor-stream-kernel/src/kernel/graph_ops - 41 #1083
 crates/fraktor-stream-kernel/src/kernel/operators - 31 #1083
-crates/fraktor-stream-kernel-domain/src/port port 7 #1083
 crates/fraktor-stream-testkit/src/testkit - 28 #1083
 crates/fraktor-stream-testkit/src/testkit graph 9 #1083
 crates/fraktor-testkit/src/test_kit test 6 #1084
