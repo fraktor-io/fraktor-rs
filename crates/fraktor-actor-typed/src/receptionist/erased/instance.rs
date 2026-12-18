@@ -28,7 +28,7 @@ pub(crate) struct ServiceInstance {
 }
 
 impl ServiceInstance {
-  pub(super) fn new<T: Send + 'static>(actor: ActorRef<T>) -> Self {
+  pub(crate) fn new<T: Send + 'static>(actor: ActorRef<T>) -> Self {
     Self { actor: actor.to_nothing(), typed: Arc::new(actor) }
   }
 
@@ -36,7 +36,7 @@ impl ServiceInstance {
     &self.actor
   }
 
-  pub(super) fn typed<T: Send + 'static>(&self) -> ActorRef<T> {
+  pub(crate) fn typed<T: Send + 'static>(&self) -> ActorRef<T> {
     self.typed.downcast_ref::<ActorRef<T>>().expect("the key matches this actor's protocol").clone()
   }
 }
