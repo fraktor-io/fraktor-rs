@@ -54,14 +54,21 @@ impl SubDemand {
     self.cancelled = true;
     self.waker.take()
   }
+
+  /// Spends the pending pull, unless the stage has cancelled the source.
+  fn claim(&mut self) -> bool {
+    let claimed = self.pulled && !self.cancelled;
+    self.pulled = false;
+    claimed
+  }
 }
 
 /// Sink side of the inner source that [`SwitchStage`](super::SwitchStage) is currently switched
 /// to.
 ///
 /// The stage owns the demand. It pulls one element at a time and cancels the source by releasing
-/// the demand when the next source arrives or when it stops. Whatever the source sends after that
-/// are dropped by the stage.
+/// the demand when the next source arrives or when it stops. The stage drops whatever the source
+/// sends after that, and whatever it sends after completing or failing (`SubSinkInlet`).
 pub struct SwitchSubSink<T> {
   generation: u64,
   demand: Weak<LockCell<SubDemand>>,
@@ -83,15 +90,19 @@ impl<T: Send + 'static> SwitchSubSink<T> {
     let Some(demand) = self.demand.upgrade() else {
       return Poll::Ready(false);
     };
+    // The waker is cloned and dropped outside the lock, so a waker that polls this source again
+    // from its clone or drop cannot re-enter the demand lock.
+    let mut waiting = Some(cx.waker().clone());
     let (ready, replaced) = demand.with(|demand| {
       if demand.cancelled {
         (Some(false), None)
       } else if demand.pulled {
         (Some(true), None)
       } else {
-        (None, demand.waker.replace(cx.waker().clone()))
+        (None, mem::replace(&mut demand.waker, waiting.take()))
       }
     });
+    drop(waiting);
     drop(replaced);
     ready.map_or(Poll::Pending, Poll::Ready)
   }
@@ -99,8 +110,7 @@ impl<T: Send + 'static> SwitchSubSink<T> {
   /// Sends `element` for the pending pull and returns `true`. Without a pending pull, or after
   /// cancellation, drops `element` and returns `false`.
   pub fn push(&self, element: T) -> bool {
-    let pulled =
-      self.demand.upgrade().is_some_and(|demand| demand.with(|demand| mem::replace(&mut demand.pulled, false)));
+    let pulled = self.demand.upgrade().is_some_and(|demand| demand.with(SubDemand::claim));
     if pulled {
       self.events.invoke((self.generation, SubstreamEvent::Element(element)));
     }
@@ -112,7 +122,8 @@ impl<T: Send + 'static> SwitchSubSink<T> {
     self.events.invoke((self.generation, SubstreamEvent::Complete));
   }
 
-  /// Fails this source, which fails the stage while it is still switched to it.
+  /// Fails this source, which fails the stage while it is still switched to it and this source
+  /// has not completed.
   pub fn fail(&self, error: StreamError) {
     self.events.invoke((self.generation, SubstreamEvent::Fail(error)));
   }

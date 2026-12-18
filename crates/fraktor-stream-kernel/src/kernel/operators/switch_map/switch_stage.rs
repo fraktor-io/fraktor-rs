@@ -150,7 +150,10 @@ impl<T: Send + 'static> Switch<T> {
     generation: u64,
     event: SubstreamEvent<T>,
   ) -> Result<(), StreamError> {
-    let Some(current) = self.current.as_mut().filter(|current| current.generation == generation) else {
+    // The stage drops what a superseded source sends, and what the current one sends after closing
+    // (`SubSinkInlet` ignores everything once closed).
+    let Some(current) = self.current.as_mut().filter(|current| current.generation == generation && !current.closed)
+    else {
       drop(event);
       return Ok(());
     };

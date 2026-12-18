@@ -22,13 +22,15 @@ extern crate fraktor_actor;
 use std::{
   boxed::Box,
   collections::{BTreeMap, VecDeque},
-  format,
+  format, mem, ptr,
   string::String,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    Arc, Mutex,
+    mpsc, Arc, Mutex,
   },
-  task::{Context, Poll, Wake, Waker},
+  task::{Context, Poll, RawWaker, RawWakerVTable, Wake, Waker},
+  thread,
+  time::Duration,
   vec,
   vec::Vec,
 };
@@ -36,7 +38,7 @@ use std::{
 use fraktor_stream_kernel_domain::port::PortPhase;
 use serde::Deserialize;
 
-use super::{switch_logic, InnerSource, SharedCore, Switch, SwitchStage, SwitchSubSink};
+use super::{switch_logic, InnerSource, SharedCore, SubDemand, Switch, SwitchStage, SwitchSubSink};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -44,6 +46,7 @@ use crate::kernel::{
   operators::FlowStage,
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  tests::TestTime,
 };
 
 const IN: InletId = InletId::new(0);
@@ -131,8 +134,10 @@ struct Probe {
   subs: Arc<Mutex<Vec<SwitchSubSink<u64>>>>,
   signals: Arc<Mutex<Signals>>,
   main_cancelled: Arc<AtomicBool>,
-  // Async inputs each in-flight event of a cancelled source queued in the interpreter.
-  stale: VecDeque<usize>,
+  // The spec's `staleEvents`: events a superseded source has in flight and the stage has not
+  // received yet, as (index in `subs`, generation of its elements). `staleEventDropped` sends them
+  // through that source's real sink, so nothing stale waits in the interpreter between steps.
+  stale: VecDeque<(usize, u64)>,
 }
 
 impl Probe {
@@ -164,23 +169,22 @@ impl Probe {
     call(self.subs.lock().unwrap().last().expect("no inner source"))
   }
 
-  // A switch away from a live source leaves its next element, if pulled, and its completion in
-  // flight; both reach the stage only after it has switched.
-  fn send_stale_events(&mut self) {
-    let Some(pulled) = self.subs.lock().unwrap().last().map(pull_state) else {
+  // A switch away from a live source leaves its next element and its completion in flight.
+  fn leave_stale_events(&mut self) {
+    let subs = self.subs.lock().unwrap();
+    let Some(index) = subs.len().checked_sub(1) else {
       return;
     };
-    if pulled == Poll::Ready(false) || self.stale.len() == MAX_STALE {
+    if pull_state(&subs[index]) == Poll::Ready(false) || self.stale.len() == MAX_STALE {
       return;
     }
-    let latest = self.signals.lock().unwrap().latest;
-    let element = self.current_sub(|sub| sub.push(latest));
-    self.current_sub(SwitchSubSink::complete);
-    self.stale.push_back(1 + usize::from(element));
+    drop(subs);
+    let generation = self.signals.lock().unwrap().latest;
+    self.stale.push_back((index, generation));
   }
 
   fn push_main(&mut self, source: InnerSource<u64>) {
-    self.send_stale_events();
+    self.leave_stale_events();
     self.graph.with_stage_context(0, |cx| cx.push(OUT, source)).unwrap().unwrap();
   }
 
@@ -197,9 +201,17 @@ impl Probe {
     assert_eq!(self.graph.run_async_inputs(1, 100), 1);
   }
 
+  // The cancelled source has no demand left, so its element is refused at its sink. Its
+  // completion reaches the stage, which drops it by generation, or the interpreter discards it
+  // once the stage has stopped.
   fn deliver_stale(&mut self) {
-    let inputs = self.stale.pop_front().expect("no stale event in flight");
-    self.graph.run_async_inputs(inputs, 100);
+    let (index, generation) = self.stale.pop_front().expect("no stale event in flight");
+    let subs = self.subs.lock().unwrap();
+    assert!(!subs[index].push(generation), "a superseded source kept its demand");
+    subs[index].complete();
+    drop(subs);
+    let stopped = self.graph.stage(1).is_finalized();
+    assert_eq!(self.graph.run_async_inputs(1, 100), usize::from(!stopped));
   }
 
   fn drive(&mut self, action: &str) {
@@ -278,6 +290,7 @@ fn replay(rows: &[Row]) -> Option<(usize, State)> {
   let mut probe = Probe::new();
   for (index, row) in rows.iter().enumerate() {
     probe.drive(&row.action);
+    assert!(probe.graph.async_inputs().is_empty(), "a callback is left queued after {}", row.action);
     let actual = probe.observe();
     let pulled = probe.subs.lock().unwrap().last().is_some_and(|sub| pull_state(sub) == Poll::Ready(true));
     if actual != row.st || pulled != sub_push_enabled(&row.st) {
@@ -407,4 +420,117 @@ fn stage_built_through_flow_stage_emits_only_the_latest_source_and_completes_aft
   }
   let state = probe.observe();
   assert_eq!((state.stage, state.emitted, state.emitted_stale, state.live_subs), (1, 1, 0, 0));
+}
+
+// `mainPush`, `mainPush`, `subPush`, `staleEventDropped`: a valid `switch_map.qnt` order that
+// none of its runs takes, with each state as the spec computes it.
+#[test]
+fn stale_events_left_behind_a_later_push_are_still_dropped() {
+  let init = State {
+    stage: 0,
+    up_closed: false,
+    in_pulled: true,
+    gen: 0,
+    cur_active: false,
+    sub_avail: false,
+    sub_closed: false,
+    live_subs: 0,
+    demand: false,
+    emitted: 0,
+    stale_events: 0,
+    emitted_stale: 0,
+  };
+  let first = State { gen: 1, cur_active: true, live_subs: 1, ..init.clone() };
+  let second = State { gen: 2, stale_events: 1, ..first.clone() };
+  let pushed = State { sub_avail: true, ..second.clone() };
+  let dropped = State { stale_events: 0, ..pushed.clone() };
+  let rows: Vec<Row> =
+    [("init", init), ("mainPush", first), ("mainPush", second), ("subPush", pushed), ("staleEventDropped", dropped)]
+      .into_iter()
+      .map(|(action, st)| Row { action: String::from(action), st })
+      .collect();
+  assert_eq!(replay(&rows), None);
+}
+
+#[test]
+fn element_in_flight_when_its_source_is_superseded_is_dropped() {
+  let mut probe = Probe::new();
+  for action in ["init", "mainPush", "downstreamPull"] {
+    probe.drive(action);
+  }
+  assert!(probe.current_sub(|sub| sub.push(1)));
+  probe.drive("mainPush");
+  assert_eq!(probe.graph.run_async_inputs(1, 100), 1);
+  let state = probe.observe();
+  assert_eq!((state.emitted, state.emitted_stale, state.demand, state.cur_active), (0, 0, true, true));
+}
+
+#[test]
+fn failure_after_completion_keeps_the_waiting_element() {
+  let mut probe = Probe::new();
+  for action in ["init", "mainPush", "subPush", "subFinish"] {
+    probe.drive(action);
+  }
+  probe.current_sub(|sub| sub.fail(StreamError::from_message("late failure")));
+  assert_eq!(probe.graph.run_async_inputs(1, 100), 1);
+  let state = probe.observe();
+  assert_eq!((state.stage, state.sub_avail, state.sub_closed), (0, true, true));
+  probe.drive("downstreamPull");
+  let state = probe.observe();
+  assert_eq!((state.stage, state.emitted, state.cur_active), (0, 1, false));
+}
+
+#[test]
+fn cancellation_wins_over_a_pending_pull() {
+  let mut probe = Probe::new();
+  probe.drive("init");
+  probe.drive("mainPush");
+  assert_eq!(probe.current_sub(pull_state), Poll::Ready(true));
+  let waiting =
+    probe.core.run(|switch| Ok(switch.current.as_ref().map(|current| current.demand.with(SubDemand::cancel))));
+  assert!(matches!(waiting, Ok(Some(None))));
+  assert!(!probe.current_sub(|sub| sub.push(1)));
+  assert_eq!(probe.current_sub(pull_state), Poll::Ready(false));
+}
+
+fn noop_raw_waker(_: *const ()) -> RawWaker {
+  RawWaker::new(ptr::null(), &NOOP_VTABLE)
+}
+
+fn ignore_raw_waker(_: *const ()) {}
+
+static NOOP_VTABLE: RawWakerVTable =
+  RawWakerVTable::new(noop_raw_waker, ignore_raw_waker, ignore_raw_waker, ignore_raw_waker);
+
+// Cloning this waker polls the source it belongs to again, as a waker that checks its source
+// before parking may do.
+fn repolling_clone(data: *const ()) -> RawWaker {
+  // SAFETY: `data` is the `SwitchSubSink` the polling thread keeps alive while it polls.
+  let sub = unsafe { &*data.cast::<SwitchSubSink<u64>>() };
+  assert_eq!(pull_state(sub), Poll::Pending);
+  noop_raw_waker(data)
+}
+
+static REPOLLING_VTABLE: RawWakerVTable =
+  RawWakerVTable::new(repolling_clone, ignore_raw_waker, ignore_raw_waker, ignore_raw_waker);
+
+#[test]
+fn waker_that_polls_its_source_while_cloned_does_not_deadlock() {
+  let mut probe = Probe::new();
+  for action in ["init", "mainPush", "subPush"] {
+    probe.drive(action);
+  }
+  let sub = Arc::new(probe.subs.lock().unwrap().remove(0));
+  let (sent, received) = mpsc::channel();
+  thread::spawn(move || {
+    // SAFETY: the vtable never frees `data`, and `sub` outlives the waker built from it.
+    let waker = unsafe { Waker::from_raw(RawWaker::new(Arc::as_ptr(&sub).cast(), &REPOLLING_VTABLE)) };
+    sent.send(sub.poll_pull(&mut Context::from_waker(&waker))).unwrap();
+  });
+  let polled = received.recv_timeout(TestTime::dilated(Duration::from_secs(5)));
+  if polled.is_err() {
+    // A deadlocked poll holds the demand lock for good, so dropping the stage would spin as well.
+    mem::forget(probe);
+  }
+  assert_eq!(polled, Ok(Poll::Pending));
 }
