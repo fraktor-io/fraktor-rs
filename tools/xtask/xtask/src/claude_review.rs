@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask claude-review gate|post`: the trusted half of the advisory Claude review workflow.
+//! `xtask claude-review gate|post|order|next`: the trusted half of the advisory Claude review workflow.
 //! `gate` runs before any pull request code is checked out and never sees the API key, only
 //! whether it is set. `post` publishes the model's summary through `comment`, never verbatim.
-use claude_review_domain::{comment, decide, in_scope, is_sha, marks, Association, Decision, Request, Trigger};
+//! `order` lists which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
+//! 60 seconds, and `next` decides after each attempt whether to try the next key.
+use claude_review_domain::{
+  classify, comment, decide, in_scope, is_key_error, is_sha, marks, next_step, try_order, Association, Decision,
+  KeyChoice, KeyOrder, Outcome as Attempt, Request, Step, Tried, Trigger,
+};
 use serde_json::{Deserializer, Value};
 use std::{
   env,
@@ -19,7 +24,9 @@ pub(super) fn execute(args: &[String]) -> Outcome {
   match args {
     | [mode] if mode == "gate" => gate(),
     | [mode] if mode == "post" => post(),
-    | _ => Err("expected claude-review gate|post".into()),
+    | [mode] if mode == "order" => output(&order_lines(order_from_env()?)),
+    | [mode] if mode == "next" => next(),
+    | _ => Err("expected claude-review gate|post|order|next".into()),
   }
 }
 
@@ -85,10 +92,11 @@ fn gate() -> Outcome {
   let trigger = trigger(&name, &event)?;
   let number = event["pull_request"]["number"].as_u64().or(event["issue"]["number"].as_u64()).ok_or("no number")?;
   let on_pull_request = trigger != Trigger::Comment || event["issue"]["pull_request"].is_object();
+  let order = order_from_env()?;
   let mut request = Request {
     trigger,
     association: association(&event),
-    key_present: env::var("KEY_PRESENT")? == "true",
+    key_present: order.first != KeyChoice::NoKey,
     on_pull_request,
     mentioned: event["comment"]["body"].as_str().is_some_and(|body| body.contains("@claude")),
     same_repository: false,
@@ -116,13 +124,87 @@ fn gate() -> Outcome {
     return output(&[("run", "false".into()), ("reason", decision.code().into())]);
   }
   let pull = found.ok_or("review without a pull request")?;
-  output(&[
+  let mut lines = vec![
     ("run", "true".into()),
     ("reason", decision.code().into()),
     ("number", number.to_string()),
     ("sha", pull.sha),
     ("base", pull.base),
-  ])
+  ];
+  lines.extend(order_lines(order));
+  output(&lines)
+}
+
+fn key_set(index: u8) -> Result<bool, Box<dyn Error>> {
+  match env::var(format!("KEY_{index}_SET"))?.as_str() {
+    | "true" => Ok(true),
+    | "false" => Ok(false),
+    | other => Err(format!("KEY_{index}_SET must be true or false, not {other:?}").into()),
+  }
+}
+
+/// The try order for `UNIX_SECONDS` and whether each of `CLAUDE_API_KEY_1` to
+/// `CLAUDE_API_KEY_3` is registered. Only the presence flags are read, never a secret.
+fn order_from_env() -> Result<KeyOrder, Box<dyn Error>> {
+  let unix_seconds: u64 = env::var("UNIX_SECONDS")?.parse()?;
+  Ok(try_order(unix_seconds, key_set(1)?, key_set(2)?, key_set(3)?))
+}
+
+/// `order=a,b,c` plus one output per place, which the attempt steps read their key index from.
+fn order_lines(order: KeyOrder) -> Vec<(&'static str, String)> {
+  let codes = [order.first.code(), order.second.code(), order.third.code()];
+  vec![
+    ("order", codes.join(",")),
+    ("key_1", codes[0].into()),
+    ("key_2", codes[1].into()),
+    ("key_3", codes[2].into()),
+  ]
+}
+
+fn parse_order(text: &str) -> Result<KeyOrder, Box<dyn Error>> {
+  let places: Vec<KeyChoice> =
+    text.split(',').map(|code| KeyChoice::parse(code).ok_or(format!("invalid key {code:?}"))).collect::<Result<_, _>>()?;
+  let [first, second, third] = places[..] else { return Err("ORDER needs three places".into()) };
+  Ok(KeyOrder { first, second, third })
+}
+
+/// Whether the attempt's execution log reports an SDK error that the key caused.
+fn key_failed(execution_file: &str) -> bool {
+  let Ok(text) = fs::read(execution_file) else { return false };
+  let Ok(Value::Array(messages)) = serde_json::from_slice::<Value>(&text) else { return false };
+  messages.iter().any(|message| {
+    let reported = message["type"] == "assistant" || (message["type"] == "system" && message["subtype"] == "api_retry");
+    reported && message["error"].as_str().is_some_and(is_key_error)
+  })
+}
+
+/// After attempt `TRIED`, decides from its `CONCLUSION` and `EXECUTION_FILE` whether to try the
+/// next key. Writes `go`, `key` and `reason`, and records why a run ends in the job summary.
+fn next() -> Outcome {
+  let order = parse_order(&env::var("ORDER")?)?;
+  let tried = match env::var("TRIED")?.as_str() {
+    | "0" => Tried::Zero,
+    | "1" => Tried::One,
+    | "2" => Tried::Two,
+    | "3" => Tried::Three,
+    | other => return Err(format!("TRIED must be 0 to 3, not {other:?}").into()),
+  };
+  let succeeded = env::var("CONCLUSION").unwrap_or_default() == "success";
+  let last = if tried == Tried::Zero { Attempt::Reviewed } else {
+    classify(succeeded, key_failed(&env::var("EXECUTION_FILE").unwrap_or_default()))
+  };
+  match next_step(order, tried, last) {
+    | Step::Try(key) => output(&[("go", "true".into()), ("key", key.code().into()), ("reason", "try".into())]),
+    | step => {
+      if step != Step::Reviewed {
+        println!("::notice title=Claude Review::{}", step.reason());
+      }
+      if let Ok(summary) = env::var("GITHUB_STEP_SUMMARY") {
+        writeln!(OpenOptions::new().append(true).create(true).open(summary)?, "Claude Review: {}", step.reason())?;
+      }
+      output(&[("go", "false".into()), ("key", "none".into()), ("reason", step.reason().into())])
+    },
+  }
 }
 
 fn post() -> Outcome {

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/claude_review_keys.qnt",
+  "main": "claude_review_keys",
+  "invariant": "safe",
+  "max_steps": 14,
+  "timeout_sec": 120,
+  "full_max_steps": 28,
+  "full_timeout_sec": 240
+}

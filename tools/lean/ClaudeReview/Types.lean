@@ -66,4 +66,61 @@ structure Request where
   in_scope : Bool
   reviewed : Bool
 
+/-- [claude_review_domain::KeyChoice]
+    Source: 'claude-review-domain/src/lib.rs', lines 223:0-228:1
+    Visibility: public -/
+@[discriminant isize]
+inductive KeyChoice where
+| Key1 : KeyChoice
+| Key2 : KeyChoice
+| Key3 : KeyChoice
+| NoKey : KeyChoice
+
+/-- [claude_review_domain::KeyOrder]
+    Source: 'claude-review-domain/src/lib.rs', lines 232:0-236:1
+    Visibility: public -/
+structure KeyOrder where
+  first : KeyChoice
+  second : KeyChoice
+  third : KeyChoice
+
+/-- [claude_review_domain::Shift]
+    Source: 'claude-review-domain/src/lib.rs', lines 240:0-244:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Shift where
+| Zero : Shift
+| One : Shift
+| Two : Shift
+
+/-- [claude_review_domain::Tried]
+    Source: 'claude-review-domain/src/lib.rs', lines 323:0-328:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Tried where
+| Zero : Tried
+| One : Tried
+| Two : Tried
+| Three : Tried
+
+/-- [claude_review_domain::Outcome]
+    Source: 'claude-review-domain/src/lib.rs', lines 332:0-336:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Outcome where
+| Reviewed : Outcome
+| KeyFailure : Outcome
+| OtherFailure : Outcome
+
+/-- [claude_review_domain::Step]
+    Source: 'claude-review-domain/src/lib.rs', lines 340:0-346:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Step where
+| Try : KeyChoice → Step
+| Reviewed : Step
+| Stopped : Step
+| Exhausted : Step
+| Unconfigured : Step
+
 end claude_review_domain

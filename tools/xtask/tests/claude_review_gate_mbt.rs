@@ -103,7 +103,10 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
     .env("GITHUB_EVENT_PATH", root.join("event.json"))
     .env("GITHUB_REPOSITORY", REPO)
     .env("GITHUB_OUTPUT", root.join("output"))
-    .env("KEY_PRESENT", key)
+    .env("KEY_1_SET", key)
+    .env("KEY_2_SET", "false")
+    .env("KEY_3_SET", "false")
+    .env("UNIX_SECONDS", "0")
     .output()
     .unwrap();
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
