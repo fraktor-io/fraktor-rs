@@ -261,9 +261,11 @@ fn replay(rows: &[Row<Action, State>]) -> Option<Mismatch<Action, State>> {
 
 #[test]
 fn bidi_coupled_flow_runs_replay() {
-  for (name, rows) in load(include_str!("bidi_coupled_flow_traces.json")) {
-    assert_eq!(replay(&rows), None, "{name}");
-  }
+  let diverged: Vec<(String, Mismatch<Action, State>)> = load(include_str!("bidi_coupled_flow_traces.json"))
+    .into_iter()
+    .filter_map(|(name, rows)| replay(&rows).map(|diff| (name, diff)))
+    .collect();
+  assert_eq!(diverged, Vec::new());
 }
 
 #[test]
@@ -300,16 +302,10 @@ fn bidi_coupled_flow_rejects_broken_modes() {
       let divergence = replay(&rows).expect("broken fixture must diverge");
       assert_eq!(divergence.step, 1, "{name}");
       assert_eq!(divergence.action, action, "{name}");
-      assert_eq!(
-        (divergence.expected.ch1_state, divergence.expected.ch2_state, divergence.expected.stage_state),
-        expected,
-        "{name}"
-      );
-      assert_eq!(
-        (divergence.actual.ch1_state, divergence.actual.ch2_state, divergence.actual.stage_state),
-        actual,
-        "{name}"
-      );
+      let (ch1_state, ch2_state, stage_state) = actual;
+      assert_eq!(divergence.actual, State { ch1_state, ch2_state, stage_state, ..divergence.actual.clone() }, "{name}");
+      let (ch1_state, ch2_state, stage_state) = expected;
+      assert_eq!(divergence.expected, State { ch1_state, ch2_state, stage_state, ..divergence.actual }, "{name}");
     }
   }
 }

@@ -16,9 +16,9 @@ pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::read_frames_into(
 pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
-pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	gap-host-sync
-pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	gap-host-sync
-pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	gap-host-sync
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-condvar-thread-pool-factories-pending
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-condvar-thread-pool-factories-pending
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-condvar-thread-pool-factories-pending
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::autoreceive(&self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::defaults() -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::event_stream(&self) -> bool	gap-actor-executor
@@ -889,20 +889,20 @@ pub const fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuff
 pub const fn fraktor_stream_kernel::kernel::buffer::RingCursor::id(self) -> u64	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::buffer::RingCursor::new(id: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::compression::InflateDecoderStep::phase(&self) -> InflatePhase	stream-compression-stage
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::auto_flush(&self) -> bool	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::dictionary(&self) -> Option<&ZstdDictionary>	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::level(&self) -> i32	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::new() -> Self	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::window_log(&self) -> i32	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::dictionary(&self) -> Option<&ZstdDictionary>	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::max_bytes_per_chunk(&self) -> i32	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::new() -> Self	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::window_log_max(&self) -> i32	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::dictionary(&self) -> &ByteString	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::from_parts(dictionary: ByteString, level: Option<i32>, offset: Option<i32>, length: Option<i32>) -> Self	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::length(&self) -> Option<i32>	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::level(&self) -> Option<i32>	stream-compression-settings
-pub const fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::offset(&self) -> Option<i32>	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::auto_flush(&self) -> bool	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::dictionary(&self) -> Option<&ZstdDictionary>	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::level(&self) -> i32	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::new() -> Self	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::window_log(&self) -> i32	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::dictionary(&self) -> Option<&ZstdDictionary>	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::max_bytes_per_chunk(&self) -> i32	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::new() -> Self	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::window_log_max(&self) -> i32	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::dictionary(&self) -> &ByteString	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::from_parts(dictionary: ByteString, level: Option<i32>, offset: Option<i32>, length: Option<i32>) -> Self	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::length(&self) -> Option<i32>	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::level(&self) -> Option<i32>	stream-compression-settings
+pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::offset(&self) -> Option<i32>	stream-compression-settings
 pub const fn fraktor_stream_kernel::kernel::dsl::Flow::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Attributes	gap-stream-dsl
@@ -1827,22 +1827,22 @@ pub fn fraktor_actor_adaptor_std::ChannelBoundary::exit_on_fatal_error(&self) ->
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::monotonic_time(&self) -> Duration	gap-host-sync
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::new() -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::wake_signal(&self) -> Arc<dyn WakeSignal>	gap-host-sync
-pub fn fraktor_actor_adaptor_std::CondvarQueueCondition::new() -> Self	gap-host-sync
-pub fn fraktor_actor_adaptor_std::CondvarSignal::new() -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::close(&self)	gap-host-sync
 pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::start<S: SchedulerTick + 'static>(scheduler: StdArc<S>) -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::SenderThreadTrampoline::new() -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::StdThreadFactory::new(name: &str) -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::SystemClock::new() -> Self	gap-host-sync
-pub fn fraktor_actor_adaptor_std::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	gap-host-sync
-pub fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::default_dispatcher() -> Self	gap-host-sync
-pub fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::internal_dispatcher() -> Self	gap-host-sync
+pub fn fraktor_actor_adaptor_std::condvar::CondvarQueueCondition::new() -> Self	std-condvar-queue-condition
+pub fn fraktor_actor_adaptor_std::condvar::CondvarSignal::new() -> Self	std-condvar-signal
 pub fn fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration::new() -> Result<Self, UnsupportedHostDnsPlatformError>	gap-host-sync
 pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::new(policy: IdGeneratorPolicy) -> Result<Self, UnsupportedIdGeneratorPolicyError>	gap-host-sync
 pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::policy(&self) -> IdGeneratorPolicy	gap-host-sync
 pub fn fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError::policy(&self) -> IdGeneratorPolicy	gap-host-sync
-pub fn fraktor_actor_adaptor_std::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	gap-host-sync
 pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> Arc<dyn ShutdownHooks>	coordinated-shutdown-hooks
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-thread-pool-executor
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_dispatcher() -> Self	std-condvar-thread-pool-factories-pending
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::internal_dispatcher() -> Self	std-condvar-thread-pool-factories-pending
+pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-condvar-thread-pool-factories-pending
 pub fn fraktor_actor_adaptor_std::user_name() -> Option<String>	gap-host-sync
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::new() -> Self	tokio-channel
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::signal(&self) -> Arc<TokioSignal>	tokio-channel
@@ -3771,45 +3771,45 @@ pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::spawned_classic_c
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: Box<dyn Any + Send>)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::cancel_all_timers(&mut self)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::forget_behavior_on_failure(&mut self)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::log(&self) -> &dyn ActorLogger	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>) -> ActorRef<Box<dyn Any + Send>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::nesting_depth(&self) -> usize	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::now_monotonic(&self) -> Duration	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::on_unhandled(&mut self, message: Box<dyn Any + Send>)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>)	typed-pipe-to-self
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::restart_stash_capacity(&self) -> usize	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::schedule_once_erased(&mut self, delay: Duration, target: &ActorRef<Infallible>, payload: Box<dyn ScheduleOncePayload>) -> Arc<dyn Cancellable>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::self_ref(&self) -> ActorRef<Box<dyn Any + Send>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::set_logger_name(&mut self, name: &str)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::set_receive_timeout_erased(&mut self, timeout: Duration, message: Arc<dyn Any + Send + Sync>, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>)	typed-receive-timeout
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::spawn_child(&mut self, behavior: ChildBehavior, name: Option<&str>, props: Props) -> ActorRef<Box<dyn Any + Send>>	typed-spawn-props
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::spawn_message_adapter_erased(&mut self, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>, name: Option<&str>) -> ActorRef<Box<dyn Any + Send>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::stop_child(&mut self, child: &ActorRef<Infallible>)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self, _expected_type: TypeId, _expected_depth: usize) -> Option<Box<dyn Any + Send>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::timer_scheduler_erased(&mut self, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>) -> Arc<dyn TimerSchedulerImpl<Arc<dyn Any + Send + Sync>>>	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::watch_ref_with_described(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool, _describe: fn (Option<&(dyn Any + Send)>, &mut fmt::Formatter<'_>) -> fmt::Result)	typed-watch-failure-text
-pub fn fraktor_actor_typed::internal::context::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	gap-typed-runtime
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::log(&self) -> &dyn ActorLogger	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::nesting_depth(&self) -> usize	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::now_monotonic(&self) -> Duration	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_unhandled(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>)	typed-pipe-to-self
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::restart_stash_capacity(&self) -> usize	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_once_erased(&mut self, delay: Duration, target: &ActorRef<Infallible>, payload: Box<dyn ScheduleOncePayload>) -> Arc<dyn Cancellable>	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::self_ref(&self) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::set_logger_name(&mut self, name: &str)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::set_receive_timeout_erased(&mut self, timeout: Duration, message: Arc<dyn Any + Send + Sync>, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>)	typed-receive-timeout
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn_child(&mut self, behavior: ChildBehavior, name: Option<&str>, props: Props) -> ActorRef<Box<dyn Any + Send>>	typed-spawn-props
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn_message_adapter_erased(&mut self, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>, name: Option<&str>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::stop_child(&mut self, child: &ActorRef<Infallible>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self, _expected_type: TypeId, _expected_depth: usize) -> Option<Box<dyn Any + Send>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::timer_scheduler_erased(&mut self, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>) -> Arc<dyn TimerSchedulerImpl<Arc<dyn Any + Send + Sync>>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_described(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool, _describe: fn (Option<&(dyn Any + Send)>, &mut fmt::Formatter<'_>) -> fmt::Result)	typed-watch-failure-text
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::receptionist::LocalReceptionist::behavior() -> Behavior<ReceptionistCommand>	typed-receptionist
 pub fn fraktor_actor_typed::internal::routing::ConsistentHashingLogic::new(virtual_nodes_factor: u32, mapping: Arc<dyn Fn(&T) -> String + Send + Sync>, base_address: Address) -> Self	typed-consistent-hashing-routing
 pub fn fraktor_actor_typed::internal::routing::RandomLogic::new() -> Self	typed-random-routing
@@ -4708,25 +4708,25 @@ pub fn fraktor_stream_kernel::kernel::compression::InflateDecoderStep::deflate(i
 pub fn fraktor_stream_kernel::kernel::compression::InflateDecoderStep::gzip(inflater: Box<dyn InflaterPort>, max_bytes_per_chunk: usize) -> Self	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::compression::ZipError::message(&self) -> &str	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::compression::ZipError::new(message: impl Into<String>) -> Self	stream-compression-stage
-pub fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::with_auto_flush(&self, auto_flush: bool) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::with_dictionary(&self, dictionary: ZstdDictionary) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::with_level(&self, level: i32) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::with_window_log(&self, window_log: i32) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings::without_dictionary(&self) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdCompressor::new(factory: &dyn ZstdCodecFactoryPort, level: i32, dictionary: Option<&ZstdDictionary>, window_log: i32) -> Result<Self, StreamError>	stream-compression-stage
-pub fn fraktor_stream_kernel::kernel::compression::ZstdCompressor::with_defaults(factory: &dyn ZstdCodecFactoryPort) -> Result<Self, StreamError>	stream-compression-stage
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::with_dictionary(&self, dictionary: ZstdDictionary) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::with_max_bytes_per_chunk(&self, max_bytes_per_chunk: i32) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::with_window_log_max(&self, window_log_max: i32) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings::without_dictionary(&self) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDecompressorStage::new(factory: Arc<dyn ZstdCodecFactoryPort>, settings: &ZstdDecompressionSettings) -> Result<Self, StreamError>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::from_bytes(bytes: &[u8]) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::from_text(text: &str) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::new(dictionary: ByteString) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::slice(dictionary: ByteString, level: i32, offset: i32, length: i32) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdDictionary::with_level(dictionary: ByteString, level: i32) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::ZstdError::message(&self) -> &str	stream-compression-stage
-pub fn fraktor_stream_kernel::kernel::compression::ZstdError::new(message: impl Into<String>) -> Self	stream-compression-stage
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::with_auto_flush(&self, auto_flush: bool) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::with_dictionary(&self, dictionary: ZstdDictionary) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::with_level(&self, level: i32) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::with_window_log(&self, window_log: i32) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::without_dictionary(&self) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressor::new(factory: &dyn ZstdCodecFactoryPort, level: i32, dictionary: Option<&ZstdDictionary>, window_log: i32) -> Result<Self, StreamError>	stream-compression-stage
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressor::with_defaults(factory: &dyn ZstdCodecFactoryPort) -> Result<Self, StreamError>	stream-compression-stage
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::with_dictionary(&self, dictionary: ZstdDictionary) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::with_max_bytes_per_chunk(&self, max_bytes_per_chunk: i32) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::with_window_log_max(&self, window_log_max: i32) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::without_dictionary(&self) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressorStage::new(factory: Arc<dyn ZstdCodecFactoryPort>, settings: &ZstdDecompressionSettings) -> Result<Self, StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::from_bytes(bytes: &[u8]) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::from_text(text: &str) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::new(dictionary: ByteString) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::slice(dictionary: ByteString, level: i32, offset: i32, length: i32) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::with_level(dictionary: ByteString, level: i32) -> Self	stream-compression-settings
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdError::message(&self) -> &str	stream-compression-stage
+pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdError::new(message: impl Into<String>) -> Self	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::add_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self where Mat: Clone	stream-blueprint-reuse
@@ -7634,9 +7634,11 @@ pub macro fraktor_actor_kernel::library_extension!	gap-data-types
 pub macro fraktor_actor_kernel::wasm_library_extensions!	extension-linked-startup
 pub macro fraktor_actor_port::define_execution_host!	gap-ports
 pub mod fraktor_actor::adaptor	namespace
+pub mod fraktor_actor_adaptor_std::condvar	namespace
 pub mod fraktor_actor_adaptor_std::dns	namespace
 pub mod fraktor_actor_adaptor_std::id	namespace
 pub mod fraktor_actor_adaptor_std::shutdown_hooks	namespace
+pub mod fraktor_actor_adaptor_std::thread_pool	namespace
 pub mod fraktor_actor_kernel::kernel	namespace
 pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
@@ -7730,6 +7732,7 @@ pub mod fraktor_actor_typed::extension	typed-extensions
 pub mod fraktor_actor_typed::internal	namespace
 pub mod fraktor_actor_typed::internal::actor_ref	namespace
 pub mod fraktor_actor_typed::internal::context	namespace
+pub mod fraktor_actor_typed::internal::context::erased	namespace
 pub mod fraktor_actor_typed::internal::receptionist	namespace
 pub mod fraktor_actor_typed::internal::routing	namespace
 pub mod fraktor_actor_typed::internal::supervision	namespace
@@ -7793,6 +7796,7 @@ pub mod fraktor_stream_kernel::kernel::attributes	namespace
 pub mod fraktor_stream_kernel::kernel::boundary	namespace
 pub mod fraktor_stream_kernel::kernel::buffer	namespace
 pub mod fraktor_stream_kernel::kernel::compression	namespace
+pub mod fraktor_stream_kernel::kernel::compression::zstd	namespace
 pub mod fraktor_stream_kernel::kernel::dsl	namespace
 pub mod fraktor_stream_kernel::kernel::error	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control	namespace
@@ -7873,10 +7877,6 @@ pub struct fraktor_actor::adaptor::ChannelBoundary	gap-host-sync
 pub struct fraktor_actor::adaptor::SpawnedActorSystem	gap-host-sync
 pub struct fraktor_actor::adaptor::TracingLogger	gap-host-sync
 pub struct fraktor_actor_adaptor_std::ChannelBoundary<E>	gap-host-sync
-pub struct fraktor_actor_adaptor_std::CondvarQueueCondition	gap-host-sync
-pub struct fraktor_actor_adaptor_std::CondvarQueueConditionFactory	gap-host-sync
-pub struct fraktor_actor_adaptor_std::CondvarSignal	gap-host-sync
-pub struct fraktor_actor_adaptor_std::CondvarSignalFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::RevolverSchedulerDriver	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SenderThreadTrampoline	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdExecutionHost	gap-host-sync
@@ -7884,14 +7884,18 @@ pub struct fraktor_actor_adaptor_std::StdLockFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdProcessExit	coordinated-shutdown-process-exit-std
 pub struct fraktor_actor_adaptor_std::StdThreadFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SystemClock	gap-host-sync
-pub struct fraktor_actor_adaptor_std::ThreadPoolExecutor	gap-host-sync
-pub struct fraktor_actor_adaptor_std::ThreadPoolExecutorFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::UnwindCatcher	gap-host-sync
+pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueCondition	std-condvar-queue-condition
+pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory	std-condvar-thread-pool-factories-pending
+pub struct fraktor_actor_adaptor_std::condvar::CondvarSignal	std-condvar-signal
+pub struct fraktor_actor_adaptor_std::condvar::CondvarSignalFactory	std-condvar-thread-pool-factories-pending
 pub struct fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration	gap-host-sync
 pub struct fraktor_actor_adaptor_std::dns::UnsupportedHostDnsPlatformError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::RandomIdGenerator	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
+pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor	std-thread-pool-executor
+pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-condvar-thread-pool-factories-pending
 pub struct fraktor_actor_adaptor_tokio::TokioChannel<E>	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioClock	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSignal	gap-host-sync
@@ -8500,12 +8504,12 @@ pub struct fraktor_stream_kernel::kernel::compression::DeflateCompressor	stream-
 pub struct fraktor_stream_kernel::kernel::compression::GzipCompressor	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::InflateDecoderStep	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::ZipError	stream-compression-stage
-pub struct fraktor_stream_kernel::kernel::compression::ZstdCompressionSettings	stream-compression-settings
-pub struct fraktor_stream_kernel::kernel::compression::ZstdCompressor	stream-compression-stage
-pub struct fraktor_stream_kernel::kernel::compression::ZstdDecompressionSettings	stream-compression-settings
-pub struct fraktor_stream_kernel::kernel::compression::ZstdDecompressorStage	stream-compression-stage
-pub struct fraktor_stream_kernel::kernel::compression::ZstdDictionary	stream-compression-settings
-pub struct fraktor_stream_kernel::kernel::compression::ZstdError	stream-compression-stage
+pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings	stream-compression-settings
+pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressor	stream-compression-stage
+pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings	stream-compression-settings
+pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressorStage	stream-compression-stage
+pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary	stream-compression-settings
+pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdError	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::dsl::Flow<In, Out, Mat>	gap-stream-dsl
 pub struct fraktor_stream_kernel::kernel::dsl::RunnableGraph<Mat>	gap-stream-dsl
 pub struct fraktor_stream_kernel::kernel::dsl::Sink<In, Mat>	gap-stream-dsl
@@ -8916,7 +8920,7 @@ pub trait fraktor_actor_typed::context::ScheduleOncePayload: Send	gap-typed-runt
 pub trait fraktor_actor_typed::extension::Extension: Any + Send + Sync	typed-extensions
 pub trait fraktor_actor_typed::extension::ExtensionId: Any + Send + Sync	typed-extensions
 pub trait fraktor_actor_typed::internal::actor_ref::ActorRefImpl<T>: Send + Sync	gap-typed-runtime
-pub trait fraktor_actor_typed::internal::context::ErasedActorContext	gap-typed-runtime
+pub trait fraktor_actor_typed::internal::context::erased::ErasedActorContext	data-value
 pub trait fraktor_actor_typed::internal::routing::RoutingLogic<T>: Send	typed-pool-router
 pub trait fraktor_actor_typed::internal::timer::TimerSchedulerImpl<T: 'static>: Send + Sync	gap-typed-runtime
 pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
@@ -8990,7 +8994,7 @@ pub type fraktor_actor_typed::context::ErasedAskResponseMapper<T> = Arc<dyn Fn(R
 pub type fraktor_actor_typed::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<dyn Any + Send>) -> T + Send + Sync>	gap-typed-runtime
 pub type fraktor_actor_typed::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self
 pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions
-pub type fraktor_actor_typed::internal::context::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	gap-typed-runtime
+pub type fraktor_actor_typed::internal::context::erased::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	data-value
 pub type fraktor_remote_port::RemoteSerializerPort::Error	remote-connection-transfer
 pub type fraktor_stream_kernel::async_map::StageFuture<Out> = Pin<Box<dyn Future<Output = Result<Out, StreamError>> + Send>>	stream-map-async
 pub type fraktor_stream_kernel::async_time::SourceWithContext<T, Out, Ctx> = FlowWithContext<T, Out, Ctx>	gap-stream-runtime
