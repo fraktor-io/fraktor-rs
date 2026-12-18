@@ -14,29 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Durable state change record returned by read-journal change queries.
+//! Serialized durable state record exchanged across the durable state store port.
 
 use alloc::{string::String, vec::Vec};
 
-use crate::ReadJournalOffset;
-
-/// Upsert or deletion change produced by [`crate::ReadJournalPort::durable_state_changes`].
+/// Serialized durable state object stored in or loaded from a [`crate::durable_state::DurableStateStorePort`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReadJournalChange {
-  /// Offset cursor of this change for resuming subsequent queries.
-  pub offset: ReadJournalOffset,
-  /// Persistence identifier of the entity whose durable state changed.
+pub struct DurableStateRecord {
+  /// Persistence identifier of the owning entity.
   pub persistence_id: String,
-  /// Revision number associated with this change.
+  /// Monotonically increasing 1-based optimistic CAS revision number.
   pub revision: u64,
-  /// Serialized payload for an upsert, or `None` when the state was deleted.
-  pub payload: Option<Vec<u8>>,
+  /// Serialized state payload bytes.
+  pub payload: Vec<u8>,
   /// Serializer identifier used to encode `payload`.
   pub serializer_id: i32,
   /// Optional serializer manifest string.
   pub manifest: String,
-  /// Tag associated with this change.
+  /// Optional tag used by read-side durable state change queries.
   pub tag: String,
-  /// Change timestamp in milliseconds since the Unix epoch.
+  /// Write timestamp in milliseconds since the Unix epoch.
   pub timestamp_millis: u64,
 }

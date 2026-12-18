@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::{error::Error, fmt};
 
-/// Structured error returned by [`crate::JournalPort`] operations.
+/// Structured error returned by [`crate::journal::JournalPort`] operations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JournalError {
   /// The journal rejected a write batch without failing the underlying store.

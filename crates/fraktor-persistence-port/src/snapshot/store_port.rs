@@ -16,7 +16,10 @@
 
 //! Sans-IO non-blocking snapshot store plugin SPI.
 
-use crate::{PortCompletion, SnapshotError, SnapshotRecord, SnapshotSelection};
+use crate::{
+  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection},
+  PortCompletion,
+};
 
 /// Non-blocking snapshot store plugin contract for loading, saving, and deleting snapshots.
 pub trait SnapshotStorePort: Send + Sync + 'static {
