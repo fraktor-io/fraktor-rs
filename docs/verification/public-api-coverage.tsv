@@ -8363,9 +8363,9 @@ pub struct fraktor_remote_kernel::kernel::handshake::HandshakeSettings	data-valu
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings	remote-handshake-transport-settings
 pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::large_message::StreamLaneDecision	remote-flush-and-large-stream
-pub struct fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation	remote-quarantine-runtime
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket	data-value
-pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineCheck	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineCheck	remote-quarantine-runtime
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineDecision	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy	data-value
