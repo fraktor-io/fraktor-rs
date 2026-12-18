@@ -217,6 +217,39 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "6b0c01712b3de66378dc59d96359c14412a489c2a057fe964ff6e4ff06e903a4"),
 ];
+/// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its job-level
+/// keys, and its reviewed steps, among them the thread cap (#1336).
+pub const LEAN_PROOFS_TIMEOUT_MINUTES: u64 = 45;
+pub const LEAN_PROOFS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Cap Lean threads to the CPU quota", "1c0a61b11b79a64b8db8bfe0f2bb79e5606074a2009c252e9b660eedc298456c"),
+  (
+    "Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)",
+    "701a651c6de4ddabc7ea99c2a5a9982955a59ba1f05e055514ef0a3dfc06482e",
+  ),
+  ("Cache the Aeneas release", "aa2c7bf4338ef6f3ca734ec80dc79d1df45ce674209c3896c6710766c7eda7d4"),
+  ("Download and check the Aeneas release", "6addcb025f98d5b582c379c4fc03ca9416c7a49d170a2cc34658af1b179b26b1"),
+  ("Install the Charon toolchain", "d81b57bd88dc5822f3cd1c59f2b1d52a4d884761b767b9b1c24f95f18e210f5f"),
+  ("Charon and Aeneas (from tools/lean/targets)", "90653c048ff7b491d272da948ebd9c4a33d9ba9b3b6d69af9c7ff677b1ace17b"),
+  (
+    "Compare the committed Lean with the regenerated Lean",
+    "3bde205806869a9025a07c6a64632ead10434cb973d474ec86e08d9137f30755",
+  ),
+  ("Report a stale committed Lean", "1fbbaa3e93627271c2860213db5ee78c43101196ac3ffb76c5c3546cd496982b"),
+  ("Install Lean", "d60b21e03cf90998aea7597c5f29d8c82e5ba08fbb7c5560b6a43a9e75b8a926"),
+  ("Cache Lean Layer 1 (dependencies)", "efb1eb2b2522c02155babee6b9190b620ed077df684d2369c95cde59ef599953"),
+  ("Fetch the Mathlib cache", "11db42c8eb676ed4029377fc474012c56be2b73c06ad3502e9c68b93954b1419"),
+  ("Cache Lean Layer 2 (project modules)", "dc8177273d7ad2aa8061253245f9ea688daf7991832c5de40fe95bb25bbff1a0"),
+  (
+    "lake build and axioms (proofs against the regenerated Lean)",
+    "801f930ff9a57c295b1671d09eabaed340c1551745f12cfcb4bb06c50d3a37de",
+  ),
+  (
+    "Hand-written model of round_up against the Rust code",
+    "7408e97afe920b9303f8381cf92eb289e3abb74c71987cf6101a8a59dafadf02",
+  ),
+  ("actions/upload-artifact", "3b878cc3731c835275474d84b6a96cc95e492232cb6db5437193b0b8b192df02"),
+];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),
   ("Skip automatic analysis", "263f521526380b23d2d76b1f93006b0a85b32c482e3ecea7e5a242b40d468577"),
