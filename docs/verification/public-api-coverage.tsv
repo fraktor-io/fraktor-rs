@@ -1989,14 +1989,6 @@ pub fn fraktor_actor_kernel::kernel::actor::Status::value(&self) -> Option<&Mess
 pub fn fraktor_actor_kernel::kernel::actor::Terminated::address_terminated(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Terminated::existence_confirmed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Terminated::target(&self) -> &ActorRef	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::cancel(&mut self, key: &str)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::cancel_all(&mut self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::is_timer_active(&self, key: &str) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_single_timer(&mut self, key: &str, message: Message, timeout: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::message(&self) -> &Message	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::new<M: Any + Send + Sync>(message: M, sender: ActorRef, recipient: ActorRef) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::recipient(&self) -> &ActorRef	gap-actor-executor
@@ -2534,6 +2526,14 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::delay(
 pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::generation(&self) -> u64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::kind(&self) -> FsmTimerKind	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::new(generation: u64, kind: FsmTimerKind, delay: Duration) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel(&mut self, key: &str)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel_all(&mut self)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::is_timer_active(&self, key: &str) -> bool	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_single_timer(&mut self, key: &str, message: Message, timeout: Duration)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration)	classic-actor-timers-pending
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::allocate(capacity: usize) -> Self	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::clear(&mut self)	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::flip(&mut self)	serialization-buffer
@@ -7433,6 +7433,7 @@ pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support	namespace
+pub mod fraktor_actor_kernel::kernel::actor::timer	namespace
 pub mod fraktor_actor_kernel::kernel::bytes	namespace
 pub mod fraktor_actor_kernel::kernel::bytes::byte_iterator	namespace
 pub mod fraktor_actor_kernel::kernel::bytes::byte_string	namespace
@@ -8563,7 +8564,6 @@ pub trait fraktor_actor_kernel::kernel::actor::CustomRouterConfig: Send + Sync	g
 pub trait fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging: Actor	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::NotInfluenceReceiveTimeout	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::Receive: Any + Send	gap-actor-executor
-pub trait fraktor_actor_kernel::kernel::actor::TimerScheduler	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::ActorNameArg<'name>: ActorNameArgSeal	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Reason: Any + Send + Sync + Debug	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression	dead-letter-routing
@@ -8578,6 +8578,7 @@ pub trait fraktor_actor_kernel::kernel::actor::scheduler::Scheduler: Any + Send 
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::setup::Setup: Any + Send + Sync + fmt::Debug	gap-actor-config
+pub trait fraktor_actor_kernel::kernel::actor::timer::TimerScheduler	classic-actor-timers
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue<E>	gap-collections
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget<E>	gap-collections
 pub trait fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher<A: ?Sized>: HasherSeal<A>	gap-collections
