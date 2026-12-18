@@ -46,6 +46,7 @@ path = "src/bin/signal_policy.rs"
 
 [dev-dependencies]
 anyhow = "1"
+lean-layer1-domain = { path = "../lean-layer1-domain" }
 quint-connect = "=0.1.2"
 
 [[test]]
