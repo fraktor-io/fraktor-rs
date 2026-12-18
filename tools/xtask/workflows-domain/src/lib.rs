@@ -3,7 +3,7 @@
 mod contract;
 pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT,
-  SELECTED, SINGLE, TESTS,
+  SELECTED, SINGLE, SONAR, TESTS,
 };
 
 /// One action and one event valuation, checked universally by the workflow reader.

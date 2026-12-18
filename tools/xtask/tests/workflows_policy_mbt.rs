@@ -8,7 +8,7 @@ use std::{
   process::{id, Command},
   sync::OnceLock,
 };
-use workflows_domain::{LINTS, TESTS};
+use workflows_domain::{EVENTS, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -106,7 +106,10 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
-  for file in ["lean-verify.yml", "quint-verify.yml"] {
+  for &(file, _) in EVENTS {
+    if matches!(file, "ci.yml" | "main-pr-ci.yml") {
+      continue;
+    }
     fs::copy(
       Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows").join(file),
       root.join(".github/workflows").join(file),

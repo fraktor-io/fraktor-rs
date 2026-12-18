@@ -66,7 +66,46 @@ fn workflow_and_local_drift_are_rejected() {
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
   let baseline = run();
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+  let sonar = ".github/workflows/sonarqube-cloud.yml";
+  let workflow = fs::read_to_string(repo.join(sonar)).unwrap();
+  let revision = workflow.split_once("sonarqube-scan-action@").unwrap().1.split_whitespace().next().unwrap();
+  let contract = "runner or event contract changed in sonarqube-cloud.yml";
+  let step = |name| format!("expected reviewed step: {name}\n{contract}");
   for (file, from, to, reason) in [
+    (sonar, "  push:", "  pull_request:\n  push:", contract),
+    (sonar, "branches: [main]", "branches: [topic]", contract),
+    (sonar, "ubuntu-latest", "self-hosted", contract),
+    (sonar, "contents: read", "contents: write", contract),
+    (sonar, "jobs:", "env:\n  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}\njobs:", contract),
+    (sonar, "    env:", "    env:\n      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}", contract),
+    (sonar, "    runs-on:", "    container: example/image:latest\n    runs-on:", contract),
+    (
+      sonar,
+      "        with:",
+      "        env:\n          EXTRA: ${{ secrets.SONAR_TOKEN }}\n        with:",
+      &step("actions/checkout"),
+    ),
+    (sonar, "cancel-in-progress: false", "cancel-in-progress: true", contract),
+    (sonar, "    runs-on:", "    continue-on-error: true\n    runs-on:", contract),
+    (sonar, "github.ref != 'refs/heads/main'", "false", &step("Skip other refs")),
+    (
+      sonar,
+      "github.ref == 'refs/heads/main' && env.HAS_TOKEN != 'true' && github.event_name ==",
+      "env.HAS_TOKEN != 'true' && github.event_name ==",
+      &step("Require token for dispatch"),
+    ),
+    (sonar, "    runs-on:", "    permissions: write-all\n    runs-on:", contract),
+    (sonar, "secrets.SONAR_TOKEN != ''", "true", contract),
+    (sonar, "exit 1", "exit 0", &step("Require token for dispatch")),
+    (sonar, "::notice::Skipping", "::error::Skipping", &step("Skip automatic analysis")),
+    (sonar, "fetch-depth: 0", "fetch-depth: 1", &step("actions/checkout")),
+    (sonar, "persist-credentials: false", "persist-credentials: true", &step("actions/checkout")),
+    (
+      sonar,
+      revision,
+      "v9",
+      "sonarqube-cloud.yml: invalid pin or cache policy for SonarSource/sonarqube-scan-action@v9",
+    ),
     (
       ci,
       "python3 scripts/condition_one_coverage.py",
@@ -113,6 +152,9 @@ fn workflow_and_local_drift_are_rejected() {
     fs::write(&target, original.replacen(from, to, 1)).unwrap();
     let output = run();
     let error = String::from_utf8_lossy(&output.stderr);
+    if file == sonar {
+      assert_eq!(error, format!("{reason}\ninvalid diff or incomplete verification\n"));
+    }
     assert!(!output.status.success() && error.contains(reason), "{from}: {error}");
     fs::write(target, original).unwrap();
   }
