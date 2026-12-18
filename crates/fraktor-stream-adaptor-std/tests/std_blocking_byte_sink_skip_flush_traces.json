@@ -1,0 +1,3 @@
+{
+"completeWriteTest":[{"action":"init","events":[],"closed":false,"outcome":"Ok"},{"action":"writePair","events":["a","b"],"closed":false,"outcome":"Ok"},{"action":"flush","events":["a","b"],"closed":false,"outcome":"Ok"},{"action":"close","events":["a","b","flush","drop"],"closed":true,"outcome":"Ok"},{"action":"close","events":["a","b","flush","drop"],"closed":true,"outcome":"Ok"},{"action":"writePair","events":["a","b","flush","drop"],"closed":true,"outcome":"Closed: Stream closed"},{"action":"flush","events":["a","b","flush","drop"],"closed":true,"outcome":"Closed: Stream closed"}]
+}
