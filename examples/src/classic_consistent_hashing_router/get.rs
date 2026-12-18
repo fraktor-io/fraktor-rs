@@ -16,7 +16,7 @@
 
 //! Request to read a value.
 
-use fraktor_actor_kernel::kernel::routing::{ConsistentHashKey, ConsistentHashable};
+use fraktor_actor_kernel::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 
 /// Reads the value under `key`. It names its own hash key through `ConsistentHashable`.
 #[derive(Clone, Debug)]

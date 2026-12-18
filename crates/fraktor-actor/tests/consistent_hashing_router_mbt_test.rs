@@ -32,10 +32,11 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::{
-  ConsistentHash, ConsistentHashKey, ConsistentHashMapping, ConsistentHashable, ConsistentHashableEnvelope,
-  ConsistentHashingRoutingLogic, GetRoutees, MurmurHash, RemoveRoutee, Routee, Routees,
+use fraktor_actor_kernel::kernel::routing::consistent_hashing::{
+  ConsistentHashKey, ConsistentHashMapping, ConsistentHashable, ConsistentHashableEnvelope,
+  ConsistentHashingRoutingLogic,
 };
+use fraktor_actor_kernel::kernel::routing::{ConsistentHash, GetRoutees, MurmurHash, RemoveRoutee, Routee, Routees};
 use serde::Deserialize;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

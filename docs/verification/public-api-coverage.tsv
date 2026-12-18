@@ -145,8 +145,6 @@ pub const fn fraktor_actor_kernel::kernel::routing::AdjustPoolSize::new(change: 
 pub const fn fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::BroadcastRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::ConsistentHash::virtual_nodes_factor(&self) -> u32	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::ConsistentHashMapping::empty() -> Self	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::ConsistentHashingRoutingLogic::virtual_nodes_factor(&self) -> u32	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::action_interval(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::chance_of_scaling_down_when_full(&self) -> f64	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::downsize_after_underutilized_for(&self) -> Duration	stored-value
@@ -182,6 +180,8 @@ pub const fn fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic:
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::highest_utilization(&self) -> u32	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::new(start: Duration, highest_utilization: u32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::start(&self) -> Duration	data-value
+pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::empty() -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::virtual_nodes_factor(&self) -> u32	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::interval(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::within(&self) -> Duration	stored-value
@@ -1517,8 +1517,8 @@ pub enum fraktor_actor_kernel::kernel::pattern::AskStart	ask-start
 pub enum fraktor_actor_kernel::kernel::pattern::BackoffOptions	backoff-supervisor
 pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError<E>	data-value
-pub enum fraktor_actor_kernel::kernel::routing::ConsistentHashKey	gap-actor-routing
 pub enum fraktor_actor_kernel::kernel::routing::Routee	gap-actor-routing
+pub enum fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey	data-value
 pub enum fraktor_actor_kernel::kernel::serialization::SerializationErrorKind	serialization-errors-and-null
 pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-collections
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
@@ -3121,18 +3121,6 @@ pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_bytes(&se
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_key(&self, key: &ConsistentHashKey) -> Option<&T>	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_str(&self, key: &str) -> Option<&T>	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::remove(&self, node: &T) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashKey::hash_value(&self) -> i32	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashMapping::is_empty(&self) -> bool	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashMapping::map(&self, message: &Message) -> Option<ConsistentHashKey>	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashMapping::new<F>(mapper: F) -> Self where F: Fn(&Message) -> Option<ConsistentHashKey> + Send + Sync + 'static	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashable::consistent_hash_key(&self) -> ConsistentHashKey	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashableEnvelope::from_message(message: Message, hash_key: impl Into<ConsistentHashKey>) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashableEnvelope::hash_key(&self) -> &ConsistentHashKey	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashableEnvelope::message(&self) -> &Message	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashableEnvelope::new<M: Send + Sync + 'static>(payload: M, hash_key: impl Into<ConsistentHashKey>) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashingRoutingLogic::new(virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::CustomRoutee::send(&self, message: Message, sender: ActorRef)	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::CustomRoutee::send_with_dead_letters(&self, message: Message, sender: ActorRef, _dead_letters: &ActorRef)	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::defaults() -> Self	optimal-resizer-test-inputs
@@ -3180,6 +3168,18 @@ pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribers::new() -> S
 pub fn fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe::actor(&self) -> &ActorRef	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe::new(actor: ActorRef) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::broadcast::WithSubscribers::new<F>(operation: F) -> Self where F: Fn(&ActorRef) + Send + Sync + 'static	gap-actor-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::hash_value(&self) -> i32	consistent-hashing-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::is_empty(&self) -> bool	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::map(&self, message: &Message) -> Option<ConsistentHashKey>	consistent-hashing-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::new<F>(mapper: F) -> Self where F: Fn(&Message) -> Option<ConsistentHashKey> + Send + Sync + 'static	data-value
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashable::consistent_hash_key(&self) -> ConsistentHashKey	consistent-hashing-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::from_message(message: Message, hash_key: impl Into<ConsistentHashKey>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::hash_key(&self) -> &ConsistentHashKey	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::message(&self) -> &Message	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::new<M: Send + Sync + 'static>(payload: M, hash_key: impl Into<ConsistentHashKey>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::new(virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	consistent-hashing-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer::new(system: &ActorSystem, serializer: S) -> Self	serialization-async-sync-call
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::from_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::to_binary_async(&self, message: &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>	serialization-async-interface
@@ -6279,13 +6279,13 @@ pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError:
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Timeout(TimeoutException)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Unscheduled(ScheduleError)	data-value
 pub fraktor_actor_kernel::kernel::routing::Broadcast::0: Message	gap-actor-routing
-pub fraktor_actor_kernel::kernel::routing::ConsistentHashKey::Bytes(Vec<u8>)	gap-actor-routing
-pub fraktor_actor_kernel::kernel::routing::ConsistentHashKey::String(String)	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::ActorRef(ActorRef)	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::ActorSelection(ActorSelection)	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::Custom(Arc<dyn CustomRoutee>)	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::NoRoutee	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::Several(Vec<Routee>)	gap-actor-routing
+pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::Bytes(Vec<u8>)	data-value
+pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::String(String)	data-value
 pub fraktor_actor_kernel::kernel::serialization::SerializationErrorKind::ArrayUnderflow	serialization-errors-and-null
 pub fraktor_actor_kernel::kernel::serialization::SerializationErrorKind::BufferOverflow	serialization-errors-and-null
 pub fraktor_actor_kernel::kernel::serialization::SerializationErrorKind::BufferUnderflow	serialization-errors-and-null
@@ -7547,6 +7547,7 @@ pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker	namespace
 pub mod fraktor_actor_kernel::kernel::routing	namespace
 pub mod fraktor_actor_kernel::kernel::routing::broadcast	namespace
+pub mod fraktor_actor_kernel::kernel::routing::consistent_hashing	namespace
 pub mod fraktor_actor_kernel::kernel::routing::tail_chopping	namespace
 pub mod fraktor_actor_kernel::kernel::serialization	namespace
 pub mod fraktor_actor_kernel::kernel::sync	namespace
@@ -7981,9 +7982,6 @@ pub struct fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic	gap-acto
 pub struct fraktor_actor_kernel::kernel::routing::Broadcast	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::BroadcastRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::ConsistentHash<T>	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::ConsistentHashMapping	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::ConsistentHashableEnvelope	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::ConsistentHashingRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer	optimal-resizer-runtime
 pub struct fraktor_actor_kernel::kernel::routing::GetRoutees	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::MurmurHash	gap-actor-routing
@@ -8001,6 +7999,9 @@ pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribe	gap-actor
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribers	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::WithSubscribers	gap-actor-routing
+pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping	consistent-hashing-routing
+pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope	consistent-hashing-routing
+pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic	tail-chopping-routing
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays
@@ -8691,11 +8692,11 @@ pub trait fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor: 
 pub trait fraktor_actor_kernel::kernel::dispatch::MessageQueue: Send + Sync	gap-actor-mailbox
 pub trait fraktor_actor_kernel::kernel::dispatch::MessageQueueFactory: Send + Sync	gap-actor-mailbox
 pub trait fraktor_actor_kernel::kernel::executor::ShardBoundary: Send + Sync	gap-actor-executor
-pub trait fraktor_actor_kernel::kernel::routing::ConsistentHashable: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::CustomRoutee: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer: Resizer	optimal-resizer-runtime
 pub trait fraktor_actor_kernel::kernel::routing::Resizer: Any + Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::RoutingLogic: Send + Sync	gap-actor-routing
+pub trait fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashable: Send + Sync	consistent-hashing-routing
 pub trait fraktor_actor_kernel::kernel::serialization::AsyncSerializer: Send + Sync + 'static	serialization-async-interface
 pub trait fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest: AsyncSerializer	serialization-async-interface
 pub trait fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer: Serializer	serialization-byte-arrays

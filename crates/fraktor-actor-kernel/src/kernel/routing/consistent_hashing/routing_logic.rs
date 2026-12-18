@@ -21,11 +21,9 @@ use alloc::vec::Vec;
 use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
 use fraktor_actor_port::sync::LockFactory;
 
+use super::{ConsistentHashKey, ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentRoutee};
 use crate::kernel::message::Message;
-use crate::kernel::routing::{
-  ConsistentHash, ConsistentHashKey, ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentRoutee, Routee,
-  RoutingLogic,
-};
+use crate::kernel::routing::{ConsistentHash, Routee, RoutingLogic};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
 type RingCache = (Vec<Routee>, ConsistentHash<ConsistentRoutee>);

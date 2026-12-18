@@ -16,8 +16,8 @@
 
 //! Envelope that attaches a consistent hash key to a wrapped message.
 
+use super::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::message::Message;
-use crate::kernel::routing::{ConsistentHashKey, ConsistentHashable};
 
 /// Wraps a message with a consistent hash key; the router strips the envelope
 /// before delivering the inner message to the selected routee.
