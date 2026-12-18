@@ -14,31 +14,32 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Manually driven upstream probe usable inside a `GraphDsl` (`TestSource.probe`, #1891).
+//! Manually driven downstream probe usable inside a `GraphDsl` (`TestSink.probe`, #1891).
 
 use std::{
+  fmt,
   marker::PhantomData,
   sync::{Arc, Mutex},
 };
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{GraphStage, Outlet},
+  graph_ops::{GraphStage, Inlet},
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
 
-use super::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use super::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
-/// Source stage that records `RequestOne` / `Cancel` and is pushed by
-/// [`GraphInterpreterSpecKit::push_upstream`].
-pub struct GraphSourceProbe<T> {
+/// Sink stage that records `OnNext` / `OnComplete` / `OnError` and is pulled by
+/// [`GraphInterpreterSpecKit::request_downstream`].
+pub struct GraphSinkProbe<T> {
   label: String,
   log: Arc<Mutex<Vec<InterpreterTestEvent>>>,
   _marker: PhantomData<fn() -> T>,
 }
 
-impl<T> GraphSourceProbe<T> {
+impl<T> GraphSinkProbe<T> {
   /// Creates a probe named `label` recording into `log`.
   #[must_use]
   pub fn new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self {
@@ -46,28 +47,31 @@ impl<T> GraphSourceProbe<T> {
   }
 }
 
-impl<T: Send + 'static> GraphStage for GraphSourceProbe<T> {
-  type Shape = Outlet<T>;
+impl<T: fmt::Debug + Send + 'static> GraphStage for GraphSinkProbe<T> {
+  type Shape = Inlet<T>;
   type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
-    0
-  }
-
-  fn outlet_count(&self) -> usize {
     1
   }
 
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
   fn shape(&self, stage: usize) -> Self::Shape {
-    Outlet::new(stage, 0)
+    Inlet::new(stage, 0)
   }
 
   fn create_logic_and_materialized_value(
     &self,
-    _in_connections: Vec<usize>,
-    out_connections: Vec<usize>,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
     _cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    Ok((GraphInterpreterSpecKit::upstream_probe(self.label.clone(), out_connections[0], self.log.clone()), NotUsed))
+    Ok((
+      GraphInterpreterSpecKit::downstream_probe::<T>(self.label.clone(), in_connections[0], self.log.clone()),
+      NotUsed,
+    ))
   }
 }

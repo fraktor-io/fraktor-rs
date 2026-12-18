@@ -21,8 +21,6 @@ crates/fraktor-stream-kernel/src/kernel/operators - 31 #1083
 crates/fraktor-stream-kernel/src/kernel/stage - 23 #1083
 crates/fraktor-stream-kernel/src/kernel/stage async 6 #1083
 crates/fraktor-stream-kernel-domain/src/port port 7 #1083
-crates/fraktor-stream-testkit/src/testkit - 26 #1083
-crates/fraktor-stream-testkit/src/testkit graph 8 #1083
 crates/fraktor-testkit/src/test_kit test 6 #1084
 crates/fraktor-testkit-typed/src/behavior_test_kit - 34 #1084
 examples/src/typed_iot_tutorial device 8 #1084
