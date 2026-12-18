@@ -2,7 +2,7 @@
 
 English | [日本語](examples.ja.md)
 
-The `fraktor-examples` workspace crate (`examples/`) provides runnable examples covering typed actors, classic actors, reactive streams, execution adaptors, custom ports, `no_std` builds, and testkits.
+The `fraktor-examples` workspace crate (`examples/`) has 72 runnable examples covering typed and classic actors, reactive streams, execution adaptors, and custom ports. The `no_std` library checks and integration tests follow the tables.
 
 ## How to run examples
 
@@ -115,14 +115,22 @@ cargo test -p fraktor-examples
 | `stream_materializer_attributes_sample` | `StreamMaterializer`, `Attributes`, materialized value composition, fusing and async boundaries | Beginner |
 | `stream_custom_graph_stage_sample` | Custom `StageLogic` (`InHandler` and `OutHandler`), `GraphInterpreter`, `DetacherLogic` | Intermediate |
 
-## Adaptors, ports, and `no_std`
+## Adaptors and ports
 
 | Example | Topic | Command |
 | :--- | :--- | :--- |
 | `adaptor_std_hello` | Standard-library adaptor (`fraktor-actor-adaptor-std`) with `tell` and synchronous `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
 | `adaptor_tokio_hello` | Tokio adaptor (`fraktor-actor-adaptor-tokio`) with `spawn_system` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | Custom `fraktor-actor-port` virtual clock and manual drive loop | `cargo run -p fraktor-examples --example custom_port_minimal` |
-| `no_std_minimal` | `no_std` + `alloc` embedded library check and host test | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf`<br>`cargo test -p fraktor-examples --test integration no_std_minimal_test::` |
+
+## Check the `no_std` library
+
+`no_std_minimal` is a library module in `examples/src/no_std_minimal.rs`. Check the library for the embedded target, then run its integration tests on the host.
+
+```sh
+cargo check -p fraktor-examples --lib --no-default-features --target thumbv7em-none-eabihf
+cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
 
 ## Integration test examples (`examples/tests/`)
 

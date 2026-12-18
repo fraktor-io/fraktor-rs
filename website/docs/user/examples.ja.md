@@ -2,7 +2,7 @@
 
 [English](examples.md) | 日本語
 
-ワークスペースクレート `fraktor-examples`（`examples/`）には、型付きアクター、クラシックアクター、リアクティブストリーム、実行アダプター、独自ポート、`no_std` ビルド、テストキットを網羅する実行可能サンプルが収められています。
+ワークスペースクレート `fraktor-examples`（`examples/`）には、型付きアクター、クラシックアクター、リアクティブストリーム、実行アダプター、独自ポートを扱う実行可能なサンプルが 72 個あります。表の後に `no_std` ライブラリの確認方法と統合テストを紹介します。
 
 ## サンプルの実行方法
 
@@ -115,14 +115,22 @@ cargo test -p fraktor-examples
 | `stream_materializer_attributes_sample` | `StreamMaterializer`、`Attributes`、マテリアライズ値合成、フュージングと非同期境界 | 初級 |
 | `stream_custom_graph_stage_sample` | 独自の `StageLogic`（`InHandler` / `OutHandler`）、`GraphInterpreter`、`DetacherLogic` | 中級 |
 
-## アダプター・ポート・`no_std`
+## アダプターとポート
 
 | サンプル | 内容 | 実行コマンド |
 | :--- | :--- | :--- |
 | `adaptor_std_hello` | 標準ライブラリアダプター（`fraktor-actor-adaptor-std`）での `tell` と同期 `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
 | `adaptor_tokio_hello` | Tokio アダプター（`fraktor-actor-adaptor-tokio`）での `spawn_system` と非同期 `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | 仮想クロックと手動駆動ループによる独自 `fraktor-actor-port` 実装 | `cargo run -p fraktor-examples --example custom_port_minimal` |
-| `no_std_minimal` | `no_std` + `alloc` 組み込みチェックとホストテスト | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf`<br>`cargo test -p fraktor-examples --test integration no_std_minimal_test::` |
+
+## `no_std` ライブラリの確認
+
+`no_std_minimal` は `examples/src/no_std_minimal.rs` にあるライブラリモジュールです。組み込みターゲット向けにライブラリをチェックし、ホスト上で統合テストを実行します。
+
+```sh
+cargo check -p fraktor-examples --lib --no-default-features --target thumbv7em-none-eabihf
+cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
 
 ## 統合テスト形式のサンプル（`examples/tests/`）
 
