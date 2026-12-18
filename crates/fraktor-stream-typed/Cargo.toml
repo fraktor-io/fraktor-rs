@@ -18,7 +18,9 @@ exclude = ["**/*.qnt"]
 workspace = true
 
 [dependencies]
-fraktor-actor-kernel = { workspace = true }
+# `ActorFlow::ask` delegates to the kernel's ask with a deadline
+# (`AskError`, `ActorRef::ask_with_reply_to`), which `blocking-api` gates (#1259).
+fraktor-actor-kernel = { workspace = true, features = ["blocking-api"] }
 fraktor-actor-typed = { workspace = true }
 fraktor-stream-kernel = { workspace = true }
 

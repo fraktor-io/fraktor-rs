@@ -172,6 +172,22 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "bounded-control-aware-queue": {
+    "mbt": [
+      "control-aware-mailbox"
+    ],
+    "scope": "The bounded control-aware mailbox queue that new and with_push_timeout assemble from a capacity, a lock and a push time-out: control messages leave ahead of the others, and the queue never holds more than its capacity."
+  },
+  "bounded-priority-queue": {
+    "mbt": [
+      "priority-mailbox"
+    ],
+    "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
+  },
+  "bounded-queue-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "BoundedQueue holds at most its capacity in first-in, first-out order. The mailbox-selection and routed-startup MBT replays build it through BoundedQueue::new, but the evidence checker misses how they read their traces (a fixture loaded outside the test body, and the TestRunner and run_test shape). #1247 extends the checker so those replays count."
+  },
   "calling-thread-lock": {
     "lean": [
       "tools/lean/CallingThreadLock/Proofs.lean#decide_refines"
@@ -300,6 +316,66 @@
       "crates/fraktor-actor-typed/specs/classic_actor_system_to_typed.qnt#adaptConcurrently"
     ],
     "scope": "型付きアダプタを再生成しないことを変換の公開経路で確認する。"
+  },
+  "classic-fsm-construction": {
+    "mbt": [
+      "fsm-construction"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_construction.qnt#invariant"
+    ],
+    "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers. The fsm-construction MBT replay runs fsm_construction.qnt against a real Fsm."
+  },
+  "classic-fsm-logging-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "The fsm-logging replay drives enable_logging_fsm, with_log_depth, with_state_display, with_data_display, and FsmLogReader::get_log against fsm_logging.qnt, but its positive test reads the spec through named_mbt_config, which the public API evidence check does not yet accept as a Quint trace reader. #1247 tracks that gap; these rows point at fsm-logging once it is closed."
+  },
+  "classic-fsm-termination": {
+    "mbt": [
+      "fsm-termination"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_termination.qnt#invariant"
+    ],
+    "scope": "FsmState::stop, stop_with_reason, and stop_with_reason_and_data end a classic FSM, and its on_termination handler hears the requested FsmStopReason (Normal, Shutdown, or Failure built by FsmStopReason::failure) with the stopping state and data. The fsm-termination MBT replay runs fsm_termination.qnt against a real Fsm."
+  },
+  "classic-fsm-timing": {
+    "mbt": [
+      "fsm-timing-boundaries",
+      "fsm-timer-boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_timing.qnt#invariant",
+      "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt#invariant"
+    ],
+    "scope": "Named FSM timers started through Fsm or FsmView (single, fixed delay, fixed rate), cancel_timer and is_timer_active, the per-state timeout from when_with_state_timeout and FsmState::for_max with FsmTimeout that delivers StateTimeout, on_transition_with_view, and the per-transition unhandled handlers of with_unhandled and clear_unhandled. The fsm-timing-boundaries and fsm-timer-boundaries MBT replays run fsm_timing.qnt and fsm_timer_boundaries.qnt against a real actor system."
+  },
+  "classic-fsm-transform": {
+    "mbt": [
+      "fsm-transform"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_transform.qnt#invariant"
+    ],
+    "scope": "Fsm::transform and FsmTransformHelper::using compose a post-processing step onto a state function, applied only when the state function handles the event. The fsm-transform MBT replay runs fsm_transform.qnt against a real Fsm."
+  },
+  "classic-fsm-transition": {
+    "mbt": [
+      "fsm-transition"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_transition.qnt#invariant"
+    ],
+    "scope": "FsmState goto, stay, using, and replying decide the next state of a classic FSM. goto notifies on_transition and on_transition_with_data handlers and the SubscribeTransitionCallBack listeners with Transition even for the same state, stay does not, a new subscriber gets CurrentState, and UnsubscribeTransitionCallBack removes it. The fsm-transition MBT replay runs fsm_transition.qnt against a real Fsm."
+  },
+  "classic-fsm-unhandled": {
+    "mbt": [
+      "test-fsm-ref"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#invariant"
+    ],
+    "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
   },
   "classic-typed-adapter": {
     "mbt": [
@@ -519,6 +595,25 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "erased-actor-context-pending": {
+    "exclude": "pending-issue:#1242",
+    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+  },
+  "erased-actor-context-replayed": {
+    "mbt": [
+      "actor-context-adapter-ask",
+      "actor-context-adapter-real-system",
+      "actor-context-log-real-system",
+      "actor-context-timers",
+      "actor-timers-real-system",
+      "stash-unstash-failure",
+      "typed-classic-adapter",
+      "typed-context-delegate-resolver",
+      "typed-pool-router",
+      "typed-watch-lifecycle"
+    ],
+    "scope": "Each ErasedActorContext method is reached on the real replay path of one of these MBT runs: actor-context-adapter-ask reaches ask_erased, message_adapter_erased, and spawn_message_adapter_erased; actor-context-timers reaches schedule_once_erased and timer_scheduler_erased; actor-context-log-real-system reaches log and set_logger_name; typed-watch-lifecycle reaches watch_ref, unwatch_ref, and watch_ref_with; actor-context-adapter-real-system reaches stop_child; typed-context-delegate-resolver reaches on_unhandled; typed-classic-adapter reaches classic_actor_of and self_ref; typed-pool-router reaches children; stash-unstash-failure reaches forget_behavior_on_failure; actor-timers-real-system restarts an actor and reaches cancel_all_timers, now_monotonic, and restart_stash_capacity."
+  },
   "event-sink-replacement": {
     "mbt": [
       "event-sink-replacement"
@@ -690,6 +785,15 @@
     ],
     "scope": "FsmHandle synchronous set_state, sentinel ordering, timer and state-timer mirror records, lifecycle markers, and FsmDataSlot single-use transfer exercised through TestFsmRef and FSM timing MBT replays."
   },
+  "fsm-timer-cadence": {
+    "mbt": [
+      "fsm-timer-cadence"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_timer_cadence.qnt#invariant"
+    ],
+    "scope": "TestFsmRef starts a named FSM timer in single, fixed-delay, or fixed-rate mode, replacing a timer of the same name, and reports is_timer_active. The machine's accepted message removes a single timer and keeps a repeating one; after a late scheduler run a fixed-rate timer fires one interval after the late message was due and a fixed-delay timer one delay after that run. The fsm-timer-cadence MBT replay runs fsm_timer_cadence.qnt against a real Fsm behind a TestFsmRef with a controlled clock."
+  },
   "fsm-transition": {
     "lean": [
       "tools/lean/FsmTransition/Proofs.lean#termination_decision_refines",
@@ -840,6 +944,19 @@
       "crates/fraktor-stream-kernel/specs/actor_ref_backpressure_source.qnt#handleOwnedOutOfType"
     ],
     "scope": "単独所有の actor メッセージを型消去した所有値として配送し、下流で Clone を持たない元の型の値を取り出せる。"
+  },
+  "message-queue": {
+    "mbt": [
+      "bounded-push-wait",
+      "control-aware-mailbox",
+      "mailbox-send-admission",
+      "priority-mailbox"
+    ],
+    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
+  },
+  "message-queue-enqueue-first-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "MessageQueue::enqueue_first puts envelopes back ahead of the queue for Mailbox::send_first. The receive-timeout-schedule MBT replay drives it, but the evidence checker misses that replay's TestRunner and run_test shape. #1247 extends the checker so it counts."
   },
   "message-shared-payload": {
     "mbt": [
@@ -998,6 +1115,14 @@
     "exclude": "pending-issue:#942",
     "reason": "Type-safe plugin_id normalization/registry and non-blocking PortCompletion SPI contract; end-to-end plugin resolution and callback dispatch are verified in fraktor-persistence-kernel (#942)."
   },
+  "persistence-port-batch-selection": {
+    "pbt": [
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#write_batch_accepts_only_records_of_its_own_persistence_id",
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#write_batch_sequence_bounds_are_min_and_max_of_its_records",
+      "crates/fraktor-persistence-port/tests/write_batch_selection_pbt_test.rs#snapshot_selection_matches_exactly_its_inclusive_bounds"
+    ],
+    "scope": "Journal write batches accept only records of their own persistence id and report the min and max sequence numbers; snapshot selections match exactly their inclusive sequence-number and timestamp bounds."
+  },
   "persistence-read-journal-port": {
     "exclude": "pending-issue:#951",
     "reason": "Sans-IO read journal cursor and offset query SPI contract; stream Source integration and 1:1 Quint MBT are verified in fraktor-persistence-query (#951)."
@@ -1059,7 +1184,11 @@
       "tools/lean/PipePoll/Proofs.lean#on_pending_poll_end_refines",
       "tools/lean/PipePoll/Proofs.lean#a_run_releases_only_when_stopped_during_its_poll"
     ],
+    "mbt": [
+      "pipe-poller"
+    ],
     "quint": [
+      "crates/fraktor-actor-typed/specs/pipe_poller.qnt#invariant",
       "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt#invariant"
     ],
     "scope": "pipe_to_self が送る future の poller の遷移。待っている poller だけが wake で1回分の poll を後の番へ渡し（通知をまとめる）、渡された番だけが poll し、poll 中の wake は失わずに次の番を渡し、done は done のまま。系の停止ではすべて done になり、poll 中でない future は今、poll 中の future は poll の終わりに解放する。"
@@ -1343,6 +1472,17 @@
     ],
     "scope": "Failure detector and registry availability, bounded FIFO heartbeat history, acceptable pause margin, minimum standard deviation floor, and outage recovery."
   },
+  "remote-failure-detector-settings": {
+    "mbt": [
+      "remote-failure-detector"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#each_builder_rejects_exactly_its_invalid_values_with_its_error",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#a_rejected_value_leaves_no_partial_update_and_the_last_accepted_write_wins",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#builders_of_different_fields_commute"
+    ],
+    "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
+  },
   "remote-framing-connection-header": {
     "pbt": [
       "crates/fraktor-remote-kernel-domain/src/framing_test.rs#connection_header_is_magic_then_stream"
@@ -1571,6 +1711,10 @@
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
   },
+  "resolv-conf-parse-lines-pending": {
+    "exclude": "pending-issue:#1261",
+    "reason": "No PBT, MBT, or Lean evidence checks ResolvConfParser::parse_lines against Pekko ResolvConfParser.parseLines. #1261 adds a PBT with negative controls and moves this row to evidence."
+  },
   "restart-permission": {
     "lean": [
       "tools/lean/RestartHistory/Proofs.lean#request_permission_refines"
@@ -1789,6 +1933,50 @@
     ],
     "scope": "容量 3 を [1, 2, 3] で埋めると、try_stash(4) は Err(StashOverflowException) を返す。続く for_each の列は [1, 2, 3] のままで、unstash_all は 1、2、3 の順に配送して空にする。実 ActorSystem で stash_buffer_replays_overflow_and_preservation が照合する。内部の満杯判定を空き容量の計算に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
   },
+  "std-condvar-factories": {
+    "mbt": [
+      "std-condvar-factories"
+    ],
+    "scope": "CondvarSignalFactory and CondvarQueueConditionFactory make a new instance on each call: a raise or a signal reaches only the instance it was made on, a new signal starts lowered, and a new condition starts with no waiter. The std-condvar-factories MBT replays raises, signals, and timed waits on two instances of each real factory."
+  },
+  "std-condvar-queue-condition": {
+    "mbt": [
+      "std-condvar-queue"
+    ],
+    "scope": "CondvarQueueCondition enrolls waiters in arrival order, sends each signal to the waiter that enrolled first and a signal-all to every waiter enrolled at that moment, keeps a signal that reaches a ticket before its wait starts, and drops a timed-out waiter from the queue. The std-condvar-queue MBT replays these steps against the real condition."
+  },
+  "std-condvar-signal": {
+    "mbt": [
+      "std-boundary"
+    ],
+    "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
+  },
+  "std-scaled-dispatcher-factories": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
+    ],
+    "scope": "ThreadPoolExecutorFactory::default_dispatcher and internal_dispatcher size their pools as Pekko v2.0.0 reference.conf sizes the default-dispatcher and the internal-dispatcher (parallelism-min 8 and 4, parallelism-factor 1.0, parallelism-max 64). One PBT checks the sizing for every processor count from 1 to 256 against that reference; the other checks the two public constructors on the processors of the running machine."
+  },
+  "std-scaled-pool-size": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs#the_scaled_size_matches_pekko_for_every_processor_count_and_bound",
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs#scaled_pool_size_scales_the_processors_of_this_machine_for_every_bound"
+    ],
+    "scope": "scaled_pool_size returns the number of processors times the multiplier, rounded up, then at least the floor, then at most the ceiling, as Pekko's ThreadPoolConfig.scaledPoolSize does. The PBTs compare it with that rule in exact integer arithmetic for every processor count from 1 to 128 and for the processors of the running machine, across floors, quarter-step multipliers, and ceilings."
+  },
+  "std-thread-pool-executor": {
+    "mbt": [
+      "std-thread-pool"
+    ],
+    "scope": "ThreadPoolExecutor queues tasks first in first out until shutdown and then rejects them, runs the tasks already queued after shutdown or drop, and replaces a thread that a panicking task ends with the next numbered thread. The std-thread-pool MBT replays these steps against a real one-thread pool and StdThreadFactory."
+  },  "std-thread-pool-factory": {
+    "mbt": [
+      "std-thread-pool-factory"
+    ],
+    "scope": "ThreadPoolExecutorFactory::new reads back its threads, default_blocking_io_dispatcher has 16, create makes a pool that runs exactly that many tasks at once, create_pinned makes one of one thread, and create_with_settings takes a fixed-pool-size or, with no executor setting, the factory's threads. The std-thread-pool-factory MBT replays these on real pools and counts the tasks each runs at once."
+  },
+
   "stored-value": {
     "exclude": "pure-dto-accessor",
     "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"
@@ -2559,6 +2747,10 @@
     ],
     "scope": "MergeHub admission, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
   },
+  "stream-testkit-state-pending": {
+    "exclude": "pending-issue:#1267",
+    "reason": "Stateful stream test APIs (graph kit, async_time probes, TestPublisher, TestSubscriber) hold their own receive queues, clock, terminal signals and event logs. No replaying evidence covers them yet; #1267 adds MBT evidence for queue order, clock advance, terminal signals and recording."
+  },
   "stream-zip-unzip-alignment": {
     "mbt": [
       "stream-zip-unzip-alignment"
@@ -2990,6 +3182,20 @@
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#foreignCellSerializationRejected"
     ],
     "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
+  },
+  "typed-adapter-ops-pending": {
+    "exclude": "pending-issue:#1232",
+    "reason": "No MBT replay calls ClassicActorContextOps::watch_typed, unwatch_typed, or stop_typed, or TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  },
+  "typed-classic-adapter-ops": {
+    "mbt": [
+      "classic-actor-system-to-typed",
+      "message-adaption-failure",
+      "typed-children-sweep",
+      "typed-classic-adapter",
+      "typed-pipe-to-self-deferred"
+    ],
+    "scope": "Each adapter operation is called on the replay path of one of these MBT runs: typed-classic-adapter calls ClassicActorContextOps::spawn_anonymous, ClassicActorRefOps::to_typed, TypedActorContextOps::actor_of, and TypedActorRefOps::to_classic; message-adaption-failure calls ClassicActorContextOps::spawn; typed-pipe-to-self-deferred calls ClassicActorSystemOps::spawn; typed-children-sweep calls ClassicActorSystemOps::spawn_anonymous; classic-actor-system-to-typed calls TypedActorSystemOps::to_classic."
   },
   "typed-adapter-terminate": {
     "mbt": [
@@ -3729,5 +3935,14 @@
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
     "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+  },
+  "stream-scan-async": {
+    "mbt": [
+      "stream-async-callback-map"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/async_callback_map.qnt#invariant"
+    ],
+    "scope": "ScanAsyncStage emits its zero on the first pull, then scans one element at a time and pushes each result from its future callback (MBT replays the zero, the slot fields and the emitted values). Stop fails the stage, Resume skips the element, and Restart skips it and starts again from the zero (FlowScanAsyncSpec)."
   }
 }

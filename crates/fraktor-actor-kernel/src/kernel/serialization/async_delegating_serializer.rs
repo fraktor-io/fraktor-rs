@@ -29,7 +29,7 @@ use core::{hint::spin_loop, time::Duration};
 use fraktor_actor_port::execution_host;
 
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::{SignalWaker, WaitDeadline};
+use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::sync::Arc;
 use crate::kernel::{
@@ -136,13 +136,13 @@ impl<S: AsyncSerializerWithStringManifest> Serializer for AsyncDelegatingSeriali
     Self::wait_for(self.serializer.to_binary_async(message))
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     manifest: Option<&SerializableType>,
     cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
-    self.from_binary_with_manifest(bytes, manifest.map_or("", |ty| ty.name()), cx)
+    self.deserialize_binary_with_manifest(bytes, manifest.map_or("", |ty| ty.name()), cx)
   }
 
   fn as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest> {
@@ -159,13 +159,13 @@ impl<S: AsyncSerializerWithStringManifest> SerializerWithStringManifest for Asyn
     self.serializer.manifest(message)
   }
 
-  fn from_binary_with_manifest(
+  fn deserialize_binary_with_manifest(
     &self,
     bytes: &[u8],
     manifest: &str,
     _cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
     self.log.log(LogLevel::Warning, FROM_BINARY_WARNING, &[manifest]);
-    Self::wait_for(self.serializer.from_binary_async(bytes.to_vec(), String::from(manifest)))
+    Self::wait_for(self.serializer.deserialize_binary_async(bytes.to_vec(), String::from(manifest)))
   }
 }

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 use pr_readiness_domain::{admits, retry, slot_ms, timeout_ms, Attempt, Call, Failure, SLOT_MS};
 
-const FAILURES: [Failure; 3] = [Failure::TimedOut, Failure::Transient, Failure::Fatal];
+const FAILURES: [Failure; 4] = [Failure::TimedOut, Failure::RetryableRefusal, Failure::Transient, Failure::Fatal];
 const ATTEMPTS: [Attempt; 3] = [Attempt::First, Attempt::Second, Attempt::Third];
 
 #[test]
-fn only_a_timed_out_read_is_repeated() {
+fn only_timed_out_reads_and_transiently_refused_writes_are_repeated() {
   for call in [Call::Read, Call::Write] {
     for failure in FAILURES {
       for attempt in ATTEMPTS {
         let repeated = retry(call, failure, attempt).is_some();
-        let expected = call == Call::Read && failure == Failure::TimedOut && attempt != Attempt::Third;
+        let expected =
+          matches!((call, failure), (Call::Read, Failure::TimedOut) | (Call::Write, Failure::RetryableRefusal))
+            && attempt != Attempt::Third;
         assert_eq!(repeated, expected, "{call:?} {failure:?} {attempt:?}");
       }
     }

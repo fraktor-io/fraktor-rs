@@ -338,71 +338,71 @@ structure lifecycle.shutdown_counter.ShutdownCounter where
   active_ports : Std.U32
   keep_going : Bool
 
-/-- [fraktor_stream_kernel_domain::port::port_phase::PortPhase]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_phase.rs', lines 21:0-30:1
+/-- [fraktor_stream_kernel_domain::port::phase::PortPhase]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/phase.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
-inductive port.port_phase.PortPhase where
-| InReady : port.port_phase.PortPhase
-| Pulling : port.port_phase.PortPhase
-| OutReady : port.port_phase.PortPhase
-| Pushing : port.port_phase.PortPhase
+inductive port.phase.PortPhase where
+| InReady : port.phase.PortPhase
+| Pulling : port.phase.PortPhase
+| OutReady : port.phase.PortPhase
+| Pushing : port.phase.PortPhase
 
-/-- [fraktor_stream_kernel_domain::port::port_state::PortState]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 27:0-36:1
+/-- [fraktor_stream_kernel_domain::port::state::PortState]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 27:0-36:1
     Visibility: public -/
-structure port.port_state.PortState where
-  phase : port.port_phase.PortPhase
+structure port.state.PortState where
+  phase : port.phase.PortPhase
   in_closed : Bool
   out_closed : Bool
   in_failed : Bool
 
-/-- [fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 28:0-35:1
+/-- [fraktor_stream_kernel_domain::port::chase_state::PortChaseState]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_state.rs', lines 28:0-35:1
     Visibility: public -/
-structure port.port_chase_state.PortChaseState where
-  port : port.port_state.PortState
+structure port.chase_state.PortChaseState where
+  port : port.state.PortState
   chased_push : Bool
   chased_pull : Bool
 
-/-- [fraktor_stream_kernel_domain::port::port_transition::PortTransition]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_transition.rs', lines 23:0-30:1
+/-- [fraktor_stream_kernel_domain::port::transition::PortTransition]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/transition.rs', lines 23:0-30:1
     Visibility: public -/
-structure port.port_transition.PortTransition where
-  state : port.port_state.PortState
+structure port.transition.PortTransition where
+  state : port.state.PortState
   enqueue : Bool
   closed_port : Bool
 
-/-- [fraktor_stream_kernel_domain::port::port_protocol_error::PortProtocolError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_protocol_error.rs', lines 21:0-30:1
+/-- [fraktor_stream_kernel_domain::port::protocol_error::PortProtocolError]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/protocol_error.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
-inductive port.port_protocol_error.PortProtocolError where
-| CannotPullClosedPort : port.port_protocol_error.PortProtocolError
-| CannotPullTwice : port.port_protocol_error.PortProtocolError
-| CannotPushClosedPort : port.port_protocol_error.PortProtocolError
-| CannotPushWithoutPull : port.port_protocol_error.PortProtocolError
+inductive port.protocol_error.PortProtocolError where
+| CannotPullClosedPort : port.protocol_error.PortProtocolError
+| CannotPullTwice : port.protocol_error.PortProtocolError
+| CannotPushClosedPort : port.protocol_error.PortProtocolError
+| CannotPushWithoutPull : port.protocol_error.PortProtocolError
 
-/-- [fraktor_stream_kernel_domain::port::port_chase_transition::PortChaseTransition]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_transition.rs', lines 23:0-30:1
+/-- [fraktor_stream_kernel_domain::port::chase_transition::PortChaseTransition]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_transition.rs', lines 23:0-30:1
     Visibility: public -/
-structure port.port_chase_transition.PortChaseTransition where
-  state : port.port_chase_state.PortChaseState
+structure port.chase_transition.PortChaseTransition where
+  state : port.chase_state.PortChaseState
   enqueue : Bool
   closed_port : Bool
 
-/-- [fraktor_stream_kernel_domain::port::port_event::PortEvent]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_event.rs', lines 21:0-36:1
+/-- [fraktor_stream_kernel_domain::port::event::PortEvent]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/event.rs', lines 21:0-36:1
     Visibility: public -/
 @[discriminant isize]
-inductive port.port_event.PortEvent where
-| Push : port.port_event.PortEvent
-| Pull : port.port_event.PortEvent
-| Cancel : port.port_event.PortEvent
-| Complete : port.port_event.PortEvent
-| Fail : port.port_event.PortEvent
-| PushThenClose : port.port_event.PortEvent
-| NoEvent : port.port_event.PortEvent
+inductive port.event.PortEvent where
+| Push : port.event.PortEvent
+| Pull : port.event.PortEvent
+| Cancel : port.event.PortEvent
+| Complete : port.event.PortEvent
+| Fail : port.event.PortEvent
+| PushThenClose : port.event.PortEvent
+| NoEvent : port.event.PortEvent
 
 /-- [fraktor_stream_kernel_domain::supervision::recover_budget_error::RecoverBudgetError]
     Source: 'crates/fraktor-stream-kernel-domain/src/supervision/recover_budget_error.rs', lines 23:0-26:1

@@ -26,8 +26,7 @@ pub trait ByteBufferSerializer: Serializer {
   fn to_binary_into(&self, message: &Message, buffer: &mut ByteBuffer) -> Result<(), SerializationError>;
 
   /// Reads the message from the buffer's current position with its manifest.
-  #[expect(clippy::wrong_self_convention, reason = "matches the Pekko ByteBufferSerializer operation")]
-  fn from_binary_buffer(
+  fn deserialize_binary_buffer(
     &self,
     buffer: &mut ByteBuffer,
     manifest: &str,

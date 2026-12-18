@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  adapter::TypedActorContextOps,
+  adapter::typed::TypedActorContextOps,
   behavior::{Behavior, Behaviors},
   eventstream::{DeadLetter, Dropped, UnhandledMessage},
 };

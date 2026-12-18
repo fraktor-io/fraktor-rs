@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Kernel-backed [`ActorSystemView`] exposed by
-//! [`ActorContextAdapter`](crate::internal::adapter::ActorContextAdapter).
+//! [`ActorContextAdapter`](crate::internal::adapter::actor::ActorContextAdapter).
 
 use alloc::sync::Arc;
 use core::convert::Infallible;

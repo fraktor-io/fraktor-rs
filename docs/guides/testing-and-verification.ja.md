@@ -39,7 +39,7 @@
 - **2 段の数え方**：
   - **ケース数（ケース単位）**：原典との差を観測するケースと `#[ignore]` の残るケースだけを、移植済みのケースに数えない。
   - **ノードの `green`（ノード単位）**：差を観測するケースか `#[ignore]` の残るケースが 1 件でもあるノード、および対象機能そのものに一時的なずれがあるノードは `green` にしない。
-  - 出どころ：オーナー（2026-12-06、#1609・`docs/pekko-differences/README.md`）
+  - 出どころ：オーナー（2026-12-06、#1609・`docs/pekko-differences/README.ja.md`）
 - **`kind: fixture` の基準**：
   - 原典 v2.0.0 でケースが 0 件、かつ他テストが継承するだけの土台（基底クラス・trait・ヘルパ）のノードは `kind: fixture` として分母から外す対象となる（TCK、テスト記述があるもの、CompileOnly・文書・Java API には適用しない）。
   - 合格率の分母が変わるため、ノードを `kind: fixture` に変更する前に人間の承認を得る（[docs/decisions/ledger-schema-draft.ja.md](../decisions/ledger-schema-draft.ja.md)）。1 件ずつ確認して根拠を PR に書く。

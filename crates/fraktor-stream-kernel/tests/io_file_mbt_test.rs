@@ -48,7 +48,8 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_kernel_domain::file_io::{ChunkRead, DispatcherSelection};
-use fraktor_stream_port::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions, IoErrorKind, PortIoError};
+use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use serde::Deserialize;
 
 const LIMIT: usize = 10_000;

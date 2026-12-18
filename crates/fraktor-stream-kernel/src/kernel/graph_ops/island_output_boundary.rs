@@ -26,7 +26,7 @@ use super::{
 use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
   shape::InletId,
-  stage::{AsyncCallback, InHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, InHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
 };
 

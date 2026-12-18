@@ -30,7 +30,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
 };
-use fraktor_stream_testkit::testkit::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
 use core::iter;
 struct IdentityIn;

@@ -14,36 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Validated Artery transport settings (`ArterySettings.scala`).
+//! Validated Artery transport settings and their `advanced` section (`ArterySettings.scala`).
 
-use super::AdvancedSettings;
+mod advanced_settings;
+mod artery_settings_value;
 
-/// Validated settings for the Artery transport (`ArterySettings`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ArterySettings {
-  advanced: AdvancedSettings,
-}
-
-impl ArterySettings {
-  /// Constructs `ArterySettings` from validated advanced settings.
-  #[must_use]
-  pub const fn new(advanced: AdvancedSettings) -> Self {
-    Self { advanced }
-  }
-
-  /// Constructs `ArterySettings` with the given `pekko.remote.artery.advanced.tcp-magic` values.
-  ///
-  /// # Panics
-  ///
-  /// Panics on the invalid values rejected by [`AdvancedSettings::from_tcp_magic_strings`].
-  #[must_use]
-  pub fn from_tcp_magic_strings(values: &[&str]) -> Self {
-    Self { advanced: AdvancedSettings::from_tcp_magic_strings(values) }
-  }
-
-  /// Validated `pekko.remote.artery.advanced` settings.
-  #[must_use]
-  pub const fn advanced(&self) -> &AdvancedSettings {
-    &self.advanced
-  }
-}
+pub use advanced_settings::AdvancedSettings;
+pub use artery_settings_value::ArterySettings;
