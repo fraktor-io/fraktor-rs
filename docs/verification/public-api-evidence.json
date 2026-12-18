@@ -2537,6 +2537,15 @@
     ],
     "scope": "読み書きで扱ったバイト数と終端結果を返し、I/O の結果は一度だけ確定する。"
   },
+  "stream-io-std-blocking-source": {
+    "mbt": [
+      "stream-io-std-blocking-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_source.qnt#invariant"
+    ],
+    "scope": "StdBlockingByteSource construction, interrupted and short reads, permission errors, recovery, EOF and idempotent close."
+  },
   "stream-io-std-boundary": {
     "exclude": "pending-issue:#79",
     "reason": "The file and converter replays use in-memory ports. Standard file opening, seeking, partial reads and writes and error conversion need adaptor coverage."

@@ -4457,7 +4457,7 @@ pub fn fraktor_stream::dsl::StreamConverters::from_output_stream<W: Write + Send
 pub fn fraktor_stream_adaptor_deflate::MinizDeflater::new(level: i32, nowrap: bool) -> Result<Self, PortIoError>	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_deflate::MinizInflater::new(nowrap: bool) -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSink::new(writer: impl Write + Send + 'static) -> Self	stream-io-std-boundary
-pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-boundary
+pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-blocking-source
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
@@ -8476,7 +8476,7 @@ pub struct fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory	stream-compr
 pub struct fraktor_stream_adaptor_deflate::MinizDeflater	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-io-std-boundary
-pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-blocking-source
 pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
