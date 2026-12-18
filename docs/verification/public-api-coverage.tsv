@@ -4309,14 +4309,14 @@ pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_super
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::new(initial_uid: Option<i32>, refuse_uid: Option<i32>, config: SupervisorConfig) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>>	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::new(address: Address, path: impl Into<String>, uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&self) -> &str	stored-value
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::reap_unreachable(&mut self) -> Vec<DeathWatchEvent>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::reap_unreachable(&mut self) -> Vec<DeathWatchEvent>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_actor_identity(&mut self, from: &Address, correlation_id: &str, actor_ref: Option<RemoteActorRefId>) -> Option<DeathWatchEvent>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::send_identify(&mut self, target: &RemoteActorRefId, correlation_id: impl Into<String>)	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool) -> Vec<DeathWatchEvent>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::unwatch(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::watch(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::deferred_command_count(&self) -> usize	remote-watcher-runtime
@@ -6984,17 +6984,17 @@ pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervis
 pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_limit: usize	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_timeout_ms: u64	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::ActorIdentity { correlation_id: String, actor_ref: Option<RemoteActorRefId> }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::QuarantineIgnoredUnknownUid { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-death-watch
+pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-death-watch
+pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::QuarantineIgnoredUnknownUid { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Terminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Unwatch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Watch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::NotifyTerminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-death-watch
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ReWatch { watchee: RemoteActorRefId }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpectedFirstHeartbeat { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpectedFirstHeartbeat { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendHeartbeat { address: Address }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendUnwatch { watchee: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendWatch { watchee: RemoteActorRefId }	remote-watcher-pending
@@ -8424,7 +8424,7 @@ pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_s
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId	data-value
-pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch<F, D>	remote-watcher-pending
+pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch<F, D>	remote-death-watch
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher<F, D>	remote-watcher-runtime
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-value
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
