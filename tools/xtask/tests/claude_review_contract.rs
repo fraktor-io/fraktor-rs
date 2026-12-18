@@ -168,27 +168,48 @@ fn claude_review_contract_rejects_each_widening() {
   }
 }
 
-/// The local packages `xtask` builds from that lie outside every directory the gate's tar step
-/// extracts from the main tarball. A package outside them fails the gate's build, which skips
-/// every review with all checks green, so it must fail here instead.
+/// The packages `cargo metadata --no-deps` reads from `manifest`: every workspace member when it
+/// is a workspace root, else the one package. `--no-deps` needs no registry access, so this runs
+/// offline on a runner that fetched only its own platform's crates.
+fn packages(manifest: &Path) -> Vec<serde_json::Value> {
+  let output = std::process::Command::new(env!("CARGO"))
+    .args(["metadata", "--offline", "--no-deps", "--format-version", "1", "--manifest-path"])
+    .arg(manifest)
+    .output()
+    .unwrap();
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+  metadata["packages"].as_array().unwrap().clone()
+}
+
+/// The local packages that loading the `tools/xtask` workspace needs and that lie outside every
+/// directory the gate's tar step extracts from the main tarball: the members and, transitively,
+/// every path dependency of any kind, since Cargo loads each one. A package outside them fails
+/// the gate's build, which skips every review with all checks green, so it must fail here.
 fn outside_tar_globs(workflow: &str) -> Vec<String> {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
   let tar = workflow.lines().find(|line| line.contains("tar -xzf")).expect("the gate's tar step");
   let dirs: Vec<PathBuf> =
     tar.split('\'').filter_map(|word| word.strip_prefix("*/")?.strip_suffix("/*")).map(|dir| repo.join(dir)).collect();
-  let metadata = std::process::Command::new(env!("CARGO"))
-    .args(["metadata", "--locked", "--offline", "--format-version", "1", "--manifest-path"])
-    .arg(repo.join("tools/xtask/Cargo.toml"))
-    .output()
-    .unwrap();
-  assert!(metadata.status.success(), "{}", String::from_utf8_lossy(&metadata.stderr));
-  let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
-  metadata["packages"]
-    .as_array()
-    .unwrap()
+  let mut seen: Vec<PathBuf> = vec![];
+  let mut queue = packages(&repo.join("tools/xtask/Cargo.toml"));
+  while let Some(package) = queue.pop() {
+    let manifest = PathBuf::from(package["manifest_path"].as_str().unwrap());
+    if seen.contains(&manifest) {
+      continue;
+    }
+    for dependency in package["dependencies"].as_array().unwrap() {
+      if let Some(dir) = dependency["path"].as_str() {
+        let dependency = Path::new(dir).join("Cargo.toml");
+        if !seen.contains(&dependency) {
+          queue.extend(packages(&dependency).into_iter().filter(|p| p["manifest_path"].as_str() == dependency.to_str()));
+        }
+      }
+    }
+    seen.push(manifest);
+  }
+  seen
     .iter()
-    .filter(|package| package["source"].is_null())
-    .map(|package| PathBuf::from(package["manifest_path"].as_str().unwrap()))
     .filter(|manifest| !dirs.iter().any(|dir| manifest.starts_with(dir)))
     .map(|manifest| manifest.display().to_string())
     .collect()
