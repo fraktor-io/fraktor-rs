@@ -139,3 +139,14 @@ fn rejects_wrong_exit_codes() {
     assert_eq!(*seen.borrow(), expected, "{action} must differ only in the exit code");
   }
 }
+
+#[test]
+fn first_write_denial_survives_reread_and_correction() {
+  let r = unpublished(1);
+  fs::write(r.0.join("post0"), "stderr:gh: HTTP 403").unwrap();
+  let code = r.exit_code("workflow_run", json!({"action":"completed"}));
+  assert!(r.log("list").lines().count() >= 3);
+  assert!(r.log("accepted").contains("state=pending"));
+  assert_eq!(code, 1, "a later correction hid the first 403");
+  assert!(r.log("summary").contains("Fatal GitHub request failure (Write)"));
+}
