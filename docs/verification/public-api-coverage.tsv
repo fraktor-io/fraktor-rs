@@ -3780,8 +3780,8 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::class
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-actor-context-pending
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-actor-context-pending
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-failure
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	erased-failure
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::log(&self) -> &dyn ActorLogger	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
@@ -3802,7 +3802,7 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn_message_adapter_erased(&mut self, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>, name: Option<&str>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::stop_child(&mut self, child: &ActorRef<Infallible>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	erased-failure
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self, _expected_type: TypeId, _expected_depth: usize) -> Option<Box<dyn Any + Send>>	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::timer_scheduler_erased(&mut self, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>) -> Arc<dyn TimerSchedulerImpl<Arc<dyn Any + Send + Sync>>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed

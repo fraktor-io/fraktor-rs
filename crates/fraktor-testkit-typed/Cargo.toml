@@ -223,6 +223,10 @@ path = "tests/typed_actor_ref_ignore_mbt_test.rs"
 name = "typed_context_delegate_resolver_mbt_test"
 path = "tests/typed_context_delegate_resolver_mbt_test.rs"
 
+[[test]]
+name = "erased_failure_mbt_test"
+path = "tests/erased_failure_mbt_test.rs"
+
 [lints]
 workspace = true
 
