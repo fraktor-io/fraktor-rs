@@ -43,7 +43,7 @@ pub fn may_send(state: Delivery) -> bool {
   matches!(state, Delivery::Idle | Delivery::Settled | Delivery::InFlight)
 }
 
-/// The run must not report success. Runs share no memory, so the next run starts from `Idle` and
+/// The run must report outstanding work. The next run starts from `Idle` and
 /// repairs from what GitHub shows.
 pub fn must_repair(state: Delivery) -> bool {
   matches!(state, Delivery::InFlight | Delivery::Overtakable | Delivery::Blocked)

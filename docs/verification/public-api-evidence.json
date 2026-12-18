@@ -172,6 +172,22 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "bounded-control-aware-queue": {
+    "mbt": [
+      "control-aware-mailbox"
+    ],
+    "scope": "The bounded control-aware mailbox queue that new and with_push_timeout assemble from a capacity, a lock and a push time-out: control messages leave ahead of the others, and the queue never holds more than its capacity."
+  },
+  "bounded-priority-queue": {
+    "mbt": [
+      "priority-mailbox"
+    ],
+    "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
+  },
+  "bounded-queue-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "BoundedQueue holds at most its capacity in first-in, first-out order. The mailbox-selection and routed-startup MBT replays build it through BoundedQueue::new, but the evidence checker misses how they read their traces (a fixture loaded outside the test body, and the TestRunner and run_test shape). #1247 extends the checker so those replays count."
+  },
   "calling-thread-lock": {
     "lean": [
       "tools/lean/CallingThreadLock/Proofs.lean#decide_refines"
@@ -300,6 +316,66 @@
       "crates/fraktor-actor-typed/specs/classic_actor_system_to_typed.qnt#adaptConcurrently"
     ],
     "scope": "型付きアダプタを再生成しないことを変換の公開経路で確認する。"
+  },
+  "classic-fsm-construction": {
+    "mbt": [
+      "fsm-construction"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_construction.qnt#invariant"
+    ],
+    "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers. The fsm-construction MBT replay runs fsm_construction.qnt against a real Fsm."
+  },
+  "classic-fsm-logging-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "The fsm-logging replay drives enable_logging_fsm, with_log_depth, with_state_display, with_data_display, and FsmLogReader::get_log against fsm_logging.qnt, but its positive test reads the spec through named_mbt_config, which the public API evidence check does not yet accept as a Quint trace reader. #1247 tracks that gap; these rows point at fsm-logging once it is closed."
+  },
+  "classic-fsm-termination": {
+    "mbt": [
+      "fsm-termination"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_termination.qnt#invariant"
+    ],
+    "scope": "FsmState::stop, stop_with_reason, and stop_with_reason_and_data end a classic FSM, and its on_termination handler hears the requested FsmStopReason (Normal, Shutdown, or Failure built by FsmStopReason::failure) with the stopping state and data. The fsm-termination MBT replay runs fsm_termination.qnt against a real Fsm."
+  },
+  "classic-fsm-timing": {
+    "mbt": [
+      "fsm-timing-boundaries",
+      "fsm-timer-boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_timing.qnt#invariant",
+      "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt#invariant"
+    ],
+    "scope": "Named FSM timers started through Fsm or FsmView (single, fixed delay, fixed rate), cancel_timer and is_timer_active, the per-state timeout from when_with_state_timeout and FsmState::for_max with FsmTimeout that delivers StateTimeout, on_transition_with_view, and the per-transition unhandled handlers of with_unhandled and clear_unhandled. The fsm-timing-boundaries and fsm-timer-boundaries MBT replays run fsm_timing.qnt and fsm_timer_boundaries.qnt against a real actor system."
+  },
+  "classic-fsm-transform": {
+    "mbt": [
+      "fsm-transform"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_transform.qnt#invariant"
+    ],
+    "scope": "Fsm::transform and FsmTransformHelper::using compose a post-processing step onto a state function, applied only when the state function handles the event. The fsm-transform MBT replay runs fsm_transform.qnt against a real Fsm."
+  },
+  "classic-fsm-transition": {
+    "mbt": [
+      "fsm-transition"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/fsm_transition.qnt#invariant"
+    ],
+    "scope": "FsmState goto, stay, using, and replying decide the next state of a classic FSM. goto notifies on_transition and on_transition_with_data handlers and the SubscribeTransitionCallBack listeners with Transition even for the same state, stay does not, a new subscriber gets CurrentState, and UnsubscribeTransitionCallBack removes it. The fsm-transition MBT replay runs fsm_transition.qnt against a real Fsm."
+  },
+  "classic-fsm-unhandled": {
+    "mbt": [
+      "test-fsm-ref"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/test_fsm_ref.qnt#invariant"
+    ],
+    "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
   },
   "classic-typed-adapter": {
     "mbt": [
@@ -859,6 +935,19 @@
       "crates/fraktor-stream-kernel/specs/actor_ref_backpressure_source.qnt#handleOwnedOutOfType"
     ],
     "scope": "単独所有の actor メッセージを型消去した所有値として配送し、下流で Clone を持たない元の型の値を取り出せる。"
+  },
+  "message-queue": {
+    "mbt": [
+      "bounded-push-wait",
+      "control-aware-mailbox",
+      "mailbox-send-admission",
+      "priority-mailbox"
+    ],
+    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
+  },
+  "message-queue-enqueue-first-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "MessageQueue::enqueue_first puts envelopes back ahead of the queue for Mailbox::send_first. The receive-timeout-schedule MBT replay drives it, but the evidence checker misses that replay's TestRunner and run_test shape. #1247 extends the checker so it counts."
   },
   "message-shared-payload": {
     "mbt": [
@@ -3000,6 +3089,20 @@
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#foreignCellSerializationRejected"
     ],
     "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
+  },
+  "typed-adapter-ops-pending": {
+    "exclude": "pending-issue:#1232",
+    "reason": "No MBT replay calls ClassicActorContextOps::watch_typed, unwatch_typed, or stop_typed, or TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  },
+  "typed-classic-adapter-ops": {
+    "mbt": [
+      "classic-actor-system-to-typed",
+      "message-adaption-failure",
+      "typed-children-sweep",
+      "typed-classic-adapter",
+      "typed-pipe-to-self-deferred"
+    ],
+    "scope": "Each adapter operation is called on the replay path of one of these MBT runs: typed-classic-adapter calls ClassicActorContextOps::spawn_anonymous, ClassicActorRefOps::to_typed, TypedActorContextOps::actor_of, and TypedActorRefOps::to_classic; message-adaption-failure calls ClassicActorContextOps::spawn; typed-pipe-to-self-deferred calls ClassicActorSystemOps::spawn; typed-children-sweep calls ClassicActorSystemOps::spawn_anonymous; classic-actor-system-to-typed calls TypedActorSystemOps::to_classic."
   },
   "typed-adapter-terminate": {
     "mbt": [

@@ -18,7 +18,7 @@ concurrency:
 jobs:
   label:
     name: Label PR
-    if: ${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}
+    if: ${{ github.event_name == 'schedule' || (github.event.workflow_run.event == 'pull_request' && endsWith(github.event.workflow_run.display_title, ' Ready')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -39,7 +39,7 @@ jobs:
             }
             const pulls = await github.paginate(github.rest.pulls.list, query);
             const targets = pulls.filter(pr => {
-              if (!pr.head.repo || pr.state !== 'open') return false;
+              if (pr.draft || !pr.head.repo || pr.state !== 'open') return false;
               if (scheduled) return true;
               const origin = run.pull_requests[0];
               return pr.number === origin.number && pr.base.ref === origin.base?.ref &&
@@ -76,7 +76,7 @@ jobs:
               if (!labels.length) continue;
 
               const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: number});
-              if (pr.state !== 'open' || pr.base.ref !== base.ref || pr.base.sha !== base.sha ||
+              if (pr.draft || pr.state !== 'open' || pr.base.ref !== base.ref || pr.base.sha !== base.sha ||
                   pr.head.repo?.id !== head.repo.id || pr.head.ref !== head.ref || pr.head.sha !== head.sha) continue;
               const existing = new Set(pr.labels.map(label => label.name));
               const missing = labels.filter(label => !existing.has(label));

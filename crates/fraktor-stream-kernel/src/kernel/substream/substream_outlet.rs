@@ -20,7 +20,7 @@ use crate::kernel::{
   attributes::SupervisionStrategyAttribute,
   error::StreamError,
   shape::InletId,
-  stage::{AsyncCallback, CreateContext, StageContext},
+  stage::{callback::AsyncCallback, CreateContext, StageContext},
   supervision::SupervisionDecider,
   sync::{Arc, LockCell},
 };
