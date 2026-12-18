@@ -37,8 +37,8 @@ use crate::{
 /// Stops the actor with `Behavior::failed(err)` when a matching failure occurs.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.internal.StopSupervisor`.
-use crate::internal::context::ErasedContextView;
-use crate::internal::context::RewrapBehaviorFn;
+use crate::internal::context::erased::ErasedContextView;
+use crate::internal::context::erased::RewrapBehaviorFn;
 pub(crate) struct StopSupervisor<T: 'static> {
   matcher: FailureMatcher,
   logging_enabled: bool,

@@ -32,7 +32,7 @@ use std::sync::{
 };
 
 use fraktor_stream_kernel::{
-  async_map::{MapAsyncStage, MapAsyncUnorderedStage},
+  async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   kernel::{
     actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
     attributes::Attributes,

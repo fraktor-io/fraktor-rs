@@ -30,7 +30,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use fraktor_actor as _;
-use fraktor_actor_adaptor_std::CondvarQueueConditionFactory;
+use fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory;
 use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
   BoundedBlockingQueue, BoundedBlockingQueueIterator, Tagged,
 };

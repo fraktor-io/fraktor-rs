@@ -4,9 +4,11 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 
 [English](README.md) | 日本語
 
-[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/badge.svg?event=merge_group)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=event%3Amerge_group)
+[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/badge.svg?branch=main)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=branch%3Amain)
 [![CodeQL](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml/badge.svg?branch=main&event=push)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml?query=branch%3Amain+event%3Apush)
 [![Trivy](https://img.shields.io/github/actions/workflow/status/fraktor-io/fraktor-rs/security.yml?branch=main&event=push&label=Trivy)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/security.yml?query=branch%3Amain+event%3Apush)
+[![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/fraktor-io/fraktor-rs?utm_source=oss&utm_medium=github&utm_campaign=fraktor-io%2Ffraktor-rs&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)](https://coderabbit.ai)
+[![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=fraktor-io_fraktor-rs&metric=alert_status)](https://sonarcloud.io/dashboard?id=fraktor-io_fraktor-rs)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE-APACHE)
 [![Rust: stable](https://img.shields.io/badge/rust-stable-orange.svg)](rust-toolchain.toml)
 [![no_std](https://img.shields.io/badge/no__std-kernel-lightgrey.svg)](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)
@@ -17,7 +19,7 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/coverage.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
 
-> **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクター・ストリーム・リモート・永続化の各カーネルとドメイン crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.md) で管理しています。
+> **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクター・ストリーム・リモート・永続化の各カーネルとドメイン crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.ja.md) で管理しています。
 
 ## 主な特徴
 
@@ -26,7 +28,7 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 - **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` と `fraktor-persistence-domain` は `no_std` の sans-IO プラグイン SPI と純粋な永続化ドメインロジックを定義します。
 - **`no_std` カーネルと Port & Adaptor 構成。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
 - **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
-- **Apache Pekko v2.0.0 互換。** ランタイムの意味論は Apache Pekko v2.0.0（Akka 由来）に合わせています。既知の差分は [docs/pekko-differences/](docs/pekko-differences/README.md) に記録し、テストクラス単位の互換状況は [ledger/nodes.yaml](ledger/nodes.yaml) の台帳で追跡しています。
+- **Apache Pekko v2.0.0 互換。** ランタイムの意味論は Apache Pekko v2.0.0（Akka 由来）に合わせています。既知の差分は [docs/pekko-differences/](docs/pekko-differences/README.ja.md) に記録し、テストクラス単位の互換状況は [ledger/nodes.yaml](ledger/nodes.yaml) の台帳で追跡しています。
 
 ## クイックスタート
 
@@ -170,10 +172,11 @@ fn main() {
 ## ドキュメント
 
 - ドキュメントサイト: [docs.fraktor.io](https://docs.fraktor.io/)（ソースは [website/docs/index.ja.md](website/docs/index.ja.md)）
+- [リポジトリ内の規約と検証記録の案内](docs/README.ja.md)
 - リリースノート: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
 - 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)
 - 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)
-- Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.md)
+- Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.ja.md)
 - 構造チェッカー（`syn-check`）: [tools/syn-check/README.md](tools/syn-check/README.md)
 - ファジング対象一覧: [fuzz/README.ja.md](fuzz/README.ja.md)
 - サブシステム設計計画: [actor-typed](docs/design/actor-typed-plan.ja.md)、[stream](docs/design/stream-port-plan.ja.md)、[remote](docs/design/remote-port-plan.md)
@@ -183,7 +186,7 @@ fn main() {
 ## 困ったときは
 
 - Issue: https://github.com/fraktor-io/fraktor-rs/issues
-- Pekko と異なる振る舞いを見つけたときは、先に [docs/pekko-differences/](docs/pekko-differences/README.md) を確認してください。すでに一覧に載っていれば、追跡している issue がそこに書かれています。
+- Pekko と異なる振る舞いを見つけたときは、先に [docs/pekko-differences/](docs/pekko-differences/README.ja.md) を確認してください。すでに一覧に載っていれば、追跡している issue がそこに書かれています。
 
 ## 参加する
 

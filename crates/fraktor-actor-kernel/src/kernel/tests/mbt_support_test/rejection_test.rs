@@ -157,3 +157,26 @@ fn rejected_with_expectation_catches_missed_trace_boundaries() {
   });
   assert!(verdict.is_err(), "mismatched trace-start count must fail loudly: {verdict:?}");
 }
+
+#[test]
+fn rejected_as_named_never_counts_a_replay_error_as_a_rejection() {
+  // The trace diverges on the named field and then fails to load, as a trace
+  // whose state the driver cannot read does.
+  let matching_trace: &[(&str, SyntheticState, SyntheticState)] = &[
+    ("init", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
+    ("act", SyntheticState { a: 1, b: 0 }, SyntheticState { a: 0, b: 0 }),
+  ];
+  let differs = |model: &SyntheticState, rust: &SyntheticState| model.a != rust.a;
+
+  let verdict = rejected_as_named("load-error", SyntheticDriver::default(), None, differs, |observed| {
+    replay_synthetic_traces(observed, &[matching_trace])?;
+    Err(io::Error::other("missing field `narrow::frequency_sketch_model::counters`").into())
+  });
+
+  assert_eq!(
+    verdict,
+    Err(String::from(
+      "load-error: expected a rejection, got replay error `missing field `narrow::frequency_sketch_model::counters``"
+    ))
+  );
+}

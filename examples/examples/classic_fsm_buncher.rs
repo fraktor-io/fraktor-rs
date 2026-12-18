@@ -28,8 +28,12 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, ActorContext, Fsm,
-    FsmState, FsmStopReason, FsmView, LoggingSettings, PoisonPill, Props, StateTimeout,
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    fsm::{Fsm, FsmState, FsmStopReason, FsmView, StateTimeout},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+    ActorContext, LoggingSettings, PoisonPill, Props,
   },
   message::Message,
 };

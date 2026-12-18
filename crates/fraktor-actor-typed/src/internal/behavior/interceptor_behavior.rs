@@ -32,7 +32,7 @@ use crate::{
   context::ActorContext,
   internal::{
     behavior::{ErasedInterceptorBehavior, InterceptorDecision},
-    context::ErasedContextView,
+    context::erased::ErasedContextView,
     supervision::SupervisorSignal,
   },
 };
