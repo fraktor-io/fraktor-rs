@@ -2529,6 +2529,15 @@
     ],
     "scope": "GraphInterpreterSpecKit::one_bounded wires the upstream probe to the downstream probe; request_downstream records RequestOne on the upstream probe, push_upstream records OnNext, complete_upstream and fail_upstream record OnComplete and OnError with or without outstanding demand, cancel_downstream records Cancel on the upstream probe, and last_events drains exactly the events of the last call. The replay drives the real kit against the model and rejects a silent request, a completion reported as an error, and a cancellation recorded on the wrong probe."
   },
+  "stream-graph-terminal-source": {
+    "mbt": [
+      "stream-graph-terminal-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt#invariant"
+    ],
+    "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
+  },
   "stream-io-result": {
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_file.qnt#ioResultCompletedOnce",

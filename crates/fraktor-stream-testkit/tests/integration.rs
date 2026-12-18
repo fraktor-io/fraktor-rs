@@ -71,6 +71,7 @@ mod graph_merge_spec;
 mod graph_partition_spec;
 mod graph_stage_logic_spec;
 mod graph_stage_timers_spec;
+mod graph_terminal_source_mbt_test;
 mod graph_wire_tap_spec;
 mod instrumentation_points_spec;
 mod interpreter_spec;
