@@ -2007,6 +2007,19 @@ class QuintNetReport(unittest.TestCase):
                 issue = quint_net_report.body("a" * 40, "https://run", (part, "failure"), "1790", 5, "")
                 self.assertIn("MERGE_GROUP_SELECTIVE = False", issue)
 
+    def test_a_failed_part_choice_and_a_failed_full_shard_are_reported(self):
+        # quint-parts failing leaves every quint part skipped; a Full shard is named like `Quint Verify (Full 3/32)`.
+        jobs = [
+            {"name": "quint-parts", "conclusion": "failure"},
+            {"name": "quint (${{ matrix.label }})", "conclusion": "skipped"},
+            {"name": "Quint Verify (Full 3/32)", "conclusion": "failure"},
+        ]
+        self.assertEqual(quint_net_report.failed_parts(jobs), ["Quint Verify (Full 3/32)", "quint-parts"])
+        self.assertEqual(quint_net_report.quint_part("Quint Verify (Full 3/32)"), "Quint Verify (Full)")
+        self.assertEqual(quint_net_report.quint_part("Run CI / quint-parts"), "quint-parts")
+        name = load("quint-verify.yml")["jobs"]["quint-verify-full"]["name"]
+        self.assertEqual(name, "Quint Verify (Full ${{ matrix.label }})")
+
     def test_a_failed_full_spec_listing_is_reported(self):
         # When Quint Full specs fails, the Full matrix is skipped, so the listing job itself is the failure.
         jobs = [

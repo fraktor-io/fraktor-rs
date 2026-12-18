@@ -175,7 +175,8 @@ fn single_layout_digests_match_the_split_steps() {
 }
 
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
-                             on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF)";
+                             on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
+const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
 #[test]
 fn workflow_and_local_drift_are_rejected() {
@@ -268,6 +269,32 @@ fn workflow_and_local_drift_are_rejected() {
       "runner or event contract changed in quint-verify.yml",
     ),
     (quint, "    - cron: \"23 * * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
+    // The MBT step made optional or skipped on a pull request while the part still reports quint-ran.
+    (
+      ci,
+      "      - name: quint-connect MBT\n",
+      "      - name: quint-connect MBT\n        continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' }}\n",
+      "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' && github.event_name != 'pull_request' }}\n",
+      QUINT_CADENCE,
+    ),
+    // The hourly Apalache shards made optional.
+    (
+      quint,
+      "    name: Quint Verify (hourly ${{ matrix.shard }}/7)\n",
+      "    name: Quint Verify (hourly ${{ matrix.shard }}/7)\n    continue-on-error: true\n",
+      QUINT_HOURLY,
+    ),
+    (
+      quint,
+      "          base-ref: ''\n          working-directory: .\n",
+      "          base-ref: ''\n          working-directory: .\n        continue-on-error: true\n",
+      QUINT_HOURLY,
+    ),
     // The mbt part off a pull_request, the spec parts accepted on one again, or quint made optional.
     (
       ci,

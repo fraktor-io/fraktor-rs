@@ -17,8 +17,8 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_SCHEDULE, READY_IF,
-    READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
@@ -388,10 +388,19 @@ fn quint_cadence(ci: &Value) -> Check {
     || jobs["quint"]["needs"] != "quint-parts"
     || jobs["quint-parts"].get("continue-on-error").is_some()
     || jobs["quint"].get("continue-on-error").is_some()
+    || !steps_match(&jobs["quint"], QUINT_STEPS)
   {
     return Err("ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
-                may not continue on error (QUINT_PARTS_IF, QUINT_IF)"
+                may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)"
       .into());
+  }
+  let verify: Value = fs::read(".github/workflows/quint-verify.yml")
+    .ok()
+    .and_then(|raw| pr_signal_yaml::parse(&raw).ok())
+    .unwrap_or_default();
+  let hourly = &verify["jobs"]["quint-verify-hourly"];
+  if hourly.get("continue-on-error").is_some() || !steps_match(hourly, QUINT_VERIFY_HOURLY_STEPS) {
+    return Err("quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)".into());
   }
   Ok(())
 }

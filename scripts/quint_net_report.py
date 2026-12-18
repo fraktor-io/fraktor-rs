@@ -41,6 +41,8 @@ NET_PARTS = (
     "Quint Verify (Full)",
     # Lists the specs of the Full matrix; when it fails, the matrix is skipped.
     "Quint Full specs",
+    # Chooses the quint parts; when it fails, every part is skipped.
+    "quint-parts",
 )
 # The parts a merge group may leave out (scripts/ci_quint_parts.py); only their failures point at its switch.
 SWITCHED_PARTS = ("quint (specs)", "quint (fixtures)", "quint (mutants)")

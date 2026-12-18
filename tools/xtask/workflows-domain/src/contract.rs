@@ -355,7 +355,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "8dd036e8fb50c6250781f40cdb423aa721cdc679682169de0040f75389275ca3"),
+  ("quint-verify.yml", "61fc50cabb0ae45d08d76da554d9c338e1853c1f2845a46f8cfc3cd6a49ffeed"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -381,3 +381,27 @@ pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_grou
 /// Quint Verify's only crons: the weekly Full run and the hourly shards. It runs on main only, never on a
 /// pull_request, merge group or push (owner decision of 2026-12-19).
 pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];
+/// Every step of ci.yml's quint job, so that no step, the MBT one included, can continue on error or
+/// gain an `if` that skips it on a pull request while the part still reports quint-ran.
+pub const QUINT_STEPS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Swatinem/rust-cache", "a62e1f1e5eabea477b3a83e4e2cc98e984d75f185d1702125d43d47e16eb03d5"),
+  ("Swatinem/rust-cache", "cd1e83def4554f0cc270838d57602f58c36e3f9a23128908bc46f22bc07d4d4f"),
+  ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
+  ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
+  ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
+  ("quint typecheck, test, and a short run", "f53b09783e919be8b4815766f27c447f13b9a7986c4bf4e2cc7a528b97aaf3dc"),
+  ("quint mutants of condition_one_clones.qnt", "c85d1f78f0c299678474850e135cd301d89934ed4e283d155e31c5f48c21165c"),
+  ("quint mutants of actor_termination.qnt", "8d32345a0ad87dc6e4d9999912028fbfb7603fcf559b161cfcbd8b23ccec6b67"),
+  ("quint-connect MBT", "41a426c9cf0b75bb2ecd417af216fbb38db8fb330a8dc0caf4f523ea500cda3a"),
+  ("MBT replays are selected", "e629b183626b924ad373b4056019bb3ea89d94007d7a1c880cf4c38779f96662"),
+  ("Report candidate MBT replay selection", "02923e30b5a7ee1fc658143540940c23e2adb91aea48f50764dc3752c6f919f7"),
+  ("quint run fixtures match the specs", "4d812952f9314decf0ac7ef0de7663f580dbf6b13cfb7d088eb33e6a3bd4aac0"),
+  ("Report that the part ran", "5228c22577e89947cb003c5665a3f131b00b8869bffcaa11056f40a22208c2e8"),
+];
+/// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.
+pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
+  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("Assemble the Quint verify manifest", "a208abdb33b1cf76727acd6045a242572988b0d166b913a7407fd9943730d6d1"),
+  ("j5ik2o/ci/actions/quint-verify", "4c105a53098f929d9df8508a560dbf0212698f1bf19fa80e1add9cfab018c3a2"),
+];

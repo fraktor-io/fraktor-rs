@@ -521,29 +521,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      specs: ${{ steps.specs.outputs.specs }}
+      matrix: ${{ steps.specs.outputs.matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: List the registered specs
+      # Every spec of all 372 in 32 shards: one job per spec exceeded GitHub's
+      # 256 jobs per matrix, so the all-spec run never started (runs
+      # 50358754132, 50360389892). The registered-weight split leaves each
+      # shard at most 36 minutes of full_timeout_sec. A named spec is one job.
+      - name: List the Full shards
         id: specs
         env:
           SPEC: ${{ inputs.spec }}
         run: |
-          only=()
           if [[ -n "$SPEC" && "$SPEC" != all ]]; then
-            only=(--spec "$SPEC")
+            python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --spec "$SPEC"
+            python3 -c 'import json, sys; print("matrix=" + json.dumps([{"label": "1/1", "spec": sys.argv[1], "shard": 0, "shards": 1}]))' \
+              "$SPEC" >> "$GITHUB_OUTPUT"
+          else
+            python3 -c 'import json; print("matrix=" + json.dumps([{"label": f"{k}/32", "spec": "", "shard": k - 1, "shards": 32} for k in range(1, 33)]))' \
+              >> "$GITHUB_OUTPUT"
           fi
-          python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" "${only[@]}"
-          python3 -c 'import json, sys; print("specs=" + json.dumps([s["spec"] for s in json.load(open(sys.argv[1]))["specs"]]))' \
-            "$RUNNER_TEMP/quint-verify.json" >> "$GITHUB_OUTPUT"
 
-  # One job per spec, so a slow spec no longer shares the 45 minutes with all
-  # the others (#1477). It runs on the ephemeral self-hosted runners (#1469)
-  # once a week, out of GitHub's runner limit; max-parallel leaves runners
-  # for the merge queue's quint parts. A job with the self-hosted labels never
-  # falls back, so if those runners are down, replace them with ubuntu-latest.
+  # One job per shard (or per named spec), each spec with its full budget. It
+  # runs on the ephemeral self-hosted runners (#1469) once a week, out of
+  # GitHub's runner limit; max-parallel leaves runners for the other jobs. A
+  # job with the self-hosted labels never falls back, so if those runners are
+  # down, replace them with ubuntu-latest.
   quint-verify-full:
-    name: Quint Verify (Full)
+    name: Quint Verify (Full ${{ matrix.label }})
     needs: quint-full-specs
     # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
     runs-on: >-
@@ -560,14 +565,22 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        spec: ${{ fromJSON(needs.quint-full-specs.outputs.specs) }}
-    timeout-minutes: 45
+        include: ${{ fromJSON(needs.quint-full-specs.outputs.matrix) }}
+    # 36 minutes of full_timeout_sec at most per shard, plus the setup.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Assemble the Quint verify manifest
         env:
           SPEC: ${{ matrix.spec }}
-        run: python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --spec "$SPEC"
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          if [[ -n "$SPEC" ]]; then
+            python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --spec "$SPEC"
+          else
+            python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --shard "$SHARD" --shards "$SHARDS"
+          fi
       - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
