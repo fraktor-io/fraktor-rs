@@ -996,6 +996,7 @@ pub const fn fraktor_stream_kernel::kernel::io::IoResult::successful(count: u64)
 pub const fn fraktor_stream_kernel::kernel::io::IoResult::was_successful(&self) -> bool	stream-io-result
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::new(result: Option<T>, next_step: NextParseStep<T>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::with_accept_upstream_finish(result: Option<T>, next_step: NextParseStep<T>, accept: bool) -> Self	data-value
+pub const fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::is_initialized(&self) -> bool	stream-converter-input-sink
 pub const fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_half_close(mut self, half_close: bool) -> Self	stream-io-tcp
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_cancel(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_complete(self) -> bool	stream-io-tls
@@ -5102,6 +5103,10 @@ pub fn fraktor_stream_kernel::kernel::io::ParseStep::can_work_without_input(&sel
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::on_stop(&mut self)	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::on_truncation(&self) -> Truncation	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::parse(&mut self, reader: &mut ByteReader) -> Result<ParseResult<T>, ParseError>	stream-parser-recursion
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::close(&mut self)	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_initialized(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), StreamError>>	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, StreamError>>	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage::new() -> Self	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connect(&self, port: Box<dyn TcpConnectionPort>)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connection_lost(&self, error: PortIoError)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::fail_connect(&self, error: PortIoError)	stream-io-tcp
@@ -7837,6 +7842,7 @@ pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip	namespace
 pub mod fraktor_stream_kernel::kernel::hub	namespace
 pub mod fraktor_stream_kernel::kernel::interpreter	namespace
 pub mod fraktor_stream_kernel::kernel::io	namespace
+pub mod fraktor_stream_kernel::kernel::io::input_stream_sink	stream-converter-input-sink
 pub mod fraktor_stream_kernel::kernel::io::tcp	namespace
 pub mod fraktor_stream_kernel::kernel::io::tls	stream-io-tls
 pub mod fraktor_stream_kernel::kernel::materializer	namespace
@@ -8646,6 +8652,8 @@ pub struct fraktor_stream_kernel::kernel::io::IoResultFuture	stream-io-result
 pub struct fraktor_stream_kernel::kernel::io::NeedMoreData	data-value
 pub struct fraktor_stream_kernel::kernel::io::OutputStreamSinkStage	stream-converter-sink
 pub struct fraktor_stream_kernel::kernel::io::ParseResult<T>	data-value
+pub struct fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter	stream-converter-input-sink
+pub struct fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage	stream-converter-input-sink
 pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::io::tls::TlsStage	stream-io-tls
