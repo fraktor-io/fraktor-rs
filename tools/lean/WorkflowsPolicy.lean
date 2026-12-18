@@ -76,11 +76,10 @@ theorem main_cadence_accepted (c : MainCadence) (h : main_cadence_fault c = ok n
 /-! The runner routing table of tools/xtask/workflows-domain/src/routing.rs (#1319). Fork and Draft are
 fields of the event payload, so the guarantees below hold for the payload a run starts from. -/
 
-/-- The jobs on the path to a required check: the entry jobs, the gates, fast-gates, the heavy Rust and
-Quint jobs, and the Lean proofs. -/
+/-- The heavy jobs on the path to a required check: fast-gates, the heavy Rust and Quint jobs, and the
+Lean proofs. The light entry jobs and gates stay on GitHub's runners (`light_jobs_stay_on_github`). -/
 def requiredPath : routing.Job → Bool
-  | routing.Job.Entry | routing.Job.Gate | routing.Job.FastGates | routing.Job.Heavy
-  | routing.Job.LeanProofs => true
+  | routing.Job.FastGates | routing.Job.Heavy | routing.Job.LeanProofs => true
   | _ => false
 
 theorem route_total (r : routing.Run) (j : routing.Job) : ∃ x, routing.route r j = ok x := by
@@ -105,6 +104,12 @@ theorem ready_same_repository_required_jobs_take_the_pools (p : routing.Phase)
       ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s⟩ j =
       ok true := by
   cases p <;> cases w <;> cases s <;> cases j <;> first | rfl | simp [requiredPath] at h
+
+theorem light_jobs_stay_on_github (r : routing.Run) :
+    routing.route r routing.Job.Entry = ok routing.Runner.UbuntuLatest ∧
+      routing.route r routing.Job.Gate = ok routing.Runner.UbuntuLatest := by
+  obtain ⟨e, d, o, p, w, s⟩ := r
+  cases e <;> cases d <;> cases o <;> cases p <;> cases w <;> cases s <;> exact ⟨rfl, rfl⟩
 
 theorem route_ignores_phase (e : routing.Event) (d : routing.Draft) (o : routing.Origin)
     (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :

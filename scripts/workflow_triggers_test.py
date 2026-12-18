@@ -2142,28 +2142,9 @@ class WorkflowTokenPermissions(unittest.TestCase):
 
 class MergeGroupRunners(unittest.TestCase):
     def test_gates_use_ubuntu_latest_unconditionally(self):
-        for name in ("main-pr-ci.yml", "docs-ci.yml"):
+        for name in ("main-pr-ci.yml", "docs-ci.yml", "quint-verify.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
-
-    # The required gates leave GitHub's runners only for a Ready same-repository PR (#1319); a merge
-    # group keeps ubuntu-latest, so its gate never queues behind later groups' builds (#853).
-    def test_required_gates_take_the_pool_only_for_ready_same_repo_prs(self):
-        ready, draft = ci_context("pull_request"), ci_context("pull_request")
-        draft["github"]["event"]["pull_request"]["draft"] = True
-        ready["github"]["event"]["pull_request"]["draft"] = False
-        fork = ci_context("pull_request", head_repo="fork/fraktor-rs")
-        cases = (
-            ("ready", ready, COMMON_PR_LABELS),
-            ("merge_group", ci_context("merge_group"), "ubuntu-latest"),
-            ("draft", draft, "ubuntu-latest"),
-            ("fork", fork, "ubuntu-latest"),
-        )
-        for name in ("quint-verify.yml", "lean-verify.yml"):
-            runs_on = load(name)["jobs"]["gate"]["runs-on"]
-            for case, context, expected in cases:
-                with self.subTest(workflow=name, case=case):
-                    self.assertEqual(evaluate(runs_on, context), expected)
 
     def test_a_gate_on_the_merge_queue_pool_is_caught(self):
         pre_853_gate = load("quint-verify.yml")["jobs"]["quint-verify-pr"]["runs-on"]
