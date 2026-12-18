@@ -1,0 +1,26 @@
+{
+  "spec": "tools/xtask/specs/ledger_scala_cases_lines.qnt",
+  "source": "tools/xtask/xtask/tests/ledger_scala_cases_lines_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "xtask",
+  "target_files": [
+    "tools/xtask/ledger-scala-cases-domain/src/bound.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/chars.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/decision.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/declarations.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/grammar.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/lines.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/triple.rs",
+    "tools/xtask/xtask/src/ledger_scala_cases.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "ledger_scala_cases_lines_mbt",
+  "test": "interpolated_name_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/ledger_scala_cases_lines.json",
+  "generator": "tools/xtask/examples/ledger_scala_cases_lines_trace.rs"
+}
