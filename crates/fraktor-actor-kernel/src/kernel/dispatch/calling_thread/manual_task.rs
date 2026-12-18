@@ -21,8 +21,8 @@ use alloc::boxed::Box;
 use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::Failure;
-use crate::kernel::dispatch::MailboxRun;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 

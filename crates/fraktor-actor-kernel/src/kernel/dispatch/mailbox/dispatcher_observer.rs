@@ -19,8 +19,8 @@
 use fraktor_actor_kernel_domain::dispatch::ObserverLifecycle;
 use portable_atomic::{AtomicU8, Ordering};
 
-use super::MessageDispatcherInterceptor;
 use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
+use crate::kernel::dispatch::MessageDispatcherInterceptor;
 use crate::kernel::execution_host;
 use crate::kernel::sync::Weak;
 
