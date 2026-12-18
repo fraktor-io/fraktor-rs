@@ -90,11 +90,11 @@ def track
            else ok Tracking.Open
 
 /-- [cohesion_domain::is_leaf]:
-    Source: 'cohesion-domain/src/lib.rs', lines 103:0-105:1
+    Source: 'cohesion-domain/src/lib.rs', lines 104:0-106:1
     Visibility: public -/
 def is_leaf
-  (test_or_output : Bool) (target_root : Bool) (module_root : Bool)
-  (mod_file : Bool) :
+  (test_or_output : Bool) (target_root : Bool) (crate_root : Bool)
+  (module_root : Bool) (mod_file : Bool) :
   Result Bool
   := do
   if test_or_output
@@ -102,8 +102,11 @@ def is_leaf
   else
     if target_root
     then ok false
-    else if module_root
-         then ok false
-         else ok (¬ mod_file)
+    else
+      if crate_root
+      then ok false
+      else if module_root
+           then ok false
+           else ok (¬ mod_file)
 
 end cohesion_domain

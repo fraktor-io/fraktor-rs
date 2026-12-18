@@ -2780,7 +2780,8 @@
   },
   "stream-bounded-queue": {
     "mbt": [
-      "stream-bounded-queue"
+      "stream-bounded-queue",
+      "stream-bounded-queue-state"
     ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/bounded_queue.qnt#invariant"
@@ -3787,6 +3788,10 @@
       "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#rejectionNamesTheFirstShortSetting"
     ],
     "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
+  },
+  "scatter-gather-routing-logic-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "ScatterGatherFirstCompletedRoutingLogic routes through the temporary reply address, and ten MBT replays build it (temporary-reply-race, temporary-reply-no-routee, temporary-reply-stop and others), but the evidence checker does not follow their TestRunner { gen_config: TestConfig { spec, .. } } and run_test(driver, config) shape. #1247 extends the checker so those replays count."
   },
   "scheduler-setup-injection": {
     "mbt": [
