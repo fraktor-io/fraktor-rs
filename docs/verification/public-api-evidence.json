@@ -579,6 +579,25 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "erased-actor-context-pending": {
+    "exclude": "pending-issue:#1242",
+    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+  },
+  "erased-actor-context-replayed": {
+    "mbt": [
+      "actor-context-adapter-ask",
+      "actor-context-adapter-real-system",
+      "actor-context-log-real-system",
+      "actor-context-timers",
+      "actor-timers-real-system",
+      "stash-unstash-failure",
+      "typed-classic-adapter",
+      "typed-context-delegate-resolver",
+      "typed-pool-router",
+      "typed-watch-lifecycle"
+    ],
+    "scope": "Each ErasedActorContext method is reached on the real replay path of one of these MBT runs: actor-context-adapter-ask reaches ask_erased, message_adapter_erased, and spawn_message_adapter_erased; actor-context-timers reaches schedule_once_erased and timer_scheduler_erased; actor-context-log-real-system reaches log and set_logger_name; typed-watch-lifecycle reaches watch_ref, unwatch_ref, and watch_ref_with; actor-context-adapter-real-system reaches stop_child; typed-context-delegate-resolver reaches on_unhandled; typed-classic-adapter reaches classic_actor_of and self_ref; typed-pool-router reaches children; stash-unstash-failure reaches forget_behavior_on_failure; actor-timers-real-system restarts an actor and reaches cancel_all_timers, now_monotonic, and restart_stash_capacity."
+  },
   "event-sink-replacement": {
     "mbt": [
       "event-sink-replacement"
@@ -1848,6 +1867,28 @@
       "crates/fraktor-actor-typed/specs/stash_buffer.qnt#enforceCapacityTest"
     ],
     "scope": "容量 3 を [1, 2, 3] で埋めると、try_stash(4) は Err(StashOverflowException) を返す。続く for_each の列は [1, 2, 3] のままで、unstash_all は 1、2、3 の順に配送して空にする。実 ActorSystem で stash_buffer_replays_overflow_and_preservation が照合する。内部の満杯判定を空き容量の計算に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
+  },
+  "std-condvar-queue-condition": {
+    "mbt": [
+      "std-condvar-queue"
+    ],
+    "scope": "CondvarQueueCondition enrolls waiters in arrival order, sends each signal to the waiter that enrolled first and a signal-all to every waiter enrolled at that moment, keeps a signal that reaches a ticket before its wait starts, and drops a timed-out waiter from the queue. The std-condvar-queue MBT replays these steps against the real condition."
+  },
+  "std-condvar-signal": {
+    "mbt": [
+      "std-boundary"
+    ],
+    "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
+  },
+  "std-condvar-thread-pool-factories-pending": {
+    "exclude": "pending-issue:#1212",
+    "reason": "No evidence profile maps to the condition and wake-signal factories, the thread-pool executor factory and its built-in dispatcher sizes, or scaled_pool_size. #1212 maps the existing dispatcher and bounded-queue replays where they drive these operations and adds PBT evidence for the pool size."
+  },
+  "std-thread-pool-executor": {
+    "mbt": [
+      "std-thread-pool"
+    ],
+    "scope": "ThreadPoolExecutor queues tasks first in first out until shutdown and then rejects them, runs the tasks already queued after shutdown or drop, and replaces a thread that a panicking task ends with the next numbered thread. The std-thread-pool MBT replays these steps against a real one-thread pool and StdThreadFactory."
   },
   "stored-value": {
     "exclude": "pure-dto-accessor",

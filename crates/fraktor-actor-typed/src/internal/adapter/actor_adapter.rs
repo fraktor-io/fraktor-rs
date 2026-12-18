@@ -37,7 +37,8 @@ use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
 use crate::{
   actor_ref::ActorRef,
   behavior::{
-    Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, PartialReceive, PoisonPill, Signal, Terminated,
+    poison_pill::PoisonPill, Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, PartialReceive, Signal,
+    Terminated,
   },
   internal::{
     adapter::{
@@ -46,7 +47,7 @@ use crate::{
     },
     behavior::PartialAnyReceive,
     supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},
-    timer::{ActorTimersHandle, TimerMsg},
+    timer::{actor::ActorTimersHandle, TimerMsg},
   },
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
 };

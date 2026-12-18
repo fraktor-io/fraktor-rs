@@ -7019,8 +7019,8 @@ mod closed_mailbox_system_messages {
   use crate::kernel::actor::Props;
   use crate::kernel::actor::Terminated;
   use crate::kernel::dispatch::calling_thread::ManualTask;
+  use crate::kernel::dispatch::mailbox::Mailbox;
   use crate::kernel::dispatch::Failure;
-  use crate::kernel::dispatch::Mailbox;
   use crate::kernel::dispatch::RestartCause;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::DeadLetterListener;
@@ -7756,8 +7756,8 @@ mod full_bounded_mailbox {
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::dead_letter::DeadLetter;
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+  use crate::kernel::dispatch::mailbox::Mailbox;
   use crate::kernel::dispatch::BoundedQueue;
-  use crate::kernel::dispatch::Mailbox;
   use crate::kernel::dispatch::MessageQueue;
   use crate::kernel::dispatch::RunLimits;
   use crate::kernel::dispatch::Throughput;

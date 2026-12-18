@@ -26,7 +26,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
@@ -234,7 +234,7 @@ fn a_machine_with_a_dispatcher_runs_on_it() {
 // that order and guards the start through the pool as a whole.
 #[test]
 fn a_machine_on_a_pooled_dispatcher_starts_before_the_reference_is_handed_out() {
-  use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+  use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
   use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Throughput, DEFAULT_DISPATCHER_ID};
 
   let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
