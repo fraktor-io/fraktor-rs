@@ -8813,7 +8813,7 @@ pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeChain	stream-te
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blueprint-test-harness
-pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-graph-seq-sink
 pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-testkit-state-pending

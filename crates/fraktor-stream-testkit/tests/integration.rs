@@ -69,6 +69,7 @@ mod graph_mat_value_spec;
 mod graph_merge_prioritized_spec;
 mod graph_merge_spec;
 mod graph_partition_spec;
+mod graph_seq_sink_mbt_test;
 mod graph_stage_logic_spec;
 mod graph_stage_timers_spec;
 mod graph_wire_tap_spec;

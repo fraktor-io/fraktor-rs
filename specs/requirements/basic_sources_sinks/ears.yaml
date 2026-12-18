@@ -44,3 +44,10 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:494-510
+- id: EARS-SBS-007
+  parent: SRS-SBS-002
+  pattern: ubiquitous
+  text: SeqSink は、常に実体化ごとに独立して開始時と各要素の受信後に次の要素を要求し、受信順と上流の完了または失敗を保持しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-42
