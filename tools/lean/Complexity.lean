@@ -142,4 +142,52 @@ theorem clean_row_exact (f : FuncFacts) (h : judge f = ok Verdict.Clean) (cap : 
     cases locked
     exact ⟨same, over⟩
 
+theorem measurement_same (v : U32) : measurement v v = ok Measurement.Same := by
+  have not_gt : ¬ v > v := not_lt_self v
+  simp only [measurement, if_neg not_gt, if_neg (not_lt_self v)]
+
+theorem measurement_raised (b c : U32) (h : c > b) : measurement b c = ok Measurement.Raised := by
+  simp only [measurement, if_pos h]
+
+/-- Under a newer measurement, a name the base lock does not hold still overflows above the limit. -/
+theorem raised_overflow (s l : U32) (c : Option U32) (a : Bool) (h : s > l) :
+    judge_raised ⟨s, l, none, c, a⟩ = ok Verdict.Overflow := by
+  simp only [judge_raised, if_pos h]
+
+theorem raised_shared (s l base : U32) (c : Option U32) (a : Bool) (over : ¬ s ≤ l) (twin : a = true) :
+    judge_raised ⟨s, l, some base, c, a⟩ = ok Verdict.SharedRow := by
+  simp only [judge_raised, if_neg over, if_pos twin]
+
+/-- Under a newer measurement, growth above the base row still fails, whatever the scanned row says. -/
+theorem raised_growth (s l base : U32) (c : Option U32) (a : Bool) (over : ¬ s ≤ l) (single : ¬ a = true)
+    (h : s > base) :
+    judge_raised ⟨s, l, some base, c, a⟩ = ok Verdict.Growth := by
+  simp only [judge_raised, if_neg over, if_neg single, if_pos h]
+
+/-- Safety under a newer measurement: `Clean` means a score within the limit, or a score no higher than
+the base row for a name with a single definition. The scanned row is never consulted. -/
+theorem raised_clean_bounded (f : FuncFacts) (h : judge_raised f = ok Verdict.Clean) :
+    f.score.val ≤ f.limit.val ∨ (∃ base, f.base_cap = some base ∧ f.score.val ≤ base.val ∧ f.shared = false) := by
+  obtain ⟨s, l, b, c, a⟩ := f
+  cases b with
+  | none =>
+    by_cases over : s > l
+    · rw [raised_overflow s l c a over] at h
+      cases Result.ok_injective h
+    · exact Or.inl (val_le_of_not_gt over)
+  | some base =>
+    by_cases within : s ≤ l
+    · exact Or.inl ((UScalar.le_equiv s l).mp within)
+    by_cases twin : a = true
+    · rw [raised_shared s l base c a within twin] at h
+      cases Result.ok_injective h
+    by_cases grown : s > base
+    · rw [raised_growth s l base c a within twin grown] at h
+      cases Result.ok_injective h
+    have single : a = false := by
+      cases a with
+      | false => rfl
+      | true => exact absurd rfl twin
+    exact Or.inr ⟨base, rfl, val_le_of_not_gt grown, single⟩
+
 end complexity_domain

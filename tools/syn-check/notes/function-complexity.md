@@ -26,7 +26,13 @@ Functions that were already over a limit when the rule landed are capped in `too
 <file> <function> <cyclomatic|cognitive> <cap> [#<issue>]
 ```
 
-The optional fifth field names the issue that burns the row down and is quoted in messages. Blank lines are invalid rows. The ratchet is the one total function `judge` of `complexity-domain`:
+The optional fifth field names the issue that burns the row down and is quoted in messages. Blank lines are invalid rows.
+
+An optional first line `measurement <N>`, with N of at least 1, names the version of the measuring code the rows were written with. A lock without it is version 1, and `measurement 1` reads the same. A malformed header, or a header on any other line, is an error with exit status 2. When the scanned lock names a newer version than the checker's own lock, the checker cannot compute the new scores. It judges the code with its own measurement against its own rows (`judge_raised`):
+- A score over the limit with no base row, a shared locked name, and growth above the base row still fail.
+- A loose or stale base row passes, because the scanned lock was rewritten under the newer measurement.
+
+The scanned rows are not consulted, so a raised row admits nothing the older measurement can see. The candidate's own checker still requires every row to equal its score. A version lower than the checker's own is a violation. The ratchet is the one total function `judge` of `complexity-domain`:
 
 | Verdict | Meaning | Fix |
 |---|---|---|

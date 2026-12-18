@@ -68,4 +68,33 @@ def judge (facts : FuncFacts) : Result Verdict := do
               then ok Verdict.Tighten
               else ok Verdict.Clean
 
+/-- [complexity_domain::measurement]:
+    Source: 'complexity-domain/src/lib.rs', lines 94:0-102:1
+    Visibility: public -/
+def measurement (base : Std.U32) (cand : Std.U32) : Result Measurement := do
+  if cand > base
+  then ok Measurement.Raised
+  else if cand < base
+       then ok Measurement.Lowered
+       else ok Measurement.Same
+
+/-- [complexity_domain::judge_raised]:
+    Source: 'complexity-domain/src/lib.rs', lines 108:0-129:1
+    Visibility: public -/
+def judge_raised (facts : FuncFacts) : Result Verdict := do
+  match facts.base_cap with
+  | none =>
+    if facts.score > facts.limit
+    then ok Verdict.Overflow
+    else ok Verdict.Clean
+  | some base =>
+    if facts.score <= facts.limit
+    then ok Verdict.Clean
+    else
+      if facts.shared
+      then ok Verdict.SharedRow
+      else if facts.score > base
+           then ok Verdict.Growth
+           else ok Verdict.Clean
+
 end complexity_domain

@@ -68,3 +68,22 @@ fn a_locked_name_over_its_limit_has_one_definition() {
   assert_eq!(judge(FuncFacts { cand_cap: None, ..facts }), Verdict::Overflow);
   assert_eq!(judge(FuncFacts { cand_cap: None, score: 15, ..facts }), Verdict::Clean);
 }
+
+#[test]
+fn measurement_versions_compare_against_the_checkers_own_lock() {
+  use complexity_domain::{Measurement, measurement};
+  assert_eq!(measurement(1, 1), Measurement::Same);
+  assert_eq!(measurement(1, 2), Measurement::Raised);
+  assert_eq!(measurement(2, 1), Measurement::Lowered);
+}
+
+#[test]
+fn a_newer_measurement_is_bounded_by_the_base_rows() {
+  use complexity_domain::judge_raised;
+  for facts in every_fact(CYCLOMATIC_LIMIT) {
+    let verdict = judge_raised(facts);
+    let bounded = facts.score <= facts.limit || facts.base_cap.is_some_and(|base| facts.score <= base && !facts.shared);
+    assert_eq!(verdict == Verdict::Clean, bounded, "{facts:?}");
+    assert!(!matches!(verdict, Verdict::NewRow | Verdict::RaisedRow | Verdict::Tighten | Verdict::Stale), "{facts:?}");
+  }
+}

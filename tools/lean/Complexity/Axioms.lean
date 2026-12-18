@@ -15,3 +15,9 @@ import Complexity
 #print axioms complexity_domain.clean_debt
 #print axioms complexity_domain.clean_single
 #print axioms complexity_domain.clean_row_exact
+#print axioms complexity_domain.measurement_same
+#print axioms complexity_domain.measurement_raised
+#print axioms complexity_domain.raised_overflow
+#print axioms complexity_domain.raised_shared
+#print axioms complexity_domain.raised_growth
+#print axioms complexity_domain.raised_clean_bounded

@@ -52,4 +52,13 @@ inductive Verdict where
 | RaisedRow : Verdict
 | SharedRow : Verdict
 
+/-- [complexity_domain::Measurement]
+    Source: 'complexity-domain/src/lib.rs', lines 87:0-91:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Measurement where
+| Same : Measurement
+| Raised : Measurement
+| Lowered : Measurement
+
 end complexity_domain

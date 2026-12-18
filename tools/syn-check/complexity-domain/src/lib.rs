@@ -81,3 +81,49 @@ pub fn judge(facts: FuncFacts) -> Verdict {
     },
   }
 }
+
+/// How the measurement version of the scanned lock compares with the version of the checker's own lock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measurement {
+  Same,
+  Raised,
+  Lowered,
+}
+
+/// `base` is the version of the lock the checker was built with, `cand` the version of the scanned lock.
+pub fn measurement(base: u32, cand: u32) -> Measurement {
+  if cand > base {
+    Measurement::Raised
+  } else if cand < base {
+    Measurement::Lowered
+  } else {
+    Measurement::Same
+  }
+}
+
+/// The judgement of a checker whose measurement is older than the scanned lock's. It cannot compute
+/// the new scores, so it measures with its own code against its own row: an unlocked score over the
+/// limit, a shared locked name, and growth above the base row still fail. A loose or stale base row
+/// passes, because the scanned lock was rewritten under the newer measurement.
+pub fn judge_raised(facts: FuncFacts) -> Verdict {
+  match facts.base_cap {
+    | None => {
+      if facts.score > facts.limit {
+        Verdict::Overflow
+      } else {
+        Verdict::Clean
+      }
+    },
+    | Some(base) => {
+      if facts.score <= facts.limit {
+        Verdict::Clean
+      } else if facts.shared {
+        Verdict::SharedRow
+      } else if facts.score > base {
+        Verdict::Growth
+      } else {
+        Verdict::Clean
+      }
+    },
+  }
+}

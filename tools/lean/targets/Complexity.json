@@ -10,7 +10,7 @@
   "axioms_file": "Complexity/Axioms.lean",
   "extract": {
     "crate_dir": "tools/syn-check/complexity-domain",
-    "start_from": "crate::judge,crate::limit,crate::CYCLOMATIC_LIMIT,crate::COGNITIVE_LIMIT",
+    "start_from": "crate::judge,crate::limit,crate::measurement,crate::judge_raised,crate::CYCLOMATIC_LIMIT,crate::COGNITIVE_LIMIT",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "Complexity.llbc",

@@ -493,3 +493,78 @@ fn a_crates_holding_root_below_a_nested_checkout_is_refused() {
   let stderr = String::from_utf8(output.stderr).unwrap();
   assert!(stderr.contains("tools/zz has its own tools/syn-check inside the checkout"), "{stderr}");
 }
+
+fn base_role(lock: &str, files: &[(&str, &str)]) -> Output {
+  let root = fixture("", files);
+  fs::create_dir_all(root.join("tools/syn-check")).unwrap();
+  fs::write(root.join(LOCK), lock).unwrap();
+  let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
+  let output = syn_check(&root, &[&RULE[..], &paths[..]].concat());
+  fs::remove_dir_all(root).unwrap();
+  output
+}
+
+fn messages(output: &Output) -> Vec<String> {
+  let report: Value =
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
+  report["violations"].as_array().unwrap().iter().map(|v| v["message"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_lock_without_a_header_and_measurement_1_read_the_same() {
+  let text = format!("fn deep(x: Option<u32>) -> Option<u32> {{ {}x }}\n", questions(16));
+  for lock in ["", "measurement 1\n"] {
+    let output = base_role(lock, &[(FRESH, &text)]);
+    assert_eq!(output.status.code(), Some(1), "{lock:?}");
+    assert_eq!(messages(&output), ["deep cyclomatic: 17, limit 15"], "{lock:?}");
+  }
+}
+
+// A checker cannot compute a newer measurement, so it judges the code against its own rows: a raised
+// row admits nothing the base measurement sees, while a row rewritten upward is left to the candidate step.
+#[test]
+fn a_newer_measurement_is_judged_against_the_base_lock() {
+  let (file, function) = locked();
+  let grown = source(&function, &[&json!({"cyc": 18, "cog": 16})], false);
+  let rows = format!("measurement 2\n{file} {function} cognitive 16\n{file} {function} cyclomatic 18\n");
+  let output = base_role(&rows, &[(file.as_str(), &grown)]);
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    messages(&output),
+    [format!(
+      "{function} cyclomatic: 18, exceeds lock 17 (judged against the base lock: measurement 2 is newer than 1)"
+    )]
+  );
+  let kept = source(&function, &[&json!({"cyc": 17, "cog": 16})], false);
+  let output = base_role(&rows, &[(file.as_str(), &kept)]);
+  assert_eq!((output.status.code(), messages(&output)), (Some(0), Vec::<String>::new()));
+  let fresh = format!("fn deep(x: Option<u32>) -> Option<u32> {{ {}x }}\n", questions(16));
+  let output = base_role(&format!("measurement 2\n{FRESH} deep cyclomatic 17\n"), &[(FRESH, &fresh)]);
+  assert_eq!(
+    messages(&output),
+    ["deep cyclomatic: 17, limit 15 (judged against the base lock: measurement 2 is newer than 1)"]
+  );
+}
+
+#[test]
+fn malformed_or_misplaced_measurement_headers_are_errors() {
+  let row = format!("{FRESH} deep cyclomatic 17");
+  let cases = [
+    ("measurement x\n".to_string(), "invalid measurement header on line 1: expected `measurement <N>` with N >= 1"),
+    ("measurement 0\n".to_string(), "invalid measurement header on line 1: expected `measurement <N>` with N >= 1"),
+    ("measurement 2 3\n".to_string(), "invalid measurement header on line 1: expected `measurement <N>` with N >= 1"),
+    ("measurement\n".to_string(), "invalid measurement header on line 1: expected `measurement <N>` with N >= 1"),
+    (format!("{row}\nmeasurement 2\n"), "the measurement header must be the first line, found on line 2"),
+  ];
+  for (lock, expected) in cases {
+    let root = fixture(&lock, &[(FRESH, "fn fresh() {}\n")]);
+    let output = syn_check(&root, &[&RULE[..], &["--complexity-baseline", "own.lock", FRESH]].concat());
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{lock:?}");
+    assert_eq!(
+      String::from_utf8(output.stderr).unwrap(),
+      format!("syn-check: complexity.lock: {expected}\n"),
+      "{lock:?}"
+    );
+  }
+}

@@ -6,7 +6,7 @@ use std::{
   path::{Component, Path, PathBuf},
 };
 
-use complexity_domain::{FuncFacts, Metric, Verdict, judge, limit};
+use complexity_domain::{FuncFacts, Measurement, Metric, Verdict, judge, judge_raised, limit, measurement};
 
 use crate::{
   cohesion::{canonical, checkout_root, covers},
@@ -34,6 +34,13 @@ struct Row {
 
 type Rows = BTreeMap<Key, Row>;
 
+/// A parsed lock: its measurement version (1 without a header) and its rows.
+#[derive(Clone)]
+struct Lock {
+  version: u32,
+  rows: Rows,
+}
+
 /// What one key measured: the highest score, where it was found, and the line of every definition.
 #[derive(Default)]
 struct Measured {
@@ -48,13 +55,13 @@ fn name(metric: usize) -> &'static str {
   ["cyclomatic", "cognitive"][metric]
 }
 
-fn read_rows(path: &Path) -> Result<Rows, RunError> {
+fn read_rows(path: &Path) -> Result<Lock, RunError> {
   let text = fs::read_to_string(path).map_err(|error| RunError::Io(path.into(), error))?;
   parse(&text)
 }
 
 // CI runs the base binary in the candidate checkout. Its embedded rows bound the candidate's rows.
-fn ratchet(checkout: &Path, custom: Option<&Path>) -> Result<(Rows, Rows), RunError> {
+fn ratchet(checkout: &Path, custom: Option<&Path>) -> Result<(Lock, Lock), RunError> {
   if let Some(path) = custom {
     let lock = checkout.join(LOCK);
     if lock.is_file() {
@@ -66,7 +73,8 @@ fn ratchet(checkout: &Path, custom: Option<&Path>) -> Result<(Rows, Rows), RunEr
     return Ok((rows.clone(), rows));
   }
   if !checkout.join("tools/syn-check").is_dir() {
-    return Ok((Rows::new(), Rows::new()));
+    let empty = Lock { version: 1, rows: Rows::new() };
+    return Ok((empty.clone(), empty));
   }
   Ok((parse(include_str!("../../complexity.lock"))?, read_rows(&checkout.join(LOCK))?))
 }
@@ -79,14 +87,33 @@ fn valid_file(file: &str) -> bool {
     && !file.split('/').any(str::is_empty)
 }
 
-fn parse(text: &str) -> Result<Rows, RunError> {
+fn lock_error(message: String) -> RunError {
+  RunError::Io(PathBuf::from("complexity.lock"), io::Error::new(io::ErrorKind::InvalidData, message))
+}
+
+// An optional first line `measurement <N>` names the version of the measuring code the rows were
+// written with. A lock without it is version 1.
+fn header(index: usize, fields: &[&str]) -> Result<u32, RunError> {
+  if index > 0 {
+    return Err(lock_error(format!("the measurement header must be the first line, found on line {}", index + 1)));
+  }
+  match fields {
+    | [_, number] => number.parse::<u32>().ok().filter(|version| *version > 0),
+    | _ => None,
+  }
+  .ok_or_else(|| lock_error("invalid measurement header on line 1: expected `measurement <N>` with N >= 1".into()))
+}
+
+fn parse(text: &str) -> Result<Lock, RunError> {
   let mut rows = Rows::new();
+  let mut version = 1;
   for (index, line) in text.lines().enumerate() {
-    let invalid = || {
-      let message = format!("invalid or duplicate lock on line {}", index + 1);
-      RunError::Io(PathBuf::from("complexity.lock"), io::Error::new(io::ErrorKind::InvalidData, message))
-    };
+    let invalid = || lock_error(format!("invalid or duplicate lock on line {}", index + 1));
     let fields = line.split_whitespace().collect::<Vec<_>>();
+    if fields.first() == Some(&"measurement") {
+      version = header(index, &fields)?;
+      continue;
+    }
     let (file, function, metric, number, issue) = match fields.as_slice() {
       | [file, function, metric, number] => (*file, *function, *metric, *number, None),
       | [file, function, metric, number, issue] => {
@@ -106,7 +133,7 @@ fn parse(text: &str) -> Result<Rows, RunError> {
       return Err(invalid());
     }
   }
-  Ok(rows)
+  Ok(Lock { version, rows })
 }
 
 // Classify on the repository-relative path, so a checkout below `tests` still counts.
@@ -178,37 +205,69 @@ pub(crate) fn check(
       .collect::<Result<Vec<_>, RunError>>()?;
     let mut scores = measure(&checkout, &covered, workspace);
     let scopes = scopes.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
-    for key in cand.keys() {
+    for key in cand.rows.keys() {
       if scopes.iter().any(|root| covers(&checkout, root, &key.0)) {
         scores.entry(key.clone()).or_default();
       }
     }
-    findings.extend(report(scores, &base, &cand, &lock_label));
+    let versions = Versions { base: base.version, cand: cand.version };
+    if measurement(base.version, cand.version) == Measurement::Lowered {
+      findings.push(lowered(versions, &lock_label));
+    }
+    findings.extend(report(scores, &base.rows, &cand.rows, versions, &lock_label));
   }
   Ok(findings)
 }
 
-fn report(scores: Scores, base: &Rows, cand: &Rows, lock: &str) -> Vec<Violation> {
+/// The measurement versions of the checker's own lock and of the scanned lock.
+#[derive(Clone, Copy)]
+struct Versions {
+  base: u32,
+  cand: u32,
+}
+
+fn lowered(versions: Versions, lock: &str) -> Violation {
+  Violation {
+    rule: ID.into(),
+    path: PathBuf::from(LOCK),
+    position: Position::START,
+    message: format!("measurement {} is below the base measurement {}", versions.cand, versions.base),
+    help: Remediation::from_non_empty(format!(
+      "Restore the `measurement {}` header of `{lock}`; a lock cannot return to an older measurement.",
+      versions.base
+    )),
+  }
+}
+
+fn report(scores: Scores, base: &Rows, cand: &Rows, versions: Versions, lock: &str) -> Vec<Violation> {
+  let raised = measurement(versions.base, versions.cand) == Measurement::Raised;
   let mut findings = Vec::new();
   for (key, measured) in scores {
     let row = cand.get(&key).copied();
     let score = measured.score;
+    let base_cap = base.get(&key).map(|row| row.cap);
     let facts = FuncFacts {
       score,
       limit: limit(METRICS[key.2]),
-      base_cap: base.get(&key).map(|row| row.cap),
-      cand_cap: row.map(|row| row.cap),
+      base_cap,
+      // Under a newer measurement the scanned rows cannot be checked, so the base row is the reference.
+      cand_cap: if raised { base_cap } else { row.map(|row| row.cap) },
       shared: measured.lines.len() > 1,
     };
-    let verdict = judge(facts);
+    let verdict = if raised { judge_raised(facts) } else { judge(facts) };
     if verdict == Verdict::Clean {
       continue;
     }
     let tracked = row.and_then(|row| row.issue).map(|issue| format!(" (tracked in #{issue})")).unwrap_or_default();
     let (action, help) = explain(verdict, &facts, &measured.lines, lock);
+    let judged = if raised {
+      format!(" (judged against the base lock: measurement {} is newer than {})", versions.cand, versions.base)
+    } else {
+      String::new()
+    };
     findings.push(Violation {
       rule: ID.into(),
-      message: format!("{} {}: {score}, {action}{tracked}", key.1, name(key.2)),
+      message: format!("{} {}: {score}, {action}{tracked}{judged}", key.1, name(key.2)),
       path: key.0,
       position: measured.position.unwrap_or(Position::START),
       help: Remediation::from_non_empty(help),
