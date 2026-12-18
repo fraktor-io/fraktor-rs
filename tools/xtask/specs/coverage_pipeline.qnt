@@ -7,7 +7,7 @@ module coverage_pipeline {
   var published: bool
 
   action init = {
-    nondet scenario = Set("clean", "swap", "child", "missing", "mismatch", "abort", "group", "macro", "wrapped", "disagree").oneOf()
+    nondet scenario = Set("clean", "swap", "child", "missing", "mismatch", "abort", "group", "macro", "wrapped", "disagree", "unmapped").oneOf()
     all { fault' = scenario, phase' = "discover", complete' = true, checked' = false, published' = false }
   }
 
@@ -18,7 +18,7 @@ module coverage_pipeline {
             complete' = (fault != "swap" and fault != "child"), checked' = checked, published' = false },
       all { phase == "dense", phase' = "export", complete' = complete, checked' = checked, published' = false },
       all { phase == "export", phase' = "reconcile", complete' = complete,
-            checked' = (fault != "mismatch" and fault != "abort"), published' = false },
+            checked' = (fault != "mismatch" and fault != "abort" and fault != "unmapped"), published' = false },
       all { phase == "reconcile", phase' = "gate", complete' = complete,
             checked' = (checked and fault != "missing" and fault != "group" and fault != "disagree"),
             published' = false },
@@ -33,10 +33,12 @@ module coverage_pipeline {
 
   // "wrapped": an instance count wrapped below zero hides a real hit in the file view.
   // "disagree": the views disagree on a line with no wrapped count.
+  // "unmapped": an in-scope object has no coverage mappings, so its export fails.
   action replay(scenario) = all {
     fault' = scenario, phase' = "discover", complete' = true, checked' = false, published' = false
   }
 
   run wrappedCountPublishesTest = replay("wrapped").then(5.reps(_ => step)).expect(safe and published)
   run unwrappedDisagreementFailsClosedTest = replay("disagree").then(5.reps(_ => step)).expect(safe and not(published))
+  run unmappedObjectFailsClosedTest = replay("unmapped").then(5.reps(_ => step)).expect(safe and not(published))
 }

@@ -42,7 +42,7 @@ use core::cell::Cell;
 use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
-use crate::kernel::io::dns::{
+use crate::kernel::io::dns::settings::{
   CachePolicy, DnsSettingsConfig, DnsSettingsError, NameserversSetting, NdotsSetting, SearchDomainsSetting, Ttl,
   TtlSetting,
 };
