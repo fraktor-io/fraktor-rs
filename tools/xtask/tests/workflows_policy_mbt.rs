@@ -196,10 +196,10 @@ fn rejects_reduced_cargo_parallelism() {
   fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
   assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
   for (command, step) in [
-    ("cargo test -j4 --locked --manifest-path tools/syn-check/Cargo.toml", "syn-check tests"),
-    ("cargo check -j4 -p fraktor-actor", "no-test-support verify (#440)"),
+    ("cargo test -j3 --locked --manifest-path tools/syn-check/Cargo.toml", "syn-check tests"),
+    ("cargo check -j3 -p fraktor-actor", "no-test-support verify (#440)"),
   ] {
-    let changed = CI.replacen(command, &command.replace("-j4", "-j2"), 1);
+    let changed = CI.replacen(command, &command.replace("-j3", "-j2"), 1);
     fs::write(root.path().join(".github/workflows/ci.yml"), changed).unwrap();
     let output = cli(root.path()).output().unwrap();
     let reason = format!("expected reviewed step: {step}");

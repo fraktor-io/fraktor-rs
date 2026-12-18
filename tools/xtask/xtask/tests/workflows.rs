@@ -111,7 +111,7 @@ const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
-                               cargo test -j4 --locked --manifest-path tools/syn-check/Cargo.toml\n";
+                               cargo test -j3 --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
 /// Shared steps have the same digest after removing the split job's `id`.
 #[test]
@@ -218,7 +218,7 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/lean-verify.yml",
-      "CARGO_BUILD_JOBS=4",
+      "CARGO_BUILD_JOBS=3",
       "CARGO_BUILD_JOBS=2",
       "expected reviewed step: Set Cargo parallelism in verify",
     ),
