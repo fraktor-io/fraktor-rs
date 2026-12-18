@@ -1,2 +1,2 @@
 self-hosted-runner:
-  labels: [fraktor, fraktor-pr, fraktor-mq, fraktor-x64, fraktor-lean, fraktor-pr-agent]
+  labels: [fraktor, fraktor-pr, fraktor-mq, fraktor-x64, fraktor-lean]

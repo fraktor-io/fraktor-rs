@@ -1,9 +1,0 @@
-{
-  "spec": "tools/xtask/specs/pr_agent_lifecycle.qnt",
-  "main": "pr_agent_lifecycle",
-  "invariant": "safe",
-  "max_steps": 12,
-  "timeout_sec": 60,
-  "full_max_steps": 13,
-  "full_timeout_sec": 120
-}

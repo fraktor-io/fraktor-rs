@@ -32,10 +32,6 @@ path = "xtask/tests/md_links_mbt.rs"
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
-[[test]]
-name = "pr_agent_lifecycle_mbt"
-path = "xtask/tests/pr_agent_lifecycle_mbt.rs"
-
 [[bin]]
 name = "loc-badges"
 path = "src/bin/loc_badges.rs"
