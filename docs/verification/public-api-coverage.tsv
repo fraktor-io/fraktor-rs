@@ -827,22 +827,22 @@ pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	re
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-io-std-boundary
-pub const fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::IdleTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::InitialDelayStage::new(delay: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::InitialTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::with_jitter_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimerRegistry::clock(&self) -> &SharedClock	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimers::clock(&self) -> &SharedClock	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::StreamTimeoutError::kind(&self) -> StreamTimeoutKind	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::ThrottleStage::rate(&self) -> ThrottleRate	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::generation(self) -> u64	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::key(self) -> TimerKey	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::stage_id(self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::id(self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::new(id: u32) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::rate(&self) -> ThrottleRate	stored-value
+pub const fn fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::InitialDelayStage::new(delay: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::InitialTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::kind(&self) -> StreamTimeoutKind	stored-value
 pub const fn fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::kind(self) -> CompletionStrategyKind	stream-actor-ref-source
 pub const fn fraktor_stream_kernel::kernel::actor_interop::WatchStage::new(target: ActorRef) -> Self	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::attributes::Attributes::none() -> Self	gap-stream-runtime
@@ -1705,8 +1705,8 @@ pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-syst
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
 pub enum fraktor_stream_kernel::async_map::PartitionOrder	stream-map-async-partitioned
-pub enum fraktor_stream_kernel::async_time::StreamTimeoutKind	gap-stream-runtime
-pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
+pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
+pub enum fraktor_stream_kernel::async_time::timers::StreamTimeoutKind	data-value
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
 pub enum fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::compression::InflatePhase	stream-compression-stage
@@ -4479,8 +4479,6 @@ pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_supervisio
 pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow_with_context<U: 'static>(flow: impl Fn(U) -> V + Send + Sync + 'static, collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static, extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_source_with_context(extract_context: impl Fn(&T) -> C + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-blueprint-reuse
@@ -4509,16 +4507,8 @@ pub fn fraktor_stream_kernel::async_time::FlowWithContext::try_map<O2: Send + 's
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_data_via<O2: Send + 'static>(self, flow: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_optional_data_via<V: Send + 'static, O2: Send + 'static>(self, flow: impl Fn(V) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, Option<O2>, C> where O: Into<Option<V>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::via<O2: Send + 'static, C2: Send + 'static>(self, next: FlowWithContext<(O, C), O2, C2>) -> FlowWithContext<I, O2, C2>	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::IdleTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::IdleTimeoutStage::check_interval(timeout: Duration) -> Duration	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::InitialDelayStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::InitialTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::KeepAliveStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::KeepAliveStage::new(timeout: Duration, inject: impl Fn() -> T + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::ManualClock::advance(&self, by: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::ManualClock::now(&self) -> Duration	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::RateExceededError::message(&self) -> &str	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::RateExceededError::new(message: impl Into<String>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::RetryFlow::build_segment(&self, first_stage_id: usize, in_conn: usize, first_free_conn: usize, registry: &StageTimerRegistry) -> (Vec<StageLogic>, Vec<Connection>, (usize, usize))	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, inner: impl Fn(usize, usize, usize, &StageTimerRegistry) -> StageLogic + 'static, decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff_and_context(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, flow: FlowWithContext<(In, Ctx), Out, Ctx>, decide_retry: impl Fn(&(In, Ctx), &(Out, Ctx)) -> Option<(In, Ctx)> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -4546,13 +4536,23 @@ pub fn fraktor_stream_kernel::async_time::StageTimers::now_nanos(&self) -> i64	g
 pub fn fraktor_stream_kernel::async_time::StageTimers::release(&self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_once(&self, key: TimerKey, delay: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration)	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::StreamTimeoutError::message(&self) -> &str	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::StreamTimeoutError::new(kind: StreamTimeoutKind, timeout: Duration) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> Result<StageLogic, StreamError>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::new(cost: i32, per: Duration, maximum_burst: i32, cost_calculation: impl Fn(&T) -> Result<i32, StreamError> + Send + Sync + 'static, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::per_element(elements: i32, per: Duration, maximum_burst: i32, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::TimerHandler::on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::async_time::throttle::RateExceededError::message(&self) -> &str	stored-value
+pub fn fraktor_stream_kernel::async_time::throttle::RateExceededError::new(message: impl Into<String>) -> Self	data-value
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> Result<StageLogic, StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::new(cost: i32, per: Duration, maximum_burst: i32, cost_calculation: impl Fn(&T) -> Result<i32, StreamError> + Send + Sync + 'static, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::per_element(elements: i32, per: Duration, maximum_burst: i32, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-throttle-token-bucket
+pub fn fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::check_interval(timeout: Duration) -> Duration	stream-timers-timeout-pending
+pub fn fraktor_stream_kernel::async_time::timers::InitialDelayStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::InitialTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::KeepAliveStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::KeepAliveStage::new(timeout: Duration, inject: impl Fn() -> T + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::message(&self) -> &str	stored-value
+pub fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::new(kind: StreamTimeoutKind, timeout: Duration) -> Self	stream-timers-timeout-pending
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new_with_ack_type<A, B>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self where A: Any + PartialEq + PartialEq<B> + Send + Sync, B: Any + Send + Sync	stream-actor-ref-sink-selected-ack
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource::create_logic(&self, out_conn: usize, inherited: &Attributes, supervisor: &StreamSupervisor) -> Result<(StageLogic, ActorRef), StreamError>	stream-blueprint-reuse
@@ -7107,12 +7107,12 @@ pub fraktor_remote_port::TimerKey::InjectHandshake	data-value
 pub fraktor_remote_port::TimerKey::LivenessProbe	data-value
 pub fraktor_stream_kernel::async_map::PartitionOrder::Ordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_map::PartitionOrder::Unordered	stream-map-async-partitioned
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Backpressure	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Completion	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Idle	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Initial	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::ThrottleMode::Enforcing	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::ThrottleMode::Shaping	gap-stream-runtime
+pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Enforcing	stream-throttle-token-bucket
+pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Shaping	stream-throttle-token-bucket
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Backpressure	data-value
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Completion	data-value
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Idle	data-value
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Initial	data-value
 pub fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::Draining	stream-actor-ref-source
 pub fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::Immediately	stream-actor-ref-source
 pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Cancel	gap-stream-runtime
@@ -7782,6 +7782,8 @@ pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
 pub mod fraktor_stream_kernel::async_time	namespace
+pub mod fraktor_stream_kernel::async_time::throttle	namespace
+pub mod fraktor_stream_kernel::async_time::timers	namespace
 pub mod fraktor_stream_kernel::kernel	namespace
 pub mod fraktor_stream_kernel::kernel::actor_interop	namespace
 pub mod fraktor_stream_kernel::kernel::attributes	namespace
@@ -8436,24 +8438,24 @@ pub struct fraktor_stream_kernel::async_map::MapAsyncStage<In, Out>	stream-map-a
 pub struct fraktor_stream_kernel::async_map::MapAsyncStatus	stream-map-async
 pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStage<In, Out>	stream-map-async
 pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus	stream-map-async
-pub struct fraktor_stream_kernel::async_time::BackpressureTimeoutStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::CompletionTimeoutStage	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::FlowWithContext<I, Out, Ctx>	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::IdleTimeoutStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::InitialDelayStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::InitialTimeoutStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::KeepAliveStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::ManualClock	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::RateExceededError	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::RetryFlow<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::RetryFlowCoordinator<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::SharedClock	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::StageTimerRegistry	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::StageTimers	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::StreamTimeoutError	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::ThrottleStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::TimerFiring	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::TimerKey	gap-stream-runtime
+pub struct fraktor_stream_kernel::async_time::throttle::RateExceededError	data-value
+pub struct fraktor_stream_kernel::async_time::throttle::ThrottleStage<T>	stream-throttle-token-bucket
+pub struct fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::IdleTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::InitialDelayStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::InitialTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::KeepAliveStage<T>	stream-timers-keep-alive
+pub struct fraktor_stream_kernel::async_time::timers::StreamTimeoutError	data-value
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink<T>	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource<T>	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSink<T>	stream-actor-ref-sink
