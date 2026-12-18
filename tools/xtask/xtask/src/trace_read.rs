@@ -142,6 +142,47 @@ fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
     .ok_or_else(|| format!("Rust test `{name}` not found"))
 }
 
+const RUNNERS: [&str; 9] = [
+  "run_test",
+  "run_mbt",
+  "run_mbt_with_step",
+  "replay_mbt",
+  "assert_rejects_mutants",
+  "assert_rejects_mutants_at",
+  "assert_rejects_mutants_at_with_start",
+  "assert_rejects_mutants_with_start",
+  "assert_rejects_run_mutants",
+];
+
+/// The body of `f`, named `name`, calls a runner other than itself.
+fn forwards(f: &ItemFn, name: &str) -> bool {
+  struct Forward<'n> {
+    name:  &'n str,
+    found: bool,
+  }
+  impl Visit<'_> for Forward<'_> {
+    fn visit_expr_call(&mut self, call: &ExprCall) {
+      if let Expr::Path(path) = call.func.as_ref() {
+        if let Some(last) = path.path.segments.last() {
+          let runner = RUNNERS.iter().any(|r| last.ident == r);
+          self.found |= runner && (path.path.segments.len() > 1 || last.ident != self.name);
+        }
+      }
+      visit::visit_expr_call(self, call);
+    }
+  }
+  let mut forward = Forward { name, found: false };
+  forward.visit_block(&f.block);
+  forward.found
+}
+
+fn unparen(expr: &Expr) -> &Expr {
+  match expr {
+    | Expr::Paren(inner) => unparen(&inner.expr),
+    | other => other,
+  }
+}
+
 #[derive(Default)]
 struct Index<'a> {
   negative:  bool,
@@ -181,12 +222,16 @@ impl<'a> Index<'a> {
     }
   }
 
-  /// The test file's module itself defines the name, or renames an import to it.
+  /// What a runner name refers to: the support runner, a file-level function that forwards to
+  /// one, or any other definition or renamed import in the test file's module.
   fn callee(&self, name: &str) -> Callee {
-    if self.functions.contains_key(name) || self.bindings.contains_key(name) || self.renamed.contains(name) {
-      Callee::FileLocal
-    } else {
-      Callee::Support
+    if self.bindings.contains_key(name) || self.renamed.contains(name) {
+      return Callee::FileLocal;
+    }
+    match self.functions.get(name) {
+      | None => Callee::Support,
+      | Some(Some(f)) if forwards(f, name) => Callee::Wrapper,
+      | Some(_) => Callee::FileLocal,
     }
   }
 
@@ -292,6 +337,16 @@ impl Scan<'_> {
     self.base.join(path.value()).canonicalize().is_ok_and(|p| p == self.target)
   }
 
+  fn wake_tokens(&mut self, tokens: proc_macro2::TokenStream) {
+    for token in tokens {
+      match token {
+        | proc_macro2::TokenTree::Ident(id) => self.wake(&id.to_string()),
+        | proc_macro2::TokenTree::Group(group) => self.wake_tokens(group.stream()),
+        | _ => {},
+      }
+    }
+  }
+
   /// A mention of a `let`-bound closure runs its body once, in the scopes it was defined in.
   fn wake(&mut self, name: &str) {
     let Some(i) = self.binding(name) else { return };
@@ -377,7 +432,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       if !statement_runs(cfg, diverged) {
         continue;
       }
-      if let Stmt::Expr(Expr::Closure(_), _) = stmt {
+      if let Stmt::Expr(Expr::Closure(_), Some(_)) = stmt {
         if !closure_runs(ClosureSite::Statement, false) {
           continue;
         }
@@ -450,15 +505,19 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       | Pat::Type(typed) => typed.pat.as_ref(),
       | other => other,
     };
-    if let (Pat::Ident(id @ syn::PatIdent { subpat: None, .. }), Some(init)) = (pat, &local.init) {
-      if let (Expr::Closure(closure), None) = (init.expr.as_ref(), &init.diverge) {
-        if !closure_runs(ClosureSite::Bound, false) {
-          let defined = self.locals.clone();
-          if let Some(scope) = self.locals.last_mut() {
-            scope.bind(id.ident.to_string(), false, false);
-            scope.closures.insert(id.ident.to_string(), (closure.clone(), defined));
-          }
-          return;
+    if let Some((Expr::Closure(closure), None)) = local.init.as_ref().map(|init| (unparen(&init.expr), &init.diverge)) {
+      if !closure_runs(ClosureSite::Bound, false) {
+        match pat {
+          | Pat::Ident(id) => {
+            let defined = self.locals.clone();
+            if let Some(scope) = self.locals.last_mut() {
+              scope.bind(id.ident.to_string(), false, false);
+              scope.closures.insert(id.ident.to_string(), (closure.clone(), defined));
+            }
+            return;
+          },
+          | Pat::Wild(_) => return,
+          | _ => {},
         }
       }
     }
@@ -535,7 +594,12 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     if mac.path.segments.last().is_some_and(|s| s.ident == "stringify") {
       return;
     }
-    let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else { return };
+    let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else {
+      // A body that is not an expression list, such as a `matches!` guard, can still call a
+      // closure.
+      self.wake_tokens(mac.tokens.clone());
+      return;
+    };
     if mac.path.is_ident("include_str") || mac.path.is_ident("include_bytes") {
       if let Some(Expr::Lit(ExprLit { lit: Lit::Str(path), .. })) = args.first().filter(|_| args.len() == 1) {
         self.found |= reads(self.context, Observation::Include, self.same_path(path));

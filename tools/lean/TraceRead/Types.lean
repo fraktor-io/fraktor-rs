@@ -21,11 +21,12 @@ set_option maxRecDepth 2048
 namespace trace_read_domain
 
 /-- [trace_read_domain::callee::Callee]
-    Source: 'trace-read-domain/src/callee.rs', lines 4:0-9:1
+    Source: 'trace-read-domain/src/callee.rs', lines 4:0-11:1
     Visibility: public -/
 @[discriminant isize]
 inductive callee.Callee where
 | Support : callee.Callee
+| Wrapper : callee.Callee
 | FileLocal : callee.Callee
 
 /-- [trace_read_domain::closure_site::ClosureSite]

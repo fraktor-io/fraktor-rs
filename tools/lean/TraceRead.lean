@@ -71,7 +71,7 @@ theorem closure_runs_iff (s : ClosureSite) (mentioned : Bool) :
   cases s <;> cases mentioned <;> simp [closure_runs]
 
 theorem runner_call_iff (c : Callee) :
-    runner_call c = ok true ↔ c = .Support := by
+    runner_call c = ok true ↔ c ≠ .FileLocal := by
   cases c <;> simp [runner_call]
 
 end TraceRead

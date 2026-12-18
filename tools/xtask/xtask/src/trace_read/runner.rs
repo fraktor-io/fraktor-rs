@@ -115,7 +115,9 @@ impl Scan<'_> {
     let (f, mut scopes) = if let Some(i) = local {
       let Some(Some(f)) = self.locals[i].functions.get(&name) else { return false };
       (f, self.locals[..=i].to_vec())
-    } else if name == "named_mbt_config" && runner_call(self.index.callee(&name)) {
+    } else if name == "named_mbt_config"
+      && (local.is_none() && path.path.get_ident().is_none() || runner_call(self.index.callee(&name)))
+    {
       return call.args.len() == 3 && self.spec_matches(&call.args[0]);
     } else {
       let Some(id) = path.path.get_ident() else { return false };

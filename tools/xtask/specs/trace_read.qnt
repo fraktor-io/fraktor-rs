@@ -13,14 +13,15 @@ module trace_read {
   pure val deadCode = Set("ifFalse", "elseOfTrue", "whileFalse", "cfgAny", "cfgNotAll", "cfgMacro", "cfgHelper",
                           "cfgArm", "uncalledClosure", "statementClosure", "afterReturn", "afterPanic", "deadHelper",
                           "closureHelper", "deadRunTest", "fixtureIfFalse", "fixtureAfterReturn", "fixtureClosure",
-                          "fixtureCfg", "cfgTry")
+                          "fixtureCfg", "cfgTry", "wildClosure", "parenClosure")
   // A runner name the test file defines or renames itself, so the call is not the support runner (#1329).
   pure val localRunners = Set("moduleRunner", "moduleRunTest", "moduleNamed", "renamedRunner", "staticRunner",
                               "nestedOther", "stubRunTest", "callbackShadow")
   // The live forms next to each dead one: they still read the trace.
   pure val liveTwins = Set("calledClosure", "passedClosure", "argumentClosure", "guardedReturn", "cfgTest",
                            "cfgNotAny", "ifTrue", "importedRunner", "beforeReturn", "fixtureCalled", "closureCaptured",
-                           "cfgReturn")
+                           "cfgReturn", "tailClosure", "qualifiedNamed", "macroPatternClosure", "cfgDeadReturn",
+                           "wrapperRunner")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -125,5 +126,9 @@ module trace_read {
     .then(inspect("nestedOther", true)).then(inspect("stubRunTest", true)).then(inspect("callbackShadow", true))
     .then(inspect("closureCaptured", true)).then(inspect("cfgReturn", true))
     .then(inspect("closureRebound", true)).then(inspect("cfgTry", true))
+    .then(inspect("tailClosure", true)).then(inspect("qualifiedNamed", true))
+    .then(inspect("macroPatternClosure", true)).then(inspect("cfgDeadReturn", true))
+    .then(inspect("wrapperRunner", true)).then(inspect("wrapperRunner", false))
+    .then(inspect("wildClosure", true)).then(inspect("parenClosure", true))
     .expect(invariant and not(accepted))
 }

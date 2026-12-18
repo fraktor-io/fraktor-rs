@@ -165,6 +165,19 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     ),
     | "cfgReturn" => (String::new(), format!(r#"#[cfg(feature = "x")] return; {run}"#), Context::Quint),
     | "cfgTry" => (String::new(), format!("#[cfg(any())] {call}?;"), Context::Quint),
+    | "tailClosure" => (String::new(), format!("let play = {{ || {call} }}; play();"), Context::Quint),
+    | "qualifiedNamed" => (
+      "fn named_mbt_config(_: &str, _: &str, _: &str) -> u8 { 0 }".to_owned(),
+      format!(r#"run_test(driver, support::named_mbt_config("{spec}", "run", "seed"));"#),
+      Context::Quint,
+    ),
+    | "macroPatternClosure" => {
+      (String::new(), format!("let play = || {call}; assert!(matches!(play(), Ok(x) if x > 0));"), Context::Quint)
+    },
+    | "cfgDeadReturn" => (String::new(), format!("#[cfg(any())] return; {run}"), Context::Quint),
+    | "wrapperRunner" => ("fn run_mbt(spec: &str) { support::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wildClosure" => (String::new(), format!("let _ = || {call};"), Context::Quint),
+    | "parenClosure" => (String::new(), format!("let play = (|| {call});"), Context::Quint),
     | "fixtureCalled" => (String::new(), format!("let load = || {read} load();"), Context::Fixture),
     | "fixtureIfFalse" => (
       format!(r#"const DATA: [&str; 1] = [include_str!("{fixture}")];"#),
@@ -341,6 +354,8 @@ reachTest[40] "inspect(\"stubRunTest\", true)" accepted=false
 reachTest[41] "inspect(\"callbackShadow\", true)" accepted=false
 reachTest[44] "inspect(\"closureRebound\", true)" accepted=false
 reachTest[45] "inspect(\"cfgTry\", true)" accepted=false
+reachTest[52] "inspect(\"wildClosure\", true)" accepted=false
+reachTest[53] "inspect(\"parenClosure\", true)" accepted=false
 specTest[0] "init" accepted=false
 specTest[28] "inspect(\"unusedNamed\", true)" accepted=false
 specTest[29] "inspect(\"shadowSpec\", true)" accepted=false

@@ -131,10 +131,11 @@ pub fn closure_runs(site: ClosureSite, mentioned: bool) -> bool {
   }
 }
 
-/// A runner name reads a trace only when it names the support runner, not a file-local definition.
+/// A runner name reads a trace when it names the support runner or a file-level wrapper that
+/// forwards to one, never a stub, value or renamed import.
 pub fn runner_call(resolved: Callee) -> bool {
   match resolved {
-    | Callee::Support => true,
+    | Callee::Support | Callee::Wrapper => true,
     | Callee::FileLocal => false,
   }
 }

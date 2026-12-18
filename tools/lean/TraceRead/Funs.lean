@@ -203,11 +203,12 @@ def closure_runs
   | closure_site.ClosureSite.Statement => ok false
 
 /-- [trace_read_domain::runner_call]:
-    Source: 'trace-read-domain/src/lib.rs', lines 135:0-140:1
+    Source: 'trace-read-domain/src/lib.rs', lines 136:0-141:1
     Visibility: public -/
 def runner_call (resolved : callee.Callee) : Result Bool := do
   match resolved with
   | callee.Callee.Support => ok true
+  | callee.Callee.Wrapper => ok true
   | callee.Callee.FileLocal => ok false
 
 end trace_read_domain
