@@ -29,6 +29,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("cargo test (tracing logger)", "e7cef846be1f886095de5ea461cc24d69ed61957c86edc5ebfb04f1ec4a0efdd"),
   ("Workflow replays", "ec1f0311855acd84f4f3323b2abc34056d6010f80552eb141ba7d30d9ab72375"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
+  ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
@@ -56,7 +57,6 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("no-test-support verify (#440)", "bb53c2c7657eea1c24c09fc872fb28dbb49930e3e13d3032dba1fc9a26e194fc"),
   ("lock discipline trial (#1286,", "8ab0f5724f58896d4718b9901188f2268c207e03315b77d3af5e31d0b98bf413"),
   ("Workspace doctests", "449131704699117eac995dce55c41d9871fbee2388d77c3780e085d80f3ea9b5"),
-  ("syn-check tests", "6eec699a942188585264bc295ec973cb4bb743d9598ba974d7e423b7cc4f17f1"),
   ("No syn-check suppression comments", "1e87700701c8362c355d686b7e03a47d96304f2c3077e966804df51e61700cda"),
   ("syn checker at the base", "2c85f3742ece21449b87cd46ba588d354748d63f486da99e3b651b1bcb4e9d66"),
   ("syn checker", "8789a4c158daaed3b502a575713209c68f0db5cf9dc0244146aed083e3922c04"),
@@ -70,7 +70,8 @@ pub const CHECK: &[(&str, &str)] = &[
   ("Verify check evidence", "681ed9996e910c59a0a4b127b1f9e95562caf791a0fd996f7cc1cdc02f2b8e7d"),
   ("Publish verified completion", "e86b6776dbfee0182983164a90944c15efea4d47dc67ac6563d9395472d8d4ee"),
 ];
-pub const TESTS: &[&str] = &["Inventory", "Nextest", "Port", "Tracing", "Draft", "Workflow", "Shards", "Replays"];
+pub const TESTS: &[&str] =
+  &["Inventory", "Nextest", "Port", "Tracing", "Draft", "Workflow", "Shards", "SynTests", "Replays"];
 pub const LINTS: &[&str] = &[
   "Docs",
   "Clippy",
@@ -84,7 +85,6 @@ pub const LINTS: &[&str] = &[
   "Architecture",
   "Hosts",
   "Manifest",
-  "SynTests",
   "Suppression",
   "BaseSyn",
   "Syn",
@@ -150,7 +150,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
   ("Workflow replays", "ff6eb87bb94083a8751a46a01d5a6c99ecdec7e4396945e2708cedf6da1922b2"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
-  ("syn-check tests", "724ae04e2e8cd242a19f8af2ab9df378bbf98624f76abfab9b05be00c221fdda"),
+  ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
   ("syn checker at the base", "10dcb29d94fde2dfe0b359f907ffdcf8c517dbff62d9227a3372ea205ca2ee68"),
   ("syn checker", "80122c702bff3068186fb9acc35d2e56d857ffc25aa5780991bdad7bc69916a7"),

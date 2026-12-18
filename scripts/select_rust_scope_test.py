@@ -239,7 +239,8 @@ class SelectRustScopeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             calls = cargo_log.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any("clippy" in line and "-p fraktor-examples" in line for line in calls), calls)
-            syn_calls = [line for line in calls if "tools/syn-check/Cargo.toml" in line]
+            self.assertIn("cargo test -j 2 --locked --manifest-path tools/syn-check/Cargo.toml", calls)
+            syn_calls = [line for line in calls if "tools/syn-check/Cargo.toml" in line and "--format json" in line]
             self.assertEqual(len(syn_calls), 2, syn_calls)
             self.assertTrue(syn_calls[0].endswith("--format json crates/fraktor-actor-kernel"), syn_calls)
             self.assertTrue(syn_calls[1].endswith("--format json examples"), syn_calls)
@@ -302,7 +303,7 @@ class SelectRustScopeTest(unittest.TestCase):
             "#!/bin/sh\n"
             'printf "cargo %s\\n" "$*" >> "$STUB_CARGO_LOG"\n'
             'case "$*" in\n'
-            "  *tools/syn-check/Cargo.toml*)\n"
+            "  *tools/syn-check/Cargo.toml*--format\\ json*)\n"
             "    for last; do :; done\n"
             '    if [ ! -d "$last" ]; then\n'
             '      echo "$last: No such file or directory" >&2\n'

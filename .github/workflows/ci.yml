@@ -255,8 +255,14 @@ jobs:
             python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
               --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
           done
+      # The checker's own tests, among them the public API lister's (#279)
+      # and the package-cohesion replays (#1126). The selection proves the
+      # replays run (#1171).
+      - name: syn-check tests
+        id: SynTests
+        run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml
       # Keep the registry's logical job "check" for both the verified
-      # workspace.json and the five feature and tool selections (#922).
+      # workspace.json and the six feature and tool selections (#922).
       - name: MBT replays are selected
         id: Replays
         if: ${{ !cancelled() }}
@@ -445,10 +451,6 @@ jobs:
       - name: Workspace doctests
         id: Docs
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests
-      # The checker's own tests, the public API lister's among them (#279).
-      - name: syn-check tests
-        id: SynTests
-        run: cargo test --quiet --locked --manifest-path tools/syn-check/Cargo.toml
       # Suppression comments are forbidden (#1044). This does not depend on
       # the checker, so it holds while the checker itself is being changed.
       - name: No syn-check suppression comments

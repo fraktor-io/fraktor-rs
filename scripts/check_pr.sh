@@ -621,6 +621,9 @@ cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --all-ta
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+# The package-cohesion replays run by manifest too, so every scope runs and checks them (#1171).
+stage "[rust 6/7] syn-check tests"
+mbt_run check "syn-check tests" cargo test -j "$jobs" --locked --manifest-path tools/syn-check/Cargo.toml
 # A scoped run checks the replays of the packages it tested.
 if [ "$scope" = all ]; then
   mbt_check check
@@ -706,11 +709,8 @@ else
 fi
 
 if [ "$scope" = all ]; then
-  stage "[rust 6/7] syn-check tests"
-  cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
 else
-  skip "${syn_check_stages[0]}" "tools/syn-check did not change"
   skip "${syn_check_stages[1]}" "tools/syn-check did not change"
 fi
 

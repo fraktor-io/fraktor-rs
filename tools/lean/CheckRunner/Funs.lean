@@ -264,7 +264,7 @@ def plan.CheckPlan.lane
     ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Hosts => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Manifest => ok lane_assignment.LaneAssignment.Lints
-  | obligation.Obligation.SynTests => ok lane_assignment.LaneAssignment.Lints
+  | obligation.Obligation.SynTests => ok lane_assignment.LaneAssignment.Tests
   | obligation.Obligation.Suppression =>
     ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.BaseSyn => ok lane_assignment.LaneAssignment.Lints
