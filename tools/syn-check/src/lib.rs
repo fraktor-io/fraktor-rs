@@ -40,6 +40,7 @@ use parse_failure::ParseFailure;
 use remediation::Remediation;
 use report::Report;
 use rule::Rule;
+use rules::function_complexity;
 use run_error::RunError;
 use sink::Sink;
 use suppression::SUPPRESSION_RULE;
@@ -48,24 +49,37 @@ use workspace::Workspace;
 
 /// The id of every rule, and whether it runs by default.
 pub fn rule_ids() -> Vec<(&'static str, bool)> {
-  rules::all().iter().map(|rule| (rule.id(), rule.default_enabled())).chain([(cohesion::ID, true)]).collect()
+  rules::all()
+    .iter()
+    .map(|rule| (rule.id(), rule.default_enabled()))
+    .chain([(cohesion::ID, true), (function_complexity::ID, true)])
+    .collect()
 }
 
 /// The id and default remediation guidance of every rule.
 pub fn rule_helps() -> Vec<(&'static str, &'static str)> {
-  rules::all().iter().map(|rule| (rule.id(), rule.help())).chain([(cohesion::ID, cohesion::HELP)]).collect()
+  rules::all()
+    .iter()
+    .map(|rule| (rule.id(), rule.help()))
+    .chain([(cohesion::ID, cohesion::HELP), (function_complexity::ID, function_complexity::HELP)])
+    .collect()
 }
 
 /// Checks every `.rs` file under `roots`.
 pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
-  run_with_baseline(roots, options, None)
+  run_with_baseline(roots, options, None, None)
 }
 
-/// Check a separate source tree with its own cohesion locks, or use the workspace ratchet.
-pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<&Path>) -> Result<Report, RunError> {
+/// Check a separate source tree with its own cohesion and complexity locks, or use the workspace ratchets.
+pub fn run_with_baseline(
+  roots: &[PathBuf],
+  options: &Options,
+  baseline: Option<&Path>,
+  complexity_baseline: Option<&Path>,
+) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
-  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID]).collect();
+  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID, function_complexity::ID]).collect();
   if let Some(unknown) = options.rules.iter().flatten().find(|id| !known.contains(&id.as_str())) {
     return Err(RunError::UnknownRule(unknown.clone()));
   }
@@ -93,6 +107,10 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
   if options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == cohesion::ID)) {
     report.rules.push(cohesion::ID);
     report.violations = cohesion::check(roots, &files, baseline)?;
+  }
+  if options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == function_complexity::ID)) {
+    report.rules.push(function_complexity::ID);
+    report.violations.extend(function_complexity::check(roots, &files, complexity_baseline, &workspace)?);
   }
 
   for path in files {

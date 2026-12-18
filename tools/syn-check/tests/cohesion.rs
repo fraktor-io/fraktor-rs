@@ -230,7 +230,7 @@ fn workspace_cannot_grant_itself_a_new_lock() {
   fs::create_dir_all(root.join(DIR)).unwrap();
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), format!("{DIR} - 21\n")).unwrap();
-  let output = syn_check(&root, &["--format", "text", DIR]);
+  let output = syn_check(&root, &["--rules", "package-cohesion", "--format", "text", DIR]);
   fs::remove_dir_all(root).unwrap();
   assert_eq!(output.status.code(), Some(1));
   assert!(String::from_utf8(output.stdout).unwrap().contains("flat: 0 leaves, new lock 21 absent from the base lock"));

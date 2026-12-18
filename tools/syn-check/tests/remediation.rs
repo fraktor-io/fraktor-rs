@@ -94,7 +94,11 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 16, "expected 16 registered rules (15 AST/path rules + package-cohesion)");
+  assert_eq!(
+    ids.len(),
+    17,
+    "expected 17 registered rules (15 AST/path rules + package-cohesion + function-complexity)"
+  );
   assert_eq!(helps.len(), ids.len());
 
   for ((id, _), (help_id, help)) in ids.iter().zip(helps.iter()) {
@@ -198,14 +202,20 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   for i in 0..3 {
     write_file(&root.join(format!("crates/cohesion-stale/src/leaf_{i}.rs")), "");
   }
-  // 17. suppression
+  // 17. function-complexity (overflow)
+  write_file(
+    &root.join("crates/demo/src/branchy.rs"),
+    &format!("fn branchy(x: u32) {{ {} }}\n", "if x > 0 {} ".repeat(16)),
+  );
+  // 18. suppression
   write_file(
     &root.join("crates/demo/src/suppressed.rs"),
     "// syn-check: allow(type-per-file) -- forbidden\npub struct Suppressed;\n",
   );
 
   let options = Options { layout: Layout::Ng, rules: None };
-  let report = syn_check::run_with_baseline(&[root.join("crates")], &options, Some(&lock)).expect("run syn-check");
+  let report =
+    syn_check::run_with_baseline(&[root.join("crates")], &options, Some(&lock), None).expect("run syn-check");
   assert!(report.parse_failures.is_empty(), "{:?}", report.parse_failures);
   assert_report_has_valid_help(&report);
 

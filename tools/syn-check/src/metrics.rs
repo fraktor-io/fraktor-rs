@@ -51,6 +51,11 @@ pub fn analyze_source(path: &Path, text: &str) -> FileAnalysis {
   }
 }
 
+/// Function metrics of an already parsed file, classified by `classify_path`.
+pub(crate) fn analyze_parsed(classify_path: &Path, text: &str, syntax: &syn::File) -> Vec<FunctionMetric> {
+  complexity::analyze_file(classify_path, classify_path, text, syntax).functions
+}
+
 /// Runs complexity analysis over every `.rs` file under `roots`.
 pub fn run(roots: &[PathBuf], options: &MetricsOptions) -> Result<MetricsReport, RunError> {
   let started = Instant::now();

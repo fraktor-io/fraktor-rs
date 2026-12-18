@@ -115,7 +115,7 @@ fn limit(group: &str) -> u32 {
   if group == "-" { FLAT_LIMIT } else { PREFIX_LIMIT }
 }
 
-fn checkout_root(path: &Path) -> &Path {
+pub(crate) fn checkout_root(path: &Path) -> &Path {
   for dir in path.ancestors() {
     if dir.join("tools/syn-check").is_dir() {
       return dir;
@@ -136,7 +136,7 @@ fn checkout_root(path: &Path) -> &Path {
   path
 }
 
-fn canonical(path: &Path) -> Result<PathBuf, RunError> {
+pub(crate) fn canonical(path: &Path) -> Result<PathBuf, RunError> {
   fs::canonicalize(path).map_err(|err| RunError::Io(path.into(), err))
 }
 
@@ -184,7 +184,7 @@ fn measure(checkout: &Path, files: BTreeSet<PathBuf>) -> Measure {
   found
 }
 
-fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
+pub(crate) fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
   if root == checkout {
     return key.iter().next().is_some_and(|tree| root.join(tree).is_dir());
   }

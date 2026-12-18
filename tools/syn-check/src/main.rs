@@ -15,6 +15,7 @@ options:
   --rules <id,id,...>    run only these rules (default: every rule enabled by default)
   --format <json|text>   output format (default: json)
   --cohesion-baseline <path>  use an independent lock file for an external source tree
+  --complexity-baseline <path>  use an independent function complexity lock for an external source tree
   --list-rules           print the rule ids and exit
   -h, --help             print this help and exit
 
@@ -40,7 +41,7 @@ enum MetricsFormat {
 enum Command {
   Help,
   ListRules,
-  Check { roots: Vec<PathBuf>, options: Options, baseline: Option<PathBuf>, format: Format },
+  Check { roots: Vec<PathBuf>, options: Options, baselines: [Option<PathBuf>; 2], format: Format },
   Metrics { roots: Vec<PathBuf>, options: MetricsOptions, format: MetricsFormat },
 }
 
@@ -86,13 +87,14 @@ fn parse_metrics(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
 fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
   let mut roots = Vec::new();
   let mut options = Options::default();
-  let mut baseline = None;
+  let mut baselines = [None, None];
   let mut format = Format::Json;
   while let Some(arg) = args.next() {
     let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
     match arg.as_str() {
       | "-h" | "--help" => return Ok(Command::Help),
-      | "--cohesion-baseline" => baseline = Some(PathBuf::from(value("--cohesion-baseline")?)),
+      | "--cohesion-baseline" => baselines[0] = Some(PathBuf::from(value("--cohesion-baseline")?)),
+      | "--complexity-baseline" => baselines[1] = Some(PathBuf::from(value("--complexity-baseline")?)),
       | "--list-rules" => return Ok(Command::ListRules),
       | "--layout" => {
         let name = value("--layout")?;
@@ -116,7 +118,7 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
   if roots.is_empty() {
     return Err("no path given".to_string());
   }
-  Ok(Command::Check { roots, options, baseline, format })
+  Ok(Command::Check { roots, options, baselines, format })
 }
 
 fn main() -> ExitCode {
@@ -131,8 +133,8 @@ fn main() -> ExitCode {
       }
       ExitCode::SUCCESS
     },
-    | Ok(Command::Check { roots, options, baseline, format }) => {
-      match syn_check::run_with_baseline(&roots, &options, baseline.as_deref()) {
+    | Ok(Command::Check { roots, options, baselines: [cohesion, complexity], format }) => {
+      match syn_check::run_with_baseline(&roots, &options, cohesion.as_deref(), complexity.as_deref()) {
         | Ok(report) => {
           match format {
             | Format::Json => println!("{}", report.to_json()),
