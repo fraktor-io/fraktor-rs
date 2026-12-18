@@ -44,4 +44,14 @@ inductive Verdict where
 | RaisedRow : Verdict
 | ClosedDirAddition : Verdict
 
+/-- [cohesion_domain::Tracking]
+    Source: 'cohesion-domain/src/lib.rs', lines 77:0-82:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Tracking where
+| Open : Tracking
+| Missing : Tracking
+| Outside : Tracking
+| Closed : Tracking
+
 end cohesion_domain
