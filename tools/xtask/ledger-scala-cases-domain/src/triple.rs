@@ -66,15 +66,17 @@ impl Reader<'_> {
 
   fn blank(&mut self) -> Result<Vec<char>, String> {
     let len = self.text.len();
-    let (mut out, mut i) = (Vec::new(), 0);
+    // The line breaks before `counted`, carried forward so each one is counted once.
+    let (mut out, mut i, mut counted, mut breaks) = (Vec::new(), 0, 0, 0);
     while i < len {
       let end = match self.at(i) {
         | Some('/') if self.at(i + 1) == Some('/') => self.find("\n", i).unwrap_or(len),
         | Some('/') if self.at(i + 1) == Some('*') => self.find("*/", i + 2).map_or(len, |e| e + 2),
         | Some('"') if self.starts(i + 1, "\"\"") => {
-          let line_no = self.line_breaks(0, i) + 1;
-          let close = self.triple_close(i, line_no)?;
+          breaks += self.line_breaks(counted, i);
+          let close = self.triple_close(i, breaks + 1)?;
           let inner = self.line_breaks(i, close);
+          (counted, breaks) = (close, breaks + inner);
           out.extend_from_slice(&['"', '"']);
           out.extend(core::iter::repeat_n('\n', inner));
           i = close + 3;
