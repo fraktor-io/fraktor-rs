@@ -12,7 +12,7 @@
   "axioms_file": "TraceRead/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/trace-read-domain",
-    "start_from": "crate::resolve,crate::reads,crate::configured_read,crate::driver_read,crate::mutant_read,crate::cfg_all,crate::cfg_any,crate::cfg_not,crate::statement_runs,crate::branch_runs,crate::closure_runs,crate::runner_call",
+    "start_from": "crate::resolve,crate::reads,crate::configured_read,crate::driver_read,crate::mutant_read,crate::cfg_all,crate::cfg_any,crate::cfg_not,crate::statement_runs,crate::block_halts,crate::branch_runs,crate::closure_runs,crate::runner_call",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "TraceRead.llbc",

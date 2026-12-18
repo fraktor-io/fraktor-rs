@@ -5,20 +5,22 @@ module trace_read {
   var accepted: bool
 
   pure val outerReads = Set("nestedBuild", "elseOuter", "forOuter", "ifOuter", "whileOuter", "nestedSource", "nestedPath", "localCall", "declared")
-  pure val shadowed = Set("localBuild", "maskedSource", "maskedPath", "closureCall", "nestedCall", "paramCall", "hidden")
+  pure val shadowed = Set("localBuild", "maskedSource", "maskedPath", "closureCall", "nestedCall", "paramCall", "hidden",
+                          "closureRebound")
   pure val rebindings = Set("tuplePath", "elsePath", "structPath", "tupleSource", "elseSource", "structSource")
   // A read that no path from the test runs: a known-false branch or cfg, a closure never
   // mentioned again, or a statement after return or panic (#1329).
   pure val deadCode = Set("ifFalse", "elseOfTrue", "whileFalse", "cfgAny", "cfgNotAll", "cfgMacro", "cfgHelper",
                           "cfgArm", "uncalledClosure", "statementClosure", "afterReturn", "afterPanic", "deadHelper",
                           "closureHelper", "deadRunTest", "fixtureIfFalse", "fixtureAfterReturn", "fixtureClosure",
-                          "fixtureCfg")
+                          "fixtureCfg", "cfgTry")
   // A runner name the test file defines or renames itself, so the call is not the support runner (#1329).
   pure val localRunners = Set("moduleRunner", "moduleRunTest", "moduleNamed", "renamedRunner", "staticRunner",
                               "nestedOther", "stubRunTest", "callbackShadow")
   // The live forms next to each dead one: they still read the trace.
   pure val liveTwins = Set("calledClosure", "passedClosure", "argumentClosure", "guardedReturn", "cfgTest",
-                           "cfgNotAny", "ifTrue", "importedRunner", "beforeReturn", "fixtureCalled")
+                           "cfgNotAny", "ifTrue", "importedRunner", "beforeReturn", "fixtureCalled", "closureCaptured",
+                           "cfgReturn")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -121,5 +123,7 @@ module trace_read {
     .then(inspect("moduleRunner", true)).then(inspect("moduleRunTest", true)).then(inspect("moduleNamed", true))
     .then(inspect("renamedRunner", true)).then(inspect("staticRunner", true))
     .then(inspect("nestedOther", true)).then(inspect("stubRunTest", true)).then(inspect("callbackShadow", true))
+    .then(inspect("closureCaptured", true)).then(inspect("cfgReturn", true))
+    .then(inspect("closureRebound", true)).then(inspect("cfgTry", true))
     .expect(invariant and not(accepted))
 }

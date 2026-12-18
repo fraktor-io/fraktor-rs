@@ -172,8 +172,18 @@ def statement_runs
   | condition.Condition.Never => ok false
   | condition.Condition.Unknown => ok (¬ diverged)
 
+/-- [trace_read_domain::block_halts]:
+    Source: 'trace-read-domain/src/lib.rs', lines 108:0-113:1
+    Visibility: public -/
+def block_halts
+  (cfg : condition.Condition) (diverging : Bool) : Result Bool := do
+  match cfg with
+  | condition.Condition.Always => ok diverging
+  | condition.Condition.Never => ok false
+  | condition.Condition.Unknown => ok false
+
 /-- [trace_read_domain::branch_runs]:
-    Source: 'trace-read-domain/src/lib.rs', lines 108:0-114:1
+    Source: 'trace-read-domain/src/lib.rs', lines 116:0-122:1
     Visibility: public -/
 def branch_runs
   (known : condition.Condition) (then_branch : Bool) : Result Bool := do
@@ -183,7 +193,7 @@ def branch_runs
   | condition.Condition.Unknown => ok true
 
 /-- [trace_read_domain::closure_runs]:
-    Source: 'trace-read-domain/src/lib.rs', lines 118:0-124:1
+    Source: 'trace-read-domain/src/lib.rs', lines 126:0-132:1
     Visibility: public -/
 def closure_runs
   (site : closure_site.ClosureSite) (mentioned : Bool) : Result Bool := do
@@ -193,7 +203,7 @@ def closure_runs
   | closure_site.ClosureSite.Statement => ok false
 
 /-- [trace_read_domain::runner_call]:
-    Source: 'trace-read-domain/src/lib.rs', lines 127:0-132:1
+    Source: 'trace-read-domain/src/lib.rs', lines 135:0-140:1
     Visibility: public -/
 def runner_call (resolved : callee.Callee) : Result Bool := do
   match resolved with

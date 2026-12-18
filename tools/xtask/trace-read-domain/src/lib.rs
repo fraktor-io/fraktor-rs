@@ -104,6 +104,14 @@ pub fn statement_runs(cfg: Condition, diverged: bool) -> bool {
   }
 }
 
+/// A diverging statement ends its block only when it is compiled unconditionally.
+pub fn block_halts(cfg: Condition, diverging: bool) -> bool {
+  match cfg {
+    | Condition::Always => diverging,
+    | _ => false,
+  }
+}
+
 /// A branch runs unless its condition is known to select the other branch.
 pub fn branch_runs(known: Condition, then_branch: bool) -> bool {
   match known {

@@ -153,6 +153,18 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
       "let play = |d| other(d); rejected_as_named(name, driver, None, differs, play);".to_owned(),
       Context::Quint,
     ),
+    | "closureCaptured" => (
+      format!("{build} fn other() -> Config<RunConfig> {{ unknown() }}"),
+      "let config = build(); let play = || run_test(driver, config); let config = other(); play();".to_owned(),
+      Context::Quint,
+    ),
+    | "closureRebound" => (
+      format!("{build} fn other() -> Config<RunConfig> {{ unknown() }}"),
+      "let config = other(); let play = || run_test(driver, config); let config = build(); play();".to_owned(),
+      Context::Quint,
+    ),
+    | "cfgReturn" => (String::new(), format!(r#"#[cfg(feature = "x")] return; {run}"#), Context::Quint),
+    | "cfgTry" => (String::new(), format!("#[cfg(any())] {call}?;"), Context::Quint),
     | "fixtureCalled" => (String::new(), format!("let load = || {read} load();"), Context::Fixture),
     | "fixtureIfFalse" => (
       format!(r#"const DATA: [&str; 1] = [include_str!("{fixture}")];"#),
@@ -327,6 +339,8 @@ reachTest[38] "inspect(\"staticRunner\", true)" accepted=false
 reachTest[39] "inspect(\"nestedOther\", true)" accepted=false
 reachTest[40] "inspect(\"stubRunTest\", true)" accepted=false
 reachTest[41] "inspect(\"callbackShadow\", true)" accepted=false
+reachTest[44] "inspect(\"closureRebound\", true)" accepted=false
+reachTest[45] "inspect(\"cfgTry\", true)" accepted=false
 specTest[0] "init" accepted=false
 specTest[28] "inspect(\"unusedNamed\", true)" accepted=false
 specTest[29] "inspect(\"shadowSpec\", true)" accepted=false

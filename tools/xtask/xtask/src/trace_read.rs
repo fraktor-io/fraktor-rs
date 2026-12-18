@@ -17,7 +17,8 @@ use syn::{
   ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
 };
 use trace_read_domain::{
-  branch_runs, closure_runs, driver_read, reads, runner_call, statement_runs, Callee, ClosureSite, Context, Observation,
+  block_halts, branch_runs, closure_runs, driver_read, reads, runner_call, statement_runs, Callee, ClosureSite,
+  Context, Observation,
 };
 
 #[derive(Deserialize)]
@@ -232,7 +233,8 @@ struct Scope {
   items:     BTreeMap<String, Option<Expr>>,
   strings:   BTreeMap<String, LitStr>,
   configs:   BTreeMap<String, bool>,
-  closures:  BTreeMap<String, ExprClosure>,
+  /// A `let`-bound closure with the scopes at its definition, which its captures resolve in.
+  closures:  BTreeMap<String, (ExprClosure, Vec<Scope>)>,
 }
 
 struct Scan<'a> {
@@ -296,10 +298,10 @@ impl Scan<'_> {
     if !closure_runs(ClosureSite::Bound, true) {
       return;
     }
-    let Some(closure) = self.locals[i].closures.remove(name) else { return };
-    let caller = self.locals.split_off(i + 1);
+    let Some((closure, defined)) = self.locals[i].closures.remove(name) else { return };
+    let caller = std::mem::replace(&mut self.locals, defined);
     self.visit_expr_closure(&closure);
-    self.locals.extend(caller);
+    self.locals = caller;
   }
 }
 
@@ -371,7 +373,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     self.locals.push(Scope::default());
     let mut diverged = false;
     for stmt in &block.stmts {
-      if !statement_runs(reach::statement_cfg(stmt), diverged) {
+      let cfg = reach::statement_cfg(stmt);
+      if !statement_runs(cfg, diverged) {
         continue;
       }
       if let Stmt::Expr(Expr::Closure(_), _) = stmt {
@@ -380,7 +383,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         }
       }
       self.visit_stmt(stmt);
-      diverged |= reach::diverges(stmt);
+      diverged |= block_halts(cfg, reach::diverges(stmt));
     }
     self.locals.pop();
     self.locals.pop();
@@ -450,9 +453,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     if let (Pat::Ident(id @ syn::PatIdent { subpat: None, .. }), Some(init)) = (pat, &local.init) {
       if let (Expr::Closure(closure), None) = (init.expr.as_ref(), &init.diverge) {
         if !closure_runs(ClosureSite::Bound, false) {
+          let defined = self.locals.clone();
           if let Some(scope) = self.locals.last_mut() {
             scope.bind(id.ident.to_string(), false, false);
-            scope.closures.insert(id.ident.to_string(), closure.clone());
+            scope.closures.insert(id.ident.to_string(), (closure.clone(), defined));
           }
           return;
         }

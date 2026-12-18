@@ -57,6 +57,10 @@ theorem statement_runs_iff (c : Condition) (diverged : Bool) :
     statement_runs c diverged = ok true ↔ c ≠ .Never ∧ diverged = false := by
   cases c <;> cases diverged <;> simp [statement_runs]
 
+theorem block_halts_iff (c : Condition) (diverging : Bool) :
+    block_halts c diverging = ok true ↔ c = .Always ∧ diverging = true := by
+  cases c <;> cases diverging <;> simp [block_halts]
+
 theorem branch_runs_iff (c : Condition) (then_branch : Bool) :
     branch_runs c then_branch = ok true ↔
       c = .Unknown ∨ (c = .Always ∧ then_branch = true) ∨ (c = .Never ∧ then_branch = false) := by

@@ -11,6 +11,7 @@ import TraceRead
 #print axioms TraceRead.cfg_any_never_iff
 #print axioms TraceRead.cfg_not_never_iff
 #print axioms TraceRead.statement_runs_iff
+#print axioms TraceRead.block_halts_iff
 #print axioms TraceRead.branch_runs_iff
 #print axioms TraceRead.closure_runs_iff
 #print axioms TraceRead.runner_call_iff
