@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::merge_group_gate::ci_quint_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 67:0-75:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 67:0-76:1
     Visibility: public -/
 def merge_group_gate.ci_quint_runs
   (event : merge_group_gate.TriggerEvent) (docs_only : Bool) (draft : Bool)
@@ -35,12 +35,12 @@ def merge_group_gate.ci_quint_runs
     then ok false
     else ok (¬ draft)
   | merge_group_gate.TriggerEvent.MergeGroup => ok false
-  | merge_group_gate.TriggerEvent.PushMain => ok true
+  | merge_group_gate.TriggerEvent.PushMain => ok false
   | merge_group_gate.TriggerEvent.WorkflowDispatch => ok dispatch_runs_quint
-  | merge_group_gate.TriggerEvent.Schedule => ok false
+  | merge_group_gate.TriggerEvent.Schedule => ok true
 
 /-- [check_domain::merge_group_gate::quint_verify_pr_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 77:0-84:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 78:0-85:1
     Visibility: public -/
 def merge_group_gate.quint_verify_pr_runs
   (event : merge_group_gate.TriggerEvent) (due : Bool) (draft : Bool) :
@@ -57,7 +57,7 @@ def merge_group_gate.quint_verify_pr_runs
   | merge_group_gate.TriggerEvent.Schedule => ok false
 
 /-- [check_domain::merge_group_gate::quint_verify_full_schedule_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 86:0-88:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 87:0-89:1
     Visibility: public -/
 def merge_group_gate.quint_verify_full_schedule_runs
   (event : merge_group_gate.TriggerEvent) : Result Bool := do
@@ -69,7 +69,7 @@ def merge_group_gate.quint_verify_full_schedule_runs
   | merge_group_gate.TriggerEvent.Schedule => ok true
 
 /-- [check_domain::merge_group_gate::downstream_workflow_run_triggered]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 90:0-96:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 91:0-97:1
     Visibility: public -/
 def merge_group_gate.downstream_workflow_run_triggered
   (workflow : merge_group_gate.DownstreamWorkflow)
@@ -88,13 +88,13 @@ def merge_group_gate.downstream_workflow_run_triggered
     match upstream_event with
     | merge_group_gate.TriggerEvent.PullRequest => ok false
     | merge_group_gate.TriggerEvent.MergeGroup => ok false
-    | merge_group_gate.TriggerEvent.PushMain => ok true
+    | merge_group_gate.TriggerEvent.PushMain => ok false
     | merge_group_gate.TriggerEvent.WorkflowDispatch => ok false
-    | merge_group_gate.TriggerEvent.Schedule => ok false
+    | merge_group_gate.TriggerEvent.Schedule => ok true
   | merge_group_gate.DownstreamWorkflow.PrReadiness => ok false
 
 /-- [check_domain::merge_group_gate::fraktor_ci_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 98:0-134:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 99:0-135:1
     Visibility: public -/
 def merge_group_gate.fraktor_ci_gate
   (input : merge_group_gate.FraktorGateInput) :
@@ -265,7 +265,7 @@ def merge_group_gate.fraktor_ci_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::quint_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 136:0-176:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 137:0-177:1
     Visibility: public -/
 def merge_group_gate.quint_verify_gate
   (input : merge_group_gate.QuintVerifyGateInput) :
@@ -438,7 +438,7 @@ def merge_group_gate.quint_verify_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::lean_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 178:0-198:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 179:0-199:1
     Visibility: public -/
 def merge_group_gate.lean_verify_gate
   (input : merge_group_gate.LeanVerifyGateInput) :

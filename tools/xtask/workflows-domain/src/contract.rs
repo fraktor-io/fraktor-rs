@@ -2,6 +2,8 @@
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
 pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
   && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+  || github.event_name == 'schedule'
+  && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
   || (github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -22,7 +24,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ),
   ("Report Quint and MBT gaps", "14ff6ff4d49fdff7d2c7334b7714427c695495a830a7c25b6885d063c0dc49f7"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "4f4e6e9e2e5715203f6cc1cc82ca6cdde34cc8808d2a04c9319c3d821f68ac28"),
+  ("Swatinem/rust-cache", "94566edcbfddb87b7c32b06b0fb6d5d86be615cfed66c327c5e5e98f89768423"),
   ("Replay draft decisions", "3530673a198950f58a2346de5e900f97adfdafe4cb30bb1710369fbeecc2946e"),
   ("Download nextest archive", "64f99bdd89a93f4b3997eff8fa65b71ec9edf519bedc47c325f299cc6f750bd5"),
   ("install-nextest", "7850101a3bb817db087405b33fd8b60f0b5ea888737944f3050b0e66532d0aaf"),
@@ -45,7 +47,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "d4531e33689a33dbe967c9de3fcc5c450552411e2994bd8aeb3de9c8773792c1"),
+  ("Swatinem/rust-cache", "28a079d0778efaf17fc068c369c63bfbf4147d9cec6851d3bf7c01e01b81e723"),
   ("actor Cargo dependency directions (#930)", "367ad79f47ed3f7c3cd9bfdf789f9e749a6f152052b9cbf0a9481aa027dd903d"),
   ("actor source dependency directions (#930)", "4558a985177296d2a97ea3512713a9a2043a64d8ded13b1c894ee57b95da6f34"),
   ("execution host definers carry links (#999)", "bf9faa34b79c1e27af03f34856c0f2360ed47dcacd9b368bf1b3da67b773974d"),
@@ -137,7 +139,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("Report Quint and MBT gaps", "14ff6ff4d49fdff7d2c7334b7714427c695495a830a7c25b6885d063c0dc49f7"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
+  ("Swatinem/rust-cache", "b8ed98f067d8ff6b70b4e48d120ff3ac094a05ee744c30119e9730ec3373a75c"),
   ("actor Cargo dependency directions (#930)", "8bb06a00a3b30060e01c10fea6f03918422589c21bd7d87f8ef09a8364ae4f7e"),
   ("actor source dependency directions (#930)", "7e8a2cecd50e2cd40a5a59f203a4209d2fe8055f5f242e7db2b09bf632782a54"),
   ("execution host definers carry links (#999)", "9d08b230011f060f873f5802f794f0836aac3f5cf7a80becfaedfdea210cbdc4"),
@@ -170,7 +172,7 @@ pub const FAST_GATES: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("Fetch the commits the gates compare with", "d57bfaca9928617c901b7807cee5a2cac7b3ad099eff47b144256d1c9cc74e35"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
+  ("Swatinem/rust-cache", "b8ed98f067d8ff6b70b4e48d120ff3ac094a05ee744c30119e9730ec3373a75c"),
   ("cargo fmt", "f76e3d7f0ee9b30d1610b76ac4bed2939f38b8a1418e4d04433c790589b0ca79"),
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("j5ik2o/ci/actions/aislop-bootstrap-verify", "d229917c58c700b4d67bbe88c751eb0e7a4b2b518d1c2b75f361fdf2d7d023dd"),
@@ -194,7 +196,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "efd8a49f2e0226d912c8e09188e70e3c6decb0bcbc4507c3203be1a825764c70"),
+  ("ci.yml", "5680c7ab4234543012609661f2d5708709ba3b115342062c1859149cb32956d1"),
   ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),
@@ -223,4 +225,66 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
       "--lib --no-default-features --features test-support,blocking-api --no-fail-fast -- --ignored",
     ),
   ),
+];
+/// The reviewed concurrency group of every workflow a push to main starts, with whitespace collapsed (#1217).
+/// GitHub keeps at most one pending run per group and ends the replaced one as `cancelled`, so each group gives a
+/// push to main a group of its own by naming `github.sha`. CodeQL, CodSpeed, Security and Lean Verify run on
+/// main on schedules only and have no row, so a push trigger added back to one of them is rejected.
+pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
+  (
+    "main-smoke.yml",
+    "${{ format('main-smoke-{0}', github.sha) }}",
+  ),
+  (
+    "docs-ci.yml",
+    "${{ github.event_name == 'merge_group' && format('docs-ci-merge-group-{0}', github.event.merge_group.head_sha) \
+     || github.event_name == 'pull_request' && github.run_attempt == '1' && format('docs-ci-pr-{0}', \
+     github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/main' && \
+     github.run_attempt == '1' && format('docs-ci-push-main-{0}', github.sha) || format('docs-ci-run-{0}-{1}', \
+     github.run_id, github.run_attempt) }}",
+  ),
+  (
+    "line-count.yml",
+    "${{ github.event_name == 'push' && format('line-count-push-{0}', github.sha) || format('line-count-{0}', \
+     github.ref) }}",
+  ),
+  (
+    "pr-readiness.yml",
+    "${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha) || 'pr-readiness' }}",
+  ),
+  (
+    "pr-readiness-tests.yml",
+    "${{ github.event_name == 'push' && format('pr-readiness-tests-push-{0}', github.sha) || \
+     format('pr-readiness-tests-run-{0}', github.run_id) }}",
+  ),
+  (
+    "scorecard.yml",
+    "${{ github.event_name == 'push' && format('scorecard-push-{0}', github.sha) || format('scorecard-{0}', \
+     github.ref) }}",
+  ),
+  (
+    "sonarqube-cloud.yml",
+    "${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || \
+     format('sonarqube-cloud-{0}', github.ref) }}",
+  ),
+];
+/// The `cancel-in-progress` values that are false on a push, so no run started by a push to main is cancelled.
+pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
+/// The cron of Lean Verify's full proof of main: once an hour, never on a push (#1217).
+pub const LEAN_SCHEDULE: &str = "17 * * * *";
+/// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217). The 03:17 UTC hour belongs to
+/// PLATFORM_SCHEDULE, so each hour starts one run.
+pub const HEAVY_SCHEDULE: &str = "17 0-2,4-23 * * *";
+/// The daily cron of ci.yml whose run also runs the jobs on GitHub's Windows and macOS runners and the armv5te test
+/// under qemu-user; the hourly runs skip them (#1217).
+pub const PLATFORM_SCHEDULE: &str = "17 3 * * *";
+/// The runner of both main-smoke.yml jobs: the self-hosted fraktor-pr pool, never GitHub's runners (#1217).
+pub const SMOKE_RUNNER: &[&str] = &["self-hosted", "linux", "fraktor", "fraktor-pr"];
+/// The only jobs of main-smoke.yml, the light test of each push to main. `fast-gates` repeats ci.yml's fast-gates
+/// steps; `build` runs the steps below.
+pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates"];
+pub const SMOKE_BUILD: &[(&str, &str)] = &[
+  ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
+  ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
+  ("cargo build", "c882fac8a816fcdc0aab169868971ec5ca488756307641e41f827bc830165a6b"),
 ];
