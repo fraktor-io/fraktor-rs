@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Main Smoke
 
-# A push to main runs only this light smoke test on GitHub's runners: the
-# build and the fast gates (#1217). ci.yml runs the heavy checks on main once
+# A push to main runs only this light smoke test on the self-hosted fraktor-pr
+# pool: the build and the fast gates (#1217). A push to main comes from this
+# repository, so no fork code reaches these runners. ci.yml runs the heavy checks on main once
 # an hour. Each push takes a group of its own commit and is never cancelled,
 # because a shared group ends a replaced pending run as cancelled.
 on:
@@ -22,7 +23,7 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, fraktor, fraktor-pr]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -36,7 +37,7 @@ jobs:
 
   # The steps are ci.yml's fast-gates steps; check-workflows keeps them equal.
   fast-gates:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, fraktor, fraktor-pr]
     timeout-minutes: 30
     env:
       CARGO_PROFILE_TEST_DEBUG: line-tables-only

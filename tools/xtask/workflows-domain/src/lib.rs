@@ -4,7 +4,7 @@ mod contract;
 pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE,
   IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE,
-  SMOKE_BUILD, SMOKE_JOBS, SONAR, TESTS,
+  SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 /// One action and one event valuation, checked universally by the workflow reader.
@@ -114,7 +114,7 @@ pub enum MainCadenceFault {
   HeavyOnPush,
   /// ci.yml lacks the hourly schedule, so main gets no heavy check.
   NoHourlySchedule,
-  /// main-smoke.yml runs more than the build and the fast gates on GitHub's runners, or not only on a push to main.
+  /// main-smoke.yml runs more than the build and the fast gates on the fraktor-pr pool, or not only on a push to main.
   SmokeGrown,
 }
 

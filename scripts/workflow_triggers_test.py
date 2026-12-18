@@ -2097,6 +2097,10 @@ class MainRunsAreNeverReplaced(unittest.TestCase):
             self.assertFalse(runs_share_a_group(self.ci, event), event)
         self.assertFalse(self.ci["concurrency"]["cancel-in-progress"])
 
+    def test_each_push_smoke_job_runs_on_the_fraktor_pr_pool(self):
+        for name, job in self.smoke["jobs"].items():
+            self.assertEqual(job["runs-on"], COMMON_PR_LABELS, name)
+
     def test_each_push_smoke_run_has_the_group_of_its_commit(self):
         self.assertFalse(runs_share_a_group(self.smoke, "push"))
         self.assertEqual(ci_group(self.smoke, ci_context("push", 1)), "main-smoke-" + f"{1:040x}")
@@ -2206,6 +2210,8 @@ SELF_HOSTED_RUNNERS = {
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
+    ("main-smoke.yml", "build", ""): (INDEPENDENT, "cargo build of the workspace runs on ARM64 and X64 (#845, #1217)"),
+    ("main-smoke.yml", "fast-gates", ""): (INDEPENDENT, "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)"),
     ("lean-verify.yml", "verify", ""): (
         INDEPENDENT,
         "fraktor-lean pool supports ARM64 and X64 with runner.arch-keyed caches (#845)",

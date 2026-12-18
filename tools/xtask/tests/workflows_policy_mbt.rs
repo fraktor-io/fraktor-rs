@@ -163,7 +163,7 @@ fn replay(root: &Path, case: &str) -> bool {
     | "regrouped" => Some("lean-verify.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)"),
     | "heavy-push" => Some("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)"),
     | "unscheduled" => Some("ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)"),
-    | "bloated" => Some("main-smoke.yml: the smoke test must run only the build and the fast gates, on ubuntu-latest, on a push to main (#1217)"),
+    | "bloated" => Some("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
     | "smoke-unsharded" => Some(
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",

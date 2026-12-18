@@ -18,7 +18,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence,
   MainCadenceFault, MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK,
   EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, MAIN_PUSH_CANCEL,
-  MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SONAR, TESTS,
+  MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -330,8 +330,8 @@ fn main_cadence(ci: &Value) -> Check {
     .and_then(|raw| pr_signal_yaml::parse(&raw).ok())
     .unwrap_or_default();
   let jobs = &smoke["jobs"];
-  let hosted = |job: &Value| {
-    job["runs-on"] == "ubuntu-latest"
+  let pooled = |job: &Value| {
+    job["runs-on"] == json!(SMOKE_RUNNER)
       && job.as_object().is_some_and(|keys| {
         keys.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
       })
@@ -340,7 +340,7 @@ fn main_cadence(ci: &Value) -> Check {
   let smoke_shape = smoke["on"] == json!({ "push": { "branches": ["main"] } })
     && jobs.as_object().is_some_and(|names| {
     names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name))
-  }) && SMOKE_JOBS.iter().all(|name| hosted(&jobs[*name]))
+  }) && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))
     && steps_match(&jobs["build"], SMOKE_BUILD)
     && jobs["fast-gates"]["steps"] == gates["steps"]
     && jobs["fast-gates"]["env"] == gates["env"];
@@ -358,7 +358,7 @@ fn main_cadence(ci: &Value) -> Check {
       Err("ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)".into())
     },
     | Some(MainCadenceFault::SmokeGrown) => {
-      Err("main-smoke.yml: the smoke test must run only the build and the fast gates, on ubuntu-latest, on a push to main (#1217)".into())
+      Err("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)".into())
     },
   }
 }
@@ -427,6 +427,10 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
 
 // Keep job selection, matrix rows and runner expressions together across the required workflows.
 fn events(name: &str, doc: &Value) -> bool {
+  // main_cadence pins main-smoke.yml's trigger, jobs, steps and its SMOKE_RUNNER pool (#1217).
+  if name == "main-smoke.yml" {
+    return true;
+  }
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];

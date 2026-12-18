@@ -274,6 +274,8 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
 pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
 /// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217).
 pub const HEAVY_SCHEDULE: &str = "17 * * * *";
+/// The runner of both main-smoke.yml jobs: the self-hosted fraktor-pr pool, never GitHub's runners (#1217).
+pub const SMOKE_RUNNER: &[&str] = &["self-hosted", "linux", "fraktor", "fraktor-pr"];
 /// The only jobs of main-smoke.yml, the light test of each push to main. `fast-gates` repeats ci.yml's fast-gates
 /// steps; `build` runs the steps below.
 pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates"];
