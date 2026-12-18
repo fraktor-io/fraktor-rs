@@ -5,7 +5,7 @@
       "max_count": 1,
       "reason": "Existing cfg_attr(not(test), allow(dead_code)) pre-dating /correct C3; reduce when touched."
     },
-    "crates/fraktor-actor-kernel/src/kernel/actor/timer_scheduler_impl.rs": {
+    "crates/fraktor-actor-kernel/src/kernel/actor/timer/scheduler_impl.rs": {
       "max_count": 1,
       "reason": "Existing cfg_attr(not(test), allow(dead_code)) on owner() accessor; reduce when touched."
     },

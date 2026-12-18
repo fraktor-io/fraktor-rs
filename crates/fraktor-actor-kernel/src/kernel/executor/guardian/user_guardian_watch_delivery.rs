@@ -14,20 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-/// Identifies the failure sender record that `/user` holds during a receive.
-#[derive(Clone, Copy)]
-pub(super) struct UserGuardianSenderGeneration(u64);
+use crate::kernel::actor::Terminated;
 
-impl UserGuardianSenderGeneration {
-  pub(super) const fn initial() -> Self {
-    Self(0)
-  }
-
-  pub(super) fn advance(&mut self) {
-    self.0 += 1;
-  }
-
-  pub(super) fn matches(self, started_with: Self) -> bool {
-    self.0 == started_with.0
-  }
+/// An ordinary guardian delivery backed by a matching pending DeathWatch entry.
+pub(in super::super) struct UserGuardianWatchDelivery {
+  pub(in super::super) notice: Terminated,
+  pub(in super::super) serial: u64,
 }

@@ -30,7 +30,7 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
-#[path = "timer_scheduler_impl_test.rs"]
+#[path = "scheduler_impl_test.rs"]
 mod tests;
 
 /// Predicate that classifies whether a user message does not reset receive

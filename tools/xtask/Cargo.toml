@@ -29,6 +29,10 @@ name = "md_links_mbt"
 path = "xtask/tests/md_links_mbt.rs"
 
 [[test]]
+name = "quint_shards_balance_mbt"
+path = "xtask/tests/quint_shards_balance_mbt.rs"
+
+[[test]]
 name = "pr_agent_lifecycle_mbt"
 path = "xtask/tests/pr_agent_lifecycle_mbt.rs"
 
@@ -36,4 +40,5 @@ path = "xtask/tests/pr_agent_lifecycle_mbt.rs"
 serde_json = "1"
 
 [dev-dependencies]
+quint-shards-domain = { path = "../quint-shards-domain" }
 workflows-domain = { path = "workflows-domain" }

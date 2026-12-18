@@ -83,7 +83,7 @@ use crate::kernel::{
     logging::{Error, LogEvent},
     Actor, ActorContext, Kill, Props, Terminated,
   },
-  dispatch::ManualTask,
+  dispatch::calling_thread::ManualTask,
   event::EventClass,
   executor::{ActorCell, Executor},
   message::Message,

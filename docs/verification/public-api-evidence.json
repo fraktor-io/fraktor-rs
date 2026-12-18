@@ -281,6 +281,19 @@
     ],
     "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
+  "classic-actor-timers": {
+    "mbt": [
+      "actor-timers"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/actor_timers.qnt#invariant"
+    ],
+    "scope": "The classic actor TimerScheduler reached through ActorContext::timers starts keyed single and fixed-delay timers, replaces a timer started again under the same key, cancels by key, and reports is_timer_active. Delivery discards stale owner or generation envelopes, and restart or stop cancels every timer. The actor-timers MBT replays these runs of actor_timers.qnt against a real actor system."
+  },
+  "classic-actor-timers-pending": {
+    "exclude": "pending-issue:#1115",
+    "reason": "Fixed-rate timers, initial delays for repeating timers, and cancel_all are covered only by example tests. #1115 extends actor_timers.qnt and the actor-timers MBT replay to drive them."
+  },
   "classic-cached-adapter": {
     "mbt": [
       "classic-actor-system-to-typed"
@@ -3513,5 +3526,28 @@
       "crates/fraktor-actor-typed/specs/typed_extensions.qnt#creatingHasZeroCreations"
     ],
     "scope": "Typed extension registration idempotency, ExtensionSetup overrides, cached failure without retry, same-context re-entry rejection, and startup library/listed extension resolution are verified by Quint and 1:1 real-runtime MBT."
+  },
+  "remote-adaptor-tokio-tcp": {
+    "mbt": [
+      "tokio-remote-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#acceptedConnectionMagic",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#recognizedStream",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
+    ],
+    "scope": "Real-socket tokio::net Artery TCP transport, bind/canonical address resolution, non-TLS warning, clock, and timer."
+  },
+  "remote-bundle": {
+    "mbt": [
+      "std-remote-tcp",
+      "tokio-remote-tcp"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#acceptedConnectionMagic",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#recognizedStream",
+      "crates/fraktor-remote-kernel/specs/remote_framing.qnt#endDrainsCompleteFrames"
+    ],
+    "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
   }
 }

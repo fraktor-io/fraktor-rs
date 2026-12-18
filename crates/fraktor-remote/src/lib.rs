@@ -14,10 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::kernel::actor::Terminated;
+//! User-facing remote bundle wiring std and Tokio adaptors with the remote kernel (#447).
 
-/// An ordinary guardian delivery backed by a matching pending DeathWatch entry.
-pub(super) struct UserGuardianWatchDelivery {
-  pub(super) notice: Terminated,
-  pub(super) serial: u64,
-}
+#![cfg_attr(not(feature = "std"), no_std)]
+#![deny(missing_docs, clippy::missing_errors_doc, clippy::doc_markdown)]
+#![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
+
+#[cfg(feature = "std")]
+mod std_remote_bundle;
+#[cfg(feature = "tokio")]
+mod tokio_remote_bundle;
+
+#[cfg(feature = "std")]
+pub use std_remote_bundle::StdRemoteBundle;
+#[cfg(feature = "tokio")]
+pub use tokio_remote_bundle::TokioRemoteBundle;

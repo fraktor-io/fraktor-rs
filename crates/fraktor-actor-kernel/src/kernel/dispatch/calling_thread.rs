@@ -14,15 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Internal timer envelope that does not reset the actor's receive timeout.
+//! The dispatcher an actor's caller drives by hand: the manual executor, its
+//! task queue, and the per-actor `ctdLock` with the run it guards.
 
-use super::{NotInfluenceReceiveTimeout, TimerMsgHeader};
+mod lock;
+mod manual_executor;
+mod manual_task;
+mod runner;
 
-/// Internal timer message wrapper for user messages that do not influence
-/// receive timeout.
-///
-/// Mirrors `TimerSchedulerImpl.NotInfluenceReceiveTimeoutTimerMsg`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct NotInfluenceReceiveTimeoutTimerMsg(pub(crate) TimerMsgHeader);
-
-impl NotInfluenceReceiveTimeout for NotInfluenceReceiveTimeoutTimerMsg {}
+pub(crate) use lock::CallingThreadLock;
+pub(crate) use manual_executor::{ManualExecutor, ReadyTask, UserTurn};
+pub(crate) use manual_task::ManualTask;
+pub(crate) use runner::CallingThreadRunner;

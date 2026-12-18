@@ -24,11 +24,11 @@ use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::WaitDrivers;
-use crate::kernel::dispatch::CallingThreadRunner;
+use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
+use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::DispatcherPool;
 use crate::kernel::dispatch::Mailbox;
 use crate::kernel::dispatch::MailboxCell;
-use crate::kernel::dispatch::ManualTask;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::{Arc, Weak};
