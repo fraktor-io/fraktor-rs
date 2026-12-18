@@ -7,7 +7,7 @@ use std::{
   collections::BTreeSet,
   env,
   fs::{self, OpenOptions},
-  io::Write,
+  io::{ErrorKind, Write},
   process::{self, Command},
 };
 
@@ -25,7 +25,9 @@ struct Registration {
   verdict: Verdict,
 }
 
-/// Tracked and untracked-but-not-ignored files, as `md-links` reads the tree.
+/// Tracked and untracked-but-not-ignored files, as `md-links` reads the tree. A listed path that
+/// is gone from the working tree is skipped; any other path stays, a dangling symlink among them,
+/// so reading it fails `check` instead of skipping a registration (#1353).
 fn tree() -> Result<BTreeSet<String>, String> {
   let output = Command::new("git")
     .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
@@ -35,7 +37,17 @@ fn tree() -> Result<BTreeSet<String>, String> {
     return Err(format!("git ls-files: {}", String::from_utf8_lossy(&output.stderr)));
   }
   let listed = String::from_utf8(output.stdout).map_err(|e| format!("git ls-files: {e}"))?;
-  Ok(listed.split('\0').filter(|p| !p.is_empty() && fs::metadata(p).is_ok()).map(str::to_string).collect())
+  let mut files = BTreeSet::new();
+  for path in listed.split('\0').filter(|p| !p.is_empty()) {
+    match fs::symlink_metadata(path) {
+      | Ok(_) => {
+        files.insert(path.to_string());
+      },
+      | Err(e) if e.kind() == ErrorKind::NotFound => {},
+      | Err(e) => return Err(format!("{path}: {e}")),
+    }
+  }
+  Ok(files)
 }
 
 /// A `.lean` file directly under `tools/lean-veil/`.

@@ -245,6 +245,32 @@ fn unregistered_proof_file_fails() {
   assert_eq!(stderr.lines().next(), Some("tools/lean-veil/Orphan.lean: unregistered"), "{stderr}");
 }
 
+/// A listed path that cannot be read is no registration to skip: a dangling `quint-verify`
+/// symlink fails `check` naming the file, and a dangling proof file is still reported.
+#[test]
+fn dangling_symlinks_fail_check() {
+  let registration = tempdir().unwrap();
+  git(registration.path(), &["init", "-q"]);
+  fs::create_dir_all(registration.path().join("quint-verify")).unwrap();
+  std::os::unix::fs::symlink("missing.json", registration.path().join("quint-verify/spec.json")).unwrap();
+  git(registration.path(), &["add", "-A"]);
+  let output = run_cli(registration.path(), "check");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{stderr}");
+  let first = stderr.lines().next().unwrap_or_default();
+  assert!(first.starts_with("quint-verify/spec.json: ") && first.contains("No such file"), "{stderr}");
+
+  let proof = tempdir().unwrap();
+  git(proof.path(), &["init", "-q"]);
+  fs::create_dir_all(proof.path().join("tools/lean-veil")).unwrap();
+  std::os::unix::fs::symlink("missing.lean", proof.path().join("tools/lean-veil/Orphan.lean")).unwrap();
+  git(proof.path(), &["add", "-A"]);
+  let output = run_cli(proof.path(), "check");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{stderr}");
+  assert_eq!(stderr.lines().next(), Some("tools/lean-veil/Orphan.lean: unregistered"), "{stderr}");
+}
+
 /// A name that reads as an option never reaches Quint: `check` rejects the entry.
 #[test]
 fn option_like_names_fail_check() {
