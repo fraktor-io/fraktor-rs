@@ -25,7 +25,7 @@ mod support {
 
 use std::panic::catch_unwind;
 
-use fraktor_remote_kernel::kernel::artery::AdvancedSettings;
+use fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
