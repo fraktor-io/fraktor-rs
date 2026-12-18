@@ -24,4 +24,5 @@ mod metric_set;
 
 pub use file_descriptor_value::FileDescriptorValue;
 pub use gauge::FileDescriptorGauge;
+pub(crate) use gauge::{FileDescriptorGaugeKind, FileDescriptorReads};
 pub use metric_set::FileDescriptorMetricSet;

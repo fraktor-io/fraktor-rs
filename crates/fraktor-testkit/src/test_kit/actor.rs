@@ -24,9 +24,9 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 
+use crate::test_kit::actor_queue::TestActorQueue;
 use crate::test_kit::set_auto_pilot::SetAutoPilot;
 use crate::test_kit::set_ignore::SetIgnore;
-use crate::test_kit::actor_queue::TestActorQueue;
 use crate::test_kit::AutoPilot;
 use crate::test_kit::AutoPilotControl;
 

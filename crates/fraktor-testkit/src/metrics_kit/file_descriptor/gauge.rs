@@ -27,23 +27,23 @@ use super::FileDescriptorValue;
 mod tests;
 
 #[derive(Clone, Copy)]
-pub(super) struct FileDescriptorReads {
-  pub(super) open: fn() -> io::Result<u64>,
-  pub(super) max: fn() -> io::Result<u64>,
+pub(crate) struct FileDescriptorReads {
+  pub(crate) open: fn() -> io::Result<u64>,
+  pub(crate) max: fn() -> io::Result<u64>,
   #[cfg(not(unix))]
-  pub(super) is_os: bool,
+  pub(crate) is_os: bool,
 }
 
 impl FileDescriptorReads {
   #[cfg(unix)]
-  pub(super) const OS: Self = Self { open: read_open_file_descriptors, max: read_max_file_descriptors };
+  pub(crate) const OS: Self = Self { open: read_open_file_descriptors, max: read_max_file_descriptors };
 
   #[cfg(not(unix))]
-  pub(super) const OS: Self = Self { open: read_open_file_descriptors, max: read_max_file_descriptors, is_os: true };
+  pub(crate) const OS: Self = Self { open: read_open_file_descriptors, max: read_max_file_descriptors, is_os: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FileDescriptorGaugeKind {
+pub(crate) enum FileDescriptorGaugeKind {
   Open,
   Max,
   Ratio,
@@ -57,19 +57,19 @@ pub struct FileDescriptorGauge {
 }
 
 impl FileDescriptorGauge {
-  pub(super) fn open(reads: FileDescriptorReads) -> Self {
+  pub(crate) fn open(reads: FileDescriptorReads) -> Self {
     Self { kind: FileDescriptorGaugeKind::Open, reads }
   }
 
-  pub(super) fn max(reads: FileDescriptorReads) -> Self {
+  pub(crate) fn max(reads: FileDescriptorReads) -> Self {
     Self { kind: FileDescriptorGaugeKind::Max, reads }
   }
 
-  pub(super) fn ratio(reads: FileDescriptorReads) -> Self {
+  pub(crate) fn ratio(reads: FileDescriptorReads) -> Self {
     Self { kind: FileDescriptorGaugeKind::Ratio, reads }
   }
 
-  pub(super) fn kind(&self) -> FileDescriptorGaugeKind {
+  pub(crate) fn kind(&self) -> FileDescriptorGaugeKind {
     self.kind
   }
 

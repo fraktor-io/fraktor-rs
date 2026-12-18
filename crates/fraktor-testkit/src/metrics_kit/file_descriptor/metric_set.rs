@@ -16,7 +16,7 @@
 
 //! The set of the file descriptor gauges.
 
-use crate::metrics_kit::{file_descriptor::FileDescriptorGauge, file_descriptor_gauge::FileDescriptorReads};
+use super::{FileDescriptorGauge, FileDescriptorReads};
 
 /// The three file descriptor gauges and the names they register under.
 ///
@@ -35,7 +35,7 @@ impl FileDescriptorMetricSet {
     Self::gauges_from(FileDescriptorReads::OS)
   }
 
-  pub(super) fn gauges_from(reads: FileDescriptorReads) -> [(&'static str, FileDescriptorGauge); 3] {
+  pub(crate) fn gauges_from(reads: FileDescriptorReads) -> [(&'static str, FileDescriptorGauge); 3] {
     [
       ("file-descriptors.open", FileDescriptorGauge::open(reads)),
       ("file-descriptors.max", FileDescriptorGauge::max(reads)),
