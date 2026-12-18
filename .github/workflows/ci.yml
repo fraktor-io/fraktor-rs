@@ -130,7 +130,7 @@ jobs:
       pull-requests: read
     env:
       CHECK_TIMEOUT_MINUTES: 54
-      NEXTEST_TEST_THREADS: "4"
+      NEXTEST_TEST_THREADS: "8"
       # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     outputs:
