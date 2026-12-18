@@ -41,22 +41,41 @@ fn only_claude_review_may_name_a_claude_api_key() {
   let security = fs::read_to_string(dir.join("security.yml")).unwrap();
   // A renamed copy escapes the per-file contract, and any other workflow could spend a key on a
   // pull request's code; GitHub matches secret names without regard to case.
-  for (name, text) in [
-    ("claude-review2.yml", original.clone()),
-    ("security.yml", security.replacen("    steps:\n", "    env:\n      K: ${{ secrets.claude_api_key_2 }}\n    steps:\n", 1)),
-    ("security.yml", security.replacen("    steps:\n", "    env:\n      K: ${{ secrets['CLAUDE_API_KEY_3'] }}\n    steps:\n", 1)),
+  let named = "only claude-review.yml may reference CLAUDE_API_KEY_";
+  // Reading the whole context, or by a computed name, reaches a key without naming it.
+  let dynamic = "may read a secret only by a literal name";
+  let job_env = |value: &str| security.replacen("    steps:\n", &format!("    env:\n      K: {value}\n    steps:\n"), 1);
+  for (name, text, reason) in [
+    ("claude-review2.yml", original.clone(), named),
+    ("security.yml", job_env("${{ secrets.claude_api_key_2 }}"), named),
+    ("security.yml", job_env("${{ secrets['CLAUDE_API_KEY_3'] }}"), named),
+    ("security.yml", job_env("${{ secrets[format('CLAUDE_API_KEY{0}', '_1')] }}"), named),
+    ("security.yml", job_env("${{ toJSON(secrets) }}"), dynamic),
+    ("security.yml", job_env("${{ toJson( Secrets ) }}"), dynamic),
+    ("security.yml", job_env("${{ secrets[format('{0}_API_KEY_1', 'CLAUDE')] }}"), dynamic),
+    ("security.yml", job_env("${{ secrets[matrix.key] }}"), dynamic),
+    ("security.yml", job_env("x-${{ secrets[ 'A' ] }}-${{ secrets[github.event.inputs.name] }}"), dynamic),
+    ("security.yml", security.replacen("    if: github.event_name != 'pull_request'", "    if: toJSON(secrets) != '' && github.event_name != 'pull_request'", 1), dynamic),
   ] {
+    assert!(name != "security.yml" || text != security, "{reason}: the mutation did not apply");
     let path = dir.join(name);
     let before = fs::read_to_string(&path).ok();
     fs::write(&path, &text).unwrap();
     let output = check(root.path());
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains(&format!("{name}: only claude-review.yml may reference CLAUDE_API_KEY_")), "{name}: {error}");
+    assert!(!output.status.success() && error.contains(&format!("{name}: {reason}")), "{name} {reason}: {error}");
     match before {
       | Some(before) => fs::write(&path, before).unwrap(),
       | None => fs::remove_file(&path).unwrap(),
     }
   }
+  // A secret read by its literal name stays allowed, and so does text that only mentions secrets.
+  for value in ["${{ secrets.OTHER_TOKEN }}", "${{ secrets[ 'OTHER' ] }}", "${{ steps.secrets.outcome }}", "${{ 'no secrets here' }}"] {
+    fs::write(dir.join("security.yml"), job_env(value)).unwrap();
+    let output = check(root.path());
+    assert!(output.status.success(), "{value}: {}", String::from_utf8_lossy(&output.stderr));
+  }
+  fs::write(dir.join("security.yml"), &security).unwrap();
   assert!(check(root.path()).status.success());
 }
 

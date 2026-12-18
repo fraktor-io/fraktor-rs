@@ -281,3 +281,103 @@ pub(super) fn check(doc: &Value) -> Check {
   same("jobs.review", actual, &review(actual))?;
   same("jobs.post", &doc["jobs"]["post"], &post())
 }
+
+/// The key contract covers claude-review.yml alone, so no other workflow may name a key, in any
+/// letter case as GitHub matches secret names, nor read `secrets` other than by a literal name:
+/// the whole context (`toJSON(secrets)`) or a computed index reaches a key without naming it.
+pub(super) fn other_workflow(name: &str, text: &str) -> Check {
+  if text.to_ascii_lowercase().contains("claude_api_key") {
+    return Err(format!("{name}: only claude-review.yml may reference CLAUDE_API_KEY_").into());
+  }
+  let doc: Value = pr_signal_yaml::parse(text.as_bytes())?;
+  let mut found = vec![];
+  expressions("", &doc, &mut found);
+  if found.iter().any(|expression| !reads_secrets_literally(expression)) {
+    return Err(format!("{name}: may read a secret only by a literal name outside claude-review.yml").into());
+  }
+  Ok(())
+}
+
+/// The expression text of every string: all of an `if`, and each `${{ ... }}` elsewhere.
+fn expressions<'a>(key: &str, value: &'a Value, found: &mut Vec<&'a str>) {
+  match value {
+    | Value::Object(map) => map.iter().for_each(|(k, v)| expressions(k, v, found)),
+    | Value::Array(items) => items.iter().for_each(|v| expressions(key, v, found)),
+    | Value::String(text) if key == "if" => found.push(text),
+    | Value::String(text) => {
+      let mut rest = text.as_str();
+      while let Some(start) = rest.find("${{") {
+        let inner = &rest[start + 3..];
+        let end = inner.find("}}").unwrap_or(inner.len());
+        found.push(&inner[..end]);
+        rest = &inner[end..];
+      }
+    },
+    | _ => (),
+  }
+}
+
+/// The end of the quoted literal that starts at `chars[at]`, past its closing quote; `''` escapes.
+fn skip_literal(chars: &[char], at: usize) -> usize {
+  let mut i = at + 1;
+  while i < chars.len() {
+    if chars[i] == '\'' {
+      if chars.get(i + 1) != Some(&'\'') {
+        return i + 1;
+      }
+      i += 1;
+    }
+    i += 1;
+  }
+  i
+}
+
+fn skip_space(chars: &[char], mut at: usize) -> usize {
+  while chars.get(at).is_some_and(|c| c.is_whitespace()) {
+    at += 1;
+  }
+  at
+}
+
+/// Whether every use of the `secrets` context in `expression` is `secrets.NAME` or
+/// `secrets['NAME']`. Text inside quoted literals and properties such as `steps.secrets` do not
+/// count; context names match without regard to case.
+fn reads_secrets_literally(expression: &str) -> bool {
+  let chars: Vec<char> = expression.chars().collect();
+  let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+  let (mut i, mut previous) = (0, ' ');
+  while i < chars.len() {
+    let c = chars[i];
+    if c == '\'' {
+      i = skip_literal(&chars, i);
+      previous = '\'';
+    } else if word(c) {
+      let start = i;
+      while i < chars.len() && word(chars[i]) {
+        i += 1;
+      }
+      let name: String = chars[start..i].iter().collect();
+      if previous != '.' && name.eq_ignore_ascii_case("secrets") {
+        let next = skip_space(&chars, i);
+        let literal = match chars.get(next) {
+          | Some('.') => true,
+          | Some('[') => {
+            let quote = skip_space(&chars, next + 1);
+            chars.get(quote) == Some(&'\'') && chars.get(skip_space(&chars, skip_literal(&chars, quote))) == Some(&']')
+          },
+          | _ => false,
+        };
+        if !literal {
+          return false;
+        }
+      }
+      previous = 'a';
+    } else {
+      if !c.is_whitespace() {
+        previous = c;
+      }
+      i += 1;
+    }
+  }
+  true
+}

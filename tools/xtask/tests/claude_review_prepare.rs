@@ -21,12 +21,13 @@ fn scratch() -> PathBuf {
   dir
 }
 
-/// A stub `gh` that prints the diff, or fails when `$MOCK/fail` exists.
+/// A stub `gh` that records each call in `$MOCK/calls` and prints the diff, or fails when
+/// `$MOCK/fail` exists.
 fn stub(dir: &Path) -> PathBuf {
   let bin = dir.join("bin");
   fs::create_dir(&bin).unwrap();
   let script = format!(
-    "#!/bin/sh\n[ -e \"$MOCK/fail\" ] && exit 1\n[ \"$*\" = 'api -H Accept: application/vnd.github.diff repos/org/project/compare/{BASE}...{SHA}' ] || exit 2\nprintf '%s' '{DIFF}'\n",
+    "#!/bin/sh\necho \"$*\" >> \"$MOCK/calls\"\n[ -e \"$MOCK/fail\" ] && exit 1\n[ \"$*\" = 'api -H Accept: application/vnd.github.diff repos/org/project/compare/{BASE}...{SHA}' ] || exit 2\nprintf '%s' '{DIFF}'\n",
     BASE = "b".repeat(40),
     SHA = "a".repeat(40),
   );
@@ -37,6 +38,10 @@ fn stub(dir: &Path) -> PathBuf {
 }
 
 fn prepare(checkout: &Path, dir: &Path) -> (bool, String, String) {
+  prepare_at(checkout, dir, &"b".repeat(40), &"a".repeat(40))
+}
+
+fn prepare_at(checkout: &Path, dir: &Path, base: &str, sha: &str) -> (bool, String, String) {
   let out = xtask_cli()
     .args(["claude-review", "prepare"])
     .current_dir(checkout)
@@ -44,8 +49,8 @@ fn prepare(checkout: &Path, dir: &Path) -> (bool, String, String) {
     .env("PATH", format!("{}:/usr/bin:/bin", dir.join("bin").display()))
     .env("MOCK", dir)
     .env("GITHUB_REPOSITORY", "org/project")
-    .env("BASE", "b".repeat(40))
-    .env("SHA", "a".repeat(40))
+    .env("BASE", base)
+    .env("SHA", sha)
     .output()
     .unwrap();
   (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
@@ -117,4 +122,42 @@ fn prepare_replaces_a_tracked_diff_directory_and_fails_closed() {
   assert!(!ok && stderr.contains("gh api compare failed"), "{stderr}");
   assert!(fs::symlink_metadata(checkout.join("claude-review.diff")).is_err(), "a stale diff was left behind");
   fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn prepare_keeps_only_the_root_git_directory() {
+  // A tracked directory named `.git` below the root is the pull request's, not checkout's.
+  let dir = scratch();
+  stub(&dir);
+  let checkout = dir.join("checkout");
+  fs::create_dir_all(checkout.join(".git")).unwrap();
+  fs::create_dir_all(checkout.join("crates/.git")).unwrap();
+  symlink(dir.join("bin"), checkout.join("crates/.git/escape")).unwrap();
+  symlink(dir.join("bin"), checkout.join(".git/kept")).unwrap();
+  let (ok, stdout, stderr) = prepare(&checkout, &dir);
+  assert!(ok, "{stderr}");
+  assert!(fs::symlink_metadata(checkout.join("crates/.git/escape")).is_err(), "a nested .git kept its symlink");
+  assert!(fs::symlink_metadata(checkout.join(".git/kept")).is_ok(), "the root .git lost an entry");
+  assert!(stdout.contains("removed 1 symlinks"), "{stdout}");
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn prepare_refuses_a_base_or_head_that_is_not_a_commit() {
+  // Anything but two commit SHAs stops before the checkout is touched or `gh` is called.
+  let sha = "a".repeat(40);
+  for (base, head) in [("main", sha.as_str()), (sha.as_str(), "HEAD"), (&sha[..39], sha.as_str()), (sha.as_str(), "../../x")] {
+    let dir = scratch();
+    stub(&dir);
+    let checkout = dir.join("checkout");
+    fs::create_dir(&checkout).unwrap();
+    symlink(dir.join("bin"), checkout.join("link")).unwrap();
+    let (ok, _, stderr) = prepare_at(&checkout, &dir, base, head);
+    assert!(!ok && stderr.contains("BASE and SHA must be commit SHAs"), "{base} {head}: {stderr}");
+    assert!(!dir.join("calls").exists(), "{base} {head}: gh was called");
+    assert!(fs::symlink_metadata(checkout.join("link")).is_ok(), "{base} {head}: the checkout changed");
+    fs::remove_dir_all(dir).unwrap();
+  }
 }
