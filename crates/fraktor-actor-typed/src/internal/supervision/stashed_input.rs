@@ -21,7 +21,7 @@ use core::any::Any;
 
 use fraktor_actor_kernel::kernel::message::Message;
 
-use crate::{behavior::Signal, internal::adapter::CarriedMessage};
+use crate::{behavior::Signal, internal::adapter::carried::CarriedMessage};
 
 /// An input buffered by `RestartSupervisor` while waiting for children to stop
 /// or for a backoff delay to elapse.

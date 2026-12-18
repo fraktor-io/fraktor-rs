@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/loc_badges.qnt",
+  "main": "loc_badges",
+  "invariant": "safe",
+  "max_steps": 19,
+  "timeout_sec": 60,
+  "full_max_steps": 20,
+  "full_timeout_sec": 120
+}

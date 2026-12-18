@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 
 use crate::{
-  actor_ref::ActorRef, adapter::PropsAdapter, behavior::Behavior, internal::adapter::ClassicRef, props::Props,
+  actor_ref::ActorRef, adapter::PropsAdapter, behavior::Behavior, internal::adapter::classic::ClassicRef, props::Props,
 };
 
 /// Spawns, watches and stops typed actors from a classic actor.

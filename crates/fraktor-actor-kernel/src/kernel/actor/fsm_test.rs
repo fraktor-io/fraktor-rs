@@ -34,7 +34,7 @@ use std::sync::atomic::Ordering;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::test_support::{FsmHandle, FsmSyncProbe, SyncSetState, SyncSetStateReply};
+use crate::kernel::actor::test_support::fsm::{FsmHandle, FsmSyncProbe, SyncSetState, SyncSetStateReply};
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Fsm;

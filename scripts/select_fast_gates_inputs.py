@@ -139,7 +139,6 @@ GATE_INPUTS = {
         "quint-verify/*",
         "scripts/gha_expr.py",
         "scripts/workflow_triggers_test.py",
-        "scripts/render_loc_badges*.py",
         "scripts/check_workflows*.py",
         "scripts/ci_quint_parts.py",
         "scripts/merge_*.py",
