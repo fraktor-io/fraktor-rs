@@ -14,6 +14,9 @@ module ledger_scala_cases_lines {
   // The bound under which the grammar's own budget stops the matchers on a tagged case over 200
   // `in`s. At the ledger's bound no known input reaches that budget.
   pure val TIGHT_READER_BOUND = 5
+  // The bound under which the budget runs out on a line after its verdict, while the reader works
+  // out what the line carries to the next one: that line is listed, and reading stops at it.
+  pure val CARRY_BOUND = 1
 
   pure def read(kinds: List[str]): Verdict = { kinds: kinds, unread: "", unreadLine: 0 }
   pure def stop(kinds: List[str], why: str, line: int): Verdict = { kinds: kinds, unread: why, unreadLine: line }
@@ -22,8 +25,8 @@ module ledger_scala_cases_lines {
   // variable headings (#141, #153), tagged and `within` cases. The rules that stop the reading: a
   // `when` heading, a body other than `in {`, an interpolated name (#1846), `it should "x"` that
   // is no case, a leftover keyword or declaration, two declaration sites, a declaration continued
-  // over lines, and the two bounds. A heading inside a heading is read line by line: refusing it
-  // is the fold's rule, not a line's.
+  // over lines, the two bounds, and a line listed before the budget stops at it. A heading
+  // inside a heading is read line by line: refusing it is the fold's rule, not a line's.
   pure val SCENARIOS = Map(
     "shape" -> read(["plain", "bind-literal", "heading", "case", "plain", "plain"]),
     "should-tagged" -> read(["plain", "heading", "case", "plain", "plain"]),
@@ -45,6 +48,7 @@ module ledger_scala_cases_lines {
     "two-sites-in-case" -> stop(["plain", "heading"], "unread", 3),
     "tagged-in-run" -> stop(["plain", "heading"], "unread", 3),
     "nested-heading" -> read(["plain", "heading", "heading", "case", "plain", "plain", "plain"]),
+    "carry-past-bound" -> stop(["plain", "plain"], "reader-bound", 2),
   )
 
   pure def verdict(f: File): Verdict =
@@ -75,6 +79,7 @@ module ledger_scala_cases_lines {
     at("tagged-in-run"),
     { scenario: "tagged-in-run", bound: TIGHT_READER_BOUND },
     at("nested-heading"),
+    { scenario: "carry-past-bound", bound: CARRY_BOUND },
   ]
 
   var index: int
@@ -97,12 +102,19 @@ module ledger_scala_cases_lines {
     KINDS.forall(k => cases.indices().exists(i => verdict(cases[i]).kinds.indices().exists(j => verdict(cases[i]).kinds[j] == k))),
   }
   // The rule, stated apart from the table: reading stops at one line, and the lines before it are
-  // exactly the lines read; a file read to its end has no line where it stopped.
+  // read; the line it stops at is listed too only when the budget ran out after its verdict. A
+  // file read to its end has no line where it stopped.
   val safe = and {
     covered,
-    current.bound == LEDGER_BOUND or current.bound == TIGHT_READER_BOUND,
+    Set(LEDGER_BOUND, TIGHT_READER_BOUND, CARRY_BOUND).contains(current.bound),
     result.unread == "" implies result.unreadLine == 0,
-    result.unread != "" implies (STOPS.contains(result.unread) and result.kinds.length() == result.unreadLine - 1),
+    result.unread != "" implies and {
+      STOPS.contains(result.unread),
+      or {
+        result.kinds.length() == result.unreadLine - 1,
+        result.unread == "reader-bound" and result.kinds.length() == result.unreadLine,
+      },
+    },
     result.kinds.indices().forall(j => KINDS.contains(result.kinds[j])),
   }
 

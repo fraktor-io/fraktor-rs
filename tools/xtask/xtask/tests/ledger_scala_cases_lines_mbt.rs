@@ -97,6 +97,7 @@ fn body(name: &str, mutant: Mutant) -> Vec<String> {
     | "nested-heading" => {
       vec!["  \"A\" must {".into(), "    \"B\" must {".into(), "      \"x\" in {}".into(), "    }".into(), "  }".into()]
     },
+    | "carry-past-bound" => vec!["  in+canmustin      xin".into()],
     | other => panic!("unknown scenario {other}"),
   };
   let mut file = vec!["class S {".to_owned()];
@@ -144,7 +145,7 @@ fn reason(state: &Value, lines: &[String]) -> Value {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_lines.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 21);
+  assert_eq!(states.len(), 22);
   for (step, state) in states.iter().enumerate() {
     let lines = body(state["current"]["scenario"].as_str().unwrap(), mutant);
     let file = env::temp_dir().join(format!("ledger-scala-cases-lines-{}-{}-{step}.scala", id(), mutant as u8));
