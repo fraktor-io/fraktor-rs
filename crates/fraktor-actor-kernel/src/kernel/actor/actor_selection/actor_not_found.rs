@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Failure returned when [`ActorSelection::resolve_one`](crate::kernel::actor::ActorSelection::resolve_one)
+//! Failure returned when [`ActorSelection::resolve_one`](crate::kernel::actor::actor_selection::ActorSelection::resolve_one)
 //! cannot identify a matching actor.
 
 use alloc::boxed::Box;

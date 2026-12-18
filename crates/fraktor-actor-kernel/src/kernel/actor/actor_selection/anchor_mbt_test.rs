@@ -31,12 +31,12 @@ use quint_connect::Step;
 use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::ActorSelection;
 use crate::kernel::actor::Props;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;

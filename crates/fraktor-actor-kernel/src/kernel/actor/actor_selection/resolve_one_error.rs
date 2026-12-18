@@ -14,16 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Failure returned when [`ActorSelection::resolve_one`](crate::kernel::actor::ActorSelection::resolve_one)
+//! Failure returned when [`ActorSelection::resolve_one`](crate::kernel::actor::actor_selection::ActorSelection::resolve_one)
 //! does not yield an actor.
 
 use core::error::Error;
 use core::fmt;
 
+use crate::kernel::actor::actor_selection::ActorNotFound;
 use crate::kernel::actor::scheduler::ScheduleError;
-use crate::kernel::actor::ActorNotFound;
 
-/// Why [`ResolveOneFuture::try_await_result`](crate::kernel::actor::ResolveOneFuture::try_await_result)
+/// Why [`ResolveOneFuture::try_await_result`](crate::kernel::actor::actor_selection::ResolveOneFuture::try_await_result)
 /// yields no actor.
 ///
 /// Pekko's `resolveOne` (`actor/ActorSelection.scala` L75-83) completes its
