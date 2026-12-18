@@ -60,7 +60,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 45:0-52:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 46:0-54:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -75,11 +75,23 @@ def replay_verdict
       | surface.Surface.Internal =>
         ok verdict.Verdict.InterfaceReplayOffSurface
     | host.Host.InCrate => ok verdict.Verdict.InterfaceReplayInCrate
-  | kind.Kind.Boundary => ok verdict.Verdict.Allowed
-  | kind.Kind.Impl => ok verdict.Verdict.Allowed
+  | kind.Kind.Boundary =>
+    match place with
+    | host.Host.External =>
+      match exposure with
+      | surface.Surface.Public => ok verdict.Verdict.KindUnderstated
+      | surface.Surface.Internal => ok verdict.Verdict.Allowed
+    | host.Host.InCrate => ok verdict.Verdict.Allowed
+  | kind.Kind.Impl =>
+    match place with
+    | host.Host.External =>
+      match exposure with
+      | surface.Surface.Public => ok verdict.Verdict.KindUnderstated
+      | surface.Surface.Internal => ok verdict.Verdict.Allowed
+    | host.Host.InCrate => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 55:0-60:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 57:0-62:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
@@ -87,7 +99,7 @@ def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   | declared.Declared.Undeclared => ok verdict.Verdict.KindUndeclared
 
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 63:0-70:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 65:0-73:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -97,5 +109,6 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   | verdict.Verdict.InterfaceReplayOffSurface =>
     ok (some remedy.Remedy.ReplayThroughLibraries)
   | verdict.Verdict.KindUndeclared => ok (some remedy.Remedy.DeclareKind)
+  | verdict.Verdict.KindUnderstated => ok (some remedy.Remedy.DeclareInterface)
 
 end spec_kind_domain
