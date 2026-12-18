@@ -24,9 +24,10 @@ use portable_atomic::{fence, AtomicBool, Ordering};
 use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
+    calling_thread::{ManualExecutor, ManualTask},
     AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, DispatcherObserver, MailboxCell, MailboxGate, MailboxRun,
-    MailboxStatus, ManualExecutor, ManualTask, MessageQueue, Next, Offer, PoolAttachment, ReservationTracker,
-    RunLimits, SenderAdmissions, SystemBatch, SystemMessage, Throughput, UnstartedQueue,
+    MailboxStatus, MessageQueue, Next, Offer, PoolAttachment, ReservationTracker, RunLimits, SenderAdmissions,
+    SystemBatch, SystemMessage, Throughput, UnstartedQueue,
   },
   executor::{ActorCell, TerminatedNotice, WatchKey},
   message::{Envelope, Message},
@@ -82,7 +83,7 @@ pub(crate) struct Mailbox<C> {
   status: MailboxStatus,
   processing: AtomicBool,
   started: AtomicBool,
-  pub(crate) ctd_lock: super::CallingThreadLock,
+  pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
   gate: LockCell<MailboxGate<C>>,
   admissions: SenderAdmissions,
   /// Whether the gate's system queue holds a message, copied for senders.
@@ -157,7 +158,7 @@ impl<C: MailboxCell> Mailbox<C> {
       status: MailboxStatus::new(),
       processing: AtomicBool::new(false),
       started: AtomicBool::new(true),
-      ctd_lock: super::CallingThreadLock::new(),
+      ctd_lock: super::calling_thread::CallingThreadLock::new(),
       gate: LockCell::new(
         locks.new_lock(),
         "Mailbox::gate",
