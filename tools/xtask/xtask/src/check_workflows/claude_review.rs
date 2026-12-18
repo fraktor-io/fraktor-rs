@@ -15,9 +15,12 @@ const AUTHORIZE: &str = "github.event.pull_request.head.repo.full_name == github
 const RUN: &str = "needs.gate.outputs.run == 'true'";
 /// Only runs the gate lets review share a group, so a skipping run cannot cancel a review.
 const REVIEWING: &str = "${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}";
-/// The secret an attempt step uses, by the place the gate gave it in the try order.
+/// The secret an attempt step uses: a static map from the key the gate put in `place` of its try
+/// order to that secret's literal name. A dynamic `secrets[...]` makes Actions send the runner
+/// every organization and repository secret; literal names send only these three.
 fn key_for(place: u8) -> String {
-  format!("${{{{ secrets[format('CLAUDE_API_KEY_{{0}}', needs.gate.outputs.key_{place})] }}}}")
+  let pick = |key: u8| format!("(needs.gate.outputs.key_{place} == '{key}' && secrets.CLAUDE_API_KEY_{key})");
+  format!("${{{{ {} || {} || {} || '' }}}}", pick(1), pick(2), pick(3))
 }
 
 /// The gate reads only whether each secret is registered.
@@ -241,6 +244,9 @@ pub(super) fn check(doc: &Value) -> Check {
   if let Some(key) = TOP.iter().find(|key| !top.contains_key(**key)) {
     return Err(fail(&format!("missing top-level key {key}")));
   }
+  let mut read = vec![];
+  expressions("", doc, &mut read);
+  ensure(read.iter().all(|expression| reads_secrets_literally(expression)), "may read a secret only by a literal name")?;
   same("name", &doc["name"], &json!("Claude Review"))?;
   let on = &doc["on"];
   // A comment, `pull_request_target` or `workflow_run` event runs with the base branch's secrets

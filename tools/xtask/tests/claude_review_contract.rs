@@ -95,6 +95,9 @@ fn only_claude_review_may_name_a_claude_api_key() {
   assert!(check(root.path()).status.success());
 }
 
+/// The third attempt's key: the gate's third place mapped to each secret's literal name.
+const KEY_3: &str = "${{ (needs.gate.outputs.key_3 == '1' && secrets.CLAUDE_API_KEY_1) || (needs.gate.outputs.key_3 == '2' && secrets.CLAUDE_API_KEY_2) || (needs.gate.outputs.key_3 == '3' && secrets.CLAUDE_API_KEY_3) || '' }}";
+
 #[test]
 fn claude_review_contract_rejects_each_widening() {
   let (root, dir) = workflows();
@@ -128,7 +131,7 @@ fn claude_review_contract_rejects_each_widening() {
     ("name: Claude Review\n", "name: Claude Review\nrun-name: ${{ github.event.comment.body }}\n", "unreviewed top-level key run-name"),
     ("name: Claude Review\n", "name: Claude\n", "name differs"),
     ("name: Claude Review\n", "", "missing top-level key name"),
-    ("Review a pull request of", "Review ${{ toJSON(secrets) }} of", "the API key is referenced outside the gate presence test"),
+    ("Review a pull request of", "Review ${{ toJSON(secrets) }} of", "claude-review.yml: may read a secret only by a literal name"),
     ("Review a pull request of", "Review ${{ secrets['CLAUDE_API_KEY_1'] }} of", "the API key is referenced outside the gate presence test"),
     ("\npermissions: {}\n", "\npermissions: {}\nconcurrency:\n  group: x\n", "unreviewed top-level key concurrency"),
     ("  gate:\n", extra_job, "only the gate, review and post jobs may run"),
@@ -186,7 +189,10 @@ fn claude_review_contract_rejects_each_widening() {
     ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.review.steps[2].run differs"),
     // Each key reaches only its own attempt step, by the place the gate gave it.
     ("          TRIED: \"1\"\n", "          TRIED: \"1\"\n          LEAK: ${{ secrets.CLAUDE_API_KEY_1 }}\n", "the API key is referenced outside the gate presence tests and the attempt steps"),
-    ("needs.gate.outputs.key_2)", "steps.next1.outputs.key)", "jobs.review.steps[6].with.anthropic_api_key differs"),
+    ("needs.gate.outputs.key_2 == '1'", "steps.next1.outputs.key == '1'", "jobs.review.steps[6].with.anthropic_api_key differs"),
+    // Each attempt names the three secrets literally; a dynamic lookup sends every secret to the runner.
+    (KEY_3, "${{ secrets[format('CLAUDE_API_KEY_{0}', needs.gate.outputs.key_3)] }}", "claude-review.yml: may read a secret only by a literal name"),
+    ("needs.gate.outputs.key_1 == '2' && secrets.CLAUDE_API_KEY_2", "needs.gate.outputs.key_1 == '2' && secrets.CLAUDE_API_KEY_3", "jobs.review.steps[4].with.anthropic_api_key differs"),
     ("if: steps.next1.outputs.go == 'true'", "if: always()", "jobs.review.steps[6].if differs"),
     ("          TRIED: \"2\"\n", "          TRIED: \"3\"\n", "jobs.review.steps[7].env.TRIED differs"),
     ("pull-requests: write", "pull-requests: write\n      contents: write", "jobs.post.permissions.contents differs"),

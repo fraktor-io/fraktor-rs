@@ -96,6 +96,7 @@ jobs:
     timeout-minutes: 45
     # The model's token can only read; a separate job holds the write token. Each attempt step alone
     # receives its key, and the trusted xtask decides between attempts whether to try the next one.
+    # Keys are named literally: a dynamic secrets[...] would send every secret to the runner.
     permissions:
       contents: read
       pull-requests: read
@@ -148,7 +149,7 @@ jobs:
         timeout-minutes: 10
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
-          anthropic_api_key: ${{ secrets[format('CLAUDE_API_KEY_{0}', needs.gate.outputs.key_1)] }}
+          anthropic_api_key: ${{ (needs.gate.outputs.key_1 == '1' && secrets.CLAUDE_API_KEY_1) || (needs.gate.outputs.key_1 == '2' && secrets.CLAUDE_API_KEY_2) || (needs.gate.outputs.key_1 == '3' && secrets.CLAUDE_API_KEY_3) || '' }}
           github_token: ${{ github.token }}
           allow_fork_prs: "false"
           prompt: |
@@ -195,7 +196,7 @@ jobs:
         timeout-minutes: 10
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
-          anthropic_api_key: ${{ secrets[format('CLAUDE_API_KEY_{0}', needs.gate.outputs.key_2)] }}
+          anthropic_api_key: ${{ (needs.gate.outputs.key_2 == '1' && secrets.CLAUDE_API_KEY_1) || (needs.gate.outputs.key_2 == '2' && secrets.CLAUDE_API_KEY_2) || (needs.gate.outputs.key_2 == '3' && secrets.CLAUDE_API_KEY_3) || '' }}
           github_token: ${{ github.token }}
           allow_fork_prs: "false"
           prompt: |
@@ -242,7 +243,7 @@ jobs:
         timeout-minutes: 10
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
-          anthropic_api_key: ${{ secrets[format('CLAUDE_API_KEY_{0}', needs.gate.outputs.key_3)] }}
+          anthropic_api_key: ${{ (needs.gate.outputs.key_3 == '1' && secrets.CLAUDE_API_KEY_1) || (needs.gate.outputs.key_3 == '2' && secrets.CLAUDE_API_KEY_2) || (needs.gate.outputs.key_3 == '3' && secrets.CLAUDE_API_KEY_3) || '' }}
           github_token: ${{ github.token }}
           allow_fork_prs: "false"
           prompt: |
