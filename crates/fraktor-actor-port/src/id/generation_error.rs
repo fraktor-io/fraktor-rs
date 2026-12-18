@@ -19,7 +19,7 @@
 use core::fmt;
 
 #[cfg(test)]
-#[path = "id_generation_error_test.rs"]
+#[path = "generation_error_test.rs"]
 mod tests;
 
 use core::error;

@@ -1460,6 +1460,17 @@
     ],
     "scope": "Failure detector and registry availability, bounded FIFO heartbeat history, acceptable pause margin, minimum standard deviation floor, and outage recovery."
   },
+  "remote-failure-detector-settings": {
+    "mbt": [
+      "remote-failure-detector"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#each_builder_rejects_exactly_its_invalid_values_with_its_error",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#a_rejected_value_leaves_no_partial_update_and_the_last_accepted_write_wins",
+      "crates/fraktor-remote-kernel/tests/phi_accrual_settings_pbt_test.rs#builders_of_different_fields_commute"
+    ],
+    "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
+  },
   "remote-framing-connection-header": {
     "pbt": [
       "crates/fraktor-remote-kernel-domain/src/framing_test.rs#connection_header_is_magic_then_stream"
@@ -1687,6 +1698,10 @@
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
+  },
+  "resolv-conf-parse-lines-pending": {
+    "exclude": "pending-issue:#1261",
+    "reason": "No PBT, MBT, or Lean evidence checks ResolvConfParser::parse_lines against Pekko ResolvConfParser.parseLines. #1261 adds a PBT with negative controls and moves this row to evidence."
   },
   "restart-permission": {
     "lean": [

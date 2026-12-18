@@ -552,17 +552,17 @@ pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::result(&s
 pub const fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::header(&self) -> &EnvelopeHeader	stored-value
 pub const fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::payload_offset(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::new(factory: F) -> Self	remote-failure-detector-runtime
-pub const fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::intervals(&self) -> &VecDeque<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::history(&self) -> &HeartbeatHistory	stored-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::last_timestamp_ms(&self) -> Option<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::default_settings() -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_acceptable_heartbeat_pause(mut self, acceptable_heartbeat_pause: Duration) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_first_heartbeat_estimate(mut self, estimate: Duration) -> Result<Self, FailureDetectorError>	data-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_max_sample_size(mut self, max_sample_size: usize) -> Result<Self, FailureDetectorError>	data-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_min_std_deviation(mut self, min_std_deviation: Duration) -> Result<Self, FailureDetectorError>	data-value
-pub const fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::flush_sent_count(&self) -> u32	remote-flush-and-large-stream
-pub const fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::new() -> Self	remote-flush-and-large-stream
-pub const fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::state(&self) -> FlushShutdownState	remote-flush-and-large-stream
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::intervals(&self) -> &VecDeque<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::history(&self) -> &HeartbeatHistory	stored-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::last_timestamp_ms(&self) -> Option<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::default_settings() -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_acceptable_heartbeat_pause(mut self, acceptable_heartbeat_pause: Duration) -> Self	remote-failure-detector-settings
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_first_heartbeat_estimate(mut self, estimate: Duration) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_max_sample_size(mut self, max_sample_size: usize) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
+pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_min_std_deviation(mut self, min_std_deviation: Duration) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
+pub const fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::flush_sent_count(&self) -> u32	remote-flush-and-large-stream
+pub const fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::new() -> Self	remote-flush-and-large-stream
+pub const fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::state(&self) -> FlushShutdownState	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::frame(&self) -> Option<FrameProgress>	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::matched_magic(&self) -> Option<TcpMagic>	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::owns_frame_buffer(&self) -> bool	remote-framing-decoder
@@ -1601,7 +1601,7 @@ pub enum fraktor_actor_kernel_domain::routing::TailChoppingStep	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::serialization::SerializerIdVerdict	serialization-id-claim
 pub enum fraktor_actor_kernel_domain::supervision::HookOutcomeResolution	gap-actor-domain
 pub enum fraktor_actor_port::dns::NameserverAddressError	gap-ports
-pub enum fraktor_actor_port::dns::ResolvConfParseError	gap-ports
+pub enum fraktor_actor_port::dns::resolv_conf::ResolvConfParseError	data-value
 pub enum fraktor_actor_port::executor::ExecutorKind	data-value
 pub enum fraktor_actor_port::id::IdGenerationError	gap-ports
 pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
@@ -1657,7 +1657,7 @@ pub enum fraktor_remote_kernel::kernel::envelope::EnvelopeError	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::HeaderRef	data-value
 pub enum fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError	data-value
 pub enum fraktor_remote_kernel::kernel::flush::FlushItem	remote-flush-and-large-stream
-pub enum fraktor_remote_kernel::kernel::flush::FlushShutdownState	remote-flush-and-large-stream
+pub enum fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushShutdownState	remote-flush-and-large-stream
 pub enum fraktor_remote_kernel::kernel::framing::ChunkOutcome	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
@@ -3464,11 +3464,11 @@ pub fn fraktor_actor_port::WakeSignalFactory::new_signal(&self) -> Box<dyn WakeS
 pub fn fraktor_actor_port::deadline_timer() -> &'static dyn DeadlineTimer	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::name_servers(&self) -> Option<Vec<SocketAddr>>	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::resolv_conf(&self) -> Option<ResolvConf>	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConf::ndots(&self) -> i32	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConf::new(search: Vec<String>, ndots: i32) -> Self	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConf::search(&self) -> &[String]	gap-ports
-pub fn fraktor_actor_port::dns::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	gap-ports
 pub fn fraktor_actor_port::dns::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	gap-ports
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::ndots(&self) -> i32	stored-value
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::new(search: Vec<String>, ndots: i32) -> Self	data-value
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::search(&self) -> &[String]	stored-value
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	resolv-conf-parse-lines-pending
 pub fn fraktor_actor_port::execution_context_id() -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::execution_host() -> &'static dyn ExecutionHost	gap-ports
 pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_threads(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize>	data-value
@@ -4220,24 +4220,24 @@ pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry:
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::is_monitoring(&self, resource: &K) -> bool	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::remove(&mut self, resource: &K)	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::reset(&mut self)	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::mean(&self) -> f64	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::new(max_sample_size: usize) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::push(&mut self, interval_ms: u64)	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::std_deviation(&self) -> f64	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::variance(&self) -> f64	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::phi(&self) -> f64	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::phi_for(time_diff_ms: i64, mean_ms: f64, std_deviation_ms: f64) -> f64	remote-failure-detector-runtime
-pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError>	data-value
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::mean(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::new(max_sample_size: usize) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::push(&mut self, interval_ms: u64)	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::std_deviation(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::variance(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi_for(time_diff_ms: i64, mean_ms: f64, std_deviation_ms: f64) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::new(number_of_lanes: usize) -> Self	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::pull(&mut self) -> Option<FlushItem>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::push(&mut self, item: FlushItem)	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::delivered_for(&self, uid: u64) -> &[Vec<u8>]	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::enqueue_message(&mut self, uid: u64, payload: Vec<u8>) -> bool	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::initiate_shutdown(&mut self, associations: &[(u64, u32)]) -> Vec<u64>	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::on_flush_ack(&mut self, uid: u64) -> FlushShutdownState	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::on_timeout(&mut self) -> FlushShutdownState	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator::total_remaining_acks(&self) -> u32	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::delivered_for(&self, uid: u64) -> &[Vec<u8>]	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::enqueue_message(&mut self, uid: u64, payload: Vec<u8>) -> bool	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::initiate_shutdown(&mut self, associations: &[(u64, u32)]) -> Vec<u64>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::on_flush_ack(&mut self, uid: u64) -> FlushShutdownState	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::on_timeout(&mut self) -> FlushShutdownState	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator::total_remaining_acks(&self) -> u32	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::accepted(&self) -> &[TcpMagic]	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::cancel(&mut self)	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::consume_frame(&mut self) -> Result<(), FramingError>	remote-framing-decoder
@@ -6592,7 +6592,7 @@ pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::Panic	gap-a
 pub fraktor_actor_port::dns::NameserverAddressError::InvalidPort	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::Unparseable	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::UnsupportedHost	gap-ports
-pub fraktor_actor_port::dns::ResolvConfParseError::InvalidNdots	gap-ports
+pub fraktor_actor_port::dns::resolv_conf::ResolvConfParseError::InvalidNdots	data-value
 pub fraktor_actor_port::executor::ExecutorKind::Default	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ForkJoin	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ThreadPool	data-value
@@ -6860,10 +6860,10 @@ pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPo
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::ZeroMaxSampleSize	data-value
 pub fraktor_remote_kernel::kernel::flush::FlushItem::Flush { lane: usize }	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::flush::FlushItem::Message { lane: usize, payload: Vec<u8> }	remote-flush-and-large-stream
-pub fraktor_remote_kernel::kernel::flush::FlushShutdownState::Completed	remote-flush-and-large-stream
-pub fraktor_remote_kernel::kernel::flush::FlushShutdownState::Flushing	remote-flush-and-large-stream
-pub fraktor_remote_kernel::kernel::flush::FlushShutdownState::Idle	remote-flush-and-large-stream
-pub fraktor_remote_kernel::kernel::flush::FlushShutdownState::TimedOut	remote-flush-and-large-stream
+pub fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushShutdownState::Completed	remote-flush-and-large-stream
+pub fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushShutdownState::Flushing	remote-flush-and-large-stream
+pub fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushShutdownState::Idle	remote-flush-and-large-stream
+pub fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushShutdownState::TimedOut	remote-flush-and-large-stream
 pub fraktor_remote_kernel::kernel::framing::ChunkOutcome::Accepted	data-value
 pub fraktor_remote_kernel::kernel::framing::ChunkOutcome::Deferred	data-value
 pub fraktor_remote_kernel::kernel::framing::FrameProgress::declared: u32	data-value
@@ -7716,6 +7716,7 @@ pub mod fraktor_actor_kernel_domain::routing	namespace
 pub mod fraktor_actor_kernel_domain::serialization	namespace
 pub mod fraktor_actor_kernel_domain::supervision	namespace
 pub mod fraktor_actor_port::dns	namespace
+pub mod fraktor_actor_port::dns::resolv_conf	namespace
 pub mod fraktor_actor_port::executor	namespace
 pub mod fraktor_actor_port::id	namespace
 pub mod fraktor_actor_port::scheduler	namespace
@@ -7778,7 +7779,9 @@ pub mod fraktor_remote_kernel::kernel::control_junction	namespace
 pub mod fraktor_remote_kernel::kernel::envelope	namespace
 pub mod fraktor_remote_kernel::kernel::event_log	namespace
 pub mod fraktor_remote_kernel::kernel::failure_detector	data-value
+pub mod fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector	namespace
 pub mod fraktor_remote_kernel::kernel::flush	namespace
+pub mod fraktor_remote_kernel::kernel::flush::flush_on_shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel::kernel::large_message	namespace
@@ -8227,8 +8230,8 @@ pub struct fraktor_actor_kernel_domain::supervision::RestartHistory	gap-actor-do
 pub struct fraktor_actor_kernel_domain::supervision::RetryLimit	gap-actor-domain
 pub struct fraktor_actor_port::ConditionTicket	gap-ports
 pub struct fraktor_actor_port::RejectedExecution	gap-ports
-pub struct fraktor_actor_port::dns::ResolvConf	gap-ports
-pub struct fraktor_actor_port::dns::ResolvConfParser	gap-ports
+pub struct fraktor_actor_port::dns::resolv_conf::ResolvConf	data-value
+pub struct fraktor_actor_port::dns::resolv_conf::ResolvConfParser	data-value
 pub struct fraktor_actor_port::executor::ExecutorSettings	data-value
 pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdown-hooks
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
@@ -8374,11 +8377,11 @@ pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::event_log::RollingEventLog	remote-rolling-event-log
 pub struct fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
 pub struct fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry<K, F, D>	remote-failure-detector-runtime
-pub struct fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory	remote-failure-detector-runtime
-pub struct fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
-pub struct fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings	data-value
+pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings	remote-failure-detector-settings
 pub struct fraktor_remote_kernel::kernel::flush::DuplicateFlushStage	remote-flush-and-large-stream
-pub struct fraktor_remote_kernel::kernel::flush::FlushOnShutdownCoordinator	remote-flush-and-large-stream
+pub struct fraktor_remote_kernel::kernel::flush::flush_on_shutdown::FlushOnShutdownCoordinator	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::framing::FrameProgress	data-value
 pub struct fraktor_remote_kernel::kernel::framing::InboundFrame<'a>	data-value
 pub struct fraktor_remote_kernel::kernel::framing::TcpFramingDecoder	remote-framing-decoder
