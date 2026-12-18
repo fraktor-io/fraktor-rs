@@ -17,7 +17,12 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "complete_as_error",
-            (('events\' = [ev("OnComplete", "downstream", NO_VALUE)],', 'events\' = [ev("OnError", "downstream", NO_VALUE)],'),),
+            (
+                (
+                    'events\' = [ev("OnComplete", "downstream", NO_VALUE)],',
+                    'events\' = [ev("OnError", "downstream", NO_VALUE)],',
+                ),
+            ),
             runs=("completeWithoutDemandTest",),
         ),
         Mutant(
