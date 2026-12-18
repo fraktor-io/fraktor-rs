@@ -196,6 +196,10 @@ struct Harness {
   responded_since_idle: bool,
   inject_ticked: bool,
   admissible_receipt: bool,
+  history: Vec<String>,
+  held_during_probe: bool,
+  origin_was_known: bool,
+  completion_dropped: bool,
 }
 
 impl Harness {
@@ -223,6 +227,10 @@ impl Harness {
       responded_since_idle: false,
       inject_ticked: false,
       admissible_receipt: false,
+      history: Vec::new(),
+      held_during_probe: false,
+      origin_was_known: false,
+      completion_dropped: false,
     };
     harness.fresh_lane();
     harness
@@ -232,6 +240,8 @@ impl Harness {
   fn fresh_lane(&mut self) {
     *self.outlet.0.borrow_mut() =
       Recorded { output: unit("NothingSent"), reply: json!({ "address": "", "uid": 0 }), ..Recorded::default() };
+    self.origin_was_known = false;
+    self.completion_dropped = false;
     self.incoming = unit("NoIncoming");
     self.requests_at_callback = 0;
     self.idle_at_callback = false;
@@ -242,6 +252,12 @@ impl Harness {
   }
 
   fn apply(&mut self, action: &str) -> Value {
+    self.step(action);
+    self.history.push(action.to_owned());
+    self.observe()
+  }
+
+  fn step(&mut self, action: &str) {
     let (name, args) = call(action);
     match name {
       | "init" => *self = Self::new(AssociationState::new()),
@@ -253,6 +269,7 @@ impl Harness {
       | "acceptProbedInput" | "acceptProbedInputWith" => {
         let rearm = self.association.injection_due();
         self.association.push_next();
+        self.held_during_probe = self.association.has_pending();
         if rearm {
           assert!(self.timers.0.borrow().contains(&TimerKey::InjectHandshake), "injection timer rearmed");
         }
@@ -285,6 +302,7 @@ impl Harness {
           | HandshakeMessage::Response(response) => response.from().uid(),
         });
         let reply = self.association.complete_handshake();
+        self.completion_dropped |= from.is_some() && self.association.state().peer_uid() != from;
         // The model takes these snapshots when a completion registers its UID.
         if from.is_some() && self.association.state().peer_uid() == from {
           self.requests_at_callback = requests;
@@ -300,6 +318,7 @@ impl Harness {
       | "finishCallback" | "finishCallbackWith" => self.association.finish_callback(),
       | "receiveUser" | "receiveUserWith" | "receiveUserChecking" => {
         let origin = uid(args[0]);
+        self.origin_was_known = self.association.state().is_known_origin(origin);
         self.incoming =
           if self.association.admit_user(origin) { tagged("Delivered", json!(origin)) } else { unit("Dropped") };
       },
@@ -315,15 +334,45 @@ impl Harness {
       },
       | other => panic!("unexpected Quint action: {other}"),
     }
+    if !self.association.phase().is_running()
+      || self.association.has_demand()
+      || matches!(name, "restartLane" | "retirePeer")
+    {
+      self.held_during_probe = false;
+    }
     // The model clears its marker with the injection it marks (sendRequest); a liveness probe
     // sends a request but leaves the injection due (Handshake.scala:176-178).
     if !self.association.injection_due() {
       self.inject_ticked = false;
     }
-    self.observe()
+  }
+
+  // Finish the callback and offer input on a separate lane so these observations
+  // cannot consume the next action of the trace.
+  fn probe_lane(&self) -> (bool, bool) {
+    let mut probe = Self::new(AssociationState::new());
+    for action in &self.history {
+      probe.step(action);
+    }
+    let lane = &mut probe.association;
+    if lane.in_callback() {
+      lane.finish_callback();
+      if lane.phase() == HandshakePhase::TimedOut {
+        return (true, false);
+      }
+    }
+    if lane.has_demand() || lane.has_pending() || !lane.phase().passes_user_messages() {
+      return (false, false);
+    }
+    if !lane.has_offer() {
+      lane.offer(7).expect("empty lane accepts probe input");
+    }
+    lane.push_next();
+    (false, lane.has_pending())
   }
 
   fn observe(&self) -> Value {
+    let (deferred_deadline, input_after_probe) = self.probe_lane();
     let association = &self.association;
     let recorded = self.outlet.0.borrow();
     let timers = self.timers.0.borrow();
@@ -340,7 +389,12 @@ impl Harness {
     let retired: Vec<u64> = association.state().retired().iter().copied().collect();
     json!({
       "association": {
-        "phase": unit(phase),
+        "phase": phase,
+        "inputAfterProbe": input_after_probe,
+        "heldDuringProbe": self.held_during_probe,
+        "deferredDeadline": deferred_deadline,
+        "originWasKnown": self.origin_was_known,
+        "completionDropped": self.completion_dropped,
         "peerUid": model_uid(association.state().peer_uid()),
         "retired": { "#set": retired },
         "timeoutArmed": timers.contains(&TimerKey::HandshakeTimeout),
@@ -484,7 +538,7 @@ fn remote_handshake_rejects_each_mutant() {
   let (step, action, actual, expected) =
     divergence(include_str!("remote_handshake_keep_lane_state_at_timeout_traces.json"), "timeoutAndCancellationTest");
   assert_eq!((step, action.as_str()), (4, "timeout"));
-  assert_eq!(expected["phase"], unit("TimedOut"));
+  assert_eq!(expected["phase"], json!("TimedOut"));
   assert_eq!(actual["timeoutArmed"], json!(false));
   assert_eq!(expected["timeoutArmed"], json!(true));
 
@@ -519,7 +573,7 @@ fn rejects_callback_and_lane_mutants() {
   let (step, action, actual, expected) =
     divergence(include_str!("remote_handshake_drop_callback_deadline_traces.json"), "bugDiscardCallbackDeadlineTest");
   assert_eq!((step, action.as_str()), (4, "finishCallbackWith(false)"));
-  assert_eq!((&actual["phase"], &expected["phase"]), (&unit("TimedOut"), &unit("Start")));
+  assert_eq!((&actual["phase"], &expected["phase"]), (&json!("TimedOut"), &json!("Start")));
 
   let (step, action, actual, expected) =
     divergence(include_str!("remote_handshake_drop_known_while_stopped_traces.json"), "bugDropKnownWhileStoppedTest");
