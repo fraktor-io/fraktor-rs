@@ -14,7 +14,7 @@
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflow_routing_mbt",
-  "test": "rejects_a_required_gate_moved_back_to_hosted",
+  "test": "rejects_a_required_heavy_job_moved_back_to_hosted",
   "job": "check",
   "step": "Workflow replays",
   "fixture": "tools/xtask/xtask/tests/data/workflow_routing.json",
