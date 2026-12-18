@@ -24,7 +24,7 @@ use std::{
   thread,
 };
 
-use fraktor_remote_kernel::kernel::artery::{SendQueue, SendQueueBuffer, SendQueueError};
+use fraktor_remote_kernel::kernel::artery::send_queue::{SendQueue, SendQueueBuffer, SendQueueError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Msg {

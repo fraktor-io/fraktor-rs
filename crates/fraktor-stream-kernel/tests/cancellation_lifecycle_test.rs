@@ -44,7 +44,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  operators::{DoOnCancelStage, DoOnFirstStage, FlowStage, OnCompleteSink, SinkStage},
+  operators::{sink::OnCompleteSink, DoOnCancelStage, DoOnFirstStage, FlowStage, SinkStage},
   shape::{InletId, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,

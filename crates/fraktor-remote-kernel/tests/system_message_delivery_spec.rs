@@ -20,7 +20,9 @@
 use std::{collections::VecDeque, time::Duration};
 
 use fraktor_remote_kernel::kernel::system_message::{
-  OfferOutcome, SystemMessageAcker, SystemMessageDelivery, SystemMessageEnvelope, SystemMessageReply,
+  acker::SystemMessageAcker,
+  delivery::{OfferOutcome, SystemMessageDelivery},
+  SystemMessageEnvelope, SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
 use fraktor_remote_testkit::FakeClock;

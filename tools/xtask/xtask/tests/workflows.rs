@@ -140,7 +140,7 @@ const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
-                               cargo test -j3 --locked --manifest-path tools/syn-check/Cargo.toml\n";
+                               cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
 /// Shared steps have the same digest after removing the split job's `id`.
 #[test]
@@ -174,6 +174,10 @@ fn single_layout_digests_match_the_split_steps() {
   assert!(checked.contains(&"syn-check tests"));
 }
 
+const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
+                             on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
+const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
+
 #[test]
 fn workflow_and_local_drift_are_rejected() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -192,6 +196,7 @@ fn workflow_and_local_drift_are_rejected() {
   let ci = ".github/workflows/ci.yml";
   let draft = ".github/workflows/draft-ready.yml";
   let quint = ".github/workflows/quint-verify.yml";
+  let lean = ".github/workflows/lean-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
@@ -251,27 +256,83 @@ fn workflow_and_local_drift_are_rejected() {
       "v9",
       "sonarqube-cloud.yml: invalid pin or cache policy for SonarSource/sonarqube-scan-action@v9",
     ),
+    // Quint Verify back on a pull request or merge group, or off its hourly cron.
+    (
+      quint,
+      "on:\n  schedule:\n",
+      "on:\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n  schedule:\n",
+      "runner or event contract changed in quint-verify.yml",
+    ),
+    (
+      quint,
+      "on:\n  schedule:\n",
+      "on:\n  merge_group:\n    types: [checks_requested]\n  schedule:\n",
+      "runner or event contract changed in quint-verify.yml",
+    ),
+    (quint, "    - cron: \"23 * * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
+    // The MBT step made optional or skipped on a pull request while the part still reports quint-ran.
+    (
+      ci,
+      "      - name: quint-connect MBT\n",
+      "      - name: quint-connect MBT\n        continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' }}\n",
+      "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' && github.event_name != 'pull_request' }}\n",
+      QUINT_CADENCE,
+    ),
+    // The hourly Apalache shards made optional.
+    (
+      quint,
+      "    name: Quint Verify (hourly ${{ matrix.shard }}/7)\n",
+      "    name: Quint Verify (hourly ${{ matrix.shard }}/7)\n    continue-on-error: true\n",
+      QUINT_HOURLY,
+    ),
+    (
+      quint,
+      "          base-ref: ''\n          working-directory: .\n",
+      "          base-ref: ''\n          working-directory: .\n        continue-on-error: true\n",
+      QUINT_HOURLY,
+    ),
+    // The mbt part off a pull_request, the spec parts accepted on one again, or quint made optional.
+    (
+      ci,
+      "inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only",
+      "inputs.jobs == 'quint') && github.event_name != 'pull_request' && needs.pr-ci-jobs.outputs.docs-only",
+      QUINT_CADENCE,
+    ),
+    (ci, "github.event_name != 'merge_group' && needs.quint-parts.result", "needs.quint-parts.result", QUINT_CADENCE),
+    (
+      ci,
+      "    name: quint (${{ matrix.label }})\n",
+      "    name: quint (${{ matrix.label }})\n    continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ".github/workflows/main-pr-ci.yml",
+      r#"if [[ "$QUINT_SPECS" != false ]]; then"#,
+      r#"if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then"#,
+      "gate=false",
+    ),
     (
       ci,
       "python3 scripts/condition_one_coverage.py",
       "python3 scripts/condition_one_coverage.py && python3 scripts/check_workflows.py",
       "missing local script scripts/check_workflows.py",
     ),
-    (
-      ".github/workflows/lean-verify.yml",
-      "CARGO_BUILD_JOBS=3",
-      "CARGO_BUILD_JOBS=2",
-      "expected reviewed step: Set Cargo parallelism in verify",
-    ),
-    (
-      ci,
-      "      - *cargo_jobs\n      - uses: actions/checkout",
-      "      - uses: actions/checkout",
-      "expected reviewed step: Set Cargo parallelism in quint",
-    ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
     (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
     (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "expected reviewed step: Workflow replays"),
+    (ci, " -p ledger-scala-cases-domain", "", "expected reviewed step: Workflow replays"),
+    (ci, "-p ledger-scala-cases-domain", "-p ledger-scala-cases-domain || true", "expected reviewed step: Workflow replays"),
+    (
+      script,
+      r#"cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain"#,
+      ":",
+      "missing local command",
+    ),
     (
       ci,
       "run: python3 scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- cargo test",
@@ -488,7 +549,31 @@ fn workflow_and_local_drift_are_rejected() {
       "  cancel-in-progress: true",
       "pr-readiness.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)",
     ),
-    (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
+    (lean, "timeout-minutes: 45", "timeout-minutes: 20", "lean-verify.yml: Lean proofs timeout-minutes must be 45"),
+    (
+      lean,
+      "    timeout-minutes: 45\n",
+      "    timeout-minutes: 45\n    continue-on-error: true\n",
+      "lean-verify.yml: Lean proofs job keys changed",
+    ),
+    (
+      lean,
+      "    timeout-minutes: 45\n",
+      "    timeout-minutes: 45\n    env:\n      LEAN_NUM_THREADS: 64\n",
+      "lean-verify.yml: Lean proofs job keys changed",
+    ),
+    (
+      lean,
+      "threads --github-env",
+      "threads --cpu-max /dev/null --github-env",
+      "expected reviewed step: Cap Lean threads to the CPU quota",
+    ),
+    (
+      lean,
+      "      - uses: actions/upload-artifact@",
+      "      - run: \"true\"\n      - uses: actions/upload-artifact@",
+      "lean-verify.yml: Lean proofs steps changed",
+    ),
     (
       quint,
       r#""linux", "fraktor-mq""#,

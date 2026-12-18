@@ -77,6 +77,9 @@ fn label(runner: Runner) -> &'static str {
 
 /// The `runs-on` expression of `job`: one `||` line per rule and one `&&` line per condition term.
 pub(crate) fn render(job: Job) -> String {
+  if let [(When::Otherwise, runner)] = rules(job) {
+    return label(*runner).trim_matches('\'').to_owned();
+  }
   let mut text = String::from("${{ ");
   for (index, (when, runner)) in rules(job).iter().enumerate() {
     if index > 0 {

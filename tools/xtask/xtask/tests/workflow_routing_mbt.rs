@@ -138,18 +138,31 @@ fn rejects_a_draft_heavy_job_routed_to_the_pool() {
 }
 
 #[test]
-fn rejects_a_required_gate_moved_back_to_hosted() {
+fn rejects_a_required_heavy_job_moved_back_to_hosted() {
   assert_eq!(
-    trace_runner("ready", "same-repository", "gate"),
+    trace_runner("ready", "same-repository", "heavy"),
     "fraktor-pr",
-    "a Ready gate takes the pool in the model"
+    "a Ready heavy job takes the pool in the model"
   );
   assert_eq!(
-    reject("lean-verify.yml", "gate", |_| "    runs-on: ubuntu-latest".to_owned()),
+    reject("ci.yml", "check-lints", |_| "    runs-on: ubuntu-latest".to_owned()),
     (
       Some(1),
-      "lean-verify.yml: job gate runs-on is not the gate route of the workflow routing table (#1319)".to_owned()
+      "ci.yml: job check-lints runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
     ),
+  );
+}
+
+#[test]
+fn rejects_an_entry_job_moved_to_the_pool() {
+  assert_eq!(
+    trace_runner("ready", "same-repository", "entry"),
+    "ubuntu-latest",
+    "an entry job stays on GitHub's runners in the model"
+  );
+  assert_eq!(
+    reject("ci.yml", "pr-ci-jobs", |_| "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]".to_owned()),
+    (Some(1), "ci.yml: job pr-ci-jobs runs-on is not the entry route of the workflow routing table (#1319)".to_owned()),
   );
 }
 
@@ -187,7 +200,12 @@ fn rendered_rules_choose_the_routed_runner() {
 }
 
 #[test]
-fn routes_keep_forks_and_drafts_off_the_pools_and_send_ready_required_jobs_to_them() {
+fn routes_keep_forks_drafts_and_light_jobs_hosted_and_send_ready_heavy_jobs_to_the_pools() {
+  for run in runs() {
+    for job in [Job::Entry, Job::Gate] {
+      assert_eq!(route(run, job), Runner::UbuntuLatest, "{run:?} {job:?}");
+    }
+  }
   for run in runs().into_iter().filter(|run| run.event == Event::PullRequest) {
     for job in JOBS {
       if run.origin == Origin::Fork || run.draft == Draft::Draft {
@@ -195,7 +213,7 @@ fn routes_keep_forks_and_drafts_off_the_pools_and_send_ready_required_jobs_to_th
       }
     }
     if run.origin == Origin::SameRepository && run.draft == Draft::Ready {
-      for job in [Job::Entry, Job::Gate, Job::FastGates, Job::Heavy, Job::LeanProofs] {
+      for job in [Job::FastGates, Job::Heavy, Job::LeanProofs] {
         assert!(takes_self_hosted(run, job), "{run:?} {job:?}");
       }
     }

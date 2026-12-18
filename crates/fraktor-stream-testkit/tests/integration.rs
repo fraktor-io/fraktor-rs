@@ -64,6 +64,7 @@ mod graph_concat_spec;
 mod graph_interpreter_failure_modes_spec;
 mod graph_interpreter_ports_spec;
 mod graph_interpreter_spec;
+mod graph_interpreter_spec_kit_mbt_test;
 mod graph_mat_value_spec;
 mod graph_merge_prioritized_spec;
 mod graph_merge_spec;

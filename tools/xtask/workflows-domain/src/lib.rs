@@ -3,9 +3,10 @@
 pub mod contract;
 mod routing;
 pub use contract::{
-  Layout, CARGO_JOBS, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE,
-  IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
-  ROUTED, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
+  Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE,
+  IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
+  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, ROUTED, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
+  TESTS,
 };
 pub use routing::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner, When,
@@ -60,6 +61,15 @@ pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
     main: if cache { reference == "github.ref == 'refs/heads/main'" } else { policy.main },
     ..*policy
   })
+}
+
+/// main's required status checks are pinned when CI Success is the only one and GitHub reports it
+/// pinned to the App that publishes it. No pin (any source), another App and -1 (any App) fail.
+pub fn pinned(only_ci_success: bool, app_id: Option<i64>) -> bool {
+  match app_id {
+    | Some(id) => only_ci_success && id == contract::CI_SUCCESS_APP_ID,
+    | None => false,
+  }
 }
 
 /// Run the checker on Python gate inputs or a changed or unreadable local tooling diff.
