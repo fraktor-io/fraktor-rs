@@ -4,7 +4,7 @@
 
 use fraktor_actor_typed::actor_ref::ActorRef;
 
-use super::{DeviceRegistered, ReplyDeviceList, RespondAllTemperatures};
+use crate::typed_iot_tutorial::device_coordinator::{DeviceRegistered, ReplyDeviceList, RespondAllTemperatures};
 
 /// Commands accepted by the device group actor.
 #[derive(Clone, Debug, PartialEq)]

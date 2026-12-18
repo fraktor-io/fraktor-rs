@@ -4,7 +4,7 @@
 
 use fraktor_actor_typed::actor_ref::ActorRef;
 
-use super::DeviceCommand;
+use crate::typed_iot_tutorial::device::DeviceCommand;
 
 /// Device actor registered for the requested device id.
 #[derive(Clone, Debug, PartialEq)]
