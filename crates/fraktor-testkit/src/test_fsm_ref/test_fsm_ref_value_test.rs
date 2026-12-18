@@ -29,7 +29,10 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{ActorContext, Fsm, FsmState, FsmView, FSM_TIMER_MAX_DELAY};
+use fraktor_actor_kernel::kernel::actor::{
+  fsm::{Fsm, FsmState, FsmView, FSM_TIMER_MAX_DELAY},
+  ActorContext,
+};
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };

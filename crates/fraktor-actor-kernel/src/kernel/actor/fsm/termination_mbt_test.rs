@@ -20,8 +20,8 @@
 //! The machine has the states 1 and 2 and a counter as its data. Its handler
 //! records every call. How the actions of the model run on the real system:
 //!
-//! - `stopFromState`, `stopWithData`, `gotoMissing`, `tick`, `bump`: the event
-//!   is sent to the machine and the system runs until idle.
+//! - `stopFromState`, `stopWithData`, `stopWithReason`, `gotoMissing`, `tick`,
+//!   `bump`: the event is sent to the machine and the system runs until idle.
 //! - `stopExternally`: `ActorSystem::stop` of the machine, then the system runs
 //!   until idle.
 //! - `init`: a new system and machine.
@@ -39,12 +39,12 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::fsm::FsmState;
+use crate::kernel::actor::fsm::FsmStopReason;
+use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::test_support::fsm::FsmHandle;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::Fsm;
-use crate::kernel::actor::FsmState;
-use crate::kernel::actor::FsmStopReason;
-use crate::kernel::actor::FsmView;
 use crate::kernel::actor::Props;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -84,6 +84,7 @@ fn machine(calls: Calls, handle: FsmHandle<i32, i32>) -> Fsm<i32, i32> {
       match *event.downcast_ref::<&'static str>()? {
         | "stop" => Some(FsmState::stop()),
         | "stop-with-data" => Some(FsmState::stop_with_reason_and_data(FsmStopReason::failure("boom"), STOP_DATA)),
+        | "stop-with-reason" => Some(FsmState::stop_with_reason(FsmStopReason::Shutdown)),
         | "miss" => Some(FsmState::goto(NOWHERE)),
         | "tick" => Some(FsmState::goto(3 - state)),
         | "bump" => Some(FsmState::stay().using((data + 1) % 3)),
@@ -135,6 +136,7 @@ enum Action {
   Init,
   StopFromState,
   StopWithData,
+  StopWithReason,
   StopExternally,
   GotoMissing,
   Tick,
@@ -147,6 +149,7 @@ impl Action {
       | "init" => Self::Init,
       | "stopFromState" => Self::StopFromState,
       | "stopWithData" => Self::StopWithData,
+      | "stopWithReason" => Self::StopWithReason,
       | "stopExternally" => Self::StopExternally,
       | "gotoMissing" => Self::GotoMissing,
       | "tick" => Self::Tick,
@@ -180,6 +183,7 @@ impl FsmTerminationDriver {
       | Action::Init => self.world = World::new(),
       | Action::StopFromState => self.world.send("stop"),
       | Action::StopWithData => self.world.send("stop-with-data"),
+      | Action::StopWithReason => self.world.send("stop-with-reason"),
       | Action::StopExternally => {
         let fsm = self.world.fsm.clone();
         self.world.system.stop(&fsm);
@@ -264,6 +268,16 @@ fn a_stop_with_data_hands_the_new_data_to_the_handler() {
   assert!(!observed.alive);
 }
 
+// The input of the model's `stopWithReasonTest` and of its negative control
+// `bugHandsNormalTest`.
+#[test]
+fn a_stop_with_reason_hands_that_reason_to_the_handler() {
+  use Action::*;
+  let observed = observe_after(&[Tick, StopWithReason]);
+  assert_eq!(observed.calls, [(SHUTDOWN, 2, 0)]);
+  assert!(!observed.alive);
+}
+
 // The machine and its handler are released when the system is torn down.
 #[test]
 fn tearing_the_system_down_releases_the_handler() {
@@ -296,6 +310,12 @@ fn fsm_termination_rejects_each_mutant() {
         name: "handler-sees-the-old-data",
         from: "action stopWithData = all {",
         to: "action stopWithData = stopWithDataBugOldData\n  action stopWithDataFixed = all {",
+        differs: |model, rust| model.calls != rust.calls,
+      },
+      Mutant {
+        name: "handler-hears-normal-for-a-named-reason",
+        from: "action stopWithReason = all {",
+        to: "action stopWithReason = stopWithReasonBugHandsNormal\n  action stopWithReasonFixed = all {",
         differs: |model, rust| model.calls != rust.calls,
       },
       Mutant {

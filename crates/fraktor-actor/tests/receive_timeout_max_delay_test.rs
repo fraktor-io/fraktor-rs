@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting, FSM_TIMER_MAX_DELAY,
+  fsm::FSM_TIMER_MAX_DELAY, Actor, ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

@@ -21,10 +21,10 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::fsm::FsmLogEntry;
+use crate::kernel::actor::fsm::FsmLogReader;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::Fsm;
-use crate::kernel::actor::FsmLogEntry;
-use crate::kernel::actor::FsmLogReader;
 use crate::kernel::message::Message;
 
 /// Records one processed event into the rolling log of a `LoggingFSM`,

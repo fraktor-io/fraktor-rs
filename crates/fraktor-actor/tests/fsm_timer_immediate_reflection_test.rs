@@ -28,7 +28,9 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::DeadLetter, ActorContext, Fsm, FsmState, FsmView, Kill, PoisonPill, Props, FSM_TIMER_MAX_DELAY,
+  dead_letter::DeadLetter,
+  fsm::{Fsm, FsmState, FsmView, FSM_TIMER_MAX_DELAY},
+  ActorContext, Kill, PoisonPill, Props,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

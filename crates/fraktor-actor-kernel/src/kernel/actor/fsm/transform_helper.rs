@@ -19,10 +19,10 @@
 
 use core::marker::PhantomData;
 
+use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::fsm::FsmState;
+use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::Fsm;
-use crate::kernel::actor::FsmState;
-use crate::kernel::actor::FsmView;
 use crate::kernel::message::Message;
 
 /// A state function waiting for the transformation of the state it answers.

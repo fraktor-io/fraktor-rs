@@ -19,23 +19,23 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use crate::kernel::actor::FsmLogEntry;
+use crate::kernel::actor::fsm::FsmLogEntry;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
-#[path = "fsm_log_reader_test.rs"]
+#[path = "log_reader_test.rs"]
 mod tests;
 
 /// The entries of a rolling log, oldest first, shared by its handles.
 type SharedEntries<S, D> = Arc<LockCell<VecDeque<Arc<FsmLogEntry<S, D>>>>>;
 
 /// A handle to the rolling event log of a logging
-/// [`Fsm`](crate::kernel::actor::Fsm).
+/// [`Fsm`](crate::kernel::actor::fsm::Fsm).
 ///
 /// Mirrors `LoggingFSM.getLog`. A Pekko subclass calls `getLog` on
 /// itself from a state function; the port's state functions are
-/// closures, so [`Fsm::with_log_depth`](crate::kernel::actor::Fsm::with_log_depth)
+/// closures, so [`Fsm::with_log_depth`](crate::kernel::actor::fsm::Fsm::with_log_depth)
 /// hands out this handle, which a closure keeps and reads. The machine
 /// records each event it processes into the same log before the state
 /// function sees it. The log belongs to one machine instance: a

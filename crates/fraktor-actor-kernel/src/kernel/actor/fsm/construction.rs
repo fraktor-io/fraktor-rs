@@ -21,16 +21,16 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use crate::kernel::actor::fsm_timer_mark::FsmTimerMode;
-use crate::kernel::actor::fsm_view::{check_named_delay, check_named_period, note_setting, FsmTimerEntry, FsmTimerOp};
+use crate::kernel::actor::fsm::timer_mark::FsmTimerMode;
+use crate::kernel::actor::fsm::view::{check_named_delay, check_named_period, note_setting, FsmTimerEntry, FsmTimerOp};
+use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::scheduler_settings::check_max_delay;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::Fsm;
-use crate::kernel::actor::FsmStopReason;
 use crate::kernel::message::Message;
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "fsm_construction_test.rs"]
+#[path = "construction_test.rs"]
 mod tests;
 
 /// Snapshot of what `initialize()` captured at its call (`FSM.scala:690-701`):
@@ -134,7 +134,7 @@ where
   /// the executor at the next message the machine receives, whatever it is,
   /// or at the stop. Inside a
   /// state function or a transition handler, use the
-  /// [`FsmView`](crate::kernel::actor::FsmView) the handler receives,
+  /// [`FsmView`](crate::kernel::actor::fsm::FsmView) the handler receives,
   /// whose starts reach the executor when the handler returns.
   ///
   /// # Panics

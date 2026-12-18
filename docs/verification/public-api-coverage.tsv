@@ -30,10 +30,6 @@ pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_event_stre
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_fsm(mut self, enabled: bool) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_lifecycle(mut self, enabled: bool) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::DebugSettings::with_receive(mut self, enabled: bool) -> Self	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::event(&self) -> &Message	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::new(state_name: S, state_data: D, event: Message) -> Self	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::state_data(&self) -> &D	gap-actor-executor
-pub const fn fraktor_actor_kernel::kernel::actor::FsmLogEntry::state_name(&self) -> &S	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::defaults() -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::log_level(&self) -> LogLevel	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::logger_startup_timeout(&self) -> Duration	gap-actor-executor
@@ -63,6 +59,10 @@ pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout
 pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::new(timeout: Duration) -> Self	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::registered_by_library(register: RegisterFn) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::new() -> Self	extension-linked-startup
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::event(&self) -> &Message	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::new(state_name: S, state_data: D, event: Message) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::state_data(&self) -> &D	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::state_name(&self) -> &S	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Debug::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Error::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Info::marker(&self) -> Option<&LogMarker>	gap-actor-event
@@ -1340,7 +1340,6 @@ pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::with_time_st
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::check_excess(&self) -> bool	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::occurrences(&self) -> usize	gap-testkit-state
 pub const fraktor_actor_kernel::kernel::actor::CLUSTER_PROVIDER_FQCN: &str	gap-actor-executor
-pub const fraktor_actor_kernel::kernel::actor::FSM_TIMER_MAX_DELAY: Duration	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::LOCAL_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::REMOTE_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::SchedulerSettings::DEFAULT_SHUTDOWN_TIMEOUT: Duration	gap-actor-executor
@@ -1366,6 +1365,7 @@ pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettin
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::DEFAULT: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::INFINITE: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::ZERO: Self	gap-actor-executor
+pub const fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY: Duration	data-value
 pub const fraktor_actor_kernel::kernel::actor::logging::Error::NO_CAUSE_NAME: &'static str	gap-actor-event
 pub const fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::DEFAULT_SEED: i32	gap-collections
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str	gap-actor-mailbox
@@ -1502,8 +1502,6 @@ pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	ga
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
 pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCCURRENCES: usize	gap-testkit-state
 pub enum fraktor_actor_kernel::kernel::actor::ActorCreationError	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::FsmStopReason	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::FsmTimeout	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::PoolKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ReceiveTimeoutSetting	gap-actor-executor
@@ -1526,6 +1524,8 @@ pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind	gap
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxRequirement	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout	gap-actor-executor
+pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason	classic-fsm-termination
+pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout	classic-fsm-timing
 pub enum fraktor_actor_kernel::kernel::actor::logging::LogLevel	gap-actor-event
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError	gap-actor-time
@@ -1946,48 +1946,6 @@ pub fn fraktor_actor_kernel::kernel::actor::FromConfig::resizer(&self) -> Option
 pub fn fraktor_actor_kernel::kernel::actor::FromConfig::supervisor_strategy(&self) -> Option<&SupervisorStrategy>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FromConfig::with_resizer(mut self, resizer: impl Resizer) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FromConfig::with_supervisor_strategy(mut self, strategy: SupervisorStrategy) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::cancel_timer(&mut self, name: &str)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::enable_logging_fsm(&mut self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::initialize(&mut self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::is_timer_active(&self, name: &str) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::new() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_termination<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmStopReason, &S, &D) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_transition<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_transition_with_data<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S, &D, &D) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::on_transition_with_view<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_single_timer(&mut self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_timer_at_fixed_rate(&mut self, name: &str, message: Message, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_timer_with_fixed_delay(&mut self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::start_with(&mut self, state: S, data: D)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::transform<F>(func: F) -> FsmTransformHelper<F, S, D> where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::when<F>(&mut self, state: S, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::when_unhandled<F>(&mut self, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::with_data_display(&mut self) where D: fmt::Display	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Fsm::with_state_display(&mut self) where S: fmt::Display	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmLogReader::log_depth(&self) -> usize	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::clear_unhandled(mut self) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::for_max(mut self, timeout: FsmTimeout) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::goto(state: S) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::replying<M: Any + Send + Sync>(mut self, message: M) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stay() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stop() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stop_with_reason(reason: FsmStopReason) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::stop_with_reason_and_data(reason: FsmStopReason, data: D) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::using(mut self, data: D) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmState::with_unhandled<F>(mut self, function: F) -> Self where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmStopReason::failure<C: Any + Send + Sync>(cause: C) -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmTransformHelper::using<T>(self, and_then: T) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static where T: FnMut(FsmState<S, D>) -> FsmState<S, D> + Send + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::cancel_timer(&self, name: &str)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::is_timer_active(&self, name: &str) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::listener_count(&self) -> usize	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::start_single_timer(&self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::FsmView::state_name(&self) -> &S	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FunctionRef::as_actor_ref(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FunctionRef::forward(&self, message: Message, context: &mut ActorContext<'_>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::FunctionRef::path(&self) -> ActorPath	gap-actor-executor
@@ -2359,6 +2317,48 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::collected(&
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expect_entries(&mut self, entries: &'static [&'static LibraryExtension])	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::expected(&self) -> Option<&'static [&'static LibraryExtension]>	extension-linked-startup
 pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::load_into(&self, system: &mut ActorSystem) -> Result<(), ExtensionError>	extension-linked-startup
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	fsm-test-support-control
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::cancel_timer(&mut self, name: &str)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::enable_logging_fsm(&mut self)	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::initialize(&mut self)	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::new() -> Self	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_termination<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmStopReason, &S, &D) + Send + 'static	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S) + Send + 'static	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_data<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S, &D, &D) + Send + 'static	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_view<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_single_timer(&mut self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_at_fixed_rate(&mut self, name: &str, message: Message, interval: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_with_fixed_delay(&mut self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_with(&mut self, state: S, data: D)	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::transform<F>(func: F) -> FsmTransformHelper<F, S, D> where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-transform
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when<F>(&mut self, state: S, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_unhandled<F>(&mut self, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-unhandled
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_data_display(&mut self) where D: fmt::Display	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_state_display(&mut self) where S: fmt::Display	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::log_depth(&self) -> usize	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::clear_unhandled(mut self) -> Self	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::for_max(mut self, timeout: FsmTimeout) -> Self	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::goto(state: S) -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::replying<M: Any + Send + Sync>(mut self, message: M) -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stay() -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop() -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop_with_reason(reason: FsmStopReason) -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop_with_reason_and_data(reason: FsmStopReason, data: D) -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::using(mut self, data: D) -> Self	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::with_unhandled<F>(mut self, function: F) -> Self where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::failure<C: Any + Send + Sync>(cause: C) -> Self	classic-fsm-termination
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper::using<T>(self, and_then: T) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static where T: FnMut(FsmState<S, D>) -> FsmState<S, D> + Send + 'static	classic-fsm-transform
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::cancel_timer(&self, name: &str)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::listener_count(&self) -> usize	classic-fsm-transition
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_single_timer(&self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::state_name(&self) -> &S	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::of<A: 'static>() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_id(self) -> TypeId	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_name(self) -> &'static str	gap-actor-event
@@ -6083,14 +6083,7 @@ pub fraktor_actor_kernel::kernel::actor::ActorCreationError::Configuration(Confi
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::IllegalState(IllegalStateException)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::InvalidName(InvalidActorNameException)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::UnsupportedOperation(UnsupportedOperationException)	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::CurrentState::fsm: ActorRef	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::CurrentState::state: S	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::FromConfig::router_dispatcher: Option<String>	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmStopReason::Failure(Message)	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmStopReason::Normal	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmStopReason::Shutdown	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmTimeout::After(Duration)	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::FsmTimeout::Infinite	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::GroupRouterConfig::kind: GroupKind	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::GroupRouterConfig::paths: Vec<String>	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::GroupRouterConfig::router_dispatcher: Option<String>	gap-actor-executor
@@ -6114,11 +6107,6 @@ pub fraktor_actor_kernel::kernel::actor::ResolveOneError::Refused(ScheduleError)
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::nr_of_instances: usize	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::pool: PoolKind	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::RouterConfig::router_dispatcher: Option<String>	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::SubscribeTransitionCallBack::0: ActorRef	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::Transition::from: S	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::Transition::fsm: ActorRef	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::Transition::to: S	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::UnsubscribeTransitionCallBack::0: ActorRef	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError::WaitTimedOut	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::close_actor_system_timeout: Duration	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::default_phase_timeout: Duration	gap-actor-executor
@@ -6259,6 +6247,18 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Un
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Finite(Duration)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Immediate	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Infinite	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::fsm: ActorRef	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::state: S	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Failure(Message)	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Normal	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Shutdown	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout::After(Duration)	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout::Infinite	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack::0: ActorRef	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::Transition::from: S	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::Transition::fsm: ActorRef	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::Transition::to: S	data-value
+pub fraktor_actor_kernel::kernel::actor::fsm::UnsubscribeTransitionCallBack::0: ActorRef	data-value
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Debug	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Error	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Info	gap-actor-event
@@ -7630,6 +7630,7 @@ pub mod fraktor_actor_kernel::kernel::actor::dead_letter	namespace
 pub mod fraktor_actor_kernel::kernel::actor::deploy	namespace
 pub mod fraktor_actor_kernel::kernel::actor::dispatch_settings	namespace
 pub mod fraktor_actor_kernel::kernel::actor::extension	namespace
+pub mod fraktor_actor_kernel::kernel::actor::fsm	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::filter	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::marker	namespace
@@ -7876,16 +7877,9 @@ pub struct fraktor_actor_kernel::kernel::actor::ActorKilledException	gap-actor-e
 pub struct fraktor_actor_kernel::kernel::actor::ActorNotFound	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorSelection	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ConfigurationException	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::CurrentState<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::DebugSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Dropped	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::FromConfig	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::Fsm<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmLogEntry<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmLogReader<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmState<S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmTransformHelper<F, S, D>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::FsmView<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::FunctionRef	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::GroupRouterConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Identify	gap-actor-executor
@@ -7902,15 +7896,11 @@ pub struct fraktor_actor_kernel::kernel::actor::ResolveOneFuture	gap-actor-execu
 pub struct fraktor_actor_kernel::kernel::actor::RouterConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::SchedulerSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::StashOverflowException	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::StateTimeout	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Status	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::SubscribeTransitionCallBack	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Terminated	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::TerminationHook	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::TerminationHookDone	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::Transition<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnhandledMessage	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::UnsubscribeTransitionCallBack	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnsupportedOperationException	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::ActorPath	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath	gap-actor-config
@@ -7961,6 +7951,17 @@ pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation	
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionStartup	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::extension::LibraryExtension	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::extension::WasmManifest	extension-linked-startup
+pub struct fraktor_actor_kernel::kernel::actor::fsm::CurrentState<S>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::Fsm<S, D>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry<S, D>	classic-fsm-logging
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader<S, D>	classic-fsm-logging
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmState<S, D>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper<F, S, D>	classic-fsm-transform
+pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmView<S>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::StateTimeout	classic-fsm-timing
+pub struct fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::Transition<S>	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::UnsubscribeTransitionCallBack	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::logging::ActorLogClass	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Debug	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Error	gap-actor-event
