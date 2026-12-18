@@ -38,7 +38,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 71:0-76:1
+    Source: 'workflows-domain/src/lib.rs', lines 80:0-85:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -47,7 +47,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 80:0-89:1
+    Source: 'workflows-domain/src/lib.rs', lines 89:0-98:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -57,7 +57,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 108:0-112:1
+    Source: 'workflows-domain/src/lib.rs', lines 117:0-121:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -65,7 +65,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 116:0-123:1
+    Source: 'workflows-domain/src/lib.rs', lines 125:0-132:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -136,7 +136,7 @@ structure routing.Run where
   os : routing.Os
 
 /-- [workflows_domain::routing::Job]
-    Source: 'workflows-domain/src/routing.rs', lines 65:0-80:1
+    Source: 'workflows-domain/src/routing.rs', lines 65:0-81:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Job where
@@ -150,7 +150,7 @@ inductive routing.Job where
 | LeanProofs : routing.Job
 
 /-- [workflows_domain::routing::Runner]
-    Source: 'workflows-domain/src/routing.rs', lines 84:0-92:1
+    Source: 'workflows-domain/src/routing.rs', lines 85:0-93:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Runner where

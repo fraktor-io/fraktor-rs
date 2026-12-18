@@ -24,7 +24,7 @@ use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{FlowStage, MapStage, RecoverStage},
+  operators::{recover::RecoverStage, FlowStage, MapStage},
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 

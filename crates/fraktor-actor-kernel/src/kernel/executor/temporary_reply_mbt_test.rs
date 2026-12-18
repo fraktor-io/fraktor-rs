@@ -38,7 +38,8 @@ use crate::kernel::executor::{ScatterGatherTimeoutKey, SharedTables};
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFuture};
 use crate::kernel::routing::{
-  AddRoutee, AskTimeoutException, Routee, Router, ScatterGatherFirstCompletedRoutingLogic, TimeoutException,
+  management::AddRoutee, scatter_gather::ScatterGatherFirstCompletedRoutingLogic, AskTimeoutException, Routee, Router,
+  TimeoutException,
 };
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::ChannelBoundary;

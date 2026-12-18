@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from fnmatch import fnmatchcase
 from functools import cached_property
 from pathlib import Path, PurePosixPath
@@ -32,20 +33,9 @@ RUST_FN = re.compile(
 )
 RUST_TEST = re.compile(r"#\[(?:\w+::)*test(?:\s*\(|\])")
 RUST_CALL = re.compile(r"(?<![.:\w])([a-zA-Z_]\w*)\s*\(")
-INCLUDE_TRACE = re.compile(r"\binclude_(?:str|bytes)!\s*\(")
-LEADING_STRING = re.compile(r'\s*"([^"]+)"\s*,?\s*$')
 PANIC_CHECK = re.compile(r"\b(?:assert\w*!|prop_assert\w*!|panic!|unreachable!)")
 FAILURE_RETURN = re.compile(r"\bbail!|\?\s*;|\breturn\s+Err\s*\(")
 RESULT_USED = re.compile(r"\s*(?:\?|\.\s*(?:unwrap|expect)\s*\()")
-CONNECT_TRACE = re.compile(
-    r"\b(?:run_mbt|run_mbt_with_step|replay_mbt|assert_rejects_mutants|assert_rejects_mutants_at|assert_rejects_mutants_at_with_start|assert_rejects_mutants_with_start|assert_rejects_run_mutants)\b"
-)
-QUOTED_PATH = re.compile(r'"([^"\n]+\.qnt)"')
-RUST_CONST_STR = re.compile(
-    r"\bconst\s+(?P<name>[A-Za-z_]\w*)\s*:\s*&\s*(?:'static\s+)?str\s*=\s*"
-    r'(?P<value>"[^"\n]*")\s*;'
-)
-ARG_IDENT = re.compile(r"(?<![.:\w])([A-Za-z_]\w*)\b(?!\s*(?::|\())")
 CASE_LOOP = re.compile(r"\b(?:for\s+[^;{}]+\s+in\s+[^{;]*|while\s+[^{;]*|loop\s*)\{")
 CASE_CALL = re.compile(r"\.(?:for_each|try_for_each|all|any)\s*\(")
 OPEN_ASSERTION = re.compile(r"\b(?:prop_)?assert\w*!\s*\([^;]*$")
@@ -102,54 +92,6 @@ def checks_each_case(functions: dict[str, tuple[str, str] | None], test: str) ->
     )
 
 
-def call_arguments(text: str, call: re.Pattern[str]) -> list[str]:
-    """The argument text of each call that `call` matches up to its opening parenthesis."""
-    code, masked = lex_rust(text)
-    return [code[match.end() : closing_index(masked, match.end(), "(", ")")] for match in call.finditer(masked)]
-
-
-def skip_whitespace(text: str, index: int) -> int:
-    while index < len(text) and text[index].isspace():
-        index += 1
-    return index
-
-
-def skip_turbofish(masked: str, index: int) -> int | None:
-    """Advance past balanced `::<...>` generic arguments, or return None if unbalanced or malformed."""
-    index = skip_whitespace(masked, index)
-    if not masked.startswith("::", index):
-        return index
-    index = skip_whitespace(masked, index + 2)
-    if index >= len(masked) or masked[index] != "<":
-        return None
-    depth, index = 1, index + 1
-    while index < len(masked):
-        if masked[index] == "<":
-            depth += 1
-        elif masked[index] == ">" and masked[index - 1] != "-":
-            depth -= 1
-            if not depth:
-                return index + 1
-        index += 1
-    return None
-
-
-def connect_trace_arguments(text: str) -> list[str]:
-    """The argument text of each `CONNECT_TRACE` call, accepting arbitrarily nested turbofish generics."""
-    code, masked = lex_rust(text)
-    arguments: list[str] = []
-    for match in CONNECT_TRACE.finditer(masked):
-        after_generics = skip_turbofish(masked, match.end())
-        if after_generics is None:
-            continue
-        open_paren = skip_whitespace(masked, after_generics)
-        if open_paren >= len(masked) or masked[open_paren] != "(":
-            continue
-        close_paren = closing_index(masked, open_paren + 1, "(", ")")
-        arguments.append(code[open_paren + 1 : close_paren])
-    return arguments
-
-
 PBT_SHAPES = (
     "accepted: an assertion, panic!, unreachable!, `?;`, return Err or bail! inside a for/while/loop body or a "
     "for_each/try_for_each/all/any closure, or assert!(...all/any(...)); or a same-file helper called there by name "
@@ -178,28 +120,6 @@ def rust_functions(path: Path) -> dict[str, tuple[str, str] | None]:
         end = closing_index(masked, match.end(), "{", "}")
         functions[name] = None if name in functions else (match["attrs"], code[match.end() : end])
     return functions
-
-
-def rust_const_strings(path: Path) -> dict[str, str | None]:
-    """Map each same-file `const NAME: &str = "..."` binding to its string value, or None when defined twice."""
-    code, masked = lex_rust(path.read_text(encoding="utf-8"))
-    consts: dict[str, str | None] = {}
-    for match in RUST_CONST_STR.finditer(masked):
-        name = match["name"]
-        value = code[match.start("value") + 1 : match.end("value") - 1]
-        consts[name] = None if name in consts else value
-    return consts
-
-
-def spec_paths_in_arguments(arguments: str, consts: dict[str, str | None]) -> list[str]:
-    """Quoted `.qnt` paths and same-file `const` `.qnt` paths referenced in a call's arguments."""
-    paths = QUOTED_PATH.findall(arguments)
-    masked_args = lex_rust(arguments)[1]
-    for ident in ARG_IDENT.findall(masked_args):
-        value = consts.get(ident)
-        if value is not None and value.endswith(".qnt"):
-            paths.append(value)
-    return paths
 
 
 def test_body(functions: dict[str, tuple[str, str] | None], name: str, path: str) -> str:
@@ -290,47 +210,41 @@ class Evidence:
         check_mbt_source_quality(self.root, replays, violations)
         if violations:
             raise EvidenceError("\n".join(f"{v.path}: {v.code}: {v.detail}" for v in violations))
-        for entry in replays.values():
-            self.check_trace_read(entry)
+        self.check_trace_read(*replays.values())
 
-    def check_trace_read(self, entry: ReplayEntry) -> None:
-        data = entry.data
-        source = self.file(data["source"], ".rs", ("crates/", "tools/"))
-        spec = self.file(data["spec"], ".qnt", ("crates/", "tools/"))
-        name = data["test"].rsplit("::", 1)[-1]
-        functions = rust_functions(source)
-        test_body(functions, name, data["source"])
-        bodies = reached_bodies(functions, name)
-        if data["mode"] == "fixture":
-            loaded = {
-                (source.parent / path.group(1)).resolve()
-                for arguments in call_arguments(bodies, INCLUDE_TRACE)
-                if (path := LEADING_STRING.match(arguments))
-            }
-            fixtures = data.get("fixtures") or [data["fixture"]]
-            for trace in fixtures:
-                fixture = self.file(trace, ".json", ("crates/", "tools/")).resolve()
-                if fixture not in loaded:
-                    raise EvidenceError(f"{entry.path}: `{name}` does not read fixture `{trace}`")
-        else:
-            consts = rust_const_strings(source)
-            if not any(
-                (self.runner_dir(data, source) / path).resolve() == spec.resolve()
-                for arguments in connect_trace_arguments(bodies)
-                for path in spec_paths_in_arguments(arguments, consts)
-            ):
-                raise EvidenceError(
-                    f"{entry.path}: `{name}` does not read Quint trace from `{spec.relative_to(self.root)}`"
-                )
+    @cached_property
+    def xtask(self) -> str:
+        manifest = Path(__file__).resolve().parents[1] / "tools/xtask/Cargo.toml"
+        build = subprocess.run(
+            [
+                "cargo",
+                "build",
+                "-j2",
+                "--locked",
+                "--manifest-path",
+                str(manifest),
+                "-p",
+                "xtask",
+                "--bin",
+                "xtask",
+                "--message-format=json-render-diagnostics",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if not build.returncode:
+            for line in build.stdout.splitlines():
+                artifact = json.loads(line)
+                if artifact.get("executable") and artifact["target"]["name"] == "xtask":
+                    return artifact["executable"]
+        raise EvidenceError(f"could not build xtask: {build.stderr.strip()}")
 
-    def runner_dir(self, data: dict, source: Path) -> Path:
-        """The directory a Quint replay resolves a relative spec path from: the package root cargo runs the test in."""
-        if manifest := data.get("manifest"):
-            return (self.root / manifest).parent
-        for directory in source.parents:
-            if (directory / "Cargo.toml").is_file():
-                return directory
-        return self.root
+    def check_trace_read(self, *entries: ReplayEntry) -> None:
+        result = subprocess.run(
+            [self.xtask, "trace-read", self.root, *(entry.path for entry in entries)], capture_output=True, text=True
+        )
+        if result.returncode:
+            raise EvidenceError(result.stderr.strip())
 
     def check(self, axis: str, reference: str) -> None:
         if axis == "mbt":

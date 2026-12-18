@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
     ActorContext, PoolKind, Props, RouterConfig, SchedulerSettings, Terminated,
   },
   message::Message,
-  routing::{AddRoutee, AdjustPoolSize, GetRoutees, Routee, Routees},
+  routing::{management::AddRoutee, management::AdjustPoolSize, management::GetRoutees, management::Routees, Routee},
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;

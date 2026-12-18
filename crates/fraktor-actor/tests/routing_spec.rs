@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, ActorCreationError, FromConfig, PoisonPill, PoolKind, Props, RouterConfig, Terminated,
   },
   message::Message,
-  routing::{GetRoutees, Resizer, Routee, Routees},
+  routing::{management::GetRoutees, management::Routees, Resizer, Routee},
 };
 
 use core::mem;

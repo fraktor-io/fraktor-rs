@@ -25,7 +25,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   stash::{StashBuffer, StashOverflowException},
 };
-use fraktor_testkit_typed::behavior_test_kit::{StubbedActorContext, TestInbox};
+use fraktor_testkit_typed::behavior_test_kit::{stubbed::StubbedActorContext, TestInbox};
 
 fn context() -> StubbedActorContext<String> {
   StubbedActorContext::new("StashBufferSpec")
