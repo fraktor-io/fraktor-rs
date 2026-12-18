@@ -6,8 +6,8 @@
 //! `gate` also writes which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
 //! 60 seconds, and `next` decides after each attempt whether to try the next key.
 use claude_review_domain::{
-  classify, comment, decide, in_scope, is_key_error, is_sha, marks, next_step, try_order, Decision, KeyChoice,
-  KeyOrder, Request, Step, Tried,
+  classify, comment, decide, in_scope, is_key_error, is_sha, marks, model, next_step, try_order, Decision,
+  KeyChoice, KeyOrder, Request, Step, Tried,
 };
 use serde_json::{Deserializer, Value};
 use std::{
@@ -85,7 +85,10 @@ fn gate() -> Outcome {
   let repository = env::var("GITHUB_REPOSITORY")?;
   let number = pull_request_number(&name, &event)?;
   let order = order_from_env()?;
-  let model = model(&env::var("MODEL").unwrap_or_default())?;
+  let var = env::var("MODEL").unwrap_or_default();
+  let model = model(&var)
+    .ok_or("CLAUDE_REVIEW_MODEL must be a model name of letters, digits, '.', '-', '_' and ':'")?
+    .to_owned();
   let pull = head(&repository, number)?;
   let files = items(api(&format!("repos/{repository}/pulls/{number}/files"))?);
   let comments = items(api(&format!("repos/{repository}/issues/{number}/comments"))?);
@@ -115,22 +118,6 @@ fn gate() -> Outcome {
   lines.extend(order_lines(order));
   lines.push(("model", model));
   output(&lines)
-}
-
-const DEFAULT_MODEL: &str = "claude-opus-5-5";
-
-/// The model the attempts use: `vars.CLAUDE_REVIEW_MODEL`, or the default when it is empty. The
-/// action splits `claude_args` like a shell, so a value with a space, quote or leading `-` could add
-/// a flag the contract never reviewed; such a value stops the run instead.
-fn model(var: &str) -> Result<String, Box<dyn Error>> {
-  if var.is_empty() {
-    return Ok(DEFAULT_MODEL.into());
-  }
-  let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
-  if var.len() > 100 || var.starts_with('-') || !var.chars().all(plain) {
-    return Err("CLAUDE_REVIEW_MODEL must be a model name of letters, digits, '.', '-', '_' and ':'".into());
-  }
-  Ok(var.into())
 }
 
 const DIFF: &str = "claude-review.diff";

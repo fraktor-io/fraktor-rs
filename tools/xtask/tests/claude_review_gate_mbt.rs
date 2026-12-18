@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Replays claude_review_gate.qnt through the real `xtask claude-review gate`, which reads the
 // event file, the key presence flag, and a stubbed `gh`, as the review workflow's gate step will.
-use claude_review_domain::{comment, decide, in_scope, marks, sanitize, Decision, Request, BOT, LIMIT};
+use claude_review_domain::{
+  comment, decide, in_scope, marks, model, model_choice, sanitize, Decision, ModelChoice, Request, BOT, DEFAULT_MODEL, LIMIT,
+  MODEL_LIMIT,
+};
 use serde_json::{json, Value};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -241,6 +244,94 @@ fn gate_never_echoes_a_misplaced_key() {
   assert!(!out.status.success() && stderr.contains("KEY_1_SET must be true or false"), "{stderr}");
   assert!(!stdout.contains("LEAK") && !stderr.contains("LEAK"), "{stdout}{stderr}");
   fs::remove_dir_all(root).unwrap();
+}
+
+/// A world in which the variable's value disagrees with the trace row on purpose.
+#[derive(Clone, Copy, PartialEq)]
+enum ModelMutant {
+  FillEmpty,
+  DropDash,
+  DropSeparator,
+  Shorten,
+}
+
+/// A concrete `vars.CLAUDE_REVIEW_MODEL` value with the trace row's properties.
+fn model_value(row: &Value, mutant: Option<ModelMutant>) -> String {
+  let flag = |key: &str| row[key].as_bool().unwrap();
+  if flag("empty") && mutant != Some(ModelMutant::FillEmpty) {
+    return String::new();
+  }
+  let long = flag("tooLong") && mutant != Some(ModelMutant::Shorten);
+  let mut value = if long { "c".repeat(MODEL_LIMIT + 1) } else { "claude-sonnet-5-5".to_owned() };
+  if flag("separator") && mutant != Some(ModelMutant::DropSeparator) {
+    // A space is the only character here the rule refuses, so the row tests the separator alone.
+    value.push_str(" --verbose");
+  }
+  if flag("leadingDash") && mutant != Some(ModelMutant::DropDash) {
+    value.insert(0, '-');
+  }
+  value
+}
+
+/// What the real gate did with `value`: `default`, `named` or `rejected`.
+fn gate_model(value: &str) -> &'static str {
+  let dir = scratch();
+  let root = dir.as_path();
+  reviewable(root);
+  let out = run_gate(root, "pull_request", &json!({"action": "opened", "pull_request": {"number": 42}}), "true", value);
+  let output = fs::read_to_string(root.join("output")).unwrap();
+  let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+  fs::remove_dir_all(root).unwrap();
+  let model = output.lines().find_map(|line| line.strip_prefix("model="));
+  match (out.status.success(), model) {
+    | (true, Some(model)) if value.is_empty() && model == DEFAULT_MODEL => "default",
+    | (true, Some(model)) if model == value => "named",
+    | (false, None) if stderr.contains("CLAUDE_REVIEW_MODEL") && !output.contains("run=true") => "rejected",
+    | other => panic!("unexpected gate result for {value:?}: {other:?} {stderr}"),
+  }
+}
+
+fn replay_model(mutation: Option<(usize, ModelMutant)>) -> Result<(), usize> {
+  let states: Vec<Value> = serde_json::from_str(include_str!("claude_review_model.json")).unwrap();
+  assert_eq!(states.len(), 7);
+  for (i, state) in states.iter().enumerate() {
+    let expected = state["choice"].as_str().unwrap();
+    assert_eq!(model_choice(&model_value(&state["value"], None)).code(), expected, "domain diverges from the spec at {i}");
+    let mutant = mutation.filter(|(at, _)| *at == i).map(|(_, m)| m);
+    if gate_model(&model_value(&state["value"], mutant)) != expected {
+      return Err(i);
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn claude_review_model_replays() {
+  assert_eq!(replay_model(None), Ok(()));
+}
+
+#[test]
+fn rejects_claude_review_model_mutants() {
+  // Each mutant removes the one property that decides its row.
+  for (index, mutant) in [
+    (1, ModelMutant::FillEmpty),
+    (2, ModelMutant::DropDash),
+    (3, ModelMutant::DropSeparator),
+    (4, ModelMutant::Shorten),
+  ] {
+    assert_eq!(replay_model(Some((index, mutant))), Err(index));
+  }
+}
+
+#[test]
+fn model_choice_accepts_only_plain_names() {
+  assert_eq!(model(""), Some(DEFAULT_MODEL));
+  for name in ["claude-sonnet-5-5", "us.anthropic.claude-opus-5-5:0", "a_b", &"c".repeat(MODEL_LIMIT)] {
+    assert_eq!((model_choice(name), model(name)), (ModelChoice::Named, Some(name)), "{name}");
+  }
+  for name in ["-x", "a b", "a\tb", "a\nb", "a'b", "a\"b", "a$b", "a;b", "a=b", "a/b", "é", &"c".repeat(MODEL_LIMIT + 1)] {
+    assert_eq!((model_choice(name), model(name)), (ModelChoice::Rejected, None), "{name:?}");
+  }
 }
 
 fn post(summary: &str) -> (String, Option<String>) {

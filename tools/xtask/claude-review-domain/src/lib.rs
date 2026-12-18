@@ -354,3 +354,53 @@ impl Step {
     }
   }
 }
+
+/// The model the review attempts use when `vars.CLAUDE_REVIEW_MODEL` is empty.
+pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
+/// The longest model name the gate passes on.
+pub const MODEL_LIMIT: usize = 100;
+
+/// What the gate does with `vars.CLAUDE_REVIEW_MODEL` (`tools/xtask/specs/claude_review_model.qnt`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ModelChoice {
+  /// The variable is empty, so the attempts use `DEFAULT_MODEL`.
+  Default,
+  /// A plain name, which the attempts use as it is.
+  Named,
+  /// The action splits `claude_args` like a shell, so a value with a separator, a quote or a
+  /// leading `-` could add a flag the contract never reviewed. The run stops instead.
+  Rejected,
+}
+
+/// Only letters, digits, `.`, `-`, `_` and `:`, at most `MODEL_LIMIT` of them, not starting
+/// with `-`. None of these splits or quotes a shell word.
+pub fn model_choice(var: &str) -> ModelChoice {
+  let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
+  if var.is_empty() {
+    ModelChoice::Default
+  } else if var.len() > MODEL_LIMIT || var.starts_with('-') || !var.chars().all(plain) {
+    ModelChoice::Rejected
+  } else {
+    ModelChoice::Named
+  }
+}
+
+/// The model name the attempts use, or `None` when the run must stop.
+pub fn model(var: &str) -> Option<&str> {
+  match model_choice(var) {
+    | ModelChoice::Default => Some(DEFAULT_MODEL),
+    | ModelChoice::Named => Some(var),
+    | ModelChoice::Rejected => None,
+  }
+}
+
+impl ModelChoice {
+  /// The spec's name for the choice.
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Default => "default",
+      | Self::Named => "named",
+      | Self::Rejected => "rejected",
+    }
+  }
+}

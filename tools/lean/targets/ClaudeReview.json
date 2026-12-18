@@ -3,7 +3,8 @@
     "tools/xtask/claude-review-domain/src/*",
     "tools/xtask/xtask/src/claude_review.rs",
     "tools/xtask/specs/claude_review_gate.qnt",
-    "tools/xtask/specs/claude_review_keys.qnt"
+    "tools/xtask/specs/claude_review_keys.qnt",
+    "tools/xtask/specs/claude_review_model.qnt"
   ],
   "lean_paths": [
     "tools/lean/ClaudeReview.lean",
