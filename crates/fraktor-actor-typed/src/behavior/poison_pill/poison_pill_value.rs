@@ -22,7 +22,7 @@
 /// value to a typed actor (for example via `actor_ref.unsafe_upcast()`)
 /// delivers [`Signal::PoisonPill`](crate::behavior::Signal::PoisonPill) to the
 /// actor's behavior stack. Pair it with
-/// [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor) to stop
+/// [`PoisonPillInterceptor`](crate::behavior::poison_pill::PoisonPillInterceptor) to stop
 /// the actor automatically when the signal is left unhandled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PoisonPill;
