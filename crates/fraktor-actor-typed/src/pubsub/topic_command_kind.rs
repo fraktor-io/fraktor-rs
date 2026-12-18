@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 
 use crate::{
   actor_ref::ActorRef,
-  pubsub::{TopicCommand, TopicStats},
+  pubsub::topic::{TopicCommand, TopicStats},
 };
 
 /// Internal protocol variants handled by [`TopicBehavior`](crate::pubsub::TopicBehavior).

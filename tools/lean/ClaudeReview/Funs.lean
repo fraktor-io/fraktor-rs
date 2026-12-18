@@ -74,4 +74,201 @@ def decide (request : Request) : Result Decision := do
     else ok Decision.NotPullRequest
   else ok Decision.NoKey
 
+/-- [claude_review_domain::registered]:
+    Source: 'claude-review-domain/src/lib.rs', lines 247:0-265:1
+    Visibility: public -/
+def registered
+  (key1 : Bool) (key2 : Bool) (key3 : Bool) : Result KeyOrder := do
+  if key1
+  then
+    if key2
+    then
+      if key3
+      then
+        ok
+          {
+            first := KeyChoice.Key1,
+            second := KeyChoice.Key2,
+            third := KeyChoice.Key3
+          }
+      else
+        ok
+          {
+            first := KeyChoice.Key1,
+            second := KeyChoice.Key2,
+            third := KeyChoice.NoKey
+          }
+    else
+      if key3
+      then
+        ok
+          {
+            first := KeyChoice.Key1,
+            second := KeyChoice.Key3,
+            third := KeyChoice.NoKey
+          }
+      else
+        ok
+          {
+            first := KeyChoice.Key1,
+            second := KeyChoice.NoKey,
+            third := KeyChoice.NoKey
+          }
+  else
+    if key2
+    then
+      if key3
+      then
+        ok
+          {
+            first := KeyChoice.Key2,
+            second := KeyChoice.Key3,
+            third := KeyChoice.NoKey
+          }
+      else
+        ok
+          {
+            first := KeyChoice.Key2,
+            second := KeyChoice.NoKey,
+            third := KeyChoice.NoKey
+          }
+    else
+      if key3
+      then
+        ok
+          {
+            first := KeyChoice.Key3,
+            second := KeyChoice.NoKey,
+            third := KeyChoice.NoKey
+          }
+      else
+        ok
+          {
+            first := KeyChoice.NoKey,
+            second := KeyChoice.NoKey,
+            third := KeyChoice.NoKey
+          }
+
+/-- [claude_review_domain::registered_count]:
+    Source: 'claude-review-domain/src/lib.rs', lines 268:0-284:1
+    Visibility: public -/
+def registered_count
+  (key1 : Bool) (key2 : Bool) (key3 : Bool) : Result Std.U64 := do
+  if key1
+  then
+    if key2
+    then if key3
+         then ok 3#u64
+         else ok 2#u64
+    else if key3
+         then ok 2#u64
+         else ok 1#u64
+  else
+    if key2
+    then if key3
+         then ok 2#u64
+         else ok 1#u64
+    else if key3
+         then ok 1#u64
+         else ok 0#u64
+
+/-- [claude_review_domain::shift]:
+    Source: 'claude-review-domain/src/lib.rs', lines 287:0-300:1
+    Visibility: public -/
+def shift (turn : Std.U64) (count : Std.U64) : Result Shift := do
+  if count < 1#u64
+  then ok Shift.Zero
+  else
+    let place ← turn % count
+    if place < 1#u64
+    then ok Shift.Zero
+    else if place < 2#u64
+         then ok Shift.One
+         else ok Shift.Two
+
+/-- [claude_review_domain::rotate]:
+    Source: 'claude-review-domain/src/lib.rs', lines 303:0-312:1
+    Visibility: public -/
+def rotate (order : KeyOrder) («by» : Shift) : Result KeyOrder := do
+  match «by» with
+  | Shift.Zero => ok order
+  | Shift.One =>
+    match order.third with
+    | KeyChoice.Key1 =>
+      ok
+        { first := order.second, second := KeyChoice.Key1, third := order.first
+        }
+    | KeyChoice.Key2 =>
+      ok
+        { first := order.second, second := KeyChoice.Key2, third := order.first
+        }
+    | KeyChoice.Key3 =>
+      ok
+        { first := order.second, second := KeyChoice.Key3, third := order.first
+        }
+    | KeyChoice.NoKey =>
+      ok
+        {
+          first := order.second,
+          second := order.first,
+          third := KeyChoice.NoKey
+        }
+  | Shift.Two =>
+    ok { first := order.third, second := order.first, third := order.second }
+
+/-- [claude_review_domain::try_order]:
+    Source: 'claude-review-domain/src/lib.rs', lines 316:0-319:1
+    Visibility: public -/
+def try_order
+  (unix_seconds : Std.U64) (key1 : Bool) (key2 : Bool) (key3 : Bool) :
+  Result KeyOrder
+  := do
+  let turn ← unix_seconds / 60#u64
+  let ko ← registered key1 key2 key3
+  let i ← registered_count key1 key2 key3
+  let s ← shift turn i
+  rotate ko s
+
+/-- [claude_review_domain::classify]:
+    Source: 'claude-review-domain/src/lib.rs', lines 350:0-358:1
+    Visibility: public -/
+def classify (succeeded : Bool) (key_error : Bool) : Result Outcome := do
+  if succeeded
+  then ok Outcome.Reviewed
+  else if key_error
+       then ok Outcome.KeyFailure
+       else ok Outcome.OtherFailure
+
+/-- [claude_review_domain::attempt]:
+    Source: 'claude-review-domain/src/lib.rs', lines 360:0-365:1 -/
+def attempt (key : KeyChoice) (none_left : Step) : Result Step := do
+  match key with
+  | KeyChoice.Key1 => ok (Step.Try KeyChoice.Key1)
+  | KeyChoice.Key2 => ok (Step.Try KeyChoice.Key2)
+  | KeyChoice.Key3 => ok (Step.Try KeyChoice.Key3)
+  | KeyChoice.NoKey => ok none_left
+
+/-- [claude_review_domain::next_step]:
+    Source: 'claude-review-domain/src/lib.rs', lines 368:0-381:1
+    Visibility: public -/
+def next_step
+  (order : KeyOrder) (tried : Tried) (last : Outcome) : Result Step := do
+  match tried with
+  | Tried.Zero => attempt order.first Step.Unconfigured
+  | Tried.One =>
+    match last with
+    | Outcome.Reviewed => ok Step.Reviewed
+    | Outcome.KeyFailure => attempt order.second Step.Exhausted
+    | Outcome.OtherFailure => ok Step.Stopped
+  | Tried.Two =>
+    match last with
+    | Outcome.Reviewed => ok Step.Reviewed
+    | Outcome.KeyFailure => attempt order.third Step.Exhausted
+    | Outcome.OtherFailure => ok Step.Stopped
+  | Tried.Three =>
+    match last with
+    | Outcome.Reviewed => ok Step.Reviewed
+    | Outcome.KeyFailure => ok Step.Exhausted
+    | Outcome.OtherFailure => ok Step.Stopped
+
 end claude_review_domain

@@ -17,7 +17,7 @@
 //! Where a handle sends its messages.
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::dispatch::{Mailbox, SystemMessage};
+use crate::kernel::dispatch::{mailbox::Mailbox, SystemMessage};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::ShardBoundary;

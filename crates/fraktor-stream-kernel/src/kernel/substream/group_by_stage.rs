@@ -23,7 +23,7 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
-  stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::Arc,
   traversal::NotUsed,

@@ -30,8 +30,9 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, M
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::DeadLetter, Actor, ActorContext, Fsm, FsmState, FsmTimeout, FsmView, Props, ReceiveTimeout,
-  ReceiveTimeoutSetting, SchedulerSettings, StateTimeout,
+  dead_letter::DeadLetter,
+  fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout},
+  Actor, ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting, SchedulerSettings,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

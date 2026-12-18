@@ -7,7 +7,7 @@
   "mode": "fixture",
   "target_files": [
     "crates/fraktor-actor-adaptor-std/src/boundary.rs",
-    "crates/fraktor-actor-adaptor-std/src/dispatch.rs"
+    "crates/fraktor-actor-adaptor-std/src/condvar/signal.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_boundary_mbt_test",
