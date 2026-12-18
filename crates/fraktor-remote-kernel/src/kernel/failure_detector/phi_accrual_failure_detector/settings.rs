@@ -19,10 +19,10 @@
 
 use core::time::Duration;
 
-use super::FailureDetectorError;
+use crate::kernel::failure_detector::FailureDetectorError;
 
 #[cfg(test)]
-#[path = "phi_accrual_settings_test.rs"]
+#[path = "settings_test.rs"]
 mod tests;
 
 /// Validated settings for [`super::PhiAccrualFailureDetector`].

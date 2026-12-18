@@ -19,10 +19,8 @@ use core::cell::Cell;
 
 use fraktor_remote_port::RemoteClockPort;
 
-use super::{
-  super::{FailureDetector, FailureDetectorError, PhiAccrualFailureDetector},
-  PhiAccrualSettings,
-};
+use super::super::{PhiAccrualFailureDetector, PhiAccrualSettings};
+use crate::kernel::failure_detector::{FailureDetector, FailureDetectorError};
 
 struct FakeClock(Vec<u64>, Cell<usize>);
 

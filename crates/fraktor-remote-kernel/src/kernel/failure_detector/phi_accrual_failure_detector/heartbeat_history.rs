@@ -19,7 +19,7 @@
 
 use alloc::collections::VecDeque;
 
-use super::FailureDetectorError;
+use crate::kernel::failure_detector::FailureDetectorError;
 
 /// Holds the bounded FIFO heartbeat interval history and running sums for one node
 /// (`HeartbeatHistory`, `PhiAccrualFailureDetector.scala:254-295`).
