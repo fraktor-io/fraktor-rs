@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import check_execution_host_definers as check  # noqa: E402
-from execution_host_source import SourceFile, definitions_in_package  # noqa: E402
+import check_execution_host_definers as check
+from execution_host_source import SourceFile, definitions_in_package
 
 LINKS_LINE = 'links = "fraktor_actor_execution_host"'
 
@@ -27,29 +27,73 @@ def definitions(source: str, test: bool = False) -> list[tuple[int, bool]]:
     return SourceFile(textwrap.dedent(source), test).definitions
 
 
-class CopiedRepository(unittest.TestCase):
-    """A copy of the root manifest, crates/ and the tools that define the host."""
+COPIED_PACKAGES = (
+    "crates/fraktor-actor",
+    "crates/fraktor-actor-port",
+    "crates/fraktor-testkit",
+    "tools/kernel-test-host",
+    "tools/kernel-source-tests",
+)
 
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.root = Path(self.directory.name)
+
+class CopiedRepository(unittest.TestCase):
+    """A shared copy of the root manifest and the real packages the negative controls mutate."""
+
+    _directory: tempfile.TemporaryDirectory[str]
+    _root: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._directory = tempfile.TemporaryDirectory()
+        cls._root = Path(cls._directory.name)
 
         def ignore(directory: str, names: list[str]) -> list[str]:
             kept = (".rs", ".toml")
             return [n for n in names if n == "target" or (Path(directory, n).is_file() and not n.endswith(kept))]
 
-        shutil.copy(check.ROOT / "Cargo.toml", self.root / "Cargo.toml")
-        shutil.copytree(check.ROOT / "crates", self.root / "crates", ignore=ignore)
-        for tool in ("kernel-test-host", "kernel-source-tests"):
-            shutil.copytree(check.ROOT / "tools" / tool, self.root / "tools" / tool, ignore=ignore)
+        shutil.copy(check.ROOT / "Cargo.toml", cls._root / "Cargo.toml")
+        for package in COPIED_PACKAGES:
+            shutil.copytree(check.ROOT / package, cls._root / package, ignore=ignore)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._directory.cleanup()
+
+    def setUp(self) -> None:
+        self.root = self._root
+        self._backups: dict[Path, bytes | None] = {}
+        self._created_dirs: list[Path] = []
 
     def tearDown(self) -> None:
-        self.directory.cleanup()
+        for path, original in reversed(list(self._backups.items())):
+            if original is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(original)
+        for directory in reversed(self._created_dirs):
+            directory.rmdir()
+
+    def _record_and_prepare(self, path: Path) -> None:
+        if path not in self._backups:
+            self._backups[path] = path.read_bytes() if path.exists() else None
+        missing_parents: list[Path] = []
+        current = path.parent
+        while current != self.root and not current.exists():
+            missing_parents.append(current)
+            current = current.parent
+        for directory in reversed(missing_parents):
+            directory.mkdir()
+            self._created_dirs.append(directory)
 
     def write(self, relative: str, text: str) -> None:
         path = self.root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._record_and_prepare(path)
         path.write_text(textwrap.dedent(text), encoding="utf-8")
+
+    def rewrite_raw(self, relative: str, text: str) -> None:
+        path = self.root / relative
+        self._record_and_prepare(path)
+        path.write_text(text, encoding="utf-8")
 
     def test_the_repository_as_it_is_passes(self):
         checked, found = check.violations(check.ROOT)
@@ -63,7 +107,7 @@ class CopiedRepository(unittest.TestCase):
         manifest = self.root / "crates/fraktor-actor/Cargo.toml"
         text = manifest.read_text(encoding="utf-8")
         self.assertIn(LINKS_LINE, text)
-        manifest.write_text(text.replace(LINKS_LINE, ""), encoding="utf-8")
+        self.rewrite_raw("crates/fraktor-actor/Cargo.toml", text.replace(LINKS_LINE, ""))
         found = check.violations(self.root)[1]
         self.assertEqual(len(found), 1)
         self.assertIn("crates/fraktor-actor (fraktor-actor) defines the execution host at src/lib.rs:", found[0])
@@ -71,7 +115,9 @@ class CopiedRepository(unittest.TestCase):
 
     def test_the_test_host_without_links_fails(self):
         manifest = self.root / "tools/kernel-test-host/Cargo.toml"
-        manifest.write_text(manifest.read_text(encoding="utf-8").replace(LINKS_LINE, ""), encoding="utf-8")
+        self.rewrite_raw(
+            "tools/kernel-test-host/Cargo.toml", manifest.read_text(encoding="utf-8").replace(LINKS_LINE, "")
+        )
         found = check.violations(self.root)[1]
         self.assertEqual(len(found), 1)
         self.assertIn("tools/kernel-test-host (kernel-test-host)", found[0])
@@ -146,13 +192,13 @@ class CopiedRepository(unittest.TestCase):
         root = self.root / "Cargo.toml"
         text = root.read_text(encoding="utf-8")
         if "[workspace.dependencies]\n" not in text:
-            root.write_text(
+            self.rewrite_raw(
+                "Cargo.toml",
                 text.replace(
                     "[workspace]\n",
                     '[workspace.dependencies]\nfraktor-actor = { path = "crates/fraktor-actor" }\n\n[workspace]\n',
                     1,
                 ),
-                encoding="utf-8",
             )
         self.write(
             "crates/fraktor-actor-inherits/Cargo.toml",
