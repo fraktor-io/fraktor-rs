@@ -297,18 +297,23 @@ impl Harness {
         let requests = self.outlet.0.borrow().requests;
         let idle = self.association.idle_long_enough();
         let peer = model_uid(self.association.state().peer_uid());
-        let from = self.association.deferred().map(|message| match message {
-          | HandshakeMessage::Request(request) => request.from().uid(),
-          | HandshakeMessage::Response(response) => response.from().uid(),
-        });
+        let running = self.association.phase().is_running();
+        let (from, request) = match self.association.deferred().expect("admitted handshake") {
+          | HandshakeMessage::Request(request) => (request.from().uid(), true),
+          | HandshakeMessage::Response(response) => (response.from().uid(), false),
+        };
         let reply = self.association.complete_handshake();
-        self.completion_dropped |= from.is_some() && self.association.state().peer_uid() != from;
-        // The model takes these snapshots when a completion registers its UID.
-        if from.is_some() && self.association.state().peer_uid() == from {
+        // Quarantine retains the UID, so a matching UID alone cannot establish completion.
+        let completed = self.association.state().peer_uid() == Some(from)
+          && (!running || self.association.in_callback())
+          && (!request || reply.is_some());
+        if completed {
           self.requests_at_callback = requests;
           self.idle_at_callback = idle;
           self.peer_at_callback = peer;
           self.renewed_at_callback = idle && !self.association.idle_long_enough();
+        } else {
+          self.completion_dropped = true;
         }
         if let Some(reply) = reply {
           self.association.outlet_mut().send_control(reply);
@@ -524,6 +529,8 @@ fn remote_handshake_rejects_each_mutant() {
   let (step, action, actual, expected) =
     divergence(include_str!("remote_handshake_reject_retired_uid_traces.json"), "quarantinedRequestRepliesTest");
   assert_eq!((step, action.as_str(), actual["replies"].clone()), (4, "completeHandshake", json!(1)));
+  assert_eq!((&actual["peerUid"], &expected["peerUid"]), (&json!(REMOTE_UID), &json!(REMOTE_UID)));
+  assert_eq!((&actual["completionDropped"], &expected["completionDropped"]), (&json!(false), &json!(true)));
   assert_eq!(
     (actual["inCallback"].clone(), expected["replies"].clone(), expected["inCallback"].clone()),
     (json!(true), json!(0), json!(false)),
