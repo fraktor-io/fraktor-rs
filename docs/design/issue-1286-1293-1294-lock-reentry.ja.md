@@ -285,8 +285,8 @@ pub unsafe trait RawLock: Send + Sync {
 | kernel/actor_system/wait_drivers.rs | 2 | 1 | 1 | 0 | 0 | 2 | 0 | 2 (0) | yes |  |  |
 | kernel/actor_system/weak_actor_system.rs | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 (0) |  |  |  |
 | kernel/dispatch/blocking_bounded_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 9 | 9 (0) |  |  |  |
-| kernel/dispatch/bounded_control_aware_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
-| kernel/dispatch/bounded_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
+| kernel/dispatch/message_queue/bounded_control_aware.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
+| kernel/dispatch/message_queue/bounded.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
 | kernel/dispatch/control_aware_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 5 | 5 (0) |  |  |  |
 | kernel/dispatch/logger_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 3 | 3 (0) |  |  |  |
 | kernel/dispatch/mailbox.rs | 0 | 0 | 0 | 1 | 0 | 0 | 17 | 17 (0) |  |  |  |

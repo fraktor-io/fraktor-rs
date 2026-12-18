@@ -111,7 +111,9 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
         || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    # Successful runs take up to about 19 min, and a run whose 2.1 GB Layer 1
+    # restore fails after 10 min can take about 27 min (#1335).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 

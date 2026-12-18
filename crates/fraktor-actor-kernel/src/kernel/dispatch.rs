@@ -22,9 +22,6 @@
 
 mod acquire_cell;
 mod blocking_bounded_queue;
-mod bounded_control_aware_queue;
-mod bounded_priority_queue;
-mod bounded_queue;
 pub(crate) mod calling_thread;
 mod cause_origin;
 mod cell_slot;
@@ -47,7 +44,7 @@ pub(crate) mod mailbox;
 mod message_dispatcher;
 mod message_dispatcher_interceptor;
 mod message_priority;
-mod message_queue;
+pub mod message_queue;
 mod message_queue_factory;
 mod next;
 mod offer;
@@ -68,9 +65,6 @@ mod unstarted_queue;
 
 pub(crate) use acquire_cell::AcquireCell;
 pub use blocking_bounded_queue::BlockingBoundedQueue;
-pub use bounded_control_aware_queue::BoundedControlAwareQueue;
-pub use bounded_priority_queue::BoundedPriorityQueue;
-pub use bounded_queue::BoundedQueue;
 pub(crate) use cause_origin::CauseOrigin;
 pub(crate) use cell_slot::CellSlot;
 pub use classified_envelope::ClassifiedEnvelope;
@@ -92,7 +86,6 @@ pub use logger_queue::LoggerQueue;
 pub use message_dispatcher::MessageDispatcher;
 pub use message_dispatcher_interceptor::MessageDispatcherInterceptor;
 pub use message_priority::MessagePriority;
-pub use message_queue::MessageQueue;
 pub use message_queue_factory::MessageQueueFactory;
 pub(crate) use next::Next;
 pub(crate) use offer::Offer;

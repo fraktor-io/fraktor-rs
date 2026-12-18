@@ -27,7 +27,7 @@ use std::{
   time::Instant,
 };
 
-use fraktor_actor_adaptor_std::ThreadPoolExecutor;
+use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor;
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
 };
