@@ -17,6 +17,7 @@
 //! Clocks, timers, and timeouts the executor tracks for its actors.
 
 mod clock_generation;
+mod fsm_timers;
 mod not_influence_registry;
 mod not_influence_snapshot;
 mod receive_timeout;
@@ -25,6 +26,8 @@ mod reply_address;
 mod system_bound_deadline;
 
 pub(super) use clock_generation::ClockGeneration;
+pub(crate) use fsm_timers::{FsmClockSource, FsmTimerRequest};
+pub(super) use fsm_timers::{FsmScheduledTimer, FsmTimerSlot};
 pub(super) use not_influence_registry::NotInfluenceRegistry;
 pub(super) use not_influence_snapshot::NotInfluenceSnapshot;
 pub(super) use receive_timeout::{ReceiveTimeoutIndex, ReceiveTimeoutIndexed};

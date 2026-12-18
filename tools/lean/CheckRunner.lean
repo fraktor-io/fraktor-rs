@@ -20,14 +20,14 @@ theorem inventory_parity {ι : Type} (cargo nextest : ι → Presence)
 
 theorem cache_write_allowed (e : EventKind) (main : Bool)
     (h : evidence.cache_write_allowed e main = ok true) :
-    e = .Push ∧ main = true := by
+    (e = .Push ∨ e = .Schedule) ∧ main = true := by
   cases e <;> cases main <;> simp [evidence.cache_write_allowed] at h ⊢
 
 theorem cache_ref (event : EventKind) (refName : String)
     (h : evidence.cache_write_allowed event (decide (refName = "refs/heads/main")) = ok true) :
-    event = .Push ∧ refName = "refs/heads/main" := by
-  obtain ⟨push, main⟩ := cache_write_allowed _ _ h
-  exact ⟨push, of_decide_eq_true main⟩
+    (event = .Push ∨ event = .Schedule) ∧ refName = "refs/heads/main" := by
+  obtain ⟨onMain, main⟩ := cache_write_allowed _ _ h
+  exact ⟨onMain, of_decide_eq_true main⟩
 
 theorem passes (t l : Status) (h : evidence.evidence_verdict t l = ok .Accept) :
     t = .Pass ∧ l = .Pass := by

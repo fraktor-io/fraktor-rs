@@ -92,7 +92,9 @@ impl Cli {
       .expect("retry summary");
     assert!(started.elapsed().as_millis() as u64 >= waited, "the run waited less than it reports");
     let stderr = r.log("stderr");
-    let result = if ok {
+    let result = if ok && r.log("stdout").contains("::warning::") {
+      "unconfirmed"
+    } else if ok {
       "ok"
     } else if stderr.contains("Error: GitHub request timed out") {
       "timedOut"
@@ -100,8 +102,6 @@ impl Cli {
       "fatal"
     } else if stderr.contains("interrupted or rate limited") {
       "transient"
-    } else if stderr.contains("deferred, rejected or unconfirmed") {
-      "unconfirmed"
     } else {
       panic!("unexpected failure: {stderr}")
     };

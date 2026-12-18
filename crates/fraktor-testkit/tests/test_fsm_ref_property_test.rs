@@ -41,8 +41,10 @@ use std::sync::Mutex;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{
-  ActorContext, CurrentState, Fsm, FsmState, FsmView, StateTimeout, SubscribeTransitionCallBack, Transition,
-  FSM_TIMER_MAX_DELAY,
+  fsm::{
+    CurrentState, Fsm, FsmState, FsmView, StateTimeout, SubscribeTransitionCallBack, Transition, FSM_TIMER_MAX_DELAY,
+  },
+  ActorContext,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;

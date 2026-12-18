@@ -28,8 +28,9 @@ use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::DeadLetter, ActorContext, Fsm, FsmState, FsmTimeout, FsmView, Props, ReceiveTimeout,
-  ReceiveTimeoutSetting, StateTimeout,
+  dead_letter::DeadLetter,
+  fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout},
+  ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

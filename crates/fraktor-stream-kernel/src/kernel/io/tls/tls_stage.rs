@@ -33,7 +33,7 @@ use crate::kernel::{
   graph_ops::{BidiShape, FlowShape, GraphStage, Inlet, Outlet},
   io::port_call,
   operators::SharedCore,
-  stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::Arc,
   traversal::NotUsed,
 };
