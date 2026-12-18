@@ -11,10 +11,11 @@ mod claude_review;
 mod crate_boundary;
 mod envelope;
 mod fsm_timer_scan;
-mod md_links;
 mod mbt_negative;
+mod md_links;
 mod merge_group_gate;
 mod quint_shards;
+mod trace_read;
 use xtask_domain::selection::{select, Change};
 
 fn oid(s: &str) -> bool {
@@ -118,6 +119,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("crate-boundary")) {
     return crate_boundary::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("trace-read")) {
+    return trace_read::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("mbt-negative")) {
     return mbt_negative::execute(&args).map_err(|e| eprintln!("{e}")).ok();

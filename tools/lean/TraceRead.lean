@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: Apache-2.0
+import TraceRead.Funs
+
+open Aeneas Aeneas.Std Result
+open trace_read_domain trace_read_domain.context trace_read_domain.observation
+
+namespace TraceRead
+
+theorem ambiguous_stops (c : Context) (o : Observation) :
+    follow c o false = ok none := by rfl
+
+theorem fixture_reachability :
+    follow .Fixture .Helper true = ok (some .Fixture) ∧
+    follow .Fixture .Binding true = ok (some .Fixture) ∧
+    reads .Fixture .Include true = ok true := by
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem argument_scope :
+    follow .Argument .Binding true = ok (some .Argument) ∧
+    follow .Argument .Helper true = ok (some .Quint) ∧
+    follow .Quint .Binding true = ok none := by
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem exact_read (c : Context) (o : Observation) (same : Bool) :
+    reads c o same = ok true ↔ same = true ∧
+      ((c = .Fixture ∧ o = .Include) ∨ (c = .Argument ∧ o = .Literal)) := by
+  cases c <;> cases o <;> cases same <;> simp [reads]
+
+theorem named_config_first_only :
+    argument .Quint .NamedConfig true = ok .Argument ∧
+    argument .Quint .NamedConfig false = ok .Quint ∧
+    argument .Argument .NamedConfig false = ok .Quint := by
+  exact ⟨rfl, rfl, rfl⟩
+
+end TraceRead

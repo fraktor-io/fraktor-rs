@@ -295,6 +295,21 @@ theorem count_eq_zero : «admit» + admit' + Nat.admit (0 : Nat) + sorry₂ + «
             del replay["fixture"]
         self.write_replays()
 
+    def test_named_mbt_config_reads_a_const_spec(self):
+        self.use_quint_connect_replay("SPEC")
+        source = self.root / REPLAY
+        code = source.read_text(encoding="utf-8").replace("run_mbt(", "named_mbt_config(")
+        self.write(REPLAY, 'const SPEC: &str = "specs/counter.qnt";\n' + code)
+        result = self.run_gate()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_named_mbt_config_does_not_read_the_run_name_as_a_spec(self):
+        self.use_quint_connect_replay('"specs/other.qnt"')
+        source = self.root / REPLAY
+        code = source.read_text(encoding="utf-8").replace("run_mbt(", "named_mbt_config(")
+        self.write(REPLAY, code.replace("crates/demo/specs/other.qnt", "specs/counter.qnt"))
+        self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
+
     def test_a_relative_spec_path_from_the_crate_reads_the_trace(self):
         self.use_quint_connect_replay('"specs/counter.qnt"')
         result = self.run_gate()
