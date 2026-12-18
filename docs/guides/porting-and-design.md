@@ -58,6 +58,8 @@ For the foundational semantics-first rule and ownership model summary, see [port
 - **Unbounded durations (`Duration.Inf`, `MinusInf`, `Undefined`)**: Do not build a generic infinite-duration algebra type; express unbounded states with context-specific types (such as `Option<Duration>` or dedicated enums like `AskDeadline` and `PrettyDurationInput`).
 - **Call-by-name and reflection**: Map call-by-name parameters to lazy `FnOnce() -> A` closures. Map `classOf[...]` and reflective constructor or extension lookups to typed closures (`Props::new`) or `TypeId` keys; format JVM class names (`getClass` / `Class.toString`) as `"class "` followed by `core::any::type_name::<T>()`.
 - **Sentinel returns and object identity**: Map `-1` "not found" returns to `Option::None`, `AtomicBoolean` + monitor locks to `core::sync::atomic::AtomicBool` + `spin::Mutex<()>`, and `Throwable` identity (`assertSame`) to `Arc::ptr_eq` on `Arc<dyn Any + Send + Sync>`.
+- When porting a Pekko supervision decider, return `Directive::Escalate` for causes the partial function leaves unmatched.
+  A Rust `Decider` must return a directive for every `FailureCause`.
 
 ## 4. Criteria for Excluding Java / Scala-Specific Cases
 
