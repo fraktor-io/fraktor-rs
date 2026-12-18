@@ -285,10 +285,12 @@ impl EventStream {
   /// Records that `Child` is a subclass of `Parent`.
   ///
   /// Rust has no run-time class hierarchy, so a stream declares the links that
-  /// Pekko reads from `Class.isAssignableFrom`. `Parent` may be an unsized trait
-  /// object, which names one channel for every type declared below it;
-  /// [`EventStream::new`] already declares `Error`, `Warning`, `Info`, and
-  /// `Debug` under `dyn LogEvent`, so only further event kinds need a call here.
+  /// Pekko reads from `Class.isAssignableFrom` (an environment difference,
+  /// `docs/pekko-differences/570-event-stream-declare-subclass.yaml`, #570).
+  /// `Parent` may be an unsized trait object, which names one channel for every
+  /// type declared below it; [`EventStream::new`] already declares `Error`,
+  /// `Warning`, `Info`, and `Debug` under `dyn LogEvent`, so only further event
+  /// kinds need a call here.
   pub fn declare_subclass<Child: 'static, Parent: ?Sized + 'static>(&self) {
     self.bus.declare_subclass(EventClass::of::<Child>(), EventClass::of::<Parent>());
   }
