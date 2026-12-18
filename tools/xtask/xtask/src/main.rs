@@ -8,6 +8,7 @@ use std::{
 mod check;
 mod check_workflows;
 mod envelope;
+mod mbt_negative;
 mod merge_group_gate;
 use xtask_domain::selection::{select, Change};
 
@@ -102,6 +103,9 @@ fn run() -> Option<()> {
   }
   if args.first().is_some_and(|s| s == "check-workflows") {
     return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("mbt-negative")) {
+    return mbt_negative::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();
