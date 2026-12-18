@@ -137,11 +137,15 @@ fn measure(checkout: &Path, files: &[(PathBuf, PathBuf)], workspace: &Workspace)
 }
 
 // Rows are keyed by paths relative to the checkout, so a `tools/syn-check` inside another
-// checkout would let its own lock repeat rows of the real one under a mirrored path.
-fn refuse_nested(checkout: &Path) -> Result<(), RunError> {
+// checkout would let its own lock repeat rows of the real one under a mirrored path. A
+// directory taken as a checkout only because it holds `crates` belongs to the outer checkout.
+fn unique_checkout(checkout: PathBuf) -> Result<PathBuf, RunError> {
   let Some(outer) = checkout.ancestors().skip(1).find(|dir| dir.join("tools/syn-check").is_dir()) else {
-    return Ok(());
+    return Ok(checkout);
   };
+  if !checkout.join("tools/syn-check").is_dir() {
+    return Ok(outer.to_path_buf());
+  }
   let message = format!(
     "{} has its own tools/syn-check inside the checkout {}; a checkout holds one complexity lock, so delete the nested tools/syn-check",
     checkout.display(),
@@ -159,10 +163,10 @@ pub(crate) fn check(
   let mut checkouts = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
   for root in roots.iter().filter(|p| p.exists()) {
     let absolute = canonical(root)?;
-    let checkout = checkout_root(&absolute).to_path_buf();
-    refuse_nested(&checkout)?;
+    let checkout = unique_checkout(checkout_root(&absolute).to_path_buf())?;
     checkouts.entry(checkout).or_default().push(root.clone());
   }
+  let lock_label = custom.map_or_else(|| LOCK.to_string(), |path| path.display().to_string());
   let mut findings = Vec::new();
   for (checkout, scopes) in checkouts {
     let (base, cand) = ratchet(&checkout, custom)?;
@@ -178,12 +182,12 @@ pub(crate) fn check(
         scores.entry(key.clone()).or_default();
       }
     }
-    findings.extend(report(scores, &base, &cand));
+    findings.extend(report(scores, &base, &cand, &lock_label));
   }
   Ok(findings)
 }
 
-fn report(scores: Scores, base: &Rows, cand: &Rows) -> Vec<Violation> {
+fn report(scores: Scores, base: &Rows, cand: &Rows, lock: &str) -> Vec<Violation> {
   let mut findings = Vec::new();
   for (key, measured) in scores {
     let row = cand.get(&key).copied();
@@ -200,7 +204,7 @@ fn report(scores: Scores, base: &Rows, cand: &Rows) -> Vec<Violation> {
       continue;
     }
     let tracked = row.and_then(|row| row.issue).map(|issue| format!(" (tracked in #{issue})")).unwrap_or_default();
-    let (action, help) = explain(verdict, &facts, &measured.lines);
+    let (action, help) = explain(verdict, &facts, &measured.lines, lock);
     findings.push(Violation {
       rule: ID.into(),
       message: format!("{} {}: {score}, {action}{tracked}", key.1, name(key.2)),
@@ -212,29 +216,30 @@ fn report(scores: Scores, base: &Rows, cand: &Rows) -> Vec<Violation> {
   findings
 }
 
-fn explain(verdict: Verdict, facts: &FuncFacts, lines: &[usize]) -> (String, String) {
+// `lock` is the lock the finding is judged against: the checkout's own, or `--complexity-baseline`.
+fn explain(verdict: Verdict, facts: &FuncFacts, lines: &[usize], lock: &str) -> (String, String) {
   let cap = facts.cand_cap.unwrap_or_default();
   match verdict {
     | Verdict::Clean | Verdict::Overflow | Verdict::Growth => {
       let action =
         if verdict == Verdict::Growth { format!("exceeds lock {cap}") } else { format!("limit {}", facts.limit) };
-      (action, HELP.to_string())
+      (action, HELP.replace(LOCK, lock))
     },
     | Verdict::Stale => (
       format!("remove stale lock {cap}"),
-      format!("Delete this obsolete row from `{LOCK}` because the function is gone or within the default limit."),
+      format!("Delete this obsolete row from `{lock}` because the function is gone or within the default limit."),
     ),
     | Verdict::Tighten => (
       format!("lower lock {cap}"),
-      format!("Lower this row's cap to {} in `{LOCK}` so the complexity ratchet stays tight.", facts.score),
+      format!("Lower this row's cap to {} in `{lock}` so the complexity ratchet stays tight.", facts.score),
     ),
     | Verdict::NewRow => (
       format!("new lock {cap} absent from the base lock"),
-      format!("Delete this row from `{LOCK}` and split the function instead; a change can only shrink or remove rows."),
+      format!("Delete this row from `{lock}` and split the function instead; a change can only shrink or remove rows."),
     ),
     | Verdict::RaisedRow => (
       format!("raised lock {cap} above the base lock {}", facts.base_cap.unwrap_or_default()),
-      format!("Restore this row in `{LOCK}` to at most its base cap and split the function instead."),
+      format!("Restore this row in `{lock}` to at most its base cap and split the function instead."),
     ),
     | Verdict::SharedRow => (
       format!(
@@ -243,7 +248,7 @@ fn explain(verdict: Verdict, facts: &FuncFacts, lines: &[usize]) -> (String, Str
         lines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
       ),
       format!(
-        "A locked function keeps a single definition: rename the new same-named function, or bring the locked function within the limit and delete its rows from `{LOCK}`."
+        "A locked function keeps a single definition: rename the new same-named function, or bring the locked function within the limit and delete its rows from `{lock}`."
       ),
     ),
   }

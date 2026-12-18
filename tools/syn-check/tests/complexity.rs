@@ -399,3 +399,80 @@ fn a_checkout_inside_another_checkout_is_refused() {
   let report = String::from_utf8(outer.stdout).unwrap();
   assert!(report.contains(&format!("{nested}:1:1: function-complexity: deep cyclomatic: 17, limit 15")), "{report}");
 }
+
+// The forms of the third review: type positions and patterns inside a function body count
+// toward the enclosing function. `pick` alone scores cyclomatic 17 and cognitive 16.
+#[test]
+fn type_positions_and_patterns_inside_a_body_are_measured() {
+  let pick = format!("{{ const fn pick(a: bool) -> usize {{ {}1 }} pick(true) }}", "if a {} ".repeat(16));
+  let forms = [
+    ("form_a", 17, 48, format!("fn form_a() -> usize {{ let f = |a: [u8; {pick}]| a.len(); f([0; 16]) }}")),
+    ("form_b", 17, 48, format!("fn form_b() -> usize {{ let f = || -> [u8; {pick}] {{ [0; 16] }}; f().len() }}")),
+    (
+      "form_c",
+      17,
+      48,
+      format!("fn form_c() -> usize {{ fn inner(a: [u8; {pick}]) -> usize {{ a.len() }} inner([0; 16]) }}"),
+    ),
+    (
+      "form_d",
+      19,
+      49,
+      format!(
+        "fn form_d(w: Option<[u8; 16]>) -> usize {{ match w {{ Option::<[u8; {pick}]>::Some(v) => v.len(), None => 0 }} }}"
+      ),
+    ),
+    (
+      "form_e",
+      18,
+      33,
+      format!(
+        "struct W<const N: usize>(usize);\nfn form_e() -> usize {{ let mut t = 0; for W::<{pick}>(v) in [W::<16>(1)] {{ t += v; }} t }}"
+      ),
+    ),
+  ];
+  for (name, cyclomatic, cognitive, text) in forms {
+    let root = fixture("", &[(FRESH, &format!("{text}\n"))]);
+    let args = [&RULE[..], &["--complexity-baseline", "own.lock", "--format", "text", FRESH]].concat();
+    let output = syn_check(&root, &args);
+    fs::remove_dir_all(root).unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    let line = report.lines().filter(|line| line.contains("function-complexity:")).collect::<Vec<_>>();
+    let at = if name == "form_e" { 2 } else { 1 };
+    assert_eq!(
+      line,
+      [
+        format!("{FRESH}:{at}:1: function-complexity: {name} cyclomatic: {cyclomatic}, limit 15"),
+        format!("{FRESH}:{at}:1: function-complexity: {name} cognitive: {cognitive}, limit 15"),
+      ],
+      "{text}"
+    );
+  }
+}
+
+// A directory taken as a checkout only because it holds `crates` belongs to the outer checkout.
+#[test]
+fn a_crate_holding_a_crates_directory_is_judged_in_the_outer_checkout() {
+  let nested = "crates/outer/crates/inner/src/lib.rs";
+  let root = fixture("", &[(nested, &format!("fn deep(x: Option<u32>) -> Option<u32> {{ {}x }}\n", questions(16)))]);
+  fs::create_dir_all(root.join("tools/syn-check")).unwrap();
+  fs::write(root.join(LOCK), "").unwrap();
+  let output = syn_check(&root, &[&RULE[..], &["--format", "text", "crates/outer"]].concat());
+  fs::remove_dir_all(root).unwrap();
+  assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
+  let report = String::from_utf8(output.stdout).unwrap();
+  assert!(report.contains(&format!("{nested}:1:1: function-complexity: deep cyclomatic: 17, limit 15")), "{report}");
+}
+
+#[test]
+fn findings_judged_against_a_baseline_name_that_lock() {
+  let text = format!("fn deep(x: Option<u32>) -> Option<u32> {{ {}x }}\n", questions(16));
+  let root = fixture(&format!("{FRESH} deep cyclomatic 18\n"), &[(FRESH, &text)]);
+  let output =
+    syn_check(&root, &[&RULE[..], &["--complexity-baseline", "own.lock", "--format", "json", FRESH]].concat());
+  fs::remove_dir_all(root).unwrap();
+  let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+  let finding = &report["violations"][0];
+  assert_eq!(finding["message"], "deep cyclomatic: 17, lower lock 18");
+  assert_eq!(finding["help"], "Lower this row's cap to 17 in `own.lock` so the complexity ratchet stays tight.");
+}

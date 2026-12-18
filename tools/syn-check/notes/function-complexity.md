@@ -8,12 +8,12 @@ The rule caps the cyclomatic and the cognitive complexity of every production fu
 
 - Free functions, inherent and trait impl methods, and trait default methods.
 - `const` and `static` initializers, and associated `const` initializers in impls and traits, that hold a branch. They are scored like a function body named after the item (`_` for `const _`, `Type::NAME` for an associated const), so a function, an impl, or a closure written inside them counts.
-- A function, impl, or module written inside a function body counts toward the enclosing function.
+- A function, impl, or module written inside a function body counts toward the enclosing function. So do types and patterns inside the body: closure parameter and return types, the signature of a nested function, `match` arm patterns, and `for` loop patterns.
 - Constant expressions outside bodies: array lengths, enum discriminants, and const generic arguments and defaults, wherever they appear in a signature, a field, a type alias, an impl header, or an associated type.
   - Those in a function signature count toward the function.
   - Those in the type of a `const` or `static` count toward its initializer.
   - Those in a struct, enum, union, type alias, trait, impl, or `extern` block are scored under the item's name, or the self type's name for an impl.
-  - A function, impl, or closure written inside such an expression therefore counts.
+  - A function, impl, or closure written inside such an expression therefore counts. It is entered one nesting level deeper than a plain item, so its cognitive score is higher than the same function written as an item. The gate errs on the strict side.
 - Only `prod` scope, as `syn-check metrics` defines it. Files named `tests.rs`, `*_test.rs`, or `*_tests.rs`, files under a `tests`, `examples`, or `benches` directory, `#[cfg(test)]` files, modules, and impls, and `#[test]` functions are not measured.
 - The scope is decided on the repository-relative path, so a checkout below a directory named `tests` is still measured.
 - A function is named as the metrics report names it: `name` for a free function and `Type::name` for a method. Functions that share a name in one file, such as `from` in two `From` impls, count as the highest score among them, and a finding points at the definition with that score.
@@ -40,7 +40,7 @@ The optional fifth field names the issue that burns the row down and is quoted i
 
 `SharedRow` stops a new function from hiding under an existing row, including a swap in which the original is hollowed out and a same-named function takes over its scores. The message lists the line of every definition.
 
-`NewRow` and `RaisedRow` are reported by the base checker only. CI's `syn checker at the base` step builds the checker of the base commit, which embeds that commit's `complexity.lock`, and runs it on the candidate checkout. The candidate's own checker reports the other verdicts. `--complexity-baseline <path>` judges an external source tree against an independent lock, and is refused with exit status 2 inside a checkout that has `tools/syn-check/complexity.lock`. A checkout that has `tools/syn-check` but no `complexity.lock` fails with exit status 2. A checkout must be unique: if the scanned checkout lies inside another directory that holds `tools/syn-check`, the scan fails with exit status 2, because a nested lock could repeat rows of the real lock under a mirrored path.
+`NewRow` and `RaisedRow` are reported by the base checker only. CI's `syn checker at the base` step builds the checker of the base commit, which embeds that commit's `complexity.lock`, and runs it on the candidate checkout. The candidate's own checker reports the other verdicts. `--complexity-baseline <path>` judges an external source tree against an independent lock, and is refused with exit status 2 inside a checkout that has `tools/syn-check/complexity.lock`. A checkout that has `tools/syn-check` but no `complexity.lock` fails with exit status 2. A checkout must be unique: if the scanned checkout has its own `tools/syn-check` and lies inside another directory that holds `tools/syn-check`, the scan fails with exit status 2, because a nested lock could repeat rows of the real lock under a mirrored path. This also refuses a git worktree or clone kept inside the main checkout; keep such copies outside it. A crate that merely contains a `crates` directory is judged in the outer checkout.
 
 ## Verification
 
@@ -64,6 +64,8 @@ A row names the file and the function, so it cannot follow a moved or renamed fu
 - The calculator has no type information and does not expand macros. Code inside a macro call or a `macro_rules!` expansion is not scored, including code added inside a locked function.
 - Production code in a file whose path the scope rule reads as test code is not scored. This covers a `*_test.rs` file, or a file under a `tests`, `examples`, or `benches` directory, wired by a plain `mod` without `#[cfg(test)]`. Making such files reachable only through `#[cfg(test)]` belongs to `tests-location`.
 - `let … else` is not counted as a branch.
+- Syntax that `syn` returns as unparsed tokens is not scored. The known case is a `safe fn` or `safe static` in an `unsafe extern` block.
+- An impl whose self type is not a path, such as an array, is reported under the self type's tokens with spaces removed. Such a name cannot be written in a lock row, so the finding cannot be locked.
 - A row is a budget attached to a name. If the locked function is renamed away and brought within the limit, a new function may take the name at no more than the row's caps.
 
 ## When it landed

@@ -520,6 +520,7 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
       | Expr::ForLoop(expr_for) => {
         self.cyclomatic += 1;
         self.cognitive += 1 + self.nesting;
+        self.visit_pat(&expr_for.pat);
         self.visit_expr(&expr_for.expr);
         self.nesting += 1;
         self.visit_block(&expr_for.body);
@@ -549,6 +550,7 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
           if !is_unguarded_wildcard {
             self.cyclomatic += 1;
           }
+          self.visit_pat(&arm.pat);
           if let Some((_, guard)) = &arm.guard {
             self.visit_expr(guard);
           }
@@ -558,6 +560,10 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
       },
       | Expr::Closure(expr_closure) => {
         self.nesting += 1;
+        for input in &expr_closure.inputs {
+          self.visit_pat(input);
+        }
+        self.visit_return_type(&expr_closure.output);
         self.visit_expr(&expr_closure.body);
         self.nesting -= 1;
       },
@@ -599,6 +605,7 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
 
   fn visit_item_fn(&mut self, item_fn: &'ast syn::ItemFn) {
     self.nesting += 1;
+    self.visit_signature(&item_fn.sig);
     self.visit_block(&item_fn.block);
     self.nesting -= 1;
   }
