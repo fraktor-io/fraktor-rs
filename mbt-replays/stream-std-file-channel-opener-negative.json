@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt",
+  "source": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-adaptor-std",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-stream-adaptor-std",
+  "target": "std_file_channel_opener_mbt_test",
+  "test": "std_file_channel_opener_rejects_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_append_traces.json",
+    "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_directory_traces.json",
+    "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_exclusive_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

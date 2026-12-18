@@ -8478,7 +8478,7 @@ pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-code
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
-pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-std-file-channel-opener
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor
