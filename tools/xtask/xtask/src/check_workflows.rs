@@ -19,8 +19,6 @@ use workflows_domain::{
   DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT, SELECTED, SINGLE, TESTS,
 };
 
-mod pr_agent;
-
 type Check = Result<(), Box<dyn Error>>;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
@@ -288,9 +286,6 @@ fn validate(needs: Option<Value>) -> Check {
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
-    if name == "pr-agent.yml" {
-      pr_agent::check(&doc)?;
-    }
   }
   for (name, _) in EVENTS {
     if !Path::new(".github/workflows").join(name).is_file() {
@@ -317,18 +312,7 @@ fn events(name: &str, doc: &Value) -> bool {
   let Some(jobs) = doc["jobs"].as_object() else { return false };
   let expected = EVENTS.iter().find(|(file, _)| *file == name);
   let on = &doc["on"];
-  if name == "pr-agent.yml" {
-    if on
-      != &json!({"workflow_run":{"workflows":["PR-Agent Signal"],"types":["completed"]},"issue_comment":{"types":["created"]}})
-    {
-      return false;
-    }
-  } else if name == "pr-agent-signal.yml" {
-    // A Draft is reviewed when opened, so promoting it to Ready must not review the same head again.
-    if on != &json!({"pull_request":{"branches":["main"],"types":["opened","reopened"]}}) {
-      return false;
-    }
-  } else if expected.is_some() {
+  if expected.is_some() {
     let pr = &on["pull_request"];
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))

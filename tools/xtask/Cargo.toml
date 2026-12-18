@@ -28,10 +28,6 @@ path = "xtask/tests/signal_policy_mbt.rs"
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
-[[test]]
-name = "pr_agent_lifecycle_mbt"
-path = "xtask/tests/pr_agent_lifecycle_mbt.rs"
-
 [dependencies]
 serde_json = "1"
 
