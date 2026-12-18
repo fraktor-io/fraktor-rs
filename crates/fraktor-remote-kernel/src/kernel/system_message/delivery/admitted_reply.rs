@@ -16,7 +16,7 @@
 
 //! Reply admitted at receipt time with the peer UID observed when it was queued.
 
-use super::SystemMessageReply;
+use crate::kernel::system_message::SystemMessageReply;
 
 /// Reply accepted into the delivery stage's callback queue along with the peer UID at receipt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
