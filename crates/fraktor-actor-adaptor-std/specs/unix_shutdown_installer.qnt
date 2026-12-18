@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // #593, EARS-LC-019. Pekko v2.0.0 CoordinatedShutdown.scala:371-383 delegates
 // hook registration. This models the Unix adaptor's implementation of that
 // boundary. The installer lock serializes setup and hand-back. A hook may

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // ActorSystem name validation contract (GAP-LC-003, #132), from Pekko v2.0.0:
 // - ActorSystem.scala:837-840 (`ActorSystemImpl` constructor name check)

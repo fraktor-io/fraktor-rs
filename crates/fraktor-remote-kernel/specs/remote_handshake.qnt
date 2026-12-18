@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_handshake {
   // Handshake.scala:81-219,242-335 and Association.scala:289-328.
   // One association and one outbound lane. The peer and timer supply events.

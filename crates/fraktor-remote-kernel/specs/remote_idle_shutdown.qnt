@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_idle_shutdown {
   // Pekko v2.0.0 Artery outbound idle shutdown (Association.scala:549-760, 1210-1238) and
   // coordinated transport shutdown (ArteryTransport.scala:643-705) (#443).

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Clean-room Quint specification of SubSink / SubSource / SubSinkInlet / SubSourceOutlet
 // lifecycle, pre-materialization command buffering, subscription timeout (including late
 // subscription after timeout), parent shutdown delegation, and Rust 3-perspective abnormal

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Real-system typed `ActorContext::log()` and `set_logger_name` (#2037),
 // modeling Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala`

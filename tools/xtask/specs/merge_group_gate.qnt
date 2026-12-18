@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module merge_group_gate {
   type Scenario = {
     event: str,

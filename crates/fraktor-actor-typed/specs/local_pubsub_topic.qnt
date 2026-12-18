@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Local typed PubSub `Topic` subscription, publish, unsubscribe, subscriber
 // termination cleanup, receptionist registration/deregistration, and empty-topic
 // `Dropped` event publication (#432), modeling Pekko v2.0.0:

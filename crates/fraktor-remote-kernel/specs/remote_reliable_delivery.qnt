@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_reliable_delivery {
   // Pekko v2.0.0 `Endpoint.scala:236-585` and `ReliableDeliverySupervisorSpec.scala`.
   pure val CAPACITY: int = 4

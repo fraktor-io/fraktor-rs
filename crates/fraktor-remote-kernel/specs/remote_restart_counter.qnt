@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_restart_counter {
   // Pekko v2.0.0 `remote/src/main/scala/org/apache/pekko/remote/artery/RestartCounter.scala:32-61`.
   // Initial state: `State(0, now + restartTimeout)` (:35). On `restart()` (:48-61): if `now < deadline`

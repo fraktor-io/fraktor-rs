@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0: event/EventBus.scala (SubchannelClassification),
 // util/SubclassifiedIndex.scala (addKey and addValue), and event/Logging.scala (LoggingBus).
 // Fraktor declares subclass links explicitly and can restart an existing logger.

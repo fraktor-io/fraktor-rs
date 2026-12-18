@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0 sources: ActorSystem.scala:722-741,1090-1112,1199-1290
 // and ExtensionSpec.scala:71-110,123-162. Typed ExtensionsImpl.scala:88-137
 // describes the same publication and wake protocol. The classic latch and

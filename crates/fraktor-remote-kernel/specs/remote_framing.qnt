@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_framing {
   // TcpFraming.scala:59-72,92-140 and ArteryTcpTransport.scala:329-360.
   // A magic token represents four UTF-8 bytes. Body chunks retain their byte counts.

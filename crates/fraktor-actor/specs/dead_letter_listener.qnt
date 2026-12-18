@@ -1,3 +1,4 @@
+// spec-kind: interface
 module listener_lifecycle {
   type Lifecycle = {
     unlimited: bool,

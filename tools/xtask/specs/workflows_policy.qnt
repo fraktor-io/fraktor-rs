@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module workflows_policy {
   pure val clean = { scenario: "valid", steps: 24, distinct: 24, skipped: 0, write: true,
     push: true, main: true, digits: 40, pr: "pr", mq: "mq", fork: "hosted",

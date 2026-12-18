@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of a single GraphInterpreter connection's
 // port protocol including Stage 2 event chasing (Pekko v2.0.0,
 // commit 9fbd2283b1cf701c90a1223bf621942c191db61f).

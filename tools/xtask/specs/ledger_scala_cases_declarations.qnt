@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module ledger_scala_cases_declarations {
   // One line of a Scala original: `repeat` copies of a shape, optionally inside a comment, read
   // with a bound of `bound` character examinations per character of the input.

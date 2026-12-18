@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of the SinkRef sending stage
 // (SinkRefStageImpl: partner discovery, cumulative demand, sequenced sends,
 // completion before the partner connected, awaiting partner termination,

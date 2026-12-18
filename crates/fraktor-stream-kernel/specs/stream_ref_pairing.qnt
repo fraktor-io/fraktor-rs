@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of StreamRef pairing concerns:
 // single-use materialization claim, StreamRefResolver round trip, and the
 // concurrent cancel (SourceRef side) versus completion (SinkRef side) race

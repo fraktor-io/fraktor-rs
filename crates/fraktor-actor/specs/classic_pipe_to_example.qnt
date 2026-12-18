@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Pekko v2.0.0 InteractionPatternsSpec.scala:594-646, PipeToSupport.scala:31-35.
 // The default supervisor stops on Kill (FaultHandling.scala:220). For the restart
 // trace a one-for-one parent restarts the repository with one outstanding ask.

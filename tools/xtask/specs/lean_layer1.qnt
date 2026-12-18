@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The Lean proofs job's Lean thread count (#1336).
 module lean_layer1 {
   // `cpu.max`: `unlimited` is `max <period>`, otherwise `quota` microseconds per `period`.

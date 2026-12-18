@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Which of the secrets CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 an advisory Claude review tries, and
 // in what order: the registered keys rotated by one place every 60 seconds, then the remaining
 // registered keys while each failure is the key's own (authentication, rate limit, credit).
