@@ -135,6 +135,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 71 | `classic_mini_bank_account` | ミニアプリ：銀行口座（永続化なし・開設・入金・出金・残高不足と上限超過の拒否・照会・閉鎖） | 中級 | classic | Pekko 原典なし（fraktor の拡張） |
 | 72 | `classic_mini_chatroom` | ミニアプリ：チャットルーム（`ChatRoom`・`Session`・`Gabbler`、名前検証とブロードキャスト） | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala`（`#chatroom-protocol`, `#chatroom-behavior`, `#chatroom-gabbler`, `#chatroom-main`） |
 | 73 | `classic_iot_tutorial` | IoT チュートリアル（階層・`IotSupervisor`・`Device`・`DeviceGroup`・`DeviceManager`・`DeviceGroupQuery`） | 応用 | classic | `docs/src/test/scala/docs/tutorial_1/`〜`tutorial_5/` |
+| 74 | `typed_standalone_ask` | アクターシステムの外部からスタンドアロン `AskPattern::ask` で型付き応答を問い合わせ、成功応答と拒否応答を扱う | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#standalone-ask`） |
+| 75 | `typed_standalone_ask_with_status` | アクターシステムの外部からスタンドアロン `AskPattern::ask_with_status` で `StatusReply` の成功値と `ErrorMessage` 拒否理由を取り出す | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#standalone-ask-with-status`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -160,6 +162,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_scheduler` は `ActorContext::schedule_once`・`Scheduler::schedule_with_fixed_delay`・`Scheduler::schedule_at_fixed_rate`・キャンセル、および 0 周期・終了後スケジュールの拒否を確かめる（`cargo test -p fraktor-examples --test integration typed_scheduler`）。
 - `typed_graceful_stop` は `Shutdown` 前の仕事転送、停止中の仕事拒否、ワーカー終了後のコーディネーター停止、および `Shutdown` を無視するアクターでの `AskError::AskTimedOut` を確かめる（`cargo test -p fraktor-examples --test integration typed_graceful_stop`）。
 - `typed_receive_timeout` は初期タイムアウト設定、`Hello` での更新、`Ping` でのリセット、`IdleTimeout` 発火とキャンセル、および `cancel_receive_timeout` 後の古い `ReceiveTimeout` 破棄を確かめる（`cargo test -p fraktor-examples --test integration typed_receive_timeout`）。
+- `typed_standalone_ask_test` は `ActorTestKit` 上で `cookie_fabric` と `cookie_fabric_with_status` を起動し、スタンドアロン `AskPattern::ask` と `AskPattern::ask_with_status` の成功応答、上限（5 件以上）での拒否、および無応答アクターでの `AskError::AskTimedOut` を確かめる（`cargo test -p fraktor-examples --test typed_standalone_ask_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

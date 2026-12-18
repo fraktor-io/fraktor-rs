@@ -135,6 +135,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 71 | `classic_mini_bank_account` | Mini app: bank account (in-memory open, deposit, withdraw, overdraft/overflow rejection, query, close) | Intermediate | classic | None (fraktor extension) |
 | 72 | `classic_mini_chatroom` | Mini app: chat room (`ChatRoom`, `Session`, `Gabbler` with session validation and broadcast) | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala` (`#chatroom-protocol`, `#chatroom-behavior`, `#chatroom-gabbler`, `#chatroom-main`) |
 | 73 | `classic_iot_tutorial` | IoT tutorial (hierarchy, `IotSupervisor`, `Device`, `DeviceGroup`, `DeviceManager`, `DeviceGroupQuery`) | Applied | classic | `docs/src/test/scala/docs/tutorial_1/`–`tutorial_5/` |
+| 74 | `typed_standalone_ask` | Requesting a typed reply from outside the actor system with standalone `AskPattern::ask` and handling granted and rejected responses | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#standalone-ask`) |
+| 75 | `typed_standalone_ask_with_status` | Unwrapping successful `StatusReply` payloads and handling `ErrorMessage` rejections from outside the actor system with standalone `AskPattern::ask_with_status` | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#standalone-ask-with-status`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -160,6 +162,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_scheduler`: Exercises `ActorContext::schedule_once`, `Scheduler::schedule_with_fixed_delay`, `Scheduler::schedule_at_fixed_rate`, cancellation, and negative controls for zero period and post-shutdown scheduling (`cargo test -p fraktor-examples --test integration typed_scheduler`).
 - `typed_graceful_stop`: Verifies job forwarding before `Shutdown`, rejection of late jobs during shutdown, worker-before-coordinator termination, and `AskError::AskTimedOut` when an actor ignores `Shutdown` (`cargo test -p fraktor-examples --test integration typed_graceful_stop`).
 - `typed_receive_timeout`: Verifies initial timeout setup, timeout update on `Hello`, reset on `Ping`, firing and cancellation on `IdleTimeout`, and stale `ReceiveTimeout` discard after `cancel_receive_timeout` (`cargo test -p fraktor-examples --test integration typed_receive_timeout`).
+- `typed_standalone_ask_test`: Runs `cookie_fabric` and `cookie_fabric_with_status` under `ActorTestKit`, verifying standalone `AskPattern::ask` and `AskPattern::ask_with_status` success replies, threshold rejections (`>= 5`), and `AskError::AskTimedOut` on silent actors (`cargo test -p fraktor-examples --test typed_standalone_ask_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

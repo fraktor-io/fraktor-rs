@@ -71,6 +71,8 @@ pub mod typed_routers;
 #[cfg(feature = "std")]
 pub mod typed_scheduler;
 #[cfg(feature = "std")]
+pub mod typed_standalone_ask;
+#[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]
 pub mod typed_timer_buncher;
