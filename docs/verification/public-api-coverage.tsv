@@ -7655,6 +7655,7 @@ pub mod fraktor_actor_kernel::kernel::actor::logging::std_out	namespace
 pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
+pub mod fraktor_actor_kernel::kernel::actor::system_guardian	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support::fsm	namespace
 pub mod fraktor_actor_kernel::kernel::actor::timer	namespace
@@ -7916,7 +7917,6 @@ pub struct fraktor_actor_kernel::kernel::actor::LoggingSettings	gap-actor-execut
 pub struct fraktor_actor_kernel::kernel::actor::PoisonPill	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Props	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ReceiveTimeout	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::RegisterTerminationHook	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ResolveOneFuture	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::RouterConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::SchedulerSettings	gap-actor-executor
@@ -7925,8 +7925,6 @@ pub struct fraktor_actor_kernel::kernel::actor::StateTimeout	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Status	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::SubscribeTransitionCallBack	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Terminated	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::TerminationHook	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::TerminationHookDone	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Transition<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnhandledMessage	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnsubscribeTransitionCallBack	gap-actor-executor
@@ -8017,6 +8015,9 @@ pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureDescriptions
 pub struct fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorStrategy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::RestartLimit	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::system_guardian::RegisterTerminationHook	data-value
+pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHook	data-value
+pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHookDone	data-value
 pub struct fraktor_actor_kernel::kernel::actor::test_support::ActorHandle	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot<D>	data-value
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle<S, D>	data-value

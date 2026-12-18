@@ -83,7 +83,6 @@ mod receive;
 mod receive_timeout;
 mod receive_timeout_setting;
 mod receive_timeout_state;
-mod register_termination_hook;
 #[cfg(feature = "blocking-api")]
 mod resolve_one_error;
 #[cfg(feature = "blocking-api")]
@@ -98,9 +97,8 @@ mod state_timeout;
 mod status;
 mod subscribe_transition_call_back;
 pub mod supervision;
+pub mod system_guardian;
 mod terminated;
-mod termination_hook;
-mod termination_hook_done;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub mod test_support;
@@ -168,7 +166,6 @@ pub use receive::Receive;
 pub use receive_timeout::ReceiveTimeout;
 pub use receive_timeout_setting::ReceiveTimeoutSetting;
 pub(crate) use receive_timeout_state::ReceiveTimeoutState;
-pub use register_termination_hook::RegisterTerminationHook;
 #[cfg(feature = "blocking-api")]
 pub use resolve_one_error::ResolveOneError;
 #[cfg(feature = "blocking-api")]
@@ -183,8 +180,6 @@ pub use state_timeout::StateTimeout;
 pub use status::Status;
 pub use subscribe_transition_call_back::SubscribeTransitionCallBack;
 pub use terminated::Terminated;
-pub use termination_hook::TerminationHook;
-pub use termination_hook_done::TerminationHookDone;
 pub use transition::Transition;
 pub use unhandled_message::UnhandledMessage;
 pub use unsubscribe_transition_call_back::UnsubscribeTransitionCallBack;
