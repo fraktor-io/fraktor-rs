@@ -14,15 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Sans-IO remote watcher (`RemoteWatcher.scala`).
+//! Sans-IO remote watcher and remote death-watch coordinator
+//! (`RemoteWatcher.scala`, `RemoteDeathWatchSpec.scala`).
 
 mod actor_ref_id;
+mod death_watch_event;
+mod remote_death_watch;
 mod remote_watcher_state;
 mod watch_command;
 mod watcher_effect;
 mod watcher_stats;
 
 pub use actor_ref_id::RemoteActorRefId;
+pub use death_watch_event::DeathWatchEvent;
+pub use remote_death_watch::RemoteDeathWatch;
 pub use remote_watcher_state::RemoteWatcher;
 pub use watch_command::WatchCommand;
 pub use watcher_effect::WatcherEffect;
