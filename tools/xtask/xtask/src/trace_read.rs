@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve replay reads from Rust syntax without expanding macros or running the test.
+mod runner;
+
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
@@ -10,7 +12,7 @@ use serde::Deserialize;
 use syn::{
   punctuated::Punctuated,
   visit::{self, Visit},
-  Block, Expr, ExprCall, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Macro, Stmt, Token,
+  Block, Expr, ExprCall, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, Pat, Stmt, Token,
 };
 use trace_read_domain::{argument, follow, reads, Call, Context, Observation};
 
@@ -136,22 +138,22 @@ fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
 #[derive(Default)]
 struct Index<'a> {
   functions: BTreeMap<String, Option<&'a ItemFn>>,
-  bindings:  BTreeMap<String, Option<&'a Expr>>,
+  bindings:  BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
 }
 
 impl<'a> Index<'a> {
   fn collect(&mut self, items: &'a [Item]) {
     for item in items {
-      let (name, expr) = match item {
+      let (name, expr, string) = match item {
         | Item::Fn(f) => {
           self.functions.entry(f.sig.ident.to_string()).and_modify(|v| *v = None).or_insert(Some(f));
           continue;
         },
-        | Item::Const(c) => (&c.ident, &c.expr),
-        | Item::Static(s) => (&s.ident, &s.expr),
+        | Item::Const(c) => (&c.ident, &c.expr, runner::string_const(c)),
+        | Item::Static(s) => (&s.ident, &s.expr, None),
         | _ => continue,
       };
-      self.bindings.entry(name.to_string()).and_modify(|v| *v = None).or_insert(Some(expr));
+      self.bindings.entry(name.to_string()).and_modify(|v| *v = None).or_insert(Some((expr, string)));
     }
   }
 
@@ -166,7 +168,7 @@ impl<'a> Index<'a> {
       let mut scan =
         Scan { context, base, target: &target, index: self, pending: &mut pending, locals: Vec::new(), found: false };
       if binding {
-        if let Some(Some(expr)) = self.bindings.get(&key) {
+        if let Some(Some((expr, _))) = self.bindings.get(&key) {
           scan.visit_expr(expr);
         }
       } else if let Some(Some(f)) = self.functions.get(&key) {
@@ -180,37 +182,63 @@ impl<'a> Index<'a> {
   }
 }
 
+#[derive(Default)]
+struct Scope {
+  items:   BTreeMap<String, Option<Expr>>,
+  strings: BTreeMap<String, LitStr>,
+  configs: BTreeMap<String, bool>,
+}
+
 struct Scan<'a> {
   context: Context,
   base:    &'a Path,
   target:  &'a Path,
   index:   &'a Index<'a>,
   pending: &'a mut Vec<(String, Context, bool)>,
-  locals:  Vec<BTreeMap<String, Option<Expr>>>,
+  locals:  Vec<Scope>,
   found:   bool,
 }
 
 impl Scan<'_> {
+  fn same_path(&self, path: &LitStr) -> bool {
+    self.base.join(path.value()).canonicalize().is_ok_and(|p| p == self.target)
+  }
+
   fn record(&mut self, kind: Observation, path: &LitStr) {
-    let same = self.base.join(path.value()).canonicalize().is_ok_and(|p| p == self.target);
-    self.found |= reads(self.context, kind, same);
+    self.found |= reads(self.context, kind, self.same_path(path));
   }
 }
 
 impl<'ast> Visit<'ast> for Scan<'_> {
   fn visit_block(&mut self, block: &'ast Block) {
-    let mut locals = BTreeMap::new();
+    let mut locals = Scope::default();
     for stmt in &block.stmts {
-      let (name, expr) = match stmt {
-        | Stmt::Item(Item::Const(c)) => (&c.ident, &c.expr),
-        | Stmt::Item(Item::Static(s)) => (&s.ident, &s.expr),
+      let (name, expr, string) = match stmt {
+        | Stmt::Item(Item::Const(c)) => (&c.ident, &c.expr, runner::string_const(c)),
+        | Stmt::Item(Item::Static(s)) => (&s.ident, &s.expr, None),
         | _ => continue,
       };
-      locals.insert(name.to_string(), Some(*expr.clone()));
+      locals.items.insert(name.to_string(), Some(*expr.clone()));
+      if let Some(path) = string {
+        locals.strings.insert(name.to_string(), path.clone());
+      }
     }
     self.locals.push(locals);
     visit::visit_block(self, block);
     self.locals.pop();
+  }
+
+  fn visit_local(&mut self, local: &'ast Local) {
+    visit::visit_local(self, local);
+    let pat = match &local.pat {
+      | Pat::Type(typed) => typed.pat.as_ref(),
+      | other => other,
+    };
+    if let Pat::Ident(id) = pat {
+      let matches =
+        id.mutability.is_none() && local.init.as_ref().is_some_and(|init| self.config_matches_target(&init.expr));
+      self.locals.last_mut().unwrap().configs.insert(id.ident.to_string(), matches);
+    }
   }
 
   fn visit_item(&mut self, _: &'ast Item) {}
@@ -222,6 +250,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       let unique = path.path.segments.len() == 1 && self.index.functions.get(&name).is_some_and(Option::is_some);
       if let Some(next) = follow(self.context, Observation::Helper, unique) {
         self.pending.push((name.clone(), next, false));
+      }
+      if name == "run_test" && call.args.len() == 2 {
+        self.found |= self.config_matches_target(&call.args[1]);
       }
       if name == "named_mbt_config" {
         kind = Call::NamedConfig;
@@ -252,7 +283,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   fn visit_expr_path(&mut self, path: &'ast ExprPath) {
     if let Some(ident) = path.path.get_ident() {
       let name = ident.to_string();
-      if let Some(slot) = self.locals.iter_mut().rev().find_map(|scope| scope.get_mut(&name)) {
+      if let Some(slot) = self.locals.iter_mut().rev().find_map(|scope| scope.items.get_mut(&name)) {
         // Leave the name in scope while visiting its initializer to break cycles.
         if follow(self.context, Observation::Binding, slot.is_some()).is_some() {
           let expr = slot.take().unwrap();

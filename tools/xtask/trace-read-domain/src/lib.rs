@@ -3,11 +3,15 @@
 #![no_std]
 
 mod call;
+mod config_kind;
 mod context;
 mod observation;
+mod spec_source;
 pub use call::Call;
+pub use config_kind::ConfigKind;
 pub use context::Context;
 pub use observation::Observation;
+pub use spec_source::SpecSource;
 
 /// A helper starts its own body. A binding inherits its reference's context.
 pub fn follow(context: Context, observation: Observation, unique: bool) -> Option<Context> {
@@ -37,5 +41,22 @@ pub fn argument(context: Context, call: Call, first: bool) -> Context {
     | (_, Call::NamedConfig) if !first => Context::Quint,
     | (_, Call::Runner | Call::NamedConfig) => Context::Argument,
     | (_, Call::Other) => context,
+  }
+}
+
+/// Check the generator of the configuration consumed by run_test.
+pub fn configured_read(
+  context: Context,
+  runner: ConfigKind,
+  generator: ConfigKind,
+  source: SpecSource,
+  same_path: bool,
+) -> bool {
+  match (runner, generator) {
+    | (ConfigKind::Test, ConfigKind::Test) | (ConfigKind::Run, ConfigKind::Run) => match (context, source) {
+      | (Context::Fixture, _) | (_, SpecSource::Other) => false,
+      | _ => same_path,
+    },
+    | _ => false,
   }
 }

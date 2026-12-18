@@ -6,8 +6,11 @@
   "target_files": [
     "tools/xtask/trace-read-domain/src/lib.rs",
     "tools/xtask/trace-read-domain/src/call.rs",
+    "tools/xtask/trace-read-domain/src/config_kind.rs",
+    "tools/xtask/trace-read-domain/src/spec_source.rs",
     "tools/xtask/trace-read-domain/src/context.rs",
     "tools/xtask/trace-read-domain/src/observation.rs",
+    "tools/xtask/xtask/src/trace_read/runner.rs",
     "tools/xtask/xtask/src/trace_read.rs"
   ],
   "mode": "fixture",

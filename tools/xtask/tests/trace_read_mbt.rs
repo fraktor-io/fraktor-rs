@@ -6,6 +6,32 @@ use serde_json::{json, Value};
 use trace_read_domain::Context;
 use workflow_verify::xtask_cli;
 
+fn runner_source(route: &str, same: bool) -> (String, Context) {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let declaration = if route == "nonConst" { "static" } else { "const" };
+  let body = match route {
+    | "config" | "nonConst" => {
+      "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_string() } }; run_test(driver, config);"
+    },
+    | "quoted" => r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "trace.qnt".to_string() } });"#,
+    | "returned" => "run_test(driver, build());",
+    | "unusedConfig" => {
+      "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_string() } }; run_test(driver, other);"
+    },
+    | "wrongField" => {
+      r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "other.qnt".to_string(), seed: SPEC.to_string() } });"#
+    },
+    | "wrongType" => "run_test(driver, TestRunner { gen_config: Other { spec: SPEC.to_string() } });",
+    | _ => panic!("unknown config route {route}"),
+  };
+  let code = format!(
+    r#"{declaration} SPEC: &str = "{spec}";
+    fn build() -> Config<RunConfig> {{ Config {{ gen_config: RunConfig {{ spec: String::from(SPEC) }} }} }}
+    #[test] fn replay() {{ {body} }}"#
+  );
+  (code, Context::Quint)
+}
+
 fn source(route: &str, same: bool) -> (String, Context) {
   let array = r#"const DATA: [&str; 1] = [include_str!("trace.json")];"#;
   let spec = r#"const SPEC: &str = "trace.qnt";"#;
@@ -36,7 +62,7 @@ fn source(route: &str, same: bool) -> (String, Context) {
     | "named" => ("", r#"named_mbt_config("trace.qnt", "run", "seed");"#, Context::Quint),
     | "argument" => (spec, "assert_rejects_mutants::<Driver<Vec<u8>>>(SPEC);", Context::Quint),
     | "outside" => (spec, r#"check(SPEC); run_mbt("other.qnt");"#, Context::Quint),
-    | _ => panic!("unknown route {route}"),
+    | _ => return runner_source(route, same),
   };
   let code = format!("{items}\n#[test]\nfn replay() {{ {body} }}");
   (if same { code } else { code.replace("trace.", "other.") }, mode)

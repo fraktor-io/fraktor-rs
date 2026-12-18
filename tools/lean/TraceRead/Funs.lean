@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace trace_read_domain
 
 /-- [trace_read_domain::follow]:
-    Source: 'trace-read-domain/src/lib.rs', lines 13:0-23:1
+    Source: 'trace-read-domain/src/lib.rs', lines 17:0-27:1
     Visibility: public -/
 def follow
   (context : context.Context) (observation : observation.Observation)
@@ -53,7 +53,7 @@ def follow
   else ok none
 
 /-- [trace_read_domain::reads]:
-    Source: 'trace-read-domain/src/lib.rs', lines 26:0-31:1
+    Source: 'trace-read-domain/src/lib.rs', lines 30:0-35:1
     Visibility: public -/
 def reads
   (context : context.Context) (observation : observation.Observation)
@@ -76,7 +76,7 @@ def reads
     | observation.Observation.Literal => ok same_path
 
 /-- [trace_read_domain::argument]:
-    Source: 'trace-read-domain/src/lib.rs', lines 34:0-41:1
+    Source: 'trace-read-domain/src/lib.rs', lines 38:0-45:1
     Visibility: public -/
 def argument
   (context : context.Context) (call : call.Call) (first : Bool) :
@@ -100,5 +100,51 @@ def argument
       if first
       then ok context.Context.Argument
       else ok context.Context.Quint
+
+/-- [trace_read_domain::configured_read]:
+    Source: 'trace-read-domain/src/lib.rs', lines 48:0-62:1
+    Visibility: public -/
+def configured_read
+  (context : context.Context) (runner : config_kind.ConfigKind)
+  (generator : config_kind.ConfigKind) (source : spec_source.SpecSource)
+  (same_path : Bool) :
+  Result Bool
+  := do
+  match runner with
+  | config_kind.ConfigKind.Test =>
+    match generator with
+    | config_kind.ConfigKind.Test =>
+      match context with
+      | context.Context.Fixture => ok false
+      | context.Context.Quint =>
+        match source with
+        | spec_source.SpecSource.Literal => ok same_path
+        | spec_source.SpecSource.ConstStr => ok same_path
+        | spec_source.SpecSource.Other => ok false
+      | context.Context.Argument =>
+        match source with
+        | spec_source.SpecSource.Literal => ok same_path
+        | spec_source.SpecSource.ConstStr => ok same_path
+        | spec_source.SpecSource.Other => ok false
+    | config_kind.ConfigKind.Run => ok false
+    | config_kind.ConfigKind.Other => ok false
+  | config_kind.ConfigKind.Run =>
+    match generator with
+    | config_kind.ConfigKind.Test => ok false
+    | config_kind.ConfigKind.Run =>
+      match context with
+      | context.Context.Fixture => ok false
+      | context.Context.Quint =>
+        match source with
+        | spec_source.SpecSource.Literal => ok same_path
+        | spec_source.SpecSource.ConstStr => ok same_path
+        | spec_source.SpecSource.Other => ok false
+      | context.Context.Argument =>
+        match source with
+        | spec_source.SpecSource.Literal => ok same_path
+        | spec_source.SpecSource.ConstStr => ok same_path
+        | spec_source.SpecSource.Other => ok false
+    | config_kind.ConfigKind.Other => ok false
+  | config_kind.ConfigKind.Other => ok false
 
 end trace_read_domain

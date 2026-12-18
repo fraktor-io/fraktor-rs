@@ -32,4 +32,11 @@ theorem named_config_first_only :
     argument .Argument .NamedConfig false = ok .Quint := by
   exact ⟨rfl, rfl, rfl⟩
 
+theorem configured_read_iff (c : Context) (r g : config_kind.ConfigKind)
+    (s : spec_source.SpecSource) (same : Bool) :
+    configured_read c r g s same = ok true ↔
+      ((r = .Test ∧ g = .Test) ∨ (r = .Run ∧ g = .Run)) ∧
+      c ≠ .Fixture ∧ s ≠ .Other ∧ same = true := by
+  cases r <;> cases g <;> cases c <;> cases s <;> simp [configured_read]
+
 end TraceRead

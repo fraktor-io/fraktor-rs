@@ -29,6 +29,15 @@ inductive call.Call where
 | Runner : call.Call
 | NamedConfig : call.Call
 
+/-- [trace_read_domain::config_kind::ConfigKind]
+    Source: 'trace-read-domain/src/config_kind.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive config_kind.ConfigKind where
+| Test : config_kind.ConfigKind
+| Run : config_kind.ConfigKind
+| Other : config_kind.ConfigKind
+
 /-- [trace_read_domain::context::Context]
     Source: 'trace-read-domain/src/context.rs', lines 4:0-8:1
     Visibility: public -/
@@ -47,5 +56,14 @@ inductive observation.Observation where
 | Binding : observation.Observation
 | Include : observation.Observation
 | Literal : observation.Observation
+
+/-- [trace_read_domain::spec_source::SpecSource]
+    Source: 'trace-read-domain/src/spec_source.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive spec_source.SpecSource where
+| Literal : spec_source.SpecSource
+| ConstStr : spec_source.SpecSource
+| Other : spec_source.SpecSource
 
 end trace_read_domain
