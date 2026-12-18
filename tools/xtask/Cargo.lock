@@ -673,6 +673,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pr-agent-eval-domain"
+version = "0.1.0"
+
+[[package]]
 name = "pr-readiness-domain"
 version = "0.1.0"
 
@@ -1328,6 +1332,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
+ "pr-agent-eval-domain",
  "pr-signal-yaml",
  "serde_json",
  "workflows-domain",
@@ -1345,6 +1350,7 @@ dependencies = [
  "check-domain",
  "coverage-domain",
  "md-5",
+ "pr-agent-eval-domain",
  "pr-readiness-domain",
  "pr-signal-yaml",
  "proc-macro2",

@@ -10,6 +10,7 @@
 
 - `xtask-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。Shared セレクタコア（`selection` / `graph` / `derive` / `evidence` の識別子束縛）を保持します。
 - `xtask`: 読み取り専用 CLI（`inventory` / `shadow` / `trees` / `compare`）とソース・マニフェスト走査（`syntax` / `augment`）。`xtask-domain` にのみ依存し、逆方向の依存は持ちません。
+- `pr-agent-eval-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。PR-Agent 評価ハーネス（#1118）の採点と判定の規則を保持します。アームの実行と採点は `xtask` の `pr-agent-eval` バイナリが行います。[pr-agent-eval/README.ja.md](pr-agent-eval/README.ja.md) を参照してください。
 
 ### 必須アーキテクチャ不変条件
 

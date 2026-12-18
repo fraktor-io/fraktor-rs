@@ -10,6 +10,7 @@ This workspace does not modify `.github/workflows/` and does not switch live CI 
 
 - `xtask-domain`: `#![no_std]` library with zero external dependencies. Owns the Shared selector core (`selection`, `graph`, `derive`, `evidence` identity binding).
 - `xtask`: read-only CLI (`inventory`, `shadow`, `trees`, `compare`) and source/manifest scanners (`syntax`, `augment`). Depends on `xtask-domain`, never the reverse.
+- `pr-agent-eval-domain`: `#![no_std]` library with zero external dependencies. Owns the scoring and decision rules of the PR-Agent evaluation harness (#1118). The `pr-agent-eval` binary of `xtask` runs and scores the arms. See [pr-agent-eval/README.md](pr-agent-eval/README.md).
 
 ### Mandatory Architectural Invariant
 

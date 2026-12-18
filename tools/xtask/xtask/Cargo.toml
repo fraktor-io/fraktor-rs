@@ -19,6 +19,7 @@ coverage-domain = { path = "../coverage-domain" }
 md-5 = "0.10.6"
 rustc-demangle = "0.1.28"
 pr-readiness-domain = { path = "../pr-readiness-domain" }
+pr-agent-eval-domain = { path = "../pr-agent-eval-domain" }
 pr-signal-yaml = { path = "../pr-signal-yaml" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 serde = { version = "1", features = ["derive"] }

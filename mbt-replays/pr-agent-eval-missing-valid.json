@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/pr_agent_eval.qnt",
+  "source": "tools/xtask/tests/pr_agent_eval_mbt.rs",
+  "layer": "domain",
+  "target_crate": "pr-agent-eval-domain",
+  "target_files": [
+    "tools/xtask/pr-agent-eval-domain/src/lib.rs",
+    "tools/xtask/xtask/src/bin/pr-agent-eval/score.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "pr_agent_eval_mbt",
+  "test": "rejects_arm_missing_labelled_valid_finding",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/pr_agent_eval.json",
+  "generator": "tools/xtask/examples/pr_agent_eval_trace.rs"
+}

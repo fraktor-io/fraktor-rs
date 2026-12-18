@@ -1,0 +1,23 @@
+{
+  "rust_paths": [
+    "tools/xtask/pr-agent-eval-domain/src/*",
+    "tools/xtask/specs/pr_agent_eval.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/PrAgentEval.lean",
+    "tools/lean/PrAgentEval/*"
+  ],
+  "axioms_file": "PrAgentEval/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/pr-agent-eval-domain",
+    "start_from": "crate::overlaps,crate::at_least_half,crate::per_pr_within,crate::wilson_lower_above_30,crate::verdict,crate::bar,crate::total,crate::spread,crate::adopt,crate::halves",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "PrAgentEval.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/PrAgentEval/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/PrAgentEval/Funs.lean"}
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Pure scoring and decision rules of the PR-Agent evaluation harness (#1118).
+[package]
+name = "pr-agent-eval-domain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]

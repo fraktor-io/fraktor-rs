@@ -1,0 +1,26 @@
+{"schema": "pr-agent-eval-manifest/v1", "repository": "fraktor-io/fraktor-rs", "pr_agent": "0.50.0", "runs": 3, "commands": ["review", "improve"], "tier1": [
+{"pr": 961, "commit": "5020b89798ec5eecbfe1024e5d4619b235a73ac3", "base": "fde43e411fd682eaece53eabc891dc1b88f62e7a", "control": false, "label_commits": ["5020b89798ec5eecbfe1024e5d4619b235a73ac3", "5e40eb0eefbda02f196b4144a8baf75526045043"]},
+{"pr": 935, "commit": "342dce76fffc0ca13c4810836a9feb660435b08e", "base": "463ea43e24df96d4cf6a57e5d51c77a1ee6b0783", "control": false},
+{"pr": 965, "commit": "05c4279ad6ebf613850804ddff3f4b7d4fa18394", "base": "0a326075de391fe4f2a000371f7e2bf5d780435a", "control": false},
+{"pr": 1048, "commit": "ddb41f006d91104582ca1c456eb62d2bd9345e86", "base": "4c754b627cd0700a5e03717f99228357689c6fcc", "control": false},
+{"pr": 929, "commit": "277d942d46f0d4c9652734d6200ac2ec5f5b1f8f", "base": "3d40d2692cf412765cecad55a3ed208c65b0967b", "control": false},
+{"pr": 956, "commit": "3ce00d6288babbdbc0d1cabf47ab5fa6be221894", "base": "613e1d1d4581f9ea597e60fe85c0dedd367ca564", "control": false},
+{"pr": 976, "commit": "c130c39f6a5c9ba2d81049180bc0c62f86b59034", "base": "81b2c2773c1f71bb2d94d06e46e5761ca8460534", "control": false},
+{"pr": 930, "commit": "a6c0a01e44a037c91e616d66f08eca8378e937ec", "base": "3d40d2692cf412765cecad55a3ed208c65b0967b", "control": false},
+{"pr": 967, "commit": "bd0dbaaf78e3fcbc96ffbb949a71908870551f0d", "base": "95333972cbb23d601e04b6b0546d63befcfb4c3b", "control": false},
+{"pr": 969, "commit": "cffaec596088ffb5a301031aef0ee208c65cf56a", "base": "95333972cbb23d601e04b6b0546d63befcfb4c3b", "control": false},
+{"pr": 972, "commit": "a978d6938fb0f147ad5612ac252412dc42ba4ab8", "base": "274e66fcd27367ad83ba6085b69e6dd11db5e85c", "control": false},
+{"pr": 987, "commit": "351ee6ddfc5179e7c88a6d31343399161ebae91a", "base": "08156759b3f22813bb6c20bf11317dc65e8023cc", "control": false},
+{"pr": 994, "commit": "1e006d70825b49bf5d7064243a3a6b6fdb70b64f", "base": "08156759b3f22813bb6c20bf11317dc65e8023cc", "control": false},
+{"pr": 958, "commit": "9fd899e7317376ae8a11118cbcd394b0ed3b7e63", "base": "613e1d1d4581f9ea597e60fe85c0dedd367ca564", "control": false},
+{"pr": 919, "commit": "3f8e5f1c33c079ee89be6735620bcf22c6bf622b", "base": "81b2c2773c1f71bb2d94d06e46e5761ca8460534", "control": true},
+{"pr": 971, "commit": "30d802318f55b71f1ed46a64aecc6705643ee9ff", "base": "274e66fcd27367ad83ba6085b69e6dd11db5e85c", "control": true},
+{"pr": 986, "commit": "1b36b5e4b2e9a6b930a6a5b475fe5c0605099f3f", "base": "08156759b3f22813bb6c20bf11317dc65e8023cc", "control": true}
+], "tier2": [
+{"pr": 938, "commit": "afdc32057d486d5670c4a069a1d06ffb36595f1a", "base": "463ea43e24df96d4cf6a57e5d51c77a1ee6b0783", "purpose": "valid finding F025"},
+{"pr": 939, "commit": "5c69b0870efa37af5a2a9322763d22e9bc501974", "base": "463ea43e24df96d4cf6a57e5d51c77a1ee6b0783", "purpose": "valid finding F031"},
+{"pr": 961, "commit": "5e40eb0eefbda02f196b4144a8baf75526045043", "base": "fde43e411fd682eaece53eabc891dc1b88f62e7a", "purpose": "valid finding F065", "label_commits": ["5e40eb0eefbda02f196b4144a8baf75526045043", "5020b89798ec5eecbfe1024e5d4619b235a73ac3"]},
+{"pr": 973, "commit": "8f985c5841d4ed60ca65516e3249a867ba018f8a", "base": "274e66fcd27367ad83ba6085b69e6dd11db5e85c", "purpose": "valid finding F086"},
+{"pr": 977, "commit": "d0fbebf270b115e3624a1f75c2f84e2b4513987d", "base": "81b2c2773c1f71bb2d94d06e46e5761ca8460534", "purpose": "valid finding F099"},
+{"pr": 1048, "commit": "be3954df4b54a3672236d5730927886b4e4c0cf3", "base": "4c754b627cd0700a5e03717f99228357689c6fcc", "purpose": "recall: commit Cursor Bugbot reviewed before its five accepted fixes", "recall": [{"path": "crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_core.rs", "lines": [434, 434], "defect": "Wrap handshake completion is ignored"}, {"path": "crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_core.rs", "lines": [390, 390], "defect": "NeedWrap unwrap drops plaintext"}, {"path": "crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_core.rs", "lines": [415, 415], "defect": "Empty unwrap resets reentry bound"}, {"path": "crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_core.rs", "lines": [178, 178], "defect": "Plaintext output demand is ignored"}, {"path": "crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_core.rs", "lines": [211, 211], "defect": "Pre-handshake plaintext dropped on cancel"}]}
+]}
