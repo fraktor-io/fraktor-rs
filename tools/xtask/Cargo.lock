@@ -1072,6 +1072,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
+name = "spec-kind-domain"
+version = "0.1.0"
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1430,6 +1434,7 @@ dependencies = [
  "selection-scope-domain",
  "serde",
  "serde_json",
+ "spec-kind-domain",
  "tempfile",
  "trace-read-domain",
  "veil-domain",
@@ -1470,6 +1475,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "shlex",
+ "spec-kind-domain",
  "syn 2.0.119",
  "tempfile",
  "toml",

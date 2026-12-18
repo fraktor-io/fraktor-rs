@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
+// What `xtask spec-kind` reports for a repository (docs/design/spec-kind.md, #1191).
+// The command is a tool, not a library crate under `crates/`, so this spec is a boundary spec.
+// The repository starts with two specs that declare `impl`. Each action changes one file: a new
+// spec, its header (`none` removes it), or a positive replay in `mbt-replays/`. `violations` and
+// `passes` are what the command reports for the result.
+module spec_kind {
+  // A replay names `lib-a` and, unless `extra` is empty, one more package.
+  type Replay = { spec: str, host: str, extra: str }
+  type Finding = { code: str, path: str }
+
+  pure val A = "crates/lib-a/specs/a.qnt"
+  pure val B = "crates/lib-a/specs/b.qnt"
+  pure val C = "crates/lib-b/specs/c.qnt"
+  pure val PATHS = Set(A, B, C)
+  // The library crates under `crates/`; the examples package and a tool are the other packages.
+  pure val LIBRARIES = Set("lib-a", "lib-b")
+  pure val EXTRAS = Set("", "lib-b", "demo-examples", "demo-tool")
+  pure val KINDS = Set("interface", "boundary", "impl")
+  pure val HEADERS = KINDS.union(Set("none"))
+  pure val HOSTS = Set("external", "in-crate")
+
+  // Path to `absent`, `none` (no header) or the declared kind.
+  var specs: str -> str
+  var replays: Set[Replay]
+  var violations: Set[Finding]
+  var passes: bool
+
+  pure def packages(r: Replay): Set[str] = if (r.extra == "") Set("lib-a") else Set("lib-a", r.extra)
+
+  pure def surface(r: Replay): str = if (packages(r).subseteq(LIBRARIES)) "public" else "internal"
+
+  // An in-crate replay is reported as in-crate even when it also names a package off the surface.
+  pure def replayCode(declared: str, r: Replay): str =
+    if (declared != "interface") ""
+    else if (r.host == "in-crate") "INTERFACE_REPLAY_IN_CRATE"
+    else if (surface(r) == "internal") "INTERFACE_REPLAY_OFF_SURFACE"
+    else ""
+
+  pure def found(files: str -> str, rs: Set[Replay]): Set[Finding] =
+    rs.filter(r => replayCode(files.get(r.spec), r) != "")
+      .map(r => { code: replayCode(files.get(r.spec), r), path: r.spec })
+      .union(PATHS.filter(p => files.get(p) == "none").map(p => { code: "KIND_UNDECLARED", path: p }))
+
+  action report(files: str -> str, rs: Set[Replay]): bool = all {
+    specs' = files,
+    replays' = rs,
+    violations' = found(files, rs),
+    passes' = (found(files, rs) == Set()),
+  }
+
+  action init = report(Map(A -> "impl", B -> "impl", C -> "absent"), Set())
+
+  action addSpec(p: str, declared: str): bool = all {
+    specs.get(p) == "absent",
+    report(specs.set(p, declared), replays),
+  }
+
+  action annotate(p: str, k: str): bool = all {
+    specs.get(p) != "absent",
+    report(specs.set(p, k), replays),
+  }
+
+  action addReplay(r: Replay): bool = all {
+    specs.get(r.spec) != "absent",
+    report(specs, replays.union(Set(r))),
+  }
+
+  action step = {
+    nondet p = PATHS.oneOf()
+    nondet k = HEADERS.oneOf()
+    nondet host = HOSTS.oneOf()
+    nondet extra = EXTRAS.oneOf()
+    any {
+      addSpec(p, k),
+      annotate(p, k),
+      addReplay({ spec: p, host: host, extra: extra }),
+    }
+  }
+
+  // An interface spec is replayed only from an external test crate.
+  val interfaceNeedsExternal = replays.forall(r =>
+    (specs.get(r.spec) == "interface" and r.host == "in-crate")
+      implies violations.contains({ code: "INTERFACE_REPLAY_IN_CRATE", path: r.spec }))
+  // An external replay of an interface spec names library crates under `crates/` only.
+  val interfaceNeedsLibraries = replays.forall(r =>
+    (specs.get(r.spec) == "interface" and r.host == "external" and not(packages(r).subseteq(LIBRARIES)))
+      implies violations.contains({ code: "INTERFACE_REPLAY_OFF_SURFACE", path: r.spec }))
+  // A boundary or impl spec admits every replay.
+  val replayFindingsEarned = violations.forall(v =>
+    Set("INTERFACE_REPLAY_IN_CRATE", "INTERFACE_REPLAY_OFF_SURFACE").contains(v.code)
+      implies specs.get(v.path) == "interface")
+  // Every spec without a header is reported, and only those.
+  val everySpecDeclared = PATHS.forall(p =>
+    (specs.get(p) == "none") iff violations.contains({ code: "KIND_UNDECLARED", path: p }))
+  // The command fails exactly when it reports a finding.
+  val passesIffClean = (passes == (violations == Set()))
+  val invariant = and {
+    interfaceNeedsExternal,
+    interfaceNeedsLibraries,
+    replayFindingsEarned,
+    everySpecDeclared,
+    passesIffClean,
+  }
+
+  run cleanTest =
+    init
+      .then(annotate(A, "interface"))
+      .then(addReplay({ spec: A, host: "external", extra: "lib-b" }))
+      .then(addReplay({ spec: B, host: "external", extra: "demo-examples" }))
+      .then(addSpec(C, "impl"))
+      .then(addReplay({ spec: C, host: "in-crate", extra: "demo-tool" }))
+      .then(addReplay({ spec: B, host: "in-crate", extra: "" }))
+      .expect(passes and invariant)
+
+  run inCrateInterfaceTest =
+    init
+      .then(annotate(A, "interface"))
+      .then(addReplay({ spec: A, host: "in-crate", extra: "" }))
+      .then(addReplay({ spec: A, host: "in-crate", extra: "demo-examples" }))
+      .then(annotate(A, "boundary"))
+      .expect(passes and invariant)
+
+  run examplesInterfaceTest =
+    init
+      .then(annotate(B, "interface"))
+      .then(addReplay({ spec: B, host: "external", extra: "demo-examples" }))
+      .then(addReplay({ spec: B, host: "external", extra: "demo-tool" }))
+      .then(annotate(B, "boundary"))
+      .expect(passes and invariant)
+
+  run undeclaredTest =
+    init
+      .then(addSpec(C, "none"))
+      .then(annotate(A, "none"))
+      .then(annotate(C, "interface"))
+      .then(addReplay({ spec: C, host: "external", extra: "lib-b" }))
+      .then(annotate(A, "impl"))
+      .expect(passes and invariant)
+}
