@@ -1059,7 +1059,11 @@
       "tools/lean/PipePoll/Proofs.lean#on_pending_poll_end_refines",
       "tools/lean/PipePoll/Proofs.lean#a_run_releases_only_when_stopped_during_its_poll"
     ],
+    "mbt": [
+      "pipe-poller"
+    ],
     "quint": [
+      "crates/fraktor-actor-typed/specs/pipe_poller.qnt#invariant",
       "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt#invariant"
     ],
     "scope": "pipe_to_self が送る future の poller の遷移。待っている poller だけが wake で1回分の poll を後の番へ渡し（通知をまとめる）、渡された番だけが poll し、poll 中の wake は失わずに次の番を渡し、done は done のまま。系の停止ではすべて done になり、poll 中でない future は今、poll 中の future は poll の終わりに解放する。"
