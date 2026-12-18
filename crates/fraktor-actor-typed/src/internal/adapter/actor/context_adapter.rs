@@ -54,8 +54,8 @@ use crate::{
   },
   internal::{
     adapter::{
-      carried::CarriedMessage, classic::ClassicRef, classic::ErasedClassicRef, logger::KernelActorLogger,
-      pipe::ParkedRun, pipe::PipePollActor, pipe::PipeToSelfPoller, ActorAdapterState, AdaptMessage,
+      actor::ActorAdapterState, carried::CarriedMessage, classic::ClassicRef, classic::ErasedClassicRef,
+      logger::KernelActorLogger, pipe::ParkedRun, pipe::PipePollActor, pipe::PipeToSelfPoller, AdaptMessage,
       AdaptWithRegisteredMessageAdapter, ErasedWatchMessage, KernelActorSystemView,
     },
     context::erased::{ErasedActorContext, ErasedTimerSchedulerView},
