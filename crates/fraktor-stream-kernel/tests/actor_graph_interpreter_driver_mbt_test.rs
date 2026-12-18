@@ -455,9 +455,11 @@ impl Harness {
 
   fn elapse_delay(&mut self) {
     let (sys, _, actor) = self.delayed.as_mut().expect("hosted delay");
-    self.m.clock_nanos.store(TIMER_DELAY.as_nanos() as u64, SeqCst);
     let deadline = Instant::now() + TestTime::dilated(WAIT);
     while !actor.is_terminated() && Instant::now() < deadline {
+      // The sink cancels during shell init, but the actor reads the clock for the deadline only
+      // on its first turn, so keep advancing until any deadline it recorded is due.
+      self.m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
       sys.run_until_idle();
       thread::sleep(TestTime::dilated(Duration::from_millis(2)));
     }
