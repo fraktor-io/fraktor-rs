@@ -20,9 +20,7 @@
 //! actor is a kernel actor that interprets its behavior, its context wraps
 //! the kernel's context, and its reference wraps the kernel's reference.
 
-mod actor_adapter;
-mod actor_adapter_state;
-mod actor_context_adapter;
+pub(crate) mod actor;
 mod adapt_message;
 mod adapt_with_registered_message_adapter;
 #[cfg(not(feature = "blocking-api"))]
@@ -36,9 +34,6 @@ pub(crate) mod pipe;
 pub(crate) mod supervision;
 mod typed_children;
 
-pub(crate) use actor_adapter::ActorAdapter;
-pub(crate) use actor_adapter_state::ActorAdapterState;
-pub(crate) use actor_context_adapter::ActorContextAdapter;
 pub(crate) use adapt_message::AdaptMessage;
 pub(crate) use adapt_with_registered_message_adapter::AdaptWithRegisteredMessageAdapter;
 pub(crate) use erased_watch_message::ErasedWatchMessage;

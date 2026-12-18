@@ -94,11 +94,11 @@ namespace StreamDomain.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
 
-abbrev PortState := port.port_state.PortState
-abbrev PortPhase := port.port_phase.PortPhase
-abbrev PortEvent := port.port_event.PortEvent
-abbrev PortTransition := port.port_transition.PortTransition
-abbrev PortProtocolError := port.port_protocol_error.PortProtocolError
+abbrev PortState := port.state.PortState
+abbrev PortPhase := port.phase.PortPhase
+abbrev PortEvent := port.event.PortEvent
+abbrev PortTransition := port.transition.PortTransition
+abbrev PortProtocolError := port.protocol_error.PortProtocolError
 abbrev BoundaryDemand := boundary.boundary_demand.BoundaryDemand
 abbrev BoundaryDemandError := boundary.boundary_demand_error.BoundaryDemandError
 abbrev InputBufferConfig := boundary.input_buffer_config.InputBufferConfig
@@ -108,8 +108,8 @@ abbrev EmittingLifecycleState := lifecycle.emitting_lifecycle_state.EmittingLife
 abbrev CancellationStrategyKind := lifecycle.cancellation_strategy_kind.CancellationStrategyKind
 abbrev CancelCauseKind := lifecycle.cancel_cause_kind.CancelCauseKind
 abbrev StageOutcome := lifecycle.stage_outcome.StageOutcome
-abbrev PortChaseState := port.port_chase_state.PortChaseState
-abbrev PortChaseTransition := port.port_chase_transition.PortChaseTransition
+abbrev PortChaseState := port.chase_state.PortChaseState
+abbrev PortChaseTransition := port.chase_transition.PortChaseTransition
 abbrev EventBudget := interpreter.event_budget.EventBudget
 abbrev ChaseBudget := interpreter.chase_budget.ChaseBudget
 abbrev SupervisionDirective := supervision.supervision_directive.SupervisionDirective
@@ -137,60 +137,60 @@ abbrev BatchBudget := buffering.batch_budget.BatchBudget
 /- Informal: case split on `s.phase` and boolean flags; `pull_in` returns `Ok`
 only when `in_closed = false` and `phase = InReady`, moving to `Pulling`. -/
 theorem pull_in_requires_open_in_ready (s : PortState) (tr : PortTransition)
-    (h : port.port_state.PortState.pull_in s = ok (.Ok tr)) :
+    (h : port.state.PortState.pull_in s = ok (.Ok tr)) :
     s.in_closed = false ∧ s.phase = .InReady ∧ tr.state.phase = .Pulling := by
   cases s with | mk ph ic oc inf =>
   cases ph <;> cases ic <;> cases oc <;> cases inf <;>
-    simp [port.port_state.PortState.pull_in,
+    simp [port.state.PortState.pull_in,
       core.cmp.PartialEq.ne.trait_default,
       core.cmp.PartialEq.ne.default,
-      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
-      port.port_phase.PortPhase.read_discriminant] at h
+      port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
+      port.phase.PortPhase.read_discriminant] at h
   all_goals (subst h; exact ⟨rfl, rfl, rfl⟩)
 
 /- Informal: case split on all 32 combinations of `PortState`; `push_out` returns `Ok`
 only when `out_closed = false` and `phase = OutReady`. -/
 theorem push_requires_out_ready (s : PortState) (tr : PortTransition)
-    (h : port.port_state.PortState.push_out s = ok (.Ok tr)) :
+    (h : port.state.PortState.push_out s = ok (.Ok tr)) :
     s.phase = .OutReady ∧ s.out_closed = false := by
   cases s with | mk ph ic oc inf =>
   cases ph <;> cases ic <;> cases oc <;> cases inf <;>
-    simp [port.port_state.PortState.push_out,
+    simp [port.state.PortState.push_out,
       core.cmp.PartialEq.ne.trait_default,
       core.cmp.PartialEq.ne.default,
-      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
-      port.port_phase.PortPhase.read_discriminant] at h
+      port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
+      port.phase.PortPhase.read_discriminant] at h
   all_goals exact ⟨rfl, rfl⟩
 
 /- Informal: case split on `PortState` with `in_closed = true`; `decode_event`
 returns only `Cancel` or `NoEvent`, never `Push` or `PushThenClose`. -/
 theorem decode_never_push_after_cancel (s : PortState) (hic : s.in_closed = true) :
-    port.port_state.PortState.decode_event s ≠ ok .Push ∧
-    port.port_state.PortState.decode_event s ≠ ok .PushThenClose := by
+    port.state.PortState.decode_event s ≠ ok .Push ∧
+    port.state.PortState.decode_event s ≠ ok .PushThenClose := by
   cases s with | mk ph ic oc inf =>
   subst hic
   cases ph <;> cases oc <;> cases inf <;>
-    simp [port.port_state.PortState.decode_event,
-      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq]
+    simp [port.state.PortState.decode_event,
+      port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq]
 
 /- Informal: when `out_closed = true`, `phase = Pushing`, and `in_closed = false`,
 `decode_event` evaluates directly to `PushThenClose`. -/
 theorem decode_push_before_close (s : PortState)
     (hoc : s.out_closed = true) (hph : s.phase = .Pushing) (hic : s.in_closed = false) :
-    port.port_state.PortState.decode_event s = ok .PushThenClose := by
+    port.state.PortState.decode_event s = ok .PushThenClose := by
   cases s with | mk ph ic oc inf =>
   subst hoc; subst hph; subst hic
   cases inf <;>
-    simp [port.port_state.PortState.decode_event,
-      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq]
+    simp [port.state.PortState.decode_event,
+      port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq]
 
 /- Informal: `fail_out` always sets `out_closed = true` on all 32 states. -/
 theorem fail_sets_out_closed (s : PortState) (tr : PortTransition)
-    (h : port.port_state.PortState.fail_out s = ok tr) :
+    (h : port.state.PortState.fail_out s = ok tr) :
     tr.state.out_closed = true := by
   cases s with | mk ph ic oc inf =>
   cases ph <;> cases ic <;> cases oc <;> cases inf <;>
-    simp [port.port_state.PortState.fail_out] at h
+    simp [port.state.PortState.fail_out] at h
   all_goals (subst h; rfl)
 
 -- ============================================================================
@@ -324,14 +324,14 @@ theorem propagate_failure_distinguishes_normal_cancel :
 and requests ordinary queue re-enqueue (`GraphInterpreter.scala:890-892`). -/
 theorem complete_aborts_chased_push (s : PortChaseState) (tr : PortChaseTransition)
     (hcp : s.chased_push = true)
-    (h : port.port_chase_state.PortChaseState.complete_out_with_chase s = ok tr) :
+    (h : port.chase_state.PortChaseState.complete_out_with_chase s = ok tr) :
     tr.state.chased_push = false ∧ tr.enqueue = true := by
   cases s with | mk p cp cl =>
   subst hcp
   cases p with | mk ph ic oc inf =>
   cases ph <;> cases ic <;> cases oc <;> cases inf <;>
-    simp [port.port_chase_state.PortChaseState.complete_out_with_chase,
-      port.port_state.PortState.complete_out] at h
+    simp [port.chase_state.PortChaseState.complete_out_with_chase,
+      port.state.PortState.complete_out] at h
   all_goals (subst h; exact ⟨rfl, rfl⟩)
 
 /- Informal: failing an outlet while `chased_push = true` and `in_closed = false`
@@ -339,7 +339,7 @@ always aborts chasing, re-enqueues, and marks `out_closed = true` and `in_failed
 (`GraphInterpreter.scala:900-917`). -/
 theorem fail_aborts_chased_push (s : PortChaseState) (tr : PortChaseTransition)
     (hcp : s.chased_push = true) (hic : s.port.in_closed = false) (hoc : s.port.out_closed = false)
-    (h : port.port_chase_state.PortChaseState.fail_out_with_chase s = ok tr) :
+    (h : port.chase_state.PortChaseState.fail_out_with_chase s = ok tr) :
     tr.state.chased_push = false ∧ tr.enqueue = true ∧
       tr.state.port.out_closed = true ∧ tr.state.port.in_failed = true := by
   cases s with | mk p cp cl =>
@@ -347,8 +347,8 @@ theorem fail_aborts_chased_push (s : PortChaseState) (tr : PortChaseTransition)
   simp at hcp hic hoc
   subst hcp; subst hic; subst hoc
   cases ph <;> cases inf <;>
-    simp [port.port_chase_state.PortChaseState.fail_out_with_chase,
-      port.port_state.PortState.fail_out] at h
+    simp [port.chase_state.PortChaseState.fail_out_with_chase,
+      port.state.PortState.fail_out] at h
   all_goals (subst h; exact ⟨rfl, rfl, rfl, rfl⟩)
 
 /- Informal: canceling an inlet while `chased_pull = true` and `out_closed = false`
@@ -356,15 +356,15 @@ always aborts chasing, re-enqueues, and marks `in_closed = true`
 (`GraphInterpreter.scala:920-935`). -/
 theorem cancel_aborts_chased_pull (s : PortChaseState) (tr : PortChaseTransition)
     (hcl : s.chased_pull = true) (hoc : s.port.out_closed = false)
-    (h : port.port_chase_state.PortChaseState.cancel_in_with_chase s = ok tr) :
+    (h : port.chase_state.PortChaseState.cancel_in_with_chase s = ok tr) :
     tr.state.chased_pull = false ∧ tr.enqueue = true ∧ tr.state.port.in_closed = true := by
   cases s with | mk p cp cl =>
   cases p with | mk ph ic oc inf =>
   simp at hcl hoc
   subst hcl; subst hoc
   cases ph <;> cases ic <;> cases inf <;>
-    simp [port.port_chase_state.PortChaseState.cancel_in_with_chase,
-      port.port_state.PortState.cancel_in] at h
+    simp [port.chase_state.PortChaseState.cancel_in_with_chase,
+      port.state.PortState.cancel_in] at h
   all_goals (subst h; exact ⟨rfl, rfl, rfl⟩)
 
 -- ============================================================================

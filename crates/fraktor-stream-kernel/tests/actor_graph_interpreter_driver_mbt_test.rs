@@ -62,8 +62,8 @@ use fraktor_stream_kernel::{
     materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer},
     shape::{InletId, OutletId},
     stage::{
-      AsyncCallback, CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext,
-      StageLogic,
+      callback::AsyncCallback, CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler,
+      StageContext, StageLogic,
     },
     stage_actor::StreamSupervisor,
     supervision::SupervisionDecider,

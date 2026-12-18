@@ -49,3 +49,13 @@ pub fn request_failure(diagnostic: &str, incomplete: bool) -> Input {
     .any(|hint| message.contains(hint));
   classify(denied, retryable, incomplete)
 }
+
+/// Only a 2xx response can acknowledge a status write.
+pub fn refused_status(status: u16) -> bool {
+  !matches!(status, 200..=299)
+}
+
+/// Only a secondary rate limit makes a 403 retryable.
+pub fn retryable_status(status: u16, secondary: bool) -> bool {
+  status == 429 || status == 502 || status == 503 || status == 504 || (status == 403 && secondary)
+}

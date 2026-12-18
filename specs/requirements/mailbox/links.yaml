@@ -99,8 +99,8 @@ scenarios:
     mbt_excluded_reason: mailbox_close_drain::openUnwindTest と mailbox_close_drain::closedUnwindTest は mailbox_close_drain_mbt_test.rs で再生していない（executor には開いたまま巻き戻るシステムメッセージが無い）。開いたままと閉じた後の巻き戻りの順序は、mailbox_run_test.rs の 2 つの試験がメールボックスだけで確かめる（トレースの再生ではない）
     rust_tests:
       - crates/fraktor-actor-kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_run_test.rs::issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_run_test.rs::issue533_closed_unwind_after_a_single_invocation_leaves_no_run_or_tail
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/run_test.rs::issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/run_test.rs::issue533_closed_unwind_after_a_single_invocation_leaves_no_run_or_tail
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
   SCN-MBX-007:
@@ -109,7 +109,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::act, mailbox_scheduling::take]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
   SCN-MBX-008:
@@ -118,7 +118,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke, mailbox_scheduling::decideFinish, mailbox_scheduling::finishIdle, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-009:
@@ -127,7 +127,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke, mailbox_scheduling::yieldRun, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-010:
@@ -136,7 +136,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
   SCN-MBX-011:
@@ -145,7 +145,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::startInvoke, mailbox_scheduling::failInvoke, mailbox_scheduling::decide, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::processSystem, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-012:
@@ -154,7 +154,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
   SCN-MBX-013:
@@ -163,7 +163,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::enqueueLate, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:55-65
@@ -173,7 +173,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::releaseGate, mailbox_scheduling::wake, mailbox_scheduling::dropCell, mailbox_scheduling::reenter, mailbox_scheduling::dropDone]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-015:
@@ -182,7 +182,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::panicInvoke, mailbox_scheduling::panicSystem, mailbox_scheduling::failSystem, mailbox_scheduling::decide, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
   SCN-MBX-016:
@@ -191,7 +191,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
       - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171

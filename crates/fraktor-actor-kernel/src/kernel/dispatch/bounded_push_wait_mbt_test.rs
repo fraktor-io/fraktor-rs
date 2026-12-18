@@ -50,7 +50,8 @@ use crate::kernel::{
   actor::actor_ref::next_actor_ref,
   actor::dispatch_settings::PushTimeout,
   dispatch::{
-    blocking_bounded_queue::RoomSignal, BlockingBoundedQueue, MessageQueue, PushWaitDecision, RunLimits, Throughput,
+    blocking_bounded_queue::RoomSignal, message_queue::MessageQueue, BlockingBoundedQueue, PushWaitDecision, RunLimits,
+    Throughput,
   },
   executor::NoOpBoundary,
   message::{Envelope, Message},
