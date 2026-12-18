@@ -32,10 +32,20 @@ fn unpublished(size: usize) -> Run {
 }
 
 impl Cli {
-  fn observe(&self, run: Run, marker: &str, outcome: &str) {
+  fn observe(&self, run: &Run) {
     let code = run.exit_code("workflow_run", json!({"action":"completed"}));
     let summary = run.log("summary");
-    assert!(summary.contains(marker), "{outcome}: missing {marker} in {summary}");
+    let outcome = [
+      ("Fatal GitHub request failure (Write)", "writeDenied"),
+      ("Listing or prior status unavailable", "readFailed"),
+      ("not sent", "deferred"),
+      ("delivery Blocked", "rejected"),
+      ("delivery Overtakable", "awaiting"),
+      ("no write in this run", "complete"),
+    ]
+    .into_iter()
+    .find_map(|(marker, outcome)| summary.contains(marker).then_some(outcome))
+    .unwrap_or_else(|| panic!("unexpected job summary: {summary}"));
     let warning = run.log("stdout").lines().any(|line| line.starts_with("::warning::"));
     self.seen.replace(Report { code: self.override_code.unwrap_or(code), warning, summary: outcome.into() });
   }
@@ -53,30 +63,31 @@ impl Driver for Cli {
   fn step(&mut self, step: &Step) -> Result {
     switch!(step {
       init => { self.seen.replace(Report::default()); },
-      complete => self.observe(Run::new(1), "no write in this run", "complete"),
+      complete => self.observe(&Run::new(1)),
       readFailed => {
         let r = Run::new(1);
         r.fail("list0");
-        self.observe(r, "Listing or prior status unavailable", "readFailed");
+        self.observe(&r);
       },
       writeDenied => {
         let r = unpublished(1);
-        fs::write(r.0.join("post0"), "stderr:gh: HTTP 403").unwrap();
-        self.observe(r, "Fatal GitHub request", "writeDenied");
+        fs::write(r.0.join("post-default"), "stderr:gh: HTTP 403").unwrap();
+        self.observe(&r);
+        assert!(r.log("accepted").is_empty(), "GitHub accepted a denied write");
       },
-      deferred => self.observe(unpublished(138), "not sent", "deferred"),
+      deferred => self.observe(&unpublished(138)),
       rejected => {
         let r = unpublished(1);
         let mut blocked = graph(1);
         block(&mut blocked, 1);
         r.set("graph2", blocked);
         r.fail("post1");
-        self.observe(r, "delivery Blocked", "rejected");
+        self.observe(&r);
       },
       awaiting => {
         let r = unpublished(1);
         fs::write(r.0.join("post0"), "lost").unwrap();
-        self.observe(r, "delivery Overtakable", "awaiting");
+        self.observe(&r);
       },
     })
   }
@@ -96,6 +107,15 @@ fn replay(action: &str, override_code: Option<i32>, seen: Rc<RefCell<Report>>) -
     },
   };
   run_test(Cli { override_code, seen }, config)
+}
+
+#[test]
+fn missing_gh_is_fatal() {
+  let r = Run::new(1);
+  fs::rename(r.0.join("gh"), r.0.join("disabled")).unwrap();
+  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 1);
+  assert!(r.log("summary").contains("Fatal GitHub request failure (Read)"));
+  assert!(r.log("stderr").contains("Launch"));
 }
 
 #[test]

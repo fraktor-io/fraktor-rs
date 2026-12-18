@@ -89,7 +89,7 @@ impl Journal {
     self.delivery.iter().map(|(h, d)| (h, *d))
   }
 
-  pub fn failed(&self) -> bool {
+  pub fn needs_repair(&self) -> bool {
     !self.deferred.is_empty() || self.deliveries().any(|(_, d)| must_repair(d))
   }
 

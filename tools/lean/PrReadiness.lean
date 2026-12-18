@@ -81,6 +81,25 @@ theorem next_run_may_repair :
     pr_readiness_domain.delivery.may_send .Idle = ok true ∧
       pr_readiness_domain.delivery.must_repair .Idle = ok false := ⟨rfl, rfl⟩
 
+open pr_readiness_domain.reconcile
+
+theorem fatal_reconcile_fails (scan : Scan) (fatal repair : Bool)
+    (h : scan = .Failed ∨ fatal = true) :
+    reconcile_outcome scan fatal repair = ok Reconcile.Failure := by
+  rcases h with rfl | rfl
+  · rfl
+  · cases scan <;> rfl
+
+theorem nonfatal_reconcile_never_fails (scan : Scan) (repair : Bool)
+    (h : scan ≠ .Failed) :
+    reconcile_outcome scan false repair ≠ ok Reconcile.Failure := by
+  cases scan <;> cases repair <;> simp_all [reconcile_outcome]
+
+theorem repair_warns (scan : Scan) (repair : Bool) (h : scan ≠ .Failed)
+    (pending : scan = .Deferred ∨ repair = true) :
+    reconcile_outcome scan false repair = ok Reconcile.Warning := by
+  cases scan <;> cases repair <;> simp_all [reconcile_outcome]
+
 /-! One GitHub call. Only a read that the client stopped waiting for is repeated, at most twice,
 after 1 s and then 2 s. A status write is never repeated: a write whose response was lost stays
 `InFlight` until a reread or the next run observes it. -/

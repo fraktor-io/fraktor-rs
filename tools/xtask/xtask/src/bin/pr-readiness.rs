@@ -37,10 +37,16 @@ fn failure(err: &(dyn Error + 'static)) -> Input {
   }
 }
 #[derive(Debug)]
-struct NotSent;
+enum NotSent {
+  Budget,
+  Launch,
+}
 impl Display for NotSent {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-    f.write_str("not sent (budget or launch failure)")
+    match self {
+      | Self::Budget => f.write_str("GitHub request budget exhausted"),
+      | Self::Launch => f.write_str("could not launch gh"),
+    }
   }
 }
 impl Error for NotSent {}
@@ -63,6 +69,7 @@ struct Session {
   held: Cell<usize>,
   read_cost: Cell<usize>,
   limited: Cell<bool>,
+  fatal_request: Cell<Option<Call>>,
   retries: Cell<usize>,
   waited: Cell<u64>,
 }
@@ -75,6 +82,7 @@ impl Session {
       held: Cell::new(0),
       read_cost: Cell::new(0),
       limited: Cell::new(false),
+      fatal_request: Cell::new(None),
       retries: Cell::new(0),
       waited: Cell::new(0),
     }
@@ -92,7 +100,7 @@ impl Session {
       let elapsed = self.started.elapsed().as_millis() as u64;
       if !admits(self.calls.get(), elapsed, slot_ms(call, wait), self.held.get(), reread, correction) {
         self.limited.set(true);
-        return Err(NotSent.into());
+        return Err(NotSent::Budget.into());
       }
       if wait > 0 {
         self.retries.set(self.retries.get() + 1);
@@ -105,7 +113,8 @@ impl Session {
       };
       let failure = if err.is::<TimedOut>() {
         Failure::TimedOut
-      } else if err.is::<Fatal>() {
+      } else if err.is::<Fatal>() || matches!(err.downcast_ref(), Some(NotSent::Launch)) {
+        self.fatal_request.set(Some(call));
         Failure::Fatal
       } else {
         Failure::Transient
@@ -124,7 +133,7 @@ impl Session {
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
       .spawn()
-      .map_err(|_| NotSent)?;
+      .map_err(|_| NotSent::Launch)?;
     self.calls.set(self.calls.get() + 1);
     let mut stream = child.stdout.take().ok_or("missing gh stdout")?;
     let mut diagnostic = child.stderr.take().ok_or("missing gh stderr")?;
@@ -341,7 +350,7 @@ fn collect(repo: &Session) -> Result<Groups> {
     }
   }
   if repo.limited.get() {
-    return Err(NotSent.into());
+    return Err(NotSent::Budget.into());
   }
   repo.read_cost.set(repo.read_cost.get().max(repo.calls.get() - before));
   Ok(groups)
@@ -442,16 +451,25 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
 fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
   writeln!(output, "## PR readiness (display only, never a required gate)")?;
-  let mut groups = collect(repo).inspect_err(|_| {
-    let _ = writeln!(output, "Listing or prior status unavailable. No writes attempted.\n{}", repo.retried());
-  })?;
   let mut j = Journal::default();
-  let result = sync(repo, &mut groups, &mut j);
+  let (groups, result) = match collect(repo) {
+    | Ok(mut groups) => {
+      let result = sync(repo, &mut groups, &mut j);
+      if result.is_err() {
+        writeln!(output, "Confirmation unavailable. Observations below may be stale.")?;
+      }
+      (groups, result)
+    },
+    | Err(err) => {
+      writeln!(output, "Listing or prior status unavailable. No writes attempted.")?;
+      (Groups::new(), Err(err))
+    },
+  };
   if groups.values().flatten().any(|row| row.status.0 == "pending") {
     writeln!(output, "Pending pull requests need fresh evidence or GitHub is recalculating mergeability.")?;
   }
-  if result.is_err() {
-    writeln!(output, "Confirmation unavailable. Observations below may be stale.")?
+  if let Some(call) = repo.fatal_request.get() {
+    writeln!(output, "Fatal GitHub request failure ({call:?}).")?;
   }
   for (head, rows) in &groups {
     for row in rows {
@@ -470,11 +488,19 @@ fn reconcile(repo: &Session) -> Result<()> {
   }
   writeln!(output, "API invocations {} (one per REST page)", repo.calls.get())?;
   writeln!(output, "{}", repo.retried())?;
-  result?;
-  if j.failed() {
-    return Err("A status was deferred, rejected or unconfirmed. See the job summary.".into());
+  let scan = match &result {
+    | Ok(()) => Scan::Complete,
+    | Err(err) if matches!(err.downcast_ref(), Some(NotSent::Budget)) => Scan::Deferred,
+    | Err(_) => Scan::Failed,
+  };
+  match reconcile_outcome(scan, repo.fatal_request.get().is_some(), j.needs_repair()) {
+    | Reconcile::Failure => result.and(Err("Fatal GitHub request failure. See the job summary.".into())),
+    | Reconcile::Warning => {
+      println!("::warning::A status was deferred, rejected or unconfirmed. See the job summary.");
+      Ok(())
+    },
+    | Reconcile::Success => Ok(()),
   }
-  Ok(())
 }
 fn main() -> Result<()> {
   if env::args().skip(1).collect::<Vec<_>>() != ["reconcile"] {

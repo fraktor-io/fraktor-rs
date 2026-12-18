@@ -10,7 +10,7 @@
   "axioms_file": "PrReadiness/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/pr-readiness-domain",
-    "start_from": "crate::decision::decide,crate::decision::classify,crate::delivery::posted,crate::delivery::observed,crate::delivery::may_send,crate::delivery::must_repair,crate::retry::retry,crate::retry::timeout_ms",
+    "start_from": "crate::decision::decide,crate::decision::classify,crate::delivery::posted,crate::delivery::observed,crate::delivery::may_send,crate::delivery::must_repair,crate::retry::retry,crate::retry::timeout_ms,crate::reconcile::reconcile_outcome",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "PrReadiness.llbc",

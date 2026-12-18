@@ -55,6 +55,10 @@ fn main() {
       thread::park();
     }
   }
+  if let Some(message) = response.strip_prefix("stderr:") {
+    eprintln!("{message}");
+    process::exit(1);
+  }
   if kind == "post" && Path::new("queued").exists() {
     fs::write("corrected", "").unwrap();
   }
@@ -67,10 +71,6 @@ fn main() {
     }
     writeln!(fs::OpenOptions::new().append(true).create(true).open("accepted").unwrap(), "{}", accepted.join(" "))
       .unwrap();
-  }
-  if let Some(message) = response.strip_prefix("stderr:") {
-    eprintln!("{message}");
-    process::exit(1);
   }
   if response == "delay" {
     loop {

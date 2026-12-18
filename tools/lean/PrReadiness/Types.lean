@@ -51,6 +51,24 @@ inductive delivery.Delivery where
 | Overtakable : delivery.Delivery
 | Blocked : delivery.Delivery
 
+/-- [pr_readiness_domain::reconcile::Scan]
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reconcile.Scan where
+| Complete : reconcile.Scan
+| Deferred : reconcile.Scan
+| Failed : reconcile.Scan
+
+/-- [pr_readiness_domain::reconcile::Reconcile]
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 10:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reconcile.Reconcile where
+| Success : reconcile.Reconcile
+| Warning : reconcile.Reconcile
+| Failure : reconcile.Reconcile
+
 /-- [pr_readiness_domain::retry::Call]
     Source: 'pr-readiness-domain/src/retry.rs', lines 6:0-9:1
     Visibility: public -/

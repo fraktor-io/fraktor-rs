@@ -141,6 +141,27 @@ def delivery.must_repair (state : delivery.Delivery) : Result Bool := do
   | delivery.Delivery.Overtakable => ok true
   | delivery.Delivery.Blocked => ok true
 
+/-- [pr_readiness_domain::reconcile::reconcile_outcome]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 17:0-25:1
+    Visibility: public -/
+def reconcile.reconcile_outcome
+  (scan : reconcile.Scan) (fatal_request : Bool) (needs_repair : Bool) :
+  Result reconcile.Reconcile
+  := do
+  match scan with
+  | reconcile.Scan.Complete =>
+    if fatal_request
+    then ok reconcile.Reconcile.Failure
+    else
+      if needs_repair
+      then ok reconcile.Reconcile.Warning
+      else ok reconcile.Reconcile.Success
+  | reconcile.Scan.Deferred =>
+    if fatal_request
+    then ok reconcile.Reconcile.Failure
+    else ok reconcile.Reconcile.Warning
+  | reconcile.Scan.Failed => ok reconcile.Reconcile.Failure
+
 /-- [pr_readiness_domain::retry::timeout_ms]:
     Source: 'pr-readiness-domain/src/retry.rs', lines 33:0-38:1
     Visibility: public -/
