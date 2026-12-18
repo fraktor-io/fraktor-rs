@@ -18,7 +18,9 @@ module protection_pin {
   action anyApp = become(3, "any-app")
   action extraCheck = become(4, "extra-check")
   action restored = become(5, "pinned")
-  action step = any { switched, pinRemoved, otherApp, anyApp, extraCheck, restored }
+  // The walk ends once the pin is restored; the settings then stay as they are.
+  action settled = all { phase == 6, phase' = phase, shape' = shape, verdict' = verdict }
+  action step = any { switched, pinRemoved, otherApp, anyApp, extraCheck, restored, settled }
 
   val safe = (verdict == "pinned") == (shape == "pinned")
 

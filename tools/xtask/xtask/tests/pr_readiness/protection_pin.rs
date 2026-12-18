@@ -105,7 +105,8 @@ impl Driver for Cli {
     otherApp=>self.advance("otherApp", "other-app"),
     anyApp=>self.advance("anyApp", "any-app"),
     extraCheck=>self.advance("extraCheck", "extra-check"),
-    restored=>self.advance("restored", "pinned")
+    restored=>self.advance("restored", "pinned"),
+    settled=>{}
     })
   }
 }
