@@ -23,7 +23,9 @@ use std::{error::Error, fmt, vec};
 
 use std::sync::Arc;
 
-use fraktor_stream_kernel::kernel::{attributes::Attributes, operators::ExpandStage, supervision::SupervisionDecider};
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes, operators::expand::ExpandStage, supervision::SupervisionDecider,
+};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 #[derive(Debug)]

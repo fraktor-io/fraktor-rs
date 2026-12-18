@@ -21,7 +21,8 @@ use core::error::Error;
 
 use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
 
-use super::{ExpandIter, Expander, ExtrapolationExpander, FlowStage, IteratorExpander, SharedCore};
+use super::{ExpandIter, Expander, ExtrapolationExpander, IteratorExpander};
+use crate::kernel::operators::{FlowStage, SharedCore};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,

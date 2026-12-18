@@ -35,7 +35,11 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{FlowStage, MapStage, OnCompleteSink, RecoverSource, RecoverWithStage},
+  operators::{
+    recover::{RecoverSource, RecoverWithStage},
+    sink::OnCompleteSink,
+    FlowStage, MapStage,
+  },
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
