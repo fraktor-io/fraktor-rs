@@ -113,6 +113,26 @@ where
     self.pending_identifies.entry(target.address().clone()).or_default().push(correlation_id.into());
   }
 
+  /// Completes the pending `Identify(correlation_id)` sent toward `from` with the remote
+  /// `ActorIdentity` reply.
+  ///
+  /// Pekko answers each `Identify` once, so a completed request is no longer answered by
+  /// [`Self::handle_unknown_host`]. Returns `None` for a reply that matches no pending request.
+  pub fn receive_actor_identity(
+    &mut self,
+    from: &Address,
+    correlation_id: &str,
+    actor_ref: Option<RemoteActorRefId>,
+  ) -> Option<DeathWatchEvent> {
+    let correlations = self.pending_identifies.get_mut(from)?;
+    let index = correlations.iter().position(|pending| pending == correlation_id)?;
+    let correlation_id = correlations.remove(index);
+    if correlations.is_empty() {
+      self.pending_identifies.remove(from);
+    }
+    Some(DeathWatchEvent::ActorIdentity { correlation_id, actor_ref })
+  }
+
   /// Runs [`RemoteWatcher::reap_unreachable`] and translates `Quarantine` /
   /// `PublishAddressTerminated` effects into [`DeathWatchEvent`] notifications.
   pub fn reap_unreachable(&mut self) -> Vec<DeathWatchEvent> {

@@ -128,6 +128,21 @@ fn death_watch_forwards_remote_termination_to_every_local_watcher_once() {
 }
 
 #[test]
+fn death_watch_completes_identify_once_and_never_answers_it_again_as_unknown_host() {
+  let (mut dw, _clock) = new_death_watch();
+  let target = remote("b", 11);
+  dw.send_identify(&target, "answered");
+  dw.send_identify(&target, "open");
+  let answered = DeathWatchEvent::ActorIdentity { correlation_id: "answered".into(), actor_ref: Some(target.clone()) };
+  assert_eq!(dw.receive_actor_identity(&remote_addr(), "answered", Some(target.clone())), Some(answered));
+  assert_eq!(dw.receive_actor_identity(&remote_addr(), "answered", Some(target)), None, "a reply completes once");
+  assert_eq!(
+    dw.handle_unknown_host(&remote_addr()),
+    vec![DeathWatchEvent::ActorIdentity { correlation_id: "open".into(), actor_ref: None }]
+  );
+}
+
+#[test]
 fn watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model() {
   let clock = ManualClock(Rc::new(Cell::new(1_000_000)));
   let mut watcher = RemoteWatcher::new(registry(&clock));

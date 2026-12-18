@@ -119,6 +119,7 @@ scenarios:
     quint_excluded_reason: Identify resolution is outside remote_watcher.qnt. GAP-RWT-001 tracks the end-to-end check.
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs::receive_actor_identity_none_when_identified_node_is_unknown_host
+    - crates/fraktor-remote-kernel/tests/remote_watcher_runtime_test.rs::death_watch_completes_identify_once_and_never_answers_it_again_as_unknown_host
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:112-121
 negative_control_runs:

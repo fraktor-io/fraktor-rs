@@ -4312,6 +4312,7 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&se
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::reap_unreachable(&mut self) -> Vec<DeathWatchEvent>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_actor_identity(&mut self, from: &Address, correlation_id: &str, actor_ref: Option<RemoteActorRefId>) -> Option<DeathWatchEvent>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::send_identify(&mut self, target: &RemoteActorRefId, correlation_id: impl Into<String>)	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool) -> Vec<DeathWatchEvent>	remote-watcher-pending
