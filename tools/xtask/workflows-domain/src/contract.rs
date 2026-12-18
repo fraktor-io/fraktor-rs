@@ -199,10 +199,10 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "efd8a49f2e0226d912c8e09188e70e3c6decb0bcbc4507c3203be1a825764c70"),
-  ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
+  ("ci.yml", "a514e4fcfdc2966da183ddbdeb547e811deb4976155592160689f3b4eeb90804"),
+  ("lean-verify.yml", "e4c70b1453ed16d6ab83bf093f2f6e7a370aa5712b712425520ca652625833e8"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),
+  ("quint-verify.yml", "e17b3a9ff25a966a3422ab63a54fa41fe597bddeae9bf1f2d3daf35cb58a35c9"),
 ];
 pub const SONAR: &[(&str, &str)] = &[
   ("Skip other refs", "022969c2ce785b5b6051732e22fdad9ac0def36b1be0cb7de80589070cf665f5"),
