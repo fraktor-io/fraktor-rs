@@ -50,8 +50,8 @@
 | `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `action` | `supervisorDecide` | P | `crates/fraktor-actor-kernel/src/kernel/actor/supervision` | #1702 |
 | `crates/fraktor-actor/specs/ask_pipe_timeout.qnt` | `val` | `invariant` | L | `tools/lean/AskPipeTimeout/Proofs.lean::init_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_pipe_first_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_pipe_second_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_reply_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_fail_reply_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_expire_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_terminate_preserves_invariant` | 初期状態と全遷移での不変条件保存（#1703） |
 | `crates/fraktor-actor/specs/ask_pipe_timeout.qnt` | `action` | `expire` | L | `tools/lean/AskPipeTimeout/Proofs.lean::expire_refines` | 期限切れの遷移の精緻化（#1703） |
-| `crates/fraktor-actor/specs/fsm_termination.qnt` | `val` | `oncePerReason` | P | `crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs` | #1705 |
-| `crates/fraktor-actor/specs/fsm_transition.qnt` | `val` | `nextStateDataClearedAfterTransition` | P | `crates/fraktor-actor-kernel/src/kernel/actor/fsm_transition.rs` | #1705 |
+| `crates/fraktor-actor/specs/fsm_termination.qnt` | `val` | `oncePerReason` | P | `crates/fraktor-actor-kernel/src/kernel/actor/fsm/fsm_value.rs` | #1705 |
+| `crates/fraktor-actor/specs/fsm_transition.qnt` | `val` | `nextStateDataClearedAfterTransition` | P | `crates/fraktor-actor-kernel/src/kernel/actor/fsm/make_transition.rs` | #1705 |
 | `crates/fraktor-actor/specs/closed_mailbox_routing.qnt` | `val` | `closedWatchAnswered` | P | `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs` | #1706 |
 | `crates/fraktor-actor/specs/closed_mailbox_routing.qnt` | `val` | `lettersMatchSent` | P | `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs` | #1706 |
 | `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` | `val` | `invariant` | P | `crates/fraktor-testkit/src` | #1707（Veil カーネル証明候補 #2062） |

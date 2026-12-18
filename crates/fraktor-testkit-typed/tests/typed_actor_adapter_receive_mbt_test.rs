@@ -39,7 +39,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
   context::ActorContext,
   eventstream::UnhandledMessage,
-  internal::{context::RewrapBehaviorFn, supervision::SupervisorSignal},
+  internal::{context::erased::RewrapBehaviorFn, supervision::SupervisorSignal},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use serde::Deserialize;

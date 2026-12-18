@@ -29,7 +29,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 
-use super::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use super::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
 /// Sink stage that records `OnNext` / `OnComplete` / `OnError` and is pulled by
 /// [`GraphInterpreterSpecKit::request_downstream`].

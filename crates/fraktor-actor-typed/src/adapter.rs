@@ -25,29 +25,19 @@
 //!
 //! Pekko names the operations a classic context gains `watch`, `unwatch` and
 //! `stop`, as the context's own; Rust resolves a method by its name before
-//! its argument types, so [`ClassicActorContextOps`] names them
+//! its argument types, so [`ClassicActorContextOps`](classic::ClassicActorContextOps) names them
 //! `watch_typed`, `unwatch_typed` and `stop_typed`.
 
 use alloc::sync::Arc;
 
 use crate::scheduler::Scheduler;
 
-mod classic_actor_context_ops;
-mod classic_actor_ref_ops;
-mod classic_actor_system_ops;
+pub mod classic;
 mod props_adapter;
 pub mod scheduler;
-mod typed_actor_context_ops;
-mod typed_actor_ref_ops;
-mod typed_actor_system_ops;
+pub mod typed;
 
-pub use classic_actor_context_ops::ClassicActorContextOps;
-pub use classic_actor_ref_ops::ClassicActorRefOps;
-pub use classic_actor_system_ops::ClassicActorSystemOps;
 pub use props_adapter::PropsAdapter;
-pub use typed_actor_context_ops::TypedActorContextOps;
-pub use typed_actor_ref_ops::TypedActorRefOps;
-pub use typed_actor_system_ops::TypedActorSystemOps;
 
 /// Adapts a classic scheduler to the typed scheduling API.
 ///

@@ -36,4 +36,80 @@ theorem unreadable_diff_runs (changed : Bool) :
   rw [workflow_selection]
   cases changed <;> rfl
 
+/-- `main_push_fault` names the first missing property, in this order, and accepts only when all hold (#1217). -/
+theorem main_push_fault_order (c : MainPushConcurrency) :
+    main_push_fault c = ok
+      (if !c.block then some .NoConcurrency
+       else if !c.group_names_sha then some .GroupWithoutSha
+       else if !c.cancel_reviewed then some .CancelsMainPush
+       else if !c.group_reviewed then some .GroupChanged
+       else none) := by
+  obtain ⟨b, s, k, g⟩ := c
+  cases b <;> cases s <;> cases k <;> cases g <;> rfl
+
+/-- An accepted main push concurrency block is present, names the commit, cannot cancel the run and is reviewed. -/
+theorem main_push_accepted (c : MainPushConcurrency) (h : main_push_fault c = ok none) :
+    c.block = true ∧ c.group_names_sha = true ∧ c.cancel_reviewed = true ∧ c.group_reviewed = true := by
+  unfold main_push_fault at h
+  repeat' first | contradiction | split at h
+  all_goals simp_all
+
+/-- `main_cadence_fault` names the first broken part of the split between the hourly heavy checks and the push
+smoke test, and accepts only when none is broken (#1217). -/
+theorem main_cadence_fault_order (c : MainCadence) :
+    main_cadence_fault c = ok
+      (if c.heavy_on_push then some .HeavyOnPush
+       else if !c.heavy_hourly then some .NoHourlySchedule
+       else if !c.smoke_shape then some .SmokeGrown
+       else none) := by
+  obtain ⟨p, h, s⟩ := c
+  cases p <;> cases h <;> cases s <;> rfl
+
+/-- An accepted cadence keeps the heavy checks off push, on the hourly schedule, and the smoke test small. -/
+theorem main_cadence_accepted (c : MainCadence) (h : main_cadence_fault c = ok none) :
+    c.heavy_on_push = false ∧ c.heavy_hourly = true ∧ c.smoke_shape = true := by
+  unfold main_cadence_fault at h
+  repeat' first | contradiction | split at h
+  all_goals simp_all
+
+
+/-! The runner routing table of tools/xtask/workflows-domain/src/routing.rs (#1319). Fork and Draft are
+fields of the event payload, so the guarantees below hold for the payload a run starts from. -/
+
+/-- The jobs on the path to a required check: the entry jobs, the gates, fast-gates, the heavy Rust and
+Quint jobs, and the Lean proofs. -/
+def requiredPath : routing.Job → Bool
+  | routing.Job.Entry | routing.Job.Gate | routing.Job.FastGates | routing.Job.Heavy
+  | routing.Job.LeanProofs => true
+  | _ => false
+
+theorem route_total (r : routing.Run) (j : routing.Job) : ∃ x, routing.route r j = ok x := by
+  obtain ⟨e, d, o, p, w, s⟩ := r
+  cases e <;> cases d <;> cases o <;> cases p <;> cases w <;> cases s <;> cases j <;> exact ⟨_, rfl⟩
+
+theorem fork_pull_request_stays_on_github (d : routing.Draft) (p : routing.Phase)
+    (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
+    routing.takes_self_hosted
+      ⟨routing.Event.PullRequest, d, routing.Origin.Fork, p, w, s⟩ j = ok false := by
+  cases d <;> cases p <;> cases w <;> cases s <;> cases j <;> rfl
+
+theorem draft_pull_request_stays_on_github (o : routing.Origin) (p : routing.Phase)
+    (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
+    routing.takes_self_hosted
+      ⟨routing.Event.PullRequest, routing.Draft.Draft, o, p, w, s⟩ j = ok false := by
+  cases o <;> cases p <;> cases w <;> cases s <;> cases j <;> rfl
+
+theorem ready_same_repository_required_jobs_take_the_pools (p : routing.Phase)
+    (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) (h : requiredPath j = true) :
+    routing.takes_self_hosted
+      ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s⟩ j =
+      ok true := by
+  cases p <;> cases w <;> cases s <;> cases j <;> first | rfl | simp [requiredPath] at h
+
+theorem route_ignores_phase (e : routing.Event) (d : routing.Draft) (o : routing.Origin)
+    (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
+    routing.route ⟨e, d, o, routing.Phase.BeforeReady, w, s⟩ j =
+      routing.route ⟨e, d, o, routing.Phase.AfterReady, w, s⟩ j := by
+  cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases j <;> rfl
+
 end workflows_domain

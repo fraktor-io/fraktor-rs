@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor/specs/fsm_timer_cadence.qnt",
+  "source": "crates/fraktor-actor/tests/fsm_timer_cadence_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "fsm_timer_cadence_mbt_test",
+  "test": "fsm_timer_cadence_rejects_each_mutant",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-actor/tests/fsm_timer_cadence_BugSingleKept_traces.json",
+    "crates/fraktor-actor/tests/fsm_timer_cadence_BugRepeatDropped_traces.json",
+    "crates/fraktor-actor/tests/fsm_timer_cadence_BugRateDrifts_traces.json",
+    "crates/fraktor-actor/tests/fsm_timer_cadence_BugDelayKeepsRate_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -33,7 +33,7 @@
 use alloc::vec::Vec;
 use core::net::SocketAddr;
 
-use super::ResolvConf;
+use super::resolv_conf::ResolvConf;
 
 /// The DNS configuration of the host the resolver runs on.
 ///
