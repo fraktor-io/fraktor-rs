@@ -71,7 +71,7 @@ fn capacity() -> NonZeroUsize {
   NonZeroUsize::new(2).expect("the spec's CAP is 2")
 }
 
-fn state_code(state: SourceRefState) -> usize {
+fn state_code(state: SourceRefState, stopped: Option<usize>) -> usize {
   match state {
     | SourceRefState::AwaitingPartner => 0,
     | SourceRefState::AwaitingSubscription => 1,
@@ -79,7 +79,7 @@ fn state_code(state: SourceRefState) -> usize {
     | SourceRefState::WaitingForCancelAck => 3,
     | SourceRefState::UpstreamCompleted => 4,
     | SourceRefState::UpstreamTerminated => 5,
-    | SourceRefState::Stopped => panic!("a stopped stage reports how it stopped"),
+    | SourceRefState::Stopped => stopped.expect("a stopped stage reports how it stopped"),
   }
 }
 
@@ -277,10 +277,11 @@ impl Probe {
     late
   }
 
-  fn observe(&self) -> State {
+  fn observe(&self, index: usize) -> State {
     let stage = self.stage.as_ref().expect("the run starts with initWith");
+    assert_eq!(stage.state == SourceRefState::Stopped, self.stopped.is_some(), "step {index} st");
     State {
-      st: self.stopped.unwrap_or_else(|| state_code(stage.state)),
+      st: state_code(stage.state, self.stopped),
       exp_seq: stage.expecting_seq_nr,
       partner_sent: self.partner_sent,
       cum_demand: self.cum_demand,
@@ -315,7 +316,7 @@ fn replay(rows: &[Row]) -> Option<(usize, State)> {
   let mut probe = Probe::default();
   for (index, row) in rows.iter().enumerate() {
     probe.drive(&row.action);
-    let actual = probe.observe();
+    let actual = probe.observe(index);
     if actual != row.s {
       return Some((index, actual));
     }
@@ -329,7 +330,9 @@ fn replays_stream_ref_source_stage() {
     serde_json::from_str(include_str!("../../../tests/stream_ref_source_stage_traces.json")).unwrap();
   assert_eq!(traces.len(), 12);
   for (name, rows) in traces {
-    assert_eq!(replay(&rows), None, "{name}");
+    if let Some((index, actual)) = replay(&rows) {
+      assert_eq!(actual, rows[index].s, "{name} step {index} {}", rows[index].action);
+    }
   }
 }
 

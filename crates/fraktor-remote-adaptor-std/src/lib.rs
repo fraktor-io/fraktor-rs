@@ -20,21 +20,14 @@
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 mod recording_flight_recorder;
-mod std_remote_clock;
-mod std_remote_timer;
-mod std_tcp_connection;
-mod std_tcp_listener;
-mod tcp_bind_config;
-mod tcp_transport_error;
+mod remote_clock;
+mod remote_timer;
+pub mod tcp;
 mod tracing_flight_recorder;
 mod transport_kind;
 
 pub use recording_flight_recorder::RecordingFlightRecorder;
-pub use std_remote_clock::StdRemoteClock;
-pub use std_remote_timer::StdRemoteTimer;
-pub use std_tcp_connection::StdTcpConnection;
-pub use std_tcp_listener::StdTcpListener;
-pub use tcp_bind_config::TcpBindConfig;
-pub use tcp_transport_error::TcpTransportError;
+pub use remote_clock::StdRemoteClock;
+pub use remote_timer::StdRemoteTimer;
 pub use tracing_flight_recorder::TracingFlightRecorder;
 pub use transport_kind::TransportKind;

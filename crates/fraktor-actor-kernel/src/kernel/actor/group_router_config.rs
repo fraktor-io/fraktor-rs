@@ -27,7 +27,7 @@ use crate::kernel::routing::consistent_hashing::ConsistentHashMapping;
 /// addressed by path.
 ///
 /// Mirrors `org.apache.pekko.routing.Group`: routees are resolved via
-/// [`ActorSelection`](crate::kernel::actor::ActorSelection) and are not watched
+/// [`ActorSelection`](crate::kernel::actor::actor_selection::ActorSelection) and are not watched
 /// by the router head.
 #[derive(Clone, Debug)]
 pub struct GroupRouterConfig {

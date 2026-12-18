@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/bounded_queue.qnt",
+  "source": "crates/fraktor-stream-kernel/src/kernel/flow_control/queue/bounded_source_queue_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-stream-kernel/src/kernel/flow_control/queue/bounded_source_queue.rs",
+    "crates/fraktor-stream-kernel/src/kernel/flow_control/queue/bounded_queue_stage.rs"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "fraktor_stream_kernel",
+  "test": "kernel::flow_control::queue::bounded_source_queue::tests::bounded_queue_state_rejects_each_bounded_defect",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-stream-kernel/tests/bounded_queue_defects_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}
