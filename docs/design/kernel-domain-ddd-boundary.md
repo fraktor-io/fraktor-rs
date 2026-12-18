@@ -157,7 +157,7 @@ In the table below, "Files naming type" counts files matched by `grep -rlw` for 
 | W5 | `CapacityLimit`, `Throughput`, `ThroughputDeadline`, `Scope` | Core extraction | New DispatchSettings, Deploy | 28 / 10 / 20 | None |
 | W1b | `PushWaitDecision` | Whole move | Switch BoundedPushWait to extraction | 5 / 1 / 0 | Approval in 6.2 |
 | W2 | `ActorUid`, `UidSelector`, `ParentCell`, `SingleChild` | Whole move | ChildSelection (repoint extraction to domain) | 10 / 3 / 0 | Approval in 6.2 |
-| W6 | `TokenBucket`, `TokenBucketError` | Core extraction | TokenBucket (repoint extraction to domain) | 5 / 8 / 2 | Decision D |
+| W6 | `TokenBucket` | Core extraction | TokenBucket (repoint extraction to domain) | 5 / 8 / 2 | Decision D |
 
 Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without further owner approval.
 
@@ -885,7 +885,6 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO (no decision) | Keep in kernel | — | — | — | Duration wrapper without decision logic. Move together in the Wave that extracts the decision |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_error.rs:28` | `TokenBucketError` | VO | Needs owner decision D (W6) | `fraktor_actor_kernel_domain::timing::token_bucket_error` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket: `new_rejects_negative_capacity`, `new_rejects_non_positive_period` | Core extraction (public type) |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | Entity | Needs owner decision D (W6) | `fraktor_actor_kernel_domain::timing::token_bucket` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket (repoint extraction to `kernel-domain`): `offer_negative`, `offer_keeps_state`, `offer_step`, `offer_qnt_invariants`. Remove `Clock` trait (port) and accept `now: i64` as parameter | Core extraction (public type) |
 
 ## 9. Out of scope for this document

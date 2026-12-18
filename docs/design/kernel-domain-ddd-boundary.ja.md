@@ -157,7 +157,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | W5 | `CapacityLimit`・`Throughput`・`ThroughputDeadline`・`Scope` | 核の切り出し | 新規 DispatchSettings・Deploy | 28／10／20 | なし |
 | W1b | `PushWaitDecision` | 丸ごと | BoundedPushWait を抽出に切り替え | 5／1／0 | 6.2 の承認 |
 | W2 | `ActorUid`・`UidSelector`・`ParentCell`・`SingleChild` | 丸ごと | ChildSelection（抽出元を domain へ） | 10／3／0 | 6.2 の承認 |
-| W6 | `TokenBucket`・`TokenBucketError` | 核の切り出し | TokenBucket（抽出元を domain へ） | 5／8／2 | 判断 D |
+| W6 | `TokenBucket` | 核の切り出し | TokenBucket（抽出元を domain へ） | 5／8／2 | 判断 D |
 
 オーナーの承認なしに着手できるのは W1・W3・W4・W5 の 11 ファイル（VO 10、エンティティ 1）である。
 
@@ -885,7 +885,6 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の包みで判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_error.rs:28` | `TokenBucketError` | VO | 要オーナー判断 D（W6） | `fraktor_actor_kernel_domain::timing::token_bucket_error` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket：`new_rejects_negative_capacity`・`new_rejects_non_positive_period` | 核の切り出し（公開型） |
 | `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | エンティティ | 要オーナー判断 D（W6） | `fraktor_actor_kernel_domain::timing::token_bucket` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket（抽出元を kernel-domain へ）：`offer_negative`・`offer_keeps_state`・`offer_step`・`offer_qnt_invariants`。`Clock` トレイト（port）を外し、`now: i64` を引数で受ける形に直す | 核の切り出し（公開型） |
 
 ## 9. この文書の範囲外
