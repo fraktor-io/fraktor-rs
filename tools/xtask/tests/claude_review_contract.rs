@@ -142,6 +142,17 @@ fn claude_review_contract_rejects_each_widening() {
     // The gate (M7) and the key.
     ("run: UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate", "run: echo run=true >> \"$GITHUB_OUTPUT\"", "jobs.gate.steps[5].run differs"),
     (key_check, "KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 }}", "jobs.gate.steps[5].env.KEY_1_SET differs"),
+    // The shape flags hand the gate booleans; a flag that carried the value or a slice of it fails.
+    (
+      "KEY_2_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_2, 'sk-ant-api') }}",
+      "KEY_2_API_PREFIX: ${{ secrets.CLAUDE_API_KEY_2 }}",
+      "jobs.gate.steps[5].env.KEY_2_API_PREFIX differs",
+    ),
+    (
+      "KEY_3_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_3, ' ')",
+      "KEY_3_WHITESPACE: ${{ toJSON(secrets.CLAUDE_API_KEY_3) || contains(secrets.CLAUDE_API_KEY_3, ' ')",
+      "jobs.gate.steps[5].env.KEY_3_WHITESPACE differs",
+    ),
     (job_env.split_once("    env:").unwrap().0, job_env, "the API key is referenced outside the gate presence test"),
     ("issues: read", "issues: write", "jobs.gate.permissions.issues differs"),
     ("'*/tools/xtask/*' '*/tools/quint-shards-domain/*'", "'*'", "jobs.gate.steps[2].run differs"),

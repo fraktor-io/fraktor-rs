@@ -317,7 +317,7 @@ pub fn next_step(order: KeyOrder, tried: Tried, last: Outcome) -> Step {
 
 /// The SDK error codes that mean the key, not the review, failed.
 pub fn is_key_error(code: &str) -> bool {
-  matches!(code, "authentication_failed" | "rate_limit" | "billing_error")
+  ApiError::parse(code).is_key_error()
 }
 
 impl KeyChoice {
@@ -427,6 +427,250 @@ impl ModelChoice {
       | Self::Default => "default",
       | Self::Named => "named",
       | Self::Rejected => "rejected",
+    }
+  }
+}
+
+/// The API error code on the last attempt's CLI API-error message: the SDK's documented
+/// `SDKAssistantMessageError` codes, each kept apart so an unavailable model and an account on hold
+/// read differently. Only these fixed codes are ever printed or published, never the message text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApiError {
+  AuthenticationFailed,
+  OauthOrgNotAllowed,
+  AccountOnHold,
+  VerificationRequired,
+  BillingError,
+  RateLimit,
+  Overloaded,
+  InvalidRequest,
+  ModelNotFound,
+  ServerError,
+  Unknown,
+  MaxOutputTokens,
+  CloudCredentialError,
+  /// A code this version does not know.
+  Unrecognized,
+  /// The attempt ended without an API-error message.
+  Absent,
+}
+
+impl ApiError {
+  /// The SDK's codes, in its order.
+  pub const DOCUMENTED: [Self; 13] = [
+    Self::AuthenticationFailed,
+    Self::OauthOrgNotAllowed,
+    Self::AccountOnHold,
+    Self::VerificationRequired,
+    Self::BillingError,
+    Self::RateLimit,
+    Self::Overloaded,
+    Self::InvalidRequest,
+    Self::ModelNotFound,
+    Self::ServerError,
+    Self::Unknown,
+    Self::MaxOutputTokens,
+    Self::CloudCredentialError,
+  ];
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::AuthenticationFailed => "authentication_failed",
+      | Self::OauthOrgNotAllowed => "oauth_org_not_allowed",
+      | Self::AccountOnHold => "account_on_hold",
+      | Self::VerificationRequired => "verification_required",
+      | Self::BillingError => "billing_error",
+      | Self::RateLimit => "rate_limit",
+      | Self::Overloaded => "overloaded",
+      | Self::InvalidRequest => "invalid_request",
+      | Self::ModelNotFound => "model_not_found",
+      | Self::ServerError => "server_error",
+      | Self::Unknown => "unknown",
+      | Self::MaxOutputTokens => "max_output_tokens",
+      | Self::CloudCredentialError => "cloud_credential_error",
+      | Self::Unrecognized => "unrecognized",
+      | Self::Absent => "none",
+    }
+  }
+
+  /// Any text maps to a variant, so a value read from a log or an output is never echoed.
+  pub fn parse(code: &str) -> Self {
+    match code {
+      | "" | "none" => Self::Absent,
+      | _ => Self::DOCUMENTED.iter().copied().find(|e| e.code() == code).unwrap_or(Self::Unrecognized),
+    }
+  }
+
+  /// The key, not the review, failed: authentication, rate limit, or exhausted credit. Every other
+  /// code, an account on hold included, stops the run instead of trying another key.
+  pub const fn is_key_error(self) -> bool {
+    matches!(self, Self::AuthenticationFailed | Self::RateLimit | Self::BillingError)
+  }
+}
+
+/// What the gate observes about one secret through workflow expressions, never its value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyShape {
+  pub registered: bool,
+  /// The workflow passed the shape flags; an older workflow file does not.
+  pub checked: bool,
+  /// Starts with `sk-ant-api`, the prefix of a Console API key.
+  pub api_prefix: bool,
+  /// Holds a space, a line break or a tab anywhere, a trailing newline from a paste included.
+  pub whitespace: bool,
+}
+
+/// The gate's verdict on one secret (`tools/xtask/specs/claude_review_diagnosis.qnt`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyCheck {
+  Unset,
+  Unchecked,
+  Whitespace,
+  NotApiKey,
+  WellFormed,
+}
+
+pub fn check_key(shape: KeyShape) -> KeyCheck {
+  if !shape.registered {
+    KeyCheck::Unset
+  } else if !shape.checked {
+    KeyCheck::Unchecked
+  } else if shape.whitespace {
+    KeyCheck::Whitespace
+  } else if !shape.api_prefix {
+    KeyCheck::NotApiKey
+  } else {
+    KeyCheck::WellFormed
+  }
+}
+
+impl KeyCheck {
+  pub const ALL: [Self; 5] = [Self::Unset, Self::Unchecked, Self::Whitespace, Self::NotApiKey, Self::WellFormed];
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Unset => "unset",
+      | Self::Unchecked => "unchecked",
+      | Self::Whitespace => "whitespace",
+      | Self::NotApiKey => "not_api_key",
+      | Self::WellFormed => "well_formed",
+    }
+  }
+
+  /// Anything but a known code, an empty output included, is `Unchecked`.
+  pub fn parse(code: &str) -> Self {
+    Self::ALL.iter().copied().find(|c| c.code() == code).unwrap_or(Self::Unchecked)
+  }
+}
+
+/// Where the CLI took its key from: `apiKeySource` of the session's init message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeySource {
+  /// `ANTHROPIC_API_KEY`, the variable the action fills from `anthropic_api_key`.
+  Environment,
+  /// `none`, or no session started.
+  Absent,
+  /// Any other source.
+  Other,
+}
+
+impl KeySource {
+  pub fn parse(source: Option<&str>) -> Self {
+    match source {
+      | Some("ANTHROPIC_API_KEY") => Self::Environment,
+      | None | Some("none") => Self::Absent,
+      | Some(_) => Self::Other,
+    }
+  }
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Environment => "env",
+      | Self::Absent => "none",
+      | Self::Other => "other",
+    }
+  }
+}
+
+/// Why an attempt's key was rejected.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Diagnosis {
+  NotAuthentication,
+  Whitespace,
+  NotApiKey,
+  NotPassed,
+  Unchecked,
+  Revoked,
+  /// The API accepted the key but its organization's budget is used up (`billing_error`).
+  OutOfCredit,
+}
+
+/// Narrows a rejected key in order: its shape, then whether the CLI saw it, then the key itself.
+/// A used-up budget is named `OutOfCredit` whatever the shape or source, since the API accepted
+/// the key; only an authentication failure is narrowed. `check` is the attempted key's own verdict.
+pub fn diagnose(check: KeyCheck, source: KeySource, error: ApiError) -> Diagnosis {
+  match error {
+    | ApiError::BillingError => Diagnosis::OutOfCredit,
+    | ApiError::AuthenticationFailed => match check {
+      | KeyCheck::Whitespace => Diagnosis::Whitespace,
+      | KeyCheck::NotApiKey => Diagnosis::NotApiKey,
+      | KeyCheck::Unset | KeyCheck::Unchecked | KeyCheck::WellFormed => match source {
+        | KeySource::Environment => match check {
+          | KeyCheck::WellFormed => Diagnosis::Revoked,
+          | _ => Diagnosis::Unchecked,
+        },
+        | _ => Diagnosis::NotPassed,
+      },
+    },
+    | _ => Diagnosis::NotAuthentication,
+  }
+}
+
+impl Diagnosis {
+  pub const ALL: [Self; 7] = [
+    Self::NotAuthentication,
+    Self::Whitespace,
+    Self::NotApiKey,
+    Self::NotPassed,
+    Self::Unchecked,
+    Self::Revoked,
+    Self::OutOfCredit,
+  ];
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::NotAuthentication => "not_authentication",
+      | Self::Whitespace => "whitespace",
+      | Self::NotApiKey => "not_api_key",
+      | Self::NotPassed => "not_passed",
+      | Self::Unchecked => "unchecked",
+      | Self::Revoked => "revoked",
+      | Self::OutOfCredit => "out_of_credit",
+    }
+  }
+
+  /// Anything but a known code, an empty output included, is `NotAuthentication`.
+  pub fn parse(code: &str) -> Self {
+    Self::ALL.iter().copied().find(|d| d.code() == code).unwrap_or(Self::NotAuthentication)
+  }
+
+  /// What the diagnosis says about the key. Only a rejected key gets a remedy; any other error
+  /// says the key is not blamed.
+  pub const fn advice(self) -> &'static str {
+    match self {
+      | Self::NotAuthentication => "the API error is not an authentication failure, so the key is not blamed",
+      | Self::Whitespace => "the secret holds a space or a line break; set it again without them",
+      | Self::NotApiKey => "the secret does not start with `sk-ant-api`; store a Console API key",
+      | Self::NotPassed => "the CLI did not read the key from `ANTHROPIC_API_KEY`; check the attempt's `anthropic_api_key` input",
+      | Self::Unchecked => "the workflow passed no shape flags for the secret, so its shape is unknown",
+      | Self::Revoked => {
+        "the key passed the shape checks and reached the CLI, yet the API rejected it; it may be revoked, deleted, \
+         expired or mistyped, so check it in the Console and create a new key if needed"
+      },
+      | Self::OutOfCredit => {
+        "the API accepted the key but its budget is used up (credit balance too low); add credit or raise the spend \
+         limit in the Console, the key itself need not be replaced"
+      },
     }
   }
 }

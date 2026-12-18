@@ -23,3 +23,11 @@ import ClaudeReview
 #print axioms ClaudeReview.key_failure_reaches_next_key
 #print axioms ClaudeReview.first_key_steps
 #print axioms ClaudeReview.first_key_rotates_with_time
+#print axioms ClaudeReview.check_key_unset_iff
+#print axioms ClaudeReview.check_key_well_formed_iff
+#print axioms ClaudeReview.check_key_whitespace_first
+#print axioms ClaudeReview.diagnose_narrows_only_authentication
+#print axioms ClaudeReview.diagnose_out_of_credit_iff
+#print axioms ClaudeReview.diagnose_shape_first
+#print axioms ClaudeReview.diagnose_not_passed_second
+#print axioms ClaudeReview.diagnose_revoked_iff

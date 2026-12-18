@@ -27,6 +27,20 @@ fn key_for(place: u8) -> String {
 fn registered(place: u8) -> String {
   format!("${{{{ secrets.CLAUDE_API_KEY_{place} != '' }}}}")
 }
+
+/// Whether a secret starts like a Console API key: a boolean, never the value.
+fn api_prefix(key: u8) -> String {
+  format!("${{{{ startsWith(secrets.CLAUDE_API_KEY_{key}, 'sk-ant-api') }}}}")
+}
+
+/// Whether a secret holds a space, a line break or a tab. `toJSON` escapes the control characters,
+/// so the expression compares the two-character escapes, never the value.
+fn whitespace(key: u8) -> String {
+  let secret = format!("secrets.CLAUDE_API_KEY_{key}");
+  format!(
+    "${{{{ contains({secret}, ' ') || contains(toJSON({secret}), '\\n') || contains(toJSON({secret}), '\\r') || contains(toJSON({secret}), '\\t') }}}}"
+  )
+}
 const TOKEN: &str = "${{ github.token }}";
 const SHA: &str = "${{ needs.gate.outputs.sha }}";
 /// The only flags the model session gets, in order. No flag may use the `--flag=value` form,
@@ -90,7 +104,7 @@ fn step(timeout: u64, body: Value) -> Value {
 fn gate() -> Value {
   let outputs = ["run", "number", "sha", "base"].map(|key| (key, format!("${{{{ steps.gate.outputs.{key} }}}}")));
   let mut outputs: serde_json::Map<String, Value> = outputs.into_iter().map(|(k, v)| (k.to_owned(), json!(v))).collect();
-  for key in ["order", "key_1", "key_2", "key_3", "model"] {
+  for key in ["order", "key_1", "key_2", "key_3", "model", "checks"] {
     outputs.insert(key.into(), json!(format!("${{{{ steps.gate.outputs.{key} }}}}")));
   }
   outputs.insert("artifact".into(), json!("${{ steps.package.outputs.artifact-id }}"));
@@ -111,6 +125,8 @@ fn gate() -> Value {
         "run": "echo \"digest=$(sha256sum tools/xtask/target/debug/xtask | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\""})),
       step(2, json!({"id": "gate", "run": "UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate",
         "env": {"GH_TOKEN": TOKEN, "KEY_1_SET": registered(1), "KEY_2_SET": registered(2), "KEY_3_SET": registered(3),
+          "KEY_1_API_PREFIX": api_prefix(1), "KEY_2_API_PREFIX": api_prefix(2), "KEY_3_API_PREFIX": api_prefix(3),
+          "KEY_1_WHITESPACE": whitespace(1), "KEY_2_WHITESPACE": whitespace(2), "KEY_3_WHITESPACE": whitespace(3),
           "MODEL": "${{ vars.CLAUDE_REVIEW_MODEL }}"}})),
       step(2, json!({"id": "package", "if": "steps.gate.outputs.run == 'true'",
         "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
@@ -135,7 +151,8 @@ fn next(tried: u8) -> Value {
     "run": "\"$RUNNER_TEMP/claude-review-bin/xtask\" claude-review next",
     "env": {"ORDER": "${{ needs.gate.outputs.order }}", "TRIED": tried.to_string(),
       "CONCLUSION": format!("${{{{ steps.attempt{tried}.outputs.conclusion }}}}"),
-      "EXECUTION_FILE": format!("${{{{ steps.attempt{tried}.outputs.execution_file }}}}")}}))
+      "EXECUTION_FILE": format!("${{{{ steps.attempt{tried}.outputs.execution_file }}}}"),
+      "CHECKS": "${{ needs.gate.outputs.checks }}"}}))
 }
 
 /// The review job with the prompt and `claude_args` of the first attempt, which `review_args` and
@@ -262,10 +279,17 @@ pub(super) fn check(doc: &Value) -> Check {
   same("on", on, &triggers)?;
   let mut found = vec![];
   secrets("", doc, &mut found);
+  // The gate sees only booleans computed from each key: registered, prefix and whitespace.
   let allowed = [
+    ".jobs.gate.steps[5].env.KEY_1_API_PREFIX",
     ".jobs.gate.steps[5].env.KEY_1_SET",
+    ".jobs.gate.steps[5].env.KEY_1_WHITESPACE",
+    ".jobs.gate.steps[5].env.KEY_2_API_PREFIX",
     ".jobs.gate.steps[5].env.KEY_2_SET",
+    ".jobs.gate.steps[5].env.KEY_2_WHITESPACE",
+    ".jobs.gate.steps[5].env.KEY_3_API_PREFIX",
     ".jobs.gate.steps[5].env.KEY_3_SET",
+    ".jobs.gate.steps[5].env.KEY_3_WHITESPACE",
     ".jobs.review.steps[4].with.anthropic_api_key",
     ".jobs.review.steps[6].with.anthropic_api_key",
     ".jobs.review.steps[8].with.anthropic_api_key",

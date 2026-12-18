@@ -259,4 +259,57 @@ theorem first_key_rotates_with_time (t t' : Std.U64) (ht : t'.val = t.val + 60) 
   subst s s'
   exact first_key_steps (t.val / 60) k1 k2 k3
 
+/-! ## Why a key was rejected
+
+These mirror the invariant `safe` of `tools/xtask/specs/claude_review_diagnosis.qnt`. The gate
+observes each secret only through booleans; `diagnose` blames the shape first, then a value the CLI
+never read, and the key itself last. -/
+
+/-- A secret is `Unset` exactly when it is not registered. -/
+theorem check_key_unset_iff (r c p w : Bool) :
+    claude_review_domain.check_key ⟨r, c, p, w⟩ = ok KeyCheck.Unset ↔ r = false := by
+  cases r <;> cases c <;> cases p <;> cases w <;> simp [claude_review_domain.check_key]
+
+/-- A secret is well-formed exactly when it is registered, checked, starts with `sk-ant-api` and
+holds no whitespace. -/
+theorem check_key_well_formed_iff (r c p w : Bool) :
+    claude_review_domain.check_key ⟨r, c, p, w⟩ = ok KeyCheck.WellFormed ↔
+      r = true ∧ c = true ∧ p = true ∧ w = false := by
+  cases r <;> cases c <;> cases p <;> cases w <;> simp [claude_review_domain.check_key]
+
+/-- Whitespace is reported before a missing prefix, which a leading space would also cause. -/
+theorem check_key_whitespace_first (p : Bool) :
+    claude_review_domain.check_key ⟨true, true, p, true⟩ = ok KeyCheck.Whitespace := by
+  cases p <;> simp [claude_review_domain.check_key]
+
+/-- Only an authentication failure is narrowed, and a used-up budget is named on its own. -/
+theorem diagnose_narrows_only_authentication (c : KeyCheck) (s : KeySource) (e : ApiError) :
+    claude_review_domain.diagnose c s e = ok Diagnosis.NotAuthentication ↔
+      e ≠ ApiError.AuthenticationFailed ∧ e ≠ ApiError.BillingError := by
+  cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
+
+/-- A used-up budget (`billing_error`) is `OutOfCredit` exactly, whatever the key's shape or
+source, so it is never mistaken for a revoked key. -/
+theorem diagnose_out_of_credit_iff (c : KeyCheck) (s : KeySource) (e : ApiError) :
+    claude_review_domain.diagnose c s e = ok Diagnosis.OutOfCredit ↔ e = ApiError.BillingError := by
+  cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
+
+/-- (1) A shape fault is blamed first, whatever key source the CLI reported. -/
+theorem diagnose_shape_first (s : KeySource) :
+    claude_review_domain.diagnose .Whitespace s .AuthenticationFailed = ok .Whitespace ∧
+      claude_review_domain.diagnose .NotApiKey s .AuthenticationFailed = ok .NotApiKey := by
+  cases s <;> simp [claude_review_domain.diagnose]
+
+/-- (2) Then a key the CLI did not read from `ANTHROPIC_API_KEY`. -/
+theorem diagnose_not_passed_second (c : KeyCheck) (s : KeySource)
+    (hc : c = .WellFormed ∨ c = .Unchecked) (hs : s ≠ .Environment) :
+    claude_review_domain.diagnose c s .AuthenticationFailed = ok .NotPassed := by
+  rcases hc with rfl | rfl <;> cases s <;> simp_all [claude_review_domain.diagnose]
+
+/-- (3) The key itself is blamed exactly when it is well-formed and reached the CLI. -/
+theorem diagnose_revoked_iff (c : KeyCheck) (s : KeySource) (e : ApiError) :
+    claude_review_domain.diagnose c s e = ok Diagnosis.Revoked ↔
+      e = .AuthenticationFailed ∧ c = .WellFormed ∧ s = .Environment := by
+  cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
+
 end ClaudeReview

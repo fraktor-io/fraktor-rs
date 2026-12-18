@@ -43,6 +43,7 @@ jobs:
       key_2: ${{ steps.gate.outputs.key_2 }}
       key_3: ${{ steps.gate.outputs.key_3 }}
       model: ${{ steps.gate.outputs.model }}
+      checks: ${{ steps.gate.outputs.checks }}
       artifact: ${{ steps.package.outputs.artifact-id }}
       digest: ${{ steps.hash.outputs.digest }}
     steps:
@@ -77,6 +78,13 @@ jobs:
           KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 != '' }}
           KEY_2_SET: ${{ secrets.CLAUDE_API_KEY_2 != '' }}
           KEY_3_SET: ${{ secrets.CLAUDE_API_KEY_3 != '' }}
+          # Shape flags for the 401 diagnosis: booleans computed from each secret, never its value.
+          KEY_1_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_1, 'sk-ant-api') }}
+          KEY_1_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_1, ' ') || contains(toJSON(secrets.CLAUDE_API_KEY_1), '\n') || contains(toJSON(secrets.CLAUDE_API_KEY_1), '\r') || contains(toJSON(secrets.CLAUDE_API_KEY_1), '\t') }}
+          KEY_2_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_2, 'sk-ant-api') }}
+          KEY_2_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_2, ' ') || contains(toJSON(secrets.CLAUDE_API_KEY_2), '\n') || contains(toJSON(secrets.CLAUDE_API_KEY_2), '\r') || contains(toJSON(secrets.CLAUDE_API_KEY_2), '\t') }}
+          KEY_3_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_3, 'sk-ant-api') }}
+          KEY_3_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_3, ' ') || contains(toJSON(secrets.CLAUDE_API_KEY_3), '\n') || contains(toJSON(secrets.CLAUDE_API_KEY_3), '\r') || contains(toJSON(secrets.CLAUDE_API_KEY_3), '\t') }}
           MODEL: ${{ vars.CLAUDE_REVIEW_MODEL }}
       - id: package
         if: steps.gate.outputs.run == 'true'
@@ -190,6 +198,7 @@ jobs:
           TRIED: "1"
           CONCLUSION: ${{ steps.attempt1.outputs.conclusion }}
           EXECUTION_FILE: ${{ steps.attempt1.outputs.execution_file }}
+          CHECKS: ${{ needs.gate.outputs.checks }}
       - id: attempt2
         if: steps.next1.outputs.go == 'true'
         continue-on-error: true
@@ -237,6 +246,7 @@ jobs:
           TRIED: "2"
           CONCLUSION: ${{ steps.attempt2.outputs.conclusion }}
           EXECUTION_FILE: ${{ steps.attempt2.outputs.execution_file }}
+          CHECKS: ${{ needs.gate.outputs.checks }}
       - id: attempt3
         if: steps.next2.outputs.go == 'true'
         continue-on-error: true
@@ -284,6 +294,7 @@ jobs:
           TRIED: "3"
           CONCLUSION: ${{ steps.attempt3.outputs.conclusion }}
           EXECUTION_FILE: ${{ steps.attempt3.outputs.execution_file }}
+          CHECKS: ${{ needs.gate.outputs.checks }}
 
   post:
     name: Claude review post
