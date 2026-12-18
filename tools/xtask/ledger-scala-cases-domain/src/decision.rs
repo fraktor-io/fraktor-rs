@@ -71,3 +71,22 @@ pub(crate) fn line_unread(facts: LineFacts, carry: Carry) -> bool {
     || facts.residual_keyword
     || (facts.matched && any(facts.residual_declarations))
 }
+
+/// What the cases of a file come to once every line is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileOutcome {
+  Read,
+  DeclaredTwice,
+  NoCase,
+}
+
+/// The outcome of a file with `found` cases, `distinct` of them different.
+pub(crate) fn file_outcome(found: usize, distinct: usize) -> FileOutcome {
+  if distinct != found {
+    FileOutcome::DeclaredTwice
+  } else if distinct == 0 {
+    FileOutcome::NoCase
+  } else {
+    FileOutcome::Read
+  }
+}
