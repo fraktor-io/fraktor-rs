@@ -1,0 +1,15 @@
+{
+  "spec": "tools/xtask/specs/quint_shards_balance.qnt",
+  "source": "tools/xtask/xtask/tests/quint_shards_balance_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-shards-domain",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_shards_balance_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "quint_shards_balance_replay_rejects_the_k_eff_ignores_workers_mutant",
+  "fixture": "tools/xtask/xtask/tests/data/quint_shards_balance_k_eff_ignores_workers_traces.json"
+}
