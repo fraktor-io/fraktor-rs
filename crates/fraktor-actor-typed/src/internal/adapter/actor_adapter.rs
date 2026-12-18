@@ -46,7 +46,7 @@ use crate::{
     },
     behavior::PartialAnyReceive,
     supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},
-    timer::{ActorTimersHandle, TimerMsg},
+    timer::{actor::ActorTimersHandle, TimerMsg},
   },
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
 };

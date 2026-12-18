@@ -31,7 +31,8 @@ use spin::Mutex;
 
 use crate::{
   internal::timer::{
-    ActorTimer, ActorTimersHandle, TimerGeneration, TimerInterceptDecision, TimerMsg, TimerSchedulerImpl,
+    actor::{ActorTimer, ActorTimersHandle},
+    TimerGeneration, TimerInterceptDecision, TimerMsg, TimerSchedulerImpl,
   },
   timer::TimerKey,
 };
