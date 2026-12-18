@@ -30,7 +30,7 @@
 
 use std::io::ErrorKind;
 
-use fraktor_testkit::metrics_kit::{FileDescriptorMetricSet, FileDescriptorValue};
+use fraktor_testkit::metrics_kit::file_descriptor::{FileDescriptorMetricSet, FileDescriptorValue};
 
 #[test]
 fn read_file_descriptor_counts_through_the_public_management_interface() {

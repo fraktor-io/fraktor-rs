@@ -852,6 +852,10 @@
     ],
     "scope": "通常・背圧付きの actorRef Source が共有された型外の値を要求に従って配送し、型を指定せず元の値を借りて読める。"
   },
+  "metrics-kit-file-descriptor-pending": {
+    "exclude": "pending-issue:#1265",
+    "reason": "No PBT, MBT, or Lean evidence checks FileDescriptorGauge::value or FileDescriptorMetricSet::gauges against Pekko FileDescriptorMetricSet. #1265 adds a PBT with negative controls and moves these rows to evidence."
+  },
   "named-execution-context": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#calling_thread_always_selects_calling_thread",

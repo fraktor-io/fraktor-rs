@@ -33,7 +33,7 @@ use crate::test_kit::TestKitBase;
 use crate::test_kit_extension::TestKitSettings;
 
 #[cfg(test)]
-#[path = "test_probe_test.rs"]
+#[path = "probe_test.rs"]
 mod tests;
 
 /// The name a probe uses when it is given none.

@@ -36,7 +36,7 @@
 
 ## 直し方
 
-`crates/fraktor-testkit/src/test_kit/test_kit_base.rs` の `spawn_function_ref` では、次のようにする。
+`crates/fraktor-testkit/src/test_kit/base.rs` の `spawn_function_ref` では、次のようにする。
 
 - ハンドラーは自分の ref を `WeakActorRef` で持つ。
 - 最初の `PoisonPill` では、`stop_through_guardian` で系のガーディアンに止める要求を送るだけにする。送り手のスレッドでは permit を取らない。

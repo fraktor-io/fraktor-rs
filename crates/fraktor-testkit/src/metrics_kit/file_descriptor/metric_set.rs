@@ -16,7 +16,7 @@
 
 //! The set of the file descriptor gauges.
 
-use crate::metrics_kit::{file_descriptor_gauge::FileDescriptorReads, FileDescriptorGauge};
+use crate::metrics_kit::{file_descriptor::FileDescriptorGauge, file_descriptor_gauge::FileDescriptorReads};
 
 /// The three file descriptor gauges and the names they register under.
 ///

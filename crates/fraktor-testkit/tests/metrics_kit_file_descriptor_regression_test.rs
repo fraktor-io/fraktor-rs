@@ -749,7 +749,7 @@ mod child {
 fn unsupported_platform_reports_each_gauge_separately() {
   use std::collections::BTreeMap;
 
-  use fraktor_testkit::metrics_kit::{FileDescriptorMetricSet, FileDescriptorValue};
+  use fraktor_testkit::metrics_kit::file_descriptor::{FileDescriptorMetricSet, FileDescriptorValue};
 
   let reporter = ConsoleReporter::new(false);
   for (key, gauge) in FileDescriptorMetricSet::new().gauges() {

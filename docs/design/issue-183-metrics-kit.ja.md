@@ -66,15 +66,15 @@
 | `.../metrics_kit/metrics_kit_value.rs` | `MetricsKit`（レジストリとレポーターを持つ本体） |
 | `.../metrics_kit/metric_key.rs` | `MetricKey`（検証ではなく整形だけをするキー） |
 | `.../metrics_kit/metric.rs` | `Metric`（登録される計測の列挙） |
-| `.../metrics_kit/metrics_error.rs` | `MetricsError`（種類の衝突、ヒストグラムの範囲外、設定の不正） |
+| `.../metrics_kit/error.rs` | `MetricsError`（種類の衝突、ヒストグラムの範囲外、設定の不正） |
 | `.../metrics_kit/averaging_gauge.rs` | `AveragingGauge`（算術平均のゲージ） |
 | `.../metrics_kit/hdr_histogram.rs` | `HdrHistogram`（値の分布の記録） |
 | `.../metrics_kit/known_ops_in_timespan_timer.rs` | `KnownOpsInTimespanTimer`（既知の操作回数の一回限りのタイマー） |
-| `.../metrics_kit/file_descriptor_metric_set.rs` | `FileDescriptorMetricSet`（開数・上限・比率の3つのゲージを返す） |
-| `.../metrics_kit/file_descriptor_gauge.rs` | `FileDescriptorGauge`（OS から値を読むゲージ） |
-| `.../metrics_kit/file_descriptor_value.rs` | `FileDescriptorValue`（取得に成功した値） |
-| `.../metrics_kit/metrics_kit_settings.rs` | `MetricsKitSettings`（型付きの設定。公開型はこの1つだけ） |
-| `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind`（公開型はこの1つだけ） |
+| `.../metrics_kit/file_descriptor/metric_set.rs` | `FileDescriptorMetricSet`（開数・上限・比率の3つのゲージを返す） |
+| `.../metrics_kit/file_descriptor/gauge.rs` | `FileDescriptorGauge`（OS から値を読むゲージ） |
+| `.../metrics_kit/file_descriptor/file_descriptor_value.rs` | `FileDescriptorValue`（取得に成功した値） |
+| `.../metrics_kit/settings.rs` | `MetricsKitSettings`（型付きの設定。公開型はこの1つだけ） |
+| `.../metrics_kit/reporter_kind.rs` | `MetricsReporterKind`（公開型はこの1つだけ） |
 | `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings`（公開型はこの1つだけ） |
 | `.../metrics_kit/console_reporter.rs` | `ConsoleReporter`（報告の整形と出力） |
 | `crates/fraktor-testkit/specs/console_reporter.qnt` | 定期報告スレッドのライフサイクルの Quint 仕様（§6） |

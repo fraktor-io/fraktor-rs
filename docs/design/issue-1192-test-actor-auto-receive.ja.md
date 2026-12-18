@@ -14,7 +14,7 @@
 
 ## 直し方
 
-`crates/fraktor-testkit/src/test_kit/test_kit_base.rs` の `spawn_function_ref` と、`TestActor` だけを変える。kernel の `function_ref` は変えない。原典の `FunctionRef` は自動受信を持たず、止まるときに何も送らないので、kernel の振る舞いは原典どおりである。試験専用の口も足さない。#1191 の形（自分の ref を `WeakActorRef` で持ち、`PoisonPill` で `stop_through_guardian` を呼ぶ）の上に載せる。
+`crates/fraktor-testkit/src/test_kit/base.rs` の `spawn_function_ref` と、`TestActor` だけを変える。kernel の `function_ref` は変えない。原典の `FunctionRef` は自動受信を持たず、止まるときに何も送らないので、kernel の振る舞いは原典どおりである。試験専用の口も足さない。#1191 の形（自分の ref を `WeakActorRef` で持ち、`PoisonPill` で `stop_through_guardian` を呼ぶ）の上に載せる。
 
 - ハンドラーは `PoisonPill`・`Kill`・`Identify` を `TestActor` に渡さない。`Kill` は `PoisonPill` と同じく、系のガーディアンに止める要求を送る。そのあとに届いたメッセージは、#1191 と同じく dead letters に送る。`Identify` には、自分の ref を名乗る `ActorIdentity` を、自分の ref から送り手へ返す。どれも送り手のスレッドで系の permit を取らないので、系を別のスレッドが駆動している間に送っても失敗しない。
 - 停止時の受信キューの dead letters 送りは、既存の公開の口 `WeakActorSystem::on_termination` で受ける。止まったのが自分の ref なら、`TestActor::post_stop` がキューの写しを `DeadLetter` にして dead letters へ送る。何で止まっても同じ道を通る（`PoisonPill`、`Kill`、`ActorSystem::stop`、系の終了）。callback は `TestActor` を弱参照で持つので、probe を捨てたあとまで受信キューを残さない。

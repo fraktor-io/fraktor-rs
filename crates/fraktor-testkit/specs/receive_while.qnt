@@ -1,5 +1,5 @@
 // receive_while, fish_for_message / fish_for_specific_message, and
-// expect_no_message (crates/fraktor-testkit/src/test_kit/test_kit_base.rs).
+// expect_no_message (crates/fraktor-testkit/src/test_kit/base.rs).
 // receive_while is from Pekko v2.0.0 `TestKit.scala:786`
 // (`TestKitBase.receiveWhile`).
 //

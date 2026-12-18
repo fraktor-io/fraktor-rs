@@ -14,7 +14,7 @@ This document records the fix for [#1166](https://github.com/fraktor-io/fraktor-
 
 ## Fix
 
-Change only `spawn_function_ref` in `crates/fraktor-testkit/src/test_kit/test_kit_base.rs`. The handler does not pass `PoisonPill` to `TestActor`; instead it stops its own ref with `WeakActorSystem::stop`. Do not change the kernel's `function_ref`. Upstream `FunctionRef` also passes `PoisonPill` to its function, so the kernel behavior already matches upstream.
+Change only `spawn_function_ref` in `crates/fraktor-testkit/src/test_kit/base.rs`. The handler does not pass `PoisonPill` to `TestActor`; instead it stops its own ref with `WeakActorSystem::stop`. Do not change the kernel's `function_ref`. Upstream `FunctionRef` also passes `PoisonPill` to its function, so the kernel behavior already matches upstream.
 
 The handler looks up its own ref by path before stopping it. Holding the ref directly would create a reference cycle across ref, boundary, handler, and ref, preventing the probe from being freed.
 

@@ -22,7 +22,8 @@ use std::sync::{Arc, Mutex};
 
 use super::FileDescriptorReads;
 use crate::metrics_kit::{
-  ConsoleReporter, FileDescriptorMetricSet, FileDescriptorValue, Metric, MetricKey, MetricsKit, MetricsKitSettings,
+  file_descriptor::{FileDescriptorMetricSet, FileDescriptorValue},
+  ConsoleReporter, Metric, MetricKey, MetricsKit, MetricsKitSettings,
 };
 
 use std::error;

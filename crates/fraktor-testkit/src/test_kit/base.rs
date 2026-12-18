@@ -47,7 +47,7 @@ use crate::test_kit::TestActorQueue;
 use crate::test_kit_extension::TestKitSettings;
 
 #[cfg(test)]
-#[path = "test_kit_base_test.rs"]
+#[path = "base_test.rs"]
 mod tests;
 
 /// The name a test actor gets when its owner does not choose one.

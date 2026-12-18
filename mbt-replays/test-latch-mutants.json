@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "test_kit::test_latch::tests::test_latch_mbt_test::rust_rejects_traces_whose_reset_opens_the_latch"
+  "test": "test_kit::latch::tests::test_latch_mbt_test::rust_rejects_traces_whose_reset_opens_the_latch"
 }

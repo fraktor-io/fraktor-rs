@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use crate::test_kit_extension::TestKitSettings;
 
 #[cfg(test)]
-#[path = "test_latch_test.rs"]
+#[path = "latch_test.rs"]
 mod tests;
 
 /// The longest a waiting `ready` sleeps at the boundary before it checks the

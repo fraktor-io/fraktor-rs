@@ -23,7 +23,7 @@ use std::io::{self, Result};
 use super::FileDescriptorValue;
 
 #[cfg(test)]
-#[path = "file_descriptor_gauge_test.rs"]
+#[path = "gauge_test.rs"]
 mod tests;
 
 #[derive(Clone, Copy)]

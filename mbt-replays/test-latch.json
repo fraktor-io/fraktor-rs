@@ -12,5 +12,5 @@
   "negative_controls": [
     "test-latch-mutants"
   ],
-  "test": "test_kit::test_latch::tests::test_latch_mbt_test::test_latch_matches_quint_spec"
+  "test": "test_kit::latch::tests::test_latch_mbt_test::test_latch_matches_quint_spec"
 }

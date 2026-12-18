@@ -17,14 +17,14 @@
 //! The predicate that a test uses to mute an expected log event.
 
 mod cause_hierarchy;
-mod event_filter_listener;
 mod event_filter_value;
 mod event_sink_registry;
+mod listener;
 
 pub use cause_hierarchy::CauseHierarchy;
-pub(crate) use event_filter_listener::{install_listener, EventFilterListenerScope};
 pub use event_filter_value::EventFilter;
 pub use event_sink_registry::EventSinkRegistry;
+pub(crate) use listener::{install_listener, EventFilterListenerScope};
 
 use std::{slice, sync::Arc};
 

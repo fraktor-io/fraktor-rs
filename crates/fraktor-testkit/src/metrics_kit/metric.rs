@@ -16,7 +16,7 @@
 
 //! The metrics a registry holds.
 
-use crate::metrics_kit::{AveragingGauge, FileDescriptorGauge, HdrHistogram, KnownOpsInTimespanTimer};
+use crate::metrics_kit::{file_descriptor::FileDescriptorGauge, AveragingGauge, HdrHistogram, KnownOpsInTimespanTimer};
 
 /// A registered metric: a handle that shares its state with the registry.
 #[derive(Clone)]
