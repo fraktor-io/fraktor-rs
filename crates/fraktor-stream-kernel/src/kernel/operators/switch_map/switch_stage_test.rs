@@ -440,10 +440,10 @@ fn stale_events_left_behind_a_later_push_are_still_dropped() {
     stale_events: 0,
     emitted_stale: 0,
   };
-  let first = State { gen: 1, cur_active: true, live_subs: 1, ..init.clone() };
-  let second = State { gen: 2, stale_events: 1, ..first.clone() };
-  let pushed = State { sub_avail: true, ..second.clone() };
-  let dropped = State { stale_events: 0, ..pushed.clone() };
+  let first = State { gen: 1, cur_active: true, live_subs: 1, ..init };
+  let second = State { gen: 2, stale_events: 1, ..first };
+  let pushed = State { sub_avail: true, ..second };
+  let dropped = State { stale_events: 0, ..pushed };
   let rows: Vec<Row> =
     [("init", init), ("mainPush", first), ("mainPush", second), ("subPush", pushed), ("staleEventDropped", dropped)]
       .into_iter()
