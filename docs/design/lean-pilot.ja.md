@@ -216,7 +216,7 @@ CI はアーカイブを展開する前に、対象アーキテクチャの2フ�
 
 Spark のイメージにバイナリと依存パッケージがそろい、Aeneas のタグと Lean のツールチェーンが設定と一致するときは、その環境を再利用する。タグやツールチェーンが変わると、対応するイメージが用意されるまでアーカイブで検証する。
 
-ローカルで検証するときは、実行するマシン向けの Aeneas を `tools/lean/.aeneas` に用意する。Charon、Aeneas、Lake は `tools/lean/scripts/build.sh` を通して実行する。リポジトリのルートで `bash tools/lean/scripts/build.sh lake build` を実行すると証明をビルドできる。 [Lean のローカル実行時の計算資源保護](../guides/lean-aeneas.md#6-ローカル実行時の計算資源保護)
+ローカルで検証するときは、実行するマシン向けの Aeneas を `tools/lean/.aeneas` に用意する。Charon、Aeneas、Lake は `tools/lean/scripts/build.sh` を通して実行する。リポジトリのルートで `bash tools/lean/scripts/build.sh lake build` を実行すると証明をビルドできる。 [Lean のローカル実行時の計算資源保護](../guides/lean-aeneas.ja.md#6-ローカル実行時の計算資源保護)
 
 ## `TokenBucket::offer` の試行
 

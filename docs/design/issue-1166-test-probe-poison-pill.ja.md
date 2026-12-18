@@ -26,5 +26,5 @@
 
 ## 残る差
 
-- `PoisonPill` を受けた probe は、#1191 から次に系を駆動したときに止まる（[#1191 の設計](issue-1191-test-probe-poison-pill-from-another-thread.md)）。別のスレッドで AutoPilot の実行が保留されている間は、それより前に届いたメッセージが受信キューに入るより先に、watcher に `Terminated` が届くことがまだある。原典では、前のメッセージを処理してから止まる。
+- `PoisonPill` を受けた probe は、#1191 から次に系を駆動したときに止まる（[#1191 の設計](issue-1191-test-probe-poison-pill-from-another-thread.ja.md)）。別のスレッドで AutoPilot の実行が保留されている間は、それより前に届いたメッセージが受信キューに入るより先に、watcher に `Terminated` が届くことがまだある。原典では、前のメッセージを処理してから止まる。
 - 原典の `TestActor` は `Kill` と `Identify` も自動受信で扱い、止まるときは `postStop` で受信キューの中身を dead letters に送る（`TestKit.scala:144-149`）。#1166 の範囲の外で、#1192 で戻した（`docs/design/issue-1192-test-actor-auto-receive.md`）。

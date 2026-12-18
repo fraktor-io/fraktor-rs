@@ -23,3 +23,8 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask shadow <pull_request|merge_group>`: 標準入力から `git diff --raw --no-abbrev -z --no-renames` を読み取り、選択ルートと必須ジョブを出力します。
 - `xtask trees <pull_request|merge_group> <base> <head>`: base / head インベントリと Git 履歴を照合し、欠落辺を補完した上で選択結果を計算します。
 - `xtask compare <pull_request|merge_group> <base> <head>`: `trees` の計算結果と候補プロポーザルの一致を検証します。
+
+## Markdown のリンク
+
+- `xtask md-links`: リポジトリのルートで `git ls-files --cached --others --exclude-standard` が列挙する Markdown の相対リンクをすべて検査します（#1124）。リンクは列挙されたファイルかディレクトリを指す必要があります。`*.ja.md` のページは `foo.ja.md` があればそちらへ張り、英語のページは `*.ja.md` へ張りません。例外は自分の対訳への言語切替リンクだけです。違反は `<file>:<line>: <missing|ja-to-en|en-to-ja>: (<link>) <直し方>` の形で出力し、終了コード 1 で終わります。
+- `md-links-domain`: 判定（`verdict`）を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/MdLinks.lean` で証明し、`xtask/tests/md_links_mbt.rs` が `specs/md_links.qnt` を CLI 経由で再生します。

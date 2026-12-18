@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{fs, path::Path, process::Command};
+
+fn write(root: &Path, path: &str, text: &str) {
+  let file = root.join(path);
+  fs::create_dir_all(file.parent().unwrap()).unwrap();
+  fs::write(file, text).unwrap();
+}
+
+fn git(root: &Path, args: &[&str]) {
+  assert!(Command::new("git").args(args).current_dir(root).status().unwrap().success(), "git {args:?}");
+}
+
+const GUIDE: &str = "# Guide
+
+[same](other.md) [cross](other.ja.md) [switcher](guide.ja.md) [broken](missing.md)
+[web](https://example.invalid/missing.md) [mail](mailto:someone@example.invalid) [anchor](#guide)
+Inline `[code](missing-inline.md)` is text.
+
+```md
+[fenced](missing-fenced.md)
+```
+
+    [indented](missing-indented.md)
+
+Use [ref] and ![image](img/missing.png).
+[dir](../tools/) [rooted](/docs/other.md) [escape](../../outside.md) [encoded](with%20space.md)
+[query](other.md?plain=1#section) [case](OTHER.md)
+
+[ref]: missing-ref.md
+
+Write to <someone@example.invalid>, see the note[^note].
+
+[^note]: footnote
+";
+
+const GUIDE_JA: &str = "# ガイド
+
+[英語](other.md) [単一言語](solo.md) [切り替え](guide.md) [同じ言語](other.ja.md#節)
+";
+
+#[test]
+fn reports_each_violation_with_its_fix() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "docs/guide.md", GUIDE);
+  write(root, "docs/guide.ja.md", GUIDE_JA);
+  for page in ["docs/other.md", "docs/other.ja.md", "docs/solo.md", "docs/with space.md", "tools/run.sh"] {
+    write(root, page, "# Page\n");
+  }
+  write(root, "ignored/notes.md", "[broken](nowhere.md)\n");
+  write(root, ".gitignore", "ignored/\n");
+  #[cfg(unix)]
+  std::os::unix::fs::symlink("docs/guide.md", root.join("LINKED.md")).unwrap();
+  git(root, &["add", "-A"]);
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask")).arg("md-links").current_dir(root).output().unwrap();
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    String::from_utf8(output.stderr).unwrap(),
+    [
+      "docs/guide.ja.md:3: ja-to-en: (other.md) link the Japanese page docs/other.ja.md instead",
+      "docs/guide.md:3: en-to-ja: (other.ja.md) link the English page docs/other.md instead",
+      "docs/guide.md:3: missing: (missing.md) docs/missing.md is not a tracked file or directory",
+      "docs/guide.md:13: missing: (missing-ref.md) docs/missing-ref.md is not a tracked file or directory",
+      "docs/guide.md:13: missing: (img/missing.png) docs/img/missing.png is not a tracked file or directory",
+      "docs/guide.md:14: missing: (../../outside.md) ../../outside.md is not a tracked file or directory",
+      "docs/guide.md:15: missing: (OTHER.md) docs/OTHER.md is not a tracked file or directory",
+      "md-links: 7 violation(s)",
+      "",
+    ]
+    .join("\n")
+  );
+}
+
+#[test]
+fn accepts_a_clean_tree() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "README.md", "English | [日本語](README.ja.md)\n\n[guide](docs/guide.md)\n");
+  write(root, "README.ja.md", "[English](README.md) | 日本語\n\n[ガイド](docs/guide.ja.md)\n");
+  write(root, "docs/guide.md", "[home](../README.md)\n");
+  write(root, "docs/guide.ja.md", "[ホーム](../README.ja.md)\n");
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask")).arg("md-links").current_dir(root).output().unwrap();
+  assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+  assert!(output.status.success());
+}

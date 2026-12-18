@@ -43,7 +43,7 @@
 
 ### 既定値と Pekko 互換（エスカレーション論点）
 
-Pekko の resolver 既定は `inet-address` である（`reference.conf:1202`）。「resolver の既定 `inet-address` を未対応エラーにする案」は採らない（Pekko の既定と結果が変わるため）。既定のまま `IO(Dns)` を呼んだときに名前解決が成立する互換経路（`InetAddressDnsProvider`・`InetAddressDnsResolver` 相当）を前提とし、`SimpleDnsDispatch` は転送・掃除の契約として実装して制御した provider で検証する。`no_std` 環境などホストの同期名前解決を持たない構成で `inet-address` の互換を保てない点が残る場合は、選択肢ではなく「エスカレーション論点」として扱う（根拠：`reference.conf:1192–1225`・`InetAddressDnsResolver.scala:110–122`）。 [原典 `reference.conf:1192–1225`][config-provider] [原典 `InetAddressDnsResolver.scala:110–122`][inet-resolver] [移植規約 §2](../guides/porting-and-design.md)
+Pekko の resolver 既定は `inet-address` である（`reference.conf:1202`）。「resolver の既定 `inet-address` を未対応エラーにする案」は採らない（Pekko の既定と結果が変わるため）。既定のまま `IO(Dns)` を呼んだときに名前解決が成立する互換経路（`InetAddressDnsProvider`・`InetAddressDnsResolver` 相当）を前提とし、`SimpleDnsDispatch` は転送・掃除の契約として実装して制御した provider で検証する。`no_std` 環境などホストの同期名前解決を持たない構成で `inet-address` の互換を保てない点が残る場合は、選択肢ではなく「エスカレーション論点」として扱う（根拠：`reference.conf:1192–1225`・`InetAddressDnsResolver.scala:110–122`）。 [原典 `reference.conf:1192–1225`][config-provider] [原典 `InetAddressDnsResolver.scala:110–122`][inet-resolver] [移植規約 §2](../guides/porting-and-design.ja.md)
 
 `async-dns` 内の既定は positive TTL `forever`（answer の最小 TTL を上限なしで使う）、negative TTL `never`、`nameservers`・`search-domains`・`ndots` は `default`、問い合わせのタイムアウトは `5s`、cleanup は `120s`、ID は `enhanced-double-hash-random`。ホストからネームサーバを読めなければ `DnsSettingsValues::new` の既存エラーを返す。組込みと決定論的試験では数値アドレスとテスト用の時計・ID 生成器を注入する。 [原典 `reference.conf:1224–1282`][config-async] [原典 `dns/DnsSettings.scala:61–85,109–166`][dns-settings]
 
@@ -92,7 +92,7 @@ UDP・TCP ともに `SUCCESS` のときだけ answer と additional を返す。
 
 ### Quint と MBT の 1 対 1 対応
 
-Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行から Rust 実装前に書く。Rust 固有の配送・破棄については、Quint のコメントと実装 PR の対応表に出どころを記す。各 `.qnt` のトレースを一つの `*_mbt_test.rs` で再生し、実際のキャッシュ・メールボックス・タイマー・IO actor を通す。偽 `Clock`・ID 列・Transport は入力と出力を制御する。各 step で返信、送信、期限、予約状態を抽象化して比較する。 [テストと検証 §3・§4.1](../guides/testing-and-verification.md)
+Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行から Rust 実装前に書く。Rust 固有の配送・破棄については、Quint のコメントと実装 PR の対応表に出どころを記す。各 `.qnt` のトレースを一つの `*_mbt_test.rs` で再生し、実際のキャッシュ・メールボックス・タイマー・IO actor を通す。偽 `Clock`・ID 列・Transport は入力と出力を制御する。各 step で返信、送信、期限、予約状態を抽象化して比較する。 [テストと検証 §3・§4.1](../guides/testing-and-verification.ja.md)
 
 下表の `.qnt` は `crates/fraktor-actor/specs/` に置く。MBT パスの接頭辞 `K` は `crates/fraktor-actor-kernel/src/kernel/io/dns/`、`S` は `crates/fraktor-actor-adaptor-std/src/id/`、`A` は `crates/fraktor-actor/tests/`。試験の登録名とパスは実装 PR で `cargo test -- --list` の実際の出力と照合する。
 
@@ -106,7 +106,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 | `dns_id_generator.qnt`。`seed`・`draw`。EnhancedDoubleHash の固定幅の更新と結果。 | `S/dns_id_generator_mbt_test.rs`。固定 seed を注入し、実際の `RandomIdGenerator::next_id` の出力の下位 4 ビットを照合。 | 縮小した 4 ビットの更新で境界越えを探索。64 ビットの更新と 16 ビット出力は原典の固定ベクトルとも比較する。 | 更新順を逆にすると `draw` で参照列と異なる ID。 |
 | `dns_extension.qnt`。`register`・`load_named`・`route`・`get_cache`・`cleanup_due`・`stop`・`restart`。共有キャッシュの同一性と終了。 | `A/dns_extension_mbt_test.rs`。ActorSystem の拡張登録、システムアクター、`AsyncDnsDispatch` と実際のタイマー。 | マネージャー名 2 個、同じ名前で登録要求 2 件、cleanup 世代 2 個。 | 再起動ごとにキャッシュを作ると `get_cache` の同一性が崩れる。停止前のタイマーを受理すると `cleanup_due` が古い世代を掃除。 |
 
-検査した action が各 1 回以上実行されるトレースを保存する。Quint Verify と Rust MBT の双方で負の対照を退け、action と観測差を記録する。上限外の ID 全域、名前のバイト表現、実際の OS スケジューリングは固定値試験・プロパティ試験・ループバック試験で扱う。有限長のモデルの合格をネットワークの活性の証拠には使わない。各仕様の登録を `quint-verify/`、`mbt-replays/`、`ledger/mbt-targets/` に一件一ファイルで追加する。`mbt-replays/` の登録が `mode: fixture` の仕様は、`scripts/quint_fixtures/<fixture 名>.py` を追加して `FIXTURE`（`spec`・`out`・`runs`・`fields`、負の対照の `mutants`）を定義し、`python3 scripts/quint_run_fixtures.py <fixture 名>` で `*_traces.json` を生成してから、`python3 scripts/quint_run_fixtures.py --check <fixture 名>` で差分が無いことを確認する（モジュールが無い名前は `unknown fixture(s)` で exit 2 終了）。登録には生成した `fixture` と `generator: scripts/quint_run_fixtures.py` を書く。`mode: quint-connect` で直接再生する仕様は fixture モジュールを作らず、`quint_run_fixtures.py` の対象にしない。どちらの形式も `python3 scripts/check_mbt_gate.py --trace-rules` を通す（レジストリ全体の `python3 scripts/check_mbt_gate.py` は #2175 の移行までは既存違反で落ちるため、追加した登録に違反が無いことを出力で確認する）。あわせて `MBT replays are selected` の結果も確認する。 [1 対 1 の登録と負の対照](../guides/testing-and-verification.md#3-quint-と-mbt)
+検査した action が各 1 回以上実行されるトレースを保存する。Quint Verify と Rust MBT の双方で負の対照を退け、action と観測差を記録する。上限外の ID 全域、名前のバイト表現、実際の OS スケジューリングは固定値試験・プロパティ試験・ループバック試験で扱う。有限長のモデルの合格をネットワークの活性の証拠には使わない。各仕様の登録を `quint-verify/`、`mbt-replays/`、`ledger/mbt-targets/` に一件一ファイルで追加する。`mbt-replays/` の登録が `mode: fixture` の仕様は、`scripts/quint_fixtures/<fixture 名>.py` を追加して `FIXTURE`（`spec`・`out`・`runs`・`fields`、負の対照の `mutants`）を定義し、`python3 scripts/quint_run_fixtures.py <fixture 名>` で `*_traces.json` を生成してから、`python3 scripts/quint_run_fixtures.py --check <fixture 名>` で差分が無いことを確認する（モジュールが無い名前は `unknown fixture(s)` で exit 2 終了）。登録には生成した `fixture` と `generator: scripts/quint_run_fixtures.py` を書く。`mode: quint-connect` で直接再生する仕様は fixture モジュールを作らず、`quint_run_fixtures.py` の対象にしない。どちらの形式も `python3 scripts/check_mbt_gate.py --trace-rules` を通す（レジストリ全体の `python3 scripts/check_mbt_gate.py` は #2175 の移行までは既存違反で落ちるため、追加した登録に違反が無いことを出力で確認する）。あわせて `MBT replays are selected` の結果も確認する。 [1 対 1 の登録と負の対照](../guides/testing-and-verification.ja.md#3-quint-と-mbt)
 
 ### Rust 固有の三つの経路
 
@@ -118,7 +118,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 
 ### Lean 4 の証明対象
 
-下表の定理名は実装時の登録案。Quint Verify 済みの不変条件・事前事後条件から `Spec.lean` を書き、Charon と Aeneas が実際に使用する `fraktor-actor-kernel-domain/src/dns/` から抽出した定義を `Proofs.lean` で証明する。`Proofs.lean` の冒頭に `.qnt` と action を記す。入力の比較は整数・判別値・スライスの演算で表せる形にする。時計、アクターの生存、ロック、ソケット、Unicode のライブラリ実装、OS 乱数の性質は MBT と境界試験で扱う。 [Lean 4 ガイド §1–3](../guides/lean-aeneas.md)
+下表の定理名は実装時の登録案。Quint Verify 済みの不変条件・事前事後条件から `Spec.lean` を書き、Charon と Aeneas が実際に使用する `fraktor-actor-kernel-domain/src/dns/` から抽出した定義を `Proofs.lean` で証明する。`Proofs.lean` の冒頭に `.qnt` と action を記す。入力の比較は整数・判別値・スライスの演算で表せる形にする。時計、アクターの生存、ロック、ソケット、Unicode のライブラリ実装、OS 乱数の性質は MBT と境界試験で扱う。 [Lean 4 ガイド §1–3](../guides/lean-aeneas.ja.md)
 
 | 予定する定理 | Quint と実装上の対応 | 証明する事前・事後条件 |
 |---|---|---|
@@ -248,7 +248,7 @@ Rust 側のパスは `crates/fraktor-actor/tests/` からの相対。後続 PR �
 
 - `InetAddressDnsResolverSpec.scala` は `2b5b3f8f43` で削除され、v2.0.0 のケース数は 0。台帳の `do_not_port` はこの削除が理由で、Scala 本体の `InetAddressDnsResolver`・`InetAddressDnsProvider` は原典に残る。`SimpleDnsDispatch` の汎用契約は Wave 6 で検証する。 [削除コミット][inet-spec-removal] [台帳 `nodes.yaml:4080–4106`](../../ledger/nodes.yaml#L4080-L4106)
 - JVM の数値アドレス表示と例外ログは、ケースの目的を Rust で観測する。`AsyncDnsResolverSpec.scala:179` の表示形式は元の名前・数値アドレス・逆引きゼロ、`TcpDnsClientSpec.scala:141` の `EventFilter` は接続消滅後の失敗通知と監督経路で検証する。`DnsClientSpec.scala:36,129,218–219` の未解決アドレス・ホスト取得は、制御した数値アドレス二つで照合条件を検証する。TTL と ask の待機は手動時計とタイマーで進める。
-- Docker の準備・許可は試験環境の条件として置き換え、統合 14 ケースを Rust の実ソケットで検証する。`DnsDiscoverySpec`・`DnsServiceDiscoverySpec` と Docs のコンパイル例は利用側のスイートとして既存の台帳で追跡する。 [原典 `DockerBindDnsService.scala:40–146`][bind-service] [台帳 `nodes.yaml:14684–14735`](../../ledger/nodes.yaml#L14684-L14735) [台帳 `nodes.yaml:16766–16821`](../../ledger/nodes.yaml#L16766-L16821) [除外基準](../guides/porting-and-design.md#4-javascala-固有ケースの除外基準)
+- Docker の準備・許可は試験環境の条件として置き換え、統合 14 ケースを Rust の実ソケットで検証する。`DnsDiscoverySpec`・`DnsServiceDiscoverySpec` と Docs のコンパイル例は利用側のスイートとして既存の台帳で追跡する。 [原典 `DockerBindDnsService.scala:40–146`][bind-service] [台帳 `nodes.yaml:14684–14735`](../../ledger/nodes.yaml#L14684-L14735) [台帳 `nodes.yaml:16766–16821`](../../ledger/nodes.yaml#L16766-L16821) [除外基準](../guides/porting-and-design.ja.md#4-javascala-固有ケースの除外基準)
 
 ### オーナー判断が要る論点とエスカレーション論点
 

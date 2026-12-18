@@ -166,7 +166,7 @@ Quint Verify を通過した不変条件と action の事前・事後条件を `
 
 ## クリーンルーム Quint と 1:1 MBT
 
-Pekko の振る舞いは Rust の実装より先に、原典と Spec から `.qnt` を起こす。各 action に根拠の `file:line` を記す。上で特定した原典との差は決定を参照できるように記録する。Rust 固有の遷移には `Rust-only` と明記し、原典の遷移に混ぜて根拠を付けない。各 `.qnt` に正の再生を一つ結び、負の対照は同じ spec に紐付ける。 [Quint / MBT ガイド](../guides/testing-and-verification.ja.md#3-quint-と-mbt) · [MBT 定義](mbt-definition-and-gate.md)
+Pekko の振る舞いは Rust の実装より先に、原典と Spec から `.qnt` を起こす。各 action に根拠の `file:line` を記す。上で特定した原典との差は決定を参照できるように記録する。Rust 固有の遷移には `Rust-only` と明記し、原典の遷移に混ぜて根拠を付けない。各 `.qnt` に正の再生を一つ結び、負の対照は同じ spec に紐付ける。 [Quint / MBT ガイド](../guides/testing-and-verification.ja.md#3-quint-と-mbt) · [MBT 定義](mbt-definition-and-gate.ja.md)
 
 | `.qnt` と正の再生 | モデルのアクションと本番経路 | 毎ステップの観測と負の対照 |
 |---|---|---|
@@ -188,7 +188,7 @@ runtime の再生は本番の拡張、アクター、送受信、停止操作を
 
 各ペアは `ledger/mbt-targets/<ID>.json`、`mbt-replays/<再生 ID>.json`、`quint-verify/<spec>.json` に登録し、正の再生ごとに `negative_controls` を 1 件以上結ぶ。domain の再生は `target_crate: "fraktor-actor-kernel-domain"`、`manifest: "tools/kernel-source-tests/Cargo.toml"`、`target: "kernel_source_tests"` で登録する。既存の kernel ソースの `--lib` 試験から domain 実型を駆動するため、domain の依存は増えない。adaptor の再生は状態を持つ実装ファイルを `target_files` で列挙する。既存の `MBT replays are selected`、`check_mbt_gate.py`、Quint Verify で確かめる。
 
-各ペアの再生は、`mbt-replays/` の登録の `mode` で用意の仕方が変わる。どちらにするかは各 Wave の実装 PR で決め、この PR では決めない。`mode: fixture` では、`scripts/quint_fixtures/<fixture 名>.py` を足して `FIXTURE`（`spec`・`out`・`runs`・`fields`、負の対照の `mutants`）を定義する。`python3 scripts/quint_run_fixtures.py <fixture 名>` で `*_traces.json` を生成してから、`python3 scripts/quint_run_fixtures.py --check <fixture 名>` で差分が無いことを確かめる。モジュールが無い名前は `unknown fixture(s)` で終わる（exit 2。`udp_unconnected` で確かめた）。登録には生成した `fixture` と `generator: scripts/quint_run_fixtures.py` を書く。`mode: quint-connect` では、登録の test から quint-connect の runner を呼び、fixture モジュールは作らず、`quint_run_fixtures.py` の対象にしない。どちらも `python3 scripts/check_mbt_gate.py --trace-rules`（トレースの読み込みと負の対照。#2306）を通す。レジストリ全体の `python3 scripts/check_mbt_gate.py` は、#2175 の移行までは既存の違反で落ちる（base の main で 1231 件、exit 1）。そのため、新しく足した登録の行に違反が出ないことを出力で見る。 [check_pr.sh:466–468](../../scripts/check_pr.sh) · [mbt-definition-and-gate.md:61–98](mbt-definition-and-gate.md) · [kernel-source-tests/Cargo.toml:22–40](../../tools/kernel-source-tests/Cargo.toml)
+各ペアの再生は、`mbt-replays/` の登録の `mode` で用意の仕方が変わる。どちらにするかは各 Wave の実装 PR で決め、この PR では決めない。`mode: fixture` では、`scripts/quint_fixtures/<fixture 名>.py` を足して `FIXTURE`（`spec`・`out`・`runs`・`fields`、負の対照の `mutants`）を定義する。`python3 scripts/quint_run_fixtures.py <fixture 名>` で `*_traces.json` を生成してから、`python3 scripts/quint_run_fixtures.py --check <fixture 名>` で差分が無いことを確かめる。モジュールが無い名前は `unknown fixture(s)` で終わる（exit 2。`udp_unconnected` で確かめた）。登録には生成した `fixture` と `generator: scripts/quint_run_fixtures.py` を書く。`mode: quint-connect` では、登録の test から quint-connect の runner を呼び、fixture モジュールは作らず、`quint_run_fixtures.py` の対象にしない。どちらも `python3 scripts/check_mbt_gate.py --trace-rules`（トレースの読み込みと負の対照。#2306）を通す。レジストリ全体の `python3 scripts/check_mbt_gate.py` は、#2175 の移行までは既存の違反で落ちる（base の main で 1231 件、exit 1）。そのため、新しく足した登録の行に違反が出ないことを出力で見る。 [check_pr.sh:466–468](../../scripts/check_pr.sh) · [mbt-definition-and-gate.ja.md:62–99](mbt-definition-and-gate.ja.md) · [kernel-source-tests/Cargo.toml:22–40](../../tools/kernel-source-tests/Cargo.toml)
 
 ## Pekko v2.0.0 の Spec 棚卸し
 

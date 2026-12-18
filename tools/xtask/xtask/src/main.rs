@@ -2,12 +2,13 @@
 use std::{
   env,
   io::{self, Read},
-  process::{Command, ExitCode},
+  process::{self, Command, ExitCode},
   str::from_utf8,
 };
 mod check;
 mod check_workflows;
 mod envelope;
+mod md_links;
 mod merge_group_gate;
 use xtask_domain::selection::{select, Change};
 
@@ -102,6 +103,13 @@ fn run() -> Option<()> {
   }
   if args.first().is_some_and(|s| s == "check-workflows") {
     return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.as_slice(), [command] if command == "md-links") {
+    if let Err(e) = md_links::run() {
+      eprintln!("{e}");
+      process::exit(1);
+    }
+    return Some(());
   }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();

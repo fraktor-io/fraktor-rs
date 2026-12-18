@@ -23,3 +23,8 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 - `xtask shadow <pull_request|merge_group>`: reads `git diff --raw --no-abbrev -z --no-renames` from stdin and prints the selected route and obligations.
 - `xtask trees <pull_request|merge_group> <base> <head>`: evaluates base and head inventories against Git history and augments missing edges before selecting obligations.
 - `xtask compare <pull_request|merge_group> <base> <head>`: evaluates `trees` and verifies a candidate proposal matches the computed summary.
+
+## Markdown Links
+
+- `xtask md-links`: checks every relative link in the Markdown files that `git ls-files --cached --others --exclude-standard` lists from the repository root (#1124). A link must resolve to a listed file or directory, a `*.ja.md` page must link `foo.ja.md` when it exists, and an English page must not link a `*.ja.md` page, except for the language switcher to its own counterpart. Each violation is printed as `<file>:<line>: <missing|ja-to-en|en-to-ja>: (<link>) <fix>`, and the command exits 1.
+- `md-links-domain`: `#![no_std]` library with zero dependencies that holds the verdict (`verdict`). `tools/lean/MdLinks.lean` proves it, and `xtask/tests/md_links_mbt.rs` replays `specs/md_links.qnt` through the CLI.

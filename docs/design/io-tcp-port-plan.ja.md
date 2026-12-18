@@ -435,9 +435,9 @@ done
 [std-boundary]: ../../crates/fraktor-actor-adaptor-std/src/boundary.rs#L109
 [tokio-boundary]: ../../crates/fraktor-actor-adaptor-tokio/src/boundary.rs#L111
 [tokio-spawner]: ../../crates/fraktor-actor-adaptor-tokio/src/task_spawner.rs#L30-L47
-[lean-guide]: ../guides/lean-aeneas.md
-[testing-guide]: ../guides/testing-and-verification.md
-[mbt-guide]: mbt-definition-and-gate.md
+[lean-guide]: ../guides/lean-aeneas.ja.md
+[testing-guide]: ../guides/testing-and-verification.ja.md
+[mbt-guide]: mbt-definition-and-gate.ja.md
 [mbt-example]: ../../mbt-replays/dispatcher-inheritance.json
 [full-check]: ../../scripts/check_pr.sh#L59-L151
 [ledger-cleaner]: ../../ledger/nodes.yaml#L2004

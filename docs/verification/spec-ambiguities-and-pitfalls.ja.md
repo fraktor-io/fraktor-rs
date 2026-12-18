@@ -85,7 +85,7 @@ kernel は作成や再起動の失敗を `ActorInitializationException`（とそ
 
 ## Quint の代入では右辺の論理式を括弧で囲む
 
-Quint は `x' = a or b` を `(x' = a) or b` と解釈する。右辺で計算した真偽値を次の状態に入れるには、`x' = (a or b)` と書く。`and` を含む右辺も同様に括弧で囲む。ストリームの設計図を検証した際、括弧がない式で共有の変異を見逃した。[設計時の再現と検証](../design/issue-2504-stream-blueprint-reuse.md#92-quint-と-fixture-の書き方の決まり)
+Quint は `x' = a or b` を `(x' = a) or b` と解釈する。右辺で計算した真偽値を次の状態に入れるには、`x' = (a or b)` と書く。`and` を含む右辺も同様に括弧で囲む。ストリームの設計図を検証した際、括弧がない式で共有の変異を見逃した。[設計時の再現と検証](../design/issue-2504-stream-blueprint-reuse.ja.md#92-quint-と-fixture-の書き方の決まり)
 
 ## 起動の失敗の上限：最初の起動は自分を数え、同期の再起動の連鎖では窓を開いたままにする
 

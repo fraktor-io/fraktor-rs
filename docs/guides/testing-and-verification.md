@@ -47,7 +47,7 @@ To test callbacks in isolation, construct a standalone scheduler via `ManualSche
 
 ## 3. Quint and MBT
 
-The authoritative reference for per-layer MBT definitions (Plan B), acceptance conditions, the extended `mbt-replays/*.json` schema, and structural quality gates is [docs/design/mbt-definition-and-gate.md](../design/mbt-definition-and-gate.md). For structural and operational details, see [coding-rules.md](coding-rules.md) ([日本語](coding-rules.ja.md)) and [docs/design/issue-1341-registry-split.md](../design/issue-1341-registry-split.md).
+The authoritative reference for per-layer MBT definitions (Plan B), acceptance conditions, the extended `mbt-replays/*.json` schema, and structural quality gates is [docs/design/mbt-definition-and-gate.md](../design/mbt-definition-and-gate.md). For structural and operational details, see [coding-rules.md](coding-rules.md) and [docs/design/issue-1341-registry-split.md](../design/issue-1341-registry-split.md).
 
 - **Require MBT on bug fixes**:
   - Fixes and ports involving state transitions, ordering, locking, reentrancy, or concurrency must extend an existing `crates/*/specs/*.qnt` (or create a new one) and include both a Rust replay (`*_mbt_test` or fixture replay) and a negative control (confirming the Rust replay rejects a mutated/pre-fix version) in the same PR.
