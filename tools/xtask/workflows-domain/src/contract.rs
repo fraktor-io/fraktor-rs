@@ -191,7 +191,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "e6f804823de3a6e063554767b8e7c6468d08367b76d8ac67ec3197097f4a6b3e"),
+  ("ci.yml", "5680c7ab4234543012609661f2d5708709ba3b115342062c1859149cb32956d1"),
   ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),
@@ -267,8 +267,12 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
 pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
 /// The cron of Lean Verify's full proof of main: once an hour, never on a push (#1217).
 pub const LEAN_SCHEDULE: &str = "17 * * * *";
-/// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217).
-pub const HEAVY_SCHEDULE: &str = "17 * * * *";
+/// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217). The 03:17 UTC hour belongs to
+/// PLATFORM_SCHEDULE, so each hour starts one run.
+pub const HEAVY_SCHEDULE: &str = "17 0-2,4-23 * * *";
+/// The daily cron of ci.yml whose run also runs the jobs on GitHub's Windows and macOS runners and the armv5te test
+/// under qemu-user; the hourly runs skip them (#1217).
+pub const PLATFORM_SCHEDULE: &str = "17 3 * * *";
 /// The runner of both main-smoke.yml jobs: the self-hosted fraktor-pr pool, never GitHub's runners (#1217).
 pub const SMOKE_RUNNER: &[&str] = &["self-hosted", "linux", "fraktor", "fraktor-pr"];
 /// The only jobs of main-smoke.yml, the light test of each push to main. `fast-gates` repeats ci.yml's fast-gates

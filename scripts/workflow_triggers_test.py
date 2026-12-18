@@ -2650,7 +2650,21 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         self.assertNotIn("paths", on["pull_request"] or {})
         self.assertNotIn("paths-ignore", on["pull_request"] or {})
         self.assertNotIn("push", on)
-        self.assertEqual(on["schedule"], [{"cron": "17 * * * *"}])
+        self.assertEqual(on["schedule"], [{"cron": "17 0-2,4-23 * * *"}, {"cron": "17 3 * * *"}])
+
+    def test_platform_jobs_run_only_in_the_daily_run_on_main(self):
+        # No self-hosted Windows or macOS runner exists, so the jobs on GitHub's runners and the armv5te test run
+        # once a day, in the 03:17 UTC run, and in every PR, merge group and manual run (#1217).
+        jobs = load("ci.yml")["jobs"]
+        gate = " && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}"
+        for name in ("windows", "id-allocator"):
+            self.assertTrue(jobs[name]["if"].endswith(gate), name)
+        exclude = jobs["execution-host-link-check"]["strategy"]["matrix"]["exclude"][0]["os"]
+        for cron, expected in (("17 0-2,4-23 * * *", "macos-15-intel"), ("17 3 * * *", "")):
+            context = {"github": {"event_name": "schedule", "event": {"schedule": cron}}}
+            self.assertEqual(evaluate(exclude, context), expected, cron)
+        for event in ("pull_request", "merge_group", "workflow_dispatch"):
+            self.assertEqual(evaluate(exclude, {"github": {"event_name": event, "event": {}}}), "", event)
 
     def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
         workflow = load("docs-ci.yml")

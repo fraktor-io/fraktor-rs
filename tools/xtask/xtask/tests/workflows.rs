@@ -329,6 +329,28 @@ fn workflow_and_local_drift_are_rejected() {
       "format('docs-ci-main-{0}', github.sha)",
       "docs-ci.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
     ),
+    // windows, the macOS link row and id-allocator's armv5te test need GitHub's runners, so they run only in the daily
+    // PLATFORM_SCHEDULE run on main (#1217); EVENTS pins each gate.
+    (
+      ci,
+      " && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}\n    runs-on: windows-latest",
+      " }}\n    runs-on: windows-latest",
+      "routing=false",
+    ),
+    (
+      ci,
+      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != \
+       'schedule' || github.event.schedule == '17 3 * * *') }}",
+      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}",
+      "routing=false",
+    ),
+    (
+      ci,
+      "github.event.schedule != '17 3 * * *' && 'macos-15-intel' || '' }}",
+      "github.event.schedule != '17 3 * * *' && 'macos-14' || '' }}",
+      "routing=false",
+    ),
+    (ci, "    - cron: '17 3 * * *'\n", "", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
     // Lean Verify proves main hourly, never on a push (#1217).
     (
       ".github/workflows/lean-verify.yml",
@@ -369,11 +391,11 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "  schedule:\n    - cron: '17 * * * *'",
-      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 * * * *'",
+      "  schedule:\n    - cron: '17 0-2,4-23 * * *'",
+      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0-2,4-23 * * *'",
       "ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)",
     ),
-    (ci, "cron: '17 * * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)"),
+    (ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
     // The hourly run on main takes the self-hosted fraktor-pr pool (#1217): check-tests pins ROUTE, the heavy jobs
     // pin EVENTS.
     (

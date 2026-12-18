@@ -18,7 +18,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence,
   MainCadenceFault, MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK,
   EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
-  MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
+  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -346,7 +346,7 @@ fn main_cadence(ci: &Value) -> Check {
     && jobs["fast-gates"]["env"] == gates["env"];
   let fault = main_cadence_fault(&MainCadence {
     heavy_on_push: ci["on"].get("push").is_some(),
-    heavy_hourly: ci["on"]["schedule"] == json!([{ "cron": HEAVY_SCHEDULE }]),
+    heavy_hourly: ci["on"]["schedule"] == json!([{ "cron": HEAVY_SCHEDULE }, { "cron": PLATFORM_SCHEDULE }]),
     smoke_shape,
   });
   match fault {
@@ -355,7 +355,7 @@ fn main_cadence(ci: &Value) -> Check {
       Err("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)".into())
     },
     | Some(MainCadenceFault::NoHourlySchedule) => {
-      Err("ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)".into())
+      Err("ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)".into())
     },
     | Some(MainCadenceFault::SmokeGrown) => {
       Err("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)".into())

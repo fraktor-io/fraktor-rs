@@ -106,10 +106,10 @@ fn replay(root: &Path, case: &str) -> bool {
     ),
     | "heavy-push" => mutate(
       &mut ci,
-      "  schedule:\n    - cron: '17 * * * *'",
-      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 * * * *'",
+      "  schedule:\n    - cron: '17 0-2,4-23 * * *'",
+      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0-2,4-23 * * *'",
     ),
-    | "unscheduled" => mutate(&mut ci, "cron: '17 * * * *'", "cron: '17 */6 * * *'"),
+    | "unscheduled" => mutate(&mut ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'"),
     | "bloated" => mutate(
       &mut smoke,
       "        run: cargo build --locked --workspace --all-targets\n",
@@ -167,7 +167,7 @@ fn replay(root: &Path, case: &str) -> bool {
       Some("pr-readiness-tests.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)")
     },
     | "heavy-push" => Some("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)"),
-    | "unscheduled" => Some("ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)"),
+    | "unscheduled" => Some("ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
     | "bloated" => Some("main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)"),
     | "smoke-unsharded" => Some(
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
