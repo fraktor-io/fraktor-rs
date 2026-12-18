@@ -3040,8 +3040,20 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertEqual(self.job["needs"], "select")
         self.assertIn("!cancelled()", self.job["if"])
         self.assertNotIn("permissions", self.workflow["jobs"]["select"])
-        self.assertEqual(self.job["steps"][1]["with"], {"languages": "${{ matrix.language }}", "build-mode": "none"})
+        self.assertEqual(
+            self.job["steps"][1]["with"],
+            {
+                "languages": "${{ matrix.language }}",
+                "build-mode": "none",
+                "config-file": "./.github/codeql/codeql-config.yml",
+            },
+        )
         self.assertEqual(self.job["steps"][2]["with"]["category"], "/language:${{ matrix.language }}")
+
+    def test_config_ignores_only_rust_test_and_fuzz_sources_issue_1076(self):
+        config = yaml.safe_load((ROOT / ".github" / "codeql" / "codeql-config.yml").read_text(encoding="utf-8"))
+        self.assertEqual(config["paths-ignore"], ["**/*_test.rs", "**/tests/**/*.rs", "fuzz/**/*.rs"])
+        self.assertEqual(set(config), {"name", "paths-ignore"})
 
     def test_actions_are_40_char_sha_pinned_and_checkout_disables_credentials(self):
         sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")

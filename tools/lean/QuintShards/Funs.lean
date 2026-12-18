@@ -89,6 +89,187 @@ def domain.empty_shards.empty_shards
     let b6 ← Array.index_usize used1 6#usize
     ok (Array.make 7#usize [ ¬ b, ¬ b1, ¬ b2, ¬ b3, ¬ b4, ¬ b5, ¬ b6 ])
 
+/-- [quint_shards_domain::domain::shard_balance::add_capped]:
+    Source: 'src/domain/shard_balance.rs', lines 2:0-8:1 -/
+def domain.shard_balance.add_capped
+  (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
+  let i ← core.num.U64.MAX - b
+  if a > i
+  then ok core.num.U64.MAX
+  else a + b
+
+/-- [quint_shards_domain::domain::shard_balance::mul_capped]:
+    Source: 'src/domain/shard_balance.rs', lines 11:0-19:1 -/
+def domain.shard_balance.mul_capped
+  (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
+  if a = 0#u64
+  then ok 0#u64
+  else
+    let i ← core.num.U64.MAX / a
+    if b > i
+    then ok core.num.U64.MAX
+    else a * b
+
+/-- [quint_shards_domain::domain::shard_balance::at_least_one]:
+    Source: 'src/domain/shard_balance.rs', lines 22:0-28:1 -/
+def domain.shard_balance.at_least_one (d : Std.U64) : Result Std.U64 := do
+  if d = 0#u64
+  then ok 1#u64
+  else ok d
+
+/-- [quint_shards_domain::domain::shard_balance::ceil_div]:
+    Source: 'src/domain/shard_balance.rs', lines 31:0-37:1 -/
+def domain.shard_balance.ceil_div
+  (n : Std.U64) (d : Std.U64) : Result Std.U64 := do
+  if n = 0#u64
+  then ok 0#u64
+  else
+    let i ← n - 1#u64
+    let i1 ← domain.shard_balance.at_least_one d
+    let i2 ← i / i1
+    i2 + 1#u64
+
+/-- [quint_shards_domain::domain::shard_balance::total_weight]: loop 0:
+    Source: 'src/domain/shard_balance.rs', lines 43:2-46:3
+    Visibility: public -/
+@[rust_loop]
+def domain.shard_balance.total_weight_loop
+  (weights : Slice Std.U64) (total : Std.U64) (i : Std.Usize) :
+  Result Std.U64
+  := do
+  let i1 := Slice.len weights
+  if i < i1
+  then
+    let i2 ← Slice.index_usize weights i
+    let total1 ← domain.shard_balance.add_capped total i2
+    let i3 ← i + 1#usize
+    domain.shard_balance.total_weight_loop weights total1 i3
+  else ok total
+partial_fixpoint
+
+/-- [quint_shards_domain::domain::shard_balance::total_weight]:
+    Source: 'src/domain/shard_balance.rs', lines 40:0-48:1
+    Visibility: public -/
+@[reducible]
+def domain.shard_balance.total_weight
+  (weights : Slice Std.U64) : Result Std.U64 := do
+  domain.shard_balance.total_weight_loop weights 0#u64 0#usize
+
+/-- [quint_shards_domain::domain::shard_balance::max_weight]: loop 0:
+    Source: 'src/domain/shard_balance.rs', lines 54:2-59:3
+    Visibility: public -/
+@[rust_loop]
+def domain.shard_balance.max_weight_loop
+  (weights : Slice Std.U64) (max : Std.U64) (i : Std.Usize) :
+  Result Std.U64
+  := do
+  let i1 := Slice.len weights
+  if i < i1
+  then
+    let i2 ← Slice.index_usize weights i
+    let max1 ← if i2 > max
+                 then ok i2
+                 else ok max
+    let i3 ← i + 1#usize
+    domain.shard_balance.max_weight_loop weights max1 i3
+  else ok max
+partial_fixpoint
+
+/-- [quint_shards_domain::domain::shard_balance::max_weight]:
+    Source: 'src/domain/shard_balance.rs', lines 51:0-61:1
+    Visibility: public -/
+@[reducible]
+def domain.shard_balance.max_weight
+  (weights : Slice Std.U64) : Result Std.U64 := do
+  domain.shard_balance.max_weight_loop weights 0#u64 0#usize
+
+/-- [quint_shards_domain::domain::shard_balance::is_outlier]:
+    Source: 'src/domain/shard_balance.rs', lines 64:0-66:1
+    Visibility: public -/
+def domain.shard_balance.is_outlier
+  (weight : Std.U64) (budget : Std.U64) : Result Bool := do
+  ok (weight > budget)
+
+/-- [quint_shards_domain::domain::shard_balance::outlier_count]: loop 0:
+    Source: 'src/domain/shard_balance.rs', lines 72:2-77:3
+    Visibility: public -/
+@[rust_loop]
+def domain.shard_balance.outlier_count_loop
+  (weights : Slice Std.U64) (budget : Std.U64) (count : Std.Usize)
+  (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i1 := Slice.len weights
+  if i < i1
+  then
+    let i2 ← Slice.index_usize weights i
+    let b ← domain.shard_balance.is_outlier i2 budget
+    let count1 ← if b
+                   then count + 1#usize
+                   else ok count
+    let i3 ← i + 1#usize
+    domain.shard_balance.outlier_count_loop weights budget count1 i3
+  else ok count
+partial_fixpoint
+
+/-- [quint_shards_domain::domain::shard_balance::outlier_count]:
+    Source: 'src/domain/shard_balance.rs', lines 69:0-79:1
+    Visibility: public -/
+@[reducible]
+def domain.shard_balance.outlier_count
+  (weights : Slice Std.U64) (budget : Std.U64) : Result Std.Usize := do
+  domain.shard_balance.outlier_count_loop weights budget 0#usize 0#usize
+
+/-- [quint_shards_domain::domain::shard_balance::balanced_share]:
+    Source: 'src/domain/shard_balance.rs', lines 83:0-85:1
+    Visibility: public -/
+def domain.shard_balance.balanced_share
+  (weights : Slice Std.U64) (shards : Std.U64) (workers : Std.U64) :
+  Result Std.U64
+  := do
+  let i ← domain.shard_balance.total_weight weights
+  let i1 ← domain.shard_balance.mul_capped shards workers
+  domain.shard_balance.ceil_div i i1
+
+/-- [quint_shards_domain::domain::shard_balance::wall_floor]:
+    Source: 'src/domain/shard_balance.rs', lines 89:0-97:1
+    Visibility: public -/
+def domain.shard_balance.wall_floor
+  (weights : Slice Std.U64) (shards : Std.U64) (workers : Std.U64) :
+  Result Std.U64
+  := do
+  let max ← domain.shard_balance.max_weight weights
+  let share ← domain.shard_balance.balanced_share weights shards workers
+  if max > share
+  then ok max
+  else ok share
+
+/-- [quint_shards_domain::domain::shard_balance::effective_shards]:
+    Source: 'src/domain/shard_balance.rs', lines 102:0-113:1
+    Visibility: public -/
+def domain.shard_balance.effective_shards
+  (weights : Slice Std.U64) (workers : Std.U64) : Result Std.U64 := do
+  let max ← domain.shard_balance.max_weight weights
+  if max = 0#u64
+  then ok 1#u64
+  else
+    let i ← domain.shard_balance.total_weight weights
+    let i1 ← domain.shard_balance.mul_capped max workers
+    let shards ← domain.shard_balance.ceil_div i i1
+    if shards = 0#u64
+    then ok 1#u64
+    else ok shards
+
+/-- [quint_shards_domain::domain::shard_balance::over_sharded]:
+    Source: 'src/domain/shard_balance.rs', lines 116:0-118:1
+    Visibility: public -/
+def domain.shard_balance.over_sharded
+  (weights : Slice Std.U64) (shards : Std.U64) (workers : Std.U64) :
+  Result Bool
+  := do
+  let i ← domain.shard_balance.effective_shards weights workers
+  ok (shards > i)
+
 /-- [quint_shards_domain::domain::shard_plan::same_from]: loop 0:
     Source: 'src/domain/shard_plan.rs', lines 5:2-10:3 -/
 @[rust_loop]

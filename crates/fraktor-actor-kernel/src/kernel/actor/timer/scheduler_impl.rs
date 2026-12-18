@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Actor-local [`TimerScheduler`](super::TimerScheduler) implementation.
+
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use core::time::Duration;
+
+use super::{
+  InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerEntry, TimerMode, TimerMsgHeader,
+  TimerOwnerId, TimerScheduler,
+};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+
+#[cfg(test)]
+#[path = "scheduler_impl_test.rs"]
+mod tests;
+
+/// Predicate that classifies whether a user message does not reset receive
+/// timeout.
+use core::mem;
+type NotInfluenceCheck = Arc<dyn Fn(&Message) -> bool + Send + Sync>;
+
+/// Actor-scoped timer state machine.
+///
+/// Mirrors `org.apache.pekko.actor.TimerSchedulerImpl`. The `task_executor`
+/// parameter corresponds to Pekko's actor-specific `ctx.dispatcher`, ensuring
+/// scheduled deliveries enqueue onto the owning actor's mailbox via its
+/// dispatcher.
+pub(crate) struct TimerSchedulerImpl {
+  owner: TimerOwnerId,
+  self_ref: ActorRef,
+  dead_letters: ActorRef,
+  scheduler: Arc<dyn Scheduler>,
+  task_executor: Arc<dyn TaskExecutor>,
+  not_influence_check: NotInfluenceCheck,
+  timers: BTreeMap<String, TimerEntry>,
+  timer_gen: u64,
+}
+
+impl TimerSchedulerImpl {
+  /// Creates a new timer scheduler with a fresh monotonic [`TimerOwnerId`].
+  ///
+  /// `task_executor` is the owning actor's dispatcher executor (Pekko
+  /// `ctx.dispatcher`).
+  pub(crate) fn new(
+    self_ref: ActorRef,
+    dead_letters: ActorRef,
+    scheduler: Arc<dyn Scheduler>,
+    task_executor: Arc<dyn TaskExecutor>,
+    not_influence_check: NotInfluenceCheck,
+  ) -> Self {
+    Self {
+      owner: TimerOwnerId::next(),
+      self_ref,
+      dead_letters,
+      scheduler,
+      task_executor,
+      not_influence_check,
+      timers: BTreeMap::new(),
+      timer_gen: 0,
+    }
+  }
+
+  /// Validates an incoming timer header and unwraps the original user message.
+  ///
+  /// Returns `None` when the message belongs to a different owner incarnation,
+  /// refers to an inactive key, or carries a superseded generation. Single-shot
+  /// timers are removed upon first matching delivery.
+  pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> Option<Message> {
+    if header.owner != self.owner {
+      return None;
+    }
+    let entry = self.timers.get(&header.key)?;
+    if entry.generation != header.generation {
+      return None;
+    }
+    if entry.repeat {
+      Some(entry.message.clone())
+    } else {
+      self.timers.remove(&header.key).map(|removed| removed.message)
+    }
+  }
+
+  /// Extracts a [`TimerMsgHeader`] from an internal timer envelope, if present.
+  pub(crate) fn extract_timer_msg(message: &Message) -> Option<&TimerMsgHeader> {
+    if let Some(envelope) = message.downcast_ref::<InfluenceReceiveTimeoutTimerMsg>() {
+      Some(&envelope.0)
+    } else if let Some(envelope) = message.downcast_ref::<NotInfluenceReceiveTimeoutTimerMsg>() {
+      Some(&envelope.0)
+    } else {
+      None
+    }
+  }
+
+  fn start_timer(&mut self, key: &str, message: Message, timeout: Duration, mode: TimerMode) {
+    self.cancel(key);
+    self.timer_gen += 1;
+    let generation = self.timer_gen;
+    let header = TimerMsgHeader { key: String::from(key), generation, owner: self.owner };
+    let timer_msg = if (self.not_influence_check)(&message) {
+      Message::new(NotInfluenceReceiveTimeoutTimerMsg(header))
+    } else {
+      Message::new(InfluenceReceiveTimeoutTimerMsg(header))
+    };
+
+    let (repeat, scheduled) = match mode {
+      | TimerMode::Single => (
+        false,
+        self.scheduler.schedule_once_message(
+          timeout,
+          self.self_ref.clone(),
+          timer_msg,
+          self.dead_letters.clone(),
+          Arc::clone(&self.task_executor),
+        ),
+      ),
+      | TimerMode::FixedDelay { initial_delay } => (
+        true,
+        self.scheduler.schedule_with_fixed_delay_message(
+          initial_delay,
+          timeout,
+          self.self_ref.clone(),
+          timer_msg,
+          self.dead_letters.clone(),
+          Arc::clone(&self.task_executor),
+        ),
+      ),
+      | TimerMode::FixedRate { initial_delay } => (
+        true,
+        self.scheduler.schedule_at_fixed_rate_message(
+          initial_delay,
+          timeout,
+          self.self_ref.clone(),
+          timer_msg,
+          self.dead_letters.clone(),
+          Arc::clone(&self.task_executor),
+        ),
+      ),
+    };
+
+    let task = match scheduled {
+      | Ok(handle) => handle,
+      | Err(error) => panic!("{error}"),
+    };
+
+    self.timers.insert(String::from(key), TimerEntry { message, repeat, generation, task });
+  }
+}
+
+impl TimerScheduler for TimerSchedulerImpl {
+  fn start_single_timer(&mut self, key: &str, message: Message, timeout: Duration) {
+    self.start_timer(key, message, timeout, TimerMode::Single);
+  }
+
+  fn start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration) {
+    self.start_timer_with_fixed_delay_with_initial(key, message, delay, delay);
+  }
+
+  fn start_timer_with_fixed_delay_with_initial(
+    &mut self,
+    key: &str,
+    message: Message,
+    initial_delay: Duration,
+    delay: Duration,
+  ) {
+    self.start_timer(key, message, delay, TimerMode::FixedDelay { initial_delay });
+  }
+
+  fn start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration) {
+    self.start_timer_at_fixed_rate_with_initial(key, message, interval, interval);
+  }
+
+  fn start_timer_at_fixed_rate_with_initial(
+    &mut self,
+    key: &str,
+    message: Message,
+    initial_delay: Duration,
+    interval: Duration,
+  ) {
+    self.start_timer(key, message, interval, TimerMode::FixedRate { initial_delay });
+  }
+
+  fn is_timer_active(&self, key: &str) -> bool {
+    self.timers.contains_key(key)
+  }
+
+  fn cancel(&mut self, key: &str) {
+    if let Some(entry) = self.timers.remove(key) {
+      entry.task.cancel();
+    }
+  }
+
+  fn cancel_all(&mut self) {
+    for (_, entry) in mem::take(&mut self.timers) {
+      entry.task.cancel();
+    }
+  }
+}
+
+impl Drop for TimerSchedulerImpl {
+  fn drop(&mut self) {
+    self.cancel_all();
+  }
+}

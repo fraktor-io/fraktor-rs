@@ -26,9 +26,9 @@ use super::Mailbox;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::MailboxCell;
-use crate::kernel::dispatch::ManualExecutor;
-use crate::kernel::dispatch::ManualTask;
 use crate::kernel::dispatch::MessageQueue;
 use crate::kernel::dispatch::Next;
 use crate::kernel::dispatch::RunLimits;
@@ -619,7 +619,7 @@ fn an_envelope_is_dropped_outside_the_gate_when_the_priority_function_panics() {
 
 #[test]
 fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_refused() {
-  let manual = Arc::new(dispatch::ManualExecutor::new(0, None, &CheckedLocks));
+  let manual = Arc::new(ManualExecutor::new(0, None, &CheckedLocks));
   let queue = Arc::new(BoundedQueue::new(2, &CheckedLocks));
   let mailbox = Arc::new(Mailbox::for_actor(
     queue,
@@ -638,7 +638,7 @@ fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_re
   assert!(manual.pop().is_some(), "partial send_first must schedule the mailbox");
   assert_eq!(mailbox.queue.drain().iter().map(number).collect::<Vec<_>>(), [2, 10]);
 
-  let manual_full = Arc::new(dispatch::ManualExecutor::new(0, None, &CheckedLocks));
+  let manual_full = Arc::new(ManualExecutor::new(0, None, &CheckedLocks));
   let queue_full = Arc::new(BoundedQueue::new(1, &CheckedLocks));
   let mailbox_full = Arc::new(Mailbox::for_actor(
     queue_full,

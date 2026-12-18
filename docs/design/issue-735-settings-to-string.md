@@ -13,7 +13,7 @@ Parent: #201. Upstream is Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61
 
 ## Mapping
 
-Fraktor does not implement HOCON (`docs/decisions/scala-java-to-rust-correspondence.md`). Typed setups correspond to configuration.
+Fraktor does not implement HOCON (`docs/guides/porting-and-design.md`). Typed setups correspond to configuration.
 
 | Upstream | fraktor |
 |:---|:---|
