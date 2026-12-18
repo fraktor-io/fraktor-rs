@@ -14,16 +14,24 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-/// Identifies the clock snapshot used to calculate an executor deadline.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct ClockGeneration(u64);
+use super::activity::CellActivity;
 
-impl ClockGeneration {
-  pub(super) const fn initial() -> Self {
-    Self(0)
+/// One frame of a message delivery of an actor, counted in its
+/// [`CellActivity`] from [`enter`](Self::enter) until the guard is dropped,
+/// unwinding included.
+pub(in super::super) struct CellFrame<'a> {
+  activity: &'a CellActivity,
+}
+
+impl<'a> CellFrame<'a> {
+  pub(in super::super) fn enter(activity: &'a CellActivity) -> Self {
+    activity.enter_frame();
+    Self { activity }
   }
+}
 
-  pub(super) fn advance(&mut self) {
-    self.0 = self.0.wrapping_add(1);
+impl Drop for CellFrame<'_> {
+  fn drop(&mut self) {
+    self.activity.exit_frame();
   }
 }
