@@ -868,6 +868,10 @@
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
   },
+  "persistence-durable-state-port": {
+    "exclude": "pending-issue:#943",
+    "reason": "Sans-IO durable state store plugin SPI contract; optimistic revision CAS and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#943) and Plugin TCK (#944)."
+  },
   "persistence-durable-state-revision": {
     "lean": [
       "tools/lean/PersistenceDomain/Proofs.lean#revision_accepts_only_successor",
@@ -875,6 +879,18 @@
       "tools/lean/PersistenceDomain/Proofs.lean#revision_next_is_accepted"
     ],
     "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
+  },
+  "persistence-journal-port": {
+    "exclude": "pending-issue:#942",
+    "reason": "Sans-IO journal plugin SPI contract; atomic write, replay, deletion, and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#942) and Plugin TCK (#944)."
+  },
+  "persistence-plugin-registry": {
+    "exclude": "pending-issue:#942",
+    "reason": "Type-safe plugin_id normalization/registry and non-blocking PortCompletion SPI contract; end-to-end plugin resolution and callback dispatch are verified in fraktor-persistence-kernel (#942)."
+  },
+  "persistence-read-journal-port": {
+    "exclude": "pending-issue:#951",
+    "reason": "Sans-IO read journal cursor and offset query SPI contract; stream Source integration and 1:1 Quint MBT are verified in fraktor-persistence-query (#951)."
   },
   "persistence-recovery": {
     "lean": [
@@ -898,6 +914,10 @@
       "tools/lean/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
     ],
     "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
+  },
+  "persistence-snapshot-port": {
+    "exclude": "pending-issue:#942",
+    "reason": "Sans-IO snapshot store plugin SPI contract; snapshot selection, lifecycle, and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#942) and Plugin TCK (#944)."
   },
   "persistence-snapshot-selection": {
     "lean": [
@@ -2377,6 +2397,15 @@
       "crates/fraktor-stream-kernel/specs/bounded_queue.qnt#invariant"
     ],
     "scope": "BoundedSourceQueue and backpressured/fail-mode QueueSource offer rejection, draining, deferred offers, re-entrant offer queueing, cancellation, and watchCompletion."
+  },
+  "stream-sink-queue": {
+    "mbt": [
+      "stream-sink-queue"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/sink_queue.qnt#invariant"
+    ],
+    "scope": "Sink.queue pull delivery, too-many-pulls rejection, upstream finish and failure answers, cancellation and abrupt stop of waiting and queued pulls, and re-entrant pull queueing."
   },
   "stream-hub": {
     "mbt": [

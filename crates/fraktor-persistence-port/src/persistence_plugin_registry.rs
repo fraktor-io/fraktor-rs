@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Type-safe registry contract for resolving persistence plugins by identifier.
+
+use crate::{DurableStateStorePort, JournalPort, PersistencePluginId, ReadJournalPort, SnapshotStorePort};
+
+/// Resolves registered persistence plugins by [`PersistencePluginId`].
+///
+/// Lookup returns borrowed trait objects rather than `Arc` so the port remains compatible with
+/// `no_std` targets that lack pointer-sized atomics.
+pub trait PersistencePluginRegistry: Send + Sync + 'static {
+  /// Returns the journal plugin registered under `plugin_id`, if any.
+  fn journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn JournalPort>;
+
+  /// Returns the snapshot store plugin registered under `plugin_id`, if any.
+  fn snapshot_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn SnapshotStorePort>;
+
+  /// Returns the durable state store plugin registered under `plugin_id`, if any.
+  fn durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort>;
+
+  /// Returns the read journal plugin registered under `plugin_id`, if any.
+  fn read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ReadJournalPort>;
+
+  /// Returns the default journal plugin identifier, if configured.
+  fn default_journal_id(&self) -> Option<&PersistencePluginId> {
+    None
+  }
+
+  /// Returns the default snapshot store plugin identifier, if configured.
+  fn default_snapshot_store_id(&self) -> Option<&PersistencePluginId> {
+    None
+  }
+
+  /// Returns the default durable state store plugin identifier, if configured.
+  fn default_durable_state_store_id(&self) -> Option<&PersistencePluginId> {
+    None
+  }
+
+  /// Returns the default read journal plugin identifier, if configured.
+  fn default_read_journal_id(&self) -> Option<&PersistencePluginId> {
+    None
+  }
+}

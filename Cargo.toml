@@ -9,6 +9,7 @@ members = [
     "crates/fraktor-actor-typed",
     "crates/fraktor-actor-typed-domain",
     "crates/fraktor-persistence-domain",
+    "crates/fraktor-persistence-port",
     "crates/fraktor-remote",
     "crates/fraktor-remote-adaptor-std",
     "crates/fraktor-remote-adaptor-tokio",
