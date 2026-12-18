@@ -10,10 +10,10 @@ use std::{
 };
 
 use quint_connect::{
-  runner::{Config as ReplayConfig, RunConfig, run_test},
+  runner::{run_test, Config as ReplayConfig, RunConfig},
   *,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use workflows_domain::{contract::CI_SUCCESS_APP_ID, pinned};
 
 const SPEC: &str = "../specs/protection_pin.qnt";
@@ -36,6 +36,7 @@ struct StateView {
 struct Cli {
   state:    StateView,
   mutant:   Option<(usize, Mutant)>,
+  domain:   Option<fn(&str) -> &'static str>,
   observed: Rc<RefCell<(usize, &'static str)>>,
 }
 
@@ -60,7 +61,8 @@ fn checks(shape: &str) -> Value {
   json!({"strict": false, "contexts": contexts, "checks": checks})
 }
 
-/// The domain decision on the same shape, so the replay also pins the CLI to the decision it calls.
+/// The domain decision on the same shape. The positive replay hands it to the driver, which checks
+/// it at every unmutated step, so the replay also pins the CLI to the decision it calls.
 fn decided(shape: &str) -> &'static str {
   let (only_ci_success, app_id) = match shape {
     | "pinned" => (true, Some(CI_SUCCESS_APP_ID)),
@@ -70,7 +72,11 @@ fn decided(shape: &str) -> &'static str {
     | "extra-check" => (false, Some(CI_SUCCESS_APP_ID)),
     | _ => (false, Some(15368)),
   };
-  if pinned(only_ci_success, app_id) { "pinned" } else { "rejected" }
+  if pinned(only_ci_success, app_id) {
+    "pinned"
+  } else {
+    "rejected"
+  }
 }
 
 fn judge(shape: &str) -> String {
@@ -99,7 +105,9 @@ impl Cli {
       | Some(Mutant::RemovedReportedPinned | Mutant::OtherAppReportedPinned) => judge("pinned"),
       | None => {
         let verdict = judge(shape);
-        assert_eq!(verdict, decided(shape), "domain at step {phase} ({action})");
+        if let Some(decide) = self.domain {
+          assert_eq!(verdict, decide(shape), "domain at step {phase} ({action})");
+        }
         verdict
       },
     };
@@ -132,7 +140,7 @@ impl Driver for Cli {
 
 #[quint_run(spec = "../specs/protection_pin.qnt", max_samples = 1, max_steps = 6)]
 fn switch_over_and_drift() -> impl Driver {
-  Cli::default()
+  Cli { domain: Some(decided), ..Default::default() }
 }
 
 fn diverges(phase: usize, action: &'static str, mutant: Mutant) {
