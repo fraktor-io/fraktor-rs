@@ -7,6 +7,10 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cancelled_rejected
 #print axioms workflows_domain.workflow_selection
 #print axioms workflows_domain.unreadable_diff_runs
+#print axioms workflows_domain.main_push_fault_order
+#print axioms workflows_domain.main_push_accepted
+#print axioms workflows_domain.main_cadence_fault_order
+#print axioms workflows_domain.main_cadence_accepted
 #print axioms workflows_domain.route_total
 #print axioms workflows_domain.fork_pull_request_stays_on_github
 #print axioms workflows_domain.draft_pull_request_stays_on_github

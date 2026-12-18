@@ -113,13 +113,12 @@ class DraftReadyTriggers(unittest.TestCase):
     def test_only_main_code_can_promote(self):
         workflow = load("draft-ready.yml")
         events = workflow["on"]
-        self.assertEqual(set(events), {"workflow_run", "check_suite", "push", "schedule", "workflow_dispatch"})
+        self.assertEqual(set(events), {"workflow_run", "check_suite", "schedule", "workflow_dispatch"})
         self.assertEqual(
             events["workflow_run"]["workflows"], ["Main PR CI", "Docs CI", "Quint Verify", "Lean Verify", "Bug PR MBT"]
         )
         for event in ("check_suite", "workflow_run"):
             self.assertEqual(events[event]["types"], ["completed"])
-        self.assertEqual(events["push"]["branches"], ["main"])
         self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
         self.assertEqual(workflow["concurrency"], {"group": "draft-ready", "cancel-in-progress": False})
         self.assertEqual(workflow["permissions"], {})
@@ -262,7 +261,9 @@ class SecurityRuns(unittest.TestCase):
 
     def test_the_scans_stay_on_the_pr(self):
         self.assertIn("synchronize", self.workflow["on"]["pull_request"]["types"])
-        self.assertIn("push", self.workflow["on"])
+        # main is scanned daily, not on each push (#1217).
+        self.assertNotIn("push", self.workflow["on"])
+        self.assertEqual(self.workflow["on"]["schedule"], [{"cron": "17 3 * * *"}])
 
     def test_draft_retry_runs_both_scans_without_using_the_old_diff(self):
         jobs = self.workflow["jobs"]
@@ -289,7 +290,7 @@ class SecurityRuns(unittest.TestCase):
         self.assertTrue(evaluate(steps["vulnerabilities"]["if"], context))
         self.assertEqual(steps["secrets"]["if"], "${{ !cancelled() }}")
         self.assertEqual(audit["needs"], "trivy")
-        for event in ("push", "schedule", "workflow_dispatch"):
+        for event in ("schedule", "workflow_dispatch"):
             self.assertIn(event, self.workflow["on"])
             run = {"github": {"event_name": event}}
             self.assertFalse(evaluate(steps["scope"]["if"], run))
@@ -2012,17 +2013,18 @@ class QuintNetReport(unittest.TestCase):
         self.assertIsNone(quint_net_report.commits_between("o/r", "b" * 40, "a" * 40))
         self.assertIn("一覧は読めなかった", quint_net_report.commit_range("b" * 40, None))
 
-    def test_the_net_runs_after_the_push_run_of_ci(self):
+    def test_the_net_runs_after_the_hourly_run_of_ci(self):
         workflow = load("quint-net.yml")
         self.assertEqual(
             workflow["on"]["workflow_run"], {"workflows": ["CI"], "types": ["completed"], "branches": ["main"]}
         )
         job = workflow["jobs"]["report"]
         cases = (
-            ("push", "main", "failure", True),
-            ("push", "main", "cancelled", True),
-            ("push", "main", "success", False),
-            ("push", "other", "cancelled", False),
+            ("schedule", "main", "failure", True),
+            ("schedule", "main", "cancelled", True),
+            ("schedule", "main", "success", False),
+            ("schedule", "other", "cancelled", False),
+            ("push", "main", "failure", False),
             ("workflow_dispatch", "main", "cancelled", False),
             ("merge_group", "main", "cancelled", False),
         )
@@ -2065,6 +2067,7 @@ def ci_context(
             "run_id": str(run_id),
             "run_attempt": str(attempt),
             "ref": ref,
+            "sha": f"{run_id:040x}",
             "repository": "fraktor-io/fraktor-rs",
             "event": {"pull_request": pr, "merge_group": {"head_sha": "abc"}},
         }
@@ -2076,46 +2079,47 @@ def ci_group(workflow: dict, context: dict) -> object:
     return evaluate(concurrency["group"], context) if concurrency else None
 
 
-def push_runs_take_turns(workflow: dict) -> bool:
-    """Two pushes to main share one group that never cancels the running one."""
-    first, second = ci_group(workflow, ci_context("push", 1)), ci_group(workflow, ci_context("push", 2))
-    return first is not None and first == second and not workflow["concurrency"].get("cancel-in-progress")
+def runs_share_a_group(workflow: dict, event: str) -> bool:
+    """Two runs of one event share a group, so GitHub replaces the pending one (#1217)."""
+    first, second = ci_group(workflow, ci_context(event, 1)), ci_group(workflow, ci_context(event, 2))
+    return first is not None and first == second
 
 
-class PushToMainRunsTheNewestCommit(unittest.TestCase):
+class MainRunsAreNeverReplaced(unittest.TestCase):
+    """ci.yml runs hourly on main and main-smoke.yml on each push; no run of either replaces another (#1217)."""
+
     def setUp(self):
         self.ci = load("ci.yml")
+        self.smoke = load("main-smoke.yml")
 
-    def test_pushes_to_main_take_turns_without_cancelling_the_running_one(self):
-        self.assertTrue(push_runs_take_turns(self.ci))
+    def test_every_ci_run_has_a_group_of_its_own(self):
+        for event in ("schedule", "pull_request", "merge_group", "workflow_dispatch"):
+            self.assertFalse(runs_share_a_group(self.ci, event), event)
+        self.assertFalse(self.ci["concurrency"]["cancel-in-progress"])
 
-    def test_before_every_push_ran(self):
-        before = dict(self.ci)
-        del before["concurrency"]
-        self.assertFalse(push_runs_take_turns(before))
+    def test_lean_verify_proves_main_hourly_and_never_on_a_push(self):
+        on = load("lean-verify.yml")["on"]
+        self.assertNotIn("push", on)
+        self.assertEqual(on["schedule"], [{"cron": "17 * * * *"}])
 
-    def test_a_rerun_of_a_push_run_never_replaces_the_newest_waiting_one(self):
-        self.assertNotEqual(ci_group(self.ci, ci_context("push", 1, attempt=2)), "ci-push-main")
-        self.assertNotEqual(
-            ci_group(self.ci, ci_context("push", 1, attempt=2)), ci_group(self.ci, ci_context("push", 1, attempt=3))
-        )
+    def test_each_push_smoke_job_runs_on_the_fraktor_pr_pool(self):
+        for name, job in self.smoke["jobs"].items():
+            self.assertEqual(job["runs-on"], COMMON_PR_LABELS, name)
 
-    def test_before_a_rerun_joined_the_push_group(self):
-        before = {
-            "concurrency": {
-                "group": self.ci["concurrency"]["group"].replace(" && github.run_attempt == '1'", ""),
-                "cancel-in-progress": False,
-            }
-        }
-        self.assertNotEqual(before["concurrency"]["group"], self.ci["concurrency"]["group"])
-        self.assertEqual(ci_group(before, ci_context("push", 1, attempt=2)), "ci-push-main")
+    def test_each_push_smoke_run_has_the_group_of_its_commit(self):
+        self.assertFalse(runs_share_a_group(self.smoke, "push"))
+        self.assertEqual(ci_group(self.smoke, ci_context("push", 1)), "main-smoke-" + f"{1:040x}")
+        self.assertFalse(self.smoke["concurrency"]["cancel-in-progress"])
+
+    def test_before_the_hourly_runs_shared_a_group(self):
+        before = {"concurrency": {"group": "${{ github.event_name == 'schedule' && 'ci-main' || github.run_id }}"}}
+        self.assertTrue(runs_share_a_group(before, "schedule"))
 
     def test_called_and_other_runs_never_share_a_group(self):
         caller = load("main-pr-ci.yml")
         for event in ("pull_request", "merge_group", "workflow_dispatch"):
-            first, second = ci_group(self.ci, ci_context(event, 1)), ci_group(self.ci, ci_context(event, 2))
-            self.assertNotEqual(first, second, event)
-            self.assertNotEqual(first, ci_group(self.ci, ci_context("push", 1)), event)
+            first = ci_group(self.ci, ci_context(event, 1))
+            self.assertNotEqual(first, ci_group(self.ci, ci_context("schedule", 2)), event)
             self.assertNotEqual(first, evaluate(caller["concurrency"]["group"], ci_context(event, 1)), event)
         rerun = ci_group(self.ci, ci_context("merge_group", 1, attempt=2))
         self.assertNotEqual(rerun, ci_group(self.ci, ci_context("merge_group", 1)))
@@ -2234,6 +2238,8 @@ SELF_HOSTED_RUNNERS = {
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
+    ("main-smoke.yml", "build", ""): (INDEPENDENT, "cargo build of the workspace runs on ARM64 and X64 (#845, #1217)"),
+    ("main-smoke.yml", "fast-gates", ""): (INDEPENDENT, "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)"),
     ("lean-verify.yml", "verify", ""): (
         INDEPENDENT,
         "fraktor-lean pool supports ARM64 and X64 with runner.arch-keyed caches (#845)",
@@ -2662,13 +2668,26 @@ class ExecutionHostLinkCheckRunners(unittest.TestCase):
 class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
     """ci.yml push paths-ignore keeps *.qnt included and docs-ci.yml runs docs-hygiene fail-closed (#249)."""
 
-    def test_ci_push_paths_ignore_keeps_quint_specs_and_pr_has_no_path_filter(self):
+    def test_ci_runs_hourly_not_on_push_and_pr_has_no_path_filter(self):
         on = load("ci.yml")["on"]
         self.assertNotIn("paths", on["pull_request"] or {})
         self.assertNotIn("paths-ignore", on["pull_request"] or {})
-        ignored = (on["push"] or {}).get("paths-ignore") or []
-        self.assertIn("!**/*.qnt", ignored)
-        self.assertEqual(ignored[-1], "!**/*.qnt")
+        self.assertNotIn("push", on)
+        self.assertEqual(on["schedule"], [{"cron": "17 0-2,4-23 * * *"}, {"cron": "17 3 * * *"}])
+
+    def test_platform_jobs_run_only_in_the_daily_run_on_main(self):
+        # No self-hosted Windows or macOS runner exists, so the jobs on GitHub's runners and the armv5te test run
+        # once a day, in the 03:17 UTC run, and in every PR, merge group and manual run (#1217).
+        jobs = load("ci.yml")["jobs"]
+        gate = " && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}"
+        for name in ("windows", "id-allocator"):
+            self.assertTrue(jobs[name]["if"].endswith(gate), name)
+        exclude = jobs["execution-host-link-check"]["strategy"]["matrix"]["exclude"][0]["os"]
+        for cron, expected in (("17 0-2,4-23 * * *", "macos-15-intel"), ("17 3 * * *", "")):
+            context = {"github": {"event_name": "schedule", "event": {"schedule": cron}}}
+            self.assertEqual(evaluate(exclude, context), expected, cron)
+        for event in ("pull_request", "merge_group", "workflow_dispatch"):
+            self.assertEqual(evaluate(exclude, {"github": {"event_name": event, "event": {}}}), "", event)
 
     def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
         workflow = load("docs-ci.yml")
@@ -2682,7 +2701,11 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         gate = jobs["gate"]
         self.assertIn("docs-hygiene", gate["needs"])
         env = gate["steps"][0]["env"]
-        self.assertEqual(env["RUN_HYGIENE"], "${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}")
+        self.assertEqual(
+            env["RUN_HYGIENE"],
+            "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1' "
+            "&& 'false' || needs.detect-doc-changes.outputs.run_docs_hygiene }}",
+        )
         self.assertEqual(env["HYGIENE_RESULT"], "${{ needs.docs-hygiene.result }}")
 
 
@@ -2769,7 +2792,14 @@ class LineCountWorkflowTests(unittest.TestCase):
                 "GITHUB_SHA": "0" * 40,
                 "GITHUB_REF_NAME": "main",
             }
-            res = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True, check=False)
+            res = subprocess.run(
+                ["bash", "-c", step["run"]],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             text = summary.read_text(encoding="utf-8")
             self.assertIn("| Rust | 1 | 23 | 12 | 8 | 3 |", text)
@@ -2777,7 +2807,8 @@ class LineCountWorkflowTests(unittest.TestCase):
 
     def test_runs_are_queued_not_cancelled_so_a_badge_push_is_never_interrupted(self):
         self.assertIs(self.workflow["concurrency"]["cancel-in-progress"], False)
-        self.assertIn("${{ github.ref }}", self.workflow["concurrency"]["group"])
+        self.assertIn("format('line-count-push-{0}', github.sha)", self.workflow["concurrency"]["group"])
+        self.assertIn("format('line-count-{0}', github.ref)", self.workflow["concurrency"]["group"])
 
     def test_publish_badges_is_the_only_writer_and_runs_only_on_main(self):
         self.assertEqual(self.publish["needs"], ["line-count"])
@@ -2889,6 +2920,7 @@ class LineCountWorkflowTests(unittest.TestCase):
                 ["bash", "-c", step["run"]],
                 cwd=ROOT,
                 env={**env, **step_env},
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -2988,9 +3020,12 @@ def _badges_tree(bare: Path) -> dict[str, str]:
     return {name: _git("-C", str(bare), "show", f"badges:{name}") for name in names}
 
 
-def _run_publish(step: dict, root: Path, bare: Path, sha: str, racers: int = 0) -> subprocess.CompletedProcess:
+def _run_publish(
+    step: dict, root: Path, bare: Path, sha: str, racers: int = 0, newer_main: bool = False
+) -> subprocess.CompletedProcess:
     """Run a badges publish step against `bare`; before each of the first `racers` pushes, another
-    publisher moves `badges` to a commit prepared under `refs/racer/<n>`."""
+    publisher moves `badges` to a commit prepared under `refs/racer/<n>`. With `newer_main`, that
+    publisher ran for a newer `main`, so `main` also moves past `sha` first."""
     shim_dir = root / "shim"
     shim_dir.mkdir(exist_ok=True)
     real_git = shutil.which("git")
@@ -3000,7 +3035,18 @@ def _run_publish(step: dict, root: Path, bare: Path, sha: str, racers: int = 0) 
         f'printf \'%s\\n\' "$*" >> "{root / "git-argv.log"}"\n'
         'case " $* " in *" push "*)\n'
         f'  n=$(($(cat "{count}" 2>/dev/null || echo 0) + 1)); echo "$n" > "{count}"\n'
-        f'  if [ "$n" -le {racers} ]; then "{real_git}" -C "{bare}" update-ref refs/heads/badges "refs/racer/$n"; fi ;;\n'
+        f'  if [ "$n" -le {racers} ]; then\n'
+        + (
+            # The step's env has no git identity, and Linux runners cannot guess one (#1217).
+            f'    newer=$("{real_git}" -C "{bare}" -c user.name=Racer -c user.email=racer@example.invalid'
+            f' commit-tree -p refs/heads/main -m newer'
+            f' "$("{real_git}" -C "{bare}" rev-parse refs/heads/main^{{tree}})")\n'
+            f'    "{real_git}" -C "{bare}" update-ref refs/heads/main "$newer"\n'
+            if newer_main
+            else ""
+        )
+        + f'    "{real_git}" -C "{bare}" update-ref refs/heads/badges "refs/racer/$n"\n'
+        "  fi ;;\n"
         "esac\n"
         f'exec "{real_git}" "$@"\n',
         encoding="utf-8",
@@ -3015,19 +3061,35 @@ def _run_publish(step: dict, root: Path, bare: Path, sha: str, racers: int = 0) 
         "HOME": str(root),
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_COUNT": "2",
         "GIT_CONFIG_KEY_0": f"url.{bare}.insteadOf",
         "GIT_CONFIG_VALUE_0": f"https://github.com/{REPOSITORY}.git",
+        # Git guesses a committer from the host's user and domain where it can, and the CI runner
+        # has no domain to guess from; no guessing here, so every host behaves like that runner.
+        "GIT_CONFIG_KEY_1": "user.useConfigOnly",
+        "GIT_CONFIG_VALUE_1": "true",
         "RUNNER_TEMP": str(root),
         "GITHUB_STEP_SUMMARY": str(summary),
         "GITHUB_REPOSITORY": REPOSITORY,
         "GITHUB_SHA": sha,
         "BADGES_TOKEN": TOKEN,
     }
-    res = subprocess.run(["bash", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    # A socket on stdin makes bash treat itself as a remote shell and read the system bashrc, which can
+    # rebuild PATH without the shim; the step reads no stdin.
+    res = subprocess.run(
+        ["bash", "-c", step["run"]],
+        cwd=ROOT,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     log = root / "git-argv.log"
     if not log.exists():
-        found = subprocess.run(["bash", "-c", "type -a git"], env=env, capture_output=True, text=True, check=False)
+        found = subprocess.run(
+            ["bash", "-c", "type -a git"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
+        )
         raise AssertionError(f"git shim never ran:\n{found.stdout}{found.stderr}\n{res.stdout}{res.stderr}")
     assert TOKEN not in log.read_text(encoding="utf-8") + res.stdout + res.stderr
     return res
@@ -3126,7 +3188,9 @@ class LinuxCoverageWorkflowTests(unittest.TestCase):
 class LineCountKeepsCoverageBadgeTests(unittest.TestCase):
     """line-count.yml republishes the LOC badges without dropping coverage.json (#1134)."""
 
-    def run_publish(self, racers: list[dict[str, str]]) -> tuple[subprocess.CompletedProcess, Path]:
+    def run_publish(
+        self, racers: list[dict[str, str]], newer_main: bool = False
+    ) -> tuple[subprocess.CompletedProcess, Path]:
         workflow = load("line-count.yml")["jobs"]["publish-badges"]
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -3138,7 +3202,19 @@ class LineCountKeepsCoverageBadgeTests(unittest.TestCase):
         for name, text in LOC.items():
             (root / "badges" / name).write_text(text, encoding="utf-8")
         step = next(s for s in workflow["steps"] if s.get("name") == "Publish badges branch")
-        return _run_publish(step, root, bare, sha, len(racers)), bare
+        self.summary = root / "summary.md"
+        self.counted = sha
+        return _run_publish(step, root, bare, sha, len(racers), newer_main), bare
+
+    def test_an_older_run_never_overwrites_badges_a_newer_main_published(self):
+        """Push runs of different commits no longer share a group (#1217), so a run for an older
+        commit can lose the lease to a run for a newer main; it must then stop, not republish."""
+        newer = {"loc.json": '{"message":"newer"}', "loc-rust.json": '{"message":"newer"}', "coverage.json": COVERAGE}
+        res, bare = self.run_publish([newer], newer_main=True)
+        self.assertNotEqual(_git("-C", str(bare), "rev-parse", "main"), self.counted, "the racer moved main")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(_badges_tree(bare), newer)
+        self.assertIn("Skipped badge publish: main is at", self.summary.read_text(encoding="utf-8"))
 
     def test_publish_keeps_coverage_json(self):
         res, bare = self.run_publish([])
@@ -3235,11 +3311,12 @@ class CodeqlWorkflowTests(unittest.TestCase):
 
     def test_triggers_runner_matrix_and_permissions_match_issue_498(self):
         on = self.workflow["on"]
-        self.assertEqual(on["push"]["branches"], ["main"])
+        # main is analysed weekly and daily, not on each push (#1217).
+        self.assertNotIn("push", on)
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
         self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
-        self.assertTrue(on["schedule"])
+        self.assertEqual(on["schedule"], [{"cron": "29 5 * * 1"}, {"cron": "11 6 * * *"}])
         self.assertIn("workflow_dispatch", on)
         self.assertNotIn("merge_group", on)
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
@@ -3634,6 +3711,7 @@ def codspeed_main_run(event: str = "push", run_id: int = 8000) -> dict:
         "workflow": "CodSpeed",
         "run_id": str(run_id),
         "run_attempt": "1",
+        "sha": f"{run_id:040x}",
     }
     return {"github": github, "inputs": {}}
 
@@ -3649,8 +3727,11 @@ class CodspeedWorkflowTests(unittest.TestCase):
 
     def test_triggers_runner_and_permissions_match_issue_499(self):
         on = self.workflow["on"]
-        self.assertEqual(on["push"]["branches"], ["main"])
-        self.assertNotIn("paths", on["push"])
+        # The daily run on main records the baseline, not each push (#1217), and saves the cache PRs restore.
+        self.assertNotIn("push", on)
+        self.assertEqual(on["schedule"], [{"cron": "43 4 * * *"}])
+        cache = next(step for step in self.job["steps"] if step.get("uses", "").startswith("Swatinem/rust-cache@"))
+        self.assertEqual(cache["with"]["save-if"], "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}")
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
         self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
@@ -4086,7 +4167,7 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
     for name, job in jobs.items():
         if (
             job.get("if")
-            != "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request' }}"
+            != "${{ github.event_name == 'schedule' || (github.event.workflow_run.event == 'pull_request' && endsWith(github.event.workflow_run.display_title, ' Ready')) }}"
         ):
             errors.append(f"{name}: missing PR guard")
         if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:

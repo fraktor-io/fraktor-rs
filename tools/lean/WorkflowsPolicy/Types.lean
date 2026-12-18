@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 14:0-27:1
+    Source: 'workflows-domain/src/lib.rs', lines 15:0-28:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -36,6 +36,42 @@ structure Policy where
   cancelled : Bool
   tests : Bool
   lints : Bool
+
+/-- [workflows_domain::MainPushConcurrency]
+    Source: 'workflows-domain/src/lib.rs', lines 71:0-76:1
+    Visibility: public -/
+structure MainPushConcurrency where
+  block : Bool
+  group_names_sha : Bool
+  cancel_reviewed : Bool
+  group_reviewed : Bool
+
+/-- [workflows_domain::MainPushFault]
+    Source: 'workflows-domain/src/lib.rs', lines 80:0-89:1
+    Visibility: public -/
+@[discriminant isize]
+inductive MainPushFault where
+| NoConcurrency : MainPushFault
+| GroupWithoutSha : MainPushFault
+| CancelsMainPush : MainPushFault
+| GroupChanged : MainPushFault
+
+/-- [workflows_domain::MainCadence]
+    Source: 'workflows-domain/src/lib.rs', lines 108:0-112:1
+    Visibility: public -/
+structure MainCadence where
+  heavy_on_push : Bool
+  heavy_hourly : Bool
+  smoke_shape : Bool
+
+/-- [workflows_domain::MainCadenceFault]
+    Source: 'workflows-domain/src/lib.rs', lines 116:0-123:1
+    Visibility: public -/
+@[discriminant isize]
+inductive MainCadenceFault where
+| HeavyOnPush : MainCadenceFault
+| NoHourlySchedule : MainCadenceFault
+| SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::routing::Event]
     Source: 'workflows-domain/src/routing.rs', lines 8:0-14:1

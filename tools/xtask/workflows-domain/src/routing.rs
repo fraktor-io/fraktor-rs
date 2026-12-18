@@ -96,6 +96,7 @@ pub enum Runner {
 pub enum When {
   MacosRow,
   MergeGroup,
+  Schedule,
   PoolDispatch,
   NotPullRequest,
   ReadySameRepository,
@@ -113,6 +114,8 @@ fn ready_same_repository(run: Run) -> bool {
 pub fn route(run: Run, job: Job) -> Runner {
   let ready = ready_same_repository(run);
   let merge_group = matches!(run.event, Event::MergeGroup);
+  // The heavy checks run on main once an hour on the PR pool (#1217).
+  let schedule = matches!(run.event, Event::Schedule);
   let pull_request = matches!(run.event, Event::PullRequest);
   match job {
     | Job::Entry | Job::Gate => {
@@ -125,7 +128,7 @@ pub fn route(run: Run, job: Job) -> Runner {
     | Job::FastGates | Job::Heavy => {
       if merge_group {
         Runner::QueuePool
-      } else if ready {
+      } else if schedule || ready {
         Runner::PrPool
       } else {
         Runner::UbuntuLatest
@@ -134,6 +137,8 @@ pub fn route(run: Run, job: Job) -> Runner {
     | Job::Quint => {
       if merge_group {
         Runner::QueuePool
+      } else if schedule {
+        Runner::PrPool
       } else if matches!((run.event, run.dispatch), (Event::Dispatch, DispatchRunner::Pool)) {
         Runner::SharedPool
       } else if ready {
@@ -147,7 +152,7 @@ pub fn route(run: Run, job: Job) -> Runner {
         Runner::MatrixOs
       } else if merge_group {
         Runner::QueuePool
-      } else if ready {
+      } else if schedule || ready {
         Runner::PrPool
       } else {
         Runner::UbuntuLatest
@@ -188,11 +193,13 @@ pub fn rules(job: Job) -> &'static [(When, Runner)] {
     | Job::Entry | Job::Gate => &[(When::ReadySameRepository, Runner::PrPool), (When::Otherwise, Runner::UbuntuLatest)],
     | Job::FastGates | Job::Heavy => &[
       (When::MergeGroup, Runner::QueuePool),
+      (When::Schedule, Runner::PrPool),
       (When::ReadySameRepository, Runner::PrPool),
       (When::Otherwise, Runner::UbuntuLatest),
     ],
     | Job::Quint => &[
       (When::MergeGroup, Runner::QueuePool),
+      (When::Schedule, Runner::PrPool),
       (When::PoolDispatch, Runner::SharedPool),
       (When::ReadySameRepository, Runner::PrPool),
       (When::Otherwise, Runner::UbuntuLatest),
@@ -200,6 +207,7 @@ pub fn rules(job: Job) -> &'static [(When, Runner)] {
     | Job::HostLink => &[
       (When::MacosRow, Runner::MatrixOs),
       (When::MergeGroup, Runner::QueuePool),
+      (When::Schedule, Runner::PrPool),
       (When::ReadySameRepository, Runner::PrPool),
       (When::Otherwise, Runner::UbuntuLatest),
     ],
@@ -222,6 +230,7 @@ pub fn holds(when: When, run: Run) -> bool {
   match when {
     | When::MacosRow => matches!(run.os, Os::Macos),
     | When::MergeGroup => matches!(run.event, Event::MergeGroup),
+    | When::Schedule => matches!(run.event, Event::Schedule),
     | When::PoolDispatch => matches!((run.event, run.dispatch), (Event::Dispatch, DispatchRunner::Pool)),
     | When::NotPullRequest => !matches!(run.event, Event::PullRequest),
     | When::ReadySameRepository => ready_same_repository(run),

@@ -11,13 +11,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
-  push:
-    branches: [main]
   workflow_dispatch:
+  # A push to main starts no proof (#1217). The merge group already proved the
+  # targets its change touches on the tree that lands on main, and a push that
+  # changes a shared input would select all targets again. main is proved in
+  # full once an hour, with ci.yml's heavy checks. The run on main also keeps
+  # the caches below alive, since GitHub evicts a cache that is not read for 7
+  # days.
   schedule:
-    # Weekly, Monday 03:00 JST. The run on main also keeps the caches below
-    # alive, since GitHub evicts a cache that is not read for 7 days.
-    - cron: "0 18 * * 0"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -27,6 +29,7 @@ concurrency:
     ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
       && format('lean-verify-pr-{0}', github.event.pull_request.number)
       || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'
+      || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
       || format('lean-verify-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
@@ -115,6 +118,9 @@ jobs:
     # restore fails after 10 min can take about 27 min (#1335).
     timeout-minutes: 45
     steps:
+      - name: Set Cargo parallelism
+        if: runner.environment == 'self-hosted'
+        run: echo 'CARGO_BUILD_JOBS=3' >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 30:0-39:1
+    Source: 'workflows-domain/src/lib.rs', lines 31:0-40:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -83,7 +83,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 60:0-62:1
+    Source: 'workflows-domain/src/lib.rs', lines 66:0-68:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -99,8 +99,41 @@ def should_run_workflows
          then ok true
          else ok (¬ diff_readable)
 
+/-- [workflows_domain::main_push_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 93:0-105:1
+    Visibility: public -/
+def main_push_fault
+  (c : MainPushConcurrency) : Result (Option MainPushFault) := do
+  if c.block
+  then
+    if c.group_names_sha
+    then
+      if c.cancel_reviewed
+      then
+        if c.group_reviewed
+        then ok none
+        else ok (some MainPushFault.GroupChanged)
+      else ok (some MainPushFault.CancelsMainPush)
+    else ok (some MainPushFault.GroupWithoutSha)
+  else ok (some MainPushFault.NoConcurrency)
+
+/-- [workflows_domain::main_cadence_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 127:0-137:1
+    Visibility: public -/
+def main_cadence_fault
+  (c : MainCadence) : Result (Option MainCadenceFault) := do
+  if c.heavy_on_push
+  then ok (some MainCadenceFault.HeavyOnPush)
+  else
+    if c.heavy_hourly
+    then
+      if c.smoke_shape
+      then ok none
+      else ok (some MainCadenceFault.SmokeGrown)
+    else ok (some MainCadenceFault.NoHourlySchedule)
+
 /-- [workflows_domain::routing::ready_same_repository]:
-    Source: 'workflows-domain/src/routing.rs', lines 105:0-110:1 -/
+    Source: 'workflows-domain/src/routing.rs', lines 106:0-111:1 -/
 def routing.ready_same_repository (run : routing.Run) : Result Bool := do
   match run.event with
   | routing.Event.PullRequest =>
@@ -116,7 +149,7 @@ def routing.ready_same_repository (run : routing.Run) : Result Bool := do
   | routing.Event.Dispatch => ok false
 
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 113:0-175:1
+    Source: 'workflows-domain/src/routing.rs', lines 114:0-180:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
@@ -128,6 +161,13 @@ def routing.route
     | routing.Event.Push => ok (routing.Event.Push, false)
     | routing.Event.Schedule => ok (routing.Event.Schedule, false)
     | routing.Event.Dispatch => ok (routing.Event.Dispatch, false)
+  let schedule ←
+    match e with
+    | routing.Event.PullRequest => ok false
+    | routing.Event.MergeGroup => ok false
+    | routing.Event.Push => ok false
+    | routing.Event.Schedule => ok true
+    | routing.Event.Dispatch => ok false
   let pull_request ←
     match e with
     | routing.Event.PullRequest => ok true
@@ -148,36 +188,45 @@ def routing.route
     if merge_group
     then ok routing.Runner.QueuePool
     else
-      if ready
+      if schedule
       then ok routing.Runner.PrPool
-      else ok routing.Runner.UbuntuLatest
-  | routing.Job.Heavy =>
-    if merge_group
-    then ok routing.Runner.QueuePool
-    else
-      if ready
-      then ok routing.Runner.PrPool
-      else ok routing.Runner.UbuntuLatest
-  | routing.Job.Quint =>
-    if merge_group
-    then ok routing.Runner.QueuePool
-    else
-      let b ←
-        match e with
-        | routing.Event.PullRequest => ok false
-        | routing.Event.MergeGroup => ok false
-        | routing.Event.Push => ok false
-        | routing.Event.Schedule => ok false
-        | routing.Event.Dispatch =>
-          match run.dispatch with
-          | routing.DispatchRunner.Hosted => ok false
-          | routing.DispatchRunner.Pool => ok true
-      if b
-      then ok routing.Runner.SharedPool
       else
         if ready
         then ok routing.Runner.PrPool
         else ok routing.Runner.UbuntuLatest
+  | routing.Job.Heavy =>
+    if merge_group
+    then ok routing.Runner.QueuePool
+    else
+      if schedule
+      then ok routing.Runner.PrPool
+      else
+        if ready
+        then ok routing.Runner.PrPool
+        else ok routing.Runner.UbuntuLatest
+  | routing.Job.Quint =>
+    if merge_group
+    then ok routing.Runner.QueuePool
+    else
+      if schedule
+      then ok routing.Runner.PrPool
+      else
+        let b ←
+          match e with
+          | routing.Event.PullRequest => ok false
+          | routing.Event.MergeGroup => ok false
+          | routing.Event.Push => ok false
+          | routing.Event.Schedule => ok false
+          | routing.Event.Dispatch =>
+            match run.dispatch with
+            | routing.DispatchRunner.Hosted => ok false
+            | routing.DispatchRunner.Pool => ok true
+        if b
+        then ok routing.Runner.SharedPool
+        else
+          if ready
+          then ok routing.Runner.PrPool
+          else ok routing.Runner.UbuntuLatest
   | routing.Job.HostLink =>
     let b ←
       match run.os with
@@ -189,9 +238,12 @@ def routing.route
       if merge_group
       then ok routing.Runner.QueuePool
       else
-        if ready
+        if schedule
         then ok routing.Runner.PrPool
-        else ok routing.Runner.UbuntuLatest
+        else
+          if ready
+          then ok routing.Runner.PrPool
+          else ok routing.Runner.UbuntuLatest
   | routing.Job.QuintFull =>
     if merge_group
     then ok routing.Runner.QueuePool
@@ -211,7 +263,7 @@ def routing.route
     else ok routing.Runner.LeanPool
 
 /-- [workflows_domain::routing::takes_self_hosted]:
-    Source: 'workflows-domain/src/routing.rs', lines 178:0-183:1
+    Source: 'workflows-domain/src/routing.rs', lines 183:0-188:1
     Visibility: public -/
 def routing.takes_self_hosted
   (run : routing.Run) (job : routing.Job) : Result Bool := do

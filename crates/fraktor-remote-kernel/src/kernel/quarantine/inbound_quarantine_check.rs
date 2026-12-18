@@ -14,37 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Inbound quarantine filter stage (`InboundQuarantineCheck.scala:43-83`).
+//! Inbound quarantine filter stage and the inbound envelope metadata it inspects
+//! (`InboundQuarantineCheck.scala:43-83`, `Codecs.scala:511-522`).
 
-use super::{
-  InboundPacket, InboundPacketKind, InboundQuarantineDecision, InboundQuarantineEnvelope, QuarantineOriginPolicy,
-};
+mod decision;
+mod envelope;
+mod envelope_origin;
+mod inbound_quarantine_check_value;
+mod origin_policy;
+mod packet;
+mod packet_kind;
 
-/// Drops inbound envelopes from quarantined UIDs and decides whether to reply with `Quarantined`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InboundQuarantineCheck;
-
-impl InboundQuarantineCheck {
-  /// Whether dropping `packet` under `policy` triggers a `Quarantined` control reply.
-  ///
-  /// Replies are suppressed for `Heartbeat` and `Quarantined` messages, and for harmlessly
-  /// quarantined peers unless `propagate_harmless` is enabled
-  /// (`InboundQuarantineCheck.scala:47-83`).
-  #[must_use]
-  pub const fn can_reply(policy: QuarantineOriginPolicy, packet: &InboundPacket) -> bool {
-    matches!(packet.kind(), InboundPacketKind::Payload) && (packet.propagate_harmless() || !policy.is_harmless())
-  }
-
-  /// Evaluates `envelope` against the `policy` of its originating association.
-  ///
-  /// Envelopes from non-quarantined origins, including unknown origins before handshake
-  /// completion (`InboundQuarantineCheck.scala:75-77`), are delivered. Envelopes from quarantined
-  /// UIDs are dropped across all lanes (`Control`, `Ordinary`, `Large`) and trigger a
-  /// `Quarantined` control reply only when [`Self::can_reply`] holds.
-  #[must_use]
-  pub const fn check(policy: QuarantineOriginPolicy, envelope: InboundQuarantineEnvelope) -> InboundQuarantineDecision {
-    let delivered = !policy.is_quarantined();
-    let replied = policy.is_quarantined() && Self::can_reply(policy, envelope.packet());
-    InboundQuarantineDecision::new(envelope, delivered, replied)
-  }
-}
+pub use decision::InboundQuarantineDecision;
+pub use envelope::InboundQuarantineEnvelope;
+pub use envelope_origin::InboundEnvelopeOrigin;
+pub use inbound_quarantine_check_value::InboundQuarantineCheck;
+pub use origin_policy::QuarantineOriginPolicy;
+pub use packet::InboundPacket;
+pub use packet_kind::InboundPacketKind;

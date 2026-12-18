@@ -46,16 +46,19 @@ module workflow_routing {
     if (r.job == "entry" or r.job == "gate")
       if (ready(r)) "fraktor-pr" else "ubuntu-latest"
     else if (r.job == "fast-gates" or r.job == "heavy")
-      if (r.event == "merge_group") "fraktor-mq" else if (ready(r)) "fraktor-pr" else "ubuntu-latest"
+      if (r.event == "merge_group") "fraktor-mq"
+      else if (r.event == "schedule" or ready(r)) "fraktor-pr"
+      else "ubuntu-latest"
     else if (r.job == "quint")
       if (r.event == "merge_group") "fraktor-mq"
+      else if (r.event == "schedule") "fraktor-pr"
       else if (r.event == "workflow_dispatch" and r.dispatch == "fraktor") "fraktor"
       else if (ready(r)) "fraktor-pr"
       else "ubuntu-latest"
     else if (r.job == "host-link")
       if (r.os == "macos") "matrix.os"
       else if (r.event == "merge_group") "fraktor-mq"
-      else if (ready(r)) "fraktor-pr"
+      else if (r.event == "schedule" or ready(r)) "fraktor-pr"
       else "ubuntu-latest"
     else if (r.job == "quint-full")
       if (r.event == "merge_group") "fraktor-mq"

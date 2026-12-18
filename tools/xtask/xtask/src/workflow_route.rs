@@ -51,6 +51,7 @@ fn terms(when: When) -> &'static [&'static str] {
   match when {
     | When::MacosRow => &["matrix.os != 'ubuntu-latest'"],
     | When::MergeGroup => &["github.event_name == 'merge_group'"],
+    | When::Schedule => &["github.event_name == 'schedule'"],
     | When::PoolDispatch => &["github.event_name == 'workflow_dispatch'", "inputs.runner == 'fraktor'"],
     | When::NotPullRequest => &["github.event_name != 'pull_request'"],
     | When::ReadySameRepository => &[

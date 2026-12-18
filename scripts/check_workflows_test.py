@@ -338,7 +338,12 @@ jobs:
         self.assertEqual(rules(missing), ["rust-cache-save-policy"])
 
     def test_rust_cache_with_true_or_incomplete_save_if_does_not_pass(self):
-        for bad_value in ("true", "${{ github.ref == 'refs/heads/main' }}", "${{ github.event_name == 'push' }}"):
+        for bad_value in (
+            "true",
+            "${{ github.ref == 'refs/heads/main' }}",
+            "${{ github.event_name == 'push' }}",
+            "${{ github.event_name == 'schedule' }}",
+        ):
             wf = f"""
 permissions: {{}}
 on:
@@ -355,7 +360,12 @@ jobs:
                 self.assertEqual(rules(wf), ["rust-cache-save-policy"])
 
     def test_rust_cache_with_main_push_or_false_save_if_passes(self):
-        for good_value in (check_workflows.RUST_CACHE_SAVE_IF, "false", "'false'"):
+        for good_value in (
+            check_workflows.RUST_CACHE_SAVE_IF,
+            check_workflows.RUST_CACHE_SAVE_IF_SCHEDULE,
+            "false",
+            "'false'",
+        ):
             wf = f"""
 permissions: {{}}
 on:
