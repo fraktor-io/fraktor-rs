@@ -113,7 +113,7 @@ const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTes
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
                                cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
-/// The single-job layout reuses each split step without its `id`, except the three steps it shapes differently.
+/// Shared steps have the same digest after removing the split job's `id`.
 #[test]
 fn single_layout_digests_match_the_split_steps() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -130,9 +130,10 @@ fn single_layout_digests_match_the_split_steps() {
       split.push((label, format!("{:x}", Sha256::digest(step.to_string()))));
     }
   }
+  let distinct = ["Swatinem/rust-cache", "cargo test"];
   let mut checked = vec![];
   for (name, hash) in SINGLE {
-    if ["Swatinem/rust-cache", "cargo test", "syn checker"].contains(name) {
+    if distinct.contains(name) {
       continue;
     }
     let found =
@@ -140,7 +141,7 @@ fn single_layout_digests_match_the_split_steps() {
     assert_eq!(found.map(|(_, digest)| digest.as_str()), Some(*hash), "{name}");
     checked.push(*name);
   }
-  assert_eq!(checked.len(), SINGLE.len() - 3);
+  assert_eq!(checked.len(), SINGLE.len() - distinct.len());
   assert!(checked.contains(&"syn-check tests"));
 }
 
@@ -216,6 +217,8 @@ fn workflow_and_local_drift_are_rejected() {
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
+    (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
+    (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "expected reviewed step: Workflow replays"),
     (
       ci,
       "run: python3 scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- cargo test",

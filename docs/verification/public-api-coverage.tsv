@@ -333,7 +333,6 @@ pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::with_stop
 pub const fn fraktor_actor_typed::behavior::Behaviors::supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T>	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::exception(&self) -> &ActorError	message-adaption-failure
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::new(exception: ActorError) -> Self	message-adaption-failure
-pub const fn fraktor_actor_typed::behavior::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::logging_enabled(&self) -> bool	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::max_restarts(&self) -> Option<u32>	gap-typed-runtime
@@ -350,6 +349,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::logging_enabled(
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::restart() -> RestartSupervisorStrategy	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::resume() -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed::logging::LogLevel::from_classic(level: ClassicLogLevel) -> Option<Self>	gap-actor-event
@@ -1308,10 +1308,10 @@ pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::new(island_i
 pub const fn fraktor_stream_kernel_domain::traversal::KeepPlan::linear_stack_effect(depth: u32, kind: KeepKind) -> Option<u32>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::traversal::MatStackDelta::apply_delta(depth: u32, op: MatOpKind) -> Option<u32>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::traversal::WireLocality::classify(src_island: u32, dst_island: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_port::FileWriteOptions::append() -> Self	data-value
-pub const fn fraktor_stream_port::FileWriteOptions::overwrite() -> Self	data-value
-pub const fn fraktor_stream_port::FileWriteOptions::write_in_place() -> Self	data-value
 pub const fn fraktor_stream_port::PortIoError::kind(&self) -> IoErrorKind	data-value
+pub const fn fraktor_stream_port::file::FileWriteOptions::append() -> Self	data-value
+pub const fn fraktor_stream_port::file::FileWriteOptions::overwrite() -> Self	data-value
+pub const fn fraktor_stream_port::file::FileWriteOptions::write_in_place() -> Self	data-value
 pub const fn fraktor_stream_testkit::testkit::AsyncTimeChain::registry(&self) -> &StageTimerRegistry	gap-testkit-state
 pub const fn fraktor_stream_testkit::testkit::AsyncTimeProbe::interpreter(&self) -> &GraphInterpreter	gap-testkit-state
 pub const fn fraktor_stream_testkit::testkit::AsyncTimeProbe::registry(&self) -> &StageTimerRegistry	gap-testkit-state
@@ -1704,7 +1704,7 @@ pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remot
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
-pub enum fraktor_stream_kernel::async_map::PartitionOrder	stream-map-async-partitioned
+pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
 pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
 pub enum fraktor_stream_kernel::async_time::timers::StreamTimeoutKind	data-value
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
@@ -1798,10 +1798,10 @@ pub enum fraktor_stream_kernel_domain::traversal::MatOpKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::traversal::WireLocality	gap-stream-domain
 pub enum fraktor_stream_port::DeflateFlush	stream-compression-port
 pub enum fraktor_stream_port::IoErrorKind	data-value
-pub enum fraktor_stream_port::TcpCloseCommand	stream-tcp-port
-pub enum fraktor_stream_port::TcpConnectionEvent	stream-tcp-port
-pub enum fraktor_stream_port::TlsEngineStatus	stream-tls-port
-pub enum fraktor_stream_port::TlsHandshakeStatus	stream-tls-port
+pub enum fraktor_stream_port::tcp::TcpCloseCommand	stream-tcp-port
+pub enum fraktor_stream_port::tcp::TcpConnectionEvent	stream-tcp-port
+pub enum fraktor_stream_port::tls::TlsEngineStatus	stream-tls-port
+pub enum fraktor_stream_port::tls::TlsHandshakeStatus	stream-tls-port
 pub enum fraktor_stream_port::zstd::ZstdEndDirective	stream-compression-port
 pub enum fraktor_stream_testkit::testkit::AsyncTimeSignal<T>	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::GraphTwoStreamsPublisher	gap-testkit-state
@@ -4461,24 +4461,24 @@ pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read 
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
-pub fn fraktor_stream_kernel::async_map::MapAsyncPartitionedStage::new<F: Future<Output = Result<Option<O>, StreamError>> + Send + 'static>(parallelism: i32, order: PartitionOrder, partition: impl Fn(&I) -> Result<K, StreamError> + Send + Sync + 'static, map: impl Fn(I, K) -> Result<F, StreamError> + Send + Sync + 'static) -> Self	stream-map-async-partitioned
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncStatus)	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStatus::held(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncStatus::slots(&self) -> Vec<HeadSlot>	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncUnorderedStatus)	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncStatus)	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStatus::held(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async::MapAsyncStatus::slots(&self) -> Vec<HeadSlot>	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage::new<F: Future<Output = Result<Option<O>, StreamError>> + Send + 'static>(parallelism: i32, order: PartitionOrder, partition: impl Fn(&I) -> Result<K, StreamError> + Send + Sync + 'static, map: impl Fn(I, K) -> Result<F, StreamError> + Send + Sync + 'static) -> Self	stream-map-async-partitioned
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncUnorderedStatus)	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::with_failure_log_level(mut self, level: LogLevel) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::with_logger(mut self, log: LogPublisher) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow_with_context<U: 'static>(flow: impl Fn(U) -> V + Send + Sync + 'static, collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static, extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_source_with_context(extract_context: impl Fn(&T) -> C + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-blueprint-reuse
@@ -5433,29 +5433,29 @@ pub fn fraktor_stream_port::DeflateCodecFactoryPort::new_deflater(&self, level: 
 pub fn fraktor_stream_port::DeflateCodecFactoryPort::new_inflater(&self, nowrap: bool) -> Box<dyn InflaterPort>	stream-compression-port
 pub fn fraktor_stream_port::DeflaterPort::deflate(&mut self, input: &[u8], flush: DeflateFlush, output: &mut Vec<u8>) -> Result<(), PortIoError>	stream-compression-port
 pub fn fraktor_stream_port::DeflaterPort::end(&mut self)	stream-compression-port
-pub fn fraktor_stream_port::FileChannelOpenerPort::open_read(&self, path: &str) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
-pub fn fraktor_stream_port::FileChannelOpenerPort::open_write(&self, path: &str, options: FileWriteOptions, start_position: u64) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
-pub fn fraktor_stream_port::FileChannelPort::close(&mut self) -> Result<(), PortIoError>	stream-file-channel
-pub fn fraktor_stream_port::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-file-force
-pub fn fraktor_stream_port::FileChannelPort::read_at(&mut self, buffer: &mut [u8], position: u64) -> Result<usize, PortIoError>	stream-file-channel
-pub fn fraktor_stream_port::FileChannelPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::InflaterPort::end(&mut self)	stream-compression-port
 pub fn fraktor_stream_port::InflaterPort::inflate(&mut self, input: &[u8], output: &mut [u8]) -> Result<InflateProgress, PortIoError>	stream-compression-port
 pub fn fraktor_stream_port::InflaterPort::reset(&mut self)	stream-compression-port
 pub fn fraktor_stream_port::PortIoError::message(&self) -> &str	data-value
 pub fn fraktor_stream_port::PortIoError::new(kind: IoErrorKind, message: impl Into<String>) -> Self	data-value
-pub fn fraktor_stream_port::TcpConnectionPort::close(&mut self, command: TcpCloseCommand)	stream-tcp-port
-pub fn fraktor_stream_port::TcpConnectionPort::poll_event(&mut self) -> Option<TcpConnectionEvent>	stream-tcp-port
-pub fn fraktor_stream_port::TcpConnectionPort::resume_reading(&mut self)	stream-tcp-port
-pub fn fraktor_stream_port::TcpConnectionPort::write(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-tcp-port
-pub fn fraktor_stream_port::TlsEnginePort::begin_handshake(&mut self) -> Result<(), PortIoError>	stream-tls-port
-pub fn fraktor_stream_port::TlsEnginePort::close_inbound(&mut self) -> Result<(), PortIoError>	stream-tls-port
-pub fn fraktor_stream_port::TlsEnginePort::close_outbound(&mut self)	stream-tls-port
-pub fn fraktor_stream_port::TlsEnginePort::handshake_status(&self) -> TlsHandshakeStatus	stream-tls-port
-pub fn fraktor_stream_port::TlsEnginePort::is_inbound_done(&self) -> bool	stream-tls-port
-pub fn fraktor_stream_port::TlsEnginePort::is_outbound_done(&self) -> bool	stream-tls-port
-pub fn fraktor_stream_port::TlsEnginePort::unwrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError>	stream-tls-port
-pub fn fraktor_stream_port::TlsEnginePort::wrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError>	stream-tls-port
+pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_read(&self, path: &str) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
+pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_write(&self, path: &str, options: FileWriteOptions, start_position: u64) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
+pub fn fraktor_stream_port::file::FileChannelPort::close(&mut self) -> Result<(), PortIoError>	stream-file-channel
+pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-file-force
+pub fn fraktor_stream_port::file::FileChannelPort::read_at(&mut self, buffer: &mut [u8], position: u64) -> Result<usize, PortIoError>	stream-file-channel
+pub fn fraktor_stream_port::file::FileChannelPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-file-channel
+pub fn fraktor_stream_port::tcp::TcpConnectionPort::close(&mut self, command: TcpCloseCommand)	stream-tcp-port
+pub fn fraktor_stream_port::tcp::TcpConnectionPort::poll_event(&mut self) -> Option<TcpConnectionEvent>	stream-tcp-port
+pub fn fraktor_stream_port::tcp::TcpConnectionPort::resume_reading(&mut self)	stream-tcp-port
+pub fn fraktor_stream_port::tcp::TcpConnectionPort::write(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-tcp-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::begin_handshake(&mut self) -> Result<(), PortIoError>	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::close_inbound(&mut self) -> Result<(), PortIoError>	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::close_outbound(&mut self)	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::handshake_status(&self) -> TlsHandshakeStatus	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::is_inbound_done(&self) -> bool	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::is_outbound_done(&self) -> bool	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::unwrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError>	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::wrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError>	stream-tls-port
 pub fn fraktor_stream_port::zstd::ZstdCodecFactoryPort::new_compress_context(&self) -> Box<dyn ZstdCompressContextPort>	stream-compression-port
 pub fn fraktor_stream_port::zstd::ZstdCodecFactoryPort::new_decompress_context(&self) -> Box<dyn ZstdDecompressContextPort>	stream-compression-port
 pub fn fraktor_stream_port::zstd::ZstdCodecFactoryPort::new_dict_compress(&self, dictionary: &[u8], level: i32) -> Result<Box<dyn ZstdDictCompressPort>, PortIoError>	stream-compression-port
@@ -7105,8 +7105,8 @@ pub fraktor_remote_port::TimerKey::HandshakeRetry	data-value
 pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
 pub fraktor_remote_port::TimerKey::InjectHandshake	data-value
 pub fraktor_remote_port::TimerKey::LivenessProbe	data-value
-pub fraktor_stream_kernel::async_map::PartitionOrder::Ordered	stream-map-async-partitioned
-pub fraktor_stream_kernel::async_map::PartitionOrder::Unordered	stream-map-async-partitioned
+pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
+pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Enforcing	stream-throttle-token-bucket
 pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Shaping	stream-throttle-token-bucket
 pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Backpressure	data-value
@@ -7516,10 +7516,6 @@ pub fraktor_stream_kernel_domain::traversal::WireLocality::SameIslandFused	gap-s
 pub fraktor_stream_port::DeflateFlush::Finish	data-value
 pub fraktor_stream_port::DeflateFlush::None	data-value
 pub fraktor_stream_port::DeflateFlush::Sync	data-value
-pub fraktor_stream_port::FileWriteOptions::append: bool	data-value
-pub fraktor_stream_port::FileWriteOptions::create: bool	data-value
-pub fraktor_stream_port::FileWriteOptions::create_new: bool	data-value
-pub fraktor_stream_port::FileWriteOptions::truncate: bool	data-value
 pub fraktor_stream_port::InflateProgress::consumed: usize	data-value
 pub fraktor_stream_port::InflateProgress::finished: bool	data-value
 pub fraktor_stream_port::InflateProgress::produced: usize	data-value
@@ -7533,29 +7529,33 @@ pub fraktor_stream_port::IoErrorKind::NotFound	data-value
 pub fraktor_stream_port::IoErrorKind::Other	data-value
 pub fraktor_stream_port::IoErrorKind::PermissionDenied	data-value
 pub fraktor_stream_port::IoErrorKind::Zstd	data-value
-pub fraktor_stream_port::TcpCloseCommand::Abort	stream-tcp-port
-pub fraktor_stream_port::TcpCloseCommand::Close	stream-tcp-port
-pub fraktor_stream_port::TcpCloseCommand::ConfirmedClose	stream-tcp-port
-pub fraktor_stream_port::TcpConnectionEvent::Aborted	stream-tcp-port
-pub fraktor_stream_port::TcpConnectionEvent::Closed	stream-tcp-port
-pub fraktor_stream_port::TcpConnectionEvent::ConfirmedClosed	stream-tcp-port
-pub fraktor_stream_port::TcpConnectionEvent::ErrorClosed(PortIoError)	stream-tcp-port
-pub fraktor_stream_port::TcpConnectionEvent::PeerClosed	stream-tcp-port
-pub fraktor_stream_port::TcpConnectionEvent::Received(Vec<u8>)	stream-tcp-port
-pub fraktor_stream_port::TcpConnectionEvent::WriteAck	stream-tcp-port
-pub fraktor_stream_port::TlsEngineResult::bytes_consumed: usize	stream-tls-port
-pub fraktor_stream_port::TlsEngineResult::bytes_produced: usize	stream-tls-port
-pub fraktor_stream_port::TlsEngineResult::handshake_status: TlsHandshakeStatus	stream-tls-port
-pub fraktor_stream_port::TlsEngineResult::status: TlsEngineStatus	stream-tls-port
-pub fraktor_stream_port::TlsEngineStatus::BufferOverflow	stream-tls-port
-pub fraktor_stream_port::TlsEngineStatus::BufferUnderflow	stream-tls-port
-pub fraktor_stream_port::TlsEngineStatus::Closed	stream-tls-port
-pub fraktor_stream_port::TlsEngineStatus::Ok	stream-tls-port
-pub fraktor_stream_port::TlsHandshakeStatus::Finished	stream-tls-port
-pub fraktor_stream_port::TlsHandshakeStatus::NeedTask	stream-tls-port
-pub fraktor_stream_port::TlsHandshakeStatus::NeedUnwrap	stream-tls-port
-pub fraktor_stream_port::TlsHandshakeStatus::NeedWrap	stream-tls-port
-pub fraktor_stream_port::TlsHandshakeStatus::NotHandshaking	stream-tls-port
+pub fraktor_stream_port::file::FileWriteOptions::append: bool	data-value
+pub fraktor_stream_port::file::FileWriteOptions::create: bool	data-value
+pub fraktor_stream_port::file::FileWriteOptions::create_new: bool	data-value
+pub fraktor_stream_port::file::FileWriteOptions::truncate: bool	data-value
+pub fraktor_stream_port::tcp::TcpCloseCommand::Abort	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpCloseCommand::Close	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpCloseCommand::ConfirmedClose	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::Aborted	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::Closed	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::ConfirmedClosed	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::ErrorClosed(PortIoError)	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::PeerClosed	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::Received(Vec<u8>)	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::WriteAck	stream-tcp-port
+pub fraktor_stream_port::tls::TlsEngineResult::bytes_consumed: usize	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineResult::bytes_produced: usize	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineResult::handshake_status: TlsHandshakeStatus	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineResult::status: TlsEngineStatus	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineStatus::BufferOverflow	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineStatus::BufferUnderflow	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineStatus::Closed	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineStatus::Ok	stream-tls-port
+pub fraktor_stream_port::tls::TlsHandshakeStatus::Finished	stream-tls-port
+pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedTask	stream-tls-port
+pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedUnwrap	stream-tls-port
+pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedWrap	stream-tls-port
+pub fraktor_stream_port::tls::TlsHandshakeStatus::NotHandshaking	stream-tls-port
 pub fraktor_stream_port::zstd::ZstdCompressProgress::consumed: usize	data-value
 pub fraktor_stream_port::zstd::ZstdCompressProgress::flushed: bool	data-value
 pub fraktor_stream_port::zstd::ZstdCompressProgress::produced: usize	data-value
@@ -7722,6 +7722,7 @@ pub mod fraktor_actor_typed::actor_system	namespace
 pub mod fraktor_actor_typed::adapter	namespace
 pub mod fraktor_actor_typed::adapter::scheduler	namespace
 pub mod fraktor_actor_typed::behavior	namespace
+pub mod fraktor_actor_typed::behavior::poison_pill	namespace
 pub mod fraktor_actor_typed::context	namespace
 pub mod fraktor_actor_typed::eventstream	namespace
 pub mod fraktor_actor_typed::extension	typed-extensions
@@ -7781,6 +7782,9 @@ pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
+pub mod fraktor_stream_kernel::async_map::map_async	namespace
+pub mod fraktor_stream_kernel::async_map::map_async_partitioned	namespace
+pub mod fraktor_stream_kernel::async_map::map_async_unordered	namespace
 pub mod fraktor_stream_kernel::async_time	namespace
 pub mod fraktor_stream_kernel::async_time::throttle	namespace
 pub mod fraktor_stream_kernel::async_time::timers	namespace
@@ -7840,6 +7844,9 @@ pub mod fraktor_stream_kernel_domain::port	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
+pub mod fraktor_stream_port::file	namespace
+pub mod fraktor_stream_port::tcp	namespace
+pub mod fraktor_stream_port::tls	namespace
 pub mod fraktor_stream_port::zstd	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
 pub mod fraktor_stream_typed::actor_flow	stream-typed-actor-flow-ordering
@@ -8218,8 +8225,6 @@ pub struct fraktor_actor_typed::behavior::ChildFailed	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::DeathPactException	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::MessageAdaptionFailure	message-adaption-failure
 pub struct fraktor_actor_typed::behavior::MessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
-pub struct fraktor_actor_typed::behavior::PoisonPill	data-value
-pub struct fraktor_actor_typed::behavior::PoisonPillInterceptor<M: Send + 'static>	typed-transform-messages
 pub struct fraktor_actor_typed::behavior::PreStartTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::ReceiveTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::RestartSupervisorStrategy	gap-typed-runtime
@@ -8227,6 +8232,8 @@ pub struct fraktor_actor_typed::behavior::SignalTarget<'a, T: Send + 'static>	ga
 pub struct fraktor_actor_typed::behavior::Supervise<T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::SupervisorStrategy	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::Terminated	gap-typed-runtime
+pub struct fraktor_actor_typed::behavior::poison_pill::PoisonPill	data-value
+pub struct fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor<M: Send + 'static>	typed-transform-messages
 pub struct fraktor_actor_typed::context::AskRequest<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::context::ChildBehavior	gap-typed-runtime
 pub struct fraktor_actor_typed::context::PipeHandle	typed-pipe-to-self
@@ -8433,11 +8440,11 @@ pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-code
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDictCompress	stream-compression-codec-adaptor
-pub struct fraktor_stream_kernel::async_map::MapAsyncPartitionedStage<I, K, O>	stream-map-async-partitioned
-pub struct fraktor_stream_kernel::async_map::MapAsyncStage<In, Out>	stream-map-async
-pub struct fraktor_stream_kernel::async_map::MapAsyncStatus	stream-map-async
-pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStage<In, Out>	stream-map-async
-pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStage<In, Out>	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStatus	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage<I, K, O>	stream-map-async-partitioned
+pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage<In, Out>	stream-map-async
+pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus	stream-map-async
 pub struct fraktor_stream_kernel::async_time::FlowWithContext<I, Out, Ctx>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::ManualClock	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::RetryFlow<In, Out>	gap-stream-runtime
@@ -8741,10 +8748,10 @@ pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stre
 pub struct fraktor_stream_kernel_domain::traversal::IslandCursor	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::KeepPlan	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::MatStackDelta	gap-stream-domain
-pub struct fraktor_stream_port::FileWriteOptions	data-value
 pub struct fraktor_stream_port::InflateProgress	stream-compression-port
 pub struct fraktor_stream_port::PortIoError	data-value
-pub struct fraktor_stream_port::TlsEngineResult	stream-tls-port
+pub struct fraktor_stream_port::file::FileWriteOptions	data-value
+pub struct fraktor_stream_port::tls::TlsEngineResult	stream-tls-port
 pub struct fraktor_stream_port::zstd::ZstdCompressProgress	stream-compression-port
 pub struct fraktor_stream_port::zstd::ZstdDecompressProgress	stream-compression-port
 pub struct fraktor_stream_testkit::testkit::AsyncTimeChain	gap-testkit-state
@@ -8956,11 +8963,11 @@ pub trait fraktor_stream_port::BlockingByteSinkPort: Send	stream-converter-sink
 pub trait fraktor_stream_port::BlockingByteSourcePort: Send	stream-converter-source
 pub trait fraktor_stream_port::DeflateCodecFactoryPort: Send + Sync	stream-compression-port
 pub trait fraktor_stream_port::DeflaterPort: Send	stream-compression-port
-pub trait fraktor_stream_port::FileChannelOpenerPort: Send + Sync	stream-file-channel
-pub trait fraktor_stream_port::FileChannelPort: Send	stream-file-channel
 pub trait fraktor_stream_port::InflaterPort: Send	stream-compression-port
-pub trait fraktor_stream_port::TcpConnectionPort: Send	stream-tcp-port
-pub trait fraktor_stream_port::TlsEnginePort: Send	stream-tls-port
+pub trait fraktor_stream_port::file::FileChannelOpenerPort: Send + Sync	stream-file-channel
+pub trait fraktor_stream_port::file::FileChannelPort: Send	stream-file-channel
+pub trait fraktor_stream_port::tcp::TcpConnectionPort: Send	stream-tcp-port
+pub trait fraktor_stream_port::tls::TlsEnginePort: Send	stream-tls-port
 pub trait fraktor_stream_port::zstd::ZstdCodecFactoryPort: Send + Sync	stream-compression-port
 pub trait fraktor_stream_port::zstd::ZstdCompressContextPort: Send	stream-compression-port
 pub trait fraktor_stream_port::zstd::ZstdDecompressContextPort: Send	stream-compression-port

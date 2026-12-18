@@ -47,7 +47,7 @@ pub enum Signal {
   /// reaches the behavior, which usually leaves it unhandled.
   Supervisor(SupervisorSignal),
   /// A signal poison pill used with
-  /// [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor).
+  /// [`PoisonPillInterceptor`](crate::behavior::poison_pill::PoisonPillInterceptor).
   ///
   /// Mirrors `org.apache.pekko.actor.typed.internal.PoisonPill`.
   PoisonPill,
