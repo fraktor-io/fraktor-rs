@@ -10,6 +10,8 @@ For Rust changes, check formatting, run Clippy and run the tests you changed loc
 
 Leave the full `scripts/check_pr.sh` run and Lean proof checks to PR CI. CI uses the diff to select changed crates, their dependents and affected Quint and Lean targets.
 
+The fast gates call `tools/xtask` to run `check-workflows` for the selected checks. Docs CI builds the site, checks links in the generated pages, runs semantic verification, and checks public content for private identifiers.
+
 ## Rust testing rules
 
 Follow these standards when porting Apache Pekko v2.0.0 specs or adding Rust tests:
@@ -26,6 +28,10 @@ Behavioral changes involving state transitions, ordering, locking, retries, reen
 1. **Quint specifications**: Update or add a specification under `crates/*/specs/*.qnt` grounded in Apache Pekko v2.0.0 semantics. Register configs as one file per entry under `quint-verify/<spec>.json`.
 2. **Real-path MBT and negative controls**: Connect every executable `.qnt` specification 1:1 to a Rust MBT replay registered under `mbt-replays/<id>.json` and `ledger/mbt-targets/<id>.json`. Include a negative control reproducing the pre-fix or mutated behavior and assert the exact first diverging action and state difference.
 3. **Lean 4 proofs**: Extract pure decision logic into `*-domain` crates and prove theorems under `tools/lean/` using Quint invariants and actions as the behavioral master. Register each target in `tools/lean/targets/<Name>.json`, run builds via `tools/lean/scripts/build.sh`, never leave `sorry` or `admit`, and avoid `omega` in favor of `scalar_tac` or `agrind`.
+
+## Nightly fuzzing
+
+The Fuzz workflow runs the `cargo-fuzz` targets in `fuzz/` nightly and on demand. A crash uploads the failing input. Follow the [fuzzing guide](https://github.com/fraktor-io/fraktor-rs/blob/main/fuzz/README.md) to minimize it and add a regression test.
 
 ## Bug shift-left analysis
 
