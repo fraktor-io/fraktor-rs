@@ -136,6 +136,10 @@ jobs:
     outputs:
       receipt: ${{ steps.receipt.outputs.receipt }}
     steps:
+      - &cargo_jobs
+        name: Set Cargo parallelism
+        if: runner.environment == 'self-hosted'
+        run: echo 'CARGO_BUILD_JOBS=3' >> "$GITHUB_ENV"
       - &check_start
         name: Record the job's start
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
@@ -221,8 +225,8 @@ jobs:
         id: Draft
         run: |
           cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
-          cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
+          cargo clippy -j3 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j3 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
       - name: Download nextest archive
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --download
       - name: install-nextest
@@ -243,15 +247,15 @@ jobs:
       - name: Workflow replays
         id: Workflow
         run: |
-          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
+          cargo clippy -j3 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j3 --locked --manifest-path tools/xtask/Cargo.toml
+          cargo test -j3 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)
         id: Shards
         run: |
-          python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j2 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+          python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j3 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
           for seed in 1 2 3; do
             python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
               --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
@@ -261,7 +265,7 @@ jobs:
       # replays run (#1171).
       - name: syn-check tests
         id: SynTests
-        run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml
+        run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j3 --locked --manifest-path tools/syn-check/Cargo.toml
       # Keep the registry's logical job "check" for both the verified
       # workspace.json and the six feature and tool selections (#922).
       - name: MBT replays are selected
@@ -333,6 +337,7 @@ jobs:
     outputs:
       receipt: ${{ steps.receipt.outputs.receipt }}
     steps:
+      - *cargo_jobs
       - *check_start
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *verify_pr
@@ -437,18 +442,18 @@ jobs:
             echo "::error::fraktor-actor-adaptor-std is missing from the graph of the default bundle" >&2
             exit 1
           fi
-          cargo check -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
-          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
-          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
-          cargo check -j2 -p fraktor-actor --no-default-features --features test-support
+          cargo check -j3 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo test -j3 --locked --manifest-path tools/no-test-support-verify/Cargo.toml
+          cargo test -j3 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
+          cargo test -j3 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo check -j3 -p fraktor-actor --no-default-features --features test-support
       # The prototypes of the lock re-entry design: the detector's tests, the
       # compile_fail doc tests of the keys, and their build without std.
       - name: lock discipline trial (#1286, #1293, #1294)
         id: Lock
         run: |
-          cargo test -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
-          cargo check -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
+          cargo test -j3 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
+          cargo check -j3 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
       - name: Workspace doctests
         id: Docs
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests
@@ -756,6 +761,7 @@ jobs:
     outputs:
       ran: ${{ steps.ran.outputs.ran }}
     steps:
+      - *cargo_jobs
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # Only the MBT part builds Rust; the others would save an empty cache.
       # Cache per shard so shards never contend, and omit the root workspace
