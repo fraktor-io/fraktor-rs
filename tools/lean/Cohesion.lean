@@ -79,29 +79,29 @@ theorem clean_sound (f : DirFacts) (h : judge f = ok Verdict.Clean) :
   | none =>
     by_cases over : n > l
     · rw [overflow n l b a over] at h
-      cases h
+      cases Result.ok_injective h
     · exact Or.inl ⟨rfl, val_le_of_not_gt over⟩
   | some cap =>
     cases b with
     | none =>
       rw [new_row n l cap a] at h
-      cases h
+      cases Result.ok_injective h
     | some base =>
       by_cases raised : cap > base
       · rw [raised_row n l base cap a raised] at h
-        cases h
+        cases Result.ok_injective h
       by_cases bounded : n ≤ l
       · rw [stale n l base cap a raised bounded] at h
-        cases h
+        cases Result.ok_injective h
       by_cases added : a = true
       · rw [closed_dir_addition n l base cap a raised bounded added] at h
-        cases h
+        cases Result.ok_injective h
       by_cases grown : n > cap
       · rw [growth n l base cap a raised bounded added grown] at h
-        cases h
+        cases Result.ok_injective h
       by_cases loose : n < cap
       · rw [tighten n l base cap a raised bounded added grown loose] at h
-        cases h
+        cases Result.ok_injective h
       have unchanged : a = false := by
         cases a with
         | false => rfl

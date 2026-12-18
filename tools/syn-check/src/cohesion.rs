@@ -144,8 +144,8 @@ fn is_package(dir: &Path) -> bool {
   fs::read_to_string(dir.join("Cargo.toml")).is_ok_and(|text| text.lines().any(|line| line.trim() == "[package]"))
 }
 
-/// Whether a repository-relative directory is, or lies under, `<package>/examples`,
-/// `<package>/benches`, or `<package>/src/bin`. Cargo discovers those files as targets.
+/// Whether a repository-relative directory is, or lies under, `<package>/tests`,
+/// `<package>/examples`, `<package>/benches`, or `<package>/src/bin`. Cargo discovers those files as targets.
 fn is_target_root(checkout: &Path, dir: &Path) -> bool {
   let parts: Vec<_> =
     dir.components().filter_map(|part| if let Component::Normal(name) = part { Some(name) } else { None }).collect();
@@ -153,7 +153,7 @@ fn is_target_root(checkout: &Path, dir: &Path) -> bool {
     let package =
       |depth: usize| is_package(&parts[..depth].iter().fold(checkout.to_path_buf(), |path, part| path.join(part)));
     match parts[index].to_str() {
-      | Some("examples" | "benches") => package(index),
+      | Some("tests" | "examples" | "benches") => package(index),
       | Some("bin") => index > 0 && parts[index - 1] == "src" && package(index - 1),
       | _ => false,
     }

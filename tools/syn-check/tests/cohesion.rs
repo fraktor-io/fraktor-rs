@@ -347,9 +347,15 @@ fn cargo_target_roots_are_not_counted() {
   }
   let run = || syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "crates/pkg"]);
   assert_eq!(run().status.code(), Some(0));
-  // Without a package manifest the directories are ordinary module directories.
+  // Rows for target roots, `tests` included, are ignored rather than reported as stale.
+  fs::create_dir_all(package.join("tests")).unwrap();
+  fs::write(root.join("own.lock"), "crates/pkg/tests - 21\ncrates/pkg/examples - 21\n").unwrap();
+  assert_eq!(run().status.code(), Some(0));
+  // Without a package manifest the directories are ordinary module directories, and the rows count.
   fs::remove_file(package.join("Cargo.toml")).unwrap();
-  assert_eq!(run().status.code(), Some(1));
+  let report: Value = serde_json::from_slice(&run().stdout).unwrap();
+  let tests_row = report["violations"].as_array().unwrap().iter().find(|v| v["path"] == "crates/pkg/tests");
+  assert_eq!(tests_row.unwrap()["message"], "flat: 0 leaves, remove stale lock 21", "{report}");
   fs::remove_dir_all(root).unwrap();
 }
 
