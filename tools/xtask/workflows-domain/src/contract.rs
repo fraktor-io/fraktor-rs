@@ -223,22 +223,12 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
 ];
 /// The reviewed concurrency group of every workflow a push to main starts, with whitespace collapsed (#1217).
 /// GitHub keeps at most one pending run per group and ends the replaced one as `cancelled`, so each group gives a
-/// push to main a group of its own by naming `github.sha`.
+/// push to main a group of its own by naming `github.sha`. CodeQL, CodSpeed and Security run on main on schedules
+/// only and have no row, so a push trigger added back to one of them is rejected.
 pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
   (
     "main-smoke.yml",
     "${{ format('main-smoke-{0}', github.sha) }}",
-  ),
-  (
-    "codeql.yml",
-    "${{ github.run_attempt != '1' && format('codeql-rerun-{0}', github.run_id) || github.event_name == 'push' && \
-     format('codeql-push-{0}', github.sha) || format('codeql-{0}', github.event.pull_request.number || github.ref) }}",
-  ),
-  (
-    "codspeed.yml",
-    "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.event.pull_request.draft == false \
-     && format('codspeed-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && \
-     format('codspeed-push-{0}', github.sha) || format('codspeed-run-{0}', github.run_id) }}",
   ),
   (
     "docs-ci.yml",
@@ -278,12 +268,6 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
     "sonarqube-cloud.yml",
     "${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || \
      format('sonarqube-cloud-{0}', github.ref) }}",
-  ),
-  (
-    "security.yml",
-    "${{ github.run_attempt != '1' && format('security-rerun-{0}', github.run_id) || github.event_name == 'push' && \
-     format('security-push-{0}', github.sha) || format('security-{0}', github.event.pull_request.number || \
-     github.ref) }}",
   ),
 ];
 /// The `cancel-in-progress` values that are false on a push, so no run started by a push to main is cancelled.

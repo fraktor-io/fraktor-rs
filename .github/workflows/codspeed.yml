@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 name: CodSpeed
 
+# A push to main starts no benchmark; the daily run on main records the
+# baseline that PRs compare with (#1217).
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -34,6 +34,8 @@ on:
       - '!crates/**/specs/**'
       - '!crates/**/tests/**'
       - '!crates/**/examples/**'
+  schedule:
+    - cron: '43 4 * * *'
   # CodSpeed also starts this workflow to backfill results of earlier commits.
   workflow_dispatch:
 
@@ -74,7 +76,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: benchmarks/codspeed
       # cargo-codspeed must match the codspeed-criterion-compat version in benchmarks/codspeed/Cargo.lock.
       - name: Install cargo-codspeed

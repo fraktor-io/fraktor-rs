@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Security
 
+# A push to main starts no scan; main is scanned daily (#1217).
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   schedule:
@@ -17,8 +16,8 @@ permissions:
 # replaces; the cancelled checks stay on that older head. A re-run keeps the
 # head of its first attempt, so it takes a group of its own and never cancels
 # the run of the current head (#1139, #1453). A reopen keeps the head, so it
-# waits instead of cancelling. Each push to main takes a group of its own
-# commit and is never cancelled (#1217).
+# waits instead of cancelling. A scheduled or manual run on main waits in its
+# ref's group and is never cancelled (#1217).
 concurrency:
   group: >-
     ${{ github.run_attempt != '1' && format('security-rerun-{0}', github.run_id)

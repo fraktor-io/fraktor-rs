@@ -305,16 +305,16 @@ fn workflow_and_local_drift_are_rejected() {
       "lock-issues runs in jobs [], expected [\"check-lints\"]",
     ),
     (
-      ".github/workflows/codeql.yml",
-      "format('codeql-push-{0}', github.sha)",
-      "format('codeql-push-{0}', github.ref)",
-      "codeql.yml: the concurrency group of a push to main lacks github.sha",
+      ".github/workflows/scorecard.yml",
+      "format('scorecard-push-{0}', github.sha)",
+      "format('scorecard-push-{0}', github.ref)",
+      "scorecard.yml: the concurrency group of a push to main lacks github.sha",
     ),
     (
-      ".github/workflows/security.yml",
-      "cancel-in-progress: ${{ github.event.action == 'synchronize' }}",
-      "cancel-in-progress: ${{ github.event.action == 'synchronize' || github.event_name == 'push' }}",
-      "security.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL",
+      ".github/workflows/pr-readiness-tests.yml",
+      "cancel-in-progress: false",
+      "cancel-in-progress: ${{ github.event_name == 'push' }}",
+      "pr-readiness-tests.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL",
     ),
     (
       ".github/workflows/line-count.yml",
@@ -324,10 +324,29 @@ fn workflow_and_local_drift_are_rejected() {
       "line-count.yml: a push to main starts it without a concurrency block",
     ),
     (
+      ".github/workflows/docs-ci.yml",
+      "format('docs-ci-push-main-{0}', github.sha)",
+      "format('docs-ci-main-{0}', github.sha)",
+      "docs-ci.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
+    ),
+    // CodeQL, CodSpeed and Security run on main on schedules only (#1217): a push trigger added back is rejected.
+    (
+      ".github/workflows/codeql.yml",
+      "\non:\n  pull_request:\n",
+      "\non:\n  push:\n    branches: [main]\n  pull_request:\n",
+      "codeql.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
+    ),
+    (
       ".github/workflows/codspeed.yml",
-      "format('codspeed-push-{0}', github.sha)",
-      "format('codspeed-{0}', github.sha)",
+      "\non:\n  pull_request:\n",
+      "\non:\n  push:\n    branches: [main]\n  pull_request:\n",
       "codspeed.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
+    ),
+    (
+      ".github/workflows/security.yml",
+      "\non:\n  pull_request:\n",
+      "\non:\n  push:\n    branches: [main]\n  pull_request:\n",
+      "security.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS",
     ),
     (
       ".github/workflows/quint-net.yml",

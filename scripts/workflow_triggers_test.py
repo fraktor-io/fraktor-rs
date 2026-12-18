@@ -261,7 +261,9 @@ class SecurityRuns(unittest.TestCase):
 
     def test_the_scans_stay_on_the_pr(self):
         self.assertIn("synchronize", self.workflow["on"]["pull_request"]["types"])
-        self.assertIn("push", self.workflow["on"])
+        # main is scanned daily, not on each push (#1217).
+        self.assertNotIn("push", self.workflow["on"])
+        self.assertEqual(self.workflow["on"]["schedule"], [{"cron": "17 3 * * *"}])
 
     def test_draft_retry_runs_both_scans_without_using_the_old_diff(self):
         jobs = self.workflow["jobs"]
@@ -288,7 +290,7 @@ class SecurityRuns(unittest.TestCase):
         self.assertTrue(evaluate(steps["vulnerabilities"]["if"], context))
         self.assertEqual(steps["secrets"]["if"], "${{ !cancelled() }}")
         self.assertEqual(audit["needs"], "trivy")
-        for event in ("push", "schedule", "workflow_dispatch"):
+        for event in ("schedule", "workflow_dispatch"):
             self.assertIn(event, self.workflow["on"])
             run = {"github": {"event_name": event}}
             self.assertFalse(evaluate(steps["scope"]["if"], run))
@@ -3205,11 +3207,12 @@ class CodeqlWorkflowTests(unittest.TestCase):
 
     def test_triggers_runner_matrix_and_permissions_match_issue_498(self):
         on = self.workflow["on"]
-        self.assertEqual(on["push"]["branches"], ["main"])
+        # main is analysed weekly and daily, not on each push (#1217).
+        self.assertNotIn("push", on)
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
         self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
-        self.assertTrue(on["schedule"])
+        self.assertEqual(on["schedule"], [{"cron": "29 5 * * 1"}, {"cron": "11 6 * * *"}])
         self.assertIn("workflow_dispatch", on)
         self.assertNotIn("merge_group", on)
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
@@ -3620,8 +3623,9 @@ class CodspeedWorkflowTests(unittest.TestCase):
 
     def test_triggers_runner_and_permissions_match_issue_499(self):
         on = self.workflow["on"]
-        self.assertEqual(on["push"]["branches"], ["main"])
-        self.assertNotIn("paths", on["push"])
+        # The daily run on main records the baseline, not each push (#1217).
+        self.assertNotIn("push", on)
+        self.assertEqual(on["schedule"], [{"cron": "43 4 * * *"}])
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
         self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
