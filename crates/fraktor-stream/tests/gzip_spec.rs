@@ -78,6 +78,15 @@ impl<const LEVEL: i32, const AUTO_FLUSH: bool> GzipCodec<LEVEL, AUTO_FLUSH> {
     error.downcast_ref::<DataFormatError>().is_some()
   }
 
+  // Pekko v2.0.0 `GzipDecompressor.scala:33,41-60` reads each member in turn, and
+  // `ByteStringParser.scala:92-93` fails the stage when the corrupt member is inflated.
+  const CORRUPT_SUBSEQUENT_BLOCK_MESSAGE: &'static str = "invalid deflate data: Data";
+  const DECODED_BEFORE_CORRUPT_SUBSEQUENT_BLOCK: &'static [&'static str] = &["Hello,", " dear "];
+
+  fn corrupt_subsequent_block_failure(error: &StreamError) -> Option<String> {
+    error.downcast_ref::<DataFormatError>().map(ToString::to_string)
+  }
+
   const fn auto_flush() -> bool {
     AUTO_FLUSH
   }
