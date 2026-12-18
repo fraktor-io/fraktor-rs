@@ -28,8 +28,9 @@ scenarios:
     - subPush
     - mainFinish
     - subFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-switch-map.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65-84
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
@@ -44,8 +45,9 @@ scenarios:
     - subPush
     - staleEventDropped
     - downstreamPull
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-switch-map.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:59-63
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-115
@@ -59,8 +61,9 @@ scenarios:
     - mainPush
     - mainPushEmpty
     - mainFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-switch-map.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65
@@ -77,8 +80,9 @@ scenarios:
     - mainFail
     - subFail
     - downstreamCancel
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-switch-map.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:131
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:122-129
@@ -93,8 +97,9 @@ scenarios:
     - staleEventDropped
     - mainFinish
     - subFinish
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-switch-map.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
 negative_control_runs:
@@ -103,43 +108,37 @@ negative_control_runs:
     - EARS-SSM-001
     breaks:
     - singleLiveSubstream
-    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
-      以降（#1896）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
   bugEmitStaleElementTest:
     ears_ids:
     - EARS-SSM-002
     breaks:
     - noStaleEmission
-    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
-      以降（#1896）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
   bugCompleteWithActiveSubstreamTest:
     ears_ids:
     - EARS-SSM-003
     breaks:
     - completesOnlyAfterLastSubstream
-    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
-      以降（#1896）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
   bugFailWithoutCancelTest:
     ears_ids:
     - EARS-SSM-004
     breaks:
     - stoppedCancelsSubstream
-    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
-      以降（#1896）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
   bugNoRepullAfterSwitchTest:
     ears_ids:
     - EARS-SSM-005
     breaks:
     - neverBackpressuresUpstream
-    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
-      以降（#1896）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
   bugStaleFinishRemovesCurrentTest:
     ears_ids:
     - EARS-SSM-006
     breaks:
     - singleLiveSubstream
-    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
-      以降（#1896）で Rust 負の対照へ接続する
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
   case: wait for the last substream to complete
