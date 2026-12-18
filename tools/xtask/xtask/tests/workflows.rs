@@ -192,6 +192,7 @@ fn workflow_and_local_drift_are_rejected() {
   let ci = ".github/workflows/ci.yml";
   let draft = ".github/workflows/draft-ready.yml";
   let quint = ".github/workflows/quint-verify.yml";
+  let lean = ".github/workflows/lean-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
@@ -487,6 +488,37 @@ fn workflow_and_local_drift_are_rejected() {
       "  cancel-in-progress: false",
       "  cancel-in-progress: true",
       "pr-readiness.yml: cancel-in-progress is not in MAIN_PUSH_CANCEL and can cancel a push run on main (#1217)",
+    ),
+    (lean, "timeout-minutes: 45", "timeout-minutes: 20", "lean-verify.yml: Lean proofs timeout-minutes must be 45"),
+    (
+      lean,
+      "    timeout-minutes: 45\n",
+      "    timeout-minutes: 45\n    continue-on-error: true\n",
+      "lean-verify.yml: Lean proofs job keys changed",
+    ),
+    (
+      lean,
+      "    timeout-minutes: 45\n",
+      "    timeout-minutes: 45\n    env:\n      LEAN_NUM_THREADS: 64\n",
+      "lean-verify.yml: Lean proofs job keys changed",
+    ),
+    (
+      lean,
+      "      - name: Set Cargo parallelism\n",
+      "      - name: Set Cargo parallelism\n        continue-on-error: true\n",
+      "expected reviewed step: Set Cargo parallelism",
+    ),
+    (
+      lean,
+      "threads --github-env",
+      "threads --cpu-max /dev/null --github-env",
+      "expected reviewed step: Cap Lean threads to the CPU quota",
+    ),
+    (
+      lean,
+      "      - uses: actions/upload-artifact@",
+      "      - run: \"true\"\n      - uses: actions/upload-artifact@",
+      "lean-verify.yml: Lean proofs steps changed",
     ),
     (quint, "types: [checks_requested]", "types: []", "runner or event contract changed"),
     (

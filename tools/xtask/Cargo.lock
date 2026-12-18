@@ -581,6 +581,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-layer1"
+version = "0.0.0"
+dependencies = [
+ "lean-layer1-domain",
+]
+
+[[package]]
+name = "lean-layer1-domain"
+version = "0.0.0"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1382,6 +1393,7 @@ dependencies = [
  "coverage-badge-domain",
  "crate-boundary-domain",
  "fsm-timer-scan-domain",
+ "lean-layer1-domain",
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
@@ -1405,6 +1417,7 @@ dependencies = [
  "coverage-domain",
  "crate-boundary-domain",
  "fsm-timer-scan-domain",
+ "lean-layer1-domain",
  "md-5",
  "md-links-domain",
  "pr-readiness-domain",
