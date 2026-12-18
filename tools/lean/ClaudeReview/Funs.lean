@@ -21,61 +21,25 @@ set_option maxRecDepth 2048
 
 namespace claude_review_domain
 
-/-- [claude_review_domain::writer]:
-    Source: 'claude-review-domain/src/lib.rs', lines 57:0-59:1
-    Visibility: public -/
-def writer (association : Association) : Result Bool := do
-  match association with
-  | Association.Owner => ok true
-  | Association.Member => ok true
-  | Association.Collaborator => ok true
-  | Association.Other => ok false
-
 /-- [claude_review_domain::decide]:
-    Source: 'claude-review-domain/src/lib.rs', lines 64:0-95:1
+    Source: 'claude-review-domain/src/lib.rs', lines 33:0-45:1
     Visibility: public -/
 def decide (request : Request) : Result Decision := do
   if request.key_present
   then
-    if request.on_pull_request
+    if request.same_repository
     then
-      match request.trigger with
-      | Trigger.Opened =>
-        if request.same_repository
-        then
-          if request.in_scope
-          then
-            if request.reviewed
-            then ok Decision.Reviewed
-            else ok Decision.Review
-          else ok Decision.OutOfScope
-        else ok Decision.Fork
-      | Trigger.ReadyForReview =>
-        if request.same_repository
-        then
-          if request.in_scope
-          then
-            if request.reviewed
-            then ok Decision.Reviewed
-            else ok Decision.Review
-          else ok Decision.OutOfScope
-        else ok Decision.Fork
-      | Trigger.Comment =>
-        if request.mentioned
-        then
-          let b ← writer request.association
-          if b
-          then
-            if request.same_repository
-            then ok Decision.Review
-            else ok Decision.Fork
-          else ok Decision.Unauthorized
-        else ok Decision.NotRequested
-    else ok Decision.NotPullRequest
+      if request.in_scope
+      then
+        if request.reviewed
+        then ok Decision.Reviewed
+        else ok Decision.Review
+      else ok Decision.OutOfScope
+    else ok Decision.Fork
   else ok Decision.NoKey
 
 /-- [claude_review_domain::registered]:
-    Source: 'claude-review-domain/src/lib.rs', lines 247:0-265:1
+    Source: 'claude-review-domain/src/lib.rs', lines 182:0-200:1
     Visibility: public -/
 def registered
   (key1 : Bool) (key2 : Bool) (key3 : Bool) : Result KeyOrder := do
@@ -150,7 +114,7 @@ def registered
           }
 
 /-- [claude_review_domain::registered_count]:
-    Source: 'claude-review-domain/src/lib.rs', lines 268:0-284:1
+    Source: 'claude-review-domain/src/lib.rs', lines 203:0-219:1
     Visibility: public -/
 def registered_count
   (key1 : Bool) (key2 : Bool) (key3 : Bool) : Result Std.U64 := do
@@ -173,7 +137,7 @@ def registered_count
          else ok 0#u64
 
 /-- [claude_review_domain::shift]:
-    Source: 'claude-review-domain/src/lib.rs', lines 287:0-300:1
+    Source: 'claude-review-domain/src/lib.rs', lines 222:0-235:1
     Visibility: public -/
 def shift (turn : Std.U64) (count : Std.U64) : Result Shift := do
   if count < 1#u64
@@ -187,7 +151,7 @@ def shift (turn : Std.U64) (count : Std.U64) : Result Shift := do
          else ok Shift.Two
 
 /-- [claude_review_domain::rotate]:
-    Source: 'claude-review-domain/src/lib.rs', lines 303:0-312:1
+    Source: 'claude-review-domain/src/lib.rs', lines 238:0-247:1
     Visibility: public -/
 def rotate (order : KeyOrder) («by» : Shift) : Result KeyOrder := do
   match «by» with
@@ -217,7 +181,7 @@ def rotate (order : KeyOrder) («by» : Shift) : Result KeyOrder := do
     ok { first := order.third, second := order.first, third := order.second }
 
 /-- [claude_review_domain::try_order]:
-    Source: 'claude-review-domain/src/lib.rs', lines 316:0-319:1
+    Source: 'claude-review-domain/src/lib.rs', lines 251:0-254:1
     Visibility: public -/
 def try_order
   (unix_seconds : Std.U64) (key1 : Bool) (key2 : Bool) (key3 : Bool) :
@@ -230,7 +194,7 @@ def try_order
   rotate ko s
 
 /-- [claude_review_domain::classify]:
-    Source: 'claude-review-domain/src/lib.rs', lines 350:0-358:1
+    Source: 'claude-review-domain/src/lib.rs', lines 285:0-293:1
     Visibility: public -/
 def classify (succeeded : Bool) (key_error : Bool) : Result Outcome := do
   if succeeded
@@ -240,7 +204,7 @@ def classify (succeeded : Bool) (key_error : Bool) : Result Outcome := do
        else ok Outcome.OtherFailure
 
 /-- [claude_review_domain::attempt]:
-    Source: 'claude-review-domain/src/lib.rs', lines 360:0-365:1 -/
+    Source: 'claude-review-domain/src/lib.rs', lines 295:0-300:1 -/
 def attempt (key : KeyChoice) (none_left : Step) : Result Step := do
   match key with
   | KeyChoice.Key1 => ok (Step.Try KeyChoice.Key1)
@@ -249,7 +213,7 @@ def attempt (key : KeyChoice) (none_left : Step) : Result Step := do
   | KeyChoice.NoKey => ok none_left
 
 /-- [claude_review_domain::next_step]:
-    Source: 'claude-review-domain/src/lib.rs', lines 368:0-381:1
+    Source: 'claude-review-domain/src/lib.rs', lines 303:0-316:1
     Visibility: public -/
 def next_step
   (order : KeyOrder) (tried : Tried) (last : Outcome) : Result Step := do
