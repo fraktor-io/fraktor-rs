@@ -36,9 +36,11 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::pattern::backoff::{
+  BackoffOnFailureOptions, BackoffOnStopOptions, BackoffOpts, BackoffSupervisor,
+};
 use fraktor_actor_kernel::kernel::pattern::{
-  calculate_delay, BackoffOnFailureOptions, BackoffOnStopOptions, BackoffOpts, BackoffSupervisor, CurrentChild,
-  GetCurrentChild, GetRestartCount, Reset, RestartCount,
+  calculate_delay, CurrentChild, GetCurrentChild, GetRestartCount, Reset, RestartCount,
 };
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;

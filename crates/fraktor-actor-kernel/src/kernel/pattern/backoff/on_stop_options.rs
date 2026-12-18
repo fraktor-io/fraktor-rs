@@ -24,9 +24,8 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::{RestartLimit, SupervisorStrategy};
 use crate::kernel::actor::Props;
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{
-  BackoffCore, BackoffOnStopSupervisor, BackoffResetPolicy, FinalStopPredicate, HandlingWhileStopped,
-};
+use crate::kernel::pattern::backoff::{BackoffCore, BackoffOnStopSupervisor, BackoffResetPolicy, FinalStopPredicate};
+use crate::kernel::pattern::HandlingWhileStopped;
 use crate::kernel::sync::Arc;
 
 /// Configuration for a backoff supervisor created with
@@ -74,7 +73,7 @@ impl BackoffOnStopOptions {
     self
   }
 
-  /// Configures manual backoff reset via [`Reset`](super::Reset).
+  /// Configures manual backoff reset via [`Reset`](crate::kernel::pattern::Reset).
   pub fn with_manual_reset(mut self) -> Self {
     self.reset = Some(BackoffResetPolicy::Manual);
     self

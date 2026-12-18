@@ -20,7 +20,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::kernel::actor::actor_system::coordinated_shutdown::shutdown_task::{ShutdownTask, TaskFactory};
+use crate::kernel::actor::actor_system::coordinated_shutdown::task::shutdown_task::{ShutdownTask, TaskFactory};
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 

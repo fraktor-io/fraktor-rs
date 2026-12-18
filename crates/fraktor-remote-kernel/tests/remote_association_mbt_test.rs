@@ -50,6 +50,7 @@ impl BigInt {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TraceState {
+  action: String,
   inc1: BigInt,
   inc2: BigInt,
   peer1: BigInt,
@@ -71,6 +72,29 @@ struct Snapshot {
   last_trans: String,
   last_delivery: String,
   last_sent_quarantined: bool,
+}
+
+impl Snapshot {
+  fn first_difference(&self, expected: &Self) -> Option<&'static str> {
+    [
+      ("inc", self.inc == expected.inc),
+      ("peer", self.peer == expected.peer),
+      ("last_reg", self.last_reg == expected.last_reg),
+      ("last_trans", self.last_trans == expected.last_trans),
+      ("last_delivery", self.last_delivery == expected.last_delivery),
+      ("last_sent_quarantined", self.last_sent_quarantined == expected.last_sent_quarantined),
+    ]
+    .into_iter()
+    .find_map(|(field, equal)| (!equal).then_some(field))
+  }
+}
+
+/// The first step where the runtime left the Quint trace, and the first field that differed.
+struct Divergence {
+  step: usize,
+  action: String,
+  field: &'static str,
+  detail: String,
 }
 
 struct RuntimeHarness {
@@ -153,7 +177,7 @@ impl RuntimeHarness {
   }
 }
 
-fn replay_run(name: &str, steps: &[TraceState]) -> Result<(), String> {
+fn replay_run(steps: &[TraceState]) -> Result<(), Divergence> {
   let mut harness = RuntimeHarness::new();
   for (idx, step) in steps.iter().enumerate() {
     harness.apply(step);
@@ -166,8 +190,9 @@ fn replay_run(name: &str, steps: &[TraceState]) -> Result<(), String> {
       last_delivery: step.last_delivery.clone(),
       last_sent_quarantined: step.last_sent_quarantined,
     };
-    if actual != expected {
-      return Err(format!("run {name} step {idx} diverged: actual={actual:?}, expected={expected:?}"));
+    if let Some(field) = actual.first_difference(&expected) {
+      let detail = format!("actual={actual:?}, expected={expected:?}");
+      return Err(Divergence { step: idx, action: step.action.clone(), field, detail });
     }
   }
   Ok(())
@@ -179,24 +204,34 @@ fn remote_association_runs_replay() {
     serde_json::from_str(include_str!("remote_association_traces.json")).expect("valid positive trace fixture");
   assert_eq!(traces.len(), 5, "all 5 Quint positive runs must be replayed");
   for (name, steps) in &traces {
-    replay_run(name, steps).expect("positive Quint trace must match runtime AssociationRegistry");
+    if let Err(Divergence { step, action, field, detail }) = replay_run(steps) {
+      panic!("positive run {name} step {step} ({action}) diverged at {field}: {detail}");
+    }
   }
 }
 
 #[test]
 fn remote_association_rejects_mutants() {
   let mutants = [
-    ("reject_local_uid", include_str!("remote_association_reject_local_uid_traces.json")),
-    ("collision_overwrites_owner", include_str!("remote_association_collision_overwrites_owner_traces.json")),
-    ("deliver_quarantined_uid", include_str!("remote_association_deliver_quarantined_uid_traces.json")),
+    (include_str!("remote_association_reject_local_uid_traces.json"), (1, "completeHandshake(1, LOCAL_UID)", "peer")),
+    (
+      include_str!("remote_association_collision_overwrites_owner_traces.json"),
+      (2, "completeHandshake(2, 10)", "peer"),
+    ),
+    (
+      include_str!("remote_association_deliver_quarantined_uid_traces.json"),
+      (5, "inboundMessage(1, 10)", "last_delivery"),
+    ),
   ];
-  for (mutant_name, raw_json) in mutants {
+  for (raw_json, (step, action, field)) in mutants {
     let traces: BTreeMap<String, Vec<TraceState>> = serde_json::from_str(raw_json).expect("valid mutant trace fixture");
-    assert!(!traces.is_empty(), "mutant {mutant_name} must contain at least one trace");
+    assert_eq!(traces.len(), 1, "each mutant fixture holds one run");
     for (run_name, steps) in &traces {
-      assert!(
-        replay_run(run_name, steps).is_err(),
-        "mutant {mutant_name} ({run_name}) unexpectedly matched the real runtime AssociationRegistry"
+      let divergence = replay_run(steps).map_err(|d| (d.step, d.action, d.field));
+      assert_eq!(
+        divergence,
+        Err((step, action.to_owned(), field)),
+        "mutant run {run_name} must diverge at its mutated action"
       );
     }
   }
