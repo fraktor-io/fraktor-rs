@@ -33,6 +33,7 @@ mod executor_value;
 mod failed_message;
 mod fsm_timers;
 mod function_boundary;
+pub(crate) mod guardian;
 mod internal_task_executor;
 mod live_actors;
 mod noop_boundary;
@@ -47,12 +48,7 @@ mod shard_boundary;
 mod supervision_sends;
 #[cfg(feature = "blocking-api")]
 mod system_bound_deadline;
-mod system_lifecycle;
-#[cfg(feature = "blocking-api")]
-mod temp_actor_registration;
 mod timer_floor;
-mod user_guardian_sender_generation;
-mod user_guardian_watch_delivery;
 
 pub(crate) use actor_cell::{ActorCell, CellLocalState, DeathWatch, DeferredReply, TerminatedNotice, WatchKey};
 pub(crate) use arrival_notice::ArrivalNotice;
@@ -68,5 +64,3 @@ pub(crate) use scatter_gather_timeout_key::ScatterGatherTimeoutKey;
 pub use shard_boundary::ShardBoundary;
 #[cfg(feature = "blocking-api")]
 pub(crate) use system_bound_deadline::SystemBoundDeadline;
-#[cfg(feature = "blocking-api")]
-pub(crate) use temp_actor_registration::TempActorRegistration;

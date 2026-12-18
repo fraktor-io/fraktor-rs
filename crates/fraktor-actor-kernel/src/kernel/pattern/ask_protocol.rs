@@ -50,7 +50,7 @@ use crate::kernel::actor::{ActorKilledException, Status};
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{
-  FunctionBoundary, ShardBoundary, SharedTables, SystemBoundDeadline, TempActorRegistration,
+  guardian::TempActorRegistration, FunctionBoundary, ShardBoundary, SharedTables, SystemBoundDeadline,
 };
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, StopOnUnwind, TemporaryReply};

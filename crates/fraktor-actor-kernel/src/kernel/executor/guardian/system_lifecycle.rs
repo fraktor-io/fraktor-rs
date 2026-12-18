@@ -16,13 +16,13 @@
 
 use fraktor_actor_kernel_domain::executor::FatalDeliveryState;
 
-use super::{end_stage::EndStage, settle_attention::SettleAttention};
+use crate::kernel::executor::{end_stage::EndStage, settle_attention::SettleAttention};
 use crate::kernel::sync::Arc;
 
 /// One of the three built-in guardians.
 use core::mem;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Guardian {
+pub(in crate::kernel::executor) enum Guardian {
   /// The user guardian, `/user`.
   User,
   /// The system guardian, `/system`.
@@ -34,7 +34,7 @@ pub(super) enum Guardian {
 /// The phase of the system guardian: it registers hooks while active, waits for
 /// them while terminating, and has nothing left to do once stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SystemGuardianPhase {
+pub(in crate::kernel::executor) enum SystemGuardianPhase {
   /// The user guardian still runs; termination hooks may register.
   Active,
   /// The user guardian has ended and the registered hooks are being waited on.
@@ -46,19 +46,19 @@ pub(super) enum SystemGuardianPhase {
 /// How far the ordinary end has gone: the stage it is at, whether that
 /// stage has begun, and the order the branches stop in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct EndProgress {
+pub(in crate::kernel::executor) struct EndProgress {
   /// The stage the end is at.
-  pub(super) stage: EndStage,
+  pub(in crate::kernel::executor) stage: EndStage,
   /// Whether the stage has begun.
-  pub(super) entered: bool,
+  pub(in crate::kernel::executor) entered: bool,
   /// The order the branches stop in.
-  pub(super) order: TerminationOrder,
+  pub(in crate::kernel::executor) order: TerminationOrder,
 }
 
 /// The order in which the branches below `/user`, `/system` and the root
 /// guardian are stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TerminationOrder {
+pub(in crate::kernel::executor) enum TerminationOrder {
   /// Ordinary termination and a failure or stop of `/user`: `/user`, then
   /// `/system`, then the root.
   UserFirst,
@@ -73,7 +73,7 @@ pub(super) enum TerminationOrder {
 /// permit to be given back.
 ///
 /// It lives in the executor's state table and changes only under its lock.
-pub(super) struct SystemLifecycle {
+pub(in crate::kernel::executor) struct SystemLifecycle {
   user_guardian_stopping: bool,
   system_guardian_stopping: bool,
   user_guardian_told: bool,
@@ -112,7 +112,7 @@ pub(super) struct SystemLifecycle {
 impl SystemLifecycle {
   /// A running system: no guardian is going down and no end has begun. Each
   /// change a settle acts on is announced on `attention`.
-  pub(super) fn new(attention: Arc<SettleAttention>) -> Self {
+  pub(in crate::kernel::executor) fn new(attention: Arc<SettleAttention>) -> Self {
     Self {
       user_guardian_stopping: false,
       system_guardian_stopping: false,
@@ -141,7 +141,7 @@ impl SystemLifecycle {
   }
 
   /// Returns whether `guardian` has told its watchers that it ended.
-  pub(super) const fn is_told(&self, guardian: Guardian) -> bool {
+  pub(in crate::kernel::executor) const fn is_told(&self, guardian: Guardian) -> bool {
     match guardian {
       | Guardian::User => self.user_guardian_told,
       | Guardian::System => self.system_guardian_told,
@@ -151,7 +151,7 @@ impl SystemLifecycle {
 
   /// Records that `guardian` tells its watchers, and returns whether it had
   /// told them already.
-  pub(super) const fn mark_told(&mut self, guardian: Guardian) -> bool {
+  pub(in crate::kernel::executor) const fn mark_told(&mut self, guardian: Guardian) -> bool {
     let told = match guardian {
       | Guardian::User => &mut self.user_guardian_told,
       | Guardian::System => &mut self.system_guardian_told,
@@ -162,7 +162,7 @@ impl SystemLifecycle {
 
   /// Returns whether `guardian` is down: it takes no more children or
   /// watches.
-  pub(super) const fn is_down(&self, guardian: Guardian) -> bool {
+  pub(in crate::kernel::executor) const fn is_down(&self, guardian: Guardian) -> bool {
     match guardian {
       | Guardian::User => self.user_guardian_down,
       | Guardian::System => self.system_guardian_down,
@@ -171,7 +171,7 @@ impl SystemLifecycle {
   }
 
   /// Records that `guardian` is down.
-  pub(super) const fn mark_down(&mut self, guardian: Guardian) {
+  pub(in crate::kernel::executor) const fn mark_down(&mut self, guardian: Guardian) {
     match guardian {
       | Guardian::User => self.user_guardian_down = true,
       | Guardian::System => self.system_guardian_down = true,
@@ -180,24 +180,24 @@ impl SystemLifecycle {
   }
 
   /// Returns whether the user guardian has been asked to stop.
-  pub(super) const fn is_user_guardian_stopping(&self) -> bool {
+  pub(in crate::kernel::executor) const fn is_user_guardian_stopping(&self) -> bool {
     self.user_guardian_stopping
   }
 
   /// Records that the user guardian is asked to stop, and returns whether
   /// this is the first time.
-  pub(super) const fn begin_stopping_user_guardian(&mut self) -> bool {
+  pub(in crate::kernel::executor) const fn begin_stopping_user_guardian(&mut self) -> bool {
     !mem::replace(&mut self.user_guardian_stopping, true)
   }
 
   /// Returns whether the system guardian has been asked to stop.
-  pub(super) const fn is_system_guardian_stopping(&self) -> bool {
+  pub(in crate::kernel::executor) const fn is_system_guardian_stopping(&self) -> bool {
     self.system_guardian_stopping
   }
 
   /// Records that the system guardian is asked to stop, which also takes it
   /// down, and returns whether this is the first time.
-  pub(super) const fn begin_stopping_system_guardian(&mut self) -> bool {
+  pub(in crate::kernel::executor) const fn begin_stopping_system_guardian(&mut self) -> bool {
     if self.system_guardian_stopping {
       return false;
     }
@@ -207,63 +207,63 @@ impl SystemLifecycle {
   }
 
   /// Returns the phase of the system guardian.
-  pub(super) const fn system_guardian_phase(&self) -> SystemGuardianPhase {
+  pub(in crate::kernel::executor) const fn system_guardian_phase(&self) -> SystemGuardianPhase {
     self.system_guardian_phase
   }
 
   /// Moves the system guardian to `phase`.
-  pub(super) const fn set_system_guardian_phase(&mut self, phase: SystemGuardianPhase) {
+  pub(in crate::kernel::executor) const fn set_system_guardian_phase(&mut self, phase: SystemGuardianPhase) {
     self.system_guardian_phase = phase;
   }
 
   /// Returns the order in which the branches stop.
-  pub(super) const fn termination_order(&self) -> TerminationOrder {
+  pub(in crate::kernel::executor) const fn termination_order(&self) -> TerminationOrder {
     self.termination_order
   }
 
   /// Stops the system branch first, as a failure or stop of `/system` or
   /// the root does.
-  pub(super) const fn order_system_first(&mut self) {
+  pub(in crate::kernel::executor) const fn order_system_first(&mut self) {
     self.termination_order = TerminationOrder::SystemFirst;
   }
 
   /// Returns whether an end of the system is reserved for the end of the
   /// outermost run.
-  pub(super) const fn is_reserved(&self) -> bool {
+  pub(in crate::kernel::executor) const fn is_reserved(&self) -> bool {
     self.termination_reserved
   }
 
   /// Reserves the end of the system for the end of the outermost run.
-  pub(super) fn reserve(&mut self) {
+  pub(in crate::kernel::executor) fn reserve(&mut self) {
     self.attention.raise_end();
     self.termination_reserved = true;
   }
 
   /// Records an explicit request to end the system, which the next drive
   /// starts without waiting for the work queued before it.
-  pub(super) fn request_end(&mut self) {
+  pub(in crate::kernel::executor) fn request_end(&mut self) {
     self.attention.raise_end();
     self.end_requested = true;
   }
 
   /// Returns whether an explicit request to end the system waits to start.
-  pub(super) const fn is_end_requested(&self) -> bool {
+  pub(in crate::kernel::executor) const fn is_end_requested(&self) -> bool {
     self.end_requested
   }
 
   /// Drops a reserved end.
-  pub(super) const fn clear_reservation(&mut self) {
+  pub(in crate::kernel::executor) const fn clear_reservation(&mut self) {
     self.termination_reserved = false;
     self.end_requested = false;
   }
 
   /// Returns whether the ordinary end is being driven right now.
-  pub(super) const fn is_terminating(&self) -> bool {
+  pub(in crate::kernel::executor) const fn is_terminating(&self) -> bool {
     self.terminating_system
   }
 
   /// Records that `context` drives the ordinary end.
-  pub(super) fn begin_terminating(&mut self, context: Option<usize>) {
+  pub(in crate::kernel::executor) fn begin_terminating(&mut self, context: Option<usize>) {
     self.attention.raise_end();
     self.terminating_system = true;
     self.drive_context = context;
@@ -271,7 +271,7 @@ impl SystemLifecycle {
   }
 
   /// Records that the ordinary end is no longer being driven.
-  pub(super) const fn end_terminating(&mut self) {
+  pub(in crate::kernel::executor) const fn end_terminating(&mut self) {
     self.terminating_system = false;
     self.drive_owed = false;
   }
@@ -284,7 +284,7 @@ impl SystemLifecycle {
   /// live at once never share a value, and a host that names none has one
   /// context alone driving the system (`ShardBoundary::reentry_context_id`;
   /// a `std` host names every thread).
-  pub(super) fn owe_drive(&mut self, context: Option<usize>) {
+  pub(in crate::kernel::executor) fn owe_drive(&mut self, context: Option<usize>) {
     if self.terminating_system && context != self.drive_context {
       self.drive_owed = true;
     }
@@ -293,14 +293,14 @@ impl SystemLifecycle {
   /// Lets go of the drive of the ordinary end, and returns whether another
   /// context gave up a settle while it was driven, so that the driver
   /// settles once more (#2317).
-  pub(super) const fn finish_drive(&mut self) -> bool {
+  pub(in crate::kernel::executor) const fn finish_drive(&mut self) -> bool {
     let owed = self.drive_owed;
     self.end_terminating();
     owed
   }
 
   /// Records that `context` drives the termination callbacks.
-  pub(super) fn begin_callbacks(&mut self, context: Option<usize>) {
+  pub(in crate::kernel::executor) fn begin_callbacks(&mut self, context: Option<usize>) {
     self.attention.set_callbacks(true);
     self.callbacks_context = context;
     self.callbacks_owed = false;
@@ -311,7 +311,7 @@ impl SystemLifecycle {
   /// itself, made from a call nested in a callback, is left to the drive
   /// outside the callback, as a callback never moves the end on (#707). A
   /// context is the driver's as in [`owe_drive`](Self::owe_drive).
-  pub(super) fn owe_callbacks(&mut self, context: Option<usize>) {
+  pub(in crate::kernel::executor) fn owe_callbacks(&mut self, context: Option<usize>) {
     if context != self.callbacks_context {
       self.callbacks_owed = true;
     }
@@ -322,7 +322,7 @@ impl SystemLifecycle {
   /// given up meanwhile (#2336). While the end is driven the debt goes to
   /// that drive, also when the callbacks ran nested in it, since a settle of
   /// the driving context itself is left to the drive and would be lost.
-  pub(super) fn finish_callbacks(&mut self) -> bool {
+  pub(in crate::kernel::executor) fn finish_callbacks(&mut self) -> bool {
     self.attention.set_callbacks(false);
     let owed = self.callbacks_owed;
     self.callbacks_owed = false;
@@ -335,14 +335,14 @@ impl SystemLifecycle {
 
   /// Records a delivery panic that has not reached an executor caller yet.
   /// Only the first one counts.
-  pub(super) fn mark_delivery_escaped(&mut self) {
+  pub(in crate::kernel::executor) fn mark_delivery_escaped(&mut self) {
     let (next, _) = self.fatal_delivery.record_escape();
     self.fatal_delivery = next;
   }
 
   /// Takes an escaped delivery to handle it, and returns where it stood
   /// before.
-  pub(super) fn claim_escaped_delivery(&mut self) -> FatalDeliveryState {
+  pub(in crate::kernel::executor) fn claim_escaped_delivery(&mut self) -> FatalDeliveryState {
     let previous = self.fatal_delivery;
     let (next, _) = previous.begin_handling();
     self.fatal_delivery = next;
@@ -351,73 +351,73 @@ impl SystemLifecycle {
 
   /// Asks for the fatal shutdown once the delivery being handled has applied
   /// the system's policy.
-  pub(super) fn request_fatal_shutdown(&mut self) {
+  pub(in crate::kernel::executor) fn request_fatal_shutdown(&mut self) {
     self.attention.raise_end();
     let (next, _) = self.fatal_delivery.request_shutdown();
     self.fatal_delivery = next;
   }
 
   /// Returns whether the fatal shutdown waits to be driven.
-  pub(super) const fn is_fatal_shutdown_requested(&self) -> bool {
+  pub(in crate::kernel::executor) const fn is_fatal_shutdown_requested(&self) -> bool {
     self.fatal_delivery.is_shutdown_requested()
   }
 
   /// Takes the requested fatal shutdown to drive it, and returns whether one
   /// was requested.
-  pub(super) fn take_fatal_shutdown_request(&mut self) -> bool {
+  pub(in crate::kernel::executor) fn take_fatal_shutdown_request(&mut self) -> bool {
     let (next, taken) = self.fatal_delivery.begin_shutdown();
     self.fatal_delivery = next;
     taken
   }
 
   /// Forgets the fatal delivery.
-  pub(super) const fn reset_fatal_delivery(&mut self) {
+  pub(in crate::kernel::executor) const fn reset_fatal_delivery(&mut self) {
     self.fatal_delivery = FatalDeliveryState::Idle;
   }
 
   /// Leaves the completion of the end to the outermost call, which publishes
   /// it after it has given the permit back.
-  pub(super) const fn defer_completion(&mut self) {
+  pub(in crate::kernel::executor) const fn defer_completion(&mut self) {
     self.pending_termination_completion = true;
   }
 
   /// Takes a completion left to the outermost call, and returns whether one
   /// was left.
-  pub(super) const fn take_deferred_completion(&mut self) -> bool {
+  pub(in crate::kernel::executor) const fn take_deferred_completion(&mut self) -> bool {
     mem::replace(&mut self.pending_termination_completion, false)
   }
 
   /// Records the first attempt to close the boundary, and returns whether
   /// this is it.
-  pub(super) const fn claim_boundary_close(&mut self) -> bool {
+  pub(in crate::kernel::executor) const fn claim_boundary_close(&mut self) -> bool {
     !mem::replace(&mut self.boundary_close_attempted, true)
   }
 
   /// Returns whether the system has tried to close its boundary.
-  pub(super) const fn boundary_close_attempted(&self) -> bool {
+  pub(in crate::kernel::executor) const fn boundary_close_attempted(&self) -> bool {
     self.boundary_close_attempted
   }
 
   /// Returns how far the ordinary end has gone, or `None` before it starts.
-  pub(super) const fn end(&self) -> Option<EndProgress> {
+  pub(in crate::kernel::executor) const fn end(&self) -> Option<EndProgress> {
     self.end
   }
 
   /// Starts the ordinary end at `stage`.
-  pub(super) fn start_end(&mut self, stage: EndStage, order: TerminationOrder) {
+  pub(in crate::kernel::executor) fn start_end(&mut self, stage: EndStage, order: TerminationOrder) {
     self.attention.raise_end();
     self.end = Some(EndProgress { stage, entered: false, order });
   }
 
   /// Records that the current stage has begun.
-  pub(super) const fn enter_stage(&mut self) {
+  pub(in crate::kernel::executor) const fn enter_stage(&mut self) {
     if let Some(end) = &mut self.end {
       end.entered = true;
     }
   }
 
   /// Moves the end to `stage`, which has not begun yet.
-  pub(super) const fn move_to(&mut self, stage: EndStage) {
+  pub(in crate::kernel::executor) const fn move_to(&mut self, stage: EndStage) {
     if let Some(end) = &mut self.end {
       end.stage = stage;
       end.entered = false;
@@ -425,18 +425,18 @@ impl SystemLifecycle {
   }
 
   /// Records that every stage is done and the system may close.
-  pub(super) fn ready_to_finish(&mut self) {
+  pub(in crate::kernel::executor) fn ready_to_finish(&mut self) {
     self.attention.raise_end();
     self.finish_ready = true;
   }
 
   /// Returns whether every stage is done and the system is ready to close.
-  pub(super) const fn is_finish_ready(&self) -> bool {
+  pub(in crate::kernel::executor) const fn is_finish_ready(&self) -> bool {
     self.finish_ready
   }
 
   /// Takes the readiness to close, and returns whether the system was ready.
-  pub(super) const fn take_finish_ready(&mut self) -> bool {
+  pub(in crate::kernel::executor) const fn take_finish_ready(&mut self) -> bool {
     mem::replace(&mut self.finish_ready, false)
   }
 }
