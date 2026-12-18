@@ -3,7 +3,10 @@
 // in what order: the registered keys rotated by one place every 60 seconds, then the remaining
 // registered keys while each failure is the key's own (authentication, rate limit, credit).
 module claude_review_keys {
-  // `results` holds, per key 1 to 3, how an attempt with that key ends: "ok", "key" or "other".
+  // `results` holds, per key 1 to 3, how an attempt with that key ends: "ok"; a failure the key
+  // caused, "auth", "limit" or "credit"; a failure of the review itself, "other"; a rate limit the
+  // SDK retried before the review failed for another reason, "retried"; or a failure before the
+  // session started, "setup", which leaves no log of its own.
   type Run = { unix: int, flags: List[bool], results: List[str] }
 
   pure val INTERVAL = 60
@@ -19,17 +22,21 @@ module claude_review_keys {
     mkRun(60, ALL, OK),
     mkRun(120, ALL, OK),
     mkRun(180, ALL, OK),
-    mkRun(180, ALL, ["key", "ok", "ok"]),
-    mkRun(60, ALL, ["key", "key", "key"]),
+    mkRun(180, ALL, ["auth", "ok", "ok"]),
+    mkRun(60, ALL, ["limit", "credit", "auth"]),
     mkRun(60, ALL, ["ok", "other", "ok"]),
-    mkRun(0, [true, false, true], ["key", "ok", "ok"]),
+    mkRun(0, [true, false, true], ["credit", "ok", "ok"]),
     mkRun(60, [true, false, true], OK),
     mkRun(0, [false, false, false], OK),
-    mkRun(0, [false, true, false], ["ok", "key", "ok"]),
+    mkRun(0, [false, true, false], ["ok", "limit", "ok"]),
     mkRun(61, ALL, OK),
-    mkRun(1767225600, ALL, ["key", "key", "ok"]),
-    mkRun(120, [false, true, true], ["ok", "key", "other"]),
+    mkRun(1767225600, ALL, ["auth", "limit", "ok"]),
+    mkRun(120, [false, true, true], ["ok", "credit", "other"]),
+    mkRun(0, ALL, ["retried", "ok", "ok"]),
+    mkRun(0, ALL, ["limit", "setup", "ok"]),
   ]
+
+  pure def isKeyFailure(result: str): bool = Set("auth", "limit", "credit").contains(result)
 
   pure def registered(flags: List[bool]): List[str] =
     range(0, 3).foldl([], (acc, i) => if (flags[i]) acc.append(LABELS[i]) else acc)
@@ -58,8 +65,8 @@ module claude_review_keys {
           val attempts = s.attempts.append(key)
           val result = resultOf(r, key)
           if (result == "ok") { attempts: attempts, final: "reviewed", done: true }
-          else if (result == "other") { attempts: attempts, final: "stopped", done: true }
-          else { attempts: attempts, final: "exhausted", done: false }
+          else if (isKeyFailure(result)) { attempts: attempts, final: "exhausted", done: false }
+          else { attempts: attempts, final: "stopped", done: true }
         })
       { attempts: s.attempts, final: s.final }
     }
@@ -114,10 +121,11 @@ module claude_review_keys {
   val no_key_twice = distinct(attempts)
   val at_most_three_attempts = attempts.length() <= 3
   val non_key_failure_stops = attempts.indices().forall(i =>
-    resultOf(current, attempts[i]) == "other" implies (i == attempts.length() - 1 and final == "stopped"))
+    (resultOf(current, attempts[i]) != "ok" and not(isKeyFailure(resultOf(current, attempts[i]))))
+      implies (i == attempts.length() - 1 and final == "stopped"))
   // A usable key is reached unless an earlier key already ended the run.
   val usable_key_reached = order.indices().forall(i =>
-    (resultOf(current, order[i]) == "ok" and order.indices().forall(j => j >= i or resultOf(current, order[j]) == "key"))
+    (resultOf(current, order[i]) == "ok" and order.indices().forall(j => j >= i or isKeyFailure(resultOf(current, order[j]))))
       implies (attempts.length() == i + 1 and final == "reviewed"))
   val rotates_with_time =
     (current.unix / INTERVAL == previous.unix / INTERVAL + 1 and current.flags == previous.flags and order.length() > 0)

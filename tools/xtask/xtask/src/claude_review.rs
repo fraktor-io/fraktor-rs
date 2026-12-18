@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask claude-review gate|post|order|next`: the trusted half of the advisory Claude review workflow.
+//! `xtask claude-review gate|post|next`: the trusted half of the advisory Claude review workflow.
 //! `gate` runs before any pull request code is checked out and never sees the API key, only
 //! whether it is set. `post` publishes the model's summary through `comment`, never verbatim.
-//! `order` lists which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
+//! `gate` also writes which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
 //! 60 seconds, and `next` decides after each attempt whether to try the next key.
 use claude_review_domain::{
   classify, comment, decide, in_scope, is_key_error, is_sha, marks, next_step, try_order, Association, Decision,
-  KeyChoice, KeyOrder, Outcome as Attempt, Request, Step, Tried, Trigger,
+  KeyChoice, KeyOrder, Request, Step, Tried, Trigger,
 };
 use serde_json::{Deserializer, Value};
 use std::{
   env,
   error::Error,
   fs::{self, OpenOptions},
-  io::Write,
+  io::{self, Write},
   path::PathBuf,
   process::Command,
 };
@@ -24,9 +24,8 @@ pub(super) fn execute(args: &[String]) -> Outcome {
   match args {
     | [mode] if mode == "gate" => gate(),
     | [mode] if mode == "post" => post(),
-    | [mode] if mode == "order" => output(&order_lines(order_from_env()?)),
     | [mode] if mode == "next" => next(),
-    | _ => Err("expected claude-review gate|post|order|next".into()),
+    | _ => Err("expected claude-review gate|post|next".into()),
   }
 }
 
@@ -168,14 +167,33 @@ fn parse_order(text: &str) -> Result<KeyOrder, Box<dyn Error>> {
   Ok(KeyOrder { first, second, third })
 }
 
-/// Whether the attempt's execution log reports an SDK error that the key caused.
-fn key_failed(execution_file: &str) -> bool {
-  let Ok(text) = fs::read(execution_file) else { return false };
-  let Ok(Value::Array(messages)) = serde_json::from_slice::<Value>(&text) else { return false };
-  messages.iter().any(|message| {
-    let reported = message["type"] == "assistant" || (message["type"] == "system" && message["subtype"] == "api_retry");
-    reported && message["error"].as_str().is_some_and(is_key_error)
-  })
+/// Whether the session in the execution log ended because its key failed: the result is an error
+/// and the last assistant message is the CLI's API-error message (`is_api_error_message`) with a
+/// key error code. A rate limit the SDK retried (`api_retry`) does not count, so a review that
+/// then fails for another reason stops instead of moving to the next key.
+fn key_failed(messages: &[Value]) -> bool {
+  let Some(result) = messages.iter().rev().find(|m| m["type"] == "result") else { return false };
+  let Some(last) = messages.iter().rev().find(|m| m["type"] == "assistant") else { return false };
+  result["is_error"] == true && last["is_api_error_message"] == true && last["error"].as_str().is_some_and(is_key_error)
+}
+
+/// Reads the attempt's execution log and removes it. The action writes every attempt's log to one
+/// fixed path and re-exports a file left there when an attempt fails before its session, so a log
+/// left behind would make that failure look like the previous attempt's.
+fn take_log(execution_file: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+  if execution_file.is_empty() {
+    return Ok(vec![]);
+  }
+  let messages = match fs::read(execution_file) {
+    | Ok(text) => match serde_json::from_slice::<Value>(&text) {
+      | Ok(Value::Array(messages)) => messages,
+      | _ => vec![],
+    },
+    | Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+    | Err(error) => return Err(error.into()),
+  };
+  fs::remove_file(execution_file)?;
+  Ok(messages)
 }
 
 /// After attempt `TRIED`, decides from its `CONCLUSION` and `EXECUTION_FILE` whether to try the
@@ -183,16 +201,13 @@ fn key_failed(execution_file: &str) -> bool {
 fn next() -> Outcome {
   let order = parse_order(&env::var("ORDER")?)?;
   let tried = match env::var("TRIED")?.as_str() {
-    | "0" => Tried::Zero,
     | "1" => Tried::One,
     | "2" => Tried::Two,
     | "3" => Tried::Three,
-    | other => return Err(format!("TRIED must be 0 to 3, not {other:?}").into()),
+    | other => return Err(format!("TRIED must be 1 to 3, not {other:?}").into()),
   };
   let succeeded = env::var("CONCLUSION").unwrap_or_default() == "success";
-  let last = if tried == Tried::Zero { Attempt::Reviewed } else {
-    classify(succeeded, key_failed(&env::var("EXECUTION_FILE").unwrap_or_default()))
-  };
+  let last = classify(succeeded, key_failed(&take_log(&env::var("EXECUTION_FILE").unwrap_or_default())?));
   match next_step(order, tried, last) {
     | Step::Try(key) => output(&[("go", "true".into()), ("key", key.code().into()), ("reason", "try".into())]),
     | step => {

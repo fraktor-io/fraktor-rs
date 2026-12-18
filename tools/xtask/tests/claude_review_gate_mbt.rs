@@ -118,6 +118,9 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
   }
   if get("run") == "true" {
     assert_eq!((get("number"), get("sha"), get("base")), ("42".into(), SHA.into(), BASE.into()));
+    // Only key 1 is registered here, so it leads at every time and the other places are empty.
+    let order = (get("order"), get("key_1"), get("key_2"), get("key_3"));
+    assert_eq!(order, ("1,none,none".into(), "1".into(), "none".into(), "none".into()), "the gate's try order");
   } else {
     assert_eq!(get("sha"), "", "a skipped run must not hand a head to the review job");
   }
