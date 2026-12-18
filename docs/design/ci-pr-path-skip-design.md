@@ -98,7 +98,7 @@
 
 ## 6. ワークフロー接続（`.github/workflows/ci.yml`）
 
-- **判定ジョブ `pr-ci-jobs`**: `if: github.event_name == 'pull_request'`、`ubuntu-latest`（`fraktor-pr` の枠を取らない）、`timeout-minutes: 5`。checkout は `fetch-depth: 2` で、テストマージを第一親と比べる（`--base HEAD^1 --head HEAD`、`scripts/ci_quint_parts.py` と同じ取り方）。判定の step は `continue-on-error: true` で、落ちたときは出力が空になる。
+- **判定ジョブ `pr-ci-jobs`**: `if: github.event_name == 'pull_request'`、`ubuntu-latest`（`fraktor-pr` の枠を取らない。#1319 以降、同一リポジトリの Ready PR では hosted runner の上限を待たないよう `fraktor-pr` で動く）、`timeout-minutes: 5`。checkout は `fetch-depth: 2` で、テストマージを第一親と比べる（`--base HEAD^1 --head HEAD`、`scripts/ci_quint_parts.py` と同じ取り方）。判定の step は `continue-on-error: true` で、落ちたときは出力が空になる。
 - **6 ジョブの条件**: `needs: pr-ci-jobs` と `if: ${{ !cancelled() && <従来の条件> && needs.pr-ci-jobs.outputs.<job> != 'false' }}`。
   - `!cancelled()` があるので、判定ジョブが skipped（`push`・`workflow_dispatch`・`merge_group`）でも、失敗しても、6 ジョブは skipped にならない。status 関数の無い `if` には暗黙の `success()` が付き、これが偽になって黙って飛ぶので外さない。
   - 比較は `!= 'false'` にする。出力が空（判定の失敗・判定ジョブが流れないイベント）なら流す。

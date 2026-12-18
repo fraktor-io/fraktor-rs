@@ -10,7 +10,7 @@ use std::{
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_adaptor_std::ThreadPoolExecutorFactory;
+use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_adaptor_tokio::TokioSpawner;
 use fraktor_actor_kernel::kernel::{
   actor::{

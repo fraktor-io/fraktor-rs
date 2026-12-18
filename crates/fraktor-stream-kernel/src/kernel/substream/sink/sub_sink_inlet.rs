@@ -18,7 +18,7 @@
 use super::{SubSink, SubSinkInletHandler};
 use crate::kernel::{
   error::StreamError,
-  stage::{StageContext, SubstreamPort},
+  stage::{callback::SubstreamPort, StageContext},
   substream::SubstreamEvent,
   sync::{Arc, LockCell},
 };

@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::{ClassicActorSystemOps, TypedActorRefOps};
+use fraktor_actor_typed::adapter::{classic::ClassicActorSystemOps, typed::TypedActorRefOps};
 use fraktor_actor_typed::behavior::{Behavior, Behaviors};
 use fraktor_actor_typed::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;

@@ -35,7 +35,9 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, SchedulerS
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::backoff::{BackoffOpts, BackoffSupervisor};
-use fraktor_actor_kernel::kernel::pattern::{CurrentChild, GetCurrentChild, GetRestartCount, RestartCount};
+use fraktor_actor_kernel::kernel::pattern::{
+  backoff::CurrentChild, backoff::GetCurrentChild, backoff::GetRestartCount, backoff::RestartCount,
+};
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
 

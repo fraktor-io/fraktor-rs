@@ -50,7 +50,7 @@ use fraktor_stream_kernel::{
     graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage, Inlet, Outlet},
     materializer::StreamMaterializer,
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
     stage_actor::StreamSupervisor,
   },
 };

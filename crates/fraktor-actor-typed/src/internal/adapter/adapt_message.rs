@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::actor::FunctionRef;
 use spin::Mutex;
 
 /// Carries a one-shot adaptation closure to be executed inside
-/// [`ActorAdapter`](crate::internal::adapter::ActorAdapter) on the actor's own turn.
+/// [`ActorAdapter`](crate::internal::adapter::actor::ActorAdapter) on the actor's own turn.
 ///
 /// Mirrors Pekko's `AdaptMessage`.
 pub(crate) struct AdaptMessage<T> {

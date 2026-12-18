@@ -18,7 +18,7 @@
 
 use std::{
   any::Any,
-  mem,
+  mem::ManuallyDrop,
   panic::{self, AssertUnwindSafe},
   thread,
 };
@@ -45,13 +45,12 @@ impl PipedFutures {
 
 impl PipedFutures {
   /// Drops a panic payload that is not raised, so that a drop of it that
-  /// panics does not stop the releases; while the thread unwinds, forgets
-  /// it, as a panic then would abort.
-  fn discard(payload: Box<dyn Any + Send>, unwinding: bool) {
-    if unwinding {
-      mem::forget(payload);
-    } else if let Err(dropped) = panic::catch_unwind(AssertUnwindSafe(move || drop(payload))) {
-      mem::forget(dropped);
+  /// panics does not stop the releases. The panic of that drop is caught,
+  /// even while the thread unwinds, and its own payload is leaked, as its
+  /// drop could panic again.
+  fn discard(payload: Box<dyn Any + Send>) {
+    if let Err(dropped) = panic::catch_unwind(AssertUnwindSafe(move || drop(payload))) {
+      let _leaked = ManuallyDrop::new(dropped);
     }
   }
 }
@@ -68,13 +67,13 @@ impl Drop for PipedFutures {
         if first_panic.is_none() {
           first_panic = Some(payload);
         } else {
-          Self::discard(payload, unwinding);
+          Self::discard(payload);
         }
       }
     }
     if let Some(payload) = first_panic {
       if unwinding {
-        Self::discard(payload, unwinding);
+        Self::discard(payload);
       } else {
         panic::resume_unwind(payload);
       }

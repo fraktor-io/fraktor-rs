@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  adapter::TypedActorRefOps,
+  adapter::typed::TypedActorRefOps,
   behavior::Behaviors,
   pattern::{AskPattern, StatusReply, TypedStatusAskFuture},
 };
