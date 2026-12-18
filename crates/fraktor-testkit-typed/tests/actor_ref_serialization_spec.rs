@@ -90,7 +90,7 @@ impl Serializer for MessageWrappingActorRefSerializer {
     Ok(out)
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     _manifest: Option<&SerializableType>,

@@ -39,8 +39,8 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::{
       actor_name_arg::ActorNameArg,
-      actor_system_extensions::ExtensionAccess,
       coordinated_shutdown::{ActorSystemTerminateReason, CoordinatedShutdownSettings},
+      extensions::ExtensionAccess,
       termination_future::TerminationFuture,
       weak_actor_system::WeakActorSystem,
       RejectedExecutionException, SystemPlatform,

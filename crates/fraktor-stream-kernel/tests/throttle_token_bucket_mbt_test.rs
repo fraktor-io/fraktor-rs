@@ -36,7 +36,10 @@ use std::{
 
 use fraktor_actor_port::Clock;
 use fraktor_stream_kernel::{
-  async_time::{SharedClock, StageTimerRegistry, ThrottleMode, ThrottleStage},
+  async_time::{
+    throttle::{ThrottleMode, ThrottleStage},
+    SharedClock, StageTimerRegistry,
+  },
   kernel::{
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},

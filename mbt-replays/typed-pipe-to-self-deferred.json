@@ -13,7 +13,7 @@
   ],
   "target_files": [
     "crates/fraktor-actor-kernel/src/kernel/actor/extension/pending_extension.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/pipe/to_self_poller.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs",
