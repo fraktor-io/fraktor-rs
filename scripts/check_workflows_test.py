@@ -10,6 +10,8 @@ ci.yml before #1040 (#1034).
 from __future__ import annotations
 
 import io
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -143,7 +145,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
         self.assertEqual(signal["name"], "PR-Agent Signal")
         self.assertEqual(
             check_workflows.triggers(signal),
-            {"pull_request": {"branches": ["main"], "types": ["opened", "reopened", "ready_for_review"]}},
+            {"pull_request": {"branches": ["main"], "types": ["opened", "reopened"]}},
         )
         self.assertEqual(signal["permissions"], {})
         self.assertEqual(
@@ -158,7 +160,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
         )
         self.assertNotIn("secrets", path.read_text())
 
-    def test_only_ready_local_prs_and_trusted_commands(self):
+    def test_only_local_prs_and_trusted_commands(self):
         self.assertEqual(
             check_workflows.triggers(self.workflow),
             {
@@ -189,7 +191,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
     def test_forks_cannot_queue_agent(self):
         (step,) = self.guard["steps"]
         self.assertIn(
-            'select(.state == "open" and .draft == false and .base.ref == "main") | .head.repo.full_name', step["run"]
+            'select(.state == "open" and .base.ref == "main") | .head.repo.full_name', step["run"]
         )
         self.assertIn('gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"', step["run"])
         self.assertEqual(
@@ -197,28 +199,41 @@ class PrAgentWorkflowTest(unittest.TestCase):
             "${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number }}",
         )
         self.assertEqual(step["env"]["COMMENT"], "${{ github.event.comment.body }}")
-        for event, body, number, head, command in [
-            ("workflow_run", "", "42", "org/project", "auto"),
-            ("workflow_run", "", "42", "fork/project", ""),
-            ("workflow_run", "", "", "org/project", ""),
-            ("workflow_run", "", "42", "", ""),
-            ("issue_comment", "/review", "42", "fork/project", ""),
-            ("issue_comment", "/review", "42", "org/project", "review"),
-            ("issue_comment", "/improve", "42", "org/project", "improve"),
-            ("issue_comment", "/describe", "42", "org/project", "describe"),
-            ("issue_comment", "/review --extra", "42", "org/project", ""),
-            ("issue_comment", "/review", "42/other", "org/project", ""),
+        for event, body, number, head, command, live in [
+            ("workflow_run", "", "42", "org/project", "auto", {}),
+            ("workflow_run", "", "42", "org/project", "auto", {"draft": True}),
+            ("workflow_run", "", "42", "org/project", "", {"state": "closed"}),
+            ("workflow_run", "", "42", "org/project", "", {"base": "release"}),
+            ("issue_comment", "/review", "42", "org/project", "review", {"draft": True}),
+            ("issue_comment", "/review", "42", "org/project", "", {"state": "closed"}),
+            ("workflow_run", "", "42", "fork/project", "", {}),
+            ("workflow_run", "", "", "org/project", "", {}),
+            ("workflow_run", "", "42", "", "", {}),
+            ("issue_comment", "/review", "42", "fork/project", "", {}),
+            ("issue_comment", "/review", "42", "org/project", "review", {}),
+            ("issue_comment", "/improve", "42", "org/project", "improve", {}),
+            ("issue_comment", "/describe", "42", "org/project", "describe", {}),
+            ("issue_comment", "/review --extra", "42", "org/project", "", {}),
+            ("issue_comment", "/review", "42/other", "org/project", "", {}),
         ]:
             with (
-                self.subTest(event=event, body=body, head=head, number=number),
+                self.subTest(event=event, body=body, head=head, number=number, live=live),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 output = Path(directory) / "output"
                 output.touch()
                 subprocess.run(
-                    ["bash", "-eo", "pipefail", "-c", 'gh() { echo "$HEAD_REPO"; }\n' + step["run"]],
+                    ["bash", "-eo", "pipefail", "-c", 'gh() { jq -r "${@: -1}" <<< "$PULL"; }\n' + step["run"]],
                     env={
-                        "HEAD_REPO": head,
+                        "PATH": os.environ["PATH"],
+                        "PULL": json.dumps(
+                            {
+                                "state": live.get("state", "open"),
+                                "draft": live.get("draft", False),
+                                "base": {"ref": live.get("base", "main")},
+                                "head": {"repo": {"full_name": head}},
+                            }
+                        ),
                         "GITHUB_REPOSITORY": "org/project",
                         "PR_NUMBER": number,
                         "GITHUB_OUTPUT": str(output),
@@ -275,6 +290,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
           echo "$OPENAI__API_BASE" >&2
           if [[ "$1" == -m ]]; then echo "$4" >> "$RECORD"; fi
         }
+        curl() { printf 200; }
         """
         for number, command, commands in [
             ("42", "auto", ["review", "improve"]),

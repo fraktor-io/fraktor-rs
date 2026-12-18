@@ -147,7 +147,7 @@ fn load_file_module(
   if has_cfg_test(&parsed.attrs) {
     return Ok(None);
   }
-  let mod_id = allocate_module(graph, mod_path.clone(), file_path);
+  let mod_id = allocate_module(graph, mod_path, file_path);
   let path_dir = file_path.parent().unwrap_or_else(|| Path::new("."));
   let base_dir = module_child_dir(file_path, is_mod_root);
   collect_items(graph, mod_id, &parsed.items, &base_dir, path_dir)?;

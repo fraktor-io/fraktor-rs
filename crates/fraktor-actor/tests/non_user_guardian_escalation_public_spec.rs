@@ -27,7 +27,10 @@ use fraktor_actor_kernel::kernel::actor::logging::{Error, EventSink, LogEvent, L
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, FailureKind, RestartWindow, SupervisorStrategy};
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+  Actor, ActorContext, Props,
+};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 

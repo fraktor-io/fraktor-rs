@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use pr_readiness_domain::{admits, unknown, Journal, Status};
+use pr_readiness_domain::{admits, unknown, Journal, Status, SLOT_MS};
 
 #[test]
 fn ordinary_deferral_retains_the_original_exposure() {
@@ -7,17 +7,17 @@ fn ordinary_deferral_retains_the_original_exposure() {
   for i in 0..83 {
     j.record(&i.to_string(), Status("success", "old".into()), true, false);
   }
-  assert!(!admits(116, 0, j.outstanding() + 1, 11, false));
+  assert!(!admits(116, 0, SLOT_MS, j.outstanding() + 1, 11, false));
   j.unsent("0", &Status("success", "shared".into()), false);
   assert!(!j.can_send("0", false));
   assert!(j.can_send("0", true));
   assert_eq!(j.outstanding(), 83);
   j.record("1", Status("failure", "blocked".into()), true, true);
   assert_eq!(j.outstanding(), 82);
-  assert!(admits(117, 0, 82, 0, false));
-  assert!(!admits(118, 0, 82, 0, false));
-  assert!(admits(118, 152000, 81, 0, true));
-  assert!(!admits(118, 152001, 81, 0, true));
+  assert!(admits(117, 0, SLOT_MS, 82, 0, false));
+  assert!(!admits(118, 0, SLOT_MS, 82, 0, false));
+  assert!(admits(118, 152000, SLOT_MS, 81, 0, true));
+  assert!(!admits(118, 152001, SLOT_MS, 81, 0, true));
   j.record("0", unknown(), true, true);
   assert_eq!(j.outstanding(), 81);
 }

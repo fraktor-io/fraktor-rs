@@ -122,8 +122,9 @@ scenarios:
     - stream_ref_sink_stage::upstreamFinish
     - stream_ref_sink_stage::partnerTerminates
     - stream_ref_sink_stage::lateMessageDropped
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:165-207
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:233-303
@@ -142,8 +143,9 @@ scenarios:
     - stream_ref_sink_stage::partnerTerminates
     - stream_ref_sink_stage::subTimerFires
     - stream_ref_sink_stage::lateMessageDropped
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:138-161
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:245-253
@@ -161,8 +163,9 @@ scenarios:
     - stream_ref_sink_stage::partnerCancel
     - stream_ref_sink_stage::partnerTerminates
     - stream_ref_sink_stage::termTimerFires
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:179-227
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:255-264
@@ -288,61 +291,61 @@ negative_control_runs:
     - EARS-SRF-011
     breaks:
     - stream_ref_sink_stage::consumedWithinDemand
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugDemandOverwriteTest:
     ears_ids:
     - EARS-SRF-012
     breaks:
     - stream_ref_sink_stage::demandMonotone
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugSeqNotAdvancedBeforeReentryTest:
     ears_ids:
     - EARS-SRF-013
     breaks:
     - stream_ref_sink_stage::sequenceNumbersAdvance
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugDropPendingOutcomeTest:
     ears_ids:
     - EARS-SRF-014
     breaks:
     - stream_ref_sink_stage::pendingOutcomeReplayed
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugStopOnLateDemandTest:
     ears_ids:
     - EARS-SRF-015
     breaks:
     - stream_ref_sink_stage::stopsOnlyAfterPartnerSignal
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugTerminatedWithoutDeadlineTest:
     ears_ids:
     - EARS-SRF-016
     breaks:
     - stream_ref_sink_stage::terminatedWithoutFinalArmsDeadline
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugKeepSubscriptionTimerTest:
     ears_ids:
     - EARS-SRF-017
     breaks:
     - stream_ref_sink_stage::subscriptionTimerOnlyWithoutPartner
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugIgnoreSubscriptionTimeoutTest:
     ears_ids:
     - EARS-SRF-018
     breaks:
     - stream_ref_sink_stage::unconnectedTimeoutFails
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugCancelWithoutAckTest:
     ears_ids:
     - EARS-SRF-019
     breaks:
     - stream_ref_sink_stage::partnerCancelAcked
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_sink_stage::bugSendAfterTerminalTest:
     ears_ids:
     - EARS-SRF-020
     breaks:
     - stream_ref_sink_stage::noSendAfterTerminal
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-sink-stage-mutants.json]
   stream_ref_pairing::bugRematerializeTest:
     ears_ids:
     - EARS-SRF-021

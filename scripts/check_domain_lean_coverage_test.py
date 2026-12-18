@@ -533,6 +533,67 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("tools/lean/PoolDrain/ExtraProofs.lean contains `sorry`", err)
 
+    def commit_moved_baseline_entry(self) -> tuple[str, str]:
+        old = f"{STREAM_SRC}/graph_ops/legacy_bounds.rs"
+        new = f"{STREAM_SRC}/graph_ops/bounds/legacy_bounds.rs"
+        self.write(old, "pub struct LegacyBounds;\n")
+        self.write(BASELINE, json.dumps({"uncovered_files": [old]}))
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=self.root, check=True)
+        (self.root / new).parent.mkdir(parents=True)
+        return old, new
+
+    def test_pure_git_mv_renames_its_baseline_entry(self) -> None:
+        old, new = self.commit_moved_baseline_entry()
+        subprocess.run(["git", "mv", old, new], cwd=self.root, check=True)
+        self.write(BASELINE, json.dumps({"uncovered_files": [new]}))
+        self.assertEqual(self.run_main(self.root, ["--base", "HEAD"]), (0, ""))
+
+    def test_move_with_a_content_change_is_a_new_baseline_entry(self) -> None:
+        old, new = self.commit_moved_baseline_entry()
+        subprocess.run(["git", "mv", old, new], cwd=self.root, check=True)
+        self.write(new, "pub struct LegacyBounds(u8);\n")
+        self.write(BASELINE, json.dumps({"uncovered_files": [new]}))
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASELINE}: added baseline entry {new}", err)
+        self.assertIn(f"{new}: no target", err)
+
+    def test_copy_that_keeps_the_old_file_is_a_new_baseline_entry(self) -> None:
+        old, new = self.commit_moved_baseline_entry()
+        shutil.copy(self.root / old, self.root / new)
+        self.write(BASELINE, json.dumps({"uncovered_files": [new]}))
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASELINE}: added baseline entry {new}", err)
+
+    def test_overwriting_a_file_that_existed_at_the_base_is_a_new_baseline_entry(self) -> None:
+        old, _ = self.commit_moved_baseline_entry()
+        existing = f"{STREAM_SRC}/graph_ops/other_bounds.rs"
+        self.write(existing, "pub struct OtherBounds;\n")
+        subprocess.run(["git", "add", existing], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "existing"], cwd=self.root, check=True)
+        shutil.copy(self.root / old, self.root / existing)
+        (self.root / old).unlink()
+        self.write(BASELINE, json.dumps({"uncovered_files": [existing]}))
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASELINE}: added baseline entry {existing}", err)
+
+    def test_one_moved_file_backs_only_one_new_baseline_entry(self) -> None:
+        old, new = self.commit_moved_baseline_entry()
+        twin = f"{STREAM_SRC}/graph_ops/bounds/twin_bounds.rs"
+        subprocess.run(["git", "mv", old, new], cwd=self.root, check=True)
+        shutil.copy(self.root / new, self.root / twin)
+        self.write(BASELINE, json.dumps({"uncovered_files": [new, twin]}))
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASELINE}: added baseline entry {twin}", err)
+        self.assertNotIn(f"added baseline entry {new}", err)
+
     def test_unreadable_base_fails_closed_even_with_baseline_exemption(self) -> None:
         preexisting = f"{STREAM_SRC}/graph_ops/legacy_bounds.rs"
         self.write(preexisting, "pub struct LegacyBounds;\n")

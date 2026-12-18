@@ -178,7 +178,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 ### W4：システムのライフサイクル（エンティティ）
 
-- `executor/system_lifecycle.rs:74` の `SystemLifecycle` は、ガーディアンへの通知と停止、終了の予約と順序、致命的な配達の扱いの状態遷移を `&mut self` のメソッドで持つ、純粋なエンティティである。executor の状態の欄（`executor_value.rs:924`）として持たれ、自分はロックを持たない。既に domain の `FatalDeliveryState` を使っている。
+- `executor/guardian/system_lifecycle.rs:74` の `SystemLifecycle` は、ガーディアンへの通知と停止、終了の予約と順序、致命的な配達の扱いの状態遷移を `&mut self` のメソッドで持つ、純粋なエンティティである。executor の状態の欄（`executor_value.rs:924`）として持たれ、自分はロックを持たない。既に domain の `FatalDeliveryState` を使っている。
 - `executor/end_stage.rs:39` の `EndStage`（`TerminationOrder` に沿って次の段へ進む状態遷移）と `user_guardian_sender_generation.rs:19` の世代（`matches`）を一緒に移す。全部 `pub(super)` なので丸ごと移す。
 - 定理案は、読んだ本体（`end_stage.rs:58-82`、`system_lifecycle.rs:123-308`）に合わせた。
   - `end_stage_reaches_finish`：どちらの順序でも、`first` から高々6回の `next` で `Finish` に着き、その次は `None` になる。
@@ -289,17 +289,17 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:45` | `BeforeInstallToken`、`DeliveryToken`、`Actor` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/address.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/all_dead_letters.rs:28` | `AllDeadLetters` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/any_dead_letter.rs:32` | `AnyDeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/all_dead_letters.rs:28` | `AllDeadLetters` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/any_dead_letter.rs:32` | `AnyDeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/behavior_stack.rs:32` | `Frame`、`Running`、`BehaviorStack` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/configuration_exception.rs:37` | `ConfigurationException` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`error_cause` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/current_state.rs:25` | `CurrentState` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/custom_router_config.rs:31` | `CustomRouterConfig` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter.rs:31` | `DeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter_log_limit.rs:29` | `DeadLetterLogLimit` | VO（判定なし） | kernel 残置 | — | — | — | 設定の列挙で判定を持たない（数え方の判定はランタイムの listener にある）。判定を切り出す Wave で一緒に移す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter_settings.rs:48` | `DeadLetterSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter_suppression.rs:31` | `DeadLetterSuppression` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letters_shared.rs:61` | `DeadLettersShared` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/dead_letter_value.rs:31` | `DeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/dead_letter_log_limit.rs:29` | `DeadLetterLogLimit` | VO（判定なし） | kernel 残置 | — | — | — | 設定の列挙で判定を持たない（数え方の判定はランタイムの listener にある）。判定を切り出す Wave で一緒に移す |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/dead_letter_settings.rs:48` | `DeadLetterSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/dead_letter_suppression.rs:31` | `DeadLetterSuppression` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/dead_letters_shared.rs:67` | `DeadLettersShared` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/death_pact_exception.rs:32` | `DeathPactException` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/debug_settings.rs:29` | `DebugSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/deploy.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
@@ -326,14 +326,14 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/group_router_config.rs:31` | `GroupRouterConfig` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/fraktor-actor-kernel/src/kernel/actor/identify.rs:27` | `Identify` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/illegal_state_exception.rs:34` | `IllegalStateException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/influence_receive_timeout_timer_msg.rs:26` | `InfluenceReceiveTimeoutTimerMsg` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`timer_msg_header` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/influence_receive_timeout_timer_msg.rs:26` | `InfluenceReceiveTimeoutTimerMsg` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`timer_msg_header` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/invalid_actor_name_exception.rs:32` | `InvalidActorNameException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/invalid_message_exception.rs:31` | `InvalidMessageException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/kill.rs:26` | `Kill` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging.rs:24` | `Mdc` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging_settings.rs:33` | `LoggingSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`log_level`、`setup_trait` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/not_influence_receive_timeout.rs:27` | `NotInfluenceReceiveTimeout` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/not_influence_receive_timeout_timer_msg.rs:26` | `NotInfluenceReceiveTimeoutTimerMsg` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`not_influence_receive_timeout` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/not_influence_receive_timeout_timer_msg.rs:27` | `NotInfluenceReceiveTimeoutTimerMsg` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`not_influence_receive_timeout` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/poison_pill.rs:30` | `PoisonPill` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`dead_letter_suppression` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/pool_kind.rs:28` | `PoolKind` | VO（判定なし） | kernel 残置 | — | — | — | 設定の種類を並べた列挙で判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/props.rs:37` | `ActorFactory`、`Props`、`EmptyActor` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
@@ -355,17 +355,17 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/status.rs:35` | `Status`、`StatusRepr` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/subscribe_transition_call_back.rs:25` | `SubscribeTransitionCallBack` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/supervision.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/suppressed_dead_letter.rs:39` | `SuppressedDeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/suppressed_dead_letter.rs:39` | `SuppressedDeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/terminated.rs:35` | `Terminated` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/termination_hook.rs:24` | `TerminationHook` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/termination_hook_done.rs:24` | `TerminationHookDone` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/test_support.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/timer_entry.rs:24` | `TimerEntry` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/fraktor-actor-kernel/src/kernel/actor/timer_mode.rs:23` | `TimerMode` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定はランタイムのタイマ（`timer_scheduler_impl.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/timer_msg_header.rs:25` | `TimerMsgHeader` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`timer_owner_id` |
-| `crates/fraktor-actor-kernel/src/kernel/actor/timer_owner_id.rs:27` | `TimerOwnerId` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
-| `crates/fraktor-actor-kernel/src/kernel/actor/timer_scheduler.rs:29` | `TimerScheduler` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/timer_scheduler_impl.rs:38` | `NotInfluenceCheck`、`TimerSchedulerImpl` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/entry.rs:24` | `TimerEntry` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/mode.rs:23` | `TimerMode` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定はランタイムのタイマ（`timer_scheduler_impl.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/msg_header.rs:25` | `TimerMsgHeader` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`timer::owner_id` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/owner_id.rs:27` | `TimerOwnerId` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/scheduler.rs:29` | `TimerScheduler` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`、`TimerSchedulerImpl` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/transition.rs:25` | `Transition` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/unhandled_message.rs:29` | `UnhandledMessage` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/unsubscribe_transition_call_back.rs:25` | `UnsubscribeTransitionCallBack` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value` |
@@ -746,10 +746,10 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:35` | `ShardBoundary` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/executor/supervision_sends.rs:31` | `SupervisionSends` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`system_message` |
 | `crates/fraktor-actor-kernel/src/kernel/executor/system_bound_deadline.rs:26` | `SystemBoundDeadline` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/system_lifecycle.rs:23` | `Guardian`、`SystemGuardianPhase`、`EndProgress`、`TerminationOrder`、`SystemLifecycle` | エンティティ | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::system_lifecycle` | fraktor-actor-kernel | 新規 SystemLifecycle：`mark_told_returns_previous`・`begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request` | 丸ごと（crate 内） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/temp_actor_registration.rs:37` | `TempActorRegistration` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | 新規 SystemLifecycle：`advanced_generation_does_not_match`（`u64::MAX` 未満の世代について） | 丸ごと（crate 内） |
-| `crates/fraktor-actor-kernel/src/kernel/executor/user_guardian_watch_delivery.rs:20` | `UserGuardianWatchDelivery` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`terminated` |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/system_lifecycle.rs:23` | `Guardian`、`SystemGuardianPhase`、`EndProgress`、`TerminationOrder`、`SystemLifecycle` | エンティティ | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::system_lifecycle` | fraktor-actor-kernel | 新規 SystemLifecycle：`mark_told_returns_previous`・`begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request` | 丸ごと（crate 内） |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/temp_actor_registration.rs:37` | `TempActorRegistration` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | 新規 SystemLifecycle：`advanced_generation_does_not_match`（`u64::MAX` 未満の世代について） | 丸ごと（crate 内） |
+| `crates/fraktor-actor-kernel/src/kernel/executor/guardian/user_guardian_watch_delivery.rs:20` | `UserGuardianWatchDelivery` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`terminated` |
 
 ### 8.20 `kernel/io`（23 ファイル）
 

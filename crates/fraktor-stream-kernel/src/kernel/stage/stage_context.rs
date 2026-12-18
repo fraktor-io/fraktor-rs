@@ -29,7 +29,7 @@ use fraktor_stream_kernel_domain::{
 use super::{
   deferred_cancel::DeferredCancel,
   stage_logic::{EmitIter, StagePartsMut},
-  AsyncCallback, CancellationStrategy, SharedSourceMessage, StageAsync,
+  AsyncCallback, CancellationStrategy, SharedSourceMessage, StageAsync, SubstreamPort,
 };
 use crate::kernel::{
   error::{NoMoreElementsNeededError, StreamError},
@@ -472,7 +472,13 @@ impl<'a> StageContext<'a> {
         | None => self.complete(OutletId::new(index)),
       }
     }
+    self.async_parts.clean_up_substreams(failure.as_ref());
     self.set_keep_going(false);
+  }
+
+  /// Keeps a substream port this stage created, closed with the stage's failure when it stops.
+  pub(crate) fn own_substream(&mut self, port: Box<dyn SubstreamPort>) {
+    self.async_parts.own_substream(port);
   }
 
   /// Returns `true` when `outlet` is ready to be pushed (`GraphStage.scala:1005`).

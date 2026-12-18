@@ -25,8 +25,12 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, Actor, ActorContext,
-    AllDeadLetters, AnyDeadLetter, DeadLetter, DeadLetterSuppression, LoggingSettings, Props, SuppressedDeadLetter,
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    dead_letter::{AllDeadLetters, AnyDeadLetter, DeadLetter, DeadLetterSuppression, SuppressedDeadLetter},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+    Actor, ActorContext, LoggingSettings, Props,
   },
   event::EventClass,
   message::Message,

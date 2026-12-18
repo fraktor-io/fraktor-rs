@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use coverage_domain::{accept, aligned, union};
+use coverage_domain::{accept, aligned, lines_agree, union, wrapped};
 
 #[test]
 fn all_gate_inputs_are_required() {
@@ -17,4 +17,24 @@ fn a_missed_line_stays_in_the_union() {
   assert!(!union(false, false));
   assert!(union(true, false));
   assert!(union(false, true));
+}
+
+#[test]
+fn only_exa_scale_counts_are_wrapped() {
+  for exponent in 0..18 {
+    assert!(!wrapped(exponent));
+  }
+  assert!(wrapped(18));
+}
+
+#[test]
+fn a_wrapped_count_relaxes_only_the_hit_bit() {
+  let states = [None, Some(false), Some(true)];
+  for file in states {
+    for function in states {
+      let strict = file == function;
+      assert_eq!(lines_agree(file, function, false), strict);
+      assert_eq!(lines_agree(file, function, true), file.is_some() == function.is_some());
+    }
+  }
 }

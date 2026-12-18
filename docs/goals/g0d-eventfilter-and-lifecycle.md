@@ -3,7 +3,7 @@
 English | [日本語](g0d-eventfilter-and-lifecycle.ja.md)
 
 Status: Defined, not yet issued (2026-11-13). Start awaits owner approval.
-Grounded in chapter 4 and issue 12 of the approved graph model proposal (`docs/decisions/fable-graph-model-proposal.md`).
+Grounded in chapter 4 and issue 12 of the approved graph model proposal (`docs/guides/porting-rules.md`).
 Builds on the G0c execution record (PR #36, merge commit `8c3c63b`).
 
 `kind: foundation` (foundation goal; run only 1 at a time)

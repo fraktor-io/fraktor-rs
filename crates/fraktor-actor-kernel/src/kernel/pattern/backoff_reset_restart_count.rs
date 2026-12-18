@@ -16,7 +16,7 @@
 
 //! Internal timer message resetting the restart counter if unchanged.
 
-use crate::kernel::actor::DeadLetterSuppression;
+use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 
 /// Mirrors `org.apache.pekko.pattern.BackoffSupervisor.ResetRestartCount`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

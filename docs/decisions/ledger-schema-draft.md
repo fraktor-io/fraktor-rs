@@ -2,7 +2,7 @@
 
 English | [日本語](ledger-schema-draft.ja.md)
 
-Status: **draft (revised 2026-11-11)**. Node granularity, IDs, node kinds, and per-case exclusions follow the approved `fable-graph-model-proposal.md` (approved 2026-11-11, items 1–4). Field names and ordering remain draft.
+Status: **draft (revised 2026-11-11; temporarily retained pending follow-up ledger tooling migration in #1111)**. Node granularity, IDs, node kinds, and per-case exclusions follow the approved graph model summarized in [docs/guides/porting-rules.md](../guides/porting-rules.md) (approved 2026-11-11, items 1-4; historical proposal in Git history). Field names and ordering remain draft.
 
 ## Design Principles
 

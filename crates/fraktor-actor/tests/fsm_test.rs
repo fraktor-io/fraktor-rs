@@ -60,9 +60,9 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::test_support::{FsmControl, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, CurrentState, DeadLetter, DebugSettings, Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView,
-  PoisonPill, Props, StateTimeout, SubscribeTransitionCallBack, SuppressedDeadLetter, Terminated, Transition,
-  FSM_TIMER_MAX_DELAY,
+  dead_letter::{DeadLetter, SuppressedDeadLetter},
+  Actor, ActorContext, CurrentState, DebugSettings, Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView, PoisonPill,
+  Props, StateTimeout, SubscribeTransitionCallBack, Terminated, Transition, FSM_TIMER_MAX_DELAY,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;

@@ -63,9 +63,10 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, WeakActorSystem},
+    dead_letter::DeadLetter,
     logging::{Error, LogEvent},
     supervision::{ActorError, FailureCause, SupervisorStrategy},
-    Actor, ActorContext, ActorIdentity, DeadLetter, Identify, Kill, PoisonPill, Props, Terminated,
+    Actor, ActorContext, ActorIdentity, Identify, Kill, PoisonPill, Props, Terminated,
   },
   event::EventClass,
   message::Message,

@@ -1,11 +1,17 @@
 {
   "rust_paths": [
     "crates/fraktor-persistence-domain/*",
+    "crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs",
+    "crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs",
     "crates/fraktor-persistence-domain/src/durable_state_revision.rs",
+    "crates/fraktor-persistence-domain/src/effector/command_decision.rs",
+    "crates/fraktor-persistence-domain/src/effector/effector_event.rs",
+    "crates/fraktor-persistence-domain/src/effector/effector_phase.rs",
     "crates/fraktor-persistence-domain/src/event_sourcing/recovery.rs",
     "crates/fraktor-persistence-domain/src/event_sourcing/retention_criteria.rs",
     "crates/fraktor-persistence-domain/src/event_sourcing/sequence_nr.rs",
-    "crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs"
+    "crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs",
+    "crates/fraktor-persistence-domain/src/persistence_mode.rs"
   ],
   "lean_paths": [
     "tools/lean/PersistenceDomain.lean",
@@ -14,7 +20,7 @@
   "axioms_file": "PersistenceDomain/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-persistence-domain",
-    "start_from": "crate::event_sourcing::sequence_nr::SequenceNr::ZERO,crate::event_sourcing::sequence_nr::SequenceNr::new,crate::event_sourcing::sequence_nr::SequenceNr::value,crate::event_sourcing::sequence_nr::SequenceNr::next,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::LATEST,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::NONE,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::new,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::limit,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::matches,crate::event_sourcing::recovery::Recovery::from_snapshot,crate::event_sourcing::recovery::Recovery::to_sequence_nr,crate::event_sourcing::recovery::Recovery::replay_max,crate::event_sourcing::recovery::Recovery::snapshot_criteria,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshot_every,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshot_when,crate::event_sourcing::retention_criteria::RetentionCriteria::delete_upper_sequence_nr,crate::event_sourcing::retention_criteria::RetentionCriteria::events_to_delete,crate::durable_state_revision::DurableStateRevision::ZERO,crate::durable_state_revision::DurableStateRevision::new,crate::durable_state_revision::DurableStateRevision::value,crate::durable_state_revision::DurableStateRevision::next,crate::durable_state_revision::DurableStateRevision::accepts",
+    "start_from": "crate::event_sourcing::sequence_nr::SequenceNr::ZERO,crate::event_sourcing::sequence_nr::SequenceNr::new,crate::event_sourcing::sequence_nr::SequenceNr::value,crate::event_sourcing::sequence_nr::SequenceNr::next,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::LATEST,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::NONE,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::new,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::limit,crate::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria::matches,crate::event_sourcing::recovery::Recovery::from_snapshot,crate::event_sourcing::recovery::Recovery::to_sequence_nr,crate::event_sourcing::recovery::Recovery::replay_max,crate::event_sourcing::recovery::Recovery::snapshot_criteria,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshot_every,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshot_when,crate::event_sourcing::retention_criteria::RetentionCriteria::delete_upper_sequence_nr,crate::event_sourcing::retention_criteria::RetentionCriteria::events_to_delete,crate::durable_state_revision::DurableStateRevision::ZERO,crate::durable_state_revision::DurableStateRevision::new,crate::durable_state_revision::DurableStateRevision::value,crate::durable_state_revision::DurableStateRevision::next,crate::durable_state_revision::DurableStateRevision::accepts,crate::persistence_mode::PersistenceMode::writes_journal,crate::persistence_mode::PersistenceMode::retains_writes,crate::at_least_once_delivery::delivery_window::DeliveryWindow::new,crate::at_least_once_delivery::delivery_window::DeliveryWindow::last_delivery_id,crate::at_least_once_delivery::delivery_window::DeliveryWindow::unconfirmed,crate::at_least_once_delivery::delivery_window::DeliveryWindow::deliver,crate::at_least_once_delivery::delivery_window::DeliveryWindow::confirm,crate::at_least_once_delivery::redelivery_policy::RedeliveryPolicy::new,crate::at_least_once_delivery::redelivery_policy::RedeliveryPolicy::is_overdue,crate::at_least_once_delivery::redelivery_policy::RedeliveryPolicy::within_burst,crate::at_least_once_delivery::redelivery_policy::RedeliveryPolicy::warns_at,crate::effector::effector_phase::EffectorPhase::INITIAL,crate::effector::effector_phase::EffectorPhase::on_event,crate::effector::effector_phase::EffectorPhase::on_command",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

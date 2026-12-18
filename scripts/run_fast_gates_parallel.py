@@ -16,9 +16,12 @@ DEFAULT_MAX_JOBS = 4
 
 # Approximate durations (seconds) used for Longest-Processing-Time-First scheduling.
 TASK_WEIGHTS: dict[str, int] = {
-    "ledger/tools/goal_complete_gate_test.py": 160,
     "ledger/tools/verify_green_test.py": 95,
     "scripts/bug_pr_mbt_test.py": 55,
+    "ledger/tools/goal_complete_gate_test.py": 45,
+    "ledger/tools/goal_complete_gate_lineage_test.py": 45,
+    "ledger/tools/goal_complete_gate_discovery_test.py": 45,
+    "ledger/tools/goal_complete_gate_markdown_test.py": 45,
     "scripts/check_fast_gates_test.py": 45,
     "ledger/tools/verify_red_test.py": 40,
     "scripts/check_workflows_test.py": 35,

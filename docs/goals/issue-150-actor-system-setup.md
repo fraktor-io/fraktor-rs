@@ -107,7 +107,7 @@ TAKT を使わず、担当（Claude Opus 5.5）が直接実装した。TAKT に�
 
 ### 独立レビュー（別系統のモデル）
 
-PR 作成後、既出の指摘に対応した HEAD を固定して行う（`docs/decisions/takt-workflow-design.md` §2.6）。結果はここに追記する。
+PR 作成後、既出の指摘に対応した HEAD を固定して行う（`docs/guides/coding-rules.md` §2.6）。結果はここに追記する。
 
 ## 製品編集前の実測
 

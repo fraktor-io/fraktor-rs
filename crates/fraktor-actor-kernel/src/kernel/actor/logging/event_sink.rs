@@ -16,11 +16,11 @@
 
 //! The port that an executor publishes log events to.
 
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::logging::LogEvent;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::DeadLetterKind;
-#[cfg(feature = "test-support")]
-use crate::kernel::actor::DeadLetter;
 use crate::kernel::sync::Arc;
 
 /// Receives the log events an executor publishes.

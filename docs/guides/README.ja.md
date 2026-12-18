@@ -27,7 +27,7 @@
 - ゲートと運用の正本は [AGENTS.ja.md のルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)（[English](../../AGENTS.md#rule-to-enforcement-mapping)）。
 - Rust 構造規約・チェッカー定義の正本：[tools/syn-check/README.md](../../tools/syn-check/README.md)・[coding-rules.md](coding-rules.md)（[日本語](coding-rules.ja.md)）
 - 移植規約の要約：[porting-rules.md](porting-rules.md)（[日本語](porting-rules.ja.md)）
-- 設計判断の記録：[docs/decisions/pekko-semantics-first.md](../decisions/pekko-semantics-first.md)・[docs/decisions/scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md)
+- 移植・設計・型の写し方：[porting-and-design.md](porting-and-design.md)（[日本語](porting-and-design.ja.md)）
 - Pekko v2.0.0 との差の一覧：[docs/pekko-differences/README.md](../pekko-differences/README.md)
 - バグのシフトレフト分類と検査：[docs/design/bug-shift-left.md](../design/bug-shift-left.md)
 - 形式検証の未然防止件数（N/M）仕様：[docs/design/formal-verification-catches.md](../design/formal-verification-catches.md)

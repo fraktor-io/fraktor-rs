@@ -32,7 +32,10 @@ use crate::kernel::{
   actor::dispatch_settings::CapacityLimit,
   actor::BeforeInstallToken,
   actor::DeliveryToken,
-  actor::{Actor, ActorContext, BehaviorStack, Props, TimerMsgHeader, TimerScheduler, TimerSchedulerImpl},
+  actor::{
+    timer::{TimerMsgHeader, TimerScheduler, TimerSchedulerImpl},
+    Actor, ActorContext, BehaviorStack, Props,
+  },
   dispatch::SystemMessage,
   executor::{FailedMessage, SharedTables},
   message::{Envelope, Message},

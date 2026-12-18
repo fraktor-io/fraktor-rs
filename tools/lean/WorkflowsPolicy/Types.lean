@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 10:0-23:1
+    Source: 'workflows-domain/src/lib.rs', lines 15:0-28:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -36,5 +36,36 @@ structure Policy where
   cancelled : Bool
   tests : Bool
   lints : Bool
+
+/-- [workflows_domain::pr_agent::Diagnostic]
+    Source: 'workflows-domain/src/pr_agent.rs', lines 9:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pr_agent.Diagnostic where
+| MissingEndpoint : pr_agent.Diagnostic
+| VersionMismatch : pr_agent.Diagnostic
+| EndpointConnRefused : pr_agent.Diagnostic
+| EndpointTimeout : pr_agent.Diagnostic
+| EndpointHttp5xx : pr_agent.Diagnostic
+| EndpointHttpError : pr_agent.Diagnostic
+| CommandFailed : pr_agent.Diagnostic
+
+/-- [workflows_domain::pr_agent::Outcome]
+    Source: 'workflows-domain/src/pr_agent.rs', lines 46:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pr_agent.Outcome where
+| Pass : pr_agent.Outcome
+| AdvisoryWarn : pr_agent.Diagnostic → pr_agent.Outcome
+| HardFail : pr_agent.Diagnostic → pr_agent.Outcome
+
+/-- [workflows_domain::pr_agent::Attempt]
+    Source: 'workflows-domain/src/pr_agent.rs', lines 86:0-90:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pr_agent.Attempt where
+| Succeeded : pr_agent.Attempt
+| Retry : Std.U8 → pr_agent.Attempt
+| Exhausted : pr_agent.Attempt
 
 end workflows_domain

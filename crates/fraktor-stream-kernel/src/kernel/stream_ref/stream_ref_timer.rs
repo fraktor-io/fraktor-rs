@@ -20,6 +20,8 @@
 /// partner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamRefTimer {
+  /// `SubscriptionTimeoutTimerKey`: no partner connected in time.
+  SubscriptionTimeout,
   /// `CancellationDeadlineTimerKey`: the `SourceRef` side gives up waiting
   /// for the `Ack` of its cancellation.
   CancellationDeadline,

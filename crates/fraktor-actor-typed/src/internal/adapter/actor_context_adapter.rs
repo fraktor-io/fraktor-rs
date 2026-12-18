@@ -33,9 +33,9 @@ use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
+    dead_letter::DeadLetter,
     scheduler::{Cancellable, FnSchedulerTask},
-    ActorContext as ClassicActorContext, ActorCreationError, DeadLetter, Dropped, Props as ClassicProps,
-    ReceiveTimeoutSetting,
+    ActorContext as ClassicActorContext, ActorCreationError, Dropped, Props as ClassicProps, ReceiveTimeoutSetting,
   },
   message::Message,
   pattern::AskStart,
@@ -67,7 +67,7 @@ use crate::{
 };
 
 #[cfg(not(feature = "blocking-api"))]
-use crate::internal::adapter::{AskSlot, AskTimeoutTask};
+use crate::internal::adapter::ask::{AskSlot, AskTimeoutTask};
 use crate::internal::context::ErasedContextView;
 fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>, no_sender: ClassicActorRef) {
   target.tell(CarriedMessage::new(message).into_message(), no_sender);

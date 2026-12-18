@@ -83,3 +83,9 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.inbound_delivery_requires_owner_active_uid_and_not_quarantined
 #print axioms RemoteDomain.Proofs.inbound_delivery_collision_halts_colliding_peer_preserves_owner
 #print axioms RemoteDomain.Proofs.inbound_delivery_quarantined_always_dropped
+#print axioms RemoteDomain.Proofs.sketch_dimensions_new_valid
+#print axioms RemoteDomain.Proofs.sketch_dimensions_bucket_in_bounds
+#print axioms RemoteDomain.Proofs.heavy_hitter_capacity_new_valid
+#print axioms RemoteDomain.Proofs.heavy_hitter_qualifies_new_strict
+#print axioms RemoteDomain.Proofs.heavy_hitter_hash_slot_in_bounds
+#print axioms RemoteDomain.Proofs.heavy_hitter_next_slot_in_bounds

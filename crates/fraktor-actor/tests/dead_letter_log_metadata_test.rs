@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor_kernel::kernel::actor::logging::{
   Debug, Error, EventSink, Info, LogClass, LogEvent, LogLevel, LogMarker, LogMarkerAdapter, MdcValue, Warning,
 };
-use fraktor_actor_kernel::kernel::actor::{DeadLetter, Dropped, Props};
+use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Dropped, Props};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 

@@ -33,10 +33,11 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_system::ActorSystem,
+    dead_letter::DeadLetter,
     scheduler::TaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::ActorError,
-    Actor, ActorContext as ClassicActorContext, DeadLetter, Props as ClassicProps,
+    Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
   },
   dispatch::DispatcherPrerequisites,
   event::EventClass,
