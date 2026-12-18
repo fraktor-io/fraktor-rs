@@ -28,8 +28,9 @@ use fraktor_stream_kernel_domain::{
   supervision::SupervisionDirective,
 };
 
-use super::{PartitionOrder, StageFuture};
+use super::PartitionOrder;
 use crate::{
+  async_map::StageFuture,
   async_time::protocol_failure,
   kernel::{
     error::StreamError,
