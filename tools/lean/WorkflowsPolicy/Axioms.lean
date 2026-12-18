@@ -16,3 +16,4 @@ import WorkflowsPolicy
 #print axioms workflows_domain.draft_pull_request_stays_on_github
 #print axioms workflows_domain.ready_same_repository_required_jobs_take_the_pools
 #print axioms workflows_domain.route_ignores_phase
+#print axioms workflows_domain.light_jobs_stay_on_github

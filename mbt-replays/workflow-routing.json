@@ -14,7 +14,8 @@
   "negative_controls": [
     "workflow-routing-fork",
     "workflow-routing-draft-heavy",
-    "workflow-routing-hosted-gate"
+    "workflow-routing-hosted-heavy",
+    "workflow-routing-pooled-entry"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflow_routing_mbt",

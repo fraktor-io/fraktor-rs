@@ -25,7 +25,7 @@ use fraktor_stream_kernel::kernel::{
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
-use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, GraphVecSource};
+use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
 const LIMIT: usize = 1_000;
 const TRAVELER: &str = "lonely traveler";

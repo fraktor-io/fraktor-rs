@@ -1,8 +1,10 @@
-# stream 段 1 形式検証設計：順方向仕様鎖・1:1 MBT 再生計画・Lean 4 証明対象設計（#2182 / #1884）
+# stream 段 1 形式検証設計：順方向仕様鎖・1:1 MBT 再生計画・Lean 4 証明対象設計
 
 [English](stream-stage1-verification-design.md) | 日本語
 
-- 対象 Issue：#2182（親 #1884 の sub-issue、stream 段 1A）
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+- 対象 Issue：legacy-2182（親 legacy-1884 の sub-issue、stream 段 1A）
 - 原典固定版：Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
 - 参照計画：`docs/design/stream-port-plan.md`、`docs/design/stream-inventory-v2.0.0.md`
 
@@ -18,7 +20,7 @@
 | 領域（`specs/requirements/<domain>/`） | コード | クリーンルーム `.qnt`（段 1A 配置：`crates/fraktor-actor/specs/`、段 1B で `crates/fraktor-stream-kernel/specs/` へ移設） | `quint-verify/*.json` | 主な原典 `file:line` |
 |---|---|---|---|---|
 | `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`、`GraphStage.scala:735-752,872-893`、`SourceSpec.scala:56-64` |
-| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt`（保留 `Emitting` なし前提、`GraphStage.scala:971-974,1241-1246` の延期は段 2 #1886） | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`、`GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
+| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt`（保留 `Emitting` なし前提、`GraphStage.scala:971-974,1241-1246` の延期は段 2 legacy-1886） | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`、`GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
 | `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher.json` | `StreamLayout.scala:473-536`、`Sinks.scala:88-109`、`SourceSpec.scala:56-64,78-93` |
 | `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand.json` | `ActorGraphInterpreter.scala:153-325,426-607`、`ActorMaterializer.scala:259-265`、`StreamTestKitSpec.scala:31-209`、`TestPublisherSubscriberSpec.scala:30-85` |
 
@@ -26,7 +28,7 @@
 
 ## 2. Stage 1B 向け 1:1 Rust MBT 再生設計
 
-Stage 1B（#1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 1:1 で Rust MBT 再生テストと `mbt-replays/<id>.json`・`scripts/quint_fixtures/<name>.py` を接続する。再生は `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs` に置き、島内部の再生は actor 系を使わず `GraphInterpreter` の `execute(event_limit)` を 1 歩ずつ駆動する（`stream-port-plan.md` §4.3）。
+Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 1:1 で Rust MBT 再生テストと `mbt-replays/<id>.json`・`scripts/quint_fixtures/<name>.py` を接続する。再生は `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs` に置き、島内部の再生は actor 系を使わず `GraphInterpreter` の `execute(event_limit)` を 1 歩ずつ駆動する（`stream-port-plan.md` §4.3）。
 
 ### 2.1 `port_protocol.qnt` → `crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs`
 
@@ -118,7 +120,7 @@ Stage 1B（#1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 1:1 �
 
 オーナー方針（厳格 4 類：①内部可変性・ロック・スレッド・並行・スケジューラ駆動、②I/O・FFI・外部環境アダプタ、③CI・スクリプト・文書・テストハーネスのみ、④薄い委譲・型配線）に従い、4 つの `.qnt` の項目のうち純粋判定へ切り出せないもののみを `Lean 対象外` とする。
 
-| `.qnt` | `Lean #1884`（Stage 1B で `fraktor-stream-kernel-domain` へ切り出し Lean 4 証明） | `Lean 対象外`（厳格 4 類根拠＋代替検証） |
+| `.qnt` | `Lean` legacy-1884（Stage 1B で `fraktor-stream-kernel-domain` へ切り出し Lean 4 証明） | `Lean 対象外`（厳格 4 類根拠＋代替検証） |
 |---|---|---|
 | `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle`（④モデル終端の stutter 補助。Quint/Apalache が検証） |
 | `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle`（①GraphInterpreter 内のステージ寿命・可変ハンドラ表駆動の順序性質。Quint/Apalache＋Stage 1B MBT が検証） |

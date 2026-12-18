@@ -45,12 +45,7 @@ jobs:
   changes:
     name: Detect Lean Changes
     # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       base: ${{ steps.filter.outputs.base }}
@@ -118,9 +113,6 @@ jobs:
     # restore fails after 10 min can take about 27 min (#1335).
     timeout-minutes: 45
     steps:
-      - name: Set Cargo parallelism
-        if: runner.environment == 'self-hosted'
-        run: echo 'CARGO_BUILD_JOBS=3' >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)
@@ -316,12 +308,7 @@ jobs:
     permissions:
       pull-requests: read
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A
