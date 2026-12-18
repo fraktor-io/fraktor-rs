@@ -6,6 +6,7 @@ use std::{
   sync::OnceLock,
 };
 
+use ledger_scala_cases_domain::{line_verdicts, LineKind, StepsPerCharacter};
 use serde_json::{json, Value};
 
 // The CI workflow replay package and xtask both run this test.
@@ -143,18 +144,51 @@ fn reason(state: &Value, lines: &[String]) -> Value {
   }
 }
 
+/// The domain's verdicts on the unmutated file of one trace state, in the trace's form: the kind
+/// of each line read and why reading stopped (`null` when it did not).
+fn decide(state: &Value) -> (Value, Value) {
+  let bound: usize = state["current"]["bound"]["#bigint"].as_str().unwrap().parse().unwrap();
+  let text = body(state["current"]["scenario"].as_str().unwrap(), Mutant::None).join("\n") + "\n";
+  let lines = line_verdicts(&text, StepsPerCharacter::new(bound).unwrap());
+  let kinds: Vec<String> = lines
+    .verdicts
+    .iter()
+    .map(|verdict| match (&verdict.kind, &verdict.binding) {
+      | (LineKind::Plain, None) => "plain".to_owned(),
+      | (LineKind::Plain, Some((_, None))) => "bind-other".to_owned(),
+      | (LineKind::Plain, Some((_, Some(_)))) => "bind-literal".to_owned(),
+      | (LineKind::Heading { keyword, .. }, _) => format!("heading-{keyword}"),
+      | (LineKind::Case { .. }, _) => "case".to_owned(),
+    })
+    .collect();
+  (json!(kinds), json!(lines.unread))
+}
+
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_lines.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 22);
   for (step, state) in states.iter().enumerate() {
+    let action = if step == 0 { "init" } else { "step" };
     let lines = body(state["current"]["scenario"].as_str().unwrap(), mutant);
+    let expected_reason = reason(state, &body(state["current"]["scenario"].as_str().unwrap(), Mutant::None));
+    let expected_kinds = json!(state["result"]["kinds"]);
+    // The domain decides first, on the file as the trace describes it; the CLI then reads the file
+    // the mutant wrote.
+    let (domain_kinds, domain_reason) = decide(state);
+    if domain_reason != expected_reason {
+      let (expected, actual) = (expected_reason.to_string(), domain_reason.to_string());
+      return Err(Divergence { step, action, field: "domain", expected, actual });
+    }
+    if domain_kinds != expected_kinds {
+      let (expected, actual) = (expected_kinds.to_string(), domain_kinds.to_string());
+      return Err(Divergence { step, action, field: "domain", expected, actual });
+    }
     let file = env::temp_dir().join(format!("ledger-scala-cases-lines-{}-{}-{step}.scala", id(), mutant as u8));
     fs::write(&file, lines.join("\n") + "\n").unwrap();
     let (actual, printed) = run_cli(&file, state["current"]["bound"]["#bigint"].as_str().unwrap());
     let written = fs::metadata(&file).unwrap().len() as usize;
     fs::remove_file(&file).unwrap();
-    let action = if step == 0 { "init" } else { "step" };
     let divergence =
       |field, expected: String, actual: String| Err(Divergence { step, action, field, expected, actual });
     // What the CLI prints is linear in the file it read.
@@ -165,7 +199,6 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
     if actual["unread"] != expected_reason {
       return divergence("unread", expected_reason.to_string(), actual["unread"].to_string());
     }
-    let expected_kinds = json!(state["result"]["kinds"]);
     if kinds(&actual) != expected_kinds {
       return divergence("kinds", expected_kinds.to_string(), kinds(&actual).to_string());
     }

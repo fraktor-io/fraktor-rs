@@ -21,6 +21,7 @@ FIXTURE = stream_fixture(
             name="defects",
             edits=(),
             runs=(
+                "bugStayRunningAfterCompletionTest",
                 "bugRematerializeTest",
                 "bugCheckThenSetTest",
                 "bugResolveWithoutAddressTest",

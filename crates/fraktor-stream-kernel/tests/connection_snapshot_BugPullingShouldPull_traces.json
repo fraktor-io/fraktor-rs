@@ -1,0 +1,3 @@
+{
+"pullPushThenCompleteTest":[{"action":"init","phase":"InReady","inClosed":false,"outClosed":false,"snapshot":"ShouldPull"},{"action":"pullIn","phase":"Pulling","inClosed":false,"outClosed":false,"snapshot":"ShouldPull"},{"action":"deliverPull","phase":"OutReady","inClosed":false,"outClosed":false,"snapshot":"ShouldPush"},{"action":"pushOut","phase":"Pushing","inClosed":false,"outClosed":false,"snapshot":"ShouldPull"},{"action":"deliverPush","phase":"InReady","inClosed":false,"outClosed":false,"snapshot":"ShouldPull"},{"action":"completeOut","phase":"InReady","inClosed":false,"outClosed":true,"snapshot":"Closed"}]
+}
