@@ -4,7 +4,7 @@
 use alloc::{vec, vec::Vec};
 
 use crate::{
-  bound::within_bound,
+  bound::{within_bound, StepsPerCharacter},
   chars::{is_space, is_word},
   keywords::HEADING_KEYWORDS,
 };
@@ -14,16 +14,16 @@ use crate::{
 pub enum LineDeclarations {
   /// The declaration sites on the line.
   Counted(usize),
-  /// The scan examined more than `STEPS_PER_CHARACTER` characters per character of the line.
+  /// The scan examined more characters than its bound allows for the line.
   Exceeded,
 }
 
 /// Count the ScalaTest declaration sites in a string-blanked line: a string literal followed by
 /// `in`, `ignore`, a heading keyword with its brace, `taggedAs ... in`, the dot syntax
 /// (`"..".can {`), or a single-line concatenation (`"a" + name in ...`).
-pub(crate) fn count_declarations(line: &str) -> LineDeclarations {
+pub(crate) fn count_declarations(line: &str, bound: StepsPerCharacter) -> LineDeclarations {
   let chars: Vec<char> = line.chars().collect();
-  let mut scan = Scan::new(&chars);
+  let mut scan = Scan::new(&chars, bound.get());
   let count = scan.declarations();
   if scan.exceeded {
     LineDeclarations::Exceeded
@@ -60,6 +60,7 @@ impl<T: Copy> Memo<T> {
 
 struct Scan<'a> {
   s:         &'a [char],
+  bound:     usize,
   steps:     usize,
   exceeded:  bool,
   space_end: Memo<usize>,
@@ -68,9 +69,17 @@ struct Scan<'a> {
 }
 
 impl<'a> Scan<'a> {
-  fn new(s: &'a [char]) -> Self {
+  fn new(s: &'a [char], bound: usize) -> Self {
     let len = s.len();
-    Scan { s, steps: 0, exceeded: false, space_end: Memo::new(len), keyword: Memo::new(len), tagged: Memo::new(len) }
+    Scan {
+      s,
+      bound,
+      steps: 0,
+      exceeded: false,
+      space_end: Memo::new(len),
+      keyword: Memo::new(len),
+      tagged: Memo::new(len),
+    }
   }
 
   /// The character at `i`, counted as one examination. Past the bound every examination
@@ -80,7 +89,7 @@ impl<'a> Scan<'a> {
       return None;
     }
     self.steps += 1;
-    if !within_bound(self.steps, self.s.len()) {
+    if !within_bound(self.steps, self.s.len(), self.bound) {
       self.exceeded = true;
       return None;
     }

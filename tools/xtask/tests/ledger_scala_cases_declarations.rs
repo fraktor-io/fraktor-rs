@@ -2,8 +2,13 @@
 //! The declaration scan of the ledger's Scala-case reader (#1183): what it counts on a line, the
 //! lexer before it, and the work bound it enforces.
 
-use ledger_scala_cases_domain::{declaration_lines, LineDeclarations};
+use ledger_scala_cases_domain::{LineDeclarations, StepsPerCharacter};
 use LineDeclarations::{Counted, Exceeded};
+
+/// The declarations of every line of `text`, read within the ledger's bound.
+fn declaration_lines(text: &str) -> Result<Vec<LineDeclarations>, String> {
+  ledger_scala_cases_domain::declaration_lines(text, StepsPerCharacter::LEDGER)
+}
 
 /// The declarations of a one-line source.
 fn count_declarations(line: &str) -> LineDeclarations {
@@ -138,4 +143,18 @@ fn marks_and_circled_letters_are_not_word_characters() {
     let interpolation = format!("val s = x{mark}\"\"\"${{ \"\"\" + y\n");
     assert_eq!(declaration_lines(&interpolation), Ok(vec![Counted(0)]), "U+{:04X}", mark as u32);
   }
+}
+
+/// Under a bound of one examination per character, a file without a quote is read, and the
+/// triple-quote pass stops on a file with one, because it examines a `"` again to tell it from a
+/// triple quote.
+#[test]
+fn a_tighter_bound_stops_the_triple_quote_pass() {
+  let tight = StepsPerCharacter::new(1).unwrap();
+  let read = |text: &str| ledger_scala_cases_domain::declaration_lines(text, tight);
+  assert_eq!(read("val a = 1\n"), Ok(vec![Counted(0)]));
+  assert_eq!(
+    read("val c = \"\"\"x\"\"\"\n"),
+    Err("the lexer examined more than 1 characters per character of the file".to_owned())
+  );
 }

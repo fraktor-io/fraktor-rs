@@ -4,29 +4,29 @@
 use alloc::{format, string::String, vec::Vec};
 
 use crate::{
-  bound::{within_bound, STEPS_PER_CHARACTER},
+  bound::{within_bound, StepsPerCharacter},
   chars::{is_alnum, is_space, is_word},
   keywords::HEADING_KEYWORDS,
 };
 
 /// The source with every triple-quoted string replaced by `""` and its line breaks, or why it
 /// cannot be read: a triple-quoted string that is not closed, opens inside an interpolated
-/// expression, or names a case or heading. The pass also stops when it would examine more than
-/// eight characters per character of the file; that guard fails closed and no known input
-/// reaches it. One pass tells comments, character literals, plain
+/// expression, or names a case or heading, or the pass would examine more characters than
+/// `bound` allows for the file. One pass tells comments, character literals, plain
 /// strings and triple-quoted strings apart, so a triple quote inside a comment or a plain string
 /// is not a delimiter.
-pub(crate) fn blank_triple_quoted(text: &[char]) -> Result<Vec<char>, String> {
-  let mut reader = Reader { text, steps: 0, exceeded: false };
+pub(crate) fn blank_triple_quoted(text: &[char], bound: StepsPerCharacter) -> Result<Vec<char>, String> {
+  let mut reader = Reader { text, bound: bound.get(), steps: 0, exceeded: false };
   let blanked = reader.blank();
   if reader.exceeded {
-    return Err(format!("the lexer examined more than {STEPS_PER_CHARACTER} characters per character of the file"));
+    return Err(format!("the lexer examined more than {} characters per character of the file", bound.get()));
   }
   blanked
 }
 
 struct Reader<'a> {
   text:     &'a [char],
+  bound:    usize,
   steps:    usize,
   exceeded: bool,
 }
@@ -39,7 +39,7 @@ impl Reader<'_> {
       return None;
     }
     self.steps += 1;
-    if !within_bound(self.steps, self.text.len()) {
+    if !within_bound(self.steps, self.text.len(), self.bound) {
       self.exceeded = true;
       return None;
     }

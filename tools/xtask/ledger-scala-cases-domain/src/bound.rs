@@ -1,11 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The work the declaration scan may spend on a line.
+//! The work a pass over the source may spend on its input.
 
-/// Character examinations the scan may spend per character of the line.
-pub(crate) const STEPS_PER_CHARACTER: usize = 8;
+/// Character examinations a pass may spend per character of its input: the triple-quote pass per
+/// character of the file, and the declaration scan per character of the line. A pass stops at the
+/// first examination past the bound, so the work on a file is linear in its length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepsPerCharacter(usize);
 
-/// Whether `steps` examinations stay within the bound for a line of `chars` characters: at most
-/// `STEPS_PER_CHARACTER` per character, rounded down to whole groups of that many steps.
-pub(crate) fn within_bound(steps: usize, chars: usize) -> bool {
-  steps / STEPS_PER_CHARACTER <= chars
+impl StepsPerCharacter {
+  /// The bound the ledger reads with. No line of the Pekko v2.0.0 sources needs more than six.
+  pub const LEDGER: Self = Self(8);
+
+  /// A bound of `steps` examinations per character; `None` for zero, which would allow none.
+  pub fn new(steps: usize) -> Option<Self> {
+    (steps > 0).then_some(Self(steps))
+  }
+
+  /// The number of examinations allowed per character.
+  pub fn get(self) -> usize {
+    self.0
+  }
 }
+
+/// Whether `steps` examinations stay within a bound of `steps_per_character` per character of an
+/// input of `chars` characters, rounded down to whole groups of `steps_per_character` steps.
+/// `steps_per_character` is never zero (`StepsPerCharacter::new`).
+pub(crate) fn within_bound(steps: usize, chars: usize, steps_per_character: usize) -> bool {
+  steps / steps_per_character <= chars
+}
+
+#[cfg(test)]
+#[path = "bound_test.rs"]
+mod tests;
