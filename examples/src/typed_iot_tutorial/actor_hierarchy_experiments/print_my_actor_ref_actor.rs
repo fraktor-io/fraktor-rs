@@ -9,7 +9,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 
-use super::record_event;
+use crate::typed_iot_tutorial::record_event;
 
 /// Actor that spawns `second-actor` on `printit` and records its path.
 pub struct PrintMyActorRefActor;

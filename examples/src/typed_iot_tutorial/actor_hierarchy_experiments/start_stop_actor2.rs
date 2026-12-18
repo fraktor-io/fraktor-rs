@@ -9,7 +9,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 
-use super::record_event;
+use crate::typed_iot_tutorial::record_event;
 
 /// Child actor that records its start and its `PostStop`.
 pub struct StartStopActor2;

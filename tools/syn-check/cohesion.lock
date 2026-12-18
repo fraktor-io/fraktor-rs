@@ -21,4 +21,3 @@ crates/fraktor-stream-testkit/src/testkit - 28 #1083
 crates/fraktor-stream-testkit/src/testkit graph 9 #1083
 crates/fraktor-testkit/src/test_kit test 6 #1084
 crates/fraktor-testkit-typed/src/behavior_test_kit - 34 #1084
-examples/src/typed_iot_tutorial device 8 #1084

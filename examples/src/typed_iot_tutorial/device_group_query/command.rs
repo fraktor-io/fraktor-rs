@@ -2,7 +2,7 @@
 
 //! Commands accepted by [`super::DeviceGroupQuery`].
 
-use super::RespondTemperature;
+use crate::typed_iot_tutorial::device::RespondTemperature;
 
 /// Commands accepted by the group query actor.
 #[derive(Clone, Debug, PartialEq)]
