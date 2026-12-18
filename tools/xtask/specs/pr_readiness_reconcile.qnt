@@ -4,26 +4,36 @@ module pr_readiness_reconcile {
   var warning: bool
   var summary: str
 
-  pure val failures = Set("readFailed", "writeDenied")
-  pure val repairs = Set("deferred", "rejected", "awaiting")
-  action finish(outcome: str): bool = all {
+  action finish(outcome: str, fatal: bool, repair: bool): bool = all {
     summary' = outcome,
-    code' = if (failures.contains(outcome)) 1 else 0,
-    warning' = repairs.contains(outcome),
+    code' = if (fatal) 1 else 0,
+    warning' = (repair and not(fatal)),
   }
-  action init = finish("")
-  action readFailed = finish("readFailed")
-  action writeDenied = finish("writeDenied")
-  action deferred = finish("deferred")
-  action rejected = finish("rejected")
-  action awaiting = finish("awaiting")
-  action complete = finish("complete")
-  action step = any { readFailed, writeDenied, deferred, rejected, awaiting, complete }
+  action init = finish("", false, false)
+  action readFailed = finish("readFailed", true, false)
+  action writeDenied = finish("writeDenied", true, true)
+  action deferred = finish("deferred", false, true)
+  action rejected = finish("rejected", false, true)
+  action awaiting = finish("awaiting", false, true)
+  action complete = finish("complete", false, false)
+
+  // A refusal concerns SHA 1. Only a fresh listing of the same PR on a new SHA proves movement.
+  action refused(heads: int -> int): bool = {
+    val current = heads.keys().exists(n => heads.get(n) == 1)
+    val seen = heads.keys().contains(1)
+    val result = if (current) "refusedCurrent" else if (seen) "refusedStale" else "refusedMissing"
+    finish(result, current or not(seen), true)
+  }
+  action refusedCurrent = refused(Map(1 -> 1))
+  action refusedStale = refused(Map(1 -> 2))
+  action refusedMissing = refused(Map())
+  action step = any {
+    readFailed, writeDenied, deferred, rejected, awaiting, complete, refusedCurrent, refusedStale, refusedMissing,
+  }
 
   val safe = and {
-    (code != 0) == summary.in(failures),
-    summary.in(repairs) implies (warning and code == 0),
-    summary == "complete" implies not(warning),
+    (code != 0) == summary.in(Set("readFailed", "writeDenied", "refusedCurrent", "refusedMissing")),
+    warning == summary.in(Set("deferred", "rejected", "awaiting", "refusedStale")),
   }
 
   run outcomesTest = init.then(readFailed)
@@ -32,5 +42,8 @@ module pr_readiness_reconcile {
     .then(all { assert(safe and warning), rejected })
     .then(all { assert(safe and warning), awaiting })
     .then(all { assert(safe and warning), complete })
-    .then(all { assert(safe and code == 0), init })
+    .then(all { assert(safe and code == 0), refusedCurrent })
+    .then(all { assert(safe and code == 1), refusedStale })
+    .then(all { assert(safe and warning and code == 0), refusedMissing })
+    .then(all { assert(safe and code == 1), init })
 }

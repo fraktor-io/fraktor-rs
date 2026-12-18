@@ -7,7 +7,7 @@ use quint_connect::{
 };
 use serde_json::{json, Value};
 
-use crate::{block, graph, pr, Run};
+use crate::{block, graph, list, pr, sha, Run};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 struct Report {
@@ -31,11 +31,33 @@ fn unpublished(size: usize) -> Run {
   run
 }
 
+fn move_head(r: &Run) {
+  let mut moved = list(1);
+  moved[0][0]["head"]["sha"] = json!(sha(2));
+  let mut body = graph(1);
+  pr(&mut body, 1)["headRefOid"] = json!(sha(2));
+  pr(&mut body, 1)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(2));
+  r.set("list2", moved);
+  r.set("graph2", body);
+}
+
 impl Cli {
+  fn refusal(&self, status: u16, setup: impl FnOnce(&Run)) {
+    let run = unpublished(1);
+    fs::write(run.0.join("post0"), format!("stderr:gh: HTTP {status}")).unwrap();
+    setup(&run);
+    self.observe(&run);
+    assert_eq!(run.log("post").lines().count(), 1, "a refused write was retried");
+    assert!(run.log("accepted").is_empty(), "GitHub accepted a refused write");
+  }
+
   fn observe(&self, run: &Run) {
     let code = run.exit_code("workflow_run", json!({"action":"completed"}));
     let summary = run.log("summary");
     let outcome = [
+      ("write refused (Current)", "refusedCurrent"),
+      ("write refused (Stale)", "refusedStale"),
+      ("write refused (Unverified)", "refusedMissing"),
       ("Fatal GitHub request failure (Write)", "writeDenied"),
       ("Listing or prior status unavailable", "readFailed"),
       ("not sent", "deferred"),
@@ -75,6 +97,9 @@ impl Driver for Cli {
         self.observe(&r);
         assert!(r.log("accepted").is_empty(), "GitHub accepted a denied write");
       },
+      refusedCurrent => self.refusal(404, |_| {}),
+      refusedStale => self.refusal(422, move_head),
+      refusedMissing => self.refusal(422, |r| r.set("list2", list(0))),
       deferred => self.observe(&unpublished(138)),
       rejected => {
         let r = unpublished(1);
@@ -120,14 +145,24 @@ fn missing_gh_is_fatal() {
 
 #[test]
 fn replays_reconcile_outcomes() {
-  for action in ["complete", "readFailed", "deferred", "rejected", "awaiting", "writeDenied"] {
+  for action in [
+    "complete",
+    "readFailed",
+    "deferred",
+    "rejected",
+    "awaiting",
+    "writeDenied",
+    "refusedCurrent",
+    "refusedStale",
+    "refusedMissing",
+  ] {
     replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
   }
 }
 
 #[test]
 fn rejects_wrong_exit_codes() {
-  for (action, wrong_code) in [("readFailed", 0), ("deferred", 1)] {
+  for (action, wrong_code) in [("readFailed", 0), ("deferred", 1), ("refusedCurrent", 0), ("refusedStale", 1)] {
     let clean = Rc::default();
     replay(action, None, Rc::clone(&clean)).unwrap();
     let seen = Rc::default();
@@ -149,4 +184,34 @@ fn first_write_denial_survives_reread_and_correction() {
   assert!(r.log("accepted").contains("state=pending"));
   assert_eq!(code, 1, "a later correction hid the first 403");
   assert!(r.log("summary").contains("Fatal GitHub request failure (Write)"));
+}
+
+#[test]
+fn refused_writes_on_current_heads_fail() {
+  let mut codes = Vec::new();
+  for status in ["Not Found (HTTP 404)", "Validation Failed (HTTP 422)"] {
+    let r = unpublished(2);
+    fs::write(r.0.join("post-default"), format!("stderr:gh: {status}")).unwrap();
+    codes.push(r.exit_code("workflow_run", json!({"action":"completed"})));
+    assert!(r.log("accepted").is_empty());
+    assert!(r.log("post").lines().count() >= 2);
+  }
+  assert_eq!(codes, [1, 1], "current-head refusals (404, 422)");
+}
+
+#[test]
+fn movement_does_not_excuse_a_refusal_on_a_shared_head() {
+  let r = unpublished(1);
+  fs::write(r.0.join("post0"), "stderr:gh: HTTP 422").unwrap();
+  let mut members = list(2);
+  let mut body = graph(2);
+  for (n, head) in [(1, 2), (2, 1)] {
+    members[0][n - 1]["head"]["sha"] = json!(sha(head));
+    pr(&mut body, n)["headRefOid"] = json!(sha(head));
+    pr(&mut body, n)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(head));
+  }
+  r.set("list2", members);
+  r.set("graph2", body);
+  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 1);
+  assert!(r.log("summary").contains("write refused (Current)"));
 }
