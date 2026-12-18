@@ -19,11 +19,11 @@
 mod command;
 mod command_kind;
 mod deregistered;
+pub(crate) mod erased;
 mod id;
 mod listing;
 mod receptionist_value;
 mod registered;
-pub(crate) mod service;
 mod service_key;
 mod service_key_id;
 

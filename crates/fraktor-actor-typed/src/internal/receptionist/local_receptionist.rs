@@ -27,7 +27,7 @@ use crate::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
   context::ActorContext,
   receptionist::{
-    service::ServiceInstance, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKeyId,
+    erased::ServiceInstance, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKeyId,
   },
 };
 

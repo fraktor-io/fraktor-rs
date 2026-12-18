@@ -18,7 +18,7 @@
 
 use crate::{
   actor_ref::ActorRef,
-  receptionist::{service::ServiceInstance, ServiceKey, ServiceKeyId},
+  receptionist::{erased::ServiceInstance, ServiceKey, ServiceKeyId},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -19,7 +19,7 @@
 use crate::{
   actor_ref::ActorRef,
   receptionist::{
-    service::{ServiceInstance, ServiceRegistration},
+    erased::{ServiceInstance, ServiceRegistration},
     ServiceKey, ServiceKeyId,
   },
 };
