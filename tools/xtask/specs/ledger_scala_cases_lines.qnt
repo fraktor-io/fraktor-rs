@@ -4,10 +4,10 @@ module ledger_scala_cases_lines {
   // examinations per character.
   type File = { scenario: str, bound: int }
   // What `xtask ledger-scala-cases lines` reports: for each line read, in order, what it opens
-  // (`plain`, `heading`, `case`) or binds (`bind-literal` for a name bound to one string literal,
-  // `bind-other` otherwise), and why reading stops, if it does: `unread` (a declaration this
-  // parser does not read), `scan-bound` or `reader-bound` (a pass examined more than the bound
-  // allows), at line `unreadLine`.
+  // (`plain`, `heading-must` or `heading-should` after the heading's keyword, `case`) or binds
+  // (`bind-literal` for a name bound to one string literal, `bind-other` otherwise), and why
+  // reading stops, if it does: `unread` (a declaration this parser does not read), `scan-bound` or
+  // `reader-bound` (a pass examined more than the bound allows), at line `unreadLine`.
   type Verdict = { kinds: List[str], unread: str, unreadLine: int }
 
   pure val LEDGER_BOUND = 8
@@ -28,31 +28,31 @@ module ledger_scala_cases_lines {
   // over lines, the two bounds, and a line listed before the budget stops at it. A heading
   // inside a heading is read line by line: refusing it is the fold's rule, not a line's.
   pure val SCENARIOS = Map(
-    "shape" -> read(["plain", "bind-literal", "heading", "case", "plain", "plain"]),
-    "should-tagged" -> read(["plain", "heading", "case", "plain", "plain"]),
-    "concat-within" -> read(["plain", "heading", "case", "plain", "plain"]),
-    "variable-heading" -> read(["plain", "heading", "case", "plain", "plain"]),
+    "shape" -> read(["plain", "bind-literal", "heading-must", "case", "plain", "plain"]),
+    "should-tagged" -> read(["plain", "heading-should", "case", "plain", "plain"]),
+    "concat-within" -> read(["plain", "heading-must", "case", "plain", "plain"]),
+    "variable-heading" -> read(["plain", "heading-should", "case", "plain", "plain"]),
     "when-heading" -> stop(["plain"], "unread", 2),
-    "pending" -> stop(["plain", "heading"], "unread", 3),
-    "interpolated" -> stop(["plain", "heading"], "unread", 3),
+    "pending" -> stop(["plain", "heading-must"], "unread", 3),
+    "interpolated" -> stop(["plain", "heading-must"], "unread", 3),
     "it-should-word" -> stop(["plain"], "unread", 2),
-    "dense-line" -> stop(["plain", "heading"], "scan-bound", 3),
-    "space-run" -> read(["plain", "heading", "case", "plain", "plain", "plain", "plain"]),
-    "tagged-space-run" -> read(["plain", "heading", "case", "plain", "plain"]),
+    "dense-line" -> stop(["plain", "heading-must"], "scan-bound", 3),
+    "space-run" -> read(["plain", "heading-must", "case", "plain", "plain", "plain", "plain"]),
+    "tagged-space-run" -> read(["plain", "heading-must", "case", "plain", "plain"]),
     "triple-binding" -> read(["plain", "bind-other", "plain"]),
     "brace-next-line" -> stop(["plain", "plain"], "unread", 3),
-    "plus-next-line" -> stop(["plain", "heading", "plain"], "unread", 4),
-    "in-next-line" -> stop(["plain", "heading", "plain"], "unread", 4),
-    "residual-keyword" -> stop(["plain", "heading"], "unread", 3),
+    "plus-next-line" -> stop(["plain", "heading-must", "plain"], "unread", 4),
+    "in-next-line" -> stop(["plain", "heading-must", "plain"], "unread", 4),
+    "residual-keyword" -> stop(["plain", "heading-must"], "unread", 3),
     "residual-declaration" -> stop(["plain"], "unread", 2),
-    "two-sites-in-case" -> stop(["plain", "heading"], "unread", 3),
-    "tagged-in-run" -> stop(["plain", "heading"], "unread", 3),
-    "nested-heading" -> read(["plain", "heading", "heading", "case", "plain", "plain", "plain"]),
+    "two-sites-in-case" -> stop(["plain", "heading-must"], "unread", 3),
+    "tagged-in-run" -> stop(["plain", "heading-must"], "unread", 3),
+    "nested-heading" -> read(["plain", "heading-must", "heading-must", "case", "plain", "plain", "plain"]),
     "carry-past-bound" -> stop(["plain", "plain"], "reader-bound", 2),
   )
 
   pure def verdict(f: File): Verdict =
-    if (f.scenario == "tagged-in-run" and f.bound == TIGHT_READER_BOUND) stop(["plain", "heading"], "reader-bound", 3)
+    if (f.scenario == "tagged-in-run" and f.bound == TIGHT_READER_BOUND) stop(["plain", "heading-must"], "reader-bound", 3)
     else SCENARIOS.get(f.scenario)
 
   pure def at(name: str): File = { scenario: name, bound: LEDGER_BOUND }
@@ -94,7 +94,7 @@ module ledger_scala_cases_lines {
   action init = visit(0)
   action step = visit((index + 1) % cases.length())
 
-  pure val KINDS = Set("plain", "heading", "case", "bind-literal", "bind-other")
+  pure val KINDS = Set("plain", "heading-must", "heading-should", "case", "bind-literal", "bind-other")
   pure val STOPS = Set("unread", "scan-bound", "reader-bound")
   val covered = and {
     SCENARIOS.keys().forall(n => cases.indices().exists(i => cases[i].scenario == n)),
@@ -119,6 +119,6 @@ module ledger_scala_cases_lines {
   }
 
   run linesTest = init
-    .then(all { assert(result == read(["plain", "bind-literal", "heading", "case", "plain", "plain"])), step })
+    .then(all { assert(result == read(["plain", "bind-literal", "heading-must", "case", "plain", "plain"])), step })
     .then(all { assert(result.unread == ""), step })
 }

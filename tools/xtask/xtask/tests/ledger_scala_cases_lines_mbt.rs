@@ -108,15 +108,16 @@ fn body(name: &str, mutant: Mutant) -> Vec<String> {
 
 /// The kind of each line the CLI read, as the trace names it.
 fn kinds(read: &Value) -> Value {
-  let kinds: Vec<&str> = read["lines"]
+  let kinds: Vec<String> = read["lines"]
     .as_array()
     .unwrap()
     .iter()
     .map(|line| match (line["kind"].as_str().unwrap(), &line["binding"]) {
-      | ("plain", Value::Null) => "plain",
-      | ("plain", binding) if binding[1].is_null() => "bind-other",
-      | ("plain", _) => "bind-literal",
-      | (kind, _) => kind,
+      | ("plain", Value::Null) => "plain".to_owned(),
+      | ("plain", binding) if binding[1].is_null() => "bind-other".to_owned(),
+      | ("plain", _) => "bind-literal".to_owned(),
+      | ("heading", _) => format!("heading-{}", line["keyword"].as_str().unwrap()),
+      | (kind, _) => kind.to_owned(),
     })
     .collect();
   json!(kinds)
