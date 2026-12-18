@@ -23,7 +23,7 @@ use core::any::{self, Any, TypeId};
 use core::fmt;
 use core::marker::PhantomData;
 
-use crate::kernel::routing::{ConsistentHashKey, ConsistentHashable};
+use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]

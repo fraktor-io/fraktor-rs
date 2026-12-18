@@ -23,7 +23,7 @@ use crate::kernel::{
   actor::supervision::{Directive, RestartLimit, RestartWindow, SupervisorStrategy},
   actor::{PoolKind, Props},
   dispatch::DEFAULT_DISPATCHER_ID,
-  routing::{ConsistentHashMapping, Resizer},
+  routing::{consistent_hashing::ConsistentHashMapping, Resizer},
   sync::Arc,
 };
 
