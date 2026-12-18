@@ -15,9 +15,10 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, main_push_fault, should_run_workflows, Layout, MainPushConcurrency, MainPushFault,
-  Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS,
-  LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
+  accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence,
+  MainCadenceFault, MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK,
+  EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, MAIN_PUSH_CANCEL,
+  MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -244,6 +245,7 @@ fn validate(needs: Option<Value>) -> Check {
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   issue_readers(&ci, &caller)?;
+  main_cadence(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
     gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
@@ -319,6 +321,46 @@ fn validate(needs: Option<Value>) -> Check {
     }
   }
   Ok(())
+}
+
+// ci.yml runs the heavy checks on main every hour, and a push to main runs only main-smoke.yml (#1217).
+fn main_cadence(ci: &Value) -> Check {
+  let smoke: Value = fs::read(".github/workflows/main-smoke.yml")
+    .ok()
+    .and_then(|raw| pr_signal_yaml::parse(&raw).ok())
+    .unwrap_or_default();
+  let jobs = &smoke["jobs"];
+  let hosted = |job: &Value| {
+    job["runs-on"] == "ubuntu-latest"
+      && job.as_object().is_some_and(|keys| {
+        keys.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
+      })
+  };
+  let gates = &ci["jobs"]["fast-gates"];
+  let smoke_shape = smoke["on"] == json!({ "push": { "branches": ["main"] } })
+    && jobs.as_object().is_some_and(|names| {
+    names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name))
+  }) && SMOKE_JOBS.iter().all(|name| hosted(&jobs[*name]))
+    && steps_match(&jobs["build"], SMOKE_BUILD)
+    && jobs["fast-gates"]["steps"] == gates["steps"]
+    && jobs["fast-gates"]["env"] == gates["env"];
+  let fault = main_cadence_fault(&MainCadence {
+    heavy_on_push: ci["on"].get("push").is_some(),
+    heavy_hourly: ci["on"]["schedule"] == json!([{ "cron": HEAVY_SCHEDULE }]),
+    smoke_shape,
+  });
+  match fault {
+    | None => Ok(()),
+    | Some(MainCadenceFault::HeavyOnPush) => {
+      Err("ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)".into())
+    },
+    | Some(MainCadenceFault::NoHourlySchedule) => {
+      Err("ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)".into())
+    },
+    | Some(MainCadenceFault::SmokeGrown) => {
+      Err("main-smoke.yml: the smoke test must run only the build and the fast gates, on ubuntu-latest, on a push to main (#1217)".into())
+    },
+  }
 }
 
 // A push to main must never end as cancelled: GitHub keeps one pending run per concurrency group (#1217).
@@ -408,7 +450,7 @@ fn events(name: &str, doc: &Value) -> bool {
     if pr["types"] != json!(["opened", "synchronize", "reopened", "ready_for_review"])
       || (name == "ci.yml" && pr["branches-ignore"] != json!(["main"]))
       || (name != "ci.yml" && on["merge_group"]["types"] != json!(["checks_requested"]))
-      || (matches!(name, "ci.yml" | "lean-verify.yml") && on["push"]["branches"] != json!(["main"]))
+      || (name == "lean-verify.yml" && on["push"]["branches"] != json!(["main"]))
       || (matches!(name, "quint-verify.yml" | "main-pr-ci.yml") && on.get("push").is_some())
     {
       return false;

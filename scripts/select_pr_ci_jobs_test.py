@@ -691,13 +691,12 @@ class CiWorkflowWiringTests(unittest.TestCase):
     def _runs(self, job: str, context: dict[str, str | None]) -> bool:
         return evaluate_if(self.jobs[job]["if"], context)
 
-    def test_selector_runs_for_pr_and_merge_group_and_push_uses_paths_ignore(self) -> None:
+    def test_selector_runs_for_pr_and_merge_group_and_main_runs_hourly(self) -> None:
         selector = self.jobs[SELECTOR]
         for event, ref, expected in (
             ("pull_request", "refs/pull/1/merge", True),
             ("merge_group", "refs/heads/gh-readonly-queue/main/pr-1", True),
-            ("push", "refs/heads/main", False),
-            ("push", "refs/heads/dev", False),
+            ("schedule", "refs/heads/main", False),
             ("workflow_dispatch", "refs/heads/main", False),
         ):
             context = {**_context(event, None, "all", ref=ref), "success()": "true"}
@@ -705,8 +704,8 @@ class CiWorkflowWiringTests(unittest.TestCase):
         on = self.workflow[True]
         self.assertNotIn("paths", on["pull_request"] or {})
         self.assertNotIn("paths-ignore", on["pull_request"] or {})
-        push_ignored = set((on["push"] or {}).get("paths-ignore") or ())
-        self.assertTrue({"docs/**/*.md", "website/**", "tools/doc-semantic-verify/**", "README.md"} <= push_ignored)
+        self.assertNotIn("push", on)
+        self.assertEqual(on["schedule"], [{"cron": "17 * * * *"}])
         self.assertEqual(
             selector["outputs"],
             {job: f"${{{{ steps.select.outputs.{job} }}}}" for job in (*mod.HEAVY_JOBS, mod.DOCS_ONLY)},

@@ -2,8 +2,9 @@
 #![no_std]
 mod contract;
 pub use contract::{
-  Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, IGNORED_TESTS, ISSUE_READERS,
-  LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE, SONAR, TESTS,
+  Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE,
+  IGNORED_TESTS, ISSUE_READERS, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, ROUTE, SELECT, SELECTED, SINGLE,
+  SMOKE_BUILD, SMOKE_JOBS, SONAR, TESTS,
 };
 
 /// One action and one event valuation, checked universally by the workflow reader.
@@ -46,7 +47,12 @@ pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
     revision_length: revision.len(),
     lower_hex: revision.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
     cache_write: cache || policy.cache_write,
-    push: if cache { event == "github.event_name == 'push'" } else { policy.push },
+    // A cache is written only by a run on main: main-smoke.yml on push, ci.yml on its hourly schedule (#1217).
+    push: if cache {
+      event == "github.event_name == 'push'" || event == "github.event_name == 'schedule'"
+    } else {
+      policy.push
+    },
     main: if cache { reference == "github.ref == 'refs/heads/main'" } else { policy.main },
     ..*policy
   })
@@ -89,6 +95,38 @@ pub fn main_push_fault(c: &MainPushConcurrency) -> Option<MainPushFault> {
     Some(MainPushFault::CancelsMainPush)
   } else if !c.group_reviewed {
     Some(MainPushFault::GroupChanged)
+  } else {
+    None
+  }
+}
+
+/// How main is checked, as check-workflows read ci.yml and main-smoke.yml (#1217).
+pub struct MainCadence {
+  pub heavy_on_push: bool,
+  pub heavy_hourly: bool,
+  pub smoke_shape: bool,
+}
+
+/// Why the split between the hourly heavy checks and the push smoke test broke (#1217).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MainCadenceFault {
+  /// ci.yml starts on a push to main again, so each merge runs every heavy job.
+  HeavyOnPush,
+  /// ci.yml lacks the hourly schedule, so main gets no heavy check.
+  NoHourlySchedule,
+  /// main-smoke.yml runs more than the build and the fast gates on GitHub's runners, or not only on a push to main.
+  SmokeGrown,
+}
+
+/// Accept only heavy checks off push and on the hourly schedule, and a smoke test of the build and the fast gates;
+/// otherwise name the first fault.
+pub fn main_cadence_fault(c: &MainCadence) -> Option<MainCadenceFault> {
+  if c.heavy_on_push {
+    Some(MainCadenceFault::HeavyOnPush)
+  } else if !c.heavy_hourly {
+    Some(MainCadenceFault::NoHourlySchedule)
+  } else if !c.smoke_shape {
+    Some(MainCadenceFault::SmokeGrown)
   } else {
     None
   }

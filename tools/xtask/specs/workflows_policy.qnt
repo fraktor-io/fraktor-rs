@@ -4,7 +4,8 @@ module workflows_policy {
     push: true, main: true, digits: 40, pr: "pr", mq: "mq", fork: "hosted",
     gate: true, outputs: true, needs: 2, guard: true, tests: "success", lints: "success",
     producers: Set("tests","lints"), receipts: 2,
-    block: true, sha: true, cancelReviewed: true, groupReviewed: true }
+    block: true, sha: true, cancelReviewed: true, groupReviewed: true,
+    heavyOnPush: false, heavyHourly: true, smokeShape: true, smokeSha: true }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -23,7 +24,11 @@ module workflows_policy {
     clean.with("scenario","unguarded").with("block",false),
     clean.with("scenario","unsharded").with("sha",false),
     clean.with("scenario","cancelling").with("cancelReviewed",false),
-    clean.with("scenario","regrouped").with("groupReviewed",false)
+    clean.with("scenario","regrouped").with("groupReviewed",false),
+    clean.with("scenario","heavy-push").with("heavyOnPush",true),
+    clean.with("scenario","unscheduled").with("heavyHourly",false),
+    clean.with("scenario","bloated").with("smokeShape",false),
+    clean.with("scenario","smoke-unsharded").with("smokeSha",false)
   ]
   var index: int
   var scenario: str
@@ -33,7 +38,8 @@ module workflows_policy {
     v.digits == 40, v.pr == "pr", v.mq == "mq", v.fork == "hosted", v.gate, v.outputs,
     v.needs == 2, v.guard, v.tests == "success", v.lints == "success",
     v.producers == Set("tests","lints"), v.receipts == 2,
-    v.block, v.sha, v.cancelReviewed, v.groupReviewed
+    v.block, v.sha, v.cancelReviewed, v.groupReviewed,
+    not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha
   }
   action visit(i: int): bool = all {
     index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i])

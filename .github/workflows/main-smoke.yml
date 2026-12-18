@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Main Smoke
+
+# A push to main runs only this light smoke test on GitHub's runners: the
+# build and the fast gates (#1217). ci.yml runs the heavy checks on main once
+# an hour. Each push takes a group of its own commit and is never cancelled,
+# because a shared group ends a replaced pending run as cancelled.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ format('main-smoke-{0}', github.sha) }}
+  cancel-in-progress: false
+
+env:
+  FRAKTOR_TEST_TIME_FACTOR: "3"
+  MBT_BASE_SHA: ${{ github.event.before }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: cargo build
+        run: cargo build --locked --workspace --all-targets
+
+  # The steps are ci.yml's fast-gates steps; check-workflows keeps them equal.
+  fast-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      # The gates that compare with a base (check_direct_spin_mutex.py,
+      # check_changed_origins.py, spec_port_gaps_guard.py) read the test
+      # merge's first parent on a pull_request and MBT_BASE_SHA otherwise.
+      # In check, earlier steps fetched them; a gate that finds no base
+      # compares with nothing, so this job fetches them itself.
+      - name: Fetch the commits the gates compare with
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == merge_group ]]; then
+            git fetch --no-tags --depth=100 origin "$GITHUB_SHA"
+          else
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          fi
+          if [[ -n "$MBT_BASE_SHA" && "$MBT_BASE_SHA" != 0000000000000000000000000000000000000000 ]] \
+            && ! git cat-file -e "${MBT_BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$MBT_BASE_SHA"
+          fi
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+      # check runs cargo fmt; a Draft PR, which skips check, runs it here (#640).
+      - name: cargo fmt
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: cargo fmt --check
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@f7401a3e56130fb5881711a1bd820474a0af7dc2 # aislop-check-v13
+      - name: npm ci
+        run: npm ci
+      - name: Pekko source
+        run: bash tools/pekko-source/prepare_pekko_source.sh
+      # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
+      # via the same script contributors run locally (`check:aislop` stays its own step
+      # so prepare_pekko_source_test.py verifies its placement after `npm ci`).
+      - name: Fast gates (python, ledger, license, hygiene)
+        run: bash scripts/check_fast_gates.sh --skip-aislop
+      - name: Install pinned cargo-deny (#2675)
+        shell: bash
+        run: |
+          version="0.20.2"
+          case "$(uname -m)" in
+            x86_64)
+              target="x86_64-unknown-linux-musl"
+              sha256="9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f"
+              ;;
+            aarch64|arm64)
+              target="aarch64-unknown-linux-musl"
+              sha256="995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d"
+              ;;
+            *)
+              echo "::error::Unsupported architecture for cargo-deny: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          archive="$RUNNER_TEMP/cargo-deny.tar.gz"
+          bin_dir="$RUNNER_TEMP/cargo-deny-bin"
+          mkdir -p "$bin_dir"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${version}/cargo-deny-${version}-${target}.tar.gz"
+          echo "${sha256}  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$bin_dir" --strip-components=1 "cargo-deny-${version}-${target}/cargo-deny"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+      - name: Dependency licenses (#2675)
+        run: |
+          python3 scripts/check_cargo_deny_licenses_test.py
+          python3 scripts/check_cargo_deny_licenses.py
+      # Keep this step last and without an `if`: it runs only when every step
+      # before it passed, and Fraktor CI Gate requires its outcome.
+      - name: check:aislop
+        id: aislop
+        run: npm run check:aislop
