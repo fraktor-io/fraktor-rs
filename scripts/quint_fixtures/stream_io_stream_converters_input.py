@@ -3,7 +3,17 @@
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
-READ = ("initPending", "pulled", "detached", "acksSent", "pendingAcks", "chunksTaken", "chunksDropped", "stageAlive", "readerResult")
+READ = (
+    "initPending",
+    "pulled",
+    "detached",
+    "acksSent",
+    "pendingAcks",
+    "chunksTaken",
+    "chunksDropped",
+    "stageAlive",
+    "readerResult",
+)
 
 
 def reader(field, state):
