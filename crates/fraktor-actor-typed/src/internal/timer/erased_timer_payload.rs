@@ -20,7 +20,7 @@ use alloc::{boxed::Box, sync::Arc};
 use core::any::Any;
 
 /// Holds a scheduled timer message with its cloning function so one
-/// [`ActorTimers`](crate::internal::timer::ActorTimers) instance can serve
+/// [`ActorTimers`](crate::internal::timer::actor::ActorTimers) instance can serve
 /// both outer and inner message types in a heterogeneous interceptor stack.
 #[derive(Clone)]
 pub(crate) struct ErasedTimerPayload {

@@ -29,8 +29,9 @@ use fraktor_stream_kernel_domain::{
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
 
-use super::{FailureLog, MapAsyncHolder, MapAsyncStatus, StageFuture};
+use super::{MapAsyncHolder, MapAsyncStatus};
 use crate::{
+  async_map::{FailureLog, StageFuture},
   async_time::protocol_failure,
   kernel::{
     attributes::SupervisionStrategyAttribute,
