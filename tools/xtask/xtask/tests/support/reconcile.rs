@@ -12,6 +12,7 @@ use crate::{block, graph, list, pr, sha, Run};
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 struct Report {
   code: i32,
+  attempts: usize,
   warning: bool,
   summary: String,
 }
@@ -42,9 +43,18 @@ fn move_head(r: &Run) {
 }
 
 impl Cli {
-  fn write(&self, status: u16, oid: u16) {
+  fn write(&self, status: u16, oid: u16, secondary: bool, responses: usize) {
     let run = unpublished(1);
-    fs::write(run.0.join("post0"), format!("http:{status}")).unwrap();
+    let suffix = if secondary {
+      ":1:secondary"
+    } else if status == 429 {
+      ":1"
+    } else {
+      ""
+    };
+    for index in 0..responses {
+      fs::write(run.0.join(format!("post{index}")), format!("http:{status}{suffix}")).unwrap();
+    }
     match oid {
       | 0 => run.set("list2", list(0)),
       | 1 => {},
@@ -52,8 +62,9 @@ impl Cli {
       | _ => panic!("unexpected PR head {oid}"),
     }
     self.observe(&run);
-    assert_eq!(run.log("post").lines().count(), 1, "status {status} was retried");
-    assert_eq!(run.log("accepted").lines().count(), usize::from((200..300).contains(&status)), "HTTP {status}");
+    let mut report = self.seen.borrow_mut();
+    report.attempts = run.log("post").lines().count();
+    assert_eq!(run.log("accepted").lines().count(), usize::from(report.summary == "published"), "HTTP {status}");
   }
 
   fn observe(&self, run: &Run) {
@@ -75,7 +86,12 @@ impl Cli {
     .find_map(|(marker, outcome)| summary.contains(marker).then_some(outcome))
     .unwrap_or_else(|| panic!("unexpected job summary: {summary}"));
     let warning = run.log("stdout").lines().any(|line| line.starts_with("::warning::"));
-    self.seen.replace(Report { code: self.override_code.unwrap_or(code), warning, summary: outcome.into() });
+    self.seen.replace(Report {
+      attempts: 0,
+      code: self.override_code.unwrap_or(code),
+      warning,
+      summary: outcome.into(),
+    });
   }
 }
 
@@ -103,7 +119,7 @@ impl Driver for Cli {
         self.observe(&r);
         assert!(r.log("accepted").is_empty(), "GitHub accepted a denied write");
       },
-      write(status: u16, oid: u16) => self.write(status, oid),
+      write(status: u16, oid: u16, secondary: bool, repeats: usize) => self.write(status, oid, secondary, repeats),
       deferred => self.observe(&unpublished(138)),
       rejected => {
         let r = unpublished(1);
@@ -153,7 +169,20 @@ fn replays_reconcile_outcomes() {
     replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
   }
   for (status, oid) in [(199, 1), (200, 1), (201, 1), (299, 1), (300, 1), (422, 0)].into_iter().chain(refusal_cases()) {
-    let action = format!("write(Set({status}),Set({oid}))");
+    let action = format!("write(Set({status}),Set({oid}),Set(false),Set(3))");
+    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
+  }
+  for (status, secondary, count, oid) in [
+    (403, true, 1, 1),
+    (403, true, 3, 1),
+    (403, true, 3, 2),
+    (429, false, 2, 1),
+    (502, false, 1, 1),
+    (503, false, 2, 1),
+    (504, false, 1, 1),
+    (500, false, 1, 1),
+  ] {
+    let action = format!("write(Set({status}),Set({oid}),Set({secondary}),Set({count}))");
     replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
   }
 }
@@ -167,7 +196,7 @@ fn rejects_wrong_exit_codes() {
   reject_exit("readFailed", 0);
   reject_exit("deferred", 1);
   for (status, oid) in refusal_cases() {
-    reject_exit(&format!("write(Set({status}),Set({oid}))"), i32::from(oid == 2));
+    reject_exit(&format!("write(Set({status}),Set({oid}),Set(false),Set(3))"), i32::from(oid == 2));
   }
 }
 
@@ -200,7 +229,7 @@ fn first_write_denial_survives_reread_and_correction() {
 #[test]
 fn refused_writes_on_current_heads_fail() {
   let mut codes = Vec::new();
-  let statuses = [100, 300, 400, 401, 403, 404, 409, 410, 422, 429, 500, 503, 599];
+  let statuses = [100, 300, 400, 401, 403, 404, 409, 410, 422, 500, 599];
   for status in statuses {
     let r = unpublished(2);
     fs::write(r.0.join("post-default"), format!("stderr:gh: Request failed (HTTP {status})")).unwrap();
@@ -209,6 +238,30 @@ fn refused_writes_on_current_heads_fail() {
     assert_eq!(r.log("post").lines().count(), 2, "HTTP {status} should block both SHAs");
   }
   assert_eq!(codes, vec![1; statuses.len()], "current-head refusals {statuses:?}");
+}
+
+#[test]
+fn retryable_refusals_stop_after_three_posts() {
+  for response in ["http:429:1", "http:403:1:secondary", "http:502", "stderr:gh: HTTP 503", "http:504"] {
+    let r = unpublished(1);
+    for index in 0..3 {
+      fs::write(r.0.join(format!("post{index}")), response).unwrap();
+    }
+    let code = r.exit_code("workflow_run", json!({"action":"completed"}));
+    assert_eq!(r.log("post").lines().count(), 3, "{response} attempts");
+    assert_eq!(code, 1, "{response} exhausted");
+    assert!(r.log("summary").contains("write refused (Current)"));
+    assert!(r.log("accepted").is_empty());
+  }
+}
+
+#[test]
+fn retry_after_beyond_budget_keeps_the_refusal() {
+  let r = unpublished(1);
+  fs::write(r.0.join("post0"), "http:429:600").unwrap();
+  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 1);
+  assert_eq!(r.log("post").lines().count(), 1);
+  assert!(r.log("summary").contains("write refused (Current)"));
 }
 
 #[test]

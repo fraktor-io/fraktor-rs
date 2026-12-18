@@ -59,13 +59,22 @@ fn main() {
     eprintln!("{message}");
     process::exit(1);
   }
-  let http = response.strip_prefix("http:").map(|s| s.parse::<u16>().unwrap());
+  let mut parts = response.split(':');
+  let http = (parts.next() == Some("http")).then(|| parts.next().unwrap().parse::<u16>().unwrap());
   if let Some(code) = http {
     if args.iter().any(|a| a == "--include") {
-      print!("HTTP/2.0 {code} Response\r\nContent-Type: application/json\r\n\r\n");
+      print!("HTTP/2.0 {code} Response\r\nContent-Type: application/json\r\n");
+      if let Some(delay) = parts.next() {
+        print!("Retry-After: {delay}\r\n");
+      }
+      print!("\r\n");
     }
     if !(200..300).contains(&code) {
-      println!("{{}}");
+      if parts.next() == Some("secondary") {
+        println!("{{\"message\":\"You have exceeded a secondary rate limit.\"}}");
+      } else {
+        println!("{{}}");
+      }
       process::exit(i32::from(code >= 400));
     }
   }
