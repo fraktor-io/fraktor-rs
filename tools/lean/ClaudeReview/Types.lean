@@ -20,54 +20,28 @@ set_option maxRecDepth 2048
 
 namespace claude_review_domain
 
-/-- [claude_review_domain::Trigger]
-    Source: 'claude-review-domain/src/lib.rs', lines 14:0-18:1
-    Visibility: public -/
-@[discriminant isize]
-inductive Trigger where
-| Opened : Trigger
-| ReadyForReview : Trigger
-| Comment : Trigger
-
-/-- [claude_review_domain::Association]
-    Source: 'claude-review-domain/src/lib.rs', lines 22:0-27:1
-    Visibility: public -/
-@[discriminant isize]
-inductive Association where
-| Owner : Association
-| Member : Association
-| Collaborator : Association
-| Other : Association
-
 /-- [claude_review_domain::Decision]
-    Source: 'claude-review-domain/src/lib.rs', lines 30:0-39:1
+    Source: 'claude-review-domain/src/lib.rs', lines 13:0-19:1
     Visibility: public -/
 @[discriminant isize]
 inductive Decision where
 | Review : Decision
 | NoKey : Decision
-| NotPullRequest : Decision
-| NotRequested : Decision
-| Unauthorized : Decision
 | Fork : Decision
 | OutOfScope : Decision
 | Reviewed : Decision
 
 /-- [claude_review_domain::Request]
-    Source: 'claude-review-domain/src/lib.rs', lines 44:0-53:1
+    Source: 'claude-review-domain/src/lib.rs', lines 24:0-29:1
     Visibility: public -/
 structure Request where
-  trigger : Trigger
-  association : Association
   key_present : Bool
-  on_pull_request : Bool
-  mentioned : Bool
   same_repository : Bool
   in_scope : Bool
   reviewed : Bool
 
 /-- [claude_review_domain::KeyChoice]
-    Source: 'claude-review-domain/src/lib.rs', lines 223:0-228:1
+    Source: 'claude-review-domain/src/lib.rs', lines 158:0-163:1
     Visibility: public -/
 @[discriminant isize]
 inductive KeyChoice where
@@ -77,7 +51,7 @@ inductive KeyChoice where
 | NoKey : KeyChoice
 
 /-- [claude_review_domain::KeyOrder]
-    Source: 'claude-review-domain/src/lib.rs', lines 232:0-236:1
+    Source: 'claude-review-domain/src/lib.rs', lines 167:0-171:1
     Visibility: public -/
 structure KeyOrder where
   first : KeyChoice
@@ -85,7 +59,7 @@ structure KeyOrder where
   third : KeyChoice
 
 /-- [claude_review_domain::Shift]
-    Source: 'claude-review-domain/src/lib.rs', lines 240:0-244:1
+    Source: 'claude-review-domain/src/lib.rs', lines 175:0-179:1
     Visibility: public -/
 @[discriminant isize]
 inductive Shift where
@@ -94,7 +68,7 @@ inductive Shift where
 | Two : Shift
 
 /-- [claude_review_domain::Tried]
-    Source: 'claude-review-domain/src/lib.rs', lines 323:0-328:1
+    Source: 'claude-review-domain/src/lib.rs', lines 258:0-263:1
     Visibility: public -/
 @[discriminant isize]
 inductive Tried where
@@ -104,7 +78,7 @@ inductive Tried where
 | Three : Tried
 
 /-- [claude_review_domain::Outcome]
-    Source: 'claude-review-domain/src/lib.rs', lines 332:0-336:1
+    Source: 'claude-review-domain/src/lib.rs', lines 267:0-271:1
     Visibility: public -/
 @[discriminant isize]
 inductive Outcome where
@@ -113,7 +87,7 @@ inductive Outcome where
 | OtherFailure : Outcome
 
 /-- [claude_review_domain::Step]
-    Source: 'claude-review-domain/src/lib.rs', lines 340:0-346:1
+    Source: 'claude-review-domain/src/lib.rs', lines 275:0-281:1
     Visibility: public -/
 @[discriminant isize]
 inductive Step where

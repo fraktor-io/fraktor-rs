@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Replays claude_review_gate.qnt through the real `xtask claude-review gate`, which reads the
 // event file, the key presence flag, and a stubbed `gh`, as the review workflow's gate step will.
-use claude_review_domain::{comment, decide, in_scope, marks, sanitize, Association, Decision, Request, Trigger, BOT, LIMIT};
+use claude_review_domain::{comment, decide, in_scope, marks, sanitize, Decision, Request, BOT, LIMIT};
 use serde_json::{json, Value};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -34,7 +34,8 @@ enum Mutant {
   SpoofSameRepository,
   LeakKey,
   DropMarker,
-  PromoteAuthor,
+  /// Reports a reviewed path changed although the trace has none.
+  TouchScope,
   RenameOut,
 }
 
@@ -59,7 +60,8 @@ fn world(dir: &Path, r: &Value, mutant: Option<Mutant>) -> (String, Value) {
   let owner = if same { REPO } else { "fork/project" };
   fs::write(dir.join("pull.json"), json!({"head": {"sha": SHA, "repo": {"full_name": owner}}, "base": {"sha": BASE}}).to_string())
     .unwrap();
-  let file = match (flag("inScope"), mutant) {
+  let scoped = flag("inScope") || mutant == Some(Mutant::TouchScope);
+  let file = match (scoped, mutant) {
     | (true, Some(Mutant::RenameOut)) => json!({"filename": "docs/moved.rs", "previous_filename": "crates/fraktor-actor/src/lib.rs"}),
     | (true, _) => json!({"filename": "crates/fraktor-actor/src/lib.rs"}),
     | (false, _) => json!({"filename": "docs/guides/a.md"}),
@@ -69,21 +71,9 @@ fn world(dir: &Path, r: &Value, mutant: Option<Mutant>) -> (String, Value) {
   let marker = format!("<!-- claude-review sha={SHA} -->\nsummary");
   let login = if flag("reviewed") && mutant != Some(Mutant::DropMarker) { "github-actions[bot]" } else { "octocat" };
   fs::write(dir.join("comments.json"), json!([{"user": {"login": login}, "body": marker}]).to_string()).unwrap();
-  let trigger = r["trigger"].as_str().unwrap();
-  let association = match r["association"].as_str().unwrap() {
-    | "CONTRIBUTOR" if mutant == Some(Mutant::PromoteAuthor) => "OWNER",
-    | other => other,
-  };
-  let event = if trigger == "comment" {
-    let body = if flag("mentioned") { "please @claude review" } else { "thanks" };
-    let pull = if flag("onPullRequest") { json!({"url": "x"}) } else { Value::Null };
-    ("issue_comment".to_owned(), json!({"action": "created", "issue": {"number": 42, "pull_request": pull},
-      "comment": {"body": body, "author_association": association}}))
-  } else {
-    ("pull_request".to_owned(), json!({"action": trigger, "pull_request": {"number": 42}}))
-  };
+  let event = json!({"action": r["trigger"], "pull_request": {"number": 42}});
   let key = flag("keyPresent") || mutant == Some(Mutant::LeakKey);
-  (format!("{}\n{key}", event.0), event.1)
+  (format!("pull_request\n{key}"), event)
 }
 
 fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
@@ -112,10 +102,6 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
   let output = fs::read_to_string(root.join("output")).unwrap();
   let get = |key: &str| output.lines().find_map(|l| l.strip_prefix(&format!("{key}="))).unwrap_or_default().to_owned();
-  let calls = fs::read_to_string(root.join("calls")).unwrap_or_default();
-  if !r["onPullRequest"].as_bool().unwrap() {
-    assert_eq!(calls, "", "the gate read a pull request for a comment on an issue");
-  }
   if get("run") == "true" {
     assert_eq!((get("number"), get("sha"), get("base")), ("42".into(), SHA.into(), BASE.into()));
     // Only key 1 is registered here, so it leads at every time and the other places are empty.
@@ -132,20 +118,7 @@ fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
 fn domain(r: &Value) -> &'static str {
   let flag = |key: &str| r[key].as_bool().unwrap();
   decide(Request {
-    trigger: match r["trigger"].as_str().unwrap() {
-      | "opened" => Trigger::Opened,
-      | "ready_for_review" => Trigger::ReadyForReview,
-      | _ => Trigger::Comment,
-    },
-    association: match r["association"].as_str().unwrap() {
-      | "OWNER" => Association::Owner,
-      | "MEMBER" => Association::Member,
-      | "COLLABORATOR" => Association::Collaborator,
-      | _ => Association::Other,
-    },
     key_present: flag("keyPresent"),
-    on_pull_request: flag("onPullRequest"),
-    mentioned: flag("mentioned"),
     same_repository: flag("sameRepository"),
     in_scope: flag("inScope"),
     reviewed: flag("reviewed"),
@@ -155,7 +128,7 @@ fn domain(r: &Value) -> &'static str {
 
 fn replay(mutation: Option<(usize, Mutant)>) -> Result<(), usize> {
   let states: Vec<Value> = serde_json::from_str(include_str!("claude_review_gate.json")).unwrap();
-  assert_eq!(states.len(), 13);
+  assert_eq!(states.len(), 9);
   for (i, state) in states.iter().enumerate() {
     let request = &state["request"];
     let expected = state["decision"].as_str().unwrap();
@@ -177,9 +150,13 @@ fn claude_review_gate_replays() {
 #[test]
 fn rejects_claude_review_gate_mutants() {
   // Each mutant flips one observation the trace says the gate must honour.
-  for (index, mutant) in
-    [(4, Mutant::SpoofSameRepository), (5, Mutant::LeakKey), (2, Mutant::DropMarker), (9, Mutant::PromoteAuthor), (8, Mutant::SpoofSameRepository)]
-  {
+  for (index, mutant) in [
+    (4, Mutant::SpoofSameRepository),
+    (5, Mutant::LeakKey),
+    (2, Mutant::DropMarker),
+    (3, Mutant::TouchScope),
+    (8, Mutant::SpoofSameRepository),
+  ] {
     assert_eq!(replay(Some((index, mutant))), Err(index));
   }
 }
