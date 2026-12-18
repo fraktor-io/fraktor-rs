@@ -45,11 +45,11 @@ use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
 // The traces ask, which only the blocking waits' build offers.
-mod selection_anchor_mbt_test;
+mod anchor_mbt_test;
 #[cfg(feature = "blocking-api")]
-mod selection_cellless_anchor_mbt_test;
+mod cellless_anchor_mbt_test;
 #[cfg(feature = "test-support")]
-mod selection_incarnation_mbt_test;
+mod incarnation_mbt_test;
 mod temp_container_mbt_test;
 
 use crate::kernel::actor::actor_ref::SystemRoute;

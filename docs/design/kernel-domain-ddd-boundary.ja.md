@@ -282,10 +282,10 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_creation_error.rs:39` | `ActorCreationError` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`configuration_exception` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_identity.rs:28` | `ActorIdentity` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_killed_exception.rs:27` | `ActorKilledException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_not_found.rs:33` | `ActorNotFound` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_not_found.rs:33` | `ActorNotFound` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection.rs:53` | `SelectionPathElement`、`ActorSelectionMessage`、`ActorSelectionInner`、`ActorSelection` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_selection_value.rs:53` | `SelectionPathElement`、`ActorSelectionMessage`、`ActorSelectionInner`、`ActorSelection` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:45` | `BeforeInstallToken`、`DeliveryToken`、`Actor` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/address.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
@@ -343,8 +343,8 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/receive_timeout_setting.rs:31` | `ReceiveTimeoutSetting` | kernel 側アダプタ | kernel 残置 | — | — | — | 既存の domain `receive_timeout::ReceiveTimeoutSetting` を公開型として包む kernel 側の変換（`to_domain`・`from_domain`）。判定は domain 側にあり ReceiveTimeout ターゲットが受け持つ |
 | `crates/fraktor-actor-kernel/src/kernel/actor/receive_timeout_state.rs:29` | `ReceiveTimeoutState` | kernel 側アダプタ | kernel 残置 | — | — | — | 既存の domain `ReceiveTimeoutState` の kernel 側アダプタ。判定は domain 側 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/register_termination_hook.rs:23` | `RegisterTerminationHook` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/resolve_one_error.rs:38` | `ResolveOneError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/resolve_one_future.rs:40` | `ResolveOneFuture` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_identity`、`actor_ref_value`、`actor_selection`、`ask_error`ほか |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/resolve_one_error.rs:38` | `ResolveOneError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/resolve_one_future.rs:40` | `ResolveOneFuture` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_identity`、`actor_ref_value`、`actor_selection`、`ask_error`ほか |
 | `crates/fraktor-actor-kernel/src/kernel/actor/router_config.rs:49` | `RouterConfig` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/scheduler.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/scheduler_settings.rs:40` | `SchedulerSettings` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。`check_max_delay` の判定を持つ。判断 B が通れば候補（定理案：`max_delay_rejects_over_wheel_span`） |

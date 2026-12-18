@@ -33,9 +33,9 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, TerminationFuture};
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
-use fraktor_actor_kernel::kernel::actor::ActorSelection;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;

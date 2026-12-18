@@ -281,6 +281,23 @@
     ],
     "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
+  "classic-actor-selection-ask-pending": {
+    "exclude": "pending-issue:#1247",
+    "reason": "The actor-selection-ask replay drives ActorSelection::ask, ask_with_timeout, and resolve_one, ResolveOneFuture::is_completed and try_await_result, and ResolveOneError::not_found against actor_selection_ask.qnt, but its positive test is a #[quint_test] function that returns a Driver, which the public API evidence check does not yet recognize as a replay test. #1247 tracks the evidence check's replay-reading gaps; these rows point at actor-selection-ask once it is closed."
+  },
+  "classic-actor-selection-delivery": {
+    "mbt": [
+      "selection-anchor"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/selection_anchor.qnt#invariant"
+    ],
+    "scope": "ActorSelection::from_path, tell, and path walk the selection from its anchor and deliver to the actors it names. The selection-anchor MBT replay runs selection_anchor.qnt against a real actor system."
+  },
+  "classic-actor-selection-pending": {
+    "exclude": "pending-issue:#1303",
+    "reason": "No Quint, MBT, PBT, or Lean evidence calls ActorSelection::forward, from_elements, or to_serialization_format; only example tests do. #1303 adds the replaying evidence."
+  },
   "classic-actor-timers": {
     "mbt": [
       "actor-timers",

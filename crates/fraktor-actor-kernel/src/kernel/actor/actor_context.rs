@@ -24,6 +24,7 @@
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
@@ -34,7 +35,6 @@ use crate::kernel::actor::timer::TimerScheduler;
 use crate::kernel::actor::timer::TimerSchedulerImpl;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorCreationError;
-use crate::kernel::actor::ActorSelection;
 use crate::kernel::actor::BehaviorStack;
 use crate::kernel::actor::DebugSettings;
 use crate::kernel::actor::DeliveryToken;
